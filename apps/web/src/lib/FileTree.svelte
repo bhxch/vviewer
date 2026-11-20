@@ -1,9 +1,12 @@
 <script lang="ts">
   import type { TreeStore, TreeNode } from '@bhxch/vviewer-core';
+  import { untrack } from 'svelte';
   import TreeNodeRow from './TreeNodeRow.svelte';
   import FileIcon from './FileIcon.svelte';
   import { showStatusNotice } from './openFlow.svelte';
   import { t } from './i18n/index.svelte';
+  import { sourceErrors, setSourceError, clearSourceError } from './sourceErrors.svelte';
+  import { copyText } from './clipboard';
 
   let { sources, excludedPatterns = [], iconTree = false, onopen, onremove }: {
     /** 当前 workspace 的全部可渲染来源（AppShell 由 workspace.sources × 活动实例解析） */
@@ -23,6 +26,17 @@
   /** 各源根目录节点：一次 effect 全源加载；任一源失败该源为空列表，不拖垮其他源 */
   let roots = $state<Array<{ storeId: string; label: string; store: TreeStore; nodes: TreeNode[] }>>([]);
 
+  /** 源级错误详情展开态：storeId → 展开时对应的**留痕时刻**（at）。
+   *  记时刻而非布尔：留痕被清或换了新的一次失败 → 时刻对不上 → 详情不自动重开
+   *  （布尔态会留下陈旧 true，源再次失败时详情凭空自开）。局部 state 不持久化，
+   *  {#key treeKey} 整树重建时随组件重建重置（折叠态同先例） */
+  let detailOpen = $state<Record<string, number>>({});
+  /** 复制反馈态（storeId → 'copied' | 'failed'）：按钮原地改文案 1.5s 后复原
+   *  （照 markdown 包 feedback() 形态，文案走 t()） */
+  let copyFeedback = $state<Record<string, 'copied' | 'failed'>>({});
+  /** 复制反馈复原计时器（storeId → timer）：非响应式（不进模板），卸载时清 */
+  const copyTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+
   function excluded(name: string): boolean {
     return excludedPatterns.some((p) => name === p || (p.startsWith('*.') && name.endsWith(p.slice(1))));
   }
@@ -31,6 +45,13 @@
   $effect(() => {
     const srcs = sources;
     let cancelled = false;
+    // 源被移除 → 清不在场的留痕（留痕域是陈旧徽标唯一的藏身处）。
+    // untrack：读留痕域的键不建立响应式依赖——否则「写留痕 → effect 重跑 → 再写
+    // 留痕」成环（effect 依赖只有 sources，见 sourceErrors.svelte.ts 清除契约）
+    const present = new Set(srcs.map((s) => s.store.id));
+    for (const storeId of untrack(() => Object.keys(sourceErrors))) {
+      if (!present.has(storeId)) clearSourceError(storeId);
+    }
     Promise.all(
       srcs.map(async (src) => ({
         storeId: src.store.id,
@@ -38,13 +59,21 @@
         store: src.store,
         nodes: await src.store
           .listChildren('')
-          .then((list) => list.filter((n) => !excluded(n.name)))
+          .then((list) => {
+            // 成功 → 清该源留痕（清除契约：effect 重跑是清除的唯一入口）
+            if (!cancelled) clearSourceError(src.store.id);
+            return list.filter((n) => !excluded(n.name));
+          })
           .catch((err: unknown) => {
             // SUSP-07：根级加载失败不再静默——复用 BUG-24 状态栏提示通道
             //（TreeNodeRow 子目录展开失败同款），失败隔离语义保留（本源空列表
             // 不拖垮其他源）；轻量异常走状态栏一次性提示而非错误卡片
             const message = err instanceof Error ? err.message : String(err);
             showStatusNotice(t('tree.src.loadFailed', { label: src.label, message }));
+            // 常驻留痕（红线 I「绝不静默截断」的常驻承载）：状态栏提示是「刚刚发生」
+            // 的即时反馈，4s 后即逝；留痕 + 徽标 + 行内详情块才是「错误仍在」的证据
+            //（两面互补，不互相替代）。cleanup 提前返回（竞态）时不得写留痕
+            if (!cancelled) setSourceError(src.store.id, src.label, message);
             return [] as TreeNode[];
           })
       }))
@@ -53,6 +82,64 @@
     });
     return () => {
       cancelled = true;
+    };
+  });
+
+  /** 详情块展开/收起（宿主触发钮切换，同源行折叠语义）：展开态记留痕时刻 */
+  function toggleDetail(storeId: string): void {
+    const next = { ...detailOpen };
+    if (next[storeId] !== undefined) delete next[storeId];
+    else next[storeId] = sourceErrors[storeId]?.at ?? Date.now();
+    detailOpen = next;
+  }
+
+  /** 该源的详情块此刻是否展开（留痕没了或换了新的一次失败 → 不展开） */
+  function isDetailOpen(storeId: string): boolean {
+    const err = sourceErrors[storeId];
+    return err !== undefined && detailOpen[storeId] === err.at;
+  }
+
+  /** 详情块 id（徽标 aria-controls 指向它）：storeId 参与拼装——稳定标识符，
+   *  非显示串（frontend-conventions §3.3 非显示串禁入目录） */
+  function detailId(storeId: string): string {
+    return `vv-tree-src-detail-${storeId}`;
+  }
+
+  /** 详情文案：复用既有目录键 tree.src.loadFailed（它是 i18n 键不是状态字段——
+   *  不得当字段用；结构化诊断不在本轮，message 即拍平文案） */
+  function detailText(storeId: string): string {
+    const err = sourceErrors[storeId];
+    if (!err) return '';
+    return t('tree.src.loadFailed', { label: err.label, message: err.message });
+  }
+
+  /** 复制钮文案（反馈态优先）：走 t()，locale 切换即重渲 */
+  function copyBtnLabel(storeId: string): string {
+    const fb = copyFeedback[storeId];
+    if (fb === 'copied') return t('tree.src.detailCopied');
+    if (fb === 'failed') return t('tree.src.detailCopyFailed');
+    return t('tree.src.detailCopy');
+  }
+
+  /** 复制详情（web 侧 copyText helper：可选链 writeText，失败返回 false）；
+   *  反馈：按钮原地改文案 1.5s 后复原（连点重置计时，避免旧计时提前还原） */
+  async function copyDetail(storeId: string): Promise<void> {
+    const ok = await copyText(detailText(storeId));
+    copyFeedback = { ...copyFeedback, [storeId]: ok ? 'copied' : 'failed' };
+    const prev = copyTimers[storeId];
+    if (prev !== undefined) clearTimeout(prev);
+    copyTimers[storeId] = setTimeout(() => {
+      delete copyTimers[storeId];
+      const next = { ...copyFeedback };
+      delete next[storeId];
+      copyFeedback = next;
+    }, 1500);
+  }
+
+  // 卸载时清计时器（避免卸载后写状态）
+  $effect(() => {
+    return () => {
+      for (const timer of Object.values(copyTimers)) clearTimeout(timer);
     };
   });
 
@@ -85,6 +172,19 @@
         <FileIcon kind="folder" name={src.label} />
       {/if}
       <span class="vv-tree-src-label" title={src.label}>{src.label}</span>
+      {#if sourceErrors[src.storeId]}
+        <!-- 源级错误徽标（常驻错误面 spec §7.3.3）：字形「!」+ 颜色双通道表达状态
+             （不靠颜色区分，a11y 基线 A7）；徽标是 button → 键盘可达，
+             aria-expanded/aria-controls 表达详情块展开态 -->
+        <button
+          type="button"
+          class="vv-tree-src-badge"
+          aria-expanded={isDetailOpen(src.storeId)}
+          aria-controls={detailId(src.storeId)}
+          aria-label={t('tree.src.badgeFailedAria', { label: src.label })}
+          onclick={() => toggleDetail(src.storeId)}
+        ><span aria-hidden="true">!</span></button>
+      {/if}
       <button
         type="button"
         class="vv-tree-src-remove"
@@ -92,6 +192,22 @@
         title={t('tree.src.removeTitle')}
         onclick={() => requestRemove(src.store)}
       >✕</button>
+      {#if isDetailOpen(src.storeId)}
+        <!-- 详情块：错误卡 inline 变体（semantic-components.md §4 登记条目）——
+             源行的**子元素**（不打断 .vv-tree-src + .vv-tree-group 的邻接，
+             既有 e2e 锚 t-workspace.spec.ts:294/304 不受影响）；无 role
+             （纯文本 + 按钮，不引入 aria-required-children 风险） -->
+        <div class="vv-error-card--inline" id={detailId(src.storeId)} aria-live="polite">
+          <p class="vv-error-detail">{detailText(src.storeId)}</p>
+          <div class="vv-error-actions">
+            <button
+              type="button"
+              class="vv-error-action"
+              onclick={() => void copyDetail(src.storeId)}
+            >{copyBtnLabel(src.storeId)}</button>
+          </div>
+        </div>
+      {/if}
     </div>
     {#if !collapsed[src.storeId]}
       <ul class="vv-tree-group" role="group">
@@ -109,6 +225,9 @@
   .vv-tree-src {
     display: flex;
     align-items: center;
+    /* 详情块（错误卡 inline 变体）是源行的子元素 → 源行必须可换行，否则详情块
+       会被压在同一行内、「行内展开」不成立（spec M18） */
+    flex-wrap: wrap;
     gap: var(--vv-sp-4);
     padding: var(--vv-sp-4) var(--vv-sp-6) var(--vv-sp-2);
     /* 行右让位已退役（spec A §4.3 折叠钮固定重排）：折叠钮改入 aside 固定 header
@@ -116,6 +235,43 @@
        与钮的重叠防护改由 header 行/滚动体的垂直分离承担（SRC-03 锚维持） */
     font-size: var(--vv-fs-xs);
     color: var(--ui-fg-muted);
+  }
+  /* 源级错误徽标：字形「!」+ danger 边框/文字（状态不靠颜色单独区分）；
+     pill 圆角取 --vv-radius-full、字号取徽标档 --vv-fs-2xs（设计系统 §6 徽标档） */
+  .vv-tree-src-badge {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid var(--ui-danger);
+    border-radius: var(--vv-radius-full);
+    background: none;
+    color: var(--ui-danger);
+    font: inherit;
+    font-size: var(--vv-fs-2xs);
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .vv-tree-src-badge:hover { background: var(--ui-hover-bg); }
+  /* 错误卡 inline 变体（semantic-components.md §4 登记条目）：行内展开的来源级
+     错误留痕——视觉段复用 app.css 的 .vv-error-detail / .vv-error-actions /
+     .vv-error-action（错误卡同视觉语言、同文案来源）；承载位置在源行内，
+     非浮层（不入 OVERLAY_SELECTOR）、in-flow 无 z-index */
+  .vv-error-card--inline {
+    flex: 0 0 100%;
+    align-self: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: var(--vv-sp-4);
+    margin: var(--vv-sp-2) 0 var(--vv-sp-4);
+    padding: var(--vv-sp-6) var(--vv-sp-8);
+    border: 1px solid var(--ui-danger);
+    border-radius: var(--vv-radius-md);
+    background: var(--ui-bg);
   }
   .vv-tree-src-toggle {
     flex: none;

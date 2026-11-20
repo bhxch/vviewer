@@ -10,6 +10,11 @@ export const messages = {
   'tree.src.toggleAria': 'Collapse/expand {label}',
   'tree.src.removeAria': 'Remove source {label}',
   'tree.src.removeTitle': 'Remove this source (closes all tabs under it)',
+  // —— 源级错误留痕：徽标 + 行内详情块（常驻错误面 spec §7.3.6）——
+  'tree.src.badgeFailedAria': 'Source {label} failed to load, click for details',
+  'tree.src.detailCopy': 'Copy details',
+  'tree.src.detailCopied': 'Copied',
+  'tree.src.detailCopyFailed': 'Copy failed',
 
   // —— TreeNodeRow 递归行（tree.node.*）——
   'tree.node.loadFailed': 'Failed to load directory {name}: {message}'

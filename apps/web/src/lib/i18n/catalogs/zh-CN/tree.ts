@@ -13,6 +13,13 @@ export const messages = {
   'tree.src.toggleAria': '折叠/展开 {label}',
   'tree.src.removeAria': '移除来源 {label}',
   'tree.src.removeTitle': '移除该来源（将关闭该来源下全部 tab）',
+  // —— 源级错误留痕：徽标 + 行内详情块（常驻错误面 spec §7.3.6）——
+  // 徽标可见内容是字面量「!」（aria-hidden），不随 locale 变 → 不走目录；
+  // aria-label 走目录（含源名，读屏可达）
+  'tree.src.badgeFailedAria': '来源 {label} 加载失败，点击查看详情',
+  'tree.src.detailCopy': '复制详情',
+  'tree.src.detailCopied': '已复制',
+  'tree.src.detailCopyFailed': '复制失败',
 
   // —— TreeNodeRow 递归行（tree.node.*，BUG-24 状态栏提示通道）——
   'tree.node.loadFailed': '目录 {name} 加载失败：{message}'
