@@ -267,7 +267,11 @@ describe('htmlRenderer——sandbox iframe 与视图切换', () => {
     document.body.append(target);
     const instance = await htmlRenderer.render(big, target, SOURCE, DET);
     expect(target.querySelector('.vv-error-card')).not.toBeNull();
-    expect(target.textContent).toContain('文件过大');
+    // 降级卡文案走注入缝：包内缺省为英文（apps/web 与 apps/vscode 恒注入各自目录值，
+    // zh 目录值与被替换的中文字面量逐字节等价 → zh locale 渲染输出零变化）
+    expect(target.querySelector('.vv-error-title')?.textContent).toBe(
+      'File is too large, degraded display'
+    );
     expect(target.querySelector('iframe')).toBeNull(); // 不构建 srcdoc
     expect(target.querySelector('.vv-html-toolbar')).toBeNull(); // 无渲染视图可切
     expect(target.querySelector('.vv-code-pre')).not.toBeNull(); // 源码视图承接

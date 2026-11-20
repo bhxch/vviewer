@@ -32,6 +32,21 @@ export const messages = {
   'errors.route.unsupportedType': '不支持的文件类型（无扩展名且无法识别内容）',
   'errors.route.unsupportedExt': '不支持的扩展名 ".{ext}"',
 
+  // —— 错误卡族 · render-text 域（errors.card.degraded*：超大输入降级卡；
+  //    errors.card.diagram*：图表失败卡 / 图表降级卡）——
+  // 包内形态：@bhxch/vviewer-render-text 零 i18n 依赖，包内英文缺省 + 注入缝
+  // （apps/web 装配时经 viewer.ts 注入 getter，构造时刻现取当下 locale）。本目录值
+  // 与被替换的包内中文字面量**逐字节等价**（frontend-conventions §3.2）→ zh locale
+  // 渲染输出零变化，既有 e2e 中文锚不翻。降级视图标签（{mode}，如「源码」/「纯文本」）
+  // 与图表失败原因 message 属包内显示标签 / 错误 message 族，遗留 L1，不在本域。
+  'errors.card.degradedTitle': '文件过大，已降级显示',
+  'errors.card.degradedDetail':
+    '文件超过 {size}MB，富文本渲染已跳过（避免长时间阻塞），已降级为{mode}视图（代码视图/纯文本查看）。',
+  'errors.card.diagramFailedTitle': '图表渲染失败，已回退源码视图',
+  'errors.card.diagramOversizeTitle': '图表文件过大，已降级显示',
+  'errors.card.diagramOversizeDetail':
+    '文件超过 {size}MB，图表渲染已跳过（避免长时间阻塞），已降级为源码视图。',
+
   // —— 高亮链（errors.highlight.*：computeResult 兜底 / highlightClient /
   //    highlightRouter 远程高亮错误）——
   'errors.highlight.remoteFailed': '远程高亮失败',

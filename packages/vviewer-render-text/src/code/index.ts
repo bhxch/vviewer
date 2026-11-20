@@ -211,6 +211,48 @@ export const codeRenderer: Renderer = {
   }
 };
 
+// ---------- 降级卡文案族注入缝（i18n：包内保持零 i18n 依赖） ----------
+//
+// 形态照 vviewer-core dispatch/errorRenderer.ts 的错误卡文案族缝：包内**英文缺省**
+// + `setXxxText(getter | null)` setter 缝 + 稳定访问函数；apps/web 与 apps/vscode
+// **两端各注入各自目录值**（包内英文只是独立消费方的缺省，对齐 frontend-conventions
+// §5 边界⑥）。zh 目录值与被替换的中文字面量**逐字节等价**（§3.2）→ zh locale 渲染
+// 输出零变化，既有 e2e 中文锚不翻。
+//
+// 范围（spec M1）：本族只收**错误卡内**的文案（标题 / detail）。**不含**渲染器注册
+// label 与 mode 标签族（`opts.mode` 是包内调用方给的显示标签——遗留 L1，本族只
+// i18n 化句式不 i18n 化标签本体，同 core 的「以 {label} 打开」句式处理）。
+
+const DEGRADED_CARD_TITLE_DEFAULT = (): string => 'File is too large, degraded display';
+let degradedCardTitleTextImpl: () => string = DEGRADED_CARD_TITLE_DEFAULT;
+
+/** 降级卡标题文案（「文件过大，已降级显示」）。 */
+export function degradedCardTitleText(): string {
+  return degradedCardTitleTextImpl();
+}
+
+/** 注入降级卡标题文案 getter（传 null 恢复缺省）。 */
+export function setDegradedCardTitleText(getter: (() => string) | null): void {
+  degradedCardTitleTextImpl = getter ?? DEGRADED_CARD_TITLE_DEFAULT;
+}
+
+const DEGRADED_CARD_DETAIL_DEFAULT = (sizeMb: number, mode: string): string =>
+  `File exceeds ${sizeMb}MB, rich text rendering was skipped (to avoid blocking), degraded to ${mode} view (code view / plain text).`;
+let degradedCardDetailTextImpl: (sizeMb: number, mode: string) => string = DEGRADED_CARD_DETAIL_DEFAULT;
+
+/**
+ * 降级卡 detail 文案（sizeMb = 阈值（MB），mode = 降级视图标签——**该标签属包内
+ * 显示标签族，遗留 L1**，本族只 i18n 化句式不 i18n 化标签本体）。
+ */
+export function degradedCardDetailText(sizeMb: number, mode: string): string {
+  return degradedCardDetailTextImpl(sizeMb, mode);
+}
+
+/** 注入降级卡 detail 文案 getter（传 null 恢复缺省）。 */
+export function setDegradedCardDetailText(getter: ((sizeMb: number, mode: string) => string) | null): void {
+  degradedCardDetailTextImpl = getter ?? DEGRADED_CARD_DETAIL_DEFAULT;
+}
+
 // ---------- 超大输入降级（markdown/html 富文本渲染器共用） ----------
 
 /**
@@ -230,10 +272,10 @@ export function renderDegradedCode(
   card.className = 'vv-error-card vv-oversize-card';
   const title = document.createElement('div');
   title.className = 'vv-error-title';
-  title.textContent = '文件过大，已降级显示';
+  title.textContent = degradedCardTitleText();
   const detail = document.createElement('div');
   detail.className = 'vv-error-detail';
-  detail.textContent = `文件超过 ${MARKUP_MAX_BYTES / 1024 / 1024}MB，富文本渲染已跳过（避免长时间阻塞），已降级为${opts.mode}视图（代码视图/纯文本查看）。`;
+  detail.textContent = degradedCardDetailText(MARKUP_MAX_BYTES / 1024 / 1024, opts.mode);
   const meta = document.createElement('div');
   meta.className = 'vv-error-meta';
   meta.textContent = opts.name;

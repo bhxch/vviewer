@@ -42,6 +42,16 @@ export const en: EnMessages = {
   'errors.card.openAsHex': 'Open as hex',
   'errors.route.unsupportedType': 'Unsupported file type (no extension and content could not be recognized)',
   'errors.route.unsupportedExt': 'Unsupported extension ".{ext}"',
+  // 错误卡族 · render-text 域（超大输入降级卡 / 图表失败卡 / 图表降级卡；包内英文
+  // 缺省 + 注入缝，扩展侧恒注入本目录值；{mode} = 降级视图标签，包内显示标签族，
+  // 遗留 L1——本目录只 i18n 化句式不 i18n 化标签本体）
+  'errors.card.degradedTitle': 'File is too large, degraded display',
+  'errors.card.degradedDetail':
+    'File exceeds {size}MB, rich text rendering was skipped (to avoid blocking), degraded to {mode} view (code view / plain text).',
+  'errors.card.diagramFailedTitle': 'Diagram rendering failed, fell back to source view',
+  'errors.card.diagramOversizeTitle': 'Diagram file is too large, degraded display',
+  'errors.card.diagramOversizeDetail':
+    'File exceeds {size}MB, diagram rendering was skipped (to avoid blocking), degraded to source view.',
   'errors.link.openExternalFailed': 'Failed to open the external link',
   'errors.common.unknown': 'An unknown error occurred'
 };

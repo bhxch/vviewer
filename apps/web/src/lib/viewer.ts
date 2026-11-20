@@ -1,6 +1,11 @@
 import { createRegistry, createDispatcher, GENERATED_EXTENSIONS, getRemoteBase, type Dispatcher, type Registry, type FileSource } from '@bhxch/vviewer-core';
-import { codeRenderer, attachHighlightRouter } from '@bhxch/vviewer-render-text';
-import { createDiagramFileRenderers } from '@bhxch/vviewer-render-text/diagramFile';
+import { codeRenderer, attachHighlightRouter, setDegradedCardTitleText, setDegradedCardDetailText } from '@bhxch/vviewer-render-text';
+import {
+  createDiagramFileRenderers,
+  setDiagramFailureCardTitleText,
+  setDiagramOversizeCardTitleText,
+  setDiagramOversizeCardDetailText
+} from '@bhxch/vviewer-render-text/diagramFile';
 import { createForeignFileRenderers, NESTED_ATTACHMENT_STORE } from './foreignRenderers';
 // markdown 渲染组合包（@bhxch/vviewer-markdown）：渲染器与注入缝的实现单源。装配语义
 // 与 render-text 转出口时期一致（render-text/markdown/* 现为对组合包的纯转出口）。
@@ -97,6 +102,20 @@ setErrorCardOpenAsPlainText(() => t('errors.card.openAsPlainText'));
 setErrorCardOpenAsHexText(() => t('errors.card.openAsHex'));
 setErrorRoutingUnsupportedTypeText(() => t('errors.route.unsupportedType'));
 setErrorRoutingUnsupportedExtText((ext) => t('errors.route.unsupportedExt', { ext }));
+
+// render-text 错误卡族文案注入（i18n Task 22 域 render-text，errors 域）：超大输入
+// 降级卡的标题 / detail 与图表失败卡 / 图表降级卡的标题 / detail 此前是包内中文字面量
+// ——现改为「包内英文缺省 + 注入缝」，本块注入 zh/en 目录值（getter 形态 → 构造时刻
+// 现取当下 locale）。zh 目录值与被替换的字面量逐字节等价 → zh locale 渲染输出零变化
+// （既有 e2e 中文锚不翻）。
+// 降级视图标签（opts.mode，如「源码」/「纯文本」）与失败原因 message（reasonText(e)）
+// 属包内显示标签 / 错误 message 族，遗留 L1，本族只 i18n 化句式不 i18n 化标签本体。
+// 缝归属：render-text 与 markdown / render-media 是并列包，各有各的 setter，缝不共用。
+setDegradedCardTitleText(() => t('errors.card.degradedTitle'));
+setDegradedCardDetailText((size, mode) => t('errors.card.degradedDetail', { size, mode }));
+setDiagramFailureCardTitleText(() => t('errors.card.diagramFailedTitle'));
+setDiagramOversizeCardTitleText(() => t('errors.card.diagramOversizeTitle'));
+setDiagramOversizeCardDetailText((size) => t('errors.card.diagramOversizeDetail', { size }));
 
 /** 图表文件 server 分支的远端调用通道（DiagramFileRenderOpts.remoteCall 执行缝）：
  * md 管线同源的 computeRouter 描述缝（{url, headers}，与 setDiagramOptions 注入点

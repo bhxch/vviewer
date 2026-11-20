@@ -163,6 +163,64 @@ function isSvgPayload(data: unknown): data is { svg: string } {
   );
 }
 
+// ---------- 图表卡文案族注入缝（i18n：包内保持零 i18n 依赖） ----------
+//
+// 形态照 vviewer-core dispatch/errorRenderer.ts 的错误卡文案族缝：包内**英文缺省**
+// + `setXxxText(getter | null)` setter 缝 + 稳定访问函数；apps/web 与 apps/vscode
+// **两端各注入各自目录值**（包内英文只是独立消费方的缺省，对齐 frontend-conventions
+// §5 边界⑥）。zh 目录值与被替换的中文字面量**逐字节等价**（§3.2）→ zh locale 渲染
+// 输出零变化，既有 e2e 中文锚不翻。
+//
+// 范围（spec M1）：本族只收**错误卡内**的文案（标题 / detail）。失败原因 detail
+// 来自运行时错误 message（`reasonText(e)`）——属包内错误 message 族，遗留 L1，不在
+// 本族（与 core 的 remote/compute message 族同口径）。
+//
+// 缝归属：本包与 vviewer-markdown / vviewer-render-media 是**并列包**，缝**不共用**
+// （各有各的 setter）——见 spec §8.4「缝的分包归属」条。
+
+const DIAGRAM_FAILURE_CARD_TITLE_DEFAULT = (): string =>
+  'Diagram rendering failed, fell back to source view';
+let diagramFailureCardTitleTextImpl: () => string = DIAGRAM_FAILURE_CARD_TITLE_DEFAULT;
+
+/** 图表失败提示卡标题（「图表渲染失败，已回退源码视图」）。 */
+export function diagramFailureCardTitleText(): string {
+  return diagramFailureCardTitleTextImpl();
+}
+
+/** 注入图表失败提示卡标题 getter（传 null 恢复缺省）。 */
+export function setDiagramFailureCardTitleText(getter: (() => string) | null): void {
+  diagramFailureCardTitleTextImpl = getter ?? DIAGRAM_FAILURE_CARD_TITLE_DEFAULT;
+}
+
+const DIAGRAM_OVERSIZE_CARD_TITLE_DEFAULT = (): string =>
+  'Diagram file is too large, degraded display';
+let diagramOversizeCardTitleTextImpl: () => string = DIAGRAM_OVERSIZE_CARD_TITLE_DEFAULT;
+
+/** 图表降级卡标题（「图表文件过大，已降级显示」）。 */
+export function diagramOversizeCardTitleText(): string {
+  return diagramOversizeCardTitleTextImpl();
+}
+
+/** 注入图表降级卡标题 getter（传 null 恢复缺省）。 */
+export function setDiagramOversizeCardTitleText(getter: (() => string) | null): void {
+  diagramOversizeCardTitleTextImpl = getter ?? DIAGRAM_OVERSIZE_CARD_TITLE_DEFAULT;
+}
+
+const DIAGRAM_OVERSIZE_CARD_DETAIL_DEFAULT = (sizeMb: number): string =>
+  `File exceeds ${sizeMb}MB, diagram rendering was skipped (to avoid blocking), degraded to source view.`;
+let diagramOversizeCardDetailTextImpl: (sizeMb: number) => string =
+  DIAGRAM_OVERSIZE_CARD_DETAIL_DEFAULT;
+
+/** 图表降级卡 detail 文案（sizeMb = 大小门阈值（MB））。 */
+export function diagramOversizeCardDetailText(sizeMb: number): string {
+  return diagramOversizeCardDetailTextImpl(sizeMb);
+}
+
+/** 注入图表降级卡 detail 文案 getter（传 null 恢复缺省）。 */
+export function setDiagramOversizeCardDetailText(getter: ((sizeMb: number) => string) | null): void {
+  diagramOversizeCardDetailTextImpl = getter ?? DIAGRAM_OVERSIZE_CARD_DETAIL_DEFAULT;
+}
+
 /**
  * 失败提示卡（renderDegradedCode 卡结构同款：vv-error-* 类面由 app.css 供给）。
  * showStatusNotice 是 web 层助手（apps/web/src），渲染器包不可 import——按 html.ts
@@ -173,7 +231,7 @@ function failureCard(detail: string): HTMLElement {
   card.className = 'vv-error-card vv-oversize-card';
   const title = document.createElement('div');
   title.className = 'vv-error-title';
-  title.textContent = '图表渲染失败，已回退源码视图';
+  title.textContent = diagramFailureCardTitleText();
   const detailEl = document.createElement('div');
   detailEl.className = 'vv-error-detail';
   detailEl.textContent = detail;
@@ -210,10 +268,10 @@ async function renderDiagramFileBuffer(
     card.className = 'vv-error-card vv-oversize-card';
     const title = document.createElement('div');
     title.className = 'vv-error-title';
-    title.textContent = '图表文件过大，已降级显示';
+    title.textContent = diagramOversizeCardTitleText();
     const detail = document.createElement('div');
     detail.className = 'vv-error-detail';
-    detail.textContent = `文件超过 ${DIAGRAM_MAX_BYTES / 1024 / 1024}MB，图表渲染已跳过（避免长时间阻塞），已降级为源码视图。`;
+    detail.textContent = diagramOversizeCardDetailText(DIAGRAM_MAX_BYTES / 1024 / 1024);
     const meta = document.createElement('div');
     meta.className = 'vv-error-meta';
     meta.textContent = source.name;

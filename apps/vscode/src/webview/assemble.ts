@@ -9,7 +9,7 @@
 // code → markdown → html → image → av → pdf → hex → jsonl → generated 兜底。
 //
 // **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
-// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 10）｜⑩⑪ 两个渲染包的 worker URL 缝。
+// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 10）｜⑨'' render-text 包（错误卡族文案 5）｜⑩⑪ 两个渲染包的 worker URL 缝。
 // 返回值里的 `seams` 暴露本层注入的函数，供单测逐条断言（getter 形态比对）。
 import {
   createDispatcher,
@@ -28,6 +28,12 @@ import {
   type Registry
 } from '@bhxch/vviewer-core';
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
+import { setDegradedCardTitleText, setDegradedCardDetailText } from '@bhxch/vviewer-render-text';
+import {
+  setDiagramFailureCardTitleText,
+  setDiagramOversizeCardTitleText,
+  setDiagramOversizeCardDetailText
+} from '@bhxch/vviewer-render-text/diagramFile';
 import {
   renderMarkdownBody,
   setDiagramOptions,
@@ -93,6 +99,12 @@ export interface InjectedSeams {
   errorCardOpenAsHexText: () => string;
   errorRoutingUnsupportedTypeText: () => string;
   errorRoutingUnsupportedExtText: (ext: string) => string;
+  /** 错误卡族 · render-text 域（降级卡标题 / detail、图表失败卡与降级卡标题 / detail） */
+  degradedCardTitleText: () => string;
+  degradedCardDetailText: (size: number, mode: string) => string;
+  diagramFailureCardTitleText: () => string;
+  diagramOversizeCardTitleText: () => string;
+  diagramOversizeCardDetailText: (size: number) => string;
   pdfWorkerUrlProvider: () => string;
   hexWorkerUrlProvider: () => string;
 }
@@ -193,6 +205,23 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   setErrorRoutingUnsupportedTypeText(errorRoutingUnsupportedTypeText);
   setErrorRoutingUnsupportedExtText(errorRoutingUnsupportedExtText);
 
+  // ⑨'' 错误卡族 · render-text 域（超大输入降级卡标题 / detail、图表失败卡标题、
+  // 图表降级卡标题 / detail）：包内英文缺省 + 注入缝，扩展恒注入本目录值（两端各自
+  // 目录——apps/web 与扩展不共用）。降级视图标签（{mode}）与图表失败原因 message 属
+  // 包内显示标签 / 错误 message 族，遗留 L1，本族只 i18n 化句式。
+  const degradedCardTitleText = () => deps.text('errors.card.degradedTitle');
+  const degradedCardDetailText = (size: number, mode: string) =>
+    deps.text('errors.card.degradedDetail', { size, mode });
+  const diagramFailureCardTitleText = () => deps.text('errors.card.diagramFailedTitle');
+  const diagramOversizeCardTitleText = () => deps.text('errors.card.diagramOversizeTitle');
+  const diagramOversizeCardDetailText = (size: number) =>
+    deps.text('errors.card.diagramOversizeDetail', { size });
+  setDegradedCardTitleText(degradedCardTitleText);
+  setDegradedCardDetailText(degradedCardDetailText);
+  setDiagramFailureCardTitleText(diagramFailureCardTitleText);
+  setDiagramOversizeCardTitleText(diagramOversizeCardTitleText);
+  setDiagramOversizeCardDetailText(diagramOversizeCardDetailText);
+
   // ⑩ pdfjs worker URL（双分支按能力选支——选支在 webview 侧：worker 与主模块同构建）
   const pdfWorkerUrlProvider = () =>
     preferModernBuild() ? deps.assets.pdfWorkerModernUrl : deps.assets.pdfWorkerLegacyUrl;
@@ -225,6 +254,11 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
       errorCardOpenAsHexText,
       errorRoutingUnsupportedTypeText,
       errorRoutingUnsupportedExtText,
+      degradedCardTitleText,
+      degradedCardDetailText,
+      diagramFailureCardTitleText,
+      diagramOversizeCardTitleText,
+      diagramOversizeCardDetailText,
       pdfWorkerUrlProvider,
       hexWorkerUrlProvider
     }

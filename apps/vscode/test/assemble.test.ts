@@ -19,6 +19,15 @@ import { getExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { getPdfWorkerUrl } from '@bhxch/vviewer-render-doc';
 import { getHexWorkerUrl } from '@bhxch/vviewer-render-binary';
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
+import {
+  degradedCardDetailText,
+  degradedCardTitleText
+} from '@bhxch/vviewer-render-text';
+import {
+  diagramFailureCardTitleText,
+  diagramOversizeCardDetailText,
+  diagramOversizeCardTitleText
+} from '@bhxch/vviewer-render-text/diagramFile';
 import { assembleViewer, type AssembleDeps } from '../src/webview/assemble';
 import { createSingleFileSource } from '../src/webview/store';
 import { DEFAULT_WEBVIEW_SETTINGS, type AssetUris } from '../src/host/protocol';
@@ -173,6 +182,23 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     // 空文案回落注入的兜底（core 的 errorMessageOf 空串分支）
     expect(errorMessageOf(new Error(''))).toBe(seams.renderFailedText());
     expect(errorMessageOf(new Error(''))).toBe('t:errors.render.failed');
+  });
+
+  // ⑨'' render-text 错误卡族文案缝（i18n Task 22 域 render-text）：包内英文缺省 +
+  // 注入缝，扩展恒注入本目录值——断言「注入后取到目录值」（不接即扩展侧回落英文
+  // 缺省，en 用户见英文包内文案）。
+  it('⑨2 render-text 错误卡族文案缝（注入后取到扩展目录值）', () => {
+    const { seams } = assembleViewer(makeDeps());
+    expect(degradedCardTitleText()).toBe(seams.degradedCardTitleText());
+    expect(seams.degradedCardTitleText()).toBe('t:errors.card.degradedTitle');
+    expect(degradedCardDetailText(20, '源码')).toBe(seams.degradedCardDetailText(20, '源码'));
+    expect(seams.degradedCardDetailText(20, '源码')).toBe('t:errors.card.degradedDetail');
+    expect(diagramFailureCardTitleText()).toBe(seams.diagramFailureCardTitleText());
+    expect(seams.diagramFailureCardTitleText()).toBe('t:errors.card.diagramFailedTitle');
+    expect(diagramOversizeCardTitleText()).toBe(seams.diagramOversizeCardTitleText());
+    expect(seams.diagramOversizeCardTitleText()).toBe('t:errors.card.diagramOversizeTitle');
+    expect(diagramOversizeCardDetailText(10)).toBe(seams.diagramOversizeCardDetailText(10));
+    expect(seams.diagramOversizeCardDetailText(10)).toBe('t:errors.card.diagramOversizeDetail');
   });
 
   it('⑩ setPdfWorkerUrlProvider（注入后取到 worker URL——不接即 pdf 渲染死）', () => {

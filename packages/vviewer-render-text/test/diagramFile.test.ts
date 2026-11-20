@@ -25,7 +25,17 @@ import { markdownRenderer } from '../src/markdown/markdownRenderer';
 import { htmlRenderer } from '../src/html';
 import { jsonlRenderer } from '../src/jsonl/index';
 import { codeRenderer, renderCode, type RenderCodeHandle } from '../src/code';
-import { DIAGRAM_FILE_EXTS, createDiagramFileRenderers, type DiagramFileRenderOpts } from '../src/diagramFile';
+import {
+  DIAGRAM_FILE_EXTS,
+  createDiagramFileRenderers,
+  diagramFailureCardTitleText,
+  diagramOversizeCardTitleText,
+  diagramOversizeCardDetailText,
+  setDiagramFailureCardTitleText,
+  setDiagramOversizeCardTitleText,
+  setDiagramOversizeCardDetailText,
+  type DiagramFileRenderOpts
+} from '../src/diagramFile';
 
 // 引擎层包边界桩（spread real 保留注册表/编码等其余导出，注册面测试不受影响）：
 // renderDiagramEngine/createKrokiUrl/createPlantumlUrl 缺省实现于 beforeEach 统一给
@@ -363,7 +373,9 @@ describe('diagramFile 渲染——server 分发（remoteCall 通道）', () => {
     expect(body!.textContent).toContain('@startuml');
     const card = target.querySelector('.vv-error-card');
     expect(card).not.toBeNull();
-    expect(card!.textContent).toContain('已回退');
+    expect(card!.querySelector('.vv-error-title')?.textContent).toBe(
+      'Diagram rendering failed, fell back to source view'
+    );
   });
 });
 
@@ -395,7 +407,9 @@ describe('diagramFile 渲染——回退链（Review Focus 3）', () => {
     const card = target.querySelector('.vv-error-card'); // 状态提示元素（showStatusNotice 属 web 层，渲染器内以提示卡同语义承接）
     expect(card).not.toBeNull();
     expect(card!.textContent).toContain('kroki');
-    expect(card!.textContent).toContain('已回退');
+    expect(card!.querySelector('.vv-error-title')?.textContent).toBe(
+      'Diagram rendering failed, fell back to source view'
+    );
   });
 });
 
@@ -441,7 +455,12 @@ describe('diagramFile 渲染——大小门（Review Focus 4）', () => {
     expect(vi.mocked(renderDiagramEngine)).not.toHaveBeenCalled();
     expect(vi.mocked(createKrokiUrl)).not.toHaveBeenCalled();
     expect(target.querySelector('.vv-error-card')).not.toBeNull(); // 降级提示卡
-    expect(target.textContent).toContain('文件过大');
+    expect(target.querySelector('.vv-error-title')?.textContent).toBe(
+      'Diagram file is too large, degraded display'
+    );
+    expect(target.querySelector('.vv-error-detail')?.textContent).toBe(
+      'File exceeds 10MB, diagram rendering was skipped (to avoid blocking), degraded to source view.'
+    );
     expect(target.querySelector('.vv-code-body')).not.toBeNull(); // 源码视图承接
     expect(target.querySelector('.vv-html-toolbar')).toBeNull(); // 无渲染视图可切
     const toggle = instance as RenderedInstance & { toggleView(): void };
@@ -891,5 +910,70 @@ describe('装配序锚（Task 5：viewer.ts 语句序）', () => {
     expect(registry.byExtension('md')?.id).toBe('markdown');
     expect(registry.byExtension('html')?.id).toBe('html');
     expect(registry.byExtension('jsonl')?.id).toBe('jsonl');
+  });
+});
+
+// ---------- 图表卡文案族注入缝（i18n：包内英文缺省 + 复位语义） ----------
+//
+// 双面契约（frontend-conventions §5 边界⑥）：包单测锚**包内英文缺省**，app 侧
+// 注入链渲染由 apps/web（装配点 viewer.ts）与 apps/vscode（assemble.ts）承接。
+// 本块另钉「传 null 恢复缺省」——注入缝的复位语义（否则一次注入后包内测试全被污染）。
+// 缝归属：本包与 markdown / render-media 是并列包，缝不共用（各有各的 setter）。
+
+describe('图表卡文案族注入缝（包内英文缺省 + 复位语义）', () => {
+  afterEach(() => {
+    setDiagramFailureCardTitleText(null);
+    setDiagramOversizeCardTitleText(null);
+    setDiagramOversizeCardDetailText(null);
+    vi.clearAllMocks();
+    document.body.innerHTML = '';
+  });
+
+  it('缺省为包内英文（独立消费方拿英文；apps/web 与 apps/vscode 恒注入目录值）', () => {
+    expect(diagramFailureCardTitleText()).toBe('Diagram rendering failed, fell back to source view');
+    expect(diagramOversizeCardTitleText()).toBe('Diagram file is too large, degraded display');
+    expect(diagramOversizeCardDetailText(10)).toBe(
+      'File exceeds 10MB, diagram rendering was skipped (to avoid blocking), degraded to source view.'
+    );
+  });
+
+  it('注入 getter 后取注入值（app 注入链渲染的核）；传 null 恢复英文缺省', () => {
+    setDiagramFailureCardTitleText(() => '图表渲染失败，已回退源码视图');
+    setDiagramOversizeCardTitleText(() => '图表文件过大，已降级显示');
+    setDiagramOversizeCardDetailText((size) => `文件超过 ${size}MB，图表渲染已跳过，已降级为源码视图。`);
+
+    expect(diagramFailureCardTitleText()).toBe('图表渲染失败，已回退源码视图');
+    expect(diagramOversizeCardTitleText()).toBe('图表文件过大，已降级显示');
+    expect(diagramOversizeCardDetailText(10)).toBe('文件超过 10MB，图表渲染已跳过，已降级为源码视图。');
+
+    setDiagramFailureCardTitleText(null);
+    setDiagramOversizeCardTitleText(null);
+    setDiagramOversizeCardDetailText(null);
+
+    expect(diagramFailureCardTitleText()).toBe('Diagram rendering failed, fell back to source view');
+    expect(diagramOversizeCardTitleText()).toBe('Diagram file is too large, degraded display');
+    expect(diagramOversizeCardDetailText(10)).toContain('File exceeds 10MB');
+  });
+
+  it('大小门卡渲染取注入值（缺省英文 → 注入后中文目录值）', async () => {
+    const big = new Uint8Array(10 * 1024 * 1024 + 1);
+    big.set(new TextEncoder().encode('digraph{a->b}'));
+    const { target } = await renderDiagramFile('graphviz', 'dot', 'digraph{a->b}', {}, big);
+    // 缺省：包内英文（未注入时）
+    expect(target.querySelector('.vv-error-title')?.textContent).toBe(
+      'Diagram file is too large, degraded display'
+    );
+    expect(target.querySelector('.vv-error-detail')?.textContent).toContain('File exceeds 10MB');
+
+    // 注入：目录值上屏（zh 目录值与被替换的中文字面量逐字节等价）
+    setDiagramOversizeCardTitleText(() => '图表文件过大，已降级显示');
+    setDiagramOversizeCardDetailText(
+      (size) => `文件超过 ${size}MB，图表渲染已跳过（避免长时间阻塞），已降级为源码视图。`
+    );
+    const injected = await renderDiagramFile('graphviz', 'dot', 'digraph{a->b}', {}, big);
+    expect(injected.target.querySelector('.vv-error-title')?.textContent).toBe('图表文件过大，已降级显示');
+    expect(injected.target.querySelector('.vv-error-detail')?.textContent).toBe(
+      '文件超过 10MB，图表渲染已跳过（避免长时间阻塞），已降级为源码视图。'
+    );
   });
 });

@@ -30,6 +30,10 @@ import {
   resolveHljsLang,
   overlaySearchHits,
   renderDegradedCode,
+  degradedCardTitleText,
+  degradedCardDetailText,
+  setDegradedCardTitleText,
+  setDegradedCardDetailText,
   HLJS_ALIASES,
   CHUNK_LINES,
   CHUNK_CACHE_MAX_LINES,
@@ -963,6 +967,73 @@ describe('renderCode 超限提示条（BUG-20）', () => {
     });
     expect(host.querySelectorAll('.vv-oversize-card')).toHaveLength(1); // 仅降级卡自身
     degraded.destroy();
+  });
+});
+
+// ---------- 降级卡文案族注入缝（i18n：包内英文缺省 + 复位语义） ----------
+//
+// 双面契约（frontend-conventions §5 边界⑥）：包单测锚**包内英文缺省**，app 侧
+// 注入链渲染由 apps/web（装配点 viewer.ts）与 apps/vscode（assemble.ts）承接。
+// 本块另钉「传 null 恢复缺省」——注入缝的复位语义（否则一次注入后包内测试全被污染）。
+
+describe('降级卡文案族注入缝（包内英文缺省 + 复位语义）', () => {
+  afterEach(() => {
+    setDegradedCardTitleText(null);
+    setDegradedCardDetailText(null);
+    vi.unstubAllGlobals();
+  });
+
+  /** 虚拟滚动器依赖 ResizeObserver（jsdom 无此实现）——桩出最小面 */
+  function stubResizeObserver(): void {
+    vi.stubGlobal('ResizeObserver', class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    });
+  }
+
+  it('缺省为包内英文（独立消费方拿英文；apps/web 与 apps/vscode 恒注入目录值）', () => {
+    expect(degradedCardTitleText()).toBe('File is too large, degraded display');
+    expect(degradedCardDetailText(20, 'source')).toBe(
+      'File exceeds 20MB, rich text rendering was skipped (to avoid blocking), degraded to source view (code view / plain text).'
+    );
+  });
+
+  it('注入 getter 后取注入值（app 注入链渲染的核）；传 null 恢复英文缺省', () => {
+    setDegradedCardTitleText(() => '文件过大，已降级显示');
+    setDegradedCardDetailText((size, mode) => `文件超过 ${size}MB，已降级为${mode}视图。`);
+
+    expect(degradedCardTitleText()).toBe('文件过大，已降级显示');
+    expect(degradedCardDetailText(20, '纯文本')).toBe('文件超过 20MB，已降级为纯文本视图。');
+
+    setDegradedCardTitleText(null);
+    setDegradedCardDetailText(null);
+
+    expect(degradedCardTitleText()).toBe('File is too large, degraded display');
+    expect(degradedCardDetailText(20, 'source')).toContain('File exceeds 20MB');
+  });
+
+  it('降级卡渲染取注入值（缺省英文 → 注入后中文；大小门阈值经参数传入）', () => {
+    stubResizeObserver();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const buf = new TextEncoder().encode('x');
+    const degraded = renderDegradedCode(buf, host, { name: 'big.html', mode: '源码', highlight: false });
+    // 缺省：包内英文（未注入时）
+    expect(host.querySelector('.vv-error-title')?.textContent).toBe('File is too large, degraded display');
+    expect(host.querySelector('.vv-error-detail')?.textContent).toContain('File exceeds 20MB');
+    degraded.destroy();
+    host.replaceChildren();
+
+    // 注入：目录值上屏（zh 目录值与被替换的中文字面量逐字节等价）
+    setDegradedCardTitleText(() => '文件过大，已降级显示');
+    setDegradedCardDetailText((size, mode) => `文件超过 ${size}MB，富文本渲染已跳过（避免长时间阻塞），已降级为${mode}视图（代码视图/纯文本查看）。`);
+    const injected = renderDegradedCode(buf, host, { name: 'big.html', mode: '源码', highlight: false });
+    expect(host.querySelector('.vv-error-title')?.textContent).toBe('文件过大，已降级显示');
+    expect(host.querySelector('.vv-error-detail')?.textContent).toBe(
+      '文件超过 20MB，富文本渲染已跳过（避免长时间阻塞），已降级为源码视图（代码视图/纯文本查看）。'
+    );
+    injected.destroy();
   });
 });
 
