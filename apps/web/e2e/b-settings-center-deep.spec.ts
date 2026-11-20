@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
 import {
@@ -8,10 +9,11 @@ import {
   gotoGroup,
   openSettings
 } from './settings-center';
+import { readSettingsGroupIds, SETTINGS_GROUP_IDS } from './settings-groups';
 
 /**
- * b-settings-center-deep 设置中心补强（SC-10~SC-19，续 b-settings-center
- * SC-01~09；本轮补强验证：边界/负路径/组合交互/性能锚）。与既有覆盖分工（不重复）：
+ * b-settings-center-deep 设置中心补强（SC-10~SC-21，续 b-settings-center
+ * SC-01~09；本轮补强验证：边界/负路径/组合交互/性能锚/组序守恒）。与既有覆盖分工（不重复）：
  * - SC-10 图表组 UI 表单管线：18 语言模式网格+kroki host 应用落盘+非法 host
  *   读回归位+source 模式文档级生效（b-md-diagrams 走 localStorage 直写通道，
  *   此处走设置中心 UI 全用户管线——面板管线此前无 e2e）；
@@ -31,7 +33,10 @@ import {
  * - SC-18 脏态负路径：Esc 连按不绕过确认、切组不弹确认、头部 ✕ 同确认通道
  *   （SC-05 仅三选正路径）；
  * - SC-19 性能锚（宽松上界冒烟）：大 draft 打开/九组逐组切换/JSON 视图大文本
- *   序列化与回切时限。
+ *   序列化与回切时限；
+ * - SC-20 组序守恒：左导航 data-gid 序列 = e2e 期望清单，切组与切 en locale
+ *   （关闭并重开面板，组名是挂载期取值）后恒等；
+ * - SC-21 期望清单与产品 data-gid 一一对应：独立来源、无重复、无缺漏。
  */
 
 /** 持久化设置（vviewer:settings 单键对象；b-settings-center 同款） */
@@ -98,6 +103,13 @@ async function seedKv(page: Page, entries: Record<string, unknown>): Promise<voi
       db.close();
     }
   }, entries);
+}
+
+/** 按稳定 id 切组（data-gid 定位——组名随 locale 变、id 不变；切组后断言激活项
+ * 落在同一 id 上，避免「点了没生效」被后续序列断言吞掉） */
+async function gotoGroupById(page: Page, gid: string): Promise<void> {
+  await page.locator(`.vv-sc-navitem[data-gid="${gid}"]`).click();
+  await expect(page.locator('.vv-sc-navitem.active')).toHaveAttribute('data-gid', gid);
 }
 
 test.describe('b-settings-center-deep 设置中心补强', () => {
@@ -563,5 +575,85 @@ test.describe('b-settings-center-deep 设置中心补强', () => {
     await expect(page.locator('.vv-sc-viewbtn.active')).toHaveText('表单');
     expect(Date.now() - t2).toBeLessThan(4000);
     await closeSettings(page);
+  });
+
+  test('SC-20 组序守恒：data-gid 序列 = e2e 期望清单，切组与切 locale（重开面板）后恒等', async ({
+    page
+  }) => {
+    await page.goto('/');
+    await openSettings(page);
+
+    // 首次读数（zh 态）：左导航分组按钮的 data-gid 序列（稳定标识符，不随 locale 变）
+    const before = await readSettingsGroupIds(page);
+    expect(before).toEqual([...SETTINGS_GROUP_IDS]);
+
+    // 切若干组（按 data-gid 定位——组名随 locale 变，id 不变）
+    for (const gid of ['fonts', 'search', 'compute', 'about']) {
+      await gotoGroupById(page, gid);
+    }
+    // 切组不改变分组项集合（导航是分组项的稳定序列，与激活项无关）
+    expect(await readSettingsGroupIds(page)).toEqual(before);
+
+    // 切 en locale：语言组 → 界面语言 → 应用 → 关闭 → **重开面板**
+    // 组名是**挂载期取值**（frontend-conventions §5 边界⑩）：会话内切语言组名不就地
+    // 重渲，必须关闭并重开面板才翻英——本用例据此复刻 spec E11 的操作序
+    await gotoGroupById(page, 'languageA11y');
+    await page.getByLabel('界面语言').selectOption('en');
+    await applySettings(page);
+    await closeSettings(page);
+    await openSettings(page);
+
+    // 重开后组名翻英（**证明面板确实以 en 重新挂载**：面板没重开时「两次序列相等」
+    // 同样成立 → 不加这条，序列恒等就是恒真断言）
+    await expect(page.locator('.vv-sc-navitem[data-gid="languageA11y"]')).toHaveText(
+      'Language & accessibility'
+    );
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+    // 序列恒等：两次读数相等，且都等于 e2e 期望清单（新增/换序分组必红——人工
+    // 同步清单，不会静默漂移）
+    const after = await readSettingsGroupIds(page);
+    expect(after).toEqual(before);
+    expect(after).toEqual([...SETTINGS_GROUP_IDS]);
+  });
+
+  test('SC-21 期望清单与产品 data-gid 一一对应：独立来源、无重复、无缺漏', async ({ page }) => {
+    await page.goto('/');
+    await openSettings(page);
+
+    const product = await readSettingsGroupIds(page);
+
+    // ① 一一对应：产品序列与 e2e 期望清单严格相等（含顺序与内容）
+    expect(product).toEqual([...SETTINGS_GROUP_IDS]);
+
+    // ② 无重复：两侧各自不得有重复 id
+    expect(new Set(product).size).toBe(product.length);
+    expect(new Set(SETTINGS_GROUP_IDS).size).toBe(SETTINGS_GROUP_IDS.length);
+
+    // ③ 无缺漏：双向包含（产品多出的 / 期望多出的，两侧各为空）
+    const expectedSet = new Set<string>(SETTINGS_GROUP_IDS);
+    expect(product.filter((id) => !expectedSet.has(id))).toEqual([]);
+    expect([...SETTINGS_GROUP_IDS].filter((id) => !product.includes(id))).toEqual([]);
+
+    // ④ 无空 id：data-gid 缺失时读取兜底为空串（readSettingsGroupIds 的 ?? ''）
+    expect(product.filter((id) => id.trim() === '')).toEqual([]);
+
+    // ⑤ 期望清单来源独立于产品实现（结构性断言）：清单模块不得 import 产品侧模块
+    // （产品组表在 SettingsCenter.svelte 内，e2e 侧读不到）——期望清单必须是人肉
+    // 维护的独立常量，否则「新增组后守卫自动跟随」退化成自我循环（产品改组 → 期望
+    // 跟着改 → 断言恒绿）
+    const src = readFileSync(
+      fileURLToPath(new URL('./settings-groups.ts', import.meta.url)),
+      'utf-8'
+    );
+    const imports = [...src.matchAll(/^\s*import[^;]*?from\s+['"]([^'"]+)['"]/gm)].map(
+      (m) => m[1] ?? ''
+    );
+    expect(imports.filter((p) => /SettingsCenter|\$lib|\.\.?\/src/.test(p))).toEqual([]);
+    // 期望数组以**字面量**声明（不从产品推导）
+    const block = /export const SETTINGS_GROUP_IDS = \[([\s\S]*?)\] as const;/.exec(src)?.[1] ?? '';
+    expect([...block.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '')).toEqual([
+      ...SETTINGS_GROUP_IDS
+    ]);
   });
 });

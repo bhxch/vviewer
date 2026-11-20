@@ -1,0 +1,140 @@
+# 设置中心（SC 域：十四组导航 / 草稿双视图 / 导入导出 / 存储管理 / 组序守恒）— e2e 场景（SC-01~21）
+
+> 来源 spec `docs/superpowers/specs/2026-10-19-settings-center-design.md`（设置中心：全屏页 + 草稿语义 + 分组导航 + 导入导出 + 存储管理 + 关于分节）+ spec `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.3（P3 组一：SC-20/21 设置中心组序守恒，用户裁决 6）+ plan `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 19（`data-gid` 落地）/ Task 20（SC-20/21）。
+>
+> 脚本：`apps/web/e2e/b-settings-center.spec.ts`（SC-01~09）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21）。
+>
+> 编号段：`SC-`（Settings Center）。
+>
+> **2026-11-21 补（P3 组一缺口收口）**：SC-20/21 落点。此前本域**零域文档**（场景散在两个 spec 文件里）——本文件是该域的**首份**域文档，收录既有 SC-01~19 与本轮新增的 SC-20/21。
+
+## 1. 目的与来源
+
+本域钉**设置中心**（全屏 overlay `.vv-settings-center`，`role=dialog` name=设置）的六条语义主线：
+
+1. **骨架与双入口**（SC-01）：融合菜单「设置」/ Ctrl+, 两个入口开合同一页；左导航十四组定稿序（**组序守恒的判据在 SC-20/21**）。
+2. **草稿与双视图**（SC-02/13/18）：打开即深拷贝草稿；表单 ↔ JSON 共享同一草稿；非法 JSON 阻断（停留标错 + 文本不丢 + 应用拦截）；校验三分类（未知字段 / 类型不符 / clamp 截断）。
+3. **应用链与订阅链**（SC-03/12/17）：草稿 → `mergeDraftOnto` → `commit` → `saveSettings` 订阅链；应用时打开期间的**外部直写**不被整体写回覆盖；导出往返以文件为准重建未应用草稿。
+4. **导入导出**（SC-04/11/14）：合并 / 替换两路径、字段级 diff、高版本 `schemaVersion` 尽力合并告警、`settings` 缺失报错弹层。
+5. **脏态关闭三选**（SC-05/18）：Esc 与头部 ✕ 同一 `requestClose` 通道，脏态弹确认条（继续编辑 / 放弃并关闭 / 应用并关闭）。
+6. **存储管理与组序守恒**（SC-06/06-2/07/15/16 + **SC-20/21**）：存储七分类矩阵、关于分节的用量 / 持久化 / health 摘要；左导航 `data-gid` 序列与 e2e 期望清单一一对应。
+
+### 1.1 链路源码锚
+
+| 面 | 锚 |
+| --- | --- |
+| 设置中心组件 | `apps/web/src/lib/SettingsCenter.svelte`：`:60-69` 组序与稳定 id 注释、`:70-85` 十四组组表（`groups`）、`:87-88` `activeId` / `activeGroup`、`:96-101` `applied` / `draftBase` / `draft` 三快照、`:179-198` `doApply`（`mergeDraftOnto` → `commit` → `saveSettings` 订阅链）、`:200-202` `doDiscard`、`:210` `requestClose`、`:233` 导出文件构造、`:259` 导入 diff、`:263-273` 导入确认 → `doApply`、`:313` `onNavKeydown`、`:373-375` 应用 / 放弃 / 关闭钮、`:381-393` 左导航（`data-gid={g.id}` 在 `:387`）、`:614-648` 布局 CSS（`.vv-sc-body` / `.vv-sc-nav` / `.vv-sc-navitem`）、`:816-819` ≤600px 段导航宽 116px |
+| 分组导航 context | `apps/web/src/lib/settings/nav.ts:1-13`（`SETTINGS_NAV_KEY` / `useSettingsNav`；「关于 ↔ 存储与数据」两节互链） |
+| 组名目录值 | `apps/web/src/lib/i18n/catalogs/zh-CN/settings.ts:15-28` / `catalogs/en/settings.ts:14-27`（`settings.nav.*` 十四项，两侧同序） |
+| e2e 装置 | `apps/web/e2e/settings-center.ts`：`:20` `SETTINGS_ROOT`、`:23-27` `openSettings`、`:38-40` `gotoGroup`（**按组名**定位，仅供 zh locale 用例）、`:43-46` `applySettings`、`:49-52` `closeSettings` |
+| e2e 期望清单 | `apps/web/e2e/settings-groups.ts`：`:19-34` `SETTINGS_GROUP_IDS`（十四项，**独立于产品实现**）、`:40-44` `readSettingsGroupIds`（读 `.vv-sc-navitem` 的 `data-gid` 序列；`data-gid` 缺失兜底空串） |
+| 稳定标识符纪律 | `docs/design/frontend-conventions.md` §3.3（非显示用途一律用稳定标识符）、§5 边界⑩（组名 init 期 `t()` 不就地重渲） |
+| 组序依据 | spec `2026-10-19-settings-center-design.md:33`（九组定稿序：外观/字体/图表/布局/搜索与排除/自动刷新/计算/存储与数据/关于）+ 后续插入——语言与辅助功能（外观后）、代码视图（字体后）、打开方式（图表后）、网络资源（存储与数据后）、Markdown（打开方式后）→ 十四组 |
+
+## 2. 场景清单
+
+公共环境：default 套件（vite preview :4173）；断言面 = 设置中心 DOM（`.vv-settings-center` / `.vv-sc-navitem` / `.vv-sc-section`）、`localStorage.vviewer:settings`、IndexedDB kv 键面；**零外网**（SC-06 的网络字体经 `page.route` 拦截，SC-09 自起本地 release server）。
+
+| 编号 | 前置 | 步骤 | 期望 |
+| --- | --- | --- | --- |
+| SC-01 | 应用挂载完成（tabbar 可见） | 融合菜单「设置」条目开页 → 读左导航 → 切「字体」组 → Esc 关闭 → Ctrl+, 再开再关 | ① 全屏页 + `role=dialog` name=设置 双通道在位；② **左导航 `data-gid` 序列 = 十四项期望清单**（组序断言 2026-11-21 由手写中文组名数组翻转而来，见 §3.1）；③ 默认激活「外观」；④ 切组后字体节表单在位且激活项文本跟随；⑤ Esc 直关（无脏态）；⑥ Ctrl+, 二次开合 |
+| SC-02 | 开设置中心 | 外观组改代码主题 → 切 JSON 视图 → 填非法 JSON → 切表单 / 点应用 → 填合法 JSON → 应用 | ① 表单改动即时反映 JSON 视图；② 非法 JSON：停留 JSON 视图 + 标错可见 + **文本不丢** + 应用被拦截（面板仍在）；③ 合法 JSON 应用落盘 `themeMode=dark`；④ 应用后非脏 → Esc 直关 |
+| SC-03 | 开设置中心 | 外观暗色 + 字体代码字号 16 + 布局隐藏标签栏 → 一次应用 | ① 切组不丢草稿（脏态标「未应用」）；② 应用后三线同时生效：`html[data-theme-mode=dark]`、字号 CSS 变量 16px、`.vv-tabbar` 隐藏；③ 落盘三键齐；④ chromium 另断：左栏宽度输入 400 → 落盘 + `.vv-side` 实际变宽（mobile 视口左栏在抽屉内，不适用） |
+| SC-04 | 开设置中心 | 导入 merge 文件 → 导入 replace 文件 → 导入类型违规文件 | ① 合并：缺项保留现状（`themeMode` 仍 system）；② 替换：整体覆盖（`themeMode=light`，被合并写入的 `autoRefresh` 回落默认）；③ 类型违规：报错弹层含字段名，**不部分应用**（原值不动） |
+| SC-05 | 开设置中心 → 字体组 | 改界面字号 20（脏态）→ Esc → 继续编辑 → Esc → 放弃并关闭 → 重开改脏 → Esc → 应用并关闭 | ① 脏态 Esc 弹内联 `alertdialog`「未应用的修改」；② 继续编辑：留页、确认条关；③ 放弃并关闭：草稿丢弃、落盘值不动（键缺省回落默认 16）；④ 应用并关闭：草稿落盘 20 且字号 CSS 变量即时生效 |
+| SC-06 | 网络字体地址经 `page.route` 拦截返 WOFF2 | 加字体 → 选为代码字体族 → 应用 → 存储组查「挂载配置」行 → 清「网络字体」分类 → 回字体组 | ① 字体添加即时生效（CSS 变量 `--vv-code-font: "x"`）；② 挂载配置行禁用态（class + 清除钮 disabled）；③ 清除走确认面板（列明「槽位回落默认字体栈」）→ 即时回退（订阅链，无需再应用）；④ 字体组回退空态「暂无网络字体」；⑤ 清除后草稿相对新生效值显脏（I-2 如实显形）→ 走「应用并关闭」，**已删引用不复活**（落盘槽位保持 `''`） |
+| SC-06/2 | 开设置中心 → 字体组 | 改代码字号 16 → 应用 → 存储组清「设置」分类 | ① 清除走确认面板（列明「全部回落默认值」）→ **面板关闭**；② `localStorage.vviewer:settings` 键被删（回落 null）；③ 字号回落 DEFAULTS 13px |
+| SC-07 | `navigator.storage` mock（estimate 递增 / persisted=true）+ `sessionStorage.vv:server-health` 注入 | 开设置中心 → 关于组 | ① health 摘要四行（服务端版本 / 能力 / 搜索引擎 / 数据根）读会话缓存；② 用量行「1.3 MB / 64.7 MB」+ `usageDetails` 细分行（IndexedDB / caches）；③ 持久化状态行「已持久化」；④ 点「刷新」→ 用量递增（1.4 MB） |
+| SC-08 | 应用挂载完成 | 未开设置中心时查两个 select → 融合菜单「设置」开页 → 主题子菜单切「亮」 | ① 全局无「代码主题」「计算策略」两个 select（两下拉已迁入设置中心）；② 菜单「设置」指向设置中心；③ 亮暗快切保留（与设置中心双写同字段）：`html[data-theme-mode=light]` + 落盘 `themeMode=light` |
+| SC-09 | chromium only；`server/target/release/vviewer` 在位 | 独立 origin（:4183）自起 release server → 预置 SW + 设置 + 伪缓存 → 存储组「恢复出厂…」 | ① 确认面板措辞最强（「此操作不可恢复」）→ 执行 → 面板关闭并重载；② 设置回落默认（localStorage 键被删）；③ 字号回落 13px；④ 伪缓存被清 |
+| SC-10 | 真实 kroki.io 全部 abort（环境无关） | 图表组：30 类型模式网格 → 改 host + plantuml→source → 应用 → 打开 plantuml md → 改非法 host → 应用 | ① 模式网格 30 行（注册表全量），行=注册表 id；② plantuml 默认 kroki / graphviz 默认 local；「官方服务器」档仅 officialServer 类型出 option；③ 应用后落盘 `diagrams` 五键全形；④ source 模式文档级生效（无切换钮 + 源码面板展开 + 视图无 img）；⑤ 非法 host 不落盘，输入框立即回落空（读回归位） |
+| SC-11 | 预置 `fonts.codeSize=16` + `diagrams.modes.plantuml=kroki` | 导入只携 `fonts.uiSize` 的文件 → 再导入只携 `diagrams.modes.graphviz` 的文件 | ① 节内单字段覆盖、其余字段保留（`codeSize` 仍 16）；② 字段级 diff 行可见（`fonts.uiSize: 16 → 20`）；③ `modes` **增量合并**（graphviz 新增、plantuml 保留） |
+| SC-12 | 开设置中心 | 草稿两笔变更（暗色 + 代码字号 27）→ 打开期间外部直写 `autoRefresh=false` → 应用 | ① 脏态照常（外部直写不重置草稿）；② 应用后三方共存：草稿变更写入 + 外部字段保留（**整体写回会复活 true**，故断言 false） |
+| SC-13 | 开设置中心 → JSON 视图 | 填「未知字段 + 类型不符 + 超范围」三错 → 修一处再应用 | ① 三条问题全量收集且各自可见（字段路径 + 消息文案）；② 标错期间停留 JSON 视图；③ 修成界内小数后放行，落值四舍五入（27.6 → 28） |
+| SC-14 | 开设置中心 | 导入 `schemaVersion=2` 文件 → 导入缺 `settings` 的文件 | ① 高版本：警告注记可见（`schemaVersion 2 > 1`）但**不阻断**，尽力合并后应用；② 缺 `settings`：报错弹层（alertdialog）含「缺少 settings 对象」，**不部分应用**（原值不动） |
+| SC-15 | kv 直构三键（`workspaces` / `tabs` / `dirHandle`） | 存储组：清「会话快照」→ 清「目录授权句柄」 | ① 会话快照行用量非占位；② 清会话确认文案列明「目录授权句柄保留」→ 清两键、句柄键不动；③ 清句柄 → kv 全空（会话键不被连带复活） |
+| SC-16 | 外观组导入主题 + 暗色槽引用 → 存储组清「导入主题」→ 伪缓存两类 | 清导入主题 → 清运行时缓存 → 收尾 Esc | ① 清导入主题确认文案含「回落「默认」」→ 引用实时回落 default（订阅链）+ 条目数归零；② 清运行时缓存：**普通缓存清、precache 保留**（区分断言）；③ 清除改了 applied 而草稿未动 → Esc 弹确认条 → 放弃并关闭，落盘保持回落 |
+| SC-17 | 预置 `autoRefresh=false` | 导出 → 制造未应用草稿（暗色）→ 导入同一文件 | ① 导出文件名 `vviewer-settings-YYYYMMDD.json`、内容 = `schemaVersion` + `exportedAt` + `settings` 全形；② 导入以文件为准**重建草稿**（未应用改动不残留），主题回落文件值，`html[data-theme-mode]` 同步回落 |
+| SC-18 | 开设置中心 → 字体组改脏 | Esc 连按 → 继续编辑 → 切组 → 头部 ✕ | ① Esc 弹确认条后连按**不绕过、不误关**；② 继续编辑后条关；③ **切组不弹确认**、脏态跨组保留；④ 头部 ✕ 与 Esc 同一通道（同样弹确认）；⑤ 放弃并关闭后落盘值不动 |
+| SC-19 | 预置 2000 条排除规则（大 draft） | 开面板 → 九组逐组切换 → JSON 视图 → 回表单 | ① 打开 <2s；② 九组逐组切换整轮 <4s（每步断言激活项文本）；③ JSON 视图序列化全量文本（>50000 字符）+ 行号栏 >2000 行，回切表单 <4s（**宽松上界冒烟**，非性能承诺） |
+| **SC-20** | 开设置中心（zh 态） | 读 `data-gid` 序列 → 切四组 → 语言组切 en → 应用 → 关闭 → **重开面板** → 再读序列 | ① 首次序列 = 期望清单；② 切组不改变分组项集合；③ 重开后组名翻英（`Language & accessibility`）+ `html[lang]=en`（**证明面板确实以 en 重新挂载**）；④ 两次序列**相等**且都等于期望清单 |
+| **SC-21** | 开设置中心 | 读 `data-gid` 序列 → 与 e2e 期望清单对账 → 读期望清单模块源码 | ① 严格相等（顺序 + 内容）；② 两侧各自无重复 id；③ 双向包含（产品多出的 / 期望多出的均为空）；④ 无空 id（`data-gid` 缺失兜底空串）；⑤ **期望清单来源独立于产品实现**（模块 import 面不含产品侧、期望数组以字面量声明） |
+
+### 2.1 恒真性自查（关键断言对应的「产品改动会打红」）
+
+本域既有断言的翻红路径写在各用例注释内（锚点逐条随代码演进）；下表只列**组序守恒面**（SC-01 翻转后的断言 + 本轮新增的 SC-20/21）。
+
+| 断言 | 什么产品改动会让它变红 |
+| --- | --- |
+| SC-01 `data-gid` 序列 = 期望清单 | 新增 / 删除 / 换序任一分组 → 序列与清单不再相等 → 红（人工同步清单，**不会静默漂移**）；产品删掉 `data-gid` 属性 → 读取兜底空串 → 红 |
+| SC-20 首次序列 = 期望清单 | 同上（与 SC-01 同源断言，跨文件双保险） |
+| SC-20 切组后序列不变 | 导航改成「按激活项过滤分组项」（只渲染当前组及邻组）→ 序列变短 → 红 |
+| SC-20 重开后组名翻英 | 组名改 `t()` 为**响应式**（`groups` 改 `$derived`）→ 本断言仍绿（增强不误红）；反过来，**面板未重开**（重开通道坏掉 / 关闭未卸载）→ 组名仍是中文 → 红（实测探针见 §3.2） |
+| SC-20 两次序列相等 | 组表在会话中被改写（按 locale / 按最近使用重排）→ 两次读数不等 → 红 |
+| SC-21 严格相等 | 期望清单与产品任一侧漂移 → 红（实测探针见 §3.3） |
+| SC-21 无重复 | 产品给两个分组同 id（或期望清单写重）→ 重复计数不等 → 红 |
+| SC-21 无缺漏（双向包含） | 产品多出未登记分组 / 期望清单多写了不存在的分组 → 对应侧非空 → 红 |
+| SC-21 无空 id | 产品漏挂 `data-gid` → 读取兜底空串 → 红 |
+| SC-21 期望清单来源独立 | 期望清单模块改为从产品侧 import 组表（或期望数组改由产品推导）→ import 面 / 字面量声明两条断言红 |
+
+## 3. 验收行为
+
+### 3.1 SC-01 的翻转面（**有意翻转**，D20 口径登记在案的先例）
+
+- **原断言**：手写中文组名数组 `toEqual(['外观','语言与辅助功能',…14 项])`。
+- **翻转后**：读左导航按钮的 `data-gid` 序列，与 e2e 侧独立清单 `SETTINGS_GROUP_IDS` 比对（`apps/web/e2e/settings-groups.ts`）。
+- **翻转理由**：组名走 `t()`，**随 locale 变**（会话内切语言组名不就地重渲，重开面板才翻英——frontend-conventions §5 边界⑩）→ 钉中文组名的断言在 en locale 下必假红；且中文组名与产品组表**双写**，新增分组时断言更新点散落在断言体内。
+- **配套产品改动**（Task 19，commit `8a372e9`）：`SettingsCenter.svelte:387` 给导航按钮挂 `data-gid={g.id}`——**稳定标识符**（非显示用途，frontend-conventions §3.3），不随 locale 变。
+- **组序依据不变**：十四组定稿序 = spec `2026-10-19-settings-center-design.md:33` 的九组 + 五次明示插入（见 §1.1 末行）。
+- **翻转不弱化产品语义**：改的是**断言的判别口径**（显示串 → 稳定 id），不是改产品的组序或组集；期望清单与产品组表**互不引用**（产品组表在 `.svelte` 局部常量内，e2e 侧读不到），故新增分组必红、不会自我循环。
+
+### 3.2 SC-20 的组序守恒口径与 locale 交互
+
+- **判据**：`data-gid` 序列在「切组」与「切 locale」两种操作后恒等，且等于 e2e 期望清单。
+- **E11（挂载期取值）**：组名是 `groups` 常量数组的 **init 期 `t()` 取值**（`SettingsCenter.svelte:60-69` 注释自陈）→ 会话内切语言组名**不就地重渲**，必须**关闭并重开面板**（或 reload）才翻英。SC-20 据此复刻操作序：语言组切 en → 应用 → 关闭 → 重开 → 再读。
+- **非恒真保证**：重开后断言组名已翻英（`Language & accessibility`）且 `html[lang]=en` —— 若面板没真正重开（关闭未卸载 / 重开通道坏掉），该断言红，序列恒等不会退化成恒真。
+  - **实测探针（2026-11-21）**：临时删掉重开面板那一步 → SC-20 在「组名翻英」断言处即红（`Expected: "Language & accessibility"` / `element(s) not found`），双 project 均红。
+- **跨 locale 的定位口径**：en locale 下 `gotoGroup`（`e2e/settings-center.ts:38-40`，按**组名**匹配）失效 → 本域改用 `[data-gid="…"]` 定位（`gotoGroupById`），并断言激活项的 `data-gid` 同步（避免「点了没生效」被后续序列断言吞掉）。
+
+### 3.3 SC-21 的结构性断言与其边界
+
+- **为什么不是「新增组后守卫自动跟随」**：断言「新增一个组后 `data-gid` 序列断言会红」不可行——测试不能改产品（e2e 不得改产品代码）。故改为**结构性断言**：期望 id 数组 **等于** 产品 `data-gid` 序列，且期望数组的来源是**独立于 `SettingsCenter.svelte` 的一处常量**（`apps/web/e2e/settings-groups.ts`）。
+- **五条断言**：① 严格相等（顺序 + 内容）；② 两侧各自无重复；③ 双向包含（无缺漏 / 无多出）；④ 无空 id（`data-gid` 缺失时读取兜底空串）；⑤ 来源独立性（模块 import 面不含产品侧模块 + 期望数组以**字面量**声明）。
+- **实测探针（2026-11-21）**：
+  - 把期望清单里的 `fonts` / `code` 换序 → SC-20 与 SC-21 双双在「序列 = 期望清单」断言处红（双 project 各红一次 + 重试一次）。
+  - 给期望清单模块加一行 `import { SETTINGS_NAV_KEY } from '../src/lib/settings/nav';` → SC-21 在「来源独立性」断言处红。
+- **已知边界**：第⑤条是**源码文本级**的结构守卫（扫 import 语句与字面量声明），能挡住「期望清单改为从产品推导」，但不是形式化的独立性证明；产品组表若日后被抽到**可被 e2e import** 的独立模块，则该守卫的适用性需重评（届时的正确形态是继续坚持「期望清单人肉维护、与产品组表互不引用」）。
+
+## 4. 环境与数据
+
+### 4.1 环境
+
+| 项 | 值 |
+| --- | --- |
+| 套件 | `apps/web/e2e/b-settings-center.spec.ts`（SC-01~09）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21） |
+| project | chromium（桌面 1280）+ mobile（375×667 hasTouch）；**SC-09 限 chromium**（自起独立 origin 实例，且需 release 二进制），其余双 project 跑 |
+| 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`） |
+| 外网依赖 | **零**（SC-06 的网络字体经 `page.route` 拦截返本地 WOFF2 base64；SC-10 的 kroki.io 全量 abort；SC-09 自起本地 release server :4183） |
+| 用例规模 | 22 个场景（SC-01~09 十条 + SC-10~21 十二条）× 2 project = 44 个 test；定向门禁实测 **43 passed / 1 skipped**（唯一的 skip 是 SC-09 的 project 级取舍：mobile 不跑独立 origin 实例） |
+| 装置 | `e2e/settings-center.ts`（开页 / 切组 / 应用 / 关闭）、`e2e/settings-groups.ts`（期望清单 + `data-gid` 序列读取）、`e2e/tabbar-menu.ts`（融合菜单）、`e2e/b-markdown-html-docs-helpers.ts`（`injectDir` / `openTreeFile`，SC-10 注入 md 源） |
+| 定向门禁 | `node .temp/e2e-gate/run.mjs --label p3-sc --spec e2e/b-settings-center.spec.ts --spec e2e/b-settings-center-deep.spec.ts --no-build`（门禁执行器为本机工具，不入库——`.temp/` 在 `.gitignore`） |
+
+### 4.2 夹具与数据
+
+| 数据 | 规格 | 用于场景 |
+| --- | --- | --- |
+| `sc10-plantuml.md` | ```plantuml``` 围栏图（source 模式文档级生效的载体） | SC-10 |
+| `vviewer:settings` 直写 | 预置 `fonts.codeSize=16` / `diagrams.modes.plantuml=kroki` / `excludedPatterns` 2000 条 / `autoRefresh=false` / `themeMode` | SC-11/12/16/17/19 |
+| kv 直构种子 | `workspaces` / `tabs` / `dirHandle` 三键（`seedKv` 自带五 store 幂等补建） | SC-15 |
+| `navigator.storage` mock | `estimate` 递增 + `persisted=true` + `persist=true` | SC-07 |
+| `sessionStorage.vv:server-health` | `{version, capabilities, searchEngine, roots}` 注入 | SC-07 |
+| 伪运行时缓存 | `caches.open('vv-sc16-runtime')` + `workbox-precache-sc16-fake` 两类名 | SC-16 |
+| 导入文件 | `{schemaVersion, exportedAt, settings}` 形（`exportFile` 局部构造，`schemaVersion` 可调） | SC-04/11/13/14/16/17 |
+
+### 4.3 边界与注意事项
+
+1. **组名定位只供 zh locale**：`gotoGroup`（按组名匹配）在 en locale 下失效 → 跨 locale 用例一律用 `data-gid`（本域新增的 `gotoGroupById`）。既有 zh locale 用例沿用 `gotoGroup` 不动。
+2. **`data-gid` 是唯一稳定判别口**：组名（显示串）随 locale 变、`groups` 组表在 `.svelte` 局部常量内 e2e 读不到 → 任何新增的跨 locale 断言都应取 `data-gid`（frontend-conventions §3.3）。
+3. **期望清单是人工同步点**：新增 / 删除 / 换序分组必须同步 `apps/web/e2e/settings-groups.ts`，否则 SC-01 与 SC-20 同时红（这是**设计意图**，不是缺陷）。
+4. **SC-09 的独立 origin**：自起 release server 于 :4183 并用独立临时目录，避免 SW 注销 / 清缓存波及 4173 共享源的并行用例；无 release 二进制时跳过（HL-04/2 先例）。
+5. **本域零产品改动面（2026-11-21，SC-20/21）**：本轮只新增用例与文档，`data-gid` 的产品改动在 Task 19 已落地（commit `8a372e9`）→ 不新增 UI 元素、不改类名（`.vv-*` e2e 锚不动），无需语义清单新登记条目。
