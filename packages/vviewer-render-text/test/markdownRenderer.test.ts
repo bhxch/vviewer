@@ -201,7 +201,12 @@ describe('markdownRenderer——超大输入降级（F2）', () => {
     const target = document.createElement('div');
     const instance = await markdownRenderer.render(big, target, SOURCE, DET);
     expect(target.querySelector('.vv-error-card')).not.toBeNull();
-    expect(target.textContent).toContain('文件过大');
+    // 降级卡文案走注入缝（i18n 域 markdown）：包内缺省为英文（apps/web 与 apps/vscode
+    // 恒注入各自目录值，zh 目录值与被替换的中文字面量逐字节等价 → zh locale 渲染输出
+    // 零变化）。断言由中文锚翻成包内英文缺省（翻转面登记于 Task 23 提交描述）。
+    expect(target.querySelector('.vv-error-title')?.textContent).toBe(
+      'File is too large, degraded display'
+    );
     expect(target.querySelector('.vv-code-pre')).not.toBeNull(); // 代码/纯文本视图承接
     expect(target.classList.contains('vv-markdown')).toBe(false); // 富文本管线未走
     expect(target.classList.contains('vv-degraded')).toBe(true);

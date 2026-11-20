@@ -39,6 +39,11 @@ export {
   getMarkdownImageResolver,
   setDiagramOptions,
   getDiagramOptions,
+  // 降级卡文案族注入缝（i18n：包内英文缺省 + 注入缝；与 render-text 并列包，缝不共用）
+  markdownDegradedCardTitleText,
+  setMarkdownDegradedCardTitleText,
+  markdownDegradedCardDetailText,
+  setMarkdownDegradedCardDetailText,
   // 相对链接站内导航（spec D §3.2）：双注入缝 + 分类/接管纯函数与契约类型
   setRelativeLinkResolver,
   getRelativeLinkResolver,

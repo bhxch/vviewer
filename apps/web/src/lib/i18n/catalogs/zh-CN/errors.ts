@@ -47,6 +47,17 @@ export const messages = {
   'errors.card.diagramOversizeDetail':
     '文件超过 {size}MB，图表渲染已跳过（避免长时间阻塞），已降级为源码视图。',
 
+  // —— 错误卡族 · markdown 域（errors.card.mdDegraded*：超大输入降级为纯文本视图）——
+  // 包内形态：@bhxch/vviewer-markdown 零 i18n 依赖，包内英文缺省 + 注入缝（apps/web
+  // 装配时经 viewer.ts 注入 getter，构造时刻现取当下 locale）。本目录值与被替换的
+  // 包内中文字面量**逐字节等价**（frontend-conventions §3.2）→ zh locale 渲染输出零
+  // 变化，既有 e2e 中文锚不翻。降级视图标签（本包恒为「纯文本视图」）属包内显示标签
+  // 族，遗留 L1，不在本域。缝归属：markdown 与 render-text / render-media 是并列包，
+  // 缝不共用（故键名与 render-text 的 degraded* 区分）。
+  'errors.card.mdDegradedTitle': '文件过大，已降级显示',
+  'errors.card.mdDegradedDetail':
+    '文件超过 {size}MB，富文本渲染已跳过（避免长时间阻塞），已降级为纯文本视图。',
+
   // —— 高亮链（errors.highlight.*：computeResult 兜底 / highlightClient /
   //    highlightRouter 远程高亮错误）——
   'errors.highlight.remoteFailed': '远程高亮失败',

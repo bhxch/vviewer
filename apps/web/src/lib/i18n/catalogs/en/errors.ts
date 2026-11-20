@@ -35,6 +35,15 @@ export const messages = {
   'errors.card.diagramOversizeDetail':
     'File exceeds {size}MB, diagram rendering was skipped (to avoid blocking), degraded to source view.',
 
+  // —— 错误卡族 · markdown 域（errors.card.mdDegraded*：超大输入降级为纯文本视图）——
+  // 包内形态：@bhxch/vviewer-markdown 零 i18n 依赖，包内英文缺省 + 注入缝（apps/web
+  // 装配时经 viewer.ts 注入 getter）——本域给出 en 侧渲染值（zh 侧逐字节等价于被替换
+  // 的中文字面量，见 zh-CN/errors.ts 同段注释）。降级视图标签（本包恒为「纯文本视图」）
+  // 属包内显示标签族，遗留 L1——本域只 i18n 化句式不 i18n 化标签本体。
+  'errors.card.mdDegradedTitle': 'File is too large, degraded display',
+  'errors.card.mdDegradedDetail':
+    'File exceeds {size}MB, rich text rendering was skipped (to avoid blocking), degraded to plain text view.',
+
   // —— 高亮链（errors.highlight.*：computeResult 兜底 / highlightClient /
   //    highlightRouter 远程高亮错误）——
   'errors.highlight.remoteFailed': 'Remote highlighting failed',

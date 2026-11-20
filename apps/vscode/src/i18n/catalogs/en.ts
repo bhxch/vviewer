@@ -52,6 +52,11 @@ export const en: EnMessages = {
   'errors.card.diagramOversizeTitle': 'Diagram file is too large, degraded display',
   'errors.card.diagramOversizeDetail':
     'File exceeds {size}MB, diagram rendering was skipped (to avoid blocking), degraded to source view.',
+  // 错误卡族 · markdown 域（超大输入降级为纯文本视图的提示卡；包内英文缺省 + 注入缝，
+  // 扩展侧恒注入本目录值；{size} = 大小门阈值（MB））
+  'errors.card.mdDegradedTitle': 'File is too large, degraded display',
+  'errors.card.mdDegradedDetail':
+    'File exceeds {size}MB, rich text rendering was skipped (to avoid blocking), degraded to plain text view.',
   'errors.link.openExternalFailed': 'Failed to open the external link',
   'errors.common.unknown': 'An unknown error occurred'
 };

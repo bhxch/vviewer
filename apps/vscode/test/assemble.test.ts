@@ -13,7 +13,9 @@ import {
   getMarkdownImageResolver,
   getRelativeLinkOpener,
   getRelativeLinkResolver,
-  getResolveRemoteBase
+  getResolveRemoteBase,
+  markdownDegradedCardDetailText,
+  markdownDegradedCardTitleText
 } from '@bhxch/vviewer-markdown';
 import { getExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { getPdfWorkerUrl } from '@bhxch/vviewer-render-doc';
@@ -199,6 +201,16 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     expect(seams.diagramOversizeCardTitleText()).toBe('t:errors.card.diagramOversizeTitle');
     expect(diagramOversizeCardDetailText(10)).toBe(seams.diagramOversizeCardDetailText(10));
     expect(seams.diagramOversizeCardDetailText(10)).toBe('t:errors.card.diagramOversizeDetail');
+  });
+
+  // ⑨''' markdown 错误卡族文案缝（i18n Task 23 域 markdown）：包内英文缺省 + 注入缝，
+  // 扩展恒注入本目录值——断言「注入后取到目录值」（不接即扩展侧回落英文缺省）。
+  it('⑨3 markdown 错误卡族文案缝（注入后取到扩展目录值）', () => {
+    const { seams } = assembleViewer(makeDeps());
+    expect(markdownDegradedCardTitleText()).toBe(seams.markdownDegradedCardTitleText());
+    expect(seams.markdownDegradedCardTitleText()).toBe('t:errors.card.mdDegradedTitle');
+    expect(markdownDegradedCardDetailText(20)).toBe(seams.markdownDegradedCardDetailText(20));
+    expect(seams.markdownDegradedCardDetailText(20)).toBe('t:errors.card.mdDegradedDetail');
   });
 
   it('⑩ setPdfWorkerUrlProvider（注入后取到 worker URL——不接即 pdf 渲染死）', () => {

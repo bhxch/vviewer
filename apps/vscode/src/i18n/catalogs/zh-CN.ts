@@ -52,6 +52,12 @@ export const zhCN = {
   'errors.card.diagramOversizeTitle': '图表文件过大，已降级显示',
   'errors.card.diagramOversizeDetail':
     '文件超过 {size}MB，图表渲染已跳过（避免长时间阻塞），已降级为源码视图。',
+  // 错误卡族 · markdown 域（超大输入降级为纯文本视图的提示卡；包内英文缺省 + 注入缝，
+  // 扩展侧恒注入本目录值；降级视图标签（本包恒为「纯文本视图」）属包内显示标签族，
+  // 遗留 L1——本目录只 i18n 化句式不 i18n 化标签本体）
+  'errors.card.mdDegradedTitle': '文件过大，已降级显示',
+  'errors.card.mdDegradedDetail':
+    '文件超过 {size}MB，富文本渲染已跳过（避免长时间阻塞），已降级为纯文本视图。',
   'errors.link.openExternalFailed': '无法打开外部链接',
   'errors.common.unknown': '发生未知错误'
 } as const;

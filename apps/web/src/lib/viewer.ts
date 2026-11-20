@@ -13,6 +13,8 @@ import {
   markdownRenderer,
   setMarkdownBackend,
   setMarkdownImageResolver,
+  setMarkdownDegradedCardTitleText,
+  setMarkdownDegradedCardDetailText,
   setRelativeLinkResolver,
   setRelativeLinkOpener,
   setDiagramOptions,
@@ -116,6 +118,17 @@ setDegradedCardDetailText((size, mode) => t('errors.card.degradedDetail', { size
 setDiagramFailureCardTitleText(() => t('errors.card.diagramFailedTitle'));
 setDiagramOversizeCardTitleText(() => t('errors.card.diagramOversizeTitle'));
 setDiagramOversizeCardDetailText((size) => t('errors.card.diagramOversizeDetail', { size }));
+
+// markdown 错误卡族文案注入（i18n Task 23 域 markdown，errors 域）：超大输入降级为
+// 纯文本视图的提示卡标题 / detail 此前是包内中文字面量——现改为「包内英文缺省 +
+// 注入缝」，本块注入 zh/en 目录值（getter 形态 → 构造时刻现取当下 locale）。zh 目录值
+// 与被替换的字面量逐字节等价 → zh locale 渲染输出零变化（既有 e2e 中文锚不翻）。
+// 降级视图标签（本包恒为「纯文本视图」）属包内显示标签族，遗留 L1，本族只 i18n 化
+// 句式不 i18n 化标签本体。
+// 缝归属：markdown 与 render-text / render-media 是并列包，各有各的 setter，缝不共用
+// （故键名与 render-text 的 degraded* 区分）。
+setMarkdownDegradedCardTitleText(() => t('errors.card.mdDegradedTitle'));
+setMarkdownDegradedCardDetailText((size) => t('errors.card.mdDegradedDetail', { size }));
 
 /** 图表文件 server 分支的远端调用通道（DiagramFileRenderOpts.remoteCall 执行缝）：
  * md 管线同源的 computeRouter 描述缝（{url, headers}，与 setDiagramOptions 注入点

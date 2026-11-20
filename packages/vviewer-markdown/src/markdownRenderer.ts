@@ -752,6 +752,53 @@ export interface MarkdownRenderer {
   ): Promise<MarkdownRenderedInstance | MarkdownDegradedInstance | { destroy(): void }>;
 }
 
+// ---------- 降级卡文案族注入缝（i18n：包内保持零 i18n 依赖） ----------
+//
+// 形态照 vviewer-render-text code/index.ts 与 core dispatch/errorRenderer.ts 的错误卡
+// 文案族缝：包内**英文缺省** + `setXxxText(getter | null)` setter 缝 + 稳定访问函数；
+// apps/web 与 apps/vscode **两端各注入各自目录值**（包内英文只是独立消费方的缺省，
+// 对齐 frontend-conventions §5 边界⑥）。zh 目录值与被替换的中文字面量**逐字节等价**
+// （§3.2）→ zh locale 渲染输出零变化，既有 e2e 中文锚不翻。
+//
+// 缝归属：本包与 vviewer-render-text / vviewer-render-media 是**并列包**，缝**不共用**
+// （各有各的 setter）——见 spec §8.4「缝的分包归属」条。故 setter 名带 Markdown 前缀
+// （与 render-text 的 setDegradedCardTitleText 区分，避免装配层同名导入撞车）。
+//
+// 范围（spec M1）：本族只收**错误卡内**的文案（标题 / detail）。降级视图标签（本包
+// 固定为「纯文本视图」，属包内显示标签族，遗留 L1）与图表失败原因 message 属包内
+// 显示标签 / 错误 message 族，不在本族。
+
+const MARKDOWN_DEGRADED_CARD_TITLE_DEFAULT = (): string => 'File is too large, degraded display';
+let markdownDegradedCardTitleTextImpl: () => string = MARKDOWN_DEGRADED_CARD_TITLE_DEFAULT;
+
+/** 降级卡标题文案（「文件过大，已降级显示」）。 */
+export function markdownDegradedCardTitleText(): string {
+  return markdownDegradedCardTitleTextImpl();
+}
+
+/** 注入降级卡标题文案 getter（传 null 恢复缺省）。 */
+export function setMarkdownDegradedCardTitleText(getter: (() => string) | null): void {
+  markdownDegradedCardTitleTextImpl = getter ?? MARKDOWN_DEGRADED_CARD_TITLE_DEFAULT;
+}
+
+const MARKDOWN_DEGRADED_CARD_DETAIL_DEFAULT = (sizeMb: number): string =>
+  `File exceeds ${sizeMb}MB, rich text rendering was skipped (to avoid blocking), degraded to plain text view.`;
+let markdownDegradedCardDetailTextImpl: (sizeMb: number) => string =
+  MARKDOWN_DEGRADED_CARD_DETAIL_DEFAULT;
+
+/**
+ * 降级卡 detail 文案（sizeMb = 大小门阈值（MB）——本包降级目标恒为纯文本视图，
+ * 该标签属包内显示标签族，遗留 L1，本族只 i18n 化句式）。
+ */
+export function markdownDegradedCardDetailText(sizeMb: number): string {
+  return markdownDegradedCardDetailTextImpl(sizeMb);
+}
+
+/** 注入降级卡 detail 文案 getter（传 null 恢复缺省）。 */
+export function setMarkdownDegradedCardDetailText(getter: ((sizeMb: number) => string) | null): void {
+  markdownDegradedCardDetailTextImpl = getter ?? MARKDOWN_DEGRADED_CARD_DETAIL_DEFAULT;
+}
+
 /**
  * 内置超大文件降级视图（纯文本）：形态对齐 render-text renderDegradedCode 的
  * 提示卡结构（vv-error-card vv-oversize-card），内容区为单个 plain pre（无虚拟
@@ -769,10 +816,10 @@ function degradedPlainText(
   card.className = 'vv-error-card vv-oversize-card';
   const title = document.createElement('div');
   title.className = 'vv-error-title';
-  title.textContent = '文件过大，已降级显示';
+  title.textContent = markdownDegradedCardTitleText();
   const detail = document.createElement('div');
   detail.className = 'vv-error-detail';
-  detail.textContent = `文件超过 ${MARKUP_MAX_BYTES / 1024 / 1024}MB，富文本渲染已跳过（避免长时间阻塞），已降级为纯文本视图。`;
+  detail.textContent = markdownDegradedCardDetailText(MARKUP_MAX_BYTES / 1024 / 1024);
   const nameEl = document.createElement('div');
   nameEl.className = 'vv-error-meta';
   nameEl.textContent = name;
