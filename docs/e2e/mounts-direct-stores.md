@@ -46,10 +46,11 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
 | prefix 语义 | `directS3.ts:732-741`（`objectKey` / `listPrefixOf`，挂载前缀回补）、`directDav.ts:149-158`（`collectionUrl` / `resourceUrl`） |
 | storeId 身份 | `directS3.ts:570-573`（`s3DirectStoreId`：endpoint/bucket/prefix/pathStyle 入 hash，不含凭据与 label）、`directDav.ts:124-127`（`davDirectStoreId`：endpoint/prefix） |
 | 失败态呈现 | `apps/web/src/lib/FileTree.svelte:31-57`（源级 `listChildren` 失败 → 状态栏一次性提示，该源为空列表不拖垮其他源） |
-| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`）、`zh-CN/mounts.ts:189-192`（`{label}请求失败: HTTP {status}{detail}` / `WebDAV 请求失败: HTTP {status}{detail}` / `WebDAV 直连失败：服务器 CORS 未配置或网络不可达` / `（认证失败：检查用户名/密码）`）、`:85`（`连接失败：{error}`） |
+| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`）、`zh-CN/mounts.ts:201-204`（`{label}请求失败: HTTP {status}{detail}` / `WebDAV 请求失败: HTTP {status}{detail}` / `WebDAV 直连失败：服务器 CORS 未配置或网络不可达` / `（认证失败：检查用户名/密码）`）、`:91`（`连接失败：{error}`） |
 | 注入缝 | `apps/web/src/lib/mountsSync.ts:65-100`（`setHttpFailedText` / `setDavHttpFailedText` / `setDavAuthHintText` / `setS3VirtualHostIpText` / `setS3TruncatedText` / `setS3PaginationLimitText` 装配） |
 | 重试入口 | `apps/web/src/lib/TabBarMenu.svelte:221`（`manualRefresh`）→ `apps/web/src/lib/tabsModel.svelte.ts:435`（`refreshPaths`）→ `:652`（`storeRevisions` 分桶自增）→ `AppShell.svelte:847-849`（`treeKey` 聚合）→ `{#key treeKey}` 重建 FileTree |
-| 记录变更 | `apps/web/src/lib/MountsManager.svelte:272-316`（`submitForm`：direct 分支 `old.id !== rec.id` → `deleteMount(old.id)` → `saveDirectMount(rec)` → `releaseDirectMountStore(rec.id)`）、`:356-396`（`removeRecord`：删除只摘记录面，运行中 tab 不中断） |
+| 探测留痕（挂载侧常驻面） | `apps/web/src/lib/mountsSync.ts:197`（`DirectMountRecord.lastProbe` 记录面）、`:392-399`（`saveDirectMountProbe`：先读后写合并落盘）、`apps/web/src/lib/mountsManager.ts:414-421`（`MountRowState` error 态）、`:498-506`（直连行状态派生）、`apps/web/src/lib/MountsManager.svelte:364-383`（探测结果落盘）、`:732-739`（状态列徽标钮）、`:768-777`（行内详情块） |
+| 记录变更 | `apps/web/src/lib/MountsManager.svelte:275-318`（`submitForm`：direct 分支 `old.id !== rec.id` → `deleteMount(old.id)` → `saveDirectMount(rec)` → `releaseDirectMountStore(rec.id)`）、`:455-495`（`removeRecord`：删除只摘记录面，运行中 tab 不中断） |
 | 占位回落 | `apps/web/src/lib/AppShell.svelte:1165-1196`（`addPlaceholderTab`：记录缺失 → 文件 tab 落占位，read 抛错 → 错误卡片） |
 | git 可用性探测 | `apps/web/src/lib/ViewerPane.svelte:1076` → `apps/web/src/lib/git/gitProbe.ts:60/68-70`（渲染完成后对一切来源读一次 `.git/HEAD`） |
 | 越层防御 | `directS3.ts:771`（目录标记对象丢弃）、`:774`（嵌套 key 取末段）、`:787`（越层 CommonPrefix 丢弃）、`directDav.ts:201`（目录双信号） |
@@ -196,7 +197,37 @@ core 包内英文缺省供独立消费。
 - 回归锚：MMX-10（打开态改 prefix → 旧 tab 关闭 + 旧树源消失 + 状态栏提示）。
   MMX-06 保留「旧记录清理 / 新记录入册 / id 变更 / 新记录生效」面。
 
-### 3.4 已知空白（未覆盖）
+### 3.4 探测结果常驻（lastProbe 落盘，挂载行状态列）
+
+行内「测试」的探测结果此前**只活在管理页组件内存**（`MountsManager.svelte` 的
+`rowProbes`）——面板一关就失，用户事后无从判断「这个挂载到底通没通」；而
+「打开」链上的失败又只在树源行有 4s 一次性提示（MMX-01/07/08 形态），提示
+过后**再无痕迹**。本轮补常驻承载（红线 I「绝不静默截断」的挂载侧载体）：
+
+- **记录面**：`DirectMountRecord` 加可选字段 `lastProbe?: { ok: boolean;
+  message: string; at: number }`。IndexedDB `mounts` store 是 out-of-line 键
+  （记录体自由 JSON）→ **无 DB 版本迁移**；旧记录无该字段 = 从未探测（**不得
+  默认当成功**）。
+- **写入点**：仅**行内「测试」**（已存直连记录）落盘；表单内「测试连接」
+  （`runProbe`，未落库的草稿）**不落盘**——MMX-04/MMX-05 的表单探测语义不变。
+  落盘走 `saveDirectMountProbe`（**先读后写**合并 `lastProbe`：不 put 探测发起
+  时的旧快照，否则探测期间的并发编辑会被整体回滚）。
+- **状态列**：直连行状态由恒 `direct` 改为派生——`lastProbe.ok === false` →
+  `error` 态（`.vv-mm-state[data-state='error']` + 状态列徽标钮）；探测成功或
+  从未探测 → `direct` 态（**复位语义**：一次成功探测即抹掉旧失败留痕）。
+- **编辑不抹留痕**：编辑挂载（改名/换凭据，**同 id**）**不是**复位路径——
+  `draftToDirectRecord`（`mountsManager.ts`）在同 id 时保留 `lastProbe`（否则
+  失败留痕会在「改个名」后凭空消失，与「复位 = 一次成功探测」自相矛盾）；id 变了
+  （换目标，旧记录在提交侧被删）则留痕**不随迁**（新目标从未探测过）。
+- **文案快照**：`message` 是**事件时刻 locale 快照**，locale 切换不回写（与
+  对账 `lastError` 同口径，frontend-conventions §5 边界⑤）。
+- **留痕详情**：点状态列徽标 → 行内展开错误卡 inline 变体
+  （`.vv-error-card--inline`，semantic-components.md §4 登记条目）——与树源行侧
+  同形态（行内展开、非浮层、无 z-index）。
+- **e2e 归属**：常驻判据（关闭面板再开状态列仍在）落**源级错误留痕域**
+  （`TSE-05`，计划 Task 14），本域 MMX 场景不重复覆盖。
+
+### 3.5 已知空白（未覆盖）
 
 - **直连 30s 超时文案**（`mounts.err.directTimeout`「直连请求超时（30s）: {url}」）：
   需 30s 延迟 mock 才能触发，单例成本约 35s，本轮未做——登记为已知空白。

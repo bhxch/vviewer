@@ -181,6 +181,20 @@ export interface DirectMountRecord {
    *  owner 通配条目为 `'<host>:*'`）。显式 token 记录不写本字段。 */
   credentialKey?: string;
   createdAt: number;
+  /**
+   * 最近一次「测试」探测结果（常驻错误面 spec §7.3.4）：探测结果此前只活在
+   * 管理页组件内存（MountsManager.svelte 的 rowProbes）→ 面板一关即失，用户
+   * 事后无从判断「这个挂载到底通没通」。落盘后挂载行状态列常驻 error 态。
+   * - `ok=false` → 状态列 error 态（MountRowState 新增第五态），message 为
+   *   拍平错误文案（结构化诊断不在本轮，spec §2.2 非目标 / 遗留 L6）；
+   * - `ok=true` → 覆盖为成功态，状态列自动回落 direct（复位语义：一次成功
+   *   探测即抹掉旧失败留痕）；
+   * - `message` 是**事件时刻 locale 快照**，locale 切换不回写（对齐边界⑤
+   *   「lastError 是事件时刻 locale 快照，不回写」同口径）；
+   * - IndexedDB `mounts` store 是 out-of-line 键（记录体自由 JSON）→ **无需
+   *   DB 版本迁移**；旧记录无该字段 = 从未探测（不默认当成功）。
+   */
+  lastProbe?: { ok: boolean; message: string; at: number };
 }
 
 /**
@@ -361,6 +375,27 @@ export function saveDirectMount(rec: DirectMountRecord): Promise<void> {
 /** 直连记录删除（deleteMount 直连侧具名漏斗）。 */
 export function deleteDirectMount(id: string): Promise<void> {
   return deleteMount(id);
+}
+
+/**
+ * 直连记录探测结果落盘（常驻错误面 spec §7.3.4）：行内「测试」的结果写入
+ * `lastProbe`——挂载行状态列据此常驻 error 态（面板关闭再开仍在）。
+ *
+ * **先读后写**（与 fontsStore 的 loadState 回写同纪律）：saveMount 是**整记录
+ * put**，若直接 put 探测发起时的旧快照，期间用户若编辑保存了该记录（换凭据/
+ * 改 endpoint），旧快照会把那些变更**整体回滚**。故固定流程：listMounts 读
+ * 当前记录 → 在**当前记录**上合并 lastProbe → 再 put。
+ *
+ * 记录已删（探测期间用户删了挂载）→ no-op（不复活记录）；非 direct 记录 →
+ * no-op（探测面只对直连记录开放）。
+ */
+export async function saveDirectMountProbe(
+  id: string,
+  probe: { ok: boolean; message: string; at: number }
+): Promise<void> {
+  const current = (await listMounts()).find((r) => r.id === id);
+  if (current === undefined || current.kind !== 'direct') return;
+  await saveMount({ ...current, lastProbe: { ...probe } });
 }
 
 // ---------- 挂载显示名映射（台账 3-20：storeId → mount label，纯展示面） ----------

@@ -182,9 +182,19 @@ export function mountFormIssues(d: MountFormDraft): Partial<Record<keyof MountFo
  *   保证；s3/dav 的 :136 尾斜杠剥除先例在此不适用——剥尾斜杠属 core 归一职责）；
  *   endpoint = host 原值（Errata ⑦）；credentialKey 匹配用 namespace = 项目路径剥
  *   末段（数字 id 项目 → '' 仅通配可命中）。
+ *
+ * **探测留痕随编辑保留（同 id 时）**：常驻错误面 spec §7.3.4 的复位语义是「后续
+ * 一次**成功**探测」——编辑挂载（改名/换凭据，同 id）**不是**复位路径，若此处
+ * 丢掉 `lastProbe`，失败留痕会在用户改个名后凭空消失（常驻面自相矛盾）。
+ * id 变了 = 换了目标（旧记录在提交侧被删），留痕**不随迁**（新目标从未探测过）。
  */
 export function draftToDirectRecord(d: MountFormDraft, existing?: DirectMountRecord): DirectMountRecord {
   const label = d.label.trim();
+  /** 探测留痕随编辑保留（同 id 时）——见函数注：编辑不是复位路径。 */
+  const probeOf = (id: string): Pick<DirectMountRecord, 'lastProbe'> =>
+    existing !== undefined && existing.id === id && existing.lastProbe !== undefined
+      ? { lastProbe: existing.lastProbe }
+      : {};
   if (d.backend === 'github') {
     const owner = d.owner.trim();
     const repo = d.repo.trim();
@@ -205,6 +215,7 @@ export function draftToDirectRecord(d: MountFormDraft, existing?: DirectMountRec
       ref,
       ...(token !== undefined ? { secret: token } : {}),
       ...(credKey !== undefined ? { credentialKey: credKey } : {}),
+      ...probeOf(id),
       createdAt: existing?.createdAt ?? Date.now()
     };
   }
@@ -230,6 +241,7 @@ export function draftToDirectRecord(d: MountFormDraft, existing?: DirectMountRec
       ref,
       ...(token !== undefined ? { secret: token } : {}),
       ...(credKey !== undefined ? { credentialKey: credKey } : {}),
+      ...probeOf(id),
       createdAt: existing?.createdAt ?? Date.now()
     };
   }
@@ -255,6 +267,7 @@ export function draftToDirectRecord(d: MountFormDraft, existing?: DirectMountRec
     ...(username !== '' ? { username } : {}),
     ...(d.secret !== '' ? { secret: d.secret } : {}),
     ...(d.backend === 's3' && d.pathStyle === false ? { pathStyle: false } : {}),
+    ...probeOf(id),
     createdAt: existing?.createdAt ?? Date.now()
   };
 }
@@ -408,13 +421,16 @@ export function assembleServerMountRows(
 }
 
 /** 组②行状态（proxy 对账状态徽标；direct 无服务端注册面）。offsite = 注册于
- * 他机（serverBase 与当前连接不一致——评审 M1 跨连接作用域防线）。 */
+ * 他机（serverBase 与当前连接不一致——评审 M1 跨连接作用域防线）。
+ * `error` = 直连记录**最近一次探测失败**（常驻错误面 spec §7.3.4：探测结果
+ * 落盘 lastProbe，面板关闭再开仍在——此前只有组件内存态 rowProbes）。 */
 export type MountRowState =
   | { code: 'direct' }
   | { code: 'registered'; rootIndex: number }
   | { code: 'offsite'; rootIndex: number }
   | { code: 'pending'; error?: string }
-  | { code: 'unregistered' };
+  | { code: 'unregistered' }
+  | { code: 'error'; message?: string };
 
 /** 组②行（前端配置挂载视图模型）。modeLabel 为纯显示徽标（i18n 目录值）——
  * 判别面一律走 record.kind / state.code 稳定标识符（i18n Task 8 D8：原模板
@@ -462,6 +478,8 @@ export function recordHasCredential(record: ProxyMountRecord | DirectMountRecord
  * 状态机按对账字段派生——pendingRetry=true 优先（待注册/重试失败态带原因），
  * 其次 registeredRootIndex（已注册；与 currentBase 不一致时为 offsite「注册于
  * 他机」），否则未注册。currentBase = 当前连接 serverBase（last?.baseUrl ?? null）。
+ * **直连行**另有一态：最近一次「测试」探测失败（记录面 lastProbe.ok===false）
+ * → error 态（常驻错误面 spec §7.3.4）；探测成功或从未探测 → direct 态。
  * **gitcred 过滤**（spec I Review Focus 2——MountRecord 联合扩列 Task 2 的类型
  * 连带闭合面，Task 3 该点零改动）：凭据条目不是挂载行（backendLabel 判空/endpoint
  * 缺失会当挂载渲染）——`gitcred:` id 与组④凭据区块（Task 3）衔接。
@@ -490,7 +508,15 @@ export function assembleMountRows(
         displayEndpointText: displayEndpoint(record.endpoint)
       };
     if (record.kind === 'direct') {
-      return { ...base, modeLabel: t('mounts.mode.direct'), state: { code: 'direct' } as const };
+      // 直连行状态：最近一次探测失败 → error 态（常驻错误面 spec §7.3.4）；
+      // 从未探测（lastProbe 缺省）或最近一次探测成功 → direct 态（复位语义：
+      // 一次成功探测即抹掉旧失败留痕，状态列自动回落）
+      const probe = record.lastProbe;
+      const directState: MountRowState =
+        probe !== undefined && probe.ok === false
+          ? { code: 'error', ...(probe.message !== '' ? { message: probe.message } : {}) }
+          : { code: 'direct' };
+      return { ...base, modeLabel: t('mounts.mode.direct'), state: directState };
     }
     const state: MountRowState =
       record.pendingRetry === true

@@ -31,6 +31,7 @@ import {
   rewriteSourceForMigration,
   rewriteStoreIdRootIndex,
   saveDirectMount,
+  saveDirectMountProbe,
   saveMount,
   saveProxyMount,
   syncMountsOnConnect,
@@ -311,6 +312,30 @@ describe('direct 挂载记录（kind direct 与 proxy 同 store 分段隔离）'
     expect((await listDirectMounts()).map((r) => r.id)).toEqual(['davdirect:eeee1111']);
     // proxy 记录不受 direct 删除影响
     expect((await listProxyMounts()).map((r) => r.id)).toEqual(['mount:abcd1234']);
+  });
+
+  // 常驻错误面 spec §7.3.4：探测结果落盘 lastProbe（面板关闭再开仍在——此前
+  // 只有组件内存态）。IndexedDB out-of-line 键 → 记录体自由 JSON，无版本迁移。
+  it('探测结果落盘 lastProbe：写后可读回；先读后写不覆盖并发编辑；记录已删则 no-op', async () => {
+    const rec = directOf();
+    await saveDirectMount(rec);
+    await saveDirectMountProbe(rec.id, { ok: false, message: 'HTTP 500', at: 1700000000002 });
+    const [stored] = await listDirectMounts();
+    expect(stored!.lastProbe).toEqual({ ok: false, message: 'HTTP 500', at: 1700000000002 });
+    // 旧记录无该字段（从未探测）→ 读回仍是 undefined（不默认当成功）
+    expect(directOf().lastProbe).toBeUndefined();
+
+    // 先读后写：探测期间用户改了显示名 → 探测落盘不得把改名回滚
+    await saveMount({ ...stored!, label: '改名桶' });
+    await saveDirectMountProbe(rec.id, { ok: true, message: '', at: 1700000000003 });
+    const [after] = await listDirectMounts();
+    expect(after!.label).toBe('改名桶');
+    expect(after!.lastProbe).toEqual({ ok: true, message: '', at: 1700000000003 });
+
+    // 记录已删（探测期间用户删了挂载）→ no-op，不复活记录
+    await deleteDirectMount(rec.id);
+    await saveDirectMountProbe(rec.id, { ok: false, message: 'HTTP 500', at: 1700000000004 });
+    expect(await listDirectMounts()).toHaveLength(0);
   });
 });
 

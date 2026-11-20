@@ -24,6 +24,7 @@
     listMounts,
     registerProxyMount,
     saveDirectMount,
+    saveDirectMountProbe,
     saveMount,
     unregisterProxyMount,
     type GitCredentialRecord,
@@ -48,6 +49,7 @@
     proxyOffsiteOf,
     webdavCorsHint,
     type MountFormDraft,
+    type MountRow,
     type ProbeResult
   } from './mountsManager';
   import {
@@ -61,6 +63,7 @@
     workspacesView
   } from './openFlow.svelte';
   import { loadDirHandle, saveDirHandle } from './stores/session';
+  import { copyText } from './clipboard';
 
   let { onclose }: { onclose(): void } = $props();
 
@@ -348,15 +351,106 @@
     openRemoteSource(last.baseUrl, last.token, rec.registeredRootIndex, '');
   }
 
-  /** 行内「测试」状态（直通行：probeRecord 同一探测面；key = 记录 id）。 */
+  /** 行内「测试」状态（直通行：probeRecord 同一探测面；key = 记录 id）。
+   *  **会话内**回显面——面板一关即失；「常驻」由记录面 lastProbe 承担（见下）。 */
   let rowProbes = $state<Record<string, ProbeResult | 'probing'>>({});
+
+  /**
+   * 探测结果落盘（常驻错误面 spec §7.3.4）：探测结果此前只在组件内存
+   * （rowProbes）→ 面板一关就没了，用户事后无从判断挂载通没通。落盘后挂载行
+   * 状态列常驻 error 态（面板关闭再开仍在——持久化 vs 组件内存的分野）。
+   * 落盘走 mountsSync 的 saveDirectMountProbe（先读后写合并，不覆盖并发编辑）。
+   */
+  async function persistRowProbe(rec: MountRecord, r: ProbeResult): Promise<void> {
+    try {
+      await saveDirectMountProbe(rec.id, {
+        ok: r.ok,
+        message: r.ok ? '' : r.error,
+        at: Date.now()
+      });
+      // 重列记录 → 状态列按新 lastProbe 重渲（error 态 / 成功复位）
+      await reloadRecords();
+    } catch (err) {
+      console.warn('[vviewer] mounts: failed to persist probe result', err);
+    }
+  }
 
   async function testRow(rec: MountRecord): Promise<void> {
     if (rec.kind !== 'direct') return;
     rowProbes = { ...rowProbes, [rec.id]: 'probing' };
     const r = await probeRecord(rec);
     rowProbes = { ...rowProbes, [rec.id]: r };
+    await persistRowProbe(rec, r);
   }
+
+  // ----- 探测失败留痕的行内详情（错误卡 inline 变体，semantic-components.md §4）-----
+
+  /** 详情块展开态：记录 id → 展开时对应的**留痕时刻**（at）。记时刻而非布尔：
+   *  新的失败（at 变化）→ 时刻对不上 → 详情不自动重开（布尔态会留下陈旧
+   *  true，失败再次发生时详情凭空自开）。局部 state 不持久化。 */
+  let probeDetailOpen = $state<Record<string, number>>({});
+  /** 复制反馈态（记录 id → 'copied' | 'failed'）：按钮原地改文案 1.5s 后复原
+   *  （照 markdown 包 feedback() 形态，文案走 t()） */
+  let probeCopyFeedback = $state<Record<string, 'copied' | 'failed'>>({});
+  /** 复制反馈复原计时器（记录 id → timer）：非响应式（不进模板），卸载时清 */
+  const probeCopyTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+
+  /** 该行详情块此刻是否展开（留痕换了新的一次失败 → 不展开） */
+  function isProbeDetailOpen(row: MountRow): boolean {
+    const at = row.record.kind === 'direct' ? row.record.lastProbe?.at : undefined;
+    return row.state.code === 'error' && at !== undefined && probeDetailOpen[row.record.id] === at;
+  }
+
+  /** 详情块 id（状态徽标 aria-controls 指向它）：记录 id 参与拼装——稳定标识符，
+   *  非显示串（frontend-conventions §3.3 非显示串禁入目录） */
+  function probeDetailId(id: string): string {
+    return `vv-mm-probe-detail-${id}`;
+  }
+
+  /** 详情块展开/收起（状态徽标切换，同宿主既有折叠语义）：展开态记留痕时刻 */
+  function toggleProbeDetail(row: MountRow): void {
+    const next = { ...probeDetailOpen };
+    if (next[row.record.id] !== undefined) delete next[row.record.id];
+    else next[row.record.id] = row.record.kind === 'direct' ? (row.record.lastProbe?.at ?? Date.now()) : Date.now();
+    probeDetailOpen = next;
+  }
+
+  /** 详情文案：目录值（事件时刻 locale 快照的 message 原样上屏——不回写） */
+  function probeDetailText(row: MountRow): string {
+    const message = row.state.code === 'error' ? (row.state.message ?? '') : '';
+    return t('mounts.probe.failedDetail', { label: row.record.label, message });
+  }
+
+  /** 复制钮文案（反馈态优先）：走 t()，locale 切换即重渲 */
+  function probeCopyLabel(id: string): string {
+    const fb = probeCopyFeedback[id];
+    if (fb === 'copied') return t('mounts.probe.detailCopied');
+    if (fb === 'failed') return t('mounts.probe.detailCopyFailed');
+    return t('mounts.probe.detailCopy');
+  }
+
+  /** 复制详情（web 侧 copyText helper：可选链 writeText，失败返回 false）；
+   *  反馈：按钮原地改文案 1.5s 后复原（连点重置计时，避免旧计时提前还原） */
+  async function copyProbeDetail(row: MountRow): Promise<void> {
+    const ok = await copyText(probeDetailText(row));
+    const id = row.record.id;
+    probeCopyFeedback = { ...probeCopyFeedback, [id]: ok ? 'copied' : 'failed' };
+    const prev = probeCopyTimers[id];
+    if (prev !== undefined) clearTimeout(prev);
+    probeCopyTimers[id] = setTimeout(() => {
+      delete probeCopyTimers[id];
+      const next = { ...probeCopyFeedback };
+      delete next[id];
+      probeCopyFeedback = next;
+    }, 1500);
+  }
+
+  // 卸载时清计时器（避免卸载后写状态）
+  $effect(() => {
+    return () => {
+      for (const timer of Object.values(probeCopyTimers)) clearTimeout(timer);
+    };
+  });
 
   async function removeRecord(rec: MountRecord): Promise<void> {
     // gitcred 不进挂载删除链（spec I：凭据条目编辑面=重提同键覆盖，删除钮归组④
@@ -631,6 +725,18 @@
                   {row.state.error !== undefined ? t('mounts.state.pendingError', { error: row.state.error }) : t('mounts.state.pending')}
                 {:else if row.state.code === 'unregistered'}
                   {t('mounts.state.unregistered')}
+                {:else if row.state.code === 'error'}
+                  <!-- 探测失败常驻态（常驻错误面 spec §7.3.4）：状态列本身是展开
+                       触发钮（可见文本「测试失败」+ aria-label 含同名 → 可读名称
+                       与可见文本一致，a11y 基线 A6）；点开行内详情块 -->
+                  <button
+                    type="button"
+                    class="vv-mm-state-badge"
+                    aria-expanded={isProbeDetailOpen(row)}
+                    aria-controls={probeDetailId(row.record.id)}
+                    aria-label={t('mounts.state.probeFailedAria', { label: row.record.label })}
+                    onclick={() => toggleProbeDetail(row)}
+                  >{t('mounts.state.probeFailed')}</button>
                 {/if}
               </span>
               <span class="vv-mm-actions">
@@ -652,6 +758,23 @@
                 <p class="vv-mm-probe" class:vv-mm-probe-err={rp !== 'probing' && !rp.ok} role="status">
                   {rp === 'probing' ? t('mounts.probing') : formatProbeResult(rp)}
                 </p>
+              {/if}
+              {#if isProbeDetailOpen(row)}
+                <!-- 探测失败留痕详情（错误卡 inline 变体，semantic-components.md §4
+                     登记条目）：行内展开的**常驻**留痕——落在 .vv-mm-item 内
+                     （该行已是 flex-wrap: wrap，详情块独占一行）；无 role（纯文本
+                     + 按钮，不引入 aria-required-children 风险）；aria-live 读屏
+                     可达（与树源行侧同形态） -->
+                <div class="vv-error-card--inline" id={probeDetailId(row.record.id)} aria-live="polite">
+                  <p class="vv-error-detail">{probeDetailText(row)}</p>
+                  <div class="vv-error-actions">
+                    <button
+                      type="button"
+                      class="vv-error-action"
+                      onclick={() => void copyProbeDetail(row)}
+                    >{probeCopyLabel(row.record.id)}</button>
+                  </div>
+                </div>
               {/if}
             </li>
           {/each}
@@ -1002,6 +1125,42 @@
   }
   .vv-mm-state[data-state='unregistered'] {
     color: var(--ui-fg-muted); /* 原 opacity .6 弱化改令牌色（§2.3） */
+  }
+  /* 探测失败常驻态（常驻错误面 spec §7.3.4）：danger 语义令牌 + 文字「测试失败」
+     （状态不靠颜色单独区分，a11y 基线 A7）；徽标钮形态照树源行侧 .vv-tree-src-badge
+     （pill 圆角取 --vv-radius-full、字号取徽标档 --vv-fs-2xs） */
+  .vv-mm-state[data-state='error'] {
+    color: var(--ui-danger);
+  }
+  .vv-mm-state-badge {
+    font-family: inherit;
+    font-size: var(--vv-fs-xs);
+    padding: 0.1em 0.5em;
+    border: 1px solid var(--ui-danger);
+    border-radius: var(--vv-radius-full);
+    background: none;
+    color: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .vv-mm-state-badge:hover {
+    background: var(--ui-hover-bg);
+  }
+  /* 错误卡 inline 变体（semantic-components.md §4 登记条目）：挂载直连行的行内
+     展开详情块——视觉段复用 app.css 的 .vv-error-detail / .vv-error-actions /
+     .vv-error-action（错误卡同视觉语言、同文案来源）；承载位置在行内，非浮层
+     （不入 OVERLAY_SELECTOR）、in-flow 无 z-index */
+  .vv-error-card--inline {
+    flex: 0 0 100%;
+    align-self: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: var(--vv-sp-4);
+    margin: var(--vv-sp-2) 0 var(--vv-sp-4);
+    padding: var(--vv-sp-6) var(--vv-sp-8);
+    border: 1px solid var(--ui-danger);
+    border-radius: var(--vv-radius-md);
+    background: var(--ui-bg);
   }
   .vv-mm-caps {
     font-size: var(--vv-fs-2xs);

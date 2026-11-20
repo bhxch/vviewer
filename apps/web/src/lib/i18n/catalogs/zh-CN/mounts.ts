@@ -42,6 +42,12 @@ export const messages = {
   'mounts.state.pending': '待注册',
   'mounts.state.pendingError': '待注册（{error}）',
   'mounts.state.unregistered': '未注册',
+  // —— 探测失败常驻态（常驻错误面 spec §7.3.4：探测结果落盘 lastProbe，面板关闭
+  //   再开仍在——状态列 error 态 + 行内详情块）。状态列可见文本「测试失败」须
+  //   出现在 aria-label 内（a11y 基线 A6：可见文本须含于可读名称）——
+  //   probeFailedAria 的值含「测试失败」四字，勿改写为不含该词的近义表述 ——
+  'mounts.state.probeFailed': '测试失败',
+  'mounts.state.probeFailedAria': '挂载「{label}」测试失败，点击查看详情',
   'mounts.open': '打开',
   'mounts.test': '测试',
   'mounts.edit': '编辑',
@@ -83,6 +89,12 @@ export const messages = {
   // —— 测试连接回显 ——
   'mounts.probe.ok': '连接成功：根目录 {entries} 个条目，延迟 {ms} ms',
   'mounts.probe.fail': '连接失败：{error}',
+  // —— 探测失败留痕详情（常驻错误面 spec §7.3.4：行内详情块文案 + 复制钮三态；
+  //   message 为事件时刻 locale 快照，locale 切换不回写）——
+  'mounts.probe.failedDetail': '挂载「{label}」最近一次测试失败：{message}',
+  'mounts.probe.detailCopy': '复制详情',
+  'mounts.probe.detailCopied': '已复制',
+  'mounts.probe.detailCopyFailed': '复制失败',
 
   // —— 删除确认族（window.confirm 上屏）——
   'mounts.delete.usage': '当前 {n} 个工作区正在使用此挂载；',

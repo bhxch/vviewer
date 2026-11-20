@@ -223,6 +223,26 @@ describe('draftToDirectRecord/draftToProxyRecord/draftFromRecord', () => {
     expect(rec.secret).toBe('SK');
   });
 
+  // 常驻错误面 spec §7.3.4：复位语义 = 「后续一次成功探测」——编辑挂载（改名/
+  // 换凭据，同 id）不是复位路径，探测留痕不得在编辑后凭空消失
+  it('编辑挂载（同 id）保留探测留痕 lastProbe；id 变了（换目标）留痕不随迁', () => {
+    const first = draftToDirectRecord(d);
+    const probed: DirectMountRecord = {
+      ...first,
+      lastProbe: { ok: false, message: 'S3 直连失败：bucket CORS 未配置或网络不可达', at: 1700000000000 }
+    };
+    // 同 id 编辑（改名 + 换凭据）→ 留痕保留
+    const edited = draftToDirectRecord({ ...d, label: '改名桶', secret: 'SK2' }, probed);
+    expect(edited.id).toBe(probed.id);
+    expect(edited.lastProbe).toEqual(probed.lastProbe);
+    // id 变了（prefix 改 → storeId 变）→ 留痕不随迁（新目标从未探测）
+    const moved = draftToDirectRecord({ ...d, prefix: 'other' }, probed);
+    expect(moved.id).not.toBe(probed.id);
+    expect(moved.lastProbe).toBeUndefined();
+    // 新建（无既有记录）→ 无留痕
+    expect(draftToDirectRecord(d).lastProbe).toBeUndefined();
+  });
+
   it('代理记录：fingerprint 不含凭据（同目标重存幂等同 id）；serverBase 作用域', () => {
     const base = { ...d, mode: 'proxy' as const, serverBase: 'http://127.0.0.1:8321' };
     const rec = draftToProxyRecord(base);
@@ -383,6 +403,35 @@ describe('assembleMountRows（组②：前端配置挂载状态机）', () => {
   it('无凭据记录 hasCredential=false（凭据已存指示的暗态）', () => {
     const [row] = assembleMountRows([{ ...direct, secret: undefined }], 'http://srv');
     expect(row!.hasCredential).toBe(false);
+  });
+
+  // 常驻错误面 spec §7.3.4：探测失败 → 状态列 error 态（常驻：落盘 lastProbe，
+  // 面板关闭再开仍在）；成功探测即复位 → direct 态
+  it('直连行探测失败留痕：lastProbe.ok=false → state.code=error（带 message）；成功/未探测 → direct', () => {
+    const failed = assembleMountRows(
+      [{ ...direct, lastProbe: { ok: false, message: 'S3 直连失败：bucket CORS 未配置或网络不可达', at: 1700000000000 } }],
+      'http://srv'
+    )[0]!;
+    expect(failed.state).toEqual({
+      code: 'error',
+      message: 'S3 直连失败：bucket CORS 未配置或网络不可达'
+    });
+    // 复位语义：一次成功探测即抹掉旧失败留痕
+    const recovered = assembleMountRows(
+      [{ ...direct, lastProbe: { ok: true, message: '', at: 1700000000001 } }],
+      'http://srv'
+    )[0]!;
+    expect(recovered.state).toEqual({ code: 'direct' });
+    // 从未探测（旧记录无 lastProbe 字段）不误报 error
+    expect(assembleMountRows([direct], 'http://srv')[0]!.state).toEqual({ code: 'direct' });
+  });
+
+  it('直连行探测失败但 message 缺省：error 态不带 message 键（防御：探测文案空串）', () => {
+    const [row] = assembleMountRows(
+      [{ ...direct, lastProbe: { ok: false, message: '', at: 1700000000000 } }],
+      'http://srv'
+    );
+    expect(row!.state).toEqual({ code: 'error' });
   });
 });
 

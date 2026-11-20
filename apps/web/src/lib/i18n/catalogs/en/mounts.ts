@@ -40,6 +40,12 @@ export const messages = {
   'mounts.state.pending': 'Pending registration',
   'mounts.state.pendingError': 'Pending registration ({error})',
   'mounts.state.unregistered': 'Not registered',
+  // —— probe-failed persistent state (常驻错误面 spec §7.3.4) ——
+  // The visible state text must appear inside the accessible name
+  // (a11y baseline A6: visible text ⊂ accessible name) — keep "Test failed"
+  // verbatim in probeFailedAria.
+  'mounts.state.probeFailed': 'Test failed',
+  'mounts.state.probeFailedAria': 'Mount "{label}": Test failed, click for details',
   'mounts.open': 'Open',
   'mounts.test': 'Test',
   'mounts.edit': 'Edit',
@@ -80,6 +86,12 @@ export const messages = {
   // —— 测试连接回显 ——
   'mounts.probe.ok': 'Connected: root has {entries} entries, latency {ms} ms',
   'mounts.probe.fail': 'Connection failed: {error}',
+  // —— probe-failure detail (常驻错误面 spec §7.3.4: inline detail block text +
+  //   copy button labels; message is an event-time locale snapshot) ——
+  'mounts.probe.failedDetail': 'Mount "{label}" failed its latest test: {message}',
+  'mounts.probe.detailCopy': 'Copy details',
+  'mounts.probe.detailCopied': 'Copied',
+  'mounts.probe.detailCopyFailed': 'Copy failed',
 
   // —— 删除确认族 ——
   'mounts.delete.usage': 'Currently in use by {n} workspace(s); ',
