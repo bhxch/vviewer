@@ -1,0 +1,233 @@
+# S3/DAV 直连挂载链域（MMX-01~16）
+
+## 1. 目的与来源
+
+本域覆盖**浏览器直连**形态的 S3 / WebDAV 挂载（core 直连 store + 目录管理页组②
+「前端配置挂载」记录面）的失败/重试链、双基址寻址形态、prefix 语义、三族错误文案、
+prefix 变更清理、分页页数上限、无续传 token 的静默终止形态，以及 DAV 直连**记录**
+删除链。
+
+- 来源 spec/plan：目录挂载 spec §4 阶段三（直连 store：`packages/vviewer-core/src/tree/directS3.ts`
+  / `directDav.ts`）、§5 阶段四（管理页 `apps/web/src/lib/MountsManager.svelte` +
+  `mountsManager.ts` + `mountsSync.ts`）、终审 I-1（直连 watch 恒不支持的 per-source
+  降级指示）与 I-3（凭据轮换即释放存活实例）；plan Task 1（core 直连工厂）+
+  Task 2（管理页纯逻辑）+ 阶段四 e2e 收口。
+- 现状脚本：`apps/web/e2e/b-mounts-direct-stores.spec.ts`（本域专属文件；spec 之间
+  不得互相 import，mock 副本内联在本文件内）。
+- 与既有覆盖的分工（不重复）：
+  - `b-mounts-manager.spec.ts` MM-01~10 —— 直连主链（S3 全链 MM-06 / dav 全链
+    MM-07）、测试连接回显、代理注册对账、断连恢复；**MM-08 尾部「记录删除 → 刷新
+    落占位」与本域 MMX-09 的占位回落腿同锚**（占位回落由 AppShell 统一承接，与
+    后端无关；MMX-09 的 DAV 特有增量在删除链前半段：删除记录后 store 实例仍存活、
+    可新读一条未开过的文件）；
+  - `b-mounts-deep.spec.ts` MM-11~19 —— S3 分页**正常两页链**（MM-15）、大目录
+    性能锚、dav Range 降级（MM-17，DAV 侧 Range 被无视的同款分支）、直连凭据轮换
+    （MM-18）、**proxy/运行时挂载**删除链（MM-19：`seedServerSession` +
+    `/api/mounts` DELETE + `root=2`，非直连记录面）；
+  - `b-git-remote-mounts.spec.ts` GIT-01~06 —— Git 直连族（GIT-06 是 git 记录的
+    删除链，与本域 MMX-09 的 DAV 直连记录删除链不同族）。
+- 本域覆盖的空白面（16 个场景编号 / 20 个 test）：失败/重试链、双基址形态、prefix
+  语义、三族错误文案、prefix 变更清理、prefix 变更时的旧实例释放、分页页数上限、
+  无续传 token 形态、DAV 直连记录删除链、S3 越层防御、S3 read 的 Range 两分支、
+  DAV 目录双信号判定、刷新面的重列范围、畸形响应的报错/静默两形态、prefix 归一。
+
+### 1.1 链路源码锚
+
+| 面 | 锚 |
+| --- | --- |
+| 分页安全阀 | `packages/vviewer-core/src/tree/directS3.ts:60-61`（`MAX_LIST_PAGES = 1000`）、`:658-659`（`pages > MAX_LIST_PAGES` → 抛 `s3 list: pagination exceeded 1000 pages`） |
+| 无续传 token 防御 | `directS3.ts:682-687`（`:686` `break;` —— 截断但无续传 token 的防御性终止，静默半份清单） |
+| 错误文案与体采样 | `directS3.ts:571-580`（`ensureOk`：非 2xx → `httpFailedText(label, status, detail)`，体采样 `slice(0, 512)`（`:63` `ERROR_BODY_SNIPPET`）） |
+| DAV 错误文案 | `directDav.ts:161-171`（`ensureDavOk`：401 附 `davAuthHintText()`） |
+| 基址形态 | `directS3.ts:617-622`（`bucketBase`：path-style `${endpoint}/${bucket}`；virtual-host `${scheme}://${bucket}.${authority}`，无尾 `/`）、`:644`（`const url = ${bucketBase()}?${query}`） |
+| prefix 语义 | `directS3.ts:623-633`（`objectKey` / `listPrefixOf`，挂载前缀回补）、`directDav.ts:149-158`（`collectionUrl` / `resourceUrl`） |
+| storeId 身份 | `directS3.ts:506-509`（`s3DirectStoreId`：endpoint/bucket/prefix/pathStyle 入 hash，不含凭据与 label）、`directDav.ts:124-127`（`davDirectStoreId`：endpoint/prefix） |
+| 失败态呈现 | `apps/web/src/lib/FileTree.svelte:31-57`（源级 `listChildren` 失败 → 状态栏一次性提示，该源为空列表不拖垮其他源） |
+| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`）、`zh-CN/mounts.ts:185-188`（`{label}请求失败: HTTP {status}{detail}` / `WebDAV 请求失败: HTTP {status}{detail}` / `（认证失败：检查用户名/密码）`）、`:85`（`连接失败：{error}`） |
+| 注入缝 | `apps/web/src/lib/mountsSync.ts:62-68`（`setHttpFailedText` / `setDavHttpFailedText` / `setDavAuthHintText` 装配） |
+| 重试入口 | `apps/web/src/lib/TabBarMenu.svelte:221`（`manualRefresh`）→ `apps/web/src/lib/tabsModel.svelte.ts:435`（`refreshPaths`）→ `:652`（`storeRevisions` 分桶自增）→ `AppShell.svelte:847-849`（`treeKey` 聚合）→ `{#key treeKey}` 重建 FileTree |
+| 记录变更 | `apps/web/src/lib/MountsManager.svelte:272-316`（`submitForm`：direct 分支 `old.id !== rec.id` → `deleteMount(old.id)` → `saveDirectMount(rec)` → `releaseDirectMountStore(rec.id)`）、`:356-396`（`removeRecord`：删除只摘记录面，运行中 tab 不中断） |
+| 占位回落 | `apps/web/src/lib/AppShell.svelte:1165-1196`（`addPlaceholderTab`：记录缺失 → 文件 tab 落占位，read 抛错 → 错误卡片） |
+| git 可用性探测 | `apps/web/src/lib/ViewerPane.svelte:1076` → `apps/web/src/lib/git/gitProbe.ts:60/68-70`（渲染完成后对一切来源读一次 `.git/HEAD`） |
+| 越层防御 | `directS3.ts:663`（目录标记对象丢弃）、`:665-666`（嵌套 key 取末段）、`:679`（越层 CommonPrefix 丢弃）、`directDav.ts:201`（目录双信号） |
+| Range 分支 | `directS3.ts:708-713`（200 全量 → 切窗交付）、`:714-726`（206 窗不符 → 重取全量切窗）、`directS3.ts:494-498`（`normalizeMountPrefix` 前缀归一） |
+| 畸形响应 | `directS3.ts:466-469`（`<Contents>` 缺 `<Key>` → 抛错）、`directDav.ts:70-72`（parsererror → 静默空数组） |
+
+## 2. 场景清单
+
+场景编号与 spec 内 test 一一对应（test 标题形如 `MMX-01：<中文说明>`；子情形写成
+`MMX-03/S3`、`MMX-03/DAV`、`MMX-05/长体`）——一个场景编号可含多个 test 子情形。
+
+| 编号 | 前置 | 步骤 | 期望 |
+| --- | --- | --- | --- |
+| MMX-01 | mock S3 ListObjectsV2 恒 500（体 `boom`）；直连挂载「失败桶」 | 保存 → 「打开」→ 观察失败态 → 把 mock 切成 200 → 标签栏 ⋯ 菜单「刷新当前文件」 | 状态栏出现 `来源 失败桶 加载失败：S3请求失败: HTTP 500 boom`（label 后无空格）；源行仍在、**该源下无任何子行**；刷新后树渲染 `a.txt` 与 `sub`，且 list 请求计数 **+1**（重发而非缓存假象） |
+| MMX-02 | 同一 endpoint/bucket，path-style 开/关各建一条直连挂载 | 保存两条 → 「打开」两条 | 两条记录 id 不同（pathStyle 入 hash）、面板两行不合并、树两源行；请求基址：path-style = `http://s3.mmx.test:9112/bkt?list-type=2…`；virtual-host = `http://bkt.s3.mmx.test:9112?list-type=2…`（**bucket 后无斜杠**），且 virtual-host 形态不得出现 bucket 路径段 |
+| MMX-03/S3 | 挂载 prefix=`sub`；mock 按 prefix 返回 `sub/a.txt` 与 `sub/d/` | 保存 → 「打开」→ 点 `a.txt` | list 请求 `prefix` 参数 == `sub/`；树显示 `a.txt` 与目录 `d`；对象读 URL 以 `/sub/a.txt` 结尾 |
+| MMX-03/DAV | 挂载 prefix=`sub`；mock PROPFIND 返回 href `/dav/sub/…` | 保存 → 「打开」→ 点 `a.txt` | PROPFIND 目标 path == `/dav/sub/`；树显示 `a.txt` 与 `d`；对象读 URL path == `/dav/sub/a.txt` |
+| MMX-04 | mock PROPFIND 恒 401 | WebDAV 表单 → 「测试连接」 | 探测回显逐字节 `连接失败：WebDAV 请求失败: HTTP 401（认证失败：检查用户名/密码）`；**不落库**（表单在场、字段值仍在、组② 仍显示「暂无前端配置挂载。」） |
+| MMX-05 | mock ListObjectsV2 → 403 + 体 `boom` | S3 表单 → 「测试连接」 | 探测回显逐字节 `连接失败：S3请求失败: HTTP 403 boom`（zh 模板 label 后无空格） |
+| MMX-05/长体 | mock ListObjectsV2 → 403 + 体 1000×`x` | 同上 | 消息中的体片段长度 ≤512 且恰为 512（采样上界真实生效，非原样透传） |
+| MMX-06 | 建 prefix=`''` 的直连挂载并保存 | 「编辑」→ prefix 改 `sub` → 保存 → 读 IndexedDB → 「打开」 | 面板只余一行（meta 显示 `sub`）；**新 id ≠ 旧 id**（prefix 进 hash）；mounts store 中旧 id 已不存在、新 id 在场；打开后树按**新** prefix 渲染（旧 prefix 条目不在场）；打开的 tab 归属新 id（快照 `tabs[].storeId`） |
+| MMX-07 | mock ListObjectsV2 恒 `IsTruncated=true`，每次下发不同 `NextContinuationToken`（响应头 `cache-control: no-store`） | 保存 → 「打开」 | 状态栏出现 `来源 病态分页桶 加载失败：s3 list: pagination exceeded 1000 pages`（原文串，非 i18n）；该源下无任何子行；**list 请求计数恰 1000**（第 1001 页在发请求前即抛）；1000 条请求 URL 互不相同（缓存键彻底错开） |
+| MMX-08 | mock ListObjectsV2 → `IsTruncated=true` 且 `NextContinuationToken` 为空串 | 保存 → 「打开」 | 无错误卡、状态栏无失败提示（该分支**静默 break**）；list 请求计数恰 1（不再翻页）；树只渲染首屏返回的条目（半份清单）——与 MMX-07 的「明确报错」语义相反，两条合起来记录截断面现状。负断言前先立正向基线（状态条已录到 per-source watch 文案） |
+| MMX-09 | 建 DAV 直连挂载并打开（目录 tab + 文件 tab） | 面板点「删除」（confirm 接受）→ 读文件内容 → 读 IndexedDB → reload | 行消失（组② 显示「暂无前端配置挂载。」）；**已开的目录/文件 tab 仍在且内容可读**（运行中 tab 不中断；再读一条未开过的文件仍可读）；mounts store 中记录已删；reload 后文件 tab 落占位：`.vv-error-card` 可见且含「需要重新打开」（**占位回落腿与 b-mounts-manager MM-08 尾部同锚**——DAV 特有增量在删除链前半段） |
+| MMX-10 | 建直连挂载并打开（目录 tab + 文件 tab） | 「编辑」→ prefix 改 `sub` → 保存 | 旧实例被释放：持有 tab 关闭（状态栏「已关闭 2 个标签页（挂载已释放）」）+ **左栏旧树源消失**（旧身份已注销）；面板只余新记录一行；重开后按新 prefix 渲染（旧 prefix 条目不在场） |
+| MMX-11 | mock ListObjectsV2 返回：顶层 `top.txt` + 目录标记对象 `marker/` + 嵌套 key `nest/deep.txt` + `CommonPrefixes sub/` + 越层 `CommonPrefixes over/layer/` | 保存 → 「打开」 | 树条目名集合**恰为** `{sub, top.txt, deep.txt}`：目录标记对象丢弃、越层 CommonPrefix 丢弃、嵌套 key **取末段**（防御=取末段而非丢弃） |
+| MMX-12/200全量 | mock 对象 GET 回 200 全量（无视 Range） | 打开 → 点文件 | Range 头确实发出过；内容字节正确（切窗交付）；**恰一次对象读**（200 分支就地切窗，不触发二次取数） |
+| MMX-12/206窗不符 | mock 对带 Range 的请求回 206 且声明窗段与请求窗不符（`bytes 0-2/9` vs 请求 `0-8`），不带 Range 回 200 全量 | 打开 → 点文件 | 交付的是全量真字节（不是 206 的错窗体）；**恰两次对象读**（206 一次 + 重取全量一次）；首次带 Range、二次不带 |
+| MMX-13 | mock PROPFIND 给一个**只有尾斜杠、无 collection 标记**的条目 `/dav/sub2/` | 打开 → 展开 `sub2` | `sub2` 判为目录（行内 caret 为 `▸`，文件行 caret 空）；展开后 PROPFIND 打到 `/dav/sub2/`，**无对象读**（目录语义） |
+| MMX-14 | 两个直连挂载（不同端点 → 两个源），都打开 | 菜单「刷新当前文件」 | 刷新触发 `storeRevisions` 自增 → `treeKey` 变化 → `{#key treeKey}` 重建 FileTree → **当前工作区全部源重列**（分桶只体现在 treeKey 令牌上，重建时一次 effect 拉全源）——现状记录 |
+| MMX-15/S3 | mock ListObjectsV2 返回 `<Contents>` 缺 `<Key>` | 保存 → 「打开」 | 状态栏出现 `来源 畸形桶 加载失败：s3 list: <Contents> missing <Key>`（core 直抛、非 i18n）；该源下无子行 |
+| MMX-15/DAV | mock PROPFIND 返回畸形 XML | 保存 → 「打开」 | **静默**：源行在场、条目组空、无失败提示、无错误卡（与 S3 侧解析失败面对照） |
+| MMX-16 | 表单 prefix 填 `/sub/`（带首尾斜杠） | 保存 → 「打开」 → 点文件 | 列表前缀参数归一为 `sub/`；读路径按归一后前缀回补（`/sub/a.txt`，不出现 `/sub//a.txt` 形态） |
+
+## 3. 验收行为
+
+### 3.1 逐场景判据（可执行口径）
+
+- **MMX-01 失败态**：状态栏通道是 4s 一次性提示（`serverConnect.svelte.ts:56`
+  `showStatusNotice`），断言经 init script 装的 MutationObserver 录制器读**状态条
+  历史**（`b-sse-size-backfill.spec.ts:296` 同款装置），不赌瞬时可见。
+  「该源下无子行」经页内 evaluate 读 `.vv-tree-src` 的下一个兄弟节点
+  `ul.vv-tree-group` 内的 `.vv-tree-row` 计数（**-1 = 源/组不在场**，与「组空 = 0」
+  区分——避免恒真断言）。「刷新重试真的重发」以 **服务端请求计数 +1** 表达
+  （刷新前后各取一次 list 请求数），不依赖时间戳。
+- **MMX-02 基址形态**：断言**应用构造的 URL 串**而非 wire URL——浏览器按 URL 标准
+  会把空 path 归一化成 `/`（`http://bkt.s3.mmx.test:9112/`），构造串
+  `http://bkt.s3.mmx.test:9112?…` 才反映 `bucketBase()` 的「无尾斜杠」口径。
+  装置：init script 包裹 `window.fetch` 记录入参 URL（不改行为，原样转发）。
+  endpoint 用**主机名**而非 IP：`bkt.127.0.0.1` 按 URL 标准是非法主机（IPv4 形态
+  解析失败），IP 端点无法构造 virtual-host 形态。
+- **MMX-03 prefix**：列表前缀参数经 `URL.searchParams.get('prefix')` 解码后比对
+  （wire 形态是 `prefix=sub%2F`）；读路径经 mock 侧记录的对象 GET 请求 URL 断言。
+- **MMX-04 / MMX-05 文案**：逐字节断言（`toHaveText`），三族模板的标点形态不同——
+  `连接失败：`（全角冒号）/ `请求失败: HTTP`（半角冒号 + 空格）/ label 后**无空格**
+  （`S3请求失败`）/ 认证提示用全角括号（`（认证失败：检查用户名/密码）`）。MMX-04
+  同时断言「不落库」：表单仍在场、secret 字段值仍在、组② 空态文案可见。
+- **MMX-05/长体**：错误体采样上界 512（`directS3.ts:63`/`:575`）——体 1000 字符时
+  消息中的体片段长度 ≤512 且恰为 512（证明截断真实发生，而非整段透传）。
+- **MMX-06 记录面**：直连记录面断言直读 IndexedDB `mounts` store（`getAll`）——
+  旧 id 缺席、新 id 在场、id 变更、面板单行。tab 归属断言直读 kv `workspaces`
+  快照的 `tabs[].storeId`（新 id 在场、旧 id 零引用）。
+- **MMX-07 分页上限**：报错文案是 core 直抛的**非 i18n 原文串**
+  （`s3 list: pagination exceeded 1000 pages`），不经目录；请求计数恰 1000 是
+  「第 1001 页在发请求前即抛」的可执行判据。1000 次请求 URL 互不相同（续传 token
+  逐页不同）+ 响应头 `cache-control: no-store`——双重保证计数不被缓存回放污染。
+- **MMX-08 静默 break**：与 MMX-07 相反的判据——错误卡计数 0、状态条历史中无
+  「加载失败」片段、list 请求计数恰 1、树只渲染首屏条目。
+- **MMX-09 删除链**：确认弹窗文案断言（`删除挂载「…」` + `相关标签页将无法自动恢复`）；
+  「已开 tab 存活可读」以**再读一条未开过的文件**证明（记录删除后 store 实例仍存活，
+  新读路径真实发出 GET 并渲染内容），不只看旧 tab 的残留 DOM；reload 前的快照
+  落盘以轮询 kv `workspaces` 的 `tabs[]` 判定（`persist()` 是异步 IndexedDB 写）。
+  占位回落腿（`.vv-error-card` + 「需要重新打开」）与 `b-mounts-manager.spec.ts`
+  MM-08 尾部**同锚**（占位回落面由 AppShell 统一承接，与后端无关）——本域的
+  DAV 特有增量在删除链前半段，域文档 §1 分工表已登记该同锚关系。
+- **MMX-10 旧实例释放**：直连记录 **id 变更**（endpoint/bucket/prefix/pathStyle
+  改动 → `s3DirectStoreId` hash 变）时，旧身份已不存在，必须按**旧 id** 释放旧
+  存活实例——旧持有 tab 关闭（状态栏「已关闭 N 个标签页（挂载已释放）」，同
+  `b-mounts-deep` MM-18 凭据轮换的提示通道）+ 左栏旧树源消失（`unregisterStore`
+  摘注册表 → `storeById` 返回 null → AppShell 的 `sources` 丢弃该源）。
+- **MMX-11 越层防御**：条目名集合**精确相等**断言（三类畸形 key 的处置各不相同）：
+  目录标记对象（key 尾斜杠）丢弃、越层 CommonPrefix（名字含 `/`）丢弃、嵌套 key
+  **取末段**（不是丢弃——防御是「层级错位时取末段」）。
+- **MMX-12 Range 两分支**：`200` 全量分支（Range 被无视 → 就地切窗交付，一次取数）
+  与 `206` 窗段不符分支（`contentRangeMatches` 判 false → 重取全量切窗，两次取数），
+  字节不错位是核心判据（错窗体会渲染出错误内容）。
+- **MMX-13 目录双信号**：`isDir = resourcetype 含 collection || href 尾斜杠`
+  （`directDav.ts:201`）——真实 WebDAV 服务器对集合的表示不统一，尾斜杠信号必须
+  独立生效；判据用行内 caret（目录行 `▸` / 文件行空）。
+- **MMX-14 刷新面（现状记录）**：`storeRevisions` 按 storeId 分桶，但 `{#key treeKey}`
+  重建的是**整个 FileTree**，其一次 effect 拉**当前工作区全部源**的清单——故刷新
+  一个源会让同工作区其余源也重发 list。本条记录现状（并非「只重发所涉源」的期望值：
+  该期望与 `FileTree.svelte:31-57` 的实现不符）。
+- **MMX-15 畸形响应两形态**：S3 侧 `parseListV2` 对 `<Contents>` 缺 `<Key>` **抛错**
+  （进状态栏），DAV 侧 `parseMultistatus` 对 parsererror **静默返回空数组**——
+  同一族「拿到畸形响应」的两种处置（报错 vs 静默）。
+- **MMX-16 prefix 归一**：`normalizeMountPrefix`（去首尾斜杠 + 补尾分隔符）在
+  **列表前缀参数**与**读路径前缀回补**两处同时生效——任一处漏归一都会表现为
+  「层级错位但能列出东西」，故两条都断言。
+
+### 3.2 截断面现状（两条合起来的口径）
+
+S3 侧列表截断当前是**两种形态并存**：
+
+- **页数上限 → 明确报错**：超过 `MAX_LIST_PAGES=1000` 抛错，整份清单被丢弃（MMX-07）；
+- **无续传 token → 静默终止**：`IsTruncated=true` 但续传 token 缺失/空串时防御性
+  `break`，**不报错**、只给半份清单（MMX-08）。
+
+即：病态分页不一定被识别为错误——取决于服务端是否下发续传 token。
+
+### 3.3 实现缺口与本轮处置
+
+**直连记录 id 变更时旧 store 实例未被释放**（本轮最小产品修复）：
+
+- 缺口：`MountsManager.svelte` 的 direct 分支在 `old.id !== rec.id` 时只
+  `deleteMount(old.id)` + `saveDirectMount(rec)` + `releaseDirectMountStore(rec.id)`
+  ——释放调用传的是**新 id**，对旧 id 是空操作：旧存活实例与其持有 tab 继续按旧
+  配置读，左栏残留旧来源行，而面板只剩新记录一行。
+- 处置：`releaseDirectMountStore(rec.id)` 之后补
+  `if (old !== null && old.id !== rec.id) releaseDirectMountStore(old.id);`——
+  旧身份已注销即释放旧实例（关闭其持有 tab + 摘注册表 → 左栏旧树源消失），
+  与凭据轮换（终审 I-3，同 id）的释放语义同族。
+- 回归锚：MMX-10（打开态改 prefix → 旧 tab 关闭 + 旧树源消失 + 状态栏提示）。
+  MMX-06 保留「旧记录清理 / 新记录入册 / id 变更 / 新记录生效」面。
+
+### 3.4 已知空白（未覆盖）
+
+- **直连 30s 超时文案**（`mounts.err.directTimeout`「直连请求超时（30s）: {url}」）：
+  需 30s 延迟 mock 才能触发，单例成本约 35s，本轮未做——登记为已知空白。
+- **S3 目录标记对象的读路径**（`dir/` 标记对象被列表丢弃后不可读）：本轮只钉列表侧
+  的丢弃行为（MMX-11）。
+
+## 4. 环境与数据
+
+### 4.1 环境
+
+| 项 | 值 |
+| --- | --- |
+| 套件 | `apps/web/e2e/b-mounts-direct-stores.spec.ts`（playwright `testDir: apps/web/e2e`，`b-<域slug>` 命名） |
+| project | `chromium` + `mobile` **双 project 均跑**（本域断言与视口无关；移动端 ≤900px 文件树收抽屉，树行点击经 `openDrawerIfNarrow`/`closeDrawerIfOpened` 适配，树源/条目计数一律走页内 evaluate） |
+| 预览面 | `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`（playwright.config `webServer` 自动拉起，`baseURL=http://127.0.0.1:4173`） |
+| 外网依赖 | **零**。全部 S3/DAV 目标经 `page.route` 按端口谓词 mock（`127.0.0.1:9111~9133` 与主机名 `s3.mmx.test:9112` / `bkt.s3.mmx.test:9112`）；主机名形态不解析 DNS（route 在网络栈前拦截） |
+| SW | **不 block**（沿用 `b-mounts-manager` / `b-mounts-deep` 口径）：本域 mock 目标是 `127.0.0.1:91xx` 与 `*.mmx.test`，不在 SW 运行时缓存路由表内（`apps/web/vite.config.ts` 的 runtimeCaching 只覆盖 grammars wasm / jsdelivr npm / file-viewer 资产等窄模式），请求不经 SW 缓存路由，`page.route` 可见；既有 `b-mounts-manager` MM-06/MM-07 同款形态已实证 |
+| 桌面跳过 | 无（双 project 均跑；本域无桌面专属断言面） |
+| 用例时限 | MMX-01/02/03(S3,DAV)/04/05/05长体/06/08/09/10/11/12(两子情形)/13/14/15(S3,DAV)/16 `test.setTimeout(60_000)`；**MMX-07 `test.setTimeout(180_000)`**（1000 次串行 ListObjectsV2，每次含 SigV4 异步签名 `signedFetch`——比 GITX-03 的纯 GET 更重，与 GITX-03 对齐取 180s）；状态栏轮询上限 150s |
+
+### 4.2 数据清单
+
+| 数据 | 规格 | 用于场景 |
+| --- | --- | --- |
+| S3 列表 XML（标准形） | `IsTruncated=false` + `Contents a.txt(Size 19)` + `CommonPrefixes sub/`（delimiter=/ 语义：Contents 只含顶层 key，否则被直连 store 越层防御丢弃） | MMX-01、MMX-02 |
+| S3 列表 XML（prefix 形） | `Contents sub/a.txt(Size 21)` + `CommonPrefixes sub/d/` | MMX-03/S3 |
+| S3 列表 XML（前缀切换形） | 按 `prefix` 参数在 `old.txt(18)` / `sub/new.txt(18)` 间切换（条目名随 prefix 变——「新记录生效」可被条目名判别） | MMX-06、MMX-10 |
+| S3 列表 XML（病态分页） | `IsTruncated=true` + `NextContinuationToken=tok-{n}` + 每页一个唯一 key `p{n}.txt`（保证「若分页未被截停则树会有 1000 行」，失败态「0 行」才有判别力）；响应头 `cache-control: no-store` | MMX-07 |
+| S3 列表 XML（无续传 token） | `IsTruncated=true` + `<NextContinuationToken></NextContinuationToken>` + `Contents first.txt` + `CommonPrefixes firstdir/` | MMX-08 |
+| S3 列表 XML（越层形态） | `Contents top.txt` + `Contents marker/`（目录标记对象）+ `Contents nest/deep.txt`（嵌套 key）+ `CommonPrefixes sub/` + `CommonPrefixes over/layer/`（越层前缀） | MMX-11 |
+| S3 列表 XML（畸形） | `<Contents>` 缺 `<Key>`（解析失败面抛错） | MMX-15/S3 |
+| S3 错误体 | 403 + `boom`（短）/ 403 + 1000×`x`（长，验 512 采样上界） | MMX-05、MMX-05/长体 |
+| S3 对象 GET 响应（Range 两形态） | ① 200 全量（无视 Range → 就地切窗）；② 带 Range → 206 且 `content-range: bytes 0-2/9`（窗段与请求窗 `0-8` 不符 → 重取全量），不带 Range → 200 全量 | MMX-12/200全量、MMX-12/206窗不符 |
+| DAV multistatus | `D:` 前缀命名空间；条目含集合自身（`isSelf` 跳过）+ 文件（`getcontentlength` 与实体字节数一致，size 与体不符会截断读窗）+ 目录（`resourcetype/collection`） | MMX-03/DAV、MMX-09 |
+| DAV multistatus（双信号变体） | 目录条目只给尾斜杠（`/dav/sub2/`，**无** collection 标记）——目录判定须独立依赖尾斜杠信号 | MMX-13 |
+| DAV 错误响应 | PROPFIND 恒 401（空体）/ PROPFIND 畸形 XML（`<not-xml <<<`） | MMX-04、MMX-15/DAV |
+| 对象实体 | `const aDirect = 1;\n`(19B) / `const aPrefixed = 1;\n`(21B) / `const davPrefixed = 1;\n`(23B) / `const davDeleted = 1;\n`(22B) / `const davStillThere = 2;\n`(25B) / `const aOld = 1;\n`(18B) / `const aNew = 1;\n`(18B) / `HEAD-TAIL`(9B，Range 两分支的哨兵体) | MMX-01/03/06/09/10/12/16 |
+| 直连挂载表单字段 | `#vv-mm-backend`(select: s3/webdav/github/gitlab) / `#vv-mm-label` / `#vv-mm-endpoint` / `#vv-mm-bucket`（仅 S3） / `#vv-mm-pathstyle`（checkbox，仅 S3，缺省 true） / `#vv-mm-prefix` / `#vv-mm-username` / `#vv-mm-secret` | 全部场景 |
+| IndexedDB 装置 | 直读 `mounts` store（`getAll`）与 kv `workspaces` 快照（`get('workspaces')`）；库打开走免版本 open + 五 store 幂等补建（产品建库异步，先到的读需自带补建，否则 `transaction('mounts')` 抛 NotFoundError） | MMX-02、MMX-06、MMX-09、MMX-10 |
+| 页内录制器 | 状态条历史（MutationObserver 采 `.vv-statusbar` 文本变化）；fetch 构造 URL（包裹 `window.fetch` 记录入参） | MMX-01/02/07/08/10/15 |
+
+### 4.3 mock 纪律
+
+- 跨源响应统一带 CORS 头（`access-control-allow-origin: *` + 放行
+  `authorization,content-type,depth,x-amz-content-sha256,x-amz-date,range` 与
+  `GET,POST,DELETE,PROPFIND,OPTIONS`）——SigV4 带 `authorization`/`x-amz-*` 头、
+  PROPFIND 带 `depth`/`content-type`，均触发预检；mock 的 `OPTIONS` 分支单独放行
+  （**预检不计入 list/PROPFIND 请求计数**，否则请求数判据会翻倍）。
+- 未命中兜底 **404**（不返回 200 空体——静默假绿温床；读错 key 也会显式翻红）。
+- 错误响应体参与文案断言（403 的 `boom` / 长体），故错误分支不吞体。
+- **对象 GET 计数须排除 git 可用性探测**：文件渲染完成后 `ViewerPane.svelte:1076`
+  fire-and-forget 调 `probeGitAvailability`，对**一切来源**读一次 `.git/HEAD`
+  （`git/gitProbe.ts:60/68-70`）——同一前缀下因此多一条同前缀 GET。对象读断言
+  （URL 形态、Range 头、取数次数）一律按 `/.git/HEAD` 路径过滤后统计。
+- **Range/206 分支的 mock 分流**：mock 的 GET 分支按「有无 Range 头」分流
+  （`get` 钩子），并单独采集 Range 头（`rangeLog`，与 `getUrls` 同序 push，索引
+  一一对应）——206 窗段不符分支需要「声明窗 ≠ 请求窗」且 `content-range` 经
+  `access-control-expose-headers` 放行（否则 JS 读不到该头 → 走不到不符分支）。

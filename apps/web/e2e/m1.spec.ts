@@ -46,10 +46,16 @@ test('open folder, render code with hljs and image, restore session after reload
   // M2 后 hello.js 走 tree-sitter 主路径产出 ts-* 类 span（解析失败才降级 hljs 整文件
   // 产出 hljs-* 类），两种类名都是高亮管线生效的证据（异步加载 → 按行切分 → 虚拟滚动渲染）
   // 移动视口：树行在抽屉内，开抽屉点击后关闭（drawer.ts）
+  // 等待预算 20s（同 b-code-highlight-degrade.spec.ts 的着色锚口径）：着色由
+  // tree-sitter worker 异步产出（未落定前状态栏显示「高亮: 解析中…」），Playwright
+  // 默认 5s 期望超时在并发负载下偶发打红（实测本用例单次耗时可达 5.1s）——判别力
+  // 不变（着色 span 仍必须在场），只放宽等待窗口。
   const drawer1 = await openDrawerIfNarrow(page);
   await page.locator('.vv-tree-row', { hasText: 'hello.js' }).click();
   await closeDrawerIfOpened(page, drawer1);
-  await expect(page.locator('.vv-code-pre [class^="ts-"], .vv-code-pre [class^="hljs-"]').first()).toBeVisible();
+  await expect(page.locator('.vv-code-pre [class^="ts-"], .vv-code-pre [class^="hljs-"]').first()).toBeVisible({
+    timeout: 20_000
+  });
   await expect(page.locator('.vv-tab.active', { hasText: 'hello.js' })).toBeVisible();
 
   // 防回归：.vv-code-pre 必须有确定高度——宿主高度链断裂时它会解析为 0 高，

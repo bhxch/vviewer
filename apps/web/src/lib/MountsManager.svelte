@@ -305,6 +305,11 @@
         // 旧凭据（行内「测试」新凭据成功与已开 tab 持续 403 矛盾）——保存成功即
         // 释放该实例（关闭持有 tab），下次「打开」新建即新凭据；无存活实例为 no-op。
         releaseDirectMountStore(rec.id);
+        // id 变更（endpoint/bucket/prefix/pathStyle 改动 → storeId 变）：旧身份已
+        // 不存在（旧记录已删），旧存活实例须按**旧 id** 释放——传新 id 是空操作，
+        // 致旧实例与持有 tab 继续按旧配置读、左栏残留旧来源行，与面板「只剩新记录」
+        // 不自洽（释放参数传错 id 的缺口）。
+        if (old !== null && old.id !== rec.id) releaseDirectMountStore(old.id);
       }
       closeForm();
       await reloadRecords();

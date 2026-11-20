@@ -29,7 +29,7 @@
 
 ### 2.1 特性域文档（spec 驱动续编）
 
-本轮测绘差距落库（2026-11-03）新增/补节的六域，以及 2026-11-04/07 五计划流水线与 2026-11-07 残余批的新特性补强新增的八域：
+本轮测绘差距落库（2026-11-03）新增/补节的六域，2026-11-04/07 五计划流水线与 2026-11-07 残余批的新特性补强新增的八域，以及 2026-11-19 e2e 补强批新增的八域：
 
 | 域 | 文档 | 场景编号 | 来源 spec |
 | --- | --- | --- | --- |
@@ -48,8 +48,18 @@
 | 扩展名绑定与抢占秩序（绑定清单一致性/签名改派绕行/探测链尾兜底/补空位扩展名/嵌套归档深度门） | [extension-bindings.md](extension-bindings.md) | BND-01~10（10） | 2026-11-04-file-viewer-integration-design.md §4（批次一卫生批）+ 计划 1（fv-plan1-hygiene-diagram-file） |
 | 路径规范化与穿越防御（bridge sibling 解析/markdown 相对图越界拒绝/嵌套附件名合成/归档条目穿越面） | [path-normalization.md](path-normalization.md) | PAT-01~09（9） | 残余 A4（2026-11-07 残余清理批一，commit 9471efd）+ 本轮测绘 PAT 域缺口清单 |
 | 用户反馈八项验收（代码自动换行/手机 PDF 适宽/pptx·docx 默认渲染器/旧浏览器 PDF/默认渲染器设置/平板段右栏折叠/图片拖动平移） | [user-feedback-2026-11-09.md](user-feedback-2026-11-09.md) | UFB-01a~e、UFB-02a~c、UFB-03a~b、UFB-04、UFB-04b、UFB-05、UFB-05b、UFB-06、UFB-07a~c、UFB-08a~d（22） | 2026-11-09 用户反馈（无 spec，根因与修复对照见文档 §2） |
+| Git 远端直连 store 与凭据库（GitHub/GitLab 直连：截断防线四处、prefix 下钻与回补、raw→blobs 兜底、分页退化、凭据三级匹配与轮换/删除生命周期、响应形态异常四缝） | [git-direct-stores.md](git-direct-stores.md) | GITX-01~31、GITX-32~42（42 编号） | 2026-11-19-e2e-strengthening.md §3.1 |
+| CDN 档位预设与校验面（unpkg/cn 预设档 URL 形态、切档生效时机、版本解析信息面与缓存、engines/foreign/多基输入校验、脏 localStorage 归位、非法 custom 值回落缺省 base） | [cdn-profiles-ext.md](cdn-profiles-ext.md) | CDPX-01~13、CDPX-14~19（19 编号） | 2026-11-19-e2e-strengthening.md §3.2 + 2026-11-12-cdn-packages-and-presets-design.md §3.2 |
+| grammar 资产分层链的多基合并与跳层（同源层与 CDN 层 first-wins 成对计数、中间层跳层后续层、三基合并、串行到达序） | [grammar-multi-base.md](grammar-multi-base.md) | GRF-09~12（4，续 GRF- 段） | 2026-11-19-e2e-strengthening.md §3.3 |
+| 代码高亮引擎降级两态与 compute 路由四条短路分支（远程 tree-sitter 兜住 / 显式 remote 失败错误卡 / auto 回退 hljs / policy=local / 语言未宣告 / 别名命中 / 来源无服务端 path / 服务端无 compute 能力 / MetaPanel 排序） | [render-engine-degrade.md](render-engine-degrade.md) | ENG-RM-01、ENG-RF-01/02、ENG-MP-01、ENG-PC-01、ENG-AD-01、ENG-AL-01、ENG-SP-01、ENG-CP-01（9） | 2026-11-19-e2e-strengthening.md §3.4 + 2026-11-12-code-renderer-engine-fixes-design.md §4 |
+| Markdown 外链媒体放行面（AV 扩展名分流、srcset 双分支、会话免确认的图片回填与 AV 元素替换两分支） | [markdown-external-media.md](markdown-external-media.md) | MDX-04~07（4，续 MDX- 段） | 2026-11-19-e2e-strengthening.md §3.5 + 2026-11-12-markdown-links-and-external-images-design.md §3.1/§6 |
+| S3/DAV 直连挂载链（失败重试、path-style 与虚拟主机、prefix 语义、三族错误文案、prefix 变更清理、分页页数上限、无续传 token 静默终止、DAV 记录删除链） | [mounts-direct-stores.md](mounts-direct-stores.md) | MMX-01~09、MMX-10~16（16 编号） | 2026-11-19-e2e-strengthening.md §3.6 + 2026-10-19-directory-mounting-design.md §4/§5 |
+| zen 非 toggleZen 退出路径与 601–900px / ≤600px 断点几何 | [shell-zen-breakpoints.md](shell-zen-breakpoints.md) | LZ-16/17/19/21/22/23、LZ-24~29（12 编号，续 LZ- 段） | 2026-11-19-e2e-strengthening.md §3.7 + 2026-11-12-shell-toc-and-collapse-design.md |
+| 字体预设源矩阵（npmmirror 中文源一键添加、403 失败形态的自然语义、源矩阵契约、LXGW URL 形态） | [fonts-preset-sources.md](fonts-preset-sources.md) | FNT-12~15、FNT-16~20（9 编号，续 FNT- 段） | 2026-11-19-e2e-strengthening.md §3.8 + 2026-11-12-cdn-packages-and-presets-design.md §3.3 |
 
-上表末八行来自两个来源批次：2026-11-04/07 的 file-viewer 五计划流水线（计划 1~5，spec `2026-11-04-file-viewer-integration-design.md`），以及 2026-11-07 残余批的新特性补强（残余 A1/A2/A4/A7/A8 等已落库修复的回归锚）；两批文档编号自成体系、与首轮测试点编号不连续，各文档第 1 节载明 spec/plan 出处与现状脚本。
+上表 file-viewer 五计划流水线与 2026-11-07 残余批的八行来自两个来源批次：2026-11-04/07 的 file-viewer 五计划流水线（计划 1~5，spec `2026-11-04-file-viewer-integration-design.md`），以及 2026-11-07 残余批的新特性补强（残余 A1/A2/A4/A7/A8 等已落库修复的回归锚）；两批文档编号自成体系、与首轮测试点编号不连续，各文档第 1 节载明 spec/plan 出处与现状脚本。
+
+上表末八行来自 2026-11-19 e2e 补强批（plan `docs/superpowers/plans/2026-11-19-e2e-strengthening.md` §3.1~§3.8 的八域落点表；各域文档头注另载所涉 design spec 与门禁复核补面），编号段自成体系（GITX-/CDPX-/GRF-（续 09）/ENG- 子段/MDX-（续 04）/MMX-/LZ-（续 16）/FNT-（续 12）），与首轮测试点编号不连续；各文档第 1 节载明 spec/plan 出处、现状脚本与编号段续接关系。
 
 首轮之后落库的其余特性域文档（cdn-diagram-engines、code-scan-resilience、error-card-open-as、filetree-src-remove、grammar-spa-fallback、io-degrade-matrix、jsonl-degrade-chain、multiroot-file-channel、override-lang、quickopen-multisource、susp-verification、tab-actions-enrichment、workspace-enrichment）：出处与编号段见各文档头注与 §2 场景清单，不在此重复转录。
 
