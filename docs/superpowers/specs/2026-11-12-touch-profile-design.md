@@ -37,8 +37,8 @@
 ### 3.3 触屏档案行为清单（本期落地面）
 
 1. **hover 依赖控件常显**：FileTree 源行删除钮（现 hover:none 特化改挂 `isTouchActive`）、工作区操作钮、wspanel 关闭钮、TabBar 悬浮滚动箭头（SCRL 箭头 hover/focus 显隐——触屏档案下常显或点滚动体边缘唤出，裁量）。实现：`touchProfile.svelte.ts` 输出 body 级 class（如 `data-touch="on"`）或 CSS 变量/类切换，CSS 侧以属性选择器替代/叠加 media query。
-2. **点击目标加大**：菜单触发钮/条目 padding-block:8px（现仅 ≤600px）在触屏档案下同样生效；浮钮类（抽屉 toggle、zen 退出）≥40px 检查（现 32×32 抽屉钮在触屏档案升 40×40 或扩热区，裁量）。
-3. **滚动箭头/把手**：`.vv-colhandle` 已 `touch-action:none`；TabBar wheel 横移在触屏档案下仍可用（触屏无 wheel——确认现有 SCRL-08 触屏补口覆盖，裁量记录）。
+2. **点击目标加大**：菜单触发钮/条目 padding-block:8px（现仅 ≤600px）在触屏档案下同样生效；浮钮类（抽屉 toggle、zen 退出）≥40px 检查（现 32×32 抽屉钮在触屏档案升 40×40 或扩热区，裁量）；**中缝调宽把手 `.vv-colhandle` 热区 6px → 24px**（2026-11-20 复核补列——24px 为 WCAG 2.2 AA 2.5.8 底线档，与 `.vv-collapse-btn` 同档；**视觉线宽不变**：2px 线在 `::after`（`left:2px`），只长热区、热区向右生长；断点门 = 901px，把手只在 `@media (min-width:901px)` 段可见，≤900px 恒隐 → 升档规则落全局 `html[data-touch='on'] .vv-colhandle { min-width: 24px; }`，强制桌面档走 6px 基态）。
+3. **滚动箭头/把手**：`.vv-colhandle` 已 `touch-action:none`（热区升档见上条第 2 条——2026-11-20 复核补列）；TabBar wheel 横移在触屏档案下仍可用（触屏无 wheel——确认现有 SCRL-08 触屏补口覆盖，裁量记录）。
 4. **明确不做**（反目标）：宽度断点布局任何改变；抽屉浮钮在 >900px 触屏设备上出现（抽屉仍按宽度触发）；滑动手势/长按菜单（后续候选）。
 
 ### 3.4 强制档语义

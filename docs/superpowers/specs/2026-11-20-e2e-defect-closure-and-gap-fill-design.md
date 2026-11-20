@@ -133,7 +133,7 @@
 | **E12** | 本文初稿 §7.3.7「当前 9 态」 | `b-a11y-axe.spec.ts` 实为 **11 态**（A11Y-01..11），且 A11Y-02/03 已 `openDirText` + 开文件 → **树已在扫描面内** | 结论不变（仍需新增「树 + 展开详情」态），数字与表述订正 |
 | **E13** | 本文初稿 §11.1「blob 上传 → `e2e-report` 的 `pattern: blob-report-*` 自动纳入，零改动」 | **不会自动纳入**：`e2e-report` 的 `needs: [e2e]`（`ci.yml:441`）+ `if: ${{ !cancelled() && needs.e2e.result != 'skipped' }}`（`:442`）→ 新 job 不在 needs 里，blob 永不被下载；且 `playwright.server.config.ts` **无 `reporter` 键** → `PLAYWRIGHT_BLOB_OUTPUT_DIR` 环境变量单独不产出 blob | 两处都要改，见 §11.1 |
 | **E14** | 本文初稿 §11.1「新 job 跑 `check-e2e-surfaces.mjs --stage=consumer`」 | 该检查要求全部 10 个 `CONSUMER_SURFACES` 在位，含 `apps/web/.svelte-kit/output/**`（artifact `e2e-web-build`）与 `apps/web/e2e/fixtures/corpus/manifest.json`（artifact `e2e-corpus`），二者都不在 e2e-server 的消费面（e2e-server 的 18 个 spec 只 import node 内建模块与 `../e2e/tabbar-menu`） | 该 job **不跑** consumer 检查，改为只断言所用二进制在位；见 §11.1 |
-| **E15** | 本文初稿 §8.2「`.vv-colhandle` 仅 `@media (min-width: 901px)` 可见」 | 实际在 `@media (min-width: 601px)`（`app.css:350` / `:376-380`）；601–900px 块（`:382-384`）只重开右侧条 | 断点门订正为 601px；结论不变（chromium 1280 可见 / mobile 375 不可见） |
+| **E15** | 本文初稿 §8.2「`.vv-colhandle` 仅 `@media (min-width: 901px)` 可见」 | **初稿的 901px 是对的**——`.vv-colhandle` 的 `display:block` 落在 `@media (min-width: 901px)` 块内（`app.css:371-381`，规则在 `:376-377`）；`@media (min-width: 601px)` 块（`app.css:350-370`）只含 `.vv-strip` / `.vv-collapse-btn`，601–900px 块（`:382-384`）只重开右侧条 | 断点门 = **901px**（本表初稿据「`:376-380` 在 601px 块内」订正为 601px 系二次误记——`:376-380` 实为 901px 块内的相对行号；已按 2026-11-20 实施计划 r2 订正第 6 条回填）；结论不变（chromium 1280 可见 / mobile 375 不可见） |
 | **E16** | 本文初稿 §12 L1 列了 `av.ts:387`「无法播放此媒体」 | 唯一出现处是 `av.ts:426`；`image.ts` 的解码失败字面量出现**两次**（`:297` throw + `:354` `showErrorCard`），后者是前者抛出的 message 原样上屏 → 漏改任一处，I18N-08 的「错误卡无 CJK」断言必红 | 错误卡 i18n 表补 `:297`（见 §8.4） |
 | **E17** | 本文初稿 §6.5 单测处置表内两行自相矛盾（`appShellZenToast` 行写「断言 `leaveZen` 函数体含三行」，`appShellZenMobile` 行写 `applyZenExitEffects`） | 以草稿为准：三行在 **`applyZenExitEffects`** 内 | 处置表统一为 `applyZenExitEffects` |
 | **E18** | 本文初稿 §13.1 把 `.temp/e2e-gate/run.mjs` 当作仓库内的门禁执行器 | `.temp/` 在 `.gitignore:2` → **该脚本不入库，干净克隆没有门禁执行器** | §13.1 补注：门禁执行器是本机工具；CI 走自己的 `playwright test` 路径 |
@@ -560,8 +560,8 @@ export async function copyText(text: string): Promise<boolean>
 
 **TP-09（`.vv-colhandle`）**：
 
-- **断点门订正（E15）**：规则在 `@media (min-width: 601px)` 内（`app.css:350` / `:376-380`），601–900px 块（`:382-384`）只重开右侧条 → **下限是 601px，不是 901px**。
-- 结论不变：playwright 只有两个 project（`playwright.config.ts:36-45`：chromium 1280 + mobile 375×667 hasTouch）→ `.vv-colhandle` 在 **mobile project 下恒 `display:none`**（375 < 601）→ **只能在 chromium project 断**。
+- **断点门订正（E15，2026-11-21 回填）**：规则落在 `@media (min-width: 901px)` 块内（`app.css:371-381`，`.vv-colhandle { display:block; … }` 在 `:376-377`）；`@media (min-width: 601px)` 块（`app.css:350-370`）只含 `.vv-strip` / `.vv-collapse-btn`，601–900px 块（`:382-384`）只重开右侧条 → **下限是 901px**（本文初稿的「订正为 601px」系二次误记，见 §3.3 E15 行）。
+- 结论不变：playwright 只有两个 project（`playwright.config.ts:36-45`：chromium 1280 + mobile 375×667 hasTouch）→ `.vv-colhandle` 在 **mobile project 下恒 `display:none`**（375 < 901）→ **只能在 chromium project 断**。
 - zen 内被 `app.css:432` 覆盖为 none → 断言须在**非 zen 态**取。
 - 断言：触摸档下 `boundingBox().width >= 24`；`toHaveCSS('touch-action', 'none')` 仍在；**桌面档下仍为 6**（双档对照，证明升档被触摸档案门控而非全局改宽）。
 

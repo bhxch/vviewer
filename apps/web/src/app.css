@@ -379,6 +379,15 @@ mark.vv-search-hit-active { background: var(--vv-hit-active); }
     width: 2px; background: transparent; }
   .vv-colhandle:hover::after, .vv-colhandle.vv-dragging::after { background: var(--ui-accent); }
 }
+/* 触屏档案触控目标升档（spec B §3.3.2，2026-11-20 复核补列）：中缝调宽把手热区
+   6px → 24px（WCAG 2.2 AA 2.5.8 的 24px 底线档，与 .vv-collapse-btn 同档）。
+   视觉线宽不变——2px 线在 ::after（left:2px），只长热区、热区向右生长；基态
+   touch-action:none 保留（触屏拖拽不被滚动接管）。断点门 = 901px：把手的
+   display:block 只在 @media (min-width:901px) 块内（上方 :371-381），≤900px 恒隐
+   → min-width 不生效，无需再包一层媒体查询；强制桌面档（data-touch 缺席）走 6px
+   基态，桌面语义零新增。全局层裸属性选择器免 :global（app.css 非 scoped，
+   :global 是 scoped 块写法） */
+html[data-touch='on'] .vv-colhandle { min-width: 24px; }
 @media (min-width: 601px) and (max-width: 900px) {
   .vv-strip[data-side='right'] { display: flex; }
   .vv-collapse-right { display: block; }
