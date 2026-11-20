@@ -42,7 +42,10 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
     gitRepoDir
   }: {
     tab: Tab | null;
-    ontoc?: (entries: TocEntry[]) => void;
+    /** 目录数据上行（带**归属 tab id**）：消费面据此区分「当前 tab 确实无目录
+     *  数据」（落定空态）与「切文件途中的清理报告」（瞬时态——上一 tab 的目录
+     *  被清空、新文件内容尚未到位）。两者在数组上都表现为「空」，只有归属可辨。 */
+    ontoc?: (entries: TocEntry[], tabId: string | null) => void;
     onoutline?: (entries: OutlineEntry[]) => void;
     ongitAvailable?: (a: { repoDir: string } | null) => void;
     /** 非 null = Git 段激活且探测可用（blame hover 委托挂载条件，git-panel Task 3
@@ -775,10 +778,17 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
     // 残留面。错误卡路径在 catch 独立清空（不受豁免）。
     if (tab !== lastSeenTab) onoutline?.([]);
     lastSeenTab = tab;
+    // 完成态卡同域清偿（Task 7：上一轮 cleanup 已清，此处对齐防御）
+    //
+    // 目录 tab（source.path 为空）是**落定态**：本就没有目录数据可报——显式上行
+    // 空态（带归属 tab id），消费面才有「当前 tab 确实无目录数据」的判据（否则左栏
+    // 目录视图的空态校正无从触发，切到目录 tab 后左栏滞留在目录视图：切换器随数据
+    // 消失 → 用户回不去树视图）。仅目录 tab 报：!host 是**瞬时态**（宿主未挂/已卸），
+    // 加载途中的空态不得当落定态（否则用户选的目录视图被一次瞬时空态踢回树视图）。
+    if (tab && tab.source.path === '') ontoc?.([], tab.id);
     // 确认卡孤儿清偿（评审 I-1）：守卫分支（host 未挂/占位/目录 tab）return 前清
     // dlConfirm——确认等待期关 tab/切目录 tab 不留孤儿卡；门分支在守卫后装配、门
     // 通过路径另有清偿，不受影响（写非依赖 state 无自读自写环，pickerExpanded 同款）。
-    // 完成态卡同域清偿（Task 7：上一轮 cleanup 已清，此处对齐防御）
     if (!host || !tab || tab.source.path === '') {
       dlConfirm = null;
       clearDlDone();
@@ -1039,8 +1049,9 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
           if (typeof reveal === 'function') reveal.call(res.instance, Math.max(0, pending - 1));
         }
         // TOC 数据上行（Task 5）：markdown 实例提供 getToc，其余渲染器清空右栏目录
+        // 归属 tab id 一并上行（消费面据此辨「落定空态」与「切文件途中的瞬时空态」）
         const readToc = 'getToc' in res.instance ? res.instance.getToc : null;
-        ontoc?.(readToc?.() ?? []);
+        ontoc?.(readToc?.() ?? [], current.id);
         // 大纲数据上行（code-outline Task 3）：getToc 同款鸭子探测并列扩展。code
         // 全量实例恒有 getOutline（请求在飞/hljs 兜底/plain 为 []，Task 2 契约），
         // 窗口/降级/错误卡实例缺席 → []；异步到货面（parse 完成后填充）由上方
@@ -1158,7 +1169,10 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
       pickerOpen = false;
       setFileMeta(null); // tab 切换/销毁：属性面板随之清空
       setExportHandle(null); // tab 切换/销毁：导出动作区随句柄清空（md-export Task 2）
-      ontoc?.([]); // tab 切换/销毁：右栏目录随之清空
+      // tab 切换/销毁：右栏目录随之清空。归属仍是**上一 tab**（current 是本次
+      // run 捕获的局部量，非 prop 读取——cleanup 内读 prop 有 flush 中断危害）：
+      // 消费面据此认出「切文件途中的清空」是瞬时态而非「当前 tab 无目录数据」。
+      ontoc?.([], current.id);
       // 大纲清空不在此处（fixwave）：跨 tab 清空由 body 开头的 lastSeenTab 门承担，
       // cleanup 内读 tab prop 有 flush 中断危害（见 body 首注释）；同 tab rev 重渲
       // 豁免不清空，组件卸载仅随 AppShell 整体销毁。

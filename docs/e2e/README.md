@@ -57,12 +57,15 @@
 | zen 非 toggleZen 退出路径与 601–900px / ≤600px 断点几何 | [shell-zen-breakpoints.md](shell-zen-breakpoints.md) | LZ-16/17/19/21/22/23、LZ-24~29（12 编号，续 LZ- 段） | 2026-11-19-e2e-strengthening.md §3.7 + 2026-11-12-shell-toc-and-collapse-design.md |
 | 字体预设源矩阵（npmmirror 中文源一键添加、403 失败形态的自然语义、源矩阵契约、LXGW URL 形态） | [fonts-preset-sources.md](fonts-preset-sources.md) | FNT-12~15、FNT-16~20（9 编号，续 FNT- 段） | 2026-11-19-e2e-strengthening.md §3.8 + 2026-11-12-cdn-packages-and-presets-design.md §3.3 |
 | 源级错误常驻留痕面（树源行错误徽标 + 行内详情块可复制、恢复后徽标消失、挂载行状态列常驻） | [source-error-surface.md](source-error-surface.md) | TSE-01~05（5） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §7（P2 常驻错误面）+ 计划 Task 14 |
+| 壳层目录视图（左栏树\|目录切换器、目录视图装配件、zen 目录入口、目录视图零污染） | [shell-toc.md](shell-toc.md) | TOC-01~07、TOC-08~10、mTOC-01~03（13 编号，续 TOC- 段） | 2026-11-12-shell-toc-and-collapse-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.1（P3 组一壳层缺口）+ 计划 Task 16 |
 
 上表 file-viewer 五计划流水线与 2026-11-07 残余批的八行来自两个来源批次：2026-11-04/07 的 file-viewer 五计划流水线（计划 1~5，spec `2026-11-04-file-viewer-integration-design.md`），以及 2026-11-07 残余批的新特性补强（残余 A1/A2/A4/A7/A8 等已落库修复的回归锚）；两批文档编号自成体系、与首轮测试点编号不连续，各文档第 1 节载明 spec/plan 出处与现状脚本。
 
 上表末八行来自 2026-11-19 e2e 补强批（plan `docs/superpowers/plans/2026-11-19-e2e-strengthening.md` §3.1~§3.8 的八域落点表；各域文档头注另载所涉 design spec 与门禁复核补面），编号段自成体系（GITX-/CDPX-/GRF-（续 09）/ENG- 子段/MDX-（续 04）/MMX-/LZ-（续 16）/FNT-（续 12）），与首轮测试点编号不连续；各文档第 1 节载明 spec/plan 出处、现状脚本与编号段续接关系。
 
 表末 `TSE-` 一行来自 2026-11-20/21 e2e 缺陷收官批的 **P2 常驻错误面**（spec `2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §7 + 计划 Task 14）：新起编号段 `TSE-`（Tree Source Error，与既有 `SRC-` 段不混用），钉红线 I「绝不静默截断」的**常驻承载**面——树源行错误徽标 + 行内详情块（可复制），以及挂载行状态列的持久化留痕。
+
+表末 `TOC-` 一行来自 2026-11-20/21 e2e 缺陷收官批的 **P3 组一壳层缺口**（spec `2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.1 + 计划 Task 16）：**新建域文档**（该域此前散在既有 spec 里、无域文档），收录既有 TOC-01~07 / mTOC-01~03 与本轮新增的 TOC-08~10（左栏视图零污染：目录条目数随源换 / 切文件后目录视图保持且树 hidden 保留实例 / 切回树后目录卸载）。TOC-08~10 的落定过程**暴露并修掉一处产品缺陷**（切文件时左栏目录视图被目录数据的瞬时空态静默踢回树视图）——修法与断言翻转面见该文档 §3.1。
 
 首轮之后落库的其余特性域文档（cdn-diagram-engines、code-scan-resilience、error-card-open-as、filetree-src-remove、grammar-spa-fallback、io-degrade-matrix、jsonl-degrade-chain、multiroot-file-channel、override-lang、quickopen-multisource、susp-verification、tab-actions-enrichment、workspace-enrichment）：出处与编号段见各文档头注与 §2 场景清单，不在此重复转录。
 

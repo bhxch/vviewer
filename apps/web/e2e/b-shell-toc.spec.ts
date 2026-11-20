@@ -15,6 +15,10 @@ import { injectDir, openTreeFile, type TextFileSpec } from './b-markdown-html-do
  * - TOC-06 折叠钮几何固定（SRC-03 式）：滚动左右滚动体后包围盒逐值不变（spec §6 ③）
  * - TOC-07 切换器与折叠钮包围盒手写相交判定不相交（左右两栏，b-sidebar-roots
  *   SRC-03 :106-112 同款判定式，spec §6 ④）
+ * - TOC-08/09/10 左栏视图零污染（2026-11-21 补缺，spec
+ *   2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.1）：目录视图条目数
+ *   与源文件 h2 数一致 / 切文件后目录条目换源且树仍 hidden 保留实例 / 切回树后
+ *   目录 count 0 且树可见
  * - mTOC-01 ≤900px 抽屉形态：抽屉头下方切换器可见可切（spec §4.1 抽屉形态可用）
  * - mTOC-02 zen 左浮钮抽屉通道：goBack 先关侧（closeZenSide 含关抽屉、zenGuard
  *   重压 history.state.vvZen===1）再退 zen（mLZ-02 分派先例同构）
@@ -90,6 +94,34 @@ const DEMO_MD = [
 const LONG_TOC_MD =
   Array.from({ length: 40 }, (_, i) => `## 章节 ${i + 1}\n\n第 ${i + 1} 章的正文内容。\n`).join('\n');
 
+/** TOC-08/09/10 载体：两个 md 源，h2 数不同（A=3 / B=2）——目录条目数随源换，
+ * 「条目数」可区分「换源到 B」与「残留上一源 A」两种形态（计数相同则无法分辨） */
+const TOC_SRC_A_MD = [
+  '## 甲一',
+  '',
+  '甲段正文一。',
+  '',
+  '## 甲二',
+  '',
+  '甲段正文二。',
+  '',
+  '## 甲三',
+  '',
+  '甲段正文三。',
+  ''
+].join('\n');
+
+const TOC_SRC_B_MD = [
+  '## 乙一',
+  '',
+  '乙段正文一。',
+  '',
+  '## 乙二',
+  '',
+  '乙段正文二。',
+  ''
+].join('\n');
+
 /** TOC-02 载体（b-code-outline.spec.ts:56 PY_OUTLINE 同源）：class + 同级 def +
  * 顶层 def + 引用调用——引用过滤后 5 条定义 */
 const PY_OUTLINE = [
@@ -126,6 +158,12 @@ function drawerOpenState(page: Page, selector: string): Promise<boolean> {
     const cs = getComputedStyle(el);
     return cs.position === 'fixed' && cs.transform === 'none';
   }, selector);
+}
+
+/** 左栏目录条目文本序列（.vv-side .toc 的条目按钮文本）——「换源」判据取文本
+ * 而非仅计数：两源条目数相同时计数无法分辨「换源」与「残留上一源」 */
+async function sideTocTexts(page: Page): Promise<string[]> {
+  return page.locator('.vv-side .toc li button').allTextContents();
 }
 
 // ---------------------------------------------------------------- 桌面（chromium）
@@ -186,6 +224,82 @@ test.describe('左栏目录 tab（TOC-01..03，桌面）', () => {
     await openLocalDir(page, [{ name: 'plain.txt', content: 'plain text body\n' }], 'src-plain');
     await openTreeFile(page, 'plain.txt'); // 文件在场打开（tab 激活）而目录数据仍空
     await expect(page.locator('.vv-left-switch')).toHaveCount(0);
+    await expect(page.locator('.vv-side .vv-tree')).toBeVisible();
+  });
+});
+
+test.describe('左栏视图零污染（TOC-08/09/10，桌面）', () => {
+  test.beforeEach(({}, testInfo) => {
+    testInfo.skip(testInfo.project.name !== 'chromium', '桌面视口专属（仅 chromium project）');
+  });
+
+  /** 两源注入 + 双 tab 在场（A/B 各一个 md，h2 数不同）——「切文件」走标签栏
+   * 切 tab（目录视图下树是 hidden 保留实例，树行不可点：切文件面走标签栏） */
+  async function openTwoSrcTabs(page: Page): Promise<void> {
+    await injectDir(page, [
+      { name: 'toc-a.md', content: TOC_SRC_A_MD },
+      { name: 'toc-b.md', content: TOC_SRC_B_MD }
+    ]);
+    await openTreeFile(page, 'toc-a.md');
+    await openTreeFile(page, 'toc-b.md');
+    // 回到 A 源并激活（两 tab 均在场；「切文件」面走标签栏——目录视图下树是 hidden
+    // 保留实例，树行不可点）
+    await page.locator('.vv-tab', { hasText: 'toc-a.md' }).click();
+    await expect(page.locator('.vv-tab.active', { hasText: 'toc-a.md' })).toBeVisible();
+    await expect(page.locator('.vv-markdown')).toBeVisible({ timeout: 20_000 });
+  }
+
+  test('TOC-08：目录视图条目数与源文件 h2 数一致', async ({ page }) => {
+    await openTwoSrcTabs(page);
+    // 切换器在场（显隐门=目录数据非空）
+    await expect(page.locator('.vv-left-switch')).toBeVisible({ timeout: 10_000 });
+    await page.locator('.vv-left-switch-btn', { hasText: '目录' }).click();
+    await expect(page.locator('.vv-side .toc')).toBeVisible();
+
+    // A 源 3 个 h2 → 目录恰 3 条，文本逐条对上（h1-h4 均入目录，本载体无 h1）
+    await expect(page.locator('.vv-side .toc li')).toHaveCount(3);
+    expect(await sideTocTexts(page)).toEqual(['甲一', '甲二', '甲三']);
+  });
+
+  test('TOC-09：切文件后目录条目换源、树仍 hidden 且实例保留', async ({ page }) => {
+    await openTwoSrcTabs(page);
+    await expect(page.locator('.vv-left-switch')).toBeVisible({ timeout: 10_000 });
+    await page.locator('.vv-left-switch-btn', { hasText: '目录' }).click();
+    await expect(page.locator('.vv-side .toc')).toBeVisible();
+    await expect(page.locator('.vv-side .toc li')).toHaveCount(3);
+    const tree = page.locator('.vv-side .vv-tree');
+    await expect(tree).toBeHidden();
+    await expect(tree).toHaveCount(1);
+
+    // 切文件（标签栏切到 B 源 tab）→ 目录条目换源到 B
+    await page.locator('.vv-tab', { hasText: 'toc-b.md' }).click();
+    await expect(page.locator('.vv-tab.active', { hasText: 'toc-b.md' })).toBeVisible();
+    await expect(page.locator('.vv-side .toc li')).toHaveCount(2);
+    expect(await sideTocTexts(page)).toEqual(['乙一', '乙二']);
+
+    // 树仍 hidden 且实例保留（视图切换不卸载 FileTree——展开态与快照恢复面跨视图保留）
+    await expect(tree).toBeHidden();
+    await expect(tree).toHaveCount(1);
+    // 左栏仍是目录视图（切换器 aria-pressed 未被静默翻回「树」）
+    await expect(page.locator('.vv-left-switch-btn', { hasText: '目录' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+  });
+
+  test('TOC-10：切回树后目录 count 0、树可见', async ({ page }) => {
+    await openTwoSrcTabs(page);
+    await expect(page.locator('.vv-left-switch')).toBeVisible({ timeout: 10_000 });
+    await page.locator('.vv-left-switch-btn', { hasText: '目录' }).click();
+    await expect(page.locator('.vv-side .toc')).toBeVisible();
+    // 切文件后仍在目录视图（TOC-09 的前置形态），再切回树
+    await page.locator('.vv-tab', { hasText: 'toc-b.md' }).click();
+    await expect(page.locator('.vv-tab.active', { hasText: 'toc-b.md' })).toBeVisible();
+    await expect(page.locator('.vv-side .toc li')).toHaveCount(2);
+
+    await page.locator('.vv-left-switch-btn', { hasText: '树' }).click();
+    // 目录视图卸载（条目零计数）、文件树回显
+    await expect(page.locator('.vv-side .toc')).toHaveCount(0);
     await expect(page.locator('.vv-side .vv-tree')).toBeVisible();
   });
 });

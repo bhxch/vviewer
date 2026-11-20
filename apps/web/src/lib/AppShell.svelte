@@ -158,6 +158,12 @@
   let drawers = $state<ShellDrawersState>(DRAWERS_CLOSED);
   /** 活动渲染实例的目录（ViewerPane ontoc 回调上行；markdown tab 有数据，其余为空） */
   let tocEntries = $state<TocEntry[]>([]);
+  /** 目录数据的**归属 tab id**（ViewerPane ontoc 回调随数据一并上行；null = 无归属）。
+   *  消费面（左栏目录视图的空态校正）据此区分两种「空」：① 当前 tab 确实无目录
+   *  数据（落定空态 → 归位树视图）；② 切文件途中的清理报告（瞬时态——上一 tab
+   *  的目录被清空、新文件内容尚未到位 → 不得归位，否则用户选的目录视图被一次
+   *  切文件的瞬时空态静默踢回树视图且不可恢复）。 */
+  let tocTabId = $state<string | null>(null);
   /** 活动渲染实例的代码大纲全量条目（code-outline Task 3：ViewerPane onoutline 回调
    * 上行，T1 协议保真 kind 全名含 reference.*；code 全量实例 tags.scm 提取异步到货，
    * 窗口/hljs 兜底/无 tags 语言为空数组）。UI 消费一律走下方 outlineDefinitions
@@ -293,9 +299,22 @@
   // 「镜像 rightView 语义」取会话态+不持久化本体——leftView 无「有数据默认落位」
   // effect，默认恒 'tree'，touched 旗标无消费面故不设；rightView 的 touched/默认
   // 落位机制服务于「有数据默认目录」落位，语义面不同）。写值即出条件，无自读自写环。
+  //
+  // 空态归属判据（2026-11-21 补，TOC-09 期望语义）：目录数据为空有两种成因——
+  // ① **落定空态**：当前 tab 的内容已渲染完且确实无目录数据（正文/图片/无标题
+  //    文件）→ 归位 'tree'（否则切换器随数据消失，用户滞留在空目录视图里回不去
+  //    树视图）；② **瞬时空态**：切文件途中上一 tab 的目录被清空、新文件内容尚未
+  //    到位（两侧在数组上都表现为「空」）→ **不得**归位——否则用户选的目录视图被
+  //    一次切文件的瞬时空态静默踢回树视图且不可恢复（TOC-09 期望：切文件后目录
+  //    条目换源、树仍 hidden 保留实例）。判据取「空态归属的 tab id 是否即当前激活
+  //    tab」：ViewerPane 随数据一并上行归属（cleanup 的清理报告归属上一 tab）。
   $effect(() => {
     if (leftViewEff !== 'toc') return;
     if (tocEntries.length > 0 || outlineDefinitions.length > 0) return;
+    const activeTabId = activeTabs.find((t) => t.active)?.id ?? null;
+    // 归属判据：空态归属当前激活 tab（或当前无激活 tab——无内容可等）才归位；
+    // 归属上一 tab = 切文件途中的清理报告（瞬时态）→ 保持目录视图等新数据到位。
+    if (tocTabId !== null && activeTabId !== null && tocTabId !== activeTabId) return;
     leftView = 'tree'; // 数据消失归位（写值即出条件，无自读自写环）
   });
 
@@ -1622,7 +1641,10 @@
     <main class="vv-main">
       <ViewerPane
         tab={activeTabs.find((t) => t.active) ?? null}
-        ontoc={(entries) => (tocEntries = entries)}
+        ontoc={(entries, tabId) => {
+          tocEntries = entries;
+          tocTabId = tabId;
+        }}
         onoutline={pushOutlineEntries}
         ongitAvailable={pushGitInfo}
         gitRepoDir={rightViewEff === 'git' && gitInfo !== null ? gitInfo.repoDir : null}

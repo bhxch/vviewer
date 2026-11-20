@@ -20,7 +20,7 @@
 
 ## 1. 浮层注册表（OVERLAY_SELECTOR）
 
-**现值**（`AppShell.svelte:649-664`，11 类，join(', ') 后被 `anyOverlayOpen()` 实读 DOM 消费）：
+**现值**（`AppShell.svelte:804-820`，11 类，join(', ') 后被 `anyOverlayOpen()` 实读 DOM 消费）：
 
 | # | 类名 | 宿主组件 | 挂载形态 | 关闭通道 |
 |---|---|---|---|---|
@@ -40,7 +40,7 @@
 
 1. **新浮层（同位面板/菜单/拾取器形态）必须入册**。OVERLAY_SELECTOR 是运行时行为通道，不是装饰清单：`anyOverlayOpen()` 决定桌面 Esc 的优先级（面板在场先关面板再退 zen）与移动端返回键判定（`closeTopOverlayForZen`，history 守卫）。漏入册 = zen 态下 Esc/返回键行为破损。`ui-design-system.md` §0 红线 2 同款：入册类名改名即破坏功能。
 2. **退役条目随宿主删除**：`.vv-ws-pop` 已随标签栏收敛删除（工作区子菜单随融合菜单宿主浮层同生命周期）、`.vv-tbact-pop` 随迁 `.vv-tbmenu-pop`。登记表与代码同步是义务。
-3. `.vv-settings-center` 曾有「AppShell 平级挂载不入册」的历史注释（app.css:412-414），现值已在册（AppShell.svelte:650）——以 AppShell 源码为权威。
+3. `.vv-settings-center` 曾有「AppShell 平级挂载不入册」的历史注释（app.css:412-414），现值已在册（AppShell.svelte:805）——以 AppShell 源码为权威。
 
 **机检载体**：单测源码锚先例 `mountsManagerUi.test.ts:143-147`（断言 OVERLAY_SELECTOR 数组体含 `.vv-mounts-manager`）；zen Esc 分层行为 e2e（b-layout-zen / b-layout-zen-deep）；axe 面板态扫描（b-a11y-axe A11Y-04~09 覆盖 1/2/3/4/10 五类浮层）。新浮层入册核对本身落 PR 必查清单第 3 条。
 
@@ -53,12 +53,12 @@
 | 档 | 值 | 成员（文件:行） | 语义 |
 |---|---|---|---|
 | 行内盖 | 1 | `.vv-tabbar-arrow`（app.css:552）；tab 滚动渐隐上的箭头（app.css:549-552） | 容器内局部盖序 |
-| 抽屉带 | 20 | `.vv-side` 抽屉态（AppShell.svelte:1656）、`.vv-right` ≤600px 抽屉态（:1690）、`.vv-drawer-toggle`（:1668）、`.vv-right-toggle`（:1702）、`.vv-dl-progress` / `.vv-dl-confirm`（app.css:168/195，查看器内 absolute） | 压过 ArtPlayer `.art-video`（上游 absolute z-index:10）——PWA-09/2、MEDIA-11 修复口径 |
-| zen 浮钮 | 25 | `.vv-zen-exit`（AppShell.svelte:2025，≤900px 断点块内）、`.vv-zen-toc-btn`（AppShell.svelte:1979，全断点通用） | 刻意低于面板层 30：面板在场时返回键先关面板的视觉一致；zen 目录入口浮钮（spec A Task 4）与退出钮语义同层，禁新开档位 |
+| 抽屉带 | 20 | `.vv-side` 抽屉态（AppShell.svelte:1541）、`.vv-right` ≤600px 抽屉态（:1670）、`.vv-drawer-toggle`（:1765）、`.vv-right-toggle`（:1766）、`.vv-dl-progress` / `.vv-dl-confirm`（app.css:168/195，查看器内 absolute） | 压过 ArtPlayer `.art-video`（上游 absolute z-index:10）——PWA-09/2、MEDIA-11 修复口径 |
+| zen 浮钮 | 25 | `.vv-zen-exit`（AppShell.svelte:1772，≤900px 断点块内）、`.vv-zen-toc-btn`（AppShell.svelte:1786，全断点通用） | 刻意低于面板层 30：面板在场时返回键先关面板的视觉一致；zen 目录入口浮钮（spec A Task 4）与退出钮语义同层，禁新开档位 |
 | 面板层 | 30 | overlay 族：`.vv-settings-center`（SettingsCenter.svelte:526）、`.vv-mounts-manager`（MountsManager.svelte:651）、`.vv-gsearch`（GlobalSearchPanel.svelte:325）、`.vv-quickopen`（QuickOpenPanel.svelte:208）、`.vv-wscreate-panel`（app.css:474-477）、`.vv-wspanel`（app.css:484）、`.vv-status-picker`（app.css:680）、`.vv-git-blame-pop`（app.css:799） | 同位面板/浮层/拾取器基准档 |
 | 确认/模态 | 31 / 32 | `.vv-sc-confirm` 31（SettingsCenter.svelte:727）、`.vv-sc-modal` 32（:745） | 面板层之上的次级弹层 |
 | chrome 条 | 50 | `.vv-chrome-off` / `.vv-chrome-temp`（app.css:392/397） | 标签栏隐藏后的临时条 |
-| 通知/搜索 | 60 | `.vv-toast`（AppShell.svelte:1724）、`.vv-search-panel`（app.css:329） | 瞬态告知与搜索条 |
+| 通知/搜索 | 60 | `.vv-toast`（AppShell.svelte:1802）、`.vv-search-panel`（app.css:329） | 瞬态告知与搜索条 |
 | 菜单 | 90 | `.vv-tabctx`（app.css:650）、`.vv-chromemenu`（app.css:420）、`.vv-tbmenu-pop`（app.css:579） | 瞬态操作面，不被任何浮层压住 |
 | 灯箱 | 100 | `.md-lightbox-overlay`（packages/vviewer-markdown/src/markdown.css:78；`css.ts` `RUNTIME_LIGHTBOX_CSS` 运行时同值） | markdown 包承载，全站最高 |
 
@@ -86,9 +86,9 @@
 
 | 通道 | 形态锚 | 适用 | 现状成员（穷举见下方表 1/表 2） |
 |---|---|---|---|
-| **错误卡** | `.vv-error-card`（title/detail/meta/actions 四段，app.css:154-164）；**inline 变体 `.vv-error-card--inline`**（行内展开，复用 `.vv-error-card` 视觉段；与浮层形态**同视觉语言、同文案来源（目录值）**，仅承载位置不同——行内而非内容区卡片） | 渲染失败/加载失败等阻断性错误；**来源级/记录级**的错误留痕（inline 变体，仍属错误卡通道，**不是第四类通道**） | core dispatcher `showErrorCard`（packages/vviewer-core/src/dispatch/errorRenderer.ts:41-52）+ `errorRenderer` 兜底渲染器（:71-82）+ svelte:boundary failed 片段（AppShell.svelte:1264-1273 复用 `.vv-error-*` 视觉 + 「重载」）；inline 变体 `.vv-error-card--inline` **树源行侧 + 挂载直连行侧均已实现**（2026-11-21 登记 + Task 12/13 实施，`FileTree.svelte:200` / `MountsManager.svelte:768`——见下方登记条目） |
+| **错误卡** | `.vv-error-card`（title/detail/meta/actions 四段，app.css:154-164）；**inline 变体 `.vv-error-card--inline`**（行内展开，复用 `.vv-error-card` 视觉段；与浮层形态**同视觉语言、同文案来源（目录值）**，仅承载位置不同——行内而非内容区卡片） | 渲染失败/加载失败等阻断性错误；**来源级/记录级**的错误留痕（inline 变体，仍属错误卡通道，**不是第四类通道**） | core dispatcher `showErrorCard`（packages/vviewer-core/src/dispatch/errorRenderer.ts:41-52）+ `errorRenderer` 兜底渲染器（:71-82）+ svelte:boundary failed 片段（AppShell.svelte:1468-1481 复用 `.vv-error-*` 视觉 + 「重载」）；inline 变体 `.vv-error-card--inline` **树源行侧 + 挂载直连行侧均已实现**（2026-11-21 登记 + Task 12/13 实施，`FileTree.svelte:200` / `MountsManager.svelte:768`——见下方登记条目） |
 | **确认卡** | `.vv-dl-confirm`（role=alertdialog，DownloadConfirmCard.svelte:33）；`.vv-sc-confirm`（设置中心脏态条，z 31）；`.vv-storage-confirm`（role=alertdialog 危险确认面板，StorageSection.svelte:271-275，accent/danger 描边） | 不可逆/大代价动作前置确认 | 组件卡三形态（下载确认门 / 设置脏态关闭确认 / 存储七分类清除与恢复出厂确认面板）+ 原生轻确认 8 处（表 2） |
-| **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1285）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1780 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:538-545）；读屏可达行 27 处穷举见表 1 |
+| **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1299）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1802 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:557-564）；读屏可达行 27 处穷举见表 1 |
 
 **登记条目：错误卡 inline 变体（§7 模板；2026-11-21 登记——「先登记后使用」，§0 规则 2）**
 
@@ -100,8 +100,8 @@
 
 | 成员（文件:行） | 语义 |
 |---|---|
-| ViewerPane.svelte:1285 | 状态栏（含引擎指示/通知面） |
-| AppShell.svelte:1780 | zen 进入 toast（`.vv-toast`） |
+| ViewerPane.svelte:1299 | 状态栏（含引擎指示/通知面） |
+| AppShell.svelte:1802 | zen 进入 toast（`.vv-toast`） |
 | WorkspaceCreateModal.svelte:203 | 创建流提示（note） |
 | MetaPanel.svelte:320 | 导出结果回显 |
 | DownloadProgressCard.svelte:39 / :53 | 下载完成/进行中双态（另经 aria-label 双通道） |
@@ -175,6 +175,6 @@
 
 ## 附：证据清单
 
-- 实读：`apps/web/src/lib/AppShell.svelte:649-664`（OVERLAY_SELECTOR 现值 11 类）、`:1264-1273`（boundary failed 片段）、`:1652-1773`（抽屉/toast/zen-exit z 值）、`apps/web/src/app.css:104/154-164/168/195/329/362/392-397/420-425/474-484/549-552/579/650/680/799`、`packages/vviewer-core/src/dispatch/errorRenderer.ts`（全文，内联样式 :22-30）、`DownloadConfirmCard.svelte:33`、`TabBarMenu.svelte:246-262`、`GlobalSearchPanel.svelte:252`、`DownloadProgressCard.svelte:39-60`、`packages/vviewer-markdown/src/markdown.css:78`。
+- 实读：`apps/web/src/lib/AppShell.svelte:804-820`（OVERLAY_SELECTOR 现值 11 类）、`:1468-1481`（boundary failed 片段）、`:1541-1802`（抽屉/toast/zen-exit z 值）、`apps/web/src/app.css:104/154-164/168/195/329/362/392-397/420-425/474-484/549-552/579/650/680/799`、`packages/vviewer-core/src/dispatch/errorRenderer.ts`（全文，内联样式 :22-30）、`DownloadConfirmCard.svelte:33`、`TabBarMenu.svelte:246-262`、`GlobalSearchPanel.svelte:252`、`DownloadProgressCard.svelte:39-60`、`packages/vviewer-markdown/src/markdown.css:78`。
 - rg 实测（2026-11-19 复核）：`z-index` 全仓（apps/web/src + packages，值域 1/20/25/30/31/32/50/60/90/100 全档定位，竖条钮档 5 已随 spec A 退役）；`role="status"` 25 处 DOM 点（rg 29 行含 4 条注释引用行——CdnSection.svelte:4/:16、DownloadProgressCard.svelte:60、FontsSection.svelte:150）+ `aria-live="polite"` 4 处（表 1 穷举口径；2026-11-21 常驻错误面 Task 12/13 两处 inline 详情块新增后同步登记）；`window.confirm` 8 处 + 裸 `confirm(` 1 处（表 2 穷举口径）；`svelte-ignore a11y-*` 依据注释五处；`OVERLAY_SELECTOR` 消费面（mountsManagerUi.test.ts:143-147 源码锚）。
 - 登记（非现状实测）：`.vv-error-card--inline` 错误卡 inline 变体的登记条目（2026-11-21）依据设计稿 `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §7.3.1 与实施计划 `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 9（p2-semantic-reg）——登记先于使用（§0 规则 2），树源行侧实施锚已随 Task 12 回填（`FileTree.svelte:200`），挂载行侧实施锚已随 Task 13 回填（`MountsManager.svelte:768`，触发钮 = 状态列徽标 `:732-739`），机检锚（e2e 展开态 + axe 扫描态）待 Task 14/15。
