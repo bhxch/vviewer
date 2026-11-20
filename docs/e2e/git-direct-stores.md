@@ -9,7 +9,7 @@ GitLab 2 万条目上限、prefix drill 中间树 truncated）、**prefix 下钻
 （单段/多段、仓库相对↔挂载相对两形态归一）、**raw→blobs 兜底**（401/403/404 三态
 与限速分流）、**分页退化**（Link 头不可读 → page 参数顺序走页）、**凭据三级匹配**
 （精确 owner → 通配 `*` → 匿名）与**轮换/删除生命周期**（重提同键覆盖即释放实例、
-删除凭据后引用挂载降级匿名）、**响应形态异常四缝**（GitHub commits 缺 sha /
+删除凭据即释放引用实例且徽标实时查库即消）、**响应形态异常四缝**（GitHub commits 缺 sha /
 GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 
 - 来源 spec/plan：`docs/superpowers/plans/2026-11-19-e2e-strengthening.md` §3.1
@@ -32,7 +32,8 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
     远端直连无关）。
 - 本域补的空白面（三十余个）：截断防线四处（BFS 侧两处 + GitLab 上限 + drill 侧）、
   prefix 下钻与两形态归一、raw→blobs 兜底与限速分流、GitLab 分页退化、凭据三级匹配
-  三态、凭据轮换的**无需编辑挂载**即释放、凭据删除的降级匿名三段形态、GitLab 主机名
+  三态、凭据轮换的**无需编辑挂载**即释放、凭据删除的**即时释放 + 徽标实时查库即消**
+（D-8 翻转面）、GitLab 主机名
   归一、git 表单编辑预填、组④表单必填与删除确认、响应形态异常四缝、探测面与打开面
   的语义分离（探测不做 BFS、探测也走 prefix 下钻），以及**复核补入的十一面**
   （GITX-32~42：GitLab 读取面 404/401、GitLab 打开面 401/429、显式 PAT 优先于凭据库、
@@ -53,9 +54,9 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GitLab 读取面 | `directGit.ts:997-1013`（`read`：`files/{encodeURIComponent(全路径)}/raw?ref=`，`/` → `%2F`）、`:536-539`（项目响应缺数字 id → 形态异常文案）、`:1064-1068`（commits 缺 id → 形态异常文案）、`:947-950`（tree 非数组 → 形态异常文案） |
 | 错误族与文案缝 | `directGit.ts:426-445`（`ensureGitOk`：限速优先（429 / 403 且 `x-ratelimit-remaining===0`）→ 401 → 404 共用 notFound → 其余 + 体采样 ≤512）、`:613-615`（`githubNotFoundText`）、`:360-366`（`gitlabHostNormalize`：trim → 补 https → 剥尾 `/`）、`:392-403`（`gitlabDirectStoreId`：hash 输入内归一） |
 | 截断文案缝 | `directGit.ts:300-348`（四个注入缝：`githubDirTruncatedText` / `githubBfsLimitText` / `gitlabTruncatedText` / `gitNotFoundHintText`），常量 `:88`（`GITLAB_MAX_ENTRIES=20_000`）、`:86`（`GITLAB_PER_PAGE=100`）、`:90`（`GITHUB_MAX_BFS_REQUESTS=1000`） |
-| 装配面（凭据） | `apps/web/src/lib/mountsSync.ts:71-90`（12 个文案注入缝 → 目录 zh 值）、`:413-422`（`resolveGitCredential`：精确 owner → 通配 `*` → 未命中匿名）、`:433-448`（`gitCredentialTokenByKey` / `gitTokenOf`：显式 secret 优先 → 库条目 → 匿名） |
-| 装配面（表单/记录） | `apps/web/src/lib/mountsManager.ts:185-234`（`draftToDirectRecord`：github `resolveGitCredential('github.com', owner)`；gitlab `namespace = 项目路径剥末段`（数字 id 项目 → `''`））、`:295-346`（`draftFromRecord`：git 字段回填、PAT 不回填）、`:474-476`（`hasCredential`：只看记录面 `secret` / `credentialKey`）、`:639-646`（`formatProbeResult`：`okGit` + `probe.truncated` 注记） |
-| 装配面（生命周期） | `apps/web/src/lib/MountsManager.svelte:478-513`（`submitCredForm`：重提同键覆盖 → 遍历记录 `releaseDirectMountStore`）、`:525-531`（`removeCredential`：**删除不释放实例**）、`:298-308`（direct 分支保存 → 释放实例）、`:651-660`（mode select 禁用 + `gitProxyBlock` 提示）、`apps/web/src/lib/openFlow.svelte.ts:289-291`（`openDirectMount`：存活实例复用）、`:302-310`（`releaseDirectMountStore`：关闭持有 tab + 状态栏提示）、`apps/web/src/lib/tabsModel.svelte.ts`（`unregisterStore`：无持有者才摘除） |
+| 装配面（凭据） | `apps/web/src/lib/mountsSync.ts:71-90`（12 个文案注入缝 → 目录 zh 值）、`:423-432`（`resolveGitCredential`：精确 owner → 通配 `*` → 未命中匿名）、`:443-458`（`gitCredentialTokenByKey` / `gitTokenOf`：显式 secret 优先 → 库条目 → 匿名） |
+| 装配面（表单/记录） | `apps/web/src/lib/mountsManager.ts:185-234`（`draftToDirectRecord`：github `resolveGitCredential('github.com', owner)`；gitlab `namespace = 项目路径剥末段`（数字 id 项目 → `''`））、`:295-346`（`draftFromRecord`：git 字段回填、PAT 不回填）、`:446-458`（`recordHasCredential`：`secret` 非空恒在；git direct 的 `credentialKey` 只作候选——**实时查凭据库**命中才在，D-8）、`:469-505`（`assembleMountRows` 行装配，`:489` 取 `recordHasCredential`）、`:652-659`（`formatProbeResult`：`okGit` + `probe.truncated` 注记） |
+| 装配面（生命周期） | `apps/web/src/lib/MountsManager.svelte:483-520`（`submitCredForm`：重提同键覆盖 → 遍历记录 `releaseDirectMountStore`）、`:526-547`（`removeCredential`：删除条目 → **释放引用该凭据的存活实例**（D-8：`:540-545` 遍历 `credentialKey` 命中的直连记录 `releaseDirectMountStore`））、`:298-312`（direct 分支保存 → 释放实例）、`:667-676`（mode select 禁用 + `gitProxyBlock` 提示）、`apps/web/src/lib/openFlow.svelte.ts:289-291`（`openDirectMount`：存活实例复用）、`:302-309`（`releaseDirectMountStore`：关闭持有 tab + 状态栏提示）、`apps/web/src/lib/tabsModel.svelte.ts`（`unregisterStore`：无持有者才摘除） |
 | 呈现面 | `apps/web/src/lib/FileTree.svelte:31-57`（源级 `listChildren` 失败 → 状态栏一次性提示 + 该源空列表）、`apps/web/src/lib/TreeNodeRow.svelte:47-66`（子目录展开失败 → 状态栏 + 展开态回滚）、`packages/vviewer-core/src/dispatch/dispatcher.ts:615` + `dispatch/errorRenderer.ts:41`（读失败 → `.vv-error-card` / `.vv-error-detail`）、`apps/web/src/lib/serverConnect.svelte.ts:56`（`showStatusNotice` 默认 4s 自动消失） |
 | 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:192`（`GitHub 请求失败: HTTP {status}{detail}`）、`:193`（`GitLab 请求失败: HTTP {status}{detail}`）、`:194-195`（双平台认证提示）、`:196`（404 共用 `gitNotFound` 单键）、`:197-198`（GitHub 限速）、`:199`（GitLab 限速）、`:203`（目录级 truncated）、`:204`（BFS 超限）、`:205`（GitLab 2 万上限）、`:208-211`（四缝形态异常）、`:215-216`（探测回显 + 截断注记）、`:228`（`gitProxyBlock`）、`:242-243`（凭据删除确认）；`zh-CN/notice.ts:13`（`已关闭 {n} 个标签页（挂载已释放）`）、`zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`） |
 
@@ -82,8 +83,8 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GITX-12 | 挂载 prefix=`sub`；tree 返回条目 `path='sub/a.txt'`（仓库相对形态） | 建 GitLab 挂载 → 打开 → 点 `a.txt` | tree 请求 URL 含 `path=sub`；树行显示 `a.txt`（**不是 `sub/a.txt`**）；读文件 raw URL == `/api/v4/projects/<pid>/repository/files/sub%2Fa.txt/raw?ref=main`（全路径 `%2F` 编码） |
 | GITX-13 | 组④加精确条目 `github.com:alice`=T1 与通配条目 `github.com:*`=T2 | 分别以 owner=alice / bob / carol 建三个挂载并打开读文件 | alice 的 raw 请求带 `Bearer T1`（精确优先）；bob 带 `Bearer T2`（通配回落）；carol 请求**无 authorization 头**（未命中=匿名）；alice/bob 行显示「凭据已存」、carol 行不显示（详见 §3.2 的落库顺序口径） |
 | GITX-14 | 组④加 `github.com:alice`=T1 → 建挂载并打开（目录 + 文件 2 个 tab）→ 组④**重提同键**=T2 | 保存凭据后**不编辑挂载** | 凭据保存后**立即**该挂载的 2 个 tab 被关闭且状态条出现 `已关闭 2 个标签页（挂载已释放）`；再点「打开」后 raw 请求带 `Bearer T2`（旧实例已因最后一个持有 tab 关闭而从注册表摘除 → 新实例持新凭据） |
-| GITX-15 | 凭据 T1 + 挂载并打开（保持 tab 存活） | 组④删除凭据（confirm 接受）→ 同会话再「打开」→ 最后 reload | 删除确认框含 `删除 Git 凭据「github.com:alice」？` 与 `引用它的挂载将降级为匿名`；凭据行消失；**挂载行仍显示「凭据已存」**（记录面 `credentialKey` 仍在场）；同会话复用存活实例 → raw 仍带 `Bearer T1`；reload 后新实例 → raw **不带** authorization 头（现状口径） |
-| GITX-16 | 子情形 A：组④仅加通配条目 `https://gitlab.test:*`，挂载 host=`https://gitlab.test`、项目=`42`（无 `/`）；子情形 B：删掉通配条目后**重新保存**该挂载 | A 打开读文件 → B 删凭据 + 编辑保存 + 再打开 | A：请求带 `PRIVATE-TOKEN`（命中通配），挂载行显示「凭据已存」；**清单面恰 2 请求**（projects + tree，精确计数，取在树渲染完成时点）+ 读请求三条口径（目标 URL 去重恰 1 个 / 条数 ≥2 / 全部带 PRIVATE-TOKEN；已排除 git 可用性探测读，见 §3.2）；B：请求**不带** `PRIVATE-TOKEN`（namespace 为空 → 精确面恒不命中），重新保存后行**不显示**「凭据已存」（记录面 `credentialKey` 落空；存在性锚先行——行必须在场，徽标缺席才只可能由徽标不在场造成），B 段同口径（读请求 URL 去重恰 1 个 / 条数 ≥2 / 全部无 PRIVATE-TOKEN） |
+| GITX-15 | 凭据 T1 + 挂载并打开（保持 tab 存活） | 组④删除凭据（confirm 接受）→ 同会话再「打开」→ 最后 reload | 删除确认框含 `删除 Git 凭据「github.com:alice」？` 与 `引用它的挂载将降级为匿名`；凭据行消失；**引用实例立即释放**（目录 + 文件 2 个持有 tab 被关闭，状态条出现 `已关闭 2 个标签页（挂载已释放）`）；**挂载行「凭据已存」即时消失**（徽标实时查凭据库——条目已删即查不到，不再需要重新保存挂载）；同会话再「打开」→ 旧实例已摘除 → raw **不带** authorization 头（查库未命中 = 匿名）；reload 后仍不带 |
+| GITX-16 | 子情形 A：组④仅加通配条目 `https://gitlab.test:*`，挂载 host=`https://gitlab.test`、项目=`42`（无 `/`）；子情形 B：删掉通配条目（**不再需要重新保存挂载**） | A 打开读文件 → B 删凭据 + 再打开 | A：请求带 `PRIVATE-TOKEN`（命中通配），挂载行显示「凭据已存」；**清单面恰 2 请求**（projects + tree，精确计数，取在树渲染完成时点）+ 读请求三条口径（目标 URL 去重恰 1 个 / 条数 ≥2 / 全部带 PRIVATE-TOKEN；已排除 git 可用性探测读，见 §3.2）；B：删除即**释放引用实例**（2 个持有 tab 关闭）+ **「凭据已存」徽标即时消失**（徽标实时查凭据库；存在性锚先行——行必须在场，徽标缺席才只可能由徽标不在场造成），再打开的请求**不带** `PRIVATE-TOKEN`（namespace 为空 → 精确面恒不命中；通配条目已删 → 查库未命中），B 段同口径（读请求 URL 去重恰 1 个 / 条数 ≥2 / 全部无 PRIVATE-TOKEN） |
 | GITX-17 | 先以 host=`gitlab.test`（无 scheme）建挂载并打开；再以 host=`https://gitlab.test/`（尾斜杠）建第二条 | 面板读行数 + 打开读文件 | 面板**只出现一行**该挂载（归一后同 storeId 去重，非两行）；请求基址恒为 `https://gitlab.test/api/v4/…`（无 scheme 被补 https、尾斜杠被剥）；**清单面恰 2 请求**（projects + tree，精确计数，取在树渲染完成时点）+ 读请求三条口径（URL 去重恰 1 个 / 条数 ≥2 / 基址恒归一后形态；已排除 git 可用性探测读，见 §3.2） |
 | GITX-18 | 建一条 github 挂载（token 留空走凭据库） | 面板点「编辑」 | 预填 label/owner/repo/ref/prefix；**PAT 框 `#vv-mm-secret` 为空**（凭据库引用语义不回填明文）；「访问方式」select `#vv-mm-mode` **禁用**并显示 `GitHub/GitLab 挂载仅支持浏览器直连` |
 | GITX-19 | 组④「＋ 添加凭据」 | 直接保存（三项全空）→ 补齐 host/owner/token 保存一条 → 点删除（一次取消、一次接受） | 三项缺失各出现必填提示（`必填` ×3）且**凭据列表仍为空**（不落库）；删除确认框含 `删除 Git 凭据「github.com:alice」？` 与 `引用它的挂载将降级为匿名`；取消则条目保留、接受则该行消失 |
@@ -152,11 +153,12 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   （两页全量条目无遗漏）+ 无第三条 tree 请求（短页即止）。
 - **凭据三级匹配（GITX-13）**：判据是**读请求的鉴权头**（精确 / 通配 / 无头三态）+
   **行徽标**（「凭据已存」在场/缺席）。落库顺序口径见 §3.2。
-- **轮换 / 删除生命周期（GITX-14/15）**：轮换判据是**「不编辑挂载」也会立即释放**——
-  凭据保存后 tab 数归零 + 状态条 `已关闭 2 个标签页（挂载已释放）`，再「打开」后
-  读请求头换成新 token（旧实例已从注册表摘除）。删除判据是**三段现状**：行徽标仍在场
-  （记录面 `credentialKey` 未清）→ 同会话复用存活实例仍持旧 token（`removeCredential`
-  **不释放实例**）→ reload 后新实例查库未命中 = 真匿名。
+- **轮换 / 删除生命周期（GITX-14/15）**：两者判据同形——**「不编辑挂载」也会立即释放**：
+  凭据保存（轮换）/ 凭据删除后 tab 数归零 + 状态条 `已关闭 2 个标签页（挂载已释放）`，
+  再「打开」后读请求头按**当下库态**解析（轮换 → 新 token；删除 → 无 authorization 头
+  = 匿名——旧实例已从注册表摘除）。删除另断**徽标实时查库**：条目删除后台账行
+  「凭据已存」即时消失（`recordHasCredential` 实时查 `gitCredentialTokenByKey`）——
+  **不再需要「重新保存挂载」才落空**。
 - **形态异常四缝（GITX-23/25/27/24）**：四缝分别是 GitHub commits 缺 sha / GitLab 项目
   缺数字 id / GitLab commits 缺 id / GitLab tree 非数组；判据是**探测/状态条的专属文案**
   + **「未解析前不再往下走」的请求面缺席**（GITX-23 无 trees、GITX-25 无 commits/tree、
@@ -231,11 +233,13 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   入库后保存、bob（通配）在通配条目入库后保存、**carol（匿名）在通配条目入库前保存**
   （记录面 `credentialKey` 落空 → 匿名）。若三个挂载都在通配条目入库后保存，carol 会
   同样回落通配——这是产品语义而非缺陷，故本域按上述顺序落断言（产品行为未改动）。
-- **GITX-15/16 的「徽标仍在场」**：`hasCredential` 只看**记录面**（`secret` 非空 或
-  `credentialKey` 在场，`mountsManager.ts:474-476`），凭据条目删除不改挂载记录 →
-  行徽标仍在场是现状口径；真正的降级发生在**实例重建时**（查库未命中 = 匿名）。
-  GITX-16 子情形 B 同理（通配条目删除后需**重新保存**挂载，新的记录面 `credentialKey`
-  才落空）。
+- **GITX-15/16 的「徽标实时查库」（D-8 翻转面，2026-11-21）**：`hasCredential`
+  （`recordHasCredential`，`mountsManager.ts:446-458`）对 git direct 记录以
+  `credentialKey` 作**候选**——实时查凭据库（`gitCredentialTokenByKey`）命中才显示
+  「凭据已存」；`secret` 非空的记录（挂载自带 PAT / S3·WebDAV 密钥）恒显示。凭据条目
+  删除后台账**即时消失**，不再需要「重新保存挂载」才落空。本条是 2026-11-20
+  「钉现状」轮次断言方向的**翻转**：原口径为「记录面 `credentialKey` 在场即显示徽标；
+  删除后同会话复用存活实例仍带旧 token，刷新才真降级」。
 - **GITX-18 的 mode select 禁用**：未连接服务器时 `disabled={last === null || isGitBackend}`
   两个条件同时成立，禁用状态本身不区分 git 与非 git；git 专属判别锚是
   `mounts.form.gitProxyBlock` 提示（`MountsManager.svelte:651-660`）。
@@ -249,8 +253,11 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   truncated 文案（`tree API 目录级 truncated`）分属两键，GITX-02/29 断前者/后者、
   GITX-03 断前者；GitLab 2 万条目文案第三键（`GitLab 树清单超过 20000 条目上限`）。
 - 凭据库三处生命周期动作（重提覆盖 / 删除 / 保存挂载）各自独立：GITX-14 断「重提覆盖
-  即释放」、GITX-15 断「删除不释放」、GITX-16 断「保存挂载即释放并按当下库态重建凭据
-  引用」——三者的状态条/请求头后果互不覆盖。
+  即释放并换新 token」、GITX-15 断「删除即释放 + 徽标即消 + 降级匿名」、GITX-16 断
+  「删除通配条目即释放 + 徽标即消 + 查库未命中 = 匿名」——三者的状态条/请求头后果互不
+  覆盖。**「保存挂载即释放并按当下库态重建凭据引用」链**（直连保存 → 释放同 id 实例）
+  由兄弟域 `b-git-remote-mounts.spec.ts` GIT-02 ⑤ 钉死（本域 GITX-16 子情形 B 原以
+  「编辑保存」兼测该链，D-8 翻转后该步不再必要——徽标直接消失，保存步从用例移除）。
 
 ## 4. 环境与数据
 

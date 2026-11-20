@@ -14,6 +14,7 @@ import {
 } from '@bhxch/vviewer-core';
 import {
   deleteDirectMount,
+  deleteMount,
   directConfigOf,
   displayEndpoint,
   displayEndpointForStore,
@@ -1140,6 +1141,15 @@ describe('git 直连记录与凭据库（spec I）', () => {
     expect(gitCredentialTokenByKey('github.com:alice')).toBe('T1');
     expect(gitCredentialTokenByKey('github.com:ghost')).toBeUndefined();
     expect(gitCredentialTokenByKey('')).toBeUndefined();
+  });
+
+  it('凭据条目删除 → 实时查库即时未命中（D-8：徽标「凭据已存」的数据源——删除即查不到，不留残影）', async () => {
+    await saveMount(credOf());
+    expect(gitCredentialTokenByKey('github.com:alice')).toBe('T1');
+    await deleteMount('gitcred:github.com:alice');
+    expect(gitCredentialTokenByKey('github.com:alice')).toBeUndefined();
+    // 记录面 credentialKey 仍在场（记录未被删）——查库未命中即匿名
+    expect((directConfigOf(ghRecOf({ credentialKey: 'github.com:alice' })) as GithubDirectConfig).token).toBeUndefined();
   });
 
   it('轮换即生效（spec §7-2）：saveMount 同 id 覆写（重提同键覆盖）→ directConfigOf 产出 token 变化——改库条目即生效', async () => {

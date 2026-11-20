@@ -101,7 +101,7 @@
 | DownloadProgressCard.svelte:39 / :53 | 下载完成/进行中双态（另经 aria-label 双通道） |
 | GlobalSearchPanel.svelte:252 | 全局搜索计数（aria-live="polite"） |
 | QuickOpenPanel.svelte:164 | 快开状态行（aria-live="polite"） |
-| MountsManager.svelte:641 / :779 | 组① 挂载行探测回显 / 组② 直连探测回显 |
+| MountsManager.svelte:652 / :790 | 组① 挂载行探测回显 / 组② 直连探测回显 |
 | SettingsCenter.svelte:368 / :444 | 脏态提示 / JSON 视图校验警示 |
 | AppearanceSection.svelte:440 / :454 / :480 | 亮槽警示 / 暗槽警示 / 导入错误摘要 |
 | FontsSection.svelte:479 / :533 | 字体操作提示（note）/ 网络字体错误行 |
@@ -118,7 +118,7 @@
 | 成员（文件:行） | 确认动作 |
 |---|---|
 | MountsManager.svelte:380 | 挂载记录删除（含异地提示拼合） |
-| MountsManager.svelte:531 | Git 凭据删除（spec I 评审 minor ④：token 明文不可找回+引用挂载降级匿名——删除后果声明，键 mounts.cred.deleteConfirm） |
+| MountsManager.svelte:536 | Git 凭据删除（spec I 评审 minor ④：token 明文不可找回+引用挂载降级匿名——删除后果声明，键 mounts.cred.deleteConfirm） |
 | MountsManager.svelte:436 | 本机授权来源清除 |
 | TabBar.svelte:206 | 远端文件另存为阈值确认（saveAsTab confirm 回调） |
 | FileTree.svelte:67 | 树源行移除（裸 `confirm(` 形态，语义同 window.confirm） |

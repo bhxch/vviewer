@@ -28,7 +28,7 @@ import { waitAppMounted } from './helpers';
  * - GITX-12 GitLab prefix 挂载 → tree 带 path 参数、条目路径归一回补、files/raw 全路径 %2F 编码
  * - GITX-13 凭据库三级匹配：精确 owner → 通配 '*' → 匿名
  * - GITX-14 组④重提同键覆盖即轮换 → 立即释放引用该凭据的直连实例
- * - GITX-15 组④删除凭据 → 引用挂载降级匿名（行徽标仍在场、同会话复用旧实例、刷新后真降级）
+ * - GITX-15 组④删除凭据 → 立即释放引用实例 + 徽标实时查库即消（同会话再打开不带旧 token）
  * - GITX-16 GitLab 数字 id 项目 → namespace 为空 → 只有通配凭据能命中
  * - GITX-17 GitLab 自建域主机名归一（三形态恒同 storeId，不产生第二行）
  * - GITX-18 git 挂载的编辑预填形态（git 字段回填、PAT 不回填、访问方式禁用 + 直连提示）
@@ -70,12 +70,14 @@ import { waitAppMounted } from './helpers';
  * - 探测面：:1034 probeGithubDirect（ref 解析 + drill + 单次 recursive 采样，**不做 BFS**）/
  *   :1051 probeGitlabDirect（项目 id → commit id → tree 首页采样）
  * - 错误面：:426 ensureGitOk（限速优先 → 401 → 404 共用 notFound → 其余 + 采样体 ≤512）
- * - 装配面：apps/web/src/lib/mountsSync.ts:71-90（12 个文案注入缝）/ :413 resolveGitCredential
- *   （精确 owner → 通配 '*' → 匿名）/ :444 gitTokenOf；apps/web/src/lib/mountsManager.ts
- *   :215 namespace 派生（数字 id 项目 → ''）/ :474 hasCredential / :639 formatProbeResult；
- *   apps/web/src/lib/MountsManager.svelte:478-513 submitCredForm（重提同键覆盖即轮换 +
- *   释放持有实例）/ :525-531 removeCredential（删除不释放实例）；apps/web/src/lib/openFlow.svelte.ts
- *   :289 openDirectMount（存活实例复用）/ :302 releaseDirectMountStore。
+ * - 装配面：apps/web/src/lib/mountsSync.ts:71-90（12 个文案注入缝）/ :423 resolveGitCredential
+ *   （精确 owner → 通配 '*' → 匿名）/ :454 gitTokenOf；apps/web/src/lib/mountsManager.ts
+ *   :215 namespace 派生（数字 id 项目 → ''）/ :446-458 recordHasCredential（credentialKey
+ *   只作候选——实时查凭据库命中才显示「凭据已存」）/ :652 formatProbeResult；
+ *   apps/web/src/lib/MountsManager.svelte:483-520 submitCredForm（重提同键覆盖即轮换 +
+ *   释放持有实例）/ :526-547 removeCredential（删除条目 → 释放引用该凭据的存活实例）；
+ *   apps/web/src/lib/openFlow.svelte.ts:289 openDirectMount（存活实例复用）/ :302
+ *   releaseDirectMountStore。
  *
  * 装置复用声明（spec 之间不得互相 import —— 以下均为本文件内独立副本，形态照
  * b-git-remote-mounts.spec.ts:32-315）：hash8（FNV-1a，与 core singleFile.ts 同算法）/
@@ -1303,7 +1305,7 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
     expect(rawCalls[rawCalls.length - 1]?.auth).toBe('Bearer T2');
   });
 
-  test('GITX-15：组④删除凭据 → 引用挂载降级匿名（行徽标仍在场、同会话复用旧实例、刷新后真降级）', async ({
+  test('GITX-15：组④删除凭据 → 立即释放引用实例 + 徽标实时查库即消（同会话再打开不带旧 token）', async ({
     page
   }) => {
     test.setTimeout(90_000);
@@ -1329,7 +1331,7 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
     await expect(page.locator('.vv-code-pre')).toContainText('del body', { timeout: 20_000 });
     expect(rawCalls[rawCalls.length - 1]?.auth).toBe('Bearer T1');
 
-    // 删除凭据（confirm 接受）——删除不释放存活实例
+    // 删除凭据（confirm 接受）→ 释放引用该凭据的存活实例
     // confirm 对话框：监听必须在 click 之前挂上并在其中处理——click 的 actionability
     // 会等对话框被处理，「先 await click 再处理对话框」会互锁至超时
     // （b-git-remote-mounts.spec.ts:589 同款形态）。
@@ -1345,19 +1347,20 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
     expect(await dialogText).toContain('删除 Git 凭据「github.com:alice」？');
     expect(await dialogText).toContain('引用它的挂载将降级为匿名');
     await expect(credRow(page, 'github.com:alice')).toHaveCount(0);
-    // 记录面 credentialKey 仍在场 → 行徽标仍在
-    await expect(mountRow(page, 'del mount').getByText('凭据已存')).toBeVisible();
+    // 释放实例：目录 + 文件两个持有 tab 被关闭（状态栏既有 notice 告知去向）
+    await expectStatusContains(page, '已关闭 2 个标签页（挂载已释放）');
+    await expect(page.locator('.vv-tab')).toHaveCount(0);
+    // 徽标实时查凭据库：条目已删 → 「凭据已存」即时消失（不再需要重新保存挂载）
+    await expect(mountRow(page, 'del mount')).toBeVisible();
+    await expect(mountRow(page, 'del mount').getByText('凭据已存')).toHaveCount(0);
 
-    // 同会话再「打开」→ 存活实例复用（旧 token 仍在实例上）→ 读请求仍带 Bearer T1
+    // 同会话再「打开」→ 旧实例已摘除 → 新实例查库未命中 = 匿名（无 authorization 头）
     await openMountRow(page, 'del mount');
-    // 关掉文件 tab（目录 tab 仍持有 store → 实例存活），再点树行重读
-    await page.locator('.vv-tab', { hasText: 'a.txt' }).locator('.vv-tab-close').click();
-    await expect(page.locator('.vv-tab', { hasText: 'a.txt' })).toHaveCount(0);
     await clickTreeRow(page, 'a.txt');
     await expect(page.locator('.vv-code-pre')).toContainText('del body', { timeout: 20_000 });
-    expect(rawCalls[rawCalls.length - 1]?.auth).toBe('Bearer T1');
+    expect(rawCalls[rawCalls.length - 1]?.auth).toBe('');
 
-    // 刷新 → 新实例 → 查库未命中 = 匿名（无 authorization 头）
+    // 刷新 → 新实例 → 仍查库未命中 = 匿名（无 authorization 头）——与同会话一致
     await waitSnapshotHasPath(page, 'a.txt');
     await page.reload();
     await expect(page.locator('.vv-viewer-host')).toContainText('del body', { timeout: 20_000 });
@@ -1400,15 +1403,17 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
     expect(reads.length).toBeGreaterThanOrEqual(2); // head 探测 + 全量补拉两段读
     expect(apiCalls.every((c) => c.auth === 'GLT')).toBe(true); // 全部带 PRIVATE-TOKEN
 
-    // 子情形 B：删掉通配条目 → 重新保存该挂载（记录面 credentialKey 落空）→ 匿名
+    // 子情形 B：删掉通配条目 → 释放引用实例 + 徽标实时查库即消（不再需要「重新保存
+    // 挂载」）→ 匿名
     await openMountsPanel(page);
     const dialogHandled = page.waitForEvent('dialog').then((d) => void d.accept());
     await credRow(page, 'https://gitlab.test:*').getByRole('button', { name: '删除' }).click();
     await dialogHandled;
     await expect(credRow(page, 'https://gitlab.test:*')).toHaveCount(0);
-    await mountRow(page, 'gl numeric').getByRole('button', { name: '编辑' }).click();
-    await saveMountForm(page);
+    // 删除即释放引用该通配条目的直连实例（持有 tab 关闭——状态栏既有 notice 告知）
+    await expectStatusContains(page, '已关闭 2 个标签页（挂载已释放）');
     // 存在性锚先行：挂载行必须在场，徽标缺席才只可能由「凭据已存不在场」造成
+    // （记录面 credentialKey 仍在场 → 徽标实时查库即消）
     await expect(mountRow(page, 'gl numeric')).toBeVisible();
     await expect(mountRow(page, 'gl numeric').getByText('凭据已存')).toHaveCount(0);
 

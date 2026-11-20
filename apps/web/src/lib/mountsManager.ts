@@ -26,6 +26,7 @@ import { translate as t } from './i18n/core';
 import {
   directConfigOf,
   displayEndpoint,
+  gitCredentialTokenByKey,
   mountFingerprintOf,
   resolveGitCredential,
   type DirectMountRecord,
@@ -443,6 +444,20 @@ export function proxyOffsiteOf(rec: MountRecord, currentBase: string | null): bo
 }
 
 /**
+ * 记录面「凭据已存」判定（D-8）：secret 非空 = 记录自带凭据（S3/WebDAV 密钥、
+ * git 显式 PAT）→ 恒显示徽标；secret 缺省的 git direct 记录以 credentialKey 作
+ * **候选**——实时查凭据库命中才显示「凭据已存」。凭据条目删除后徽标**即时消失**
+ * （不再需要「重新保存挂载」才落空），且判定通道与运行时取 token 的通道同源
+ * （gitTokenOf → gitCredentialTokenByKey）——徽标与实际鉴权头不会分叉。
+ */
+export function recordHasCredential(record: ProxyMountRecord | DirectMountRecord): boolean {
+  if (record.secret !== undefined && record.secret !== '') return true;
+  if (record.kind !== 'direct' || record.credentialKey === undefined) return false;
+  const token = gitCredentialTokenByKey(record.credentialKey);
+  return token !== undefined && token !== '';
+}
+
+/**
  * 组②装配：direct + proxy 记录混列（listMounts 已按 createdAt 升序），proxy
  * 状态机按对账字段派生——pendingRetry=true 优先（待注册/重试失败态带原因），
  * 其次 registeredRootIndex（已注册；与 currentBase 不一致时为 offsite「注册于
@@ -469,11 +484,9 @@ export function assembleMountRows(
       const base = {
         record,
         backendLabel,
-        // hasCredential：secret 非空（proxy/s3/dav/git 显式 PAT 通用）或 git direct
-        // 的 credentialKey 在场（库引用形态——spec I Task 3）
-        hasCredential:
-          (record.secret !== undefined && record.secret !== '') ||
-          (record.kind === 'direct' && record.credentialKey !== undefined),
+        // hasCredential：secret 非空恒在；git direct 的 credentialKey 只作候选——
+        // 实时查凭据库命中才在（D-8：凭据条目删除后徽标即时消失）
+        hasCredential: recordHasCredential(record),
         displayEndpointText: displayEndpoint(record.endpoint)
       };
     if (record.kind === 'direct') {

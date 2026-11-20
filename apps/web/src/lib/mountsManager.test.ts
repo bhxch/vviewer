@@ -45,6 +45,7 @@ import {
   davHttpFailedText
 } from '@bhxch/vviewer-core';
 import {
+  deleteMount,
   resetMountRecordCacheForTests,
   saveMount,
   type DirectMountRecord,
@@ -967,7 +968,7 @@ describe('git 表单与凭据库（spec I Task 3）', () => {
 
   // ---- assembleMountRows（gitcred 过滤/徽标/hasCredential git 形态）----
 
-  it('assembleMountRows：gitcred 过滤（Review Focus 2）+ GitHub/GitLab 徽标 + hasCredential git 两形态（secret 或 credentialKey 在场）', () => {
+  it('assembleMountRows：gitcred 过滤（Review Focus 2）+ GitHub/GitLab 徽标 + hasCredential git 两形态（secret 直存恒在 / credentialKey 只作候选）', () => {
     const ghRec: DirectMountRecord = {
       id: 'githubdirect:abcd1234',
       kind: 'direct',
@@ -997,8 +998,32 @@ describe('git 表单与凭据库（spec I Task 3）', () => {
     expect(rows).toHaveLength(2); // gitcred 过滤
     expect(rows[0]).toMatchObject({ backendLabel: 'GitHub', hasCredential: false });
     expect(rows[0]!.record.kind).toBe('direct');
-    expect(rows[1]).toMatchObject({ backendLabel: 'GitLab', hasCredential: true }); // credentialKey 在场=有凭据
+    // 记录面 credentialKey 在场但凭据库无该条目 → 徽标消（D-8：credentialKey 只作候选）
+    expect(rows[1]).toMatchObject({ backendLabel: 'GitLab', hasCredential: false });
     expect(assembleMountRows([{ ...ghRec, secret: 'TX' }], null)[0]).toMatchObject({ hasCredential: true }); // secret 形态
+  });
+
+  it('hasCredential 实时查凭据库（D-8）：credentialKey 在库 → 徽标在；库条目删除 → 徽标即时消失', async () => {
+    const glRec: DirectMountRecord = {
+      id: 'gitlabdirect:abcd1234',
+      kind: 'direct',
+      backend: 'gitlab',
+      label: '示例项目',
+      endpoint: 'gitlab.example.com',
+      prefix: '',
+      host: 'gitlab.example.com',
+      repo: 'grp/rp',
+      ref: 'main',
+      credentialKey: 'gitlab.example.com:grp',
+      createdAt: 2
+    };
+    await saveMount(
+      credOf({ id: 'gitcred:gitlab.example.com:grp', host: 'gitlab.example.com', owner: 'grp' })
+    );
+    expect(assembleMountRows([glRec], null)[0]).toMatchObject({ hasCredential: true }); // 库命中=有凭据
+    await deleteMount('gitcred:gitlab.example.com:grp');
+    // 记录面 credentialKey 仍在场 → 徽标即时消失（不再需要「重新保存挂载」才落空）
+    expect(assembleMountRows([glRec], null)[0]).toMatchObject({ hasCredential: false });
   });
 
   // ---- assembleGitCredentialRows（组④装配）----

@@ -526,12 +526,23 @@
   /** 组④删除（评审 minor ④：window.confirm 轻量确认——token 明文一经删除不可
    * 找回且被 credentialKey 引用的挂载静默降级匿名，与同面板挂载记录删除的确认
    * 口径对称；表 2 新增成员已在 semantic-components.md 登记）。确认后落
-   * deleteMount 漏斗（镜像跟随）。 */
+   * deleteMount 漏斗（镜像跟随）→ **释放引用该凭据的存活实例**（D-8：token 在
+   * 建实例时解析一次、openDirectMount 复用存活实例——不释放则同会话再打开仍带
+   * 旧 token，刷新才真降级；释放后持有 tab 按既有语义关闭，状态栏既有 notice
+   * 告知去向，下次「打开」新建实例即查库未命中 = 匿名）。凭据键形态
+   * `<host>:<owner>`（组④条目键；通配条目为 `<host>:*`——两形态各自命中引用
+   * 它的直连记录）。 */
   async function removeCredential(row: { key: string; host: string; owner: string }): Promise<void> {
     if (!window.confirm(t('mounts.cred.deleteConfirm', { host: row.host, owner: row.owner }))) {
       return;
     }
     await deleteMount(row.key);
+    const credKey = `${row.host}:${row.owner}`;
+    for (const rec of records) {
+      if (rec.kind === 'direct' && rec.credentialKey === credKey) {
+        releaseDirectMountStore(rec.id);
+      }
+    }
     await reloadRecords();
   }
 
