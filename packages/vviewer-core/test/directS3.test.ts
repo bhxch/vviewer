@@ -12,6 +12,9 @@ import {
   parseListV2,
   rawFetch,
   s3DirectStoreId,
+  s3PaginationLimitText,
+  setS3PaginationLimitText,
+  setS3TruncatedText,
   setS3VirtualHostIpText,
   signS3Get,
   type S3Credentials
@@ -254,6 +257,71 @@ describe('createS3DirectStore', () => {
       { name: 'b&c.txt', path: 'b&c.txt', kind: 'file', size: 1 },
       { name: 'b.txt', path: 'b.txt', kind: 'file', size: 314, mtime: 1_550_612_919_000 }
     ]);
+  });
+
+  it('listChildren：服务端称截断却不下发续传 token → 抛明确错误（不静默半份清单）', async () => {
+    // 红线「绝不静默截断」：此前是静默 break（只给半份清单，用户无从分辨「目录就
+    // 这么多」与「服务端没给完」），与「页数超限抛错」形态不一致；修后两者统一
+    // 抛明确错误、整份清单丢弃。
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      xmlResponse(
+        '<ListBucketResult><IsTruncated>true</IsTruncated>' +
+          '<NextContinuationToken></NextContinuationToken>' +
+          '<Contents><Key>sub/a.txt</Key><Size>3</Size></Contents>' +
+          '</ListBucketResult>'
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(testStore().listChildren('')).rejects.toThrow(
+      /S3 listing truncated: server reported more results but provided no continuation token/
+    );
+    // 只发过首页请求（不翻页——无 token 可续），且不返回半份条目
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('注入缝 setS3TruncatedText：抛出的文案取注入值（传 null 回落包内英文缺省）', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      xmlResponse(
+        '<ListBucketResult><IsTruncated>true</IsTruncated>' +
+          '<NextContinuationToken></NextContinuationToken>' +
+          '</ListBucketResult>'
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    setS3TruncatedText(() => '注入的截断文案');
+    try {
+      await expect(testStore().listChildren('')).rejects.toThrow('注入的截断文案');
+    } finally {
+      setS3TruncatedText(null);
+    }
+    await expect(testStore().listChildren('')).rejects.toThrow(/S3 listing truncated/);
+  });
+
+  it('分页页数超限：第 1001 页发请求前即抛明确错误（包内英文缺省文案）', async () => {
+    // MAX_LIST_PAGES=1000 的安全阀：页数超限与「无续传 token」形态统一（都抛错）
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      xmlResponse(
+        '<ListBucketResult><IsTruncated>true</IsTruncated>' +
+          '<NextContinuationToken>tok</NextContinuationToken>' +
+          '</ListBucketResult>'
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(testStore().listChildren('')).rejects.toThrow(
+      's3 list: pagination exceeded 1000 pages'
+    );
+    // 恰 1000 次列表请求（第 1001 页在发请求前即抛）
+    expect(fetchMock).toHaveBeenCalledTimes(1000);
+  });
+
+  it('注入缝 setS3PaginationLimitText：文案 getter 取注入值（传 null 回落包内英文缺省）', () => {
+    setS3PaginationLimitText((max) => `注入的分页上限文案 ${max}`);
+    try {
+      expect(s3PaginationLimitText(1000)).toBe('注入的分页上限文案 1000');
+    } finally {
+      setS3PaginationLimitText(null);
+    }
+    expect(s3PaginationLimitText(1000)).toBe('s3 list: pagination exceeded 1000 pages');
   });
 
   it('listChildren 子目录路径拼入 list prefix；virtual-host 形态（pathStyle: false）', async () => {

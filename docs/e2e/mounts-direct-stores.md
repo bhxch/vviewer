@@ -4,8 +4,8 @@
 
 本域覆盖**浏览器直连**形态的 S3 / WebDAV 挂载（core 直连 store + 目录管理页组②
 「前端配置挂载」记录面）的失败/重试链、双基址寻址形态、prefix 语义、三族错误文案、
-prefix 变更清理、分页页数上限、无续传 token 的静默终止形态，以及 DAV 直连**记录**
-删除链。
+prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D-7 起与页数超限统一
+抛明确错误**，不再静默半份清单），以及 DAV 直连**记录**删除链。
 
 - 来源 spec/plan：目录挂载 spec §4 阶段三（直连 store：`packages/vviewer-core/src/tree/directS3.ts`
   / `directDav.ts`）、§5 阶段四（管理页 `apps/web/src/lib/MountsManager.svelte` +
@@ -36,24 +36,25 @@ prefix 变更清理、分页页数上限、无续传 token 的静默终止形态
 
 | 面 | 锚 |
 | --- | --- |
-| 分页安全阀 | `packages/vviewer-core/src/tree/directS3.ts:63-64`（`MAX_LIST_PAGES = 1000`）、`:725-727`（`pages > MAX_LIST_PAGES` → 抛 `s3 list: pagination exceeded 1000 pages`） |
-| 无续传 token 防御 | `directS3.ts:753`（`break;` —— 截断但无续传 token 的防御性终止，静默半份清单） |
-| 错误文案与体采样 | `directS3.ts:625-634`（`ensureOk`：非 2xx → `httpFailedText(label, status, detail)`，体采样 `slice(0, 512)`（`:63` `ERROR_BODY_SNIPPET`）） |
+| 分页安全阀 | `packages/vviewer-core/src/tree/directS3.ts:65-66`（`MAX_LIST_PAGES = 1000`）、`:766-768`（`pages > MAX_LIST_PAGES` → 抛 `s3PaginationLimitText(1000)`，文案走目录） |
+| 无续传 token 截断 | `directS3.ts:790-797`（**D-7 起抛明确错误** `s3TruncatedText()`——此前是静默 `break` 只给半份清单，红线「绝不静默截断」） |
+| 错误文案与体采样 | `directS3.ts:666-675`（`ensureOk`：非 2xx → `httpFailedText(label, status, detail)`，体采样 `slice(0, 512)`（`:67-68` `ERROR_BODY_SNIPPET`）） |
 | DAV 错误文案 | `directDav.ts:161-171`（`ensureDavOk`：401 附 `davAuthHintText()`） |
-| 基址形态 | `directS3.ts:681-693`（`bucketBase`：path-style `${endpoint}/${bucket}`；virtual-host `${scheme}://${bucket}.${authority}`，无尾 `/`；**virtual-host + IP 型 endpoint 在此提前抛错**——D-6）、`:711`（`const url = ${bucketBase()}?${query}`）、`:562-583`（`isIpAuthority`：IP 型 endpoint 判定，IPv4 四段点分 / IPv6 方括号或裸形态） |
-| 寻址配置错误文案 | `directS3.ts:103-121`（`setS3VirtualHostIpText` 注入缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts:65-67`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:184-185`（`mounts.err.s3VirtualHostIp`） |
-| prefix 语义 | `directS3.ts:691-701`（`objectKey` / `listPrefixOf`，挂载前缀回补）、`directDav.ts:149-158`（`collectionUrl` / `resourceUrl`） |
-| storeId 身份 | `directS3.ts:529-532`（`s3DirectStoreId`：endpoint/bucket/prefix/pathStyle 入 hash，不含凭据与 label）、`directDav.ts:124-127`（`davDirectStoreId`：endpoint/prefix） |
+| 基址形态 | `directS3.ts:722-729`（`bucketBase`：path-style `${endpoint}/${bucket}`；virtual-host `${scheme}://${bucket}.${authority}`，无尾 `/`；**virtual-host + IP 型 endpoint 在此提前抛错**——D-6）、`:752`（`const url = ${bucketBase()}?${query}`）、`:603-621`（`isIpAuthority`：IP 型 endpoint 判定，IPv4 四段点分 / IPv6 方括号或裸形态） |
+| 寻址配置错误文案 | `directS3.ts:105-123`（`setS3VirtualHostIpText` 注入缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts:67-69`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:184-185`（`mounts.err.s3VirtualHostIp`） |
+| 截断两形态文案 | `directS3.ts:125-144`（`setS3TruncatedText` 缝 + 包内英文缺省）、`:146-162`（`setS3PaginationLimitText` 缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts:70-73`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:186-187`（`mounts.err.s3Truncated` / `mounts.err.s3PaginationLimit`） |
+| prefix 语义 | `directS3.ts:732-741`（`objectKey` / `listPrefixOf`，挂载前缀回补）、`directDav.ts:149-158`（`collectionUrl` / `resourceUrl`） |
+| storeId 身份 | `directS3.ts:570-573`（`s3DirectStoreId`：endpoint/bucket/prefix/pathStyle 入 hash，不含凭据与 label）、`directDav.ts:124-127`（`davDirectStoreId`：endpoint/prefix） |
 | 失败态呈现 | `apps/web/src/lib/FileTree.svelte:31-57`（源级 `listChildren` 失败 → 状态栏一次性提示，该源为空列表不拖垮其他源） |
-| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`）、`zh-CN/mounts.ts:187-190`（`{label}请求失败: HTTP {status}{detail}` / `WebDAV 请求失败: HTTP {status}{detail}` / `（认证失败：检查用户名/密码）`）、`:85`（`连接失败：{error}`） |
-| 注入缝 | `apps/web/src/lib/mountsSync.ts:63-94`（`setHttpFailedText` / `setDavHttpFailedText` / `setDavAuthHintText` / `setS3VirtualHostIpText` 装配） |
+| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`）、`zh-CN/mounts.ts:189-192`（`{label}请求失败: HTTP {status}{detail}` / `WebDAV 请求失败: HTTP {status}{detail}` / `WebDAV 直连失败：服务器 CORS 未配置或网络不可达` / `（认证失败：检查用户名/密码）`）、`:85`（`连接失败：{error}`） |
+| 注入缝 | `apps/web/src/lib/mountsSync.ts:65-100`（`setHttpFailedText` / `setDavHttpFailedText` / `setDavAuthHintText` / `setS3VirtualHostIpText` / `setS3TruncatedText` / `setS3PaginationLimitText` 装配） |
 | 重试入口 | `apps/web/src/lib/TabBarMenu.svelte:221`（`manualRefresh`）→ `apps/web/src/lib/tabsModel.svelte.ts:435`（`refreshPaths`）→ `:652`（`storeRevisions` 分桶自增）→ `AppShell.svelte:847-849`（`treeKey` 聚合）→ `{#key treeKey}` 重建 FileTree |
 | 记录变更 | `apps/web/src/lib/MountsManager.svelte:272-316`（`submitForm`：direct 分支 `old.id !== rec.id` → `deleteMount(old.id)` → `saveDirectMount(rec)` → `releaseDirectMountStore(rec.id)`）、`:356-396`（`removeRecord`：删除只摘记录面，运行中 tab 不中断） |
 | 占位回落 | `apps/web/src/lib/AppShell.svelte:1165-1196`（`addPlaceholderTab`：记录缺失 → 文件 tab 落占位，read 抛错 → 错误卡片） |
 | git 可用性探测 | `apps/web/src/lib/ViewerPane.svelte:1076` → `apps/web/src/lib/git/gitProbe.ts:60/68-70`（渲染完成后对一切来源读一次 `.git/HEAD`） |
-| 越层防御 | `directS3.ts:730`（目录标记对象丢弃）、`:733`（嵌套 key 取末段）、`:746`（越层 CommonPrefix 丢弃）、`directDav.ts:201`（目录双信号） |
-| Range 分支 | `directS3.ts:775-779`（200 全量 → 切窗交付）、`:781-793`（206 窗不符 → 重取全量切窗）、`directS3.ts:518-522`（`normalizeMountPrefix` 前缀归一） |
-| 畸形响应 | `directS3.ts:488-491`（`<Contents>` 缺 `<Key>` → 抛错）、`directDav.ts:70-72`（parsererror → 静默空数组） |
+| 越层防御 | `directS3.ts:771`（目录标记对象丢弃）、`:774`（嵌套 key 取末段）、`:787`（越层 CommonPrefix 丢弃）、`directDav.ts:201`（目录双信号） |
+| Range 分支 | `directS3.ts:818-823`（200 全量 → 切窗交付）、`:824-836`（206 窗不符 → 重取全量切窗）、`:559-562`（`normalizeMountPrefix` 前缀归一） |
+| 畸形响应 | `directS3.ts:529-532`（`<Contents>` 缺 `<Key>` → 抛错）、`directDav.ts:70-72`（parsererror → 静默空数组） |
 
 ## 2. 场景清单
 
@@ -70,8 +71,8 @@ prefix 变更清理、分页页数上限、无续传 token 的静默终止形态
 | MMX-05 | mock ListObjectsV2 → 403 + 体 `boom` | S3 表单 → 「测试连接」 | 探测回显逐字节 `连接失败：S3请求失败: HTTP 403 boom`（zh 模板 label 后无空格） |
 | MMX-05/长体 | mock ListObjectsV2 → 403 + 体 1000×`x` | 同上 | 消息中的体片段长度 ≤512 且恰为 512（采样上界真实生效，非原样透传） |
 | MMX-06 | 建 prefix=`''` 的直连挂载并保存 | 「编辑」→ prefix 改 `sub` → 保存 → 读 IndexedDB → 「打开」 | 面板只余一行（meta 显示 `sub`）；**新 id ≠ 旧 id**（prefix 进 hash）；mounts store 中旧 id 已不存在、新 id 在场；打开后树按**新** prefix 渲染（旧 prefix 条目不在场）；打开的 tab 归属新 id（快照 `tabs[].storeId`） |
-| MMX-07 | mock ListObjectsV2 恒 `IsTruncated=true`，每次下发不同 `NextContinuationToken`（响应头 `cache-control: no-store`） | 保存 → 「打开」 | 状态栏出现 `来源 病态分页桶 加载失败：s3 list: pagination exceeded 1000 pages`（原文串，非 i18n）；该源下无任何子行；**list 请求计数恰 1000**（第 1001 页在发请求前即抛）；1000 条请求 URL 互不相同（缓存键彻底错开） |
-| MMX-08 | mock ListObjectsV2 → `IsTruncated=true` 且 `NextContinuationToken` 为空串 | 保存 → 「打开」 | 无错误卡、状态栏无失败提示（该分支**静默 break**）；list 请求计数恰 1（不再翻页）；树只渲染首屏返回的条目（半份清单）——与 MMX-07 的「明确报错」语义相反，两条合起来记录截断面现状。负断言前先立正向基线（状态条已录到 per-source watch 文案） |
+| MMX-07 | mock ListObjectsV2 恒 `IsTruncated=true`，每次下发不同 `NextContinuationToken`（响应头 `cache-control: no-store`） | 保存 → 「打开」 | 状态栏出现 `来源 病态分页桶 加载失败：S3 列表分页超过上限（1000 页）`（**走目录值**——D-7 起经 `setS3PaginationLimitText` 缝取目录，此前是 core 内硬编码英文原文串）；该源下无任何子行；**list 请求计数恰 1000**（第 1001 页在发请求前即抛）；1000 条请求 URL 互不相同（缓存键彻底错开） |
+| MMX-08 | mock ListObjectsV2 → `IsTruncated=true` 且 `NextContinuationToken` 为空串 | 保存 → 「打开」 | 状态栏出现 `来源 无续传桶 加载失败：S3 列表被截断：服务端未下发续传令牌，清单不完整（已中止拉取）`（**D-7 翻转**：此前该分支是静默 `break` 只给半份清单）；源行仍在、该源下**无任何子行**、首屏条目不在场（整份清单被丢弃）；list 请求计数恰 1（抛错前只发过首页请求）；无错误卡（失败面是状态栏一次性提示，非文件读失败） |
 | MMX-09 | 建 DAV 直连挂载并打开（目录 tab + 文件 tab） | 面板点「删除」（confirm 接受）→ 读文件内容 → 读 IndexedDB → reload | 行消失（组② 显示「暂无前端配置挂载。」）；**已开的目录/文件 tab 仍在且内容可读**（运行中 tab 不中断；再读一条未开过的文件仍可读）；mounts store 中记录已删；reload 后文件 tab 落占位：`.vv-error-card` 可见且含「需要重新打开」（**占位回落腿与 b-mounts-manager MM-08 尾部同锚**——DAV 特有增量在删除链前半段） |
 | MMX-10 | 建直连挂载并打开（目录 tab + 文件 tab） | 「编辑」→ prefix 改 `sub` → 保存 | 旧实例被释放：持有 tab 关闭（状态栏「已关闭 2 个标签页（挂载已释放）」）+ **左栏旧树源消失**（旧身份已注销）；面板只余新记录一行；重开后按新 prefix 渲染（旧 prefix 条目不在场） |
 | MMX-11 | mock ListObjectsV2 返回：顶层 `top.txt` + 目录标记对象 `marker/` + 嵌套 key `nest/deep.txt` + `CommonPrefixes sub/` + 越层 `CommonPrefixes over/layer/` | 保存 → 「打开」 | 树条目名集合**恰为** `{sub, top.txt, deep.txt}`：目录标记对象丢弃、越层 CommonPrefix 丢弃、嵌套 key **取末段**（防御=取末段而非丢弃） |
@@ -113,12 +114,17 @@ prefix 变更清理、分页页数上限、无续传 token 的静默终止形态
 - **MMX-06 记录面**：直连记录面断言直读 IndexedDB `mounts` store（`getAll`）——
   旧 id 缺席、新 id 在场、id 变更、面板单行。tab 归属断言直读 kv `workspaces`
   快照的 `tabs[].storeId`（新 id 在场、旧 id 零引用）。
-- **MMX-07 分页上限**：报错文案是 core 直抛的**非 i18n 原文串**
-  （`s3 list: pagination exceeded 1000 pages`），不经目录；请求计数恰 1000 是
-  「第 1001 页在发请求前即抛」的可执行判据。1000 次请求 URL 互不相同（续传 token
-  逐页不同）+ 响应头 `cache-control: no-store`——双重保证计数不被缓存回放污染。
-- **MMX-08 静默 break**：与 MMX-07 相反的判据——错误卡计数 0、状态条历史中无
-  「加载失败」片段、list 请求计数恰 1、树只渲染首屏条目。
+- **MMX-07 分页上限**：报错文案**走目录值**（D-7 起经 `setS3PaginationLimitText`
+  缝取 `mounts.err.s3PaginationLimit`，此前是 core 内硬编码英文原文串）；请求计数
+  恰 1000 是「第 1001 页在发请求前即抛」的可执行判据。1000 次请求 URL 互不相同
+  （续传 token 逐页不同）+ 响应头 `cache-control: no-store`——双重保证计数不被
+  缓存回放污染。
+- **MMX-08 截断抛错**：D-7 翻转前该分支是静默 `break`（只给半份清单），翻转后与
+  MMX-07 **形态统一**（都抛明确错误、整份清单丢弃）。判据三条：①状态栏文案逐字节
+  是「清单被截断」错误（`mounts.err.s3Truncated`）且含「未下发续传令牌」；②该源下
+  无任何子行、首屏条目不在场（半份清单不再呈现）；③list 请求计数恰 1（抛错前只发过
+  首页请求——无 token 可续，不翻页）。错误卡计数 0（源级加载失败走状态栏一次性提示，
+  非文件读失败面）。
 - **MMX-09 删除链**：确认弹窗文案断言（`删除挂载「…」` + `相关标签页将无法自动恢复`）；
   「已开 tab 存活可读」以**再读一条未开过的文件**证明（记录删除后 store 实例仍存活，
   新读路径真实发出 GET 并渲染内容），不只看旧 tab 的残留 DOM；reload 前的快照
@@ -163,15 +169,17 @@ prefix 变更清理、分页页数上限、无续传 token 的静默终止形态
   构造串若出现即说明提前抛错被绕过）。
   不做 path-style 自动回落（会静默改变用户显式选择的寻址语义）。
 
-### 3.2 截断面现状（两条合起来的口径）
+### 3.2 截断面统一（两条合起来的口径）
 
-S3 侧列表截断当前是**两种形态并存**：
+S3 侧列表截断当前是**两种形态并存、但处置已统一**（D-7）：
 
 - **页数上限 → 明确报错**：超过 `MAX_LIST_PAGES=1000` 抛错，整份清单被丢弃（MMX-07）；
-- **无续传 token → 静默终止**：`IsTruncated=true` 但续传 token 缺失/空串时防御性
-  `break`，**不报错**、只给半份清单（MMX-08）。
+- **无续传 token → 同样明确报错**：`IsTruncated=true` 但续传 token 缺失/空串时
+  抛 `mounts.err.s3Truncated`，整份清单被丢弃（MMX-08）。
 
-即：病态分页不一定被识别为错误——取决于服务端是否下发续传 token。
+即：病态分页**恒被识别为错误**——不再出现「只给半份清单、用户无从分辨」的状态。
+两条文案均经注入缝取目录值（`setS3TruncatedText` / `setS3PaginationLimitText`），
+core 包内英文缺省供独立消费。
 
 ### 3.3 实现缺口与本轮处置
 

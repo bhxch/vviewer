@@ -28,8 +28,8 @@ import { waitAppMounted } from './helpers';
  * - MMX-06 prefix 变更 → 旧记录清理 / 新记录入册 / id 变更（面板不出现双行）+
  *   新记录生效（旧 prefix 条目不在场）；
  * - MMX-07 S3 列表分页页数上限（MAX_LIST_PAGES=1000）→ 明确报错，不静默半份清单；
- * - MMX-08 S3「IsTruncated=true 但无续传 token」→ 防御性 break（静默半份清单形态，
- *   与 MMX-07 的明确报错语义相反——两条合起来记录截断面现状）；
+ * - MMX-08 S3「IsTruncated=true 但无续传 token」→ 明确报错（与 MMX-07 形态统一，
+ *   红线「绝不静默截断」——D-7 起由静默 break 改抛错，半份清单不再呈现）；
  * - MMX-09 DAV 直连**记录**删除链：行消失 / 已开 tab 存活可读 / 刷新落占位
  *   （既有 e2e 的删除链只覆盖 proxy 运行时挂载（MM-19）与 git 直连（GIT-06）；
  *   **占位回落腿与 b-mounts-manager MM-08 尾部同锚**——DAV 特有增量在删除链前半段：
@@ -52,17 +52,19 @@ import { waitAppMounted } from './helpers';
  * Task 2（管理页纯逻辑）+ 阶段四 e2e 收口。
  *
  * 链路源码锚：
- * - packages/vviewer-core/src/tree/directS3.ts:63-64（MAX_LIST_PAGES=1000）、
- *   :625-634（ensureOk → httpFailed 文案 + 512 采样）、:681-693（bucketBase：
+ * - packages/vviewer-core/src/tree/directS3.ts:65-66（MAX_LIST_PAGES=1000）、
+ *   :666-675（ensureOk → httpFailed 文案 + 512 采样）、:722-729（bucketBase：
  *   path-style `${endpoint}/${bucket}` / virtual-host `${scheme}://${bucket}.${authority}`；
  *   virtual-host + IP 型 endpoint 在此**提前抛错**——D-6，请求从未发出）、
- *   :691-701（objectKey / listPrefixOf：挂载前缀回补）、:711（`const url = ${bucketBase()}?${query}`）、
- *   :720-760（listChildren 分页聚合 + 越层防御）、:725-727（pages > MAX_LIST_PAGES →
- *   's3 list: pagination exceeded 1000 pages'）、:730/：746（越层防御两分支）、
- *   :753（截断但无续传 token → 防御性 break）、:775-779（Range 被无视 → 切窗交付）、
- *   :781-793（206 窗不符 → 重取全量切窗）、:518-522（normalizeMountPrefix）、
- *   :562-583（isIpAuthority：IP 型 endpoint 判定——IPv4/IPv6 形态）、
- *   :103-121（setS3VirtualHostIpText 注入缝 + 包内英文缺省）；
+ *   :732-741（objectKey / listPrefixOf：挂载前缀回补）、:752（`const url = ${bucketBase()}?${query}`）、
+ *   :761-803（listChildren 分页聚合 + 越层防御）、:766-768（pages > MAX_LIST_PAGES →
+ *   s3PaginationLimitText 抛错）、:771/：774/：787（越层防御三分支）、
+ *   :790-797（截断但无续传 token → **抛明确错误**：D-7 起不再静默 break）、
+ *   :818-823（Range 被无视 → 切窗交付）、
+ *   :824-836（206 窗不符 → 重取全量切窗）、:559-562（normalizeMountPrefix）、
+ *   :603-621（isIpAuthority：IP 型 endpoint 判定——IPv4/IPv6 形态）、
+ *   :105-123（setS3VirtualHostIpText 注入缝 + 包内英文缺省）、
+ *   :125-162（setS3TruncatedText / setS3PaginationLimitText 两条截断缝 + 包内英文缺省）；
  * - packages/vviewer-core/src/tree/directDav.ts:149-158（collectionUrl / resourceUrl）、
  *   :161-171（ensureDavOk：401 附认证提示）、:201（目录双信号：collection 或尾斜杠）、
  *   :70-72（畸形 XML → 静默空数组）；
@@ -71,8 +73,9 @@ import { waitAppMounted } from './helpers';
  * - apps/web/src/lib/ViewerPane.svelte:1076 → apps/web/src/lib/git/gitProbe.ts:60/68-70
  *   （渲染完成后对一切来源读一次 '.git/HEAD' 探 git 仓库——对象 GET 断言须排除它）；
  * - apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11（'来源 {label} 加载失败：{message}'）、
- *   zh-CN/mounts.ts:187-190（httpFailed / davHttpFailed / davAuth 三族错误文案）、
- *   :184-185（s3VirtualHostIp：virtual-host + IP 型 endpoint 的寻址配置错误文案）。
+ *   zh-CN/mounts.ts:189-192（httpFailed / davHttpFailed / davCors / davAuth 四族错误文案）、
+ *   :184-185（s3VirtualHostIp：virtual-host + IP 型 endpoint 的寻址配置错误文案）、
+ *   :186-187（s3Truncated / s3PaginationLimit：S3 清单截断两形态的错误文案）。
  *
  * 装置复用声明：drawer.ts（openDrawerIfNarrow / closeDrawerIfOpened）、tabbar-menu.ts
  * （openMenu）、helpers.ts（waitAppMounted）——跨 spec 装置只此三处；mock 副本（S3
@@ -950,8 +953,9 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
 
-    // 明确报错（原文串，非 i18n——core 直接抛的页数上限文案）
-    await expectStatusSeen(page, '来源 病态分页桶 加载失败：s3 list: pagination exceeded 1000 pages', 150_000);
+    // 明确报错（走目录值——D-7 起页数上限文案经 setS3PaginationLimitText 缝取目录；
+    // 此前是 core 内的硬编码英文原文串）
+    await expectStatusSeen(page, '来源 病态分页桶 加载失败：S3 列表分页超过上限（1000 页）', 150_000);
     // 该源下无任何子行（整份清单被丢弃，不静默半份）
     await expect.poll(() => treeSourceCount(page, '病态分页桶')).toBe(1);
     await expect.poll(() => sourceChildRowCount(page, '病态分页桶')).toBe(0);
@@ -961,7 +965,7 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
     expect(new Set(mock.listUrls).size).toBe(1000);
   });
 
-  test('MMX-08：S3 列表「IsTruncated=true 但无续传 token」→ 防御性 break（静默半份清单形态）', async ({
+  test('MMX-08：S3 列表「IsTruncated=true 但无续传 token」→ 明确报错（不静默半份清单，与 MMX-07 形态统一）', async ({
     page
   }) => {
     test.setTimeout(60_000);
@@ -999,22 +1003,22 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
 
-    // 首屏条目照常渲染（半份清单）
-    await expectTreeRow(page, 'first.txt');
-    await expectTreeRow(page, 'firstdir');
-    await expect.poll(() => sourceChildRowCount(page, '无续传桶')).toBe(2);
-    // list 请求计数恰 1（break 后不再翻页）
+    // 明确报错（红线 I「绝不静默截断」：此前是静默 break 只给半份清单，与 MMX-07
+    // 的「页数超限抛错」形态不一致——修后两者统一抛明确错误、整份清单丢弃）
+    await expectStatusSeen(
+      page,
+      '来源 无续传桶 加载失败：S3 列表被截断：服务端未下发续传令牌，清单不完整（已中止拉取）'
+    );
+    // 该源下无任何子行（整份清单被丢弃，不静默半份）
+    await expect.poll(() => treeSourceCount(page, '无续传桶')).toBe(1);
+    await expect.poll(() => sourceChildRowCount(page, '无续传桶')).toBe(0);
+    // 首屏条目不在场（半份清单不再呈现）
+    await expect(treeRow(page, 'first.txt')).toHaveCount(0);
+    await expect(treeRow(page, 'firstdir')).toHaveCount(0);
+    // list 请求计数恰 1（抛错前只发过首页请求——无 token 可续，不翻页）
     expect(mock.listUrls.length).toBe(1);
-    // 该分支静默：无错误卡、无状态栏失败提示
+    // 失败面是状态栏一次性提示（源级加载失败，非文件读失败）——无错误卡片
     await expect(page.locator('.vv-error-card')).toHaveCount(0);
-    // 基线先立：直连源恒有 per-source watch 态文案（ViewerPane.svelte:1284-1291 +
-    // zh-CN/viewer.ts:50），状态条确已渲染并被录制——否则下面的「无失败提示」负断言
-    // 会因录制器空跑而恒真
-    await expect
-      .poll(async () => (await statusTexts(page)).some((t) => t.includes('此源不支持变更推送')))
-      .toBe(true);
-    const texts = await statusTexts(page);
-    expect(texts.some((t) => t.includes('加载失败'))).toBe(false);
   });
 
   test('MMX-09：DAV 直连记录删除链 → 行消失、已开 tab 存活可读、刷新落占位', async ({ page }) => {

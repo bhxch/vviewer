@@ -20,6 +20,8 @@ import { naturalCompare } from './localFiles';
  * 寻址约束：virtual-host 寻址（`{bucket}.{host}`）对 IP 型 endpoint 不可用
  * （`bkt.127.0.0.1` 非法主机名）——在 bucketBase 提前抛错（请求从未发出），
  * 不让 TypeError 落到上面的 CORS 误特征化里。
+ * 截断纪律：清单截断**绝不静默**——页数超限（MAX_LIST_PAGES）与「服务端称截断
+ * 却不下发续传 token」两形态都抛明确错误、整份清单丢弃（红线「绝不静默截断」）。
  */
 
 /** S3 直连配置（spec §2 挂载字段集；凭据明文传参，见模块注分层说明）。 */
@@ -118,6 +120,45 @@ export function s3VirtualHostIpText(endpoint: string, bucket: string): string {
 /** 注入 S3 virtual-host IP 型 endpoint 错误文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
 export function setS3VirtualHostIpText(getter: ((endpoint: string, bucket: string) => string) | null): void {
   s3VirtualHostIpTextImpl = getter ?? S3_VIRTUAL_HOST_IP_DEFAULT;
+}
+
+const S3_TRUNCATED_DEFAULT = (): string =>
+  'S3 listing truncated: server reported more results but provided no continuation token (listing incomplete, cannot continue)';
+
+let s3TruncatedTextImpl: () => string = S3_TRUNCATED_DEFAULT;
+
+/**
+ * S3 清单截断（服务端 `IsTruncated=true` 却未下发续传 token）文案。
+ *
+ * 语义：**清单不完整且无法继续**（红线「绝不静默截断」）——此前的静默 `break`
+ * 只给半份清单，用户无从分辨「目录就这么多」与「服务端没给完」。与
+ * s3PaginationLimitText（页数超限）**形态统一**：两者都抛明确错误、整份清单丢弃。
+ */
+export function s3TruncatedText(): string {
+  return s3TruncatedTextImpl();
+}
+
+/** 注入 S3 清单截断文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
+export function setS3TruncatedText(getter: (() => string) | null): void {
+  s3TruncatedTextImpl = getter ?? S3_TRUNCATED_DEFAULT;
+}
+
+const S3_PAGINATION_LIMIT_DEFAULT = (max: number): string => `s3 list: pagination exceeded ${max} pages`;
+
+let s3PaginationLimitTextImpl: (max: number) => string = S3_PAGINATION_LIMIT_DEFAULT;
+
+/**
+ * S3 列表分页页数超限文案（`max` = 页数上限常量）。此前是模块内硬编码英文
+ * （`directS3.ts` 唯一未缝化的目标类错误）——升缝后 apps/web 恒注入目录值，
+ * 包独立消费回落英文缺省。
+ */
+export function s3PaginationLimitText(max: number): string {
+  return s3PaginationLimitTextImpl(max);
+}
+
+/** 注入 S3 分页页数超限文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
+export function setS3PaginationLimitText(getter: ((max: number) => string) | null): void {
+  s3PaginationLimitTextImpl = getter ?? S3_PAGINATION_LIMIT_DEFAULT;
 }
 
 let directTimeoutTextImpl: (url: string) => string = (url) => `Direct request timed out (30s): ${url}`;
@@ -723,7 +764,7 @@ export function createS3DirectStore(cfg: S3DirectConfig, opts?: S3DirectOptions)
       let token: string | undefined;
       for (let pages = 1; ; pages++) {
         if (pages > MAX_LIST_PAGES) {
-          throw new Error(`s3 list: pagination exceeded ${MAX_LIST_PAGES} pages`);
+          throw new Error(s3PaginationLimitText(MAX_LIST_PAGES));
         }
         const page = await listPage(prefix, token);
         for (const f of page.files) {
@@ -750,7 +791,9 @@ export function createS3DirectStore(cfg: S3DirectConfig, opts?: S3DirectOptions)
         if (page.nextToken !== undefined && page.nextToken !== '') {
           token = page.nextToken;
         } else {
-          break; // 截断但无续传 token：防御性终止（病态服务端形态）
+          // 截断但无续传 token（病态服务端形态）：**抛明确错误**，不静默半份清单
+          // （红线「绝不静默截断」）——与页数超限形态统一：整份清单丢弃、报错。
+          throw new Error(s3TruncatedText());
         }
       }
       // 呈现序与 RemoteStore（服务端排序）一致：目录优先 + 自然序

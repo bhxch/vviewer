@@ -24,6 +24,8 @@ import {
   setS3WebCryptoMissingText,
   setS3CorsFailureText,
   setS3VirtualHostIpText,
+  setS3TruncatedText,
+  setS3PaginationLimitText,
   setDirectTimeoutText,
   setHttpFailedText,
   setDavHttpFailedText,
@@ -65,6 +67,10 @@ setS3CorsFailureText(() => t('mounts.err.s3Cors'));
 // virtual-host 寻址遇 IP 型 endpoint 的寻址配置错误（D-6）——独立缝不复用 s3Cors：
 // 该错误的请求从未发出（bucketBase 构造 URL 阶段即抛），说成「CORS 未配置」是误导
 setS3VirtualHostIpText((endpoint, bucket) => t('mounts.err.s3VirtualHostIp', { endpoint, bucket }));
+// S3 清单截断两形态（D-7）：页数超限与服务端「称截断却不下发续传 token」统一
+// 抛明确错误（红线「绝不静默截断」）——截断面恒走目录，英文硬编码退场
+setS3TruncatedText(() => t('mounts.err.s3Truncated'));
+setS3PaginationLimitText((max) => t('mounts.err.s3PaginationLimit', { max }));
 setDirectTimeoutText((url) => t('mounts.err.directTimeout', { url }));
 setHttpFailedText((label, status, detail) => t('mounts.err.httpFailed', { label, status, detail }));
 setDavHttpFailedText((status, detail) => t('mounts.err.davHttpFailed', { status, detail }));
