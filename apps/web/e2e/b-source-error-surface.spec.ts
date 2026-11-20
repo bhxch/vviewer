@@ -1,0 +1,528 @@
+import { test, expect, type Page } from '@playwright/test';
+import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
+import { openMenu } from './tabbar-menu';
+import { waitAppMounted } from './helpers';
+
+/**
+ * b-source-error-surface 源级错误留痕域（常驻错误面 TSE-01~05）。
+ *
+ * 域定位：红线 I「绝不静默截断」的**常驻承载**面。此前源级失败只有状态栏 4s
+ * 一次性提示（serverConnect.svelte.ts 的 showStatusNotice），提示一过即静默——
+ * 用户事后无从判断「这个来源的清单是不是半份的」。本域钉两个常驻面：
+ * ①**树源行错误徽标 + 行内详情块**（FileTree.svelte；来源级清单加载失败留痕，
+ *    状态域 apps/web/src/lib/sourceErrors.svelte.ts）；
+ * ②**挂载行状态列**（MountsManager.svelte；直连挂载最近一次「测试」探测结果的
+ *    持久化留痕，记录面 mountsSync.ts 的 lastProbe 字段）。
+ *
+ * 来源 spec/plan：spec
+ * `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md`
+ * §7（P2 常驻错误面：§7.3 设计 / §7.4 断言）+ plan
+ * `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md`
+ * Task 14（编号前缀 TSE-；场景数 5；TSE-04 的恢复触发器钉死为标签栏菜单
+ * 「刷新当前文件」）。
+ *
+ * 场景清单（逐条对应 test 标题）：
+ * - TSE-01 源清单失败 → 树源行出现错误徽标（字形 + aria-label）+ **状态栏一次性
+ *   提示仍在**（两面互补，不互相替代）；
+ * - TSE-02 点击徽标 → 行内详情块展开（含原始错误 message；详情块是**源行的子
+ *   元素**，不打断 .vv-tree-src + .vv-tree-group 邻接）；
+ * - TSE-03 详情块「复制详情」钮 → 文案变「已复制」（1.5s 后复原）；clipboard API
+ *   不可用时变「复制失败」（不留假成功）；
+ * - TSE-04 失败 → 源恢复 → 徽标消失（清除策略的判据：effect 重跑成功即清留痕）；
+ * - TSE-05 挂载行状态列常驻：点「测试」失败 → 状态列 error 态 → **关闭面板再
+ *   打开，状态列仍在**（持久化 vs 组件内存的分野）。
+ *
+ * 失败装置（不新造）：复用 `b-mounts-direct-stores.spec.ts` 的 MMX-01 S3-500 mock
+ * 形态（**本文件内独立副本——spec 之间不得互相 import**）：让某个直连源的清单
+ * 请求返回 500 → 树源行徽标出现。端口取 9161（与既有 e2e mock 端口不撞）。
+ *
+ * 链路源码锚：
+ * - apps/web/src/lib/sourceErrors.svelte.ts（状态域：setSourceError / clearSourceError
+ *   按 storeId 记留痕；$state 属性级写，delete 清键）；
+ * - apps/web/src/lib/FileTree.svelte:45-86（源加载 effect：成功 → clearSourceError；
+ *   失败 → showStatusNotice + setSourceError）、:175-187（源行错误徽标 button：
+ *   字形「!」+ aria-label「来源 {label} 加载失败，点击查看详情」+ aria-expanded/
+ *   aria-controls）、:195-210（行内详情块 .vv-error-card--inline：源行的**子元素**、
+ *   aria-live=polite、复制钮文案反馈 1.5s 复原）；
+ * - apps/web/src/lib/MountsManager.svelte:378-384（行内「测试」→ probeRecord）、
+ *   :364-376（探测结果落盘 saveDirectMountProbe → reloadRecords）、
+ *   :719-741（状态列 .vv-mm-state[data-state]；error 态渲染 .vv-mm-state-badge
+ *   「测试失败」按钮）、:762-778（挂载行内详情块 .vv-error-card--inline）；
+ * - apps/web/src/lib/mountsSync.ts:197（DirectMountRecord.lastProbe 字段）、
+ *   :388-399（saveDirectMountProbe：先读后写合并 lastProbe 再 put）、
+ *   apps/web/src/lib/mountsManager.ts:512-518（直连行状态派生：lastProbe.ok===false
+ *   → {code:'error'}，否则 {code:'direct'} 复位语义）；
+ * - apps/web/src/lib/AppShell.svelte:888-889（treeKey = 源数 | 各源 storeRevisions |
+ *   排除规则）、:1567（{#key treeKey} 整树重建通道）、:1564-1566（树源加载失败
+ *   → 状态栏一次性提示）；
+ * - apps/web/src/lib/TabBarMenu.svelte:341-352（菜单「刷新当前文件」→ manualRefresh
+ *   → tabStore.refreshPaths → storeRevisions 自增 → treeKey 变 → 树重建）；
+ * - apps/web/src/lib/clipboard.ts（copyText：可选链 writeText，失败返回 false）。
+ *
+ * 断言口径注：
+ * - 状态栏提示是 4s 一次性通道 → 经 init script 装的 MutationObserver 录制器读
+ *   历史（b-mounts-direct-stores.spec.ts / b-sse-size-backfill.spec.ts 同款装置），
+ *   不赌瞬时可见；
+ * - 树源行/徽标计数走**页内 evaluate 或 DOM count**（移动端 ≤900px 文件树收抽屉，
+ *   可见性口径不适用）；需要点击树内元素时经 drawer.ts 的 openDrawerIfNarrow 适配；
+ * - 「徽标消失」判据必须**先立正向基线**（源重列成功、源行仍在）再做零计数断言，
+ *   否则「树尚未重建 → 源行不在场 → 徽标零计数」会让否定恒真；
+ * - 剪贴板写入经页内 hook（实例属性遮蔽原型方法，MD-08 同款）：成功路径 hook
+ *   writeText 记录落点，失败路径把 navigator.clipboard 遮蔽为 undefined 走可选链
+ *   短路——不依赖浏览器的剪贴板权限授予状态。
+ */
+
+/** 跨源 mock 的 CORS 响应头（页面 origin :4173 → mock 端口为跨域 fetch；SigV4 带
+ * authorization/x-amz-* 头 → 触发预检，OPTIONS 单独放行）。 */
+const CORS_HEADERS: Record<string, string> = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization,content-type,depth,x-amz-content-sha256,x-amz-date,range',
+  'access-control-allow-methods': 'GET,POST,DELETE,PROPFIND,OPTIONS',
+  'access-control-expose-headers': 'content-range,content-length,etag'
+};
+
+/** 最小 ListObjectsV2 响应（1 文件 + 1 目录；delimiter=/ 语义——子目录走
+ * CommonPrefixes 顶层前缀，否则被直连 store 的越层防御丢弃）。 */
+const S3_LIST_XML =
+  '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
+  '<Contents><Key>a.txt</Key><Size>19</Size></Contents>' +
+  '<CommonPrefixes><Prefix>sub/</Prefix></CommonPrefixes>' +
+  '</ListBucketResult>';
+
+/** S3 mock 端口（与仓内既有 e2e mock 端口不撞）。 */
+const MOCK_PORT = 9161;
+
+/** 直连挂载的显示名（树源行 label / 徽标 aria-label / 状态列 aria-label 的取值）。 */
+const MOUNT_LABEL = '失败桶';
+
+/** S3 mock 状态（可变——场景内切失败/成功形态）。 */
+interface S3Mock {
+  /** list 响应产出（第 n 次 list 请求，从 1 起）。 */
+  list: (n: number, url: string) => { status: number; body: string; headers?: Record<string, string> };
+  /** 对象 GET 分发：请求路径尾段（不含 bucket 段）→ 实体。 */
+  files: Record<string, string>;
+  /** list 请求 URL 采集（不含 OPTIONS 预检）。 */
+  listUrls: string[];
+  /** 对象 GET 请求 URL 采集（不含 OPTIONS 预检）。 */
+  getUrls: string[];
+}
+
+// ---------- 页面内录制器（init script） ----------
+
+/** 状态条历史录制器：MutationObserver 采集 .vv-statusbar 文本变化（4s 一次性提示
+ * 通道的可靠读法——b-mounts-direct-stores.spec.ts:118-137 同款装置）。 */
+async function installStatusRecorder(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __vvStatusTexts: string[] };
+    w.__vvStatusTexts = [];
+    const collect = (): void => {
+      const el = document.querySelector('.vv-statusbar');
+      if (el === null) return;
+      const text = (el.textContent ?? '').trim();
+      if (text === '') return;
+      const arr = w.__vvStatusTexts;
+      if (arr[arr.length - 1] !== text) arr.push(text);
+    };
+    new MutationObserver(collect).observe(document, {
+      subtree: true,
+      childList: true,
+      characterData: true
+    });
+  });
+}
+
+/** 状态条历史文本（读录制器） */
+function statusTexts(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __vvStatusTexts: string[] }).__vvStatusTexts);
+}
+
+/** 等待状态条历史中出现含指定片段的文本（一次性提示的可靠等待面） */
+async function expectStatusSeen(page: Page, fragment: string, timeout = 20_000): Promise<void> {
+  await expect
+    .poll(
+      async () => (await statusTexts(page)).some((t) => t.includes(fragment)),
+      { timeout, message: `状态条历史未出现片段：${fragment}` }
+    )
+    .toBe(true);
+}
+
+// ---------- mock 装置（S3 ListObjectsV2） ----------
+
+/** S3 mock（ListObjectsV2 XML + 对象 GET；按端口匹配。未命中兜底 404）。 */
+async function mockS3(page: Page, port: number, mock: S3Mock): Promise<void> {
+  await page.route(
+    (url) => url.port === String(port),
+    (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') {
+        return void route.fulfill({ status: 200, headers: CORS_HEADERS, body: '' });
+      }
+      const url = req.url();
+      if (url.includes('list-type=2')) {
+        mock.listUrls.push(url);
+        const res = mock.list(mock.listUrls.length, url);
+        return void route.fulfill({
+          status: res.status,
+          headers: { ...CORS_HEADERS, 'content-type': 'application/xml', ...(res.headers ?? {}) },
+          body: res.body
+        });
+      }
+      mock.getUrls.push(url);
+      const path = new URL(url).pathname;
+      for (const [key, body] of Object.entries(mock.files)) {
+        if (path.endsWith(`/${key}`)) {
+          return void route.fulfill({ status: 200, headers: CORS_HEADERS, body });
+        }
+      }
+      return void route.fulfill({ status: 404, headers: CORS_HEADERS, body: 'not found' });
+    }
+  );
+}
+
+// ---------- 页面操作装置 ----------
+
+/** ⋯ 菜单通道打开目录管理页（本文件独立副本防跨 spec 耦合）。 */
+async function openMountsPanel(page: Page): Promise<void> {
+  await openMenu(page);
+  await page.locator('button[aria-label="目录管理"]').click();
+  await expect(page.locator('.vv-mounts-manager')).toBeVisible();
+}
+
+/** 直连挂载表单填充（backend 先选——字段组随 backend 切换）。 */
+async function fillDirectForm(
+  page: Page,
+  f: {
+    backend?: 's3' | 'webdav';
+    label: string;
+    endpoint: string;
+    bucket?: string;
+    prefix?: string;
+    username?: string;
+    secret?: string;
+    pathStyle?: boolean;
+  }
+): Promise<void> {
+  await page.locator('#vv-mm-backend').selectOption(f.backend ?? 's3');
+  await page.locator('#vv-mm-label').fill(f.label);
+  await page.locator('#vv-mm-endpoint').fill(f.endpoint);
+  if (f.bucket !== undefined) await page.locator('#vv-mm-bucket').fill(f.bucket);
+  if (f.prefix !== undefined) await page.locator('#vv-mm-prefix').fill(f.prefix);
+  if (f.username !== undefined) await page.locator('#vv-mm-username').fill(f.username);
+  if (f.secret !== undefined) await page.locator('#vv-mm-secret').fill(f.secret);
+  if (f.pathStyle !== undefined) {
+    const box = page.locator('#vv-mm-pathstyle');
+    if (f.pathStyle) await box.check();
+    else await box.uncheck();
+  }
+}
+
+/** 表单保存（提交后表单关闭） */
+async function saveForm(page: Page): Promise<void> {
+  await page.locator('.vv-mm-form').getByRole('button', { name: '保存' }).click();
+  await expect(page.locator('.vv-mm-form')).toHaveCount(0);
+}
+
+/** 挂载行定位（.vv-mm-item 精确含挂载名）。 */
+function mountRow(page: Page, label: string) {
+  return page.locator('.vv-mm-item', { hasText: label });
+}
+
+/** 建一条直连 S3 挂载（清单恒 500 的失败源）。 */
+async function createFailingMount(page: Page): Promise<void> {
+  await openMountsPanel(page);
+  await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+  await fillDirectForm(page, {
+    label: MOUNT_LABEL,
+    endpoint: `http://127.0.0.1:${MOCK_PORT}`,
+    bucket: 'bkt',
+    username: 'AK',
+    secret: 'SK'
+  });
+  await saveForm(page);
+  await expect(mountRow(page, MOUNT_LABEL)).toBeVisible();
+}
+
+/** 把直连挂载「打开」进文件树（→ 树源行出现；清单请求走 mock）。 */
+async function openMountInTree(page: Page): Promise<void> {
+  await mountRow(page, MOUNT_LABEL).getByRole('button', { name: '打开', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
+}
+
+/** 树源行数量（页内取数——移动端文件树收抽屉，locator 可见性口径不适用）。 */
+async function treeSourceCount(page: Page, label?: string): Promise<number> {
+  return page.evaluate((lbl) => {
+    const srcs = Array.from(document.querySelectorAll('.vv-tree-src'));
+    if (lbl === undefined) return srcs.length;
+    return srcs.filter((s) => (s.textContent ?? '').includes(lbl)).length;
+  }, label);
+}
+
+/** 该源（.vv-tree-src 标签匹配）下的条目行数（-1 = 源行或其条目组不在场——
+ * 与「源在、组空」（0）区分）。 */
+async function sourceChildRowCount(page: Page, label: string): Promise<number> {
+  return page.evaluate((lbl) => {
+    const srcs = Array.from(document.querySelectorAll('.vv-tree-src'));
+    const src = srcs.find((s) => (s.textContent ?? '').includes(lbl));
+    if (src === undefined) return -1;
+    const group = src.nextElementSibling;
+    if (group === null || !group.classList.contains('vv-tree-group')) return -1;
+    return group.querySelectorAll('.vv-tree-row').length;
+  }, label);
+}
+
+/** 该源行内的错误徽标数（页内取数：零计数断言的「源在不在场」前提可同读）。 */
+async function badgeCountInSource(page: Page, label: string): Promise<number> {
+  return page.evaluate((lbl) => {
+    const srcs = Array.from(document.querySelectorAll('.vv-tree-src'));
+    const src = srcs.find((s) => (s.textContent ?? '').includes(lbl));
+    if (src === undefined) return -1;
+    return src.querySelectorAll('.vv-tree-src-badge').length;
+  }, label);
+}
+
+/** 文件树行定位（.vv-tree-name 精确名——避免目录名/文件名互相命中）。 */
+function treeRow(page: Page, name: string) {
+  const exact = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  return page.locator('.vv-tree-row').filter({ has: page.locator('.vv-tree-name', { hasText: exact }) });
+}
+
+/** 文件树行可见断言（≤900px 抽屉断点适配——抽屉开合幂等由 drawer.ts 承担）。 */
+async function expectTreeRow(page: Page, name: string): Promise<void> {
+  const drawer = await openDrawerIfNarrow(page);
+  await expect(treeRow(page, name)).toBeVisible({ timeout: 20_000 });
+  await closeDrawerIfOpened(page, drawer);
+}
+
+// ---------- 剪贴板装置 ----------
+
+/** hook 剪贴板写入（实例属性遮蔽原型方法；无 clipboard 环境则整体替换）——
+ *  MD-08 同款。不依赖浏览器的剪贴板权限授予状态。 */
+async function installClipboardSpy(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __vvCopied?: string[] };
+    w.__vvCopied = [];
+    const spy = (text: string): Promise<void> => {
+      w.__vvCopied!.push(text);
+      return Promise.resolve();
+    };
+    const clip = (navigator as { clipboard?: Clipboard }).clipboard;
+    if (clip) {
+      Object.defineProperty(clip, 'writeText', { configurable: true, value: spy });
+    } else {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: spy }
+      });
+    }
+  });
+}
+
+/** 剪贴板 API 遮蔽为不可用（可选链短路 → copyText 返回 false → 失败反馈）。
+ *  用 getter 覆盖原型访问器：实例自有属性遮蔽 Navigator.prototype 的 getter。 */
+async function disableClipboard(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      get: () => undefined
+    });
+  });
+}
+
+/** 读剪贴板写入历史（hook 落点） */
+function copiedTexts(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __vvCopied?: string[] }).__vvCopied ?? []);
+}
+
+test.describe('b-source-error-surface 源级错误留痕域', () => {
+  test('TSE-01：源清单失败 → 树源行出现错误徽标（字形 + aria-label），状态栏一次性提示仍在', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    const mock: S3Mock = {
+      list: () => ({ status: 500, body: 'boom' }),
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await installStatusRecorder(page);
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+    await openMountInTree(page);
+
+    // 徽标在场：树源行内恰一个（DOM count 口径——移动端树收抽屉，可见性不适用）
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL), { timeout: 20_000 }).toBe(1);
+    const badge = page.locator('.vv-tree-src-badge');
+    // 字形通道（「!」）——状态不靠颜色单独区分（a11y 基线 A7）
+    await expect(badge).toHaveText('!', { timeout: 20_000 });
+    // 可读名称通道（aria-label 含源名——a11y 基线 A6）
+    await expect(badge).toHaveAttribute('aria-label', new RegExp(MOUNT_LABEL));
+    // 未展开态：aria-expanded=false（徽标是展开触发钮，默认收起）
+    await expect(badge).toHaveAttribute('aria-expanded', 'false');
+
+    // 状态栏的一次性提示仍在（两面互补：状态栏是「刚刚发生」，徽标是「错误仍在」）
+    await expectStatusSeen(page, 'S3请求失败: HTTP 500');
+    await expectStatusSeen(page, MOUNT_LABEL);
+
+    // 失败隔离：源行在、该源下无任何子行（空列表而非非空目录假象）
+    await expect.poll(() => treeSourceCount(page, MOUNT_LABEL)).toBe(1);
+    await expect.poll(() => sourceChildRowCount(page, MOUNT_LABEL)).toBe(0);
+    expect(mock.listUrls.length).toBeGreaterThan(0);
+  });
+
+  test('TSE-02：点击徽标 → 行内详情块展开（含原始错误 message；详情块是源行的子元素）', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    const mock: S3Mock = {
+      list: () => ({ status: 500, body: 'boom' }),
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+    await openMountInTree(page);
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL), { timeout: 20_000 }).toBe(1);
+
+    const drawer = await openDrawerIfNarrow(page);
+    const badge = page.locator('.vv-tree-src-badge');
+    await badge.click();
+
+    // 详情块展开（错误卡 inline 变体）
+    const detail = page.locator('.vv-error-card--inline');
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    await expect(badge).toHaveAttribute('aria-expanded', 'true');
+    // 含原始错误 message（拍平文案原样上屏——结构化诊断不在本轮）
+    await expect(detail).toContainText('HTTP 500');
+    await expect(detail).toContainText('boom');
+    await expect(detail).toContainText(MOUNT_LABEL);
+    // 详情块是**源行的子元素**（不打断 .vv-tree-src + .vv-tree-group 邻接——
+    // 既有 e2e 锚 t-workspace.spec.ts:294/304 不受影响）
+    const parentIsSrcRow = await detail.evaluate(
+      (el) => el.parentElement?.classList.contains('vv-tree-src') ?? false
+    );
+    expect(parentIsSrcRow).toBe(true);
+    // 徽标的 aria-controls 指向详情块 id（展开关系可机检）
+    const controls = await badge.getAttribute('aria-controls');
+    const detailId = await detail.getAttribute('id');
+    expect(controls).toBe(detailId);
+    expect(detailId).not.toBeNull();
+    await closeDrawerIfOpened(page, drawer);
+  });
+
+  test('TSE-03：详情块「复制详情」钮 → 文案变「已复制」（1.5s 后复原）；clipboard 不可用时变「复制失败」', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    const mock: S3Mock = {
+      list: () => ({ status: 500, body: 'boom' }),
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+    await openMountInTree(page);
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL), { timeout: 20_000 }).toBe(1);
+
+    const drawer = await openDrawerIfNarrow(page);
+    await page.locator('.vv-tree-src-badge').click();
+    const detail = page.locator('.vv-error-card--inline');
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    const copyBtn = detail.locator('.vv-error-action');
+    await expect(copyBtn).toHaveText('复制详情');
+
+    // 成功路径：hook clipboard.writeText（不依赖浏览器权限授予状态）
+    await installClipboardSpy(page);
+    await copyBtn.click();
+    await expect(copyBtn).toHaveText('已复制');
+    // 复制内容 = 详情文案（含原始错误 message）
+    const copied = await copiedTexts(page);
+    expect(copied).toHaveLength(1);
+    expect(copied[0]).toContain('HTTP 500');
+    expect(copied[0]).toContain(MOUNT_LABEL);
+    // 1.5s 后复原（反馈态是会话内的，不留常驻「已复制」）
+    await expect(copyBtn).toHaveText('复制详情', { timeout: 10_000 });
+
+    // 失败路径：clipboard API 不可用 → 可选链短路 → copyText 返回 false
+    await disableClipboard(page);
+    await copyBtn.click();
+    await expect(copyBtn).toHaveText('复制失败');
+    await closeDrawerIfOpened(page, drawer);
+  });
+
+  test('TSE-04：失败 → 源恢复 → 标签栏菜单「刷新当前文件」重建整树 → 徽标消失', async ({ page }) => {
+    test.setTimeout(60_000);
+    const mock: S3Mock = {
+      list: () => ({ status: 500, body: 'boom' }),
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+    await openMountInTree(page);
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL), { timeout: 20_000 }).toBe(1);
+
+    // 切成功态 → 菜单「刷新当前文件」（TabBarMenu manualRefresh → tabStore.refreshPaths
+    // → storeRevisions 自增 → AppShell treeKey 变 → {#key treeKey} 重建 FileTree →
+    // 源加载 effect 重跑 → 成功 → clearSourceError）
+    mock.list = () => ({ status: 200, body: S3_LIST_XML });
+    const before = mock.listUrls.length;
+    await openMenu(page);
+    await page.locator('.vv-tbmenu-pop').getByRole('button', { name: '刷新当前文件', exact: true }).click();
+
+    // 正向基线先立：源真重列成功（不是缓存假象，也不是「树还没重建」的空白态）
+    await expectTreeRow(page, 'a.txt');
+    await expect.poll(() => mock.listUrls.length).toBe(before + 1);
+    await expect.poll(() => treeSourceCount(page, MOUNT_LABEL)).toBe(1);
+    // 留痕已清：该源行内零徽标（源行在场 → 零计数不是「源行不在场」的恒空假象）
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL)).toBe(0);
+    await expect(page.locator('.vv-tree-src-badge')).toHaveCount(0);
+  });
+
+  test('TSE-05：挂载行「测试」失败 → 状态列 error 态；关闭面板再打开，状态列仍在（常驻）', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    const mock: S3Mock = {
+      list: () => ({ status: 500, body: 'boom' }),
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+
+    // 行内「测试」→ 探测失败 → 状态列落 error 态（探测只由用户点「测试」触发，
+    // 无自动探测——「常驻」判据的前置步骤必须先点一次测试）
+    await mountRow(page, MOUNT_LABEL).getByRole('button', { name: '测试', exact: true }).click();
+    const state = mountRow(page, MOUNT_LABEL).locator('.vv-mm-state');
+    await expect(state).toHaveAttribute('data-state', 'error', { timeout: 20_000 });
+    await expect(mountRow(page, MOUNT_LABEL).locator('.vv-mm-state-badge')).toHaveText('测试失败');
+
+    // 关闭面板再打开：状态列仍在（常驻判据 = 持久化 vs 组件内存的分野）
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
+    await openMountsPanel(page);
+    const reopened = mountRow(page, MOUNT_LABEL);
+    await expect(reopened.locator('.vv-mm-state')).toHaveAttribute('data-state', 'error', {
+      timeout: 20_000
+    });
+    await expect(reopened.locator('.vv-mm-state-badge')).toHaveText('测试失败');
+    // 会话内回显面（组件内存 rowProbes）已随面板关闭消失——状态列仍在即证明
+    // 常驻来自记录面落盘（lastProbe），不是组件内存
+    await expect(reopened.locator('.vv-mm-probe')).toHaveCount(0);
+  });
+});

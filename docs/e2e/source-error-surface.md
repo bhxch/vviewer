@@ -1,0 +1,157 @@
+# 源级错误常驻留痕域（树源行错误徽标 + 行内详情块 + 挂载行状态列常驻）— e2e 场景（TSE-01~05）
+
+## 1. 目的与来源
+
+红线 I「绝不静默截断」此前**只有状态栏 4s 一次性提示**承载（`serverConnect.svelte.ts` 的
+`showStatusNotice(text, duration = 4000)`）：提示一过就静默——用户切走页面、或提示自动消失后，
+**再没有任何痕迹**表明这个来源的清单是半份的（spec §7.1 问题陈述）。本域钉 P2「常驻错误面」
+（用户裁决 8「做常驻错误面」）的两个承载位：
+
+- **树源行错误徽标 + 行内详情块**（`FileTree.svelte`）：来源级清单加载失败 → 源行留徽标，
+  点开得行内详情块（原始错误文案 + 可复制详情）。留痕载体是 `apps/web/src/lib/sourceErrors.svelte.ts`
+  状态域（按 `storeId` 记键；`$state` 属性级写 + `delete` 清键）。
+- **挂载行状态列**（`MountsManager.svelte`）：直连挂载最近一次「测试」探测失败的**持久化**留痕
+  （记录面 `DirectMountRecord.lastProbe`）。面板关闭再打开仍在——这是「持久化 vs 组件内存」的分野。
+
+- 来源 spec/plan：spec
+  `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §7（P2 常驻错误面：
+  §7.2 现状约束 / §7.3 设计 / §7.4 断言）+ plan
+  `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 14（编号前缀 `TSE-`；
+  场景数 5；**TSE-04 的恢复触发器钉死为标签栏菜单「刷新当前文件」**）。
+- 现状脚本：`apps/web/e2e/b-source-error-surface.spec.ts`（本域专属文件；spec 之间不得互相 import，
+  mock 副本内联在本文件内）。
+- **编号段**：`TSE-`（Tree Source Error）。rg 核对：`TSE-` 全仓空闲；`SRC-` 已被占用 10 处
+  （`sidebar-shell-actions.md` 域），故不另起 `SRC-` 续段。本域自成体系，不与既有编号段混用。
+- 与既有覆盖的分工（不重复）：
+  - `b-mounts-direct-stores.spec.ts` MMX-01（S3 清单恒 500）：钉「状态栏失败文案 + 该源下无行 +
+    手动刷新重试后恢复」——**一次性提示面**，且恢复通道只验「重发请求」；
+  - 本域钉**常驻面**：徽标在场、详情块可展开可复制、恢复后徽标消失、挂载行状态列常驻。
+    两域互补：状态栏提示是「刚刚发生」，常驻留痕是「错误仍在」（**两面互补，不互相替代**）。
+  - `b-mounts-manager.spec.ts` MM-01~10：直连主链（测试连接回显等），钉的是**会话内回显**；
+    本域 TSE-05 钉的是**落盘后的常驻**（面板重开仍在）。
+
+### 1.1 链路源码锚
+
+| 面 | 锚 |
+| --- | --- |
+| 留痕状态域 | `apps/web/src/lib/sourceErrors.svelte.ts:61`（`sourceErrors = $state<Record<string, SourceError>>({})`）、`:67-69`（`setSourceError`：属性级写）、`:75-77`（`clearSourceError`：`delete` 清键——徽标以「键是否存在」为判据，留空壳会让徽标常驻） |
+| 源加载 effect（留痕的写与清） | `apps/web/src/lib/FileTree.svelte:45-86`：`:63-64` 成功 → `clearSourceError(store.id)`；`:67-78` 失败 → `showStatusNotice(t('tree.src.loadFailed', …))` + `setSourceError(store.id, label, message)`；`:50-54` 源被移除 → 清不在场的留痕；`:83-85` cleanup 置 `cancelled`（竞态提前返回**不得**写留痕） |
+| 源行错误徽标 | `FileTree.svelte:175-187`：`<button class="vv-tree-src-badge">` + 内层 `<span aria-hidden="true">!</span>`（**字形通道**，状态不靠颜色单独区分，a11y 基线 A7）+ `aria-label={t('tree.src.badgeFailedAria', { label })}`（**可读名称通道**，A6）+ `aria-expanded` / `aria-controls` |
+| 行内详情块 | `FileTree.svelte:195-210`：`.vv-error-card--inline` 作**源行的子元素**（不打断 `.vv-tree-src + .vv-tree-group` 邻接）、`aria-live="polite"`、无 role（不引入 `aria-required-children` 风险）；`:88-100` 展开态记**留痕时刻**（布尔态会留陈旧 true）；`:104-106` `detailId(storeId)`；`:108-114` 详情文案复用 i18n 键 `tree.src.loadFailed` |
+| 复制详情 | `FileTree.svelte:116-137`（文案走 `t()`：复制/已复制/复制失败；1.5s 复原，连点重置计时）+ `apps/web/src/lib/clipboard.ts:13-22`（`copyText`：`navigator.clipboard?.writeText` 可选链；API 不存在或 reject → 返回 `false`，**不做 execCommand 兜底**） |
+| 徽标样式 | `FileTree.svelte:225-238`（`.vv-tree-src` 加 `flex-wrap: wrap`——否则详情块被压在同一行内，「行内展开」不成立，spec M18）、`:241-259`（徽标：danger 边框/文字 + 字形）、`:264-275`（`.vv-error-card--inline`：`flex: 0 0 100%` + `align-self: flex-start`） |
+| 挂载行状态列 | `apps/web/src/lib/MountsManager.svelte:719-741`：`.vv-mm-state[data-state={row.state.code}]`；error 态渲染 `.vv-mm-state-badge`（「测试失败」+ `aria-label` 含挂载名，展开触发钮）；`:762-778` 挂载行内详情块（同一 `.vv-error-card--inline`，落在 `.vv-mm-item` 内） |
+| 探测与落盘 | `MountsManager.svelte:378-384`（`testRow` → `probeRecord`）、`:364-376`（`persistRowProbe` → `saveDirectMountProbe` → `reloadRecords`）；`apps/web/src/lib/mountsSync.ts:197`（`lastProbe?: { ok, message, at }`）、`:392-399`（`saveDirectMountProbe`：**先读后写**合并 `lastProbe` 再 put，不覆盖并发编辑） |
+| 状态派生与复位 | `apps/web/src/lib/mountsManager.ts:514-518`：`lastProbe?.ok === false` → `{ code: 'error', message }`，否则 `{ code: 'direct' }`（**一次成功探测即复位**）；旧记录无 `lastProbe` = 从未探测（不默认当成功） |
+| 恢复通道（treeKey 重建） | `apps/web/src/lib/AppShell.svelte:888-889`（`treeKey = 源数 | 各源 storeRevisions | 排除规则`）、`:1567`（`{#key treeKey}` 整树重建）；`apps/web/src/lib/tabsModel.svelte.ts:435`（`refreshPaths`：`storeRevisions[storeId]++`）；`apps/web/src/lib/TabBarMenu.svelte:221-224`（`manualRefresh` → `tabStore.refreshPaths`）、`:341-352`（菜单条目「刷新当前文件」） |
+| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts`（`tree.src.loadFailed` = `来源 {label} 加载失败：{message}`；`tree.src.badgeFailedAria` / `detailCopy` / `detailCopied` / `detailCopyFailed`）、`catalogs/zh-CN/mounts.ts`（`mounts.state.probeFailed` = `测试失败`、`mounts.state.probeFailedAria`、`mounts.probe.failedDetail` / `detailCopy` / `detailCopied` / `detailCopyFailed`） |
+
+## 2. 场景清单
+
+公共环境：default 套件（vite preview :4173）；断言面 = 文件树源行 DOM + 挂载行状态列 DOM +
+状态栏历史录制器 + 剪贴板 hook；**零外网**（直连源走 `page.route` mock）。
+
+| 编号 | 前置 | 步骤 | 期望 |
+| --- | --- | --- | --- |
+| TSE-01 | mock `http://127.0.0.1:9161` 的 S3 `ListObjectsV2` → **恒 500**（体 `boom`）；建直连 S3 挂载「失败桶」（path-style 缺省） | 「打开」把该挂载开进文件树（清单请求 500） | ① 树源行内**恰一个** `.vv-tree-src-badge`；② 徽标可见文本为字形 `!`（字形通道，非纯色）；③ 徽标 `aria-label` 含源名「失败桶」（可读名称通道）；④ 徽标 `aria-expanded="false"`（默认收起）；⑤ **状态栏一次性提示仍在**（历史含 `S3请求失败: HTTP 500` 与源名）；⑥ 源行在场、该源下**零子行**（失败隔离：空列表而非非空目录假象） |
+| TSE-02 | 同 TSE-01 装置 | 点源行徽标 | ① `.vv-error-card--inline` 可见；② 徽标 `aria-expanded="true"`；③ 详情块含**原始错误 message**（`HTTP 500` + `boom`）与源名；④ 详情块是**源行的子元素**（`parentElement.classList` 含 `vv-tree-src`——不打断 `.vv-tree-src + .vv-tree-group` 邻接）；⑤ 徽标 `aria-controls` == 详情块 `id` |
+| TSE-03 | 同 TSE-01 装置（hook `navigator.clipboard.writeText` 记录落点） | 点徽标展开详情 → 点「复制详情」→ 等 1.5s+ → 把 `navigator.clipboard` 遮蔽为不可用 → 再点一次 | ① 复制钮文案 `复制详情` → `已复制`；② 复制内容 = 详情文案（含 `HTTP 500` 与源名）；③ 1.5s 后文案复原为 `复制详情`（反馈态不留常驻）；④ clipboard 不可用时文案变 `复制失败`（**不留假成功**） |
+| TSE-04 | 同 TSE-01 装置；随后把 mock 切 **200**（`S3_LIST_XML`） | 标签栏菜单 → 「刷新当前文件」 | ① 树重列成功（`a.txt` 行可见 + 清单请求计数 +1——**真重发，不是缓存假象**）；② 源行仍**恰一个**；③ 该源行内**零徽标**（留痕已清——源行在场 → 零计数不是「源行不在场」的恒空假象）；④ 全树 `.vv-tree-src-badge` 计数 0 |
+| TSE-05 | mock 清单恒 500；建直连挂载「失败桶」（**不**开进树） | 挂载行点「测试」→ 关面板（Esc）→ 重开面板（菜单「目录管理」） | ① 状态列 `data-state="error"`，徽标钮文案 `测试失败`；② 关面板再开后，状态列**仍是** `error` 态（**常驻判据**：持久化 vs 组件内存的分野）；③ 会话内回显面 `.vv-mm-probe` 已随面板关闭消失（零计数）——状态列仍在即证明常驻来自记录面落盘（`lastProbe`），不是组件内存 |
+
+### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
+
+| 断言 | 什么产品改动会让它变红 |
+| --- | --- |
+| TSE-01 徽标计数 1 + 字形 `!` + `aria-label` 含源名 + `aria-expanded=false` | 删掉 `FileTree.svelte` 的徽标分支；徽标改成纯色/纯图标无字形（字形断言红）；`aria-label` 去掉源名或删掉（可读名称断言红）；徽标默认展开（`aria-expanded` 断言红） |
+| TSE-01 状态栏提示仍在 | 把 `FileTree.svelte` 的 `showStatusNotice` 调用删掉（**常驻面不得吞掉一次性提示**——两面互补）；或改掉 S3 失败文案形态（`S3请求失败: HTTP 500` 片段红） |
+| TSE-01 源行在 + 零子行 | 失败源不再登记进 `roots`（源行计数红）；失败源塞入占位/缓存条目（子行计数红） |
+| TSE-02 详情块可见 + `aria-expanded=true` + 含原始 message | 详情块改为浮层/移到源行外（可见性或父子断言红）；详情只放摘要不落原始 message（文案断言红）；徽标点击不再联动展开（`aria-expanded` 红） |
+| TSE-02 详情块是源行子元素 + `aria-controls` 指向 | 详情块改作 `.vv-tree-src` 的**兄弟**（`parentElement` 断言红——会打断 `.vv-tree-src + .vv-tree-group` 邻接，既有锚 `t-workspace.spec.ts:294/304` 会红）；`aria-controls` 与详情块 id 脱钩 |
+| TSE-03 `已复制` → 复原 → `复制失败` | `copyText` 改为恒返回 true（失败分支红）；`copyText` 改为恒 false（成功分支红）；反馈计时器去掉或时长改 0（复原断言红）；复制内容换成别的文案（内容断言红） |
+| TSE-04 重列成功 + 请求计数 +1 | 「刷新当前文件」不再触发源重发（计数红）；清单失败时回落到缓存假象（`a.txt` 仍可见但计数不增 → 计数断言红） |
+| TSE-04 徽标消失 | `clearSourceError` 从成功路径移除 / 改成「只在源移除时清」（徽标计数红——**陈旧徽标无人负责清**）；或 `{#key treeKey}` 重建改成不重建（整树不重跑 → 徽标残留红） |
+| TSE-05 状态列 error 态常驻 | `lastProbe` 不落盘（重开面板回 `direct` 态 → 红）；`saveDirectMountProbe` 用旧快照 put 覆盖并发编辑（单测面）；成功探测不复位（复位语义丢失——本域以失败态为主判据，复位语义由 `mountsManager.test.ts` 单测承担） |
+| TSE-05 `.vv-mm-probe` 零计数（会话面已消失） | 把探测回显也落盘/跨面板复原（该断言红——常驻判据要求「状态列常驻」与「会话回显消失」成对，否则常驻判据失去分野意义） |
+
+## 3. 验收行为
+
+- **TSE-01（常驻面 + 一次性面并存）**：判据是**三通道同时在场**——① 徽标（DOM + 字形 +
+  可读名称）；② 状态栏一次性提示（录制器读历史，不赌瞬时可见——提示 4s 即逝）；③ 失败隔离
+  （源行在、其下零子行）。**「状态栏提示仍在」是本域的显式断言**：常驻面是**新增**承载，
+  不是替换——把一次性提示删掉（改用常驻面取代）会让本域红，这是有意钉住的产品语义。
+  徽标计数用**页内 evaluate**（`badgeCountInSource`：先定位源行再数其子元素）：源行不在场时返回
+  `-1`（与「源在、零徽标」的 `0` 区分）——避免「源行根本没渲染 → 徽标计数 0」的恒空假象。
+- **TSE-02（详情块是源行的子元素）**：这是**结构断言**而非样式断言——详情块若改为源行的兄弟，
+  会打断 `.vv-tree-src + .vv-tree-group` 的既有邻接（既有 e2e 锚 `t-workspace.spec.ts:294/304`
+  依赖该邻接）。判据取 `parentElement.classList` 含 `vv-tree-src` + 徽标 `aria-controls` 与详情块
+  `id` 相等——两者合起来把「徽标 ↔ 详情」的展开关系钉成可机检的不变量。
+- **TSE-03（复制反馈不留假成功）**：剪贴板写入经**页内 hook**（实例属性遮蔽原型方法，MD-08 同款）：
+  成功路径记录落点并断言内容 = 详情文案（含原始错误 message）；失败路径把 `navigator.clipboard`
+  遮蔽为 `undefined` → `copyText` 的可选链短路 → 返回 `false` → 文案 `复制失败`。
+  **不依赖浏览器的剪贴板权限授予状态**（headless Chromium 的权限授予行为不稳定 → 用例会假红）。
+  「1.5s 后复原」用 `toHaveText('复制详情', { timeout: 10_000 })` 的重试等待表达，不写死 sleep。
+- **TSE-04（清除策略的判据）**：**源自身 500→200 不会让加载 effect 重跑**（该 effect 的依赖只有
+  `sources` 与 `excludedPatterns`——`FileTree.svelte:46` 取 `sources`、`excluded()` 读
+  `excludedPatterns`）→ 恢复通道必须走 `treeKey` 重建：**标签栏菜单「刷新当前文件」**
+  （`TabBarMenu.svelte:349` → `manualRefresh` → `tabStore.refreshPaths` → `storeRevisions[storeId]++`
+  → `treeKey` 变 → `{#key treeKey}` 重建 FileTree → effect 重跑 → 成功 → `clearSourceError`）。
+  断言顺序**先立正向基线后做零计数**：`a.txt` 行可见 + 清单请求计数 +1（证明真重发、且源重列成功）
+  → 源行仍恰一个 → 该源行内零徽标。否则「树尚未重建 → 源行不在场 → 徽标零计数」会让否定恒真。
+  `{#key treeKey}` 重建的是 **FileTree 组件**，而 `sourceErrors` 是**模块级状态域**——所以
+  「重建后徽标仍在（未被清）」正是清除策略缺失的可观测形态。
+- **TSE-05（常驻判据 = 持久化 vs 组件内存的分野）**：探测**只由用户点「测试」触发**（无自动探测）
+  → 「常驻」判据的前置步骤必须写明「先点一次测试」。判据是**成对**的：关面板再开后
+  ① 状态列**仍在** `error` 态（来自记录面 `lastProbe` 落盘）；② 会话内回显面 `.vv-mm-probe`
+  **已消失**（组件内存 `rowProbes` 随面板销毁）。只断言①会漏掉「面板内存恰好还在」的伪常驻；
+  只断言②则与本域主题无关。落盘链路：`testRow` → `probeRecord` → `persistRowProbe` →
+  `saveDirectMountProbe`（**先读后写**合并 `lastProbe`，不覆盖并发编辑）→ `reloadRecords`
+  → 重开面板时 `onMount → reloadRecords → listMounts` 从 IndexedDB 读回（记录体自由 JSON，
+  `mounts` store 是 out-of-line 键 → **无需 DB 版本迁移**）。
+- **回归护栏**：本域零外网、零产品改动面（只读既有常驻面）；`b-mounts-direct-stores.spec.ts`
+  MMX-01（一次性提示面）与本域（常驻面）互补——任一被改成「只有其中一面」都会红。
+  `b-a11y-axe.spec.ts` 另立一态扫「文件树 + 展开的错误详情」（A11Y 域，Task 15）——本域不重复
+  axe 断言。
+
+## 4. 环境与数据
+
+### 4.1 环境
+
+| 项 | 值 |
+| --- | --- |
+| 套件 | `apps/web/e2e/b-source-error-surface.spec.ts`（playwright `testDir: apps/web/e2e`，`b-<域slug>` 命名；本域专属文件，不与他域 spec 互相 import） |
+| project | `chromium` + `mobile`（375×667）**双 project 全跑**（无 desktop-only skip）；移动端文件树收抽屉 → 树内点击经 `drawer.ts` 的 `openDrawerIfNarrow` / `closeDrawerIfOpened` 适配；树源/徽标计数走页内 evaluate（可见性口径不适用） |
+| 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`） |
+| 外网依赖 | **零**。直连源 endpoint `http://127.0.0.1:9161` 经 `page.route` mock（同域其余 URL 兜底 404） |
+| SW | 不屏蔽（与 `b-mounts-direct-stores.spec.ts` 同款环境——mock 走页面网络栈，SW 的运行时缓存路由不覆盖该 origin） |
+| 桌面跳过 | 无（5 场景在 chromium 与 mobile 双 project 同参执行） |
+| 用例时限 | 五场景均 `test.setTimeout(60_000)`；落定轮询上限 20s（徽标出现 / 状态列 error 态 / 状态栏历史命中 / 树行可见） |
+
+### 4.2 夹具与 mock 数据
+
+| 数据 | 规格 | 用于场景 |
+| --- | --- | --- |
+| S3 清单失败态 | 500 + CORS 头 + 体 `boom`（`access-control-allow-origin: *` + `allow-headers` 含 SigV4 头——页面 origin :4173 与 mock 端口跨域且带 authorization → 触发预检，OPTIONS 单独放行 200） | TSE-01~03、TSE-04（失败段）、TSE-05 |
+| S3 清单成功态 | 200 + `content-type: application/xml` + 体 `S3_LIST_XML`（1 文件 `a.txt` + 1 目录前缀 `sub/`） | TSE-04（恢复段） |
+| 直连挂载记录 | 后端 s3、label「失败桶」、endpoint `http://127.0.0.1:9161`、bucket `bkt`、username `AK`、secret `SK`、path-style 缺省（表单勾选态默认勾选 → `pathStyle` 缺省 true → 请求基址 `{endpoint}/{bucket}`） | 全部 |
+| 状态栏历史 | init script 装的 `MutationObserver` 采集 `.vv-statusbar` 文本变化（4s 一次性提示的可靠读法——`b-mounts-direct-stores.spec.ts:118-137` 同款装置） | TSE-01 |
+| 剪贴板落点 | 页内 hook `navigator.clipboard.writeText`（成功路径记录到 `window.__vvCopied`）；失败路径把 `navigator.clipboard` 以 getter 遮蔽为 `undefined` | TSE-03 |
+
+### 4.3 边界与注意事项
+
+1. **「源清单失败」的唯一装置是 S3 mock**：本域不新造失败装置（spec §7.4「失败装置（不新造）」），
+   复用 MMX-01 的 mock **形态**并在**本文件内独立实现**（spec 之间不得互相 import）。
+2. **徽标计数必须绑定源行**：用 `badgeCountInSource`（先定位源行再数其子徽标，源行不在场返回 `-1`），
+   不用全局 `.vv-tree-src-badge` 计数做「零徽标」判据（多源场景下全局计数会被他源徽标污染）。
+3. **零计数断言必须先立正向基线**：TSE-04 的「徽标消失」在「源重列成功 + 源行在场」之后才做；
+   TSE-05 的「`.vv-mm-probe` 零计数」以「状态列仍在」为前提成对断言。
+4. **不做「重试」按钮**：树 store 的 `listChildren` 无现成重试入口（core `TreeStore` 接口无 reload
+   语义），加它需扩 core 接口 → 遗留 L3（spec §12）。本域的恢复通道是既有的
+   「刷新当前文件」（`treeKey` 重建），不是产品新增的「重试」。
+5. **树节点级展开失败不在本域**：节点级失败（`TreeNodeRow.svelte` 的 `tree.node.loadFailed`）是
+   第二个触发点，本轮只做源级 → 遗留 L8（spec M17）。
+6. **详情块无 role**：`.vv-error-card--inline` 不带 role（纯文本 + 按钮）——不引入
+   `aria-required-children` 风险；首次出现加 `aria-live="polite"`（读屏可达）。axe 零违规由
+   A11Y 域的独立扫描态承担（Task 15），本域不重复 axe 断言。
+7. **本域不读仓库树文件**（无 fixture 字节需求）→ 无需在 `tools/check-e2e-surfaces.mjs` 的
+   `CONSUMER_SURFACES` 登记。
