@@ -35,6 +35,11 @@ import { injectDir, openTreeFile, type TextFileSpec } from './b-markdown-html-do
  * - BND-10 嵌套展开门（ARCHIVE_EXTS 派生）：depth=3 的 store 内归档类条目按
  *   isArchiveEntry 被拒展、非归档类条目照常可读、剔除项（zst 不在清单）不被拒展。
  *
+ * 条件 skip（D-1）：BND-08/BND-09 的语料取自生成物清单 → 生成物不在位（未跑
+ * `pnpm gen:sources`）时两场景 skip 而非红（错因「ipynb 落 hex 兜底」不指向真实
+ * 原因）；构建期已有 fail-fast 挡住坏构建（apps/web/vite.config.ts 的「生成物在位」
+ * 检查），本守卫只防「对着陈旧构建跑」。
+ *
  * 既有锚承接（不重复）：DIA-FILE-01（.dot 抢注）、FO-07（.tsv 转移）、FO2-06
  * （geojson/kml/gpx 转移）、FO2-02（wasm 转移）、FO2-01（sqlite/wasm 渲染面）、
  * FOM-CDN-01（CDN 资产不可达收口）、m4.spec.ts 的 zip 4 层深度拒绝锚（BND-10
@@ -202,6 +207,28 @@ const DEDICATED_OWNERS: ReadonlyArray<readonly [string, string]> = [
 const FALLBACK_ONLY_EXTS: readonly string[] = ['ipynb', 'dockerfile', 'caddyfile', 'jenkinsfile'];
 /** 对照扩展名：不在生成物清单内、无人认领 */
 const UNREGISTERED_EXT = 'zzz';
+
+/**
+ * 生成物在位判定（构建源头化 spec F + D-1）：扩展名清单在库恒为**占位空集**
+ * （模块图可解析用），真实清单由 `pnpm gen:sources` 就地覆写生成。BND-08/BND-09 的
+ * 语料全部取自生成物清单（专有 owner 表 + 补空位语料）——生成物不在位时判据不成立
+ * （补空位面为空 → 扩展名无 owner → 落 hex 兜底），且错因只呈现为「ipynb 落 hex
+ * 兜底」，不指向真实原因。
+ *
+ * 判定源钉死**源文件**（不读构建产物）：「源在位」≠「陈旧构建含生成物」，而构建期
+ * fail-fast（apps/web/vite.config.ts 的「生成物在位」检查）已挡住坏构建；本守卫只需
+ * 防「对着陈旧构建跑」这一种情形。
+ */
+const GENERATED_EXT_PATH = `${repoRoot}/packages/vviewer-core/src/registry/generated-extensions.ts`;
+const GENERATED_EXT_READY = (() => {
+  try {
+    const src = readFileSync(GENERATED_EXT_PATH, 'utf8');
+    const m = /GENERATED_EXTENSIONS\s*(?::\s*readonly string\[\]\s*)?=\s*\[([^\]]*)\]/.exec(src);
+    return (m?.[1] ?? '').trim() !== '';
+  } catch {
+    return false;
+  }
+})();
 
 // ---------- foreign 资产三层链常量（源常量直读，期望基座随接线状态自适应） ----------
 
@@ -490,6 +517,12 @@ test.describe('b-ext-bindings 扩展名绑定与抢占秩序（BND 域）', () =
   test('BND-08: 专有先注册、generated 补空位（不抢注半边）——生成物清单内被专有渲染器认领的扩展名逐个归属唯一 owner', async ({
     page
   }) => {
+    // 条件 skip（D-1）：生成物不在位（未跑 pnpm gen:sources）→ 本场景语料取自生成物
+    // 清单，判据不成立 → skip 而非红（错因不指向真实原因，见 GENERATED_EXT_READY 注）
+    test.skip(
+      !GENERATED_EXT_READY,
+      '生成物不在位（未跑 pnpm gen:sources）→ 生成物清单相关判据不成立'
+    );
     test.setTimeout(240_000);
     // 外域引擎资产 abort 兜底（bpmn/typst/fods 等 CDN 引擎组）：本域只锚归属，
     // 渲染成败与判据无关——但真网不可达时会让渲染挂到超时，故一律 abort 收口
@@ -528,6 +561,12 @@ test.describe('b-ext-bindings 扩展名绑定与抢占秩序（BND 域）', () =
   test('BND-09: generated 补空位（补空位半边）——仅在生成物清单内的扩展名归 code 认领，未注册扩展名同载荷落 hex 兜底', async ({
     page
   }) => {
+    // 条件 skip（D-1）：生成物不在位（未跑 pnpm gen:sources）→ 补空位面为空，
+    // 「ipynb 等归 code」与「未注册扩展名落 hex」这组对照不成立 → skip 而非红
+    test.skip(
+      !GENERATED_EXT_READY,
+      '生成物不在位（未跑 pnpm gen:sources）→ 生成物清单相关判据不成立'
+    );
     test.setTimeout(150_000);
     // 载荷为二进制（非文本）→ 若扩展名无 owner，探测链尾落 hex；owner 若是 code，
     // 则渲染器认领该扩展名并出 code 源码面（不做二进制拒收）

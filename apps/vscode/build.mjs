@@ -61,6 +61,36 @@ function mergeMetafiles(parts) {
   return { inputs, outputs };
 }
 
+/** 生成物数组字面量（生成形态 = 内联 JSON 数组；占位形态 = 空数组） */
+const GENERATED_EXT_PLACEHOLDER_RE =
+  /GENERATED_EXTENSIONS\s*(?::\s*readonly string\[\]\s*)?=\s*\[([^\]]*)\]/;
+
+/** 占位空集判定：数组字面量为空 → 占位；解析不出数组字面量（形态漂移）→ 同样按不在位 */
+function isPlaceholderGeneratedExtensions(src) {
+  const m = GENERATED_EXT_PLACEHOLDER_RE.exec(src);
+  return m === null || (m[1] ?? '').trim() === '';
+}
+
+/**
+ * 扩展名清单生成物在位检查（构建源头化 spec F + 评审 important ⑫；口径与 web 侧
+ * 一致——spec M16：两侧都对「占位空集」fail-fast，否则同一缺陷在 vscode 侧继续潜伏）。
+ *
+ * 清单在库恒为**占位空集**（模块图可解析用），真实清单由 `pnpm gen:sources` 就地
+ * 覆写生成。未跑该步时 selector 只含专有渲染器扩展名（认领面静默缩水）→ 此前只
+ * 打告警、构建照过；现升为 fail-fast，错误文案给出双指针修复命令
+ * （照 server/core/build.rs:46-49 形态）。文件缺失沿用 gen-manifest 的既有 fail-fast。
+ */
+function assertGeneratedExtensionsInPlace(repoRoot) {
+  const file = assertGeneratedExtensions(repoRoot);
+  if (isPlaceholderGeneratedExtensions(fs.readFileSync(file, 'utf8'))) {
+    throw new Error(
+      '[vscode] 扩展名清单生成物为占位空集——selector 只含专有渲染器扩展名（认领面缩水）。\n' +
+        '修复命令：pnpm gen:sources（或 node tools/grammar-builder/gen-sources.mjs --refresh）' +
+        '（构建源头化：清单不入库；需联网）'
+    );
+  }
+}
+
 /** 构建四个 bundle */
 async function buildBundles() {
   const metafiles = [];
@@ -196,19 +226,11 @@ async function main() {
 
   // VSIX manifest（name 去 scope / main 重写 / selector 实跑注册表生成）
   const sourceManifest = readSourceManifest(REPO_ROOT);
-  // 生成物占位检测（构建源头化 spec F + 评审 important ⑫）：扩展名清单在库恒为**占位
-  // 空集**（模块图可解析用），真实清单由 `pnpm gen:sources` 就地覆写生成——未跑该步
-  // 时 selector 只含专有渲染器扩展名（认领面静默缩水）→ 构建期显式告警 + 修复命令
-  const generatedExt = path.join(
-    REPO_ROOT,
-    'packages/vviewer-core/src/registry/generated-extensions.ts'
-  );
-  if (fs.readFileSync(generatedExt, 'utf8').includes('GENERATED_EXTENSIONS: readonly string[] = []')) {
-    console.warn(
-      '[vscode] 警告：扩展名清单生成物为占位空集——selector 只含专有渲染器扩展名（认领面缩水）。' +
-        '\n修复命令：pnpm gen:sources（构建源头化，需联网）'
-    );
-  }
+  // 生成物在位检查（构建源头化 spec F + 评审 important ⑫；spec M16 两侧同口径）：
+  // 扩展名清单在库恒为**占位空集**（模块图可解析用），真实清单由 `pnpm gen:sources`
+  // 就地覆写生成——未跑该步时 selector 只含专有渲染器扩展名（认领面静默缩水）→
+  // 构建期 fail-fast（此前只告警，构建照过）+ 双指针修复命令
+  assertGeneratedExtensionsInPlace(REPO_ROOT);
   const claimed = await runRegistryCollection(REPO_ROOT);
   const vsixManifest = buildVsixManifest(sourceManifest, claimed);
   fs.writeFileSync(

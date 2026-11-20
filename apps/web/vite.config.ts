@@ -115,6 +115,59 @@ function copyTsQueries(): Plugin {
   };
 }
 
+/**
+ * 扩展名清单生成物（构建源头化 spec F + 评审 important ⑫）：清单在库恒为**占位
+ * 空集**（`GENERATED_EXTENSIONS: readonly string[] = []`，模块图可解析用——core
+ * barrel 静态 re-export 该模块，缺失则整个 barrel 的导入方全红），真实清单由
+ * `pnpm gen:sources` 就地覆写生成。
+ *
+ * D-1 根因：copyTsQueries 只对 queries 树 fail-fast，对本清单**零检查** → 占位
+ * 空集下构建静默通过 → 产物「无 generated 补空位」→ e2e BND-09 恒红，且报错只
+ * 呈现为「ipynb 落 hex 兜底」，不指向真实原因。故与 queries 树同款处置：**构建期
+ * fail-fast 并给出可执行修复命令**（双指针，照 server/core/build.rs:46-49 形态）。
+ * 干净克隆下 `pnpm build` 因此失败——这是期望行为（明确的修复指引优于静默坏产物）。
+ */
+const GENERATED_EXT_PATH = fileURLToPath(
+  new URL('../../packages/vviewer-core/src/registry/generated-extensions.ts', import.meta.url)
+);
+/** 生成物数组字面量（生成形态 = 内联 JSON 数组；占位形态 = 空数组） */
+const GENERATED_EXT_PLACEHOLDER_RE =
+  /GENERATED_EXTENSIONS\s*(?::\s*readonly string\[\]\s*)?=\s*\[([^\]]*)\]/;
+
+/** 占位空集判定：数组字面量为空 → 占位；解析不出数组字面量（形态漂移）→ 同样按不在位 */
+function isPlaceholderGeneratedExtensions(src: string): boolean {
+  const m = GENERATED_EXT_PLACEHOLDER_RE.exec(src);
+  return m === null || (m[1] ?? '').trim() === '';
+}
+
+function assertGeneratedExtensionsInPlace(): Plugin {
+  const check = (): void => {
+    if (!existsSync(GENERATED_EXT_PATH)) {
+      throw new Error(
+        `[web] 扩展名清单生成物缺失：${GENERATED_EXT_PATH}\n` +
+          '修复命令：pnpm gen:sources（或 node tools/grammar-builder/gen-sources.mjs --refresh）' +
+          '（构建源头化：清单不入库；需联网）'
+      );
+    }
+    if (isPlaceholderGeneratedExtensions(readFileSync(GENERATED_EXT_PATH, 'utf8'))) {
+      throw new Error(
+        `[web] 扩展名清单生成物为占位空集：${GENERATED_EXT_PATH}\n` +
+          '修复命令：pnpm gen:sources（或 node tools/grammar-builder/gen-sources.mjs --refresh）' +
+          '（构建源头化：清单不入库；需联网）'
+      );
+    }
+  };
+  return {
+    name: 'assert-generated-extensions',
+    configureServer() {
+      check();
+    },
+    buildStart() {
+      check();
+    }
+  };
+}
+
 // libarchive.js 的 worker bundle 与 wasm（~1MB）不做打包变换：worker 内部以
 // new URL('libarchive.wasm', import.meta.url) 相对定位 wasm，作为打包入口处理会
 // 引入哈希资产路径耦合；改为与 ts-queries 相同的静态拷贝模式——dev/build 启动时
@@ -560,6 +613,7 @@ export default defineConfig({
       compilerOptions: { runes: true }
     }),
     copyTsQueries(),
+    assertGeneratedExtensionsInPlace(),
     copyLibarchiveAssets(),
     genSwCleanup(),
     // M7 PWA（Task 1）：应用壳预缓存 + 高亮资产 CacheFirst 运行时缓存。

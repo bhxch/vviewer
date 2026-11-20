@@ -9,9 +9,10 @@
 > - 派发链：`packages/vviewer-core/src/dispatch/dispatcher.ts:301`（`resolveInitialRenderer`：扩展名主路由 → 签名改派 → 文本性探测 → hex 兜底）、`:162`（`SIGNATURE_ROUTES` 签名改派表）、`packages/vviewer-detect/src/detect/magic.ts`（签名嗅探表无 zstd 项；`looksTextual` 以「无 NUL 且控制字符占比 ≤5%」判文本——见 §3.3 的实测边界）。
 > - 资产三层链：`apps/web/src/lib/foreignAssets.ts:17`（缺省 CDN 层）、`:21`（同源预留槽，当前为空串 = 未启用）、`:72-79`（链对象）、`:86`（链首非空层解析）、`:103`（per-package 基座派生）；构建期 env 层注入 `apps/web/vite.config.ts:819`。
 > - 候选面构造：`apps/web/src/lib/openWith.ts:13-33`（`['', dispatch 渲染器, 扩展名注册渲染器…, code, markdown, hex]`，`Set` 去重 + `registry.byId` 存在性守卫）；`apps/web/src/lib/MetaPanel.svelte:238-246`（下拉渲染）、`:76-79`（折叠面追加 UI 哨兵项「更多渲染器…」）；哨兵 id 定义 `apps/web/src/lib/RendererPickerMenu.ts:15-17`。
+> - 生成物在位门（D-1）：`apps/web/vite.config.ts` 的 `assert-generated-extensions` 插件（构建期 fail-fast，占位空集/缺失即抛错 + 双指针修复命令）与 `apps/vscode/build.mjs` 的 `assertGeneratedExtensionsInPlace()`（口径一致，空集由 warn 升为 throw）——见 §3.4。
 >
 > 脚本：`apps/web/e2e/b-ext-bindings.spec.ts`（本域独占，新建；10 个场景 BND-01~10，chromium project 桌面专属）。
-> **状态：2026-11-08 复核轮实跑通过——`apps/web/node_modules/.bin/playwright test --config apps/web/playwright.config.ts b-ext-bindings --project=chromium --reporter=list` → 10 passed (13.3s)，EXIT=0；`npx tsc -p apps/web/tsconfig.e2e.json --noEmit` → 本文件 0 错误（该工程另有他域文件 `b-sw-runtime-cache.spec.ts:342` 的 TS2532 报错，不属本域）。**（复核前一轮同命令 8 passed (15.4s)，当时缺 BND-09/BND-10 两场景。）
+> **状态：2026-11-21（D-1 收官轮）实跑通过——`node .temp/e2e-gate/run.mjs --label d1-failfast --spec e2e/b-ext-bindings.spec.ts --no-build`（前置 `pnpm gen:sources` + `pnpm --filter web build:e2e`）→ 10 passed / 10 skipped（mobile 档本域桌面专属），EXIT=0；占位态复跑 → 8 passed / 12 skipped（BND-08/09 走条件 skip，见 §3.4），EXIT=0。**（2026-11-08 复核轮：`apps/web/node_modules/.bin/playwright test --config apps/web/playwright.config.ts b-ext-bindings --project=chromium --reporter=list` → 10 passed (13.3s)，EXIT=0；`npx tsc -p apps/web/tsconfig.e2e.json --noEmit` → 本文件 0 错误。）
 
 ## 1. 目的与来源
 
@@ -35,8 +36,8 @@
 | BND-05 | 无 | 注入 `p01.zst` / `p02.tzst`（zstd 魔数载荷）→ 逐个打开 | ① hex 面在场（探测链尾兜底）；② 状态栏 = 二进制（`<扩展名>`），检出扩展名未被改派；③ 候选面首个非自动候选 = hex（本 tab 候选面已算好的位置信号）；④ 候选面**无专有 owner**（恒在兜底项与 UI 哨兵之外为空集） | —（新增锚，同上） |
 | BND-06 | 无 | 注入 `p01.zipx`（**最小合法 zip** 载荷）→ 打开 | ① 归档面在场（PK 签名路由进 archive）；② 状态栏 = 压缩包（**zip**，非 zipx）；③ 检出扩展名取值精确等于 `zip` | —（新增锚，同上） |
 | BND-07 | SW block（`serviceWorkers: 'block'`）+ `context.route` 全量外域拦截 + abort | 注入 `probe.sqlite`（非文本垃圾字节）→ 打开 | ① 候选面含 `foreign-data` 项（sqlite 归 foreign-data 组）；② foreign-data 组的 sql-wasm 资产请求**命中 mock**且落**链首非空层**基座（env → 同源 → 缺省 CDN，当前为缺省 CDN 的 assets-data 包基座） | —（新增锚，同上） |
-| BND-08 | 外域 CDN 引擎 abort 拦截面 | 注入 9 个「生成物清单内被专有渲染器认领」的扩展名 → 逐个打开 | 逐项（单次原子读出）：① 「自动」入口恰一项；② 恒在兜底项与 UI 哨兵之外的专有候选**恰一项且等于期望 owner** | —（新增锚，同上） |
-| BND-09 | 无 | 注入 4 个「仅在生成物清单内、未进任何渲染器显式清单」的扩展名（ipynb/dockerfile/caddyfile/jenkinsfile）+ 1 个未注册扩展名（zzz），载荷同为二进制 → 逐个打开 | ① 4 个补空位扩展名：状态栏 = 代码/文本（`<ext>`）且 `.vv-code-pre` 在场、`.vv-hex-row` 缺席；② 对照项 zzz：状态栏 = 二进制（zzz）且 hex 面在场、code 面缺席 | —（新增锚，同上） |
+| BND-08 | 外域 CDN 引擎 abort 拦截面 + **生成物在位**（`pnpm gen:sources` 已跑；不在位则整例 skip，见 §3.4） | 注入 9 个「生成物清单内被专有渲染器认领」的扩展名 → 逐个打开 | 逐项（单次原子读出）：① 「自动」入口恰一项；② 恒在兜底项与 UI 哨兵之外的专有候选**恰一项且等于期望 owner** | —（新增锚，同上；D-1 收官轮加条件 skip 守卫） |
+| BND-09 | **生成物在位**（`pnpm gen:sources` 已跑；不在位则整例 skip，见 §3.4） | 注入 4 个「仅在生成物清单内、未进任何渲染器显式清单」的扩展名（ipynb/dockerfile/caddyfile/jenkinsfile）+ 1 个未注册扩展名（zzz），载荷同为二进制 → 逐个打开 | ① 4 个补空位扩展名：状态栏 = 代码/文本（`<ext>`）且 `.vv-code-pre` 在场、`.vv-hex-row` 缺席；② 对照项 zzz：状态栏 = 二进制（zzz）且 hex 面在场、code 面缺席 | —（新增锚，同上；D-1 收官轮加条件 skip 守卫） |
 | BND-10 | 无 | 注入 4 层嵌套 zip（outer ⊃ l1 ⊃ l2 ⊃ l3 ⊃ {deep.txt, inner.7z, inner.zst}）→ 逐层下钻到 l3 → 点三个条目 | ① `inner.7z`（∈ ARCHIVE_EXTS）→ depth=3 命中拒展门（错误卡「嵌套层数超限」）；② `deep.txt`（∉）→ 同深度照常可读（code 面出内容）；③ `inner.zst`（剔除项 ∉）→ 不被拒展，落 hex 兜底 | —（新增锚，同上） |
 
 > 场景编号 BND-01~10 全局唯一（跨域不撞号）；本域与既有锚的承接关系见 §4.3。
@@ -54,8 +55,8 @@
 | BND-05 | `zst`/`tzst` 不属任何渲染器 → 探测链尾 hex 兜底，候选面无专有 owner | ① 二者被加回 archive 绑定清单 → 状态栏变「压缩包」、候选面出现专有 owner、hex 面缺席；② hex 兜底链断裂 → 落「不支持的扩展名」错误卡；③ 签名嗅探表新增 zstd 项且改派到 archive → 同 ①；④ 探测链链尾改动（hex 兜底取消）→ 落错误卡 |
 | BND-06 | `zipx` 不属任何渲染器 → 走 PK 签名改派（检出扩展名纠偏为 zip） | ① `zipx` 被加回 archive 绑定清单 → 扩展名主路由命中 → 检出扩展名 = `zipx` → 红；② 签名改派表删掉 `zip` 路由 → 落 hex 兜底 → 归档面缺席；③ 改派后扩展名不再纠偏（`dispatcher.ts:317` 失效） |
 | BND-07 | foreign 资产请求落三层链**链首非空层**，且是 foreign-data 组的包基座 | ① 链解析次序错（env/同源层被跳过恒走 CDN）→ 请求落错基座；② per-package 基座派生失效（`foreignAssets.ts:103` 的 `assets-standard@` 替换段写错）→ 请求落 assets-standard 而非 assets-data；③ 资产请求不发（渲染器改走无资产路径）→ 命中 mock 计数为 0 → 红；④ `sqlite` 绑定被撤（落到 hex/code）→ 候选面无 `foreign-data` |
-| BND-08 | 生成物清单内的专有扩展名逐个归属唯一 owner（补空位只填空位，不抢专有） | ① **装配序颠倒**（`viewer.ts:143` 的补空位先于专有注册）→ `registry.install` 对重复扩展名抛 `RegistryError`（`registry.ts:26-27`）→ **应用启动即崩**（页面不挂载，全域用例红；真实打红形态是启动失败，不是候选值逐项翻转）；② 任一专有渲染器撤销该扩展名认领 → 该项 owner 落到 code → 该项红；③ registry 冲突检查被放宽（同一扩展名被两渲染器认领）→ 候选面出现两项专有候选 → 该项红 |
-| BND-09 | 仅在生成物清单内的扩展名由 code 经**补空位**认领；未注册扩展名同载荷落 hex 兜底 | ① `installFallbackExtensions('code', GENERATED_EXTENSIONS)` 整行删除（`viewer.ts:143`）→ 补空位扩展名无 owner → 二进制载荷落 hex 兜底 → 状态栏变「二进制」、code 面缺席 → 红；② 补空位越过专有注册（认领了 diagram/foreign 的扩展名）→ 装配期 `RegistryError` → 启动崩；③ 补空位 owner 改为其它渲染器 → 状态栏 label 漂移 → 红 |
+| BND-08 | 生成物清单内的专有扩展名逐个归属唯一 owner（补空位只填空位，不抢专有） | ① **装配序颠倒**（`viewer.ts:143` 的补空位先于专有注册）→ `registry.install` 对重复扩展名抛 `RegistryError`（`registry.ts:26-27`）→ **应用启动即崩**（页面不挂载，全域用例红；真实打红形态是启动失败，不是候选值逐项翻转）；② 任一专有渲染器撤销该扩展名认领 → 该项 owner 落到 code → 该项红；③ registry 冲突检查被放宽（同一扩展名被两渲染器认领）→ 候选面出现两项专有候选 → 该项红。**生成物不在位时本场景 skip 而非红**（§3.4） |
+| BND-09 | 仅在生成物清单内的扩展名由 code 经**补空位**认领；未注册扩展名同载荷落 hex 兜底 | ① `installFallbackExtensions('code', GENERATED_EXTENSIONS)` 整行删除（`viewer.ts:143`）→ 补空位扩展名无 owner → 二进制载荷落 hex 兜底 → 状态栏变「二进制」、code 面缺席 → 红；② 补空位越过专有注册（认领了 diagram/foreign 的扩展名）→ 装配期 `RegistryError` → 启动崩；③ 补空位 owner 改为其它渲染器 → 状态栏 label 漂移 → 红。**生成物不在位时本场景 skip 而非红**（§3.4） |
 | BND-10 | 嵌套展开门按**扩展名集合**判定：`ARCHIVE_EXTS` 成员在 depth=3 被拒展、非成员照常可读 | ① `isArchiveEntry`（`zipStore.ts:51`）判定放宽/收紧 → 归档类条目不再被拒（错误卡缺席）或非归档类条目被误拒（deep.txt 报错）；② `MAX_ARCHIVE_DEPTH`（`zipStore.ts:17`）改值 → 拒展深度漂移（l3 层不再被拒或更早被拒）；③ `ARCHIVE_EXTS` 与 `ARCHIVE_BINDINGS` 脱钩（派生漂移）→ inner.7z 的判定翻转 → 红；④ 剔除项 zst 被误加进清单 → inner.zst 也被拒展 → 红 |
 
 ### 3.2 断言纪律自查（恒真断言排查）
@@ -91,6 +92,31 @@
 - **4 字节 zstd 魔数会被判为文本**（实测）：`looksTextual`（`magic.ts`）以「无 NUL 且控制字符占比 ≤5%」判文本，4 字节 `28 B5 2F FD` 无 NUL → 判文本 → 未绑定扩展名落 **code** 面而非 hex 面。BND-10 的 `inner.zst` 载荷因此补了 NUL 尾字节（8 字节），使其与顶层 `.zst`（BND-05，32 字节带 NUL）同机制落 hex 兜底。此为探测链现状（不是缺陷登记项），但会影响任何以 zstd 魔数构造的小载荷用例。
 - **签名嗅探表无 zstd 项**（`magic.ts`）：`.zst`/`.tzst` 载荷不触发签名改派，这是 BND-05「走探测链尾 hex 兜底」判据成立的前提；若将来嗅探表新增 zstd 且路由到 archive，本锚按 §3.1 ① 转红（属期望行为）。
 - **archive 绑定清单条目数**：源实况为 **26 项**（`zipStore.ts:24-30`），与缺口清单里写的「27 项」不符（按源码实况校正）；spec 不断言条目数，只做两向集合比对。
+
+### 3.4 D-1：生成物在位 fail-fast 与 BND-08/09 的条件 skip
+
+**翻转面**（本轮改的是断言方向，不是「现状锚的另一种写法」）：BND-09 从「占位态下恒红」翻成「生成物在位时绿 / 不在位时 skip」；BND-08 同款守卫。
+
+**根因**：扩展名清单在库恒为**占位空集**（`packages/vviewer-core/src/registry/generated-extensions.ts` 的 `GENERATED_EXTENSIONS: readonly string[] = []`，模块图可解析用——构建源头化 spec F），真实清单由 `pnpm gen:sources` 就地覆写生成。此前：
+
+- `apps/web/vite.config.ts` 只对 queries 树 fail-fast（`copyTsQueries`），对清单**零检查** → 占位态构建静默通过 → 产物「无 generated 补空位」→ BND-09 恒红，且报错只呈现为「ipynb 落 hex 兜底」，不指向真实原因；
+- `apps/vscode/build.mjs` 对占位空集只 `console.warn`（构建照过）→ 同一缺陷在 vscode 侧继续潜伏。
+
+**修法（两侧同口径，spec M16）**：
+
+| 侧 | 落点 | 处置 |
+| --- | --- | --- |
+| web | `apps/web/vite.config.ts` 的 `assert-generated-extensions` 插件（`buildStart` + `configureServer`） | 清单**缺失**或**占位空集** → `throw`；错误文案含双指针 `pnpm gen:sources`（或 `node tools/grammar-builder/gen-sources.mjs --refresh`） |
+| vscode | `apps/vscode/build.mjs` 的 `assertGeneratedExtensionsInPlace()` | 占位空集由 `console.warn` **升为 `throw`**，文案同款双指针（文件缺失沿用 `gen-manifest.mjs` 的既有 fail-fast） |
+| e2e | `apps/web/e2e/b-ext-bindings.spec.ts` 的 `GENERATED_EXT_READY` 守卫 | BND-08/BND-09 前置 `test.skip(!GENERATED_EXT_READY, …)` |
+
+**e2e 判定源**：读**源文件** `packages/vviewer-core/src/registry/generated-extensions.ts` 判数组字面量是否为空，**不读构建产物**——「源在位」与「构建产物含生成物」在陈旧构建下不等价；坏构建已被构建期 fail-fast 挡住，本守卫只防「对着陈旧构建跑」这一种情形。
+
+**判别力（2026-11-21 实跑）**：生成物在位 → BND-08/09 绿（定向跑 10 passed / 10 skipped，EXIT=0，skipped 为 mobile 档——本域桌面专属）；占位态 → 两场景 skip（8 passed / 12 skipped，EXIT=0），不再以「ipynb 落 hex 兜底」的形态假红。
+
+**源码锚单测**：`apps/web/src/lib/generatedExtFailFast.test.ts`（源码锚形态，照 `appShellZenSide.test.ts`）断言两侧的检查接线、双指针文案与占位判定语义（占位形态抽出空数组体、生成形态抽出非空数组体）。
+
+**副作用（期望行为）**：干净克隆下 `pnpm build` 会失败——明确的修复指引优于静默坏产物。CI 各 job 均先跑 `setup-grammars`（含 gen-sources），发布链经 `grammar.yml`（`workflow_call`）同样先跑。
 
 ## 4. 环境与数据（夹具与断言锚）
 
