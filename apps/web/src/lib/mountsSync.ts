@@ -23,6 +23,7 @@ import {
   parseRemoteStoreId,
   setS3WebCryptoMissingText,
   setS3CorsFailureText,
+  setS3VirtualHostIpText,
   setDirectTimeoutText,
   setHttpFailedText,
   setDavHttpFailedText,
@@ -61,6 +62,9 @@ import type { WorkspaceSource } from './workspaceStore';
 // 非 2xx 文案拆独立缝（评审 I-1：zh 串「WebDAV 请求失败」词间空格不经 label 拼合）。
 setS3WebCryptoMissingText(() => t('mounts.err.s3WebCrypto'));
 setS3CorsFailureText(() => t('mounts.err.s3Cors'));
+// virtual-host 寻址遇 IP 型 endpoint 的寻址配置错误（D-6）——独立缝不复用 s3Cors：
+// 该错误的请求从未发出（bucketBase 构造 URL 阶段即抛），说成「CORS 未配置」是误导
+setS3VirtualHostIpText((endpoint, bucket) => t('mounts.err.s3VirtualHostIp', { endpoint, bucket }));
 setDirectTimeoutText((url) => t('mounts.err.directTimeout', { url }));
 setHttpFailedText((label, status, detail) => t('mounts.err.httpFailed', { label, status, detail }));
 setDavHttpFailedText((status, detail) => t('mounts.err.davHttpFailed', { status, detail }));

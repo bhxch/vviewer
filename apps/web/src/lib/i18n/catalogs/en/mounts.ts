@@ -177,6 +177,8 @@ export const messages = {
   // —— 直连错误特征化（注入缝消费）——
   'mounts.err.s3WebCrypto': 'WebCrypto unavailable: S3 direct signing requires HTTPS or a localhost environment',
   'mounts.err.s3Cors': 'S3 direct mount failed: bucket CORS not configured or network unreachable',
+  'mounts.err.s3VirtualHostIp':
+    'S3 virtual-host addressing is not supported for IP endpoints: {endpoint} (bucket {bucket}) — use path-style addressing',
   'mounts.err.directTimeout': 'Direct request timed out (30s): {url}',
   'mounts.err.httpFailed': '{label} request failed: HTTP {status}{detail}',
   'mounts.err.davHttpFailed': 'WebDAV request failed: HTTP {status}{detail}',

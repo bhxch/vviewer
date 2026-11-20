@@ -4,7 +4,7 @@ import { openMenu } from './tabbar-menu';
 import { waitAppMounted } from './helpers';
 
 /**
- * b-mounts-direct-stores S3/DAV 直连挂载链（域 mounts-direct-stores，编号段 MMX-01~16）。
+ * b-mounts-direct-stores S3/DAV 直连挂载链（域 mounts-direct-stores，编号段 MMX-01~17）。
  *
  * 与既有覆盖的分工（不重复）：
  * - b-mounts-manager.spec.ts MM-01~10：直连主链（S3 全链 MM-06 / dav 全链 MM-07）、
@@ -43,21 +43,26 @@ import { waitAppMounted } from './helpers';
  * - MMX-14 手动刷新 → 整树重建 → 当前工作区全部源重列（现状记录：storeRevisions
  *   分桶只体现在 treeKey 令牌，重建时 FileTree 一次 effect 拉全源）；
  * - MMX-15 畸形响应的两种形态（S3 解析失败抛错进状态栏 / DAV 畸形 XML 静默空列表）；
- * - MMX-16 prefix 前后斜杠归一（表单输入 /sub/ → 列表前缀与读路径均按 sub/）。
+ * - MMX-16 prefix 前后斜杠归一（表单输入 /sub/ → 列表前缀与读路径均按 sub/）；
+ * - MMX-17 virtual-host 寻址 + IP 型 endpoint → 明确寻址配置错误（请求从未发出，
+ *   不误报成「CORS 未配置或网络不可达」）。
  *
  * 来源 spec/plan：目录挂载 spec §4 阶段三（直连 store）+ §5 阶段四（管理页）+
  * 终审 I-1/I-3（watch 降级 / 凭据轮换释放）；plan Task 1（core 直连工厂）+
  * Task 2（管理页纯逻辑）+ 阶段四 e2e 收口。
  *
  * 链路源码锚：
- * - packages/vviewer-core/src/tree/directS3.ts:60-61（MAX_LIST_PAGES=1000）、
- *   :571-580（ensureOk → httpFailed 文案 + 512 采样）、:617-622（bucketBase：
- *   path-style `${endpoint}/${bucket}` / virtual-host `${scheme}://${bucket}.${authority}`）、
- *   :623-633（objectKey / listPrefixOf：挂载前缀回补）、:644（`const url = ${bucketBase()}?${query}`）、
- *   :653-693（listChildren 分页聚合 + 越层防御）、:658-659（pages > MAX_LIST_PAGES →
- *   's3 list: pagination exceeded 1000 pages'）、:663/：679（越层防御两分支）、
- *   :686（截断但无续传 token → 防御性 break）、:708-713（Range 被无视 → 切窗交付）、
- *   :714-726（206 窗不符 → 重取全量切窗）、:494-498（normalizeMountPrefix）；
+ * - packages/vviewer-core/src/tree/directS3.ts:63-64（MAX_LIST_PAGES=1000）、
+ *   :625-634（ensureOk → httpFailed 文案 + 512 采样）、:681-693（bucketBase：
+ *   path-style `${endpoint}/${bucket}` / virtual-host `${scheme}://${bucket}.${authority}`；
+ *   virtual-host + IP 型 endpoint 在此**提前抛错**——D-6，请求从未发出）、
+ *   :691-701（objectKey / listPrefixOf：挂载前缀回补）、:711（`const url = ${bucketBase()}?${query}`）、
+ *   :720-760（listChildren 分页聚合 + 越层防御）、:725-727（pages > MAX_LIST_PAGES →
+ *   's3 list: pagination exceeded 1000 pages'）、:730/：746（越层防御两分支）、
+ *   :753（截断但无续传 token → 防御性 break）、:775-779（Range 被无视 → 切窗交付）、
+ *   :781-793（206 窗不符 → 重取全量切窗）、:518-522（normalizeMountPrefix）、
+ *   :562-583（isIpAuthority：IP 型 endpoint 判定——IPv4/IPv6 形态）、
+ *   :103-121（setS3VirtualHostIpText 注入缝 + 包内英文缺省）；
  * - packages/vviewer-core/src/tree/directDav.ts:149-158（collectionUrl / resourceUrl）、
  *   :161-171（ensureDavOk：401 附认证提示）、:201（目录双信号：collection 或尾斜杠）、
  *   :70-72（畸形 XML → 静默空数组）；
@@ -66,7 +71,8 @@ import { waitAppMounted } from './helpers';
  * - apps/web/src/lib/ViewerPane.svelte:1076 → apps/web/src/lib/git/gitProbe.ts:60/68-70
  *   （渲染完成后对一切来源读一次 '.git/HEAD' 探 git 仓库——对象 GET 断言须排除它）；
  * - apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11（'来源 {label} 加载失败：{message}'）、
- *   zh-CN/mounts.ts:185-188（httpFailed / davHttpFailed / davAuth 三族错误文案）。
+ *   zh-CN/mounts.ts:187-190（httpFailed / davHttpFailed / davAuth 三族错误文案）、
+ *   :184-185（s3VirtualHostIp：virtual-host + IP 型 endpoint 的寻址配置错误文案）。
  *
  * 装置复用声明：drawer.ts（openDrawerIfNarrow / closeDrawerIfOpened）、tabbar-menu.ts
  * （openMenu）、helpers.ts（waitAppMounted）——跨 spec 装置只此三处；mock 副本（S3
@@ -1535,5 +1541,55 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
       objectReads.every((p) => p.url.endsWith('/sub/a.txt')),
       `实际 GET：${JSON.stringify(objectReads)}`
     ).toBe(true);
+  });
+
+  test('MMX-17：S3 virtual-host 寻址 + IP 型 endpoint → 明确寻址配置错误（请求从未发出，不误报 CORS）', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    const mock: S3Mock = {
+      list: () => ({ status: 200, body: S3_LIST_XML }),
+      files: {},
+      listUrls: [],
+      getUrls: [],
+      rangeLog: []
+    };
+    await installStatusRecorder(page);
+    await installFetchRecorder(page);
+    await mockS3(page, 9134, mock);
+    await waitAppMounted(page);
+
+    await openMountsPanel(page);
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillDirectForm(page, {
+      label: 'IP桶',
+      endpoint: 'http://127.0.0.1:9134',
+      bucket: 'bkt',
+      username: 'AK',
+      secret: 'SK',
+      pathStyle: false // virtual-host 寻址 + IP 型 endpoint（寻址配置错误面）
+    });
+    await saveForm(page);
+    await page.locator('.vv-mm-item', { hasText: 'IP桶' }).getByRole('button', { name: '打开', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
+
+    // 明确错误文案（寻址配置错误，非 CORS 泛化文案——请求从未发出，与 CORS 无关）
+    await expectStatusSeen(
+      page,
+      '来源 IP桶 加载失败：S3 虚拟主机寻址不支持 IP 型 endpoint：http://127.0.0.1:9134（桶 bkt）——请改用路径式寻址'
+    );
+    // 源行仍在、该源下无任何子行（失败隔离：空列表而非非空目录假象）
+    await expect.poll(() => treeSourceCount(page, 'IP桶')).toBe(1);
+    await expect.poll(() => sourceChildRowCount(page, 'IP桶')).toBe(0);
+    // 请求从未发出：mock 侧零 list 请求，且应用未构造出 vhost 形态 URL
+    // （`bkt.127.0.0.1` 会被 WHATWG IPv4 解析器判非法主机名——构造即 TypeError）
+    expect(mock.listUrls.length, `实际 list 请求：${JSON.stringify(mock.listUrls)}`).toBe(0);
+    const urls = await fetchUrls(page);
+    expect(urls.some((u) => u.includes('bkt.127.0.0.1')), `实际 fetch URL：${JSON.stringify(urls)}`).toBe(
+      false
+    );
+    // 不是 CORS 泛化文案（缺陷本相：误报「CORS 未配置或网络不可达」）
+    expect((await statusTexts(page)).some((t) => t.includes('CORS'))).toBe(false);
   });
 });

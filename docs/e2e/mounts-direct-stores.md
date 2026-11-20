@@ -1,4 +1,4 @@
-# S3/DAV 直连挂载链域（MMX-01~16）
+# S3/DAV 直连挂载链域（MMX-01~17）
 
 ## 1. 目的与来源
 
@@ -26,32 +26,34 @@ prefix 变更清理、分页页数上限、无续传 token 的静默终止形态
     `/api/mounts` DELETE + `root=2`，非直连记录面）；
   - `b-git-remote-mounts.spec.ts` GIT-01~06 —— Git 直连族（GIT-06 是 git 记录的
     删除链，与本域 MMX-09 的 DAV 直连记录删除链不同族）。
-- 本域覆盖的空白面（16 个场景编号 / 20 个 test）：失败/重试链、双基址形态、prefix
+- 本域覆盖的空白面（17 个场景编号 / 21 个 test）：失败/重试链、双基址形态、prefix
   语义、三族错误文案、prefix 变更清理、prefix 变更时的旧实例释放、分页页数上限、
   无续传 token 形态、DAV 直连记录删除链、S3 越层防御、S3 read 的 Range 两分支、
-  DAV 目录双信号判定、刷新面的重列范围、畸形响应的报错/静默两形态、prefix 归一。
+  DAV 目录双信号判定、刷新面的重列范围、畸形响应的报错/静默两形态、prefix 归一、
+  virtual-host 寻址遇 IP 型 endpoint 的寻址配置错误（请求从未发出）。
 
 ### 1.1 链路源码锚
 
 | 面 | 锚 |
 | --- | --- |
-| 分页安全阀 | `packages/vviewer-core/src/tree/directS3.ts:60-61`（`MAX_LIST_PAGES = 1000`）、`:658-659`（`pages > MAX_LIST_PAGES` → 抛 `s3 list: pagination exceeded 1000 pages`） |
-| 无续传 token 防御 | `directS3.ts:682-687`（`:686` `break;` —— 截断但无续传 token 的防御性终止，静默半份清单） |
-| 错误文案与体采样 | `directS3.ts:571-580`（`ensureOk`：非 2xx → `httpFailedText(label, status, detail)`，体采样 `slice(0, 512)`（`:63` `ERROR_BODY_SNIPPET`）） |
+| 分页安全阀 | `packages/vviewer-core/src/tree/directS3.ts:63-64`（`MAX_LIST_PAGES = 1000`）、`:725-727`（`pages > MAX_LIST_PAGES` → 抛 `s3 list: pagination exceeded 1000 pages`） |
+| 无续传 token 防御 | `directS3.ts:753`（`break;` —— 截断但无续传 token 的防御性终止，静默半份清单） |
+| 错误文案与体采样 | `directS3.ts:625-634`（`ensureOk`：非 2xx → `httpFailedText(label, status, detail)`，体采样 `slice(0, 512)`（`:63` `ERROR_BODY_SNIPPET`）） |
 | DAV 错误文案 | `directDav.ts:161-171`（`ensureDavOk`：401 附 `davAuthHintText()`） |
-| 基址形态 | `directS3.ts:617-622`（`bucketBase`：path-style `${endpoint}/${bucket}`；virtual-host `${scheme}://${bucket}.${authority}`，无尾 `/`）、`:644`（`const url = ${bucketBase()}?${query}`） |
-| prefix 语义 | `directS3.ts:623-633`（`objectKey` / `listPrefixOf`，挂载前缀回补）、`directDav.ts:149-158`（`collectionUrl` / `resourceUrl`） |
-| storeId 身份 | `directS3.ts:506-509`（`s3DirectStoreId`：endpoint/bucket/prefix/pathStyle 入 hash，不含凭据与 label）、`directDav.ts:124-127`（`davDirectStoreId`：endpoint/prefix） |
+| 基址形态 | `directS3.ts:681-693`（`bucketBase`：path-style `${endpoint}/${bucket}`；virtual-host `${scheme}://${bucket}.${authority}`，无尾 `/`；**virtual-host + IP 型 endpoint 在此提前抛错**——D-6）、`:711`（`const url = ${bucketBase()}?${query}`）、`:562-583`（`isIpAuthority`：IP 型 endpoint 判定，IPv4 四段点分 / IPv6 方括号或裸形态） |
+| 寻址配置错误文案 | `directS3.ts:103-121`（`setS3VirtualHostIpText` 注入缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts:65-67`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:184-185`（`mounts.err.s3VirtualHostIp`） |
+| prefix 语义 | `directS3.ts:691-701`（`objectKey` / `listPrefixOf`，挂载前缀回补）、`directDav.ts:149-158`（`collectionUrl` / `resourceUrl`） |
+| storeId 身份 | `directS3.ts:529-532`（`s3DirectStoreId`：endpoint/bucket/prefix/pathStyle 入 hash，不含凭据与 label）、`directDav.ts:124-127`（`davDirectStoreId`：endpoint/prefix） |
 | 失败态呈现 | `apps/web/src/lib/FileTree.svelte:31-57`（源级 `listChildren` 失败 → 状态栏一次性提示，该源为空列表不拖垮其他源） |
-| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`）、`zh-CN/mounts.ts:185-188`（`{label}请求失败: HTTP {status}{detail}` / `WebDAV 请求失败: HTTP {status}{detail}` / `（认证失败：检查用户名/密码）`）、`:85`（`连接失败：{error}`） |
-| 注入缝 | `apps/web/src/lib/mountsSync.ts:62-68`（`setHttpFailedText` / `setDavHttpFailedText` / `setDavAuthHintText` 装配） |
+| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`）、`zh-CN/mounts.ts:187-190`（`{label}请求失败: HTTP {status}{detail}` / `WebDAV 请求失败: HTTP {status}{detail}` / `（认证失败：检查用户名/密码）`）、`:85`（`连接失败：{error}`） |
+| 注入缝 | `apps/web/src/lib/mountsSync.ts:63-94`（`setHttpFailedText` / `setDavHttpFailedText` / `setDavAuthHintText` / `setS3VirtualHostIpText` 装配） |
 | 重试入口 | `apps/web/src/lib/TabBarMenu.svelte:221`（`manualRefresh`）→ `apps/web/src/lib/tabsModel.svelte.ts:435`（`refreshPaths`）→ `:652`（`storeRevisions` 分桶自增）→ `AppShell.svelte:847-849`（`treeKey` 聚合）→ `{#key treeKey}` 重建 FileTree |
 | 记录变更 | `apps/web/src/lib/MountsManager.svelte:272-316`（`submitForm`：direct 分支 `old.id !== rec.id` → `deleteMount(old.id)` → `saveDirectMount(rec)` → `releaseDirectMountStore(rec.id)`）、`:356-396`（`removeRecord`：删除只摘记录面，运行中 tab 不中断） |
 | 占位回落 | `apps/web/src/lib/AppShell.svelte:1165-1196`（`addPlaceholderTab`：记录缺失 → 文件 tab 落占位，read 抛错 → 错误卡片） |
 | git 可用性探测 | `apps/web/src/lib/ViewerPane.svelte:1076` → `apps/web/src/lib/git/gitProbe.ts:60/68-70`（渲染完成后对一切来源读一次 `.git/HEAD`） |
-| 越层防御 | `directS3.ts:663`（目录标记对象丢弃）、`:665-666`（嵌套 key 取末段）、`:679`（越层 CommonPrefix 丢弃）、`directDav.ts:201`（目录双信号） |
-| Range 分支 | `directS3.ts:708-713`（200 全量 → 切窗交付）、`:714-726`（206 窗不符 → 重取全量切窗）、`directS3.ts:494-498`（`normalizeMountPrefix` 前缀归一） |
-| 畸形响应 | `directS3.ts:466-469`（`<Contents>` 缺 `<Key>` → 抛错）、`directDav.ts:70-72`（parsererror → 静默空数组） |
+| 越层防御 | `directS3.ts:730`（目录标记对象丢弃）、`:733`（嵌套 key 取末段）、`:746`（越层 CommonPrefix 丢弃）、`directDav.ts:201`（目录双信号） |
+| Range 分支 | `directS3.ts:775-779`（200 全量 → 切窗交付）、`:781-793`（206 窗不符 → 重取全量切窗）、`directS3.ts:518-522`（`normalizeMountPrefix` 前缀归一） |
+| 畸形响应 | `directS3.ts:488-491`（`<Contents>` 缺 `<Key>` → 抛错）、`directDav.ts:70-72`（parsererror → 静默空数组） |
 
 ## 2. 场景清单
 
@@ -80,6 +82,7 @@ prefix 变更清理、分页页数上限、无续传 token 的静默终止形态
 | MMX-15/S3 | mock ListObjectsV2 返回 `<Contents>` 缺 `<Key>` | 保存 → 「打开」 | 状态栏出现 `来源 畸形桶 加载失败：s3 list: <Contents> missing <Key>`（core 直抛、非 i18n）；该源下无子行 |
 | MMX-15/DAV | mock PROPFIND 返回畸形 XML | 保存 → 「打开」 | **静默**：源行在场、条目组空、无失败提示、无错误卡（与 S3 侧解析失败面对照） |
 | MMX-16 | 表单 prefix 填 `/sub/`（带首尾斜杠） | 保存 → 「打开」 → 点文件 | 列表前缀参数归一为 `sub/`；读路径按归一后前缀回补（`/sub/a.txt`，不出现 `/sub//a.txt` 形态） |
+| MMX-17 | S3 表单 path-style **不勾**（virtual-host 寻址）+ endpoint 为 IP 型 `http://127.0.0.1:9134` | 保存 → 「打开」 | 状态栏出现 `来源 IP桶 加载失败：S3 虚拟主机寻址不支持 IP 型 endpoint：http://127.0.0.1:9134（桶 bkt）——请改用路径式寻址`（寻址配置错误，**非** CORS 泛化文案）；源行仍在、该源下无任何子行；**list 请求计数恰 0**（请求从未发出——`bucketBase` 构造 URL 阶段即抛错）；应用未构造出 `bkt.127.0.0.1` 形态 URL |
 
 ## 3. 验收行为
 
@@ -97,7 +100,8 @@ prefix 变更清理、分页页数上限、无续传 token 的静默终止形态
   `http://bkt.s3.mmx.test:9112?…` 才反映 `bucketBase()` 的「无尾斜杠」口径。
   装置：init script 包裹 `window.fetch` 记录入参 URL（不改行为，原样转发）。
   endpoint 用**主机名**而非 IP：`bkt.127.0.0.1` 按 URL 标准是非法主机（IPv4 形态
-  解析失败），IP 端点无法构造 virtual-host 形态。
+  解析失败）——IP 端点的 virtual-host 形态由 MMX-17 单独覆盖（走提前抛错面，
+  不构造 URL）。
 - **MMX-03 prefix**：列表前缀参数经 `URL.searchParams.get('prefix')` 解码后比对
   （wire 形态是 `prefix=sub%2F`）；读路径经 mock 侧记录的对象 GET 请求 URL 断言。
 - **MMX-04 / MMX-05 文案**：逐字节断言（`toHaveText`），三族模板的标点形态不同——
@@ -146,6 +150,18 @@ prefix 变更清理、分页页数上限、无续传 token 的静默终止形态
 - **MMX-16 prefix 归一**：`normalizeMountPrefix`（去首尾斜杠 + 补尾分隔符）在
   **列表前缀参数**与**读路径前缀回补**两处同时生效——任一处漏归一都会表现为
   「层级错位但能列出东西」，故两条都断言。
+- **MMX-17 IP 型 endpoint 的寻址配置错误**：virtual-host 寻址对 IP 型 endpoint
+  **不可用**——`{bucket}.{IP}` 被 WHATWG IPv4 解析器判非法主机名
+  （实测 `new URL('http://bkt.127.0.0.1:9000')` → Invalid URL），fetch 入口抛
+  TypeError 后被 `rawFetch` 的 catch 特征化成「CORS 未配置 / 网络不可达」泛化文案
+  （**误导**：请求根本没发出去，与 CORS 无关）。修法是在 `bucketBase()`（vhost URL
+  的唯一构造入口）**提前抛错**：`isIpAuthority(endpoint)` 命中即抛
+  `mounts.err.s3VirtualHostIp`。判据三条：①状态栏文案逐字节是**寻址配置错误**
+  （含 endpoint 与桶名），且**不含** `CORS` 字样（负断言防回退成泛化文案）；
+  ②**list 请求计数恰 0**（请求从未发出——不是「发出后失败」）；③应用未构造出
+  `bkt.127.0.0.1` 形态 URL（fetch 构造 URL 录制器；构造即 TypeError，
+  构造串若出现即说明提前抛错被绕过）。
+  不做 path-style 自动回落（会静默改变用户显式选择的寻址语义）。
 
 ### 3.2 截断面现状（两条合起来的口径）
 
@@ -188,10 +204,10 @@ S3 侧列表截断当前是**两种形态并存**：
 | 套件 | `apps/web/e2e/b-mounts-direct-stores.spec.ts`（playwright `testDir: apps/web/e2e`，`b-<域slug>` 命名） |
 | project | `chromium` + `mobile` **双 project 均跑**（本域断言与视口无关；移动端 ≤900px 文件树收抽屉，树行点击经 `openDrawerIfNarrow`/`closeDrawerIfOpened` 适配，树源/条目计数一律走页内 evaluate） |
 | 预览面 | `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`（playwright.config `webServer` 自动拉起，`baseURL=http://127.0.0.1:4173`） |
-| 外网依赖 | **零**。全部 S3/DAV 目标经 `page.route` 按端口谓词 mock（`127.0.0.1:9111~9133` 与主机名 `s3.mmx.test:9112` / `bkt.s3.mmx.test:9112`）；主机名形态不解析 DNS（route 在网络栈前拦截） |
+| 外网依赖 | **零**。全部 S3/DAV 目标经 `page.route` 按端口谓词 mock（`127.0.0.1:9111~9134` 与主机名 `s3.mmx.test:9112` / `bkt.s3.mmx.test:9112`）；主机名形态不解析 DNS（route 在网络栈前拦截） |
 | SW | **不 block**（沿用 `b-mounts-manager` / `b-mounts-deep` 口径）：本域 mock 目标是 `127.0.0.1:91xx` 与 `*.mmx.test`，不在 SW 运行时缓存路由表内（`apps/web/vite.config.ts` 的 runtimeCaching 只覆盖 grammars wasm / jsdelivr npm / file-viewer 资产等窄模式），请求不经 SW 缓存路由，`page.route` 可见；既有 `b-mounts-manager` MM-06/MM-07 同款形态已实证 |
 | 桌面跳过 | 无（双 project 均跑；本域无桌面专属断言面） |
-| 用例时限 | MMX-01/02/03(S3,DAV)/04/05/05长体/06/08/09/10/11/12(两子情形)/13/14/15(S3,DAV)/16 `test.setTimeout(60_000)`；**MMX-07 `test.setTimeout(180_000)`**（1000 次串行 ListObjectsV2，每次含 SigV4 异步签名 `signedFetch`——比 GITX-03 的纯 GET 更重，与 GITX-03 对齐取 180s）；状态栏轮询上限 150s |
+| 用例时限 | MMX-01/02/03(S3,DAV)/04/05/05长体/06/08/09/10/11/12(两子情形)/13/14/15(S3,DAV)/16/17 `test.setTimeout(60_000)`；**MMX-07 `test.setTimeout(180_000)`**（1000 次串行 ListObjectsV2，每次含 SigV4 异步签名 `signedFetch`——比 GITX-03 的纯 GET 更重，与 GITX-03 对齐取 180s）；状态栏轮询上限 150s |
 
 ### 4.2 数据清单
 
@@ -211,8 +227,9 @@ S3 侧列表截断当前是**两种形态并存**：
 | DAV 错误响应 | PROPFIND 恒 401（空体）/ PROPFIND 畸形 XML（`<not-xml <<<`） | MMX-04、MMX-15/DAV |
 | 对象实体 | `const aDirect = 1;\n`(19B) / `const aPrefixed = 1;\n`(21B) / `const davPrefixed = 1;\n`(23B) / `const davDeleted = 1;\n`(22B) / `const davStillThere = 2;\n`(25B) / `const aOld = 1;\n`(18B) / `const aNew = 1;\n`(18B) / `HEAD-TAIL`(9B，Range 两分支的哨兵体) | MMX-01/03/06/09/10/12/16 |
 | 直连挂载表单字段 | `#vv-mm-backend`(select: s3/webdav/github/gitlab) / `#vv-mm-label` / `#vv-mm-endpoint` / `#vv-mm-bucket`（仅 S3） / `#vv-mm-pathstyle`（checkbox，仅 S3，缺省 true） / `#vv-mm-prefix` / `#vv-mm-username` / `#vv-mm-secret` | 全部场景 |
+| IP 型 endpoint 挂载 | endpoint `http://127.0.0.1:9134` + bucket `bkt` + **path-style 不勾**（virtual-host 寻址）——mock 装置在位但**预期零请求**（提前抛错面） | MMX-17 |
 | IndexedDB 装置 | 直读 `mounts` store（`getAll`）与 kv `workspaces` 快照（`get('workspaces')`）；库打开走免版本 open + 五 store 幂等补建（产品建库异步，先到的读需自带补建，否则 `transaction('mounts')` 抛 NotFoundError） | MMX-02、MMX-06、MMX-09、MMX-10 |
-| 页内录制器 | 状态条历史（MutationObserver 采 `.vv-statusbar` 文本变化）；fetch 构造 URL（包裹 `window.fetch` 记录入参） | MMX-01/02/07/08/10/15 |
+| 页内录制器 | 状态条历史（MutationObserver 采 `.vv-statusbar` 文本变化）；fetch 构造 URL（包裹 `window.fetch` 记录入参） | MMX-01/02/07/08/10/15/17 |
 
 ### 4.3 mock 纪律
 

@@ -17,6 +17,9 @@ import { naturalCompare } from './localFiles';
  * 全量切片通道（!rangeCapable 语义）。
  * CORS：浏览器直连要求 bucket 配 CORS；fetch 网络层失败（TypeError）特征化
  * 为「bucket CORS 未配置或网络不可达」。
+ * 寻址约束：virtual-host 寻址（`{bucket}.{host}`）对 IP 型 endpoint 不可用
+ * （`bkt.127.0.0.1` 非法主机名）——在 bucketBase 提前抛错（请求从未发出），
+ * 不让 TypeError 落到上面的 CORS 误特征化里。
  */
 
 /** S3 直连配置（spec §2 挂载字段集；凭据明文传参，见模块注分层说明）。 */
@@ -95,6 +98,26 @@ export function s3CorsFailureText(): string {
 /** 注入 S3 CORS 特征化文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
 export function setS3CorsFailureText(getter: (() => string) | null): void {
   s3CorsFailureTextImpl = getter ?? (() => 'S3 direct mount failed: bucket CORS not configured or network unreachable');
+}
+
+const S3_VIRTUAL_HOST_IP_DEFAULT = (endpoint: string, bucket: string): string =>
+  `S3 virtual-host addressing is not supported for IP endpoints: ${endpoint} (bucket ${bucket}) — use path-style addressing`;
+
+let s3VirtualHostIpTextImpl: (endpoint: string, bucket: string) => string = S3_VIRTUAL_HOST_IP_DEFAULT;
+
+/**
+ * S3 virtual-host 寻址遇 IP 型 endpoint 的错误文案（注入缝消费面同上）。
+ * 与 s3CorsFailureText **语义不同**：本错误是寻址配置错误（请求从未发出，
+ * bucketBase 构造 URL 阶段即抛），CORS 文案说的是「CORS 未配置 / 网络不可达」
+ * ——复用会把「endpoint 形态不支持」误报成「CORS 没配」（本缺陷要消除的误导）。
+ */
+export function s3VirtualHostIpText(endpoint: string, bucket: string): string {
+  return s3VirtualHostIpTextImpl(endpoint, bucket);
+}
+
+/** 注入 S3 virtual-host IP 型 endpoint 错误文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
+export function setS3VirtualHostIpText(getter: ((endpoint: string, bucket: string) => string) | null): void {
+  s3VirtualHostIpTextImpl = getter ?? S3_VIRTUAL_HOST_IP_DEFAULT;
 }
 
 let directTimeoutTextImpl: (url: string) => string = (url) => `Direct request timed out (30s): ${url}`;
@@ -525,6 +548,37 @@ function splitSchemeAuthority(endpoint: string): [string, string] {
   return [endpoint.slice(0, i), end >= 0 ? rest.slice(0, end) : rest];
 }
 
+/**
+ * endpoint 的 authority 是否为 IP 字面量（IPv4 / IPv6）——virtual-host 寻址
+ * （`{scheme}://{bucket}.{authority}`）对 IP 型 endpoint **不可用**：`bkt.127.0.0.1`
+ * 被 WHATWG IPv4 解析器判非法主机名，fetch 入口抛 TypeError（实测
+ * `new URL('http://bkt.127.0.0.1:9000')` → Invalid URL）。
+ *
+ * 判定链：splitSchemeAuthority 取 authority（无 scheme 的 endpoint 走同路径，
+ * 整串即 authority）→ 剥 userinfo（`user:pass@host`）→ 剥端口 → IPv4 四段十进制
+ * 点分 / IPv6（方括号形态 `[::1]` 或裸形态含 ':'）。主机名 endpoint 恒 false
+ * （合法 vhost 不受影响）。
+ */
+export function isIpAuthority(endpoint: string): boolean {
+  const authority = splitSchemeAuthority(endpoint.trim())[1];
+  if (authority === '') return false;
+  const at = authority.lastIndexOf('@');
+  const hostPort = at >= 0 ? authority.slice(at + 1) : authority;
+  if (hostPort.startsWith('[')) {
+    // IPv6 字面量形态：`[::1]` / `[::1]:9000`（方括号内为 IPv6 文本）
+    return /^\[[0-9a-fA-F:.]+\](:\d+)?$/.test(hostPort);
+  }
+  const lastColon = hostPort.lastIndexOf(':');
+  let host = hostPort;
+  if (lastColon >= 0 && /^\d+$/.test(hostPort.slice(lastColon + 1))) {
+    host = hostPort.slice(0, lastColon); // 末段全数字 → 视为端口
+  }
+  if (host.includes(':')) return true; // 裸 IPv6（`::1` / `2001:db8::1`）
+  const parts = host.split('.');
+  if (parts.length !== 4) return false;
+  return parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+}
+
 /** 统一请求通道：签名注入 + 30s 超时与调用方 signal 合并 + CORS/超时特征化。 */
 async function signedFetch(
   url: string,
@@ -613,9 +667,22 @@ export function createS3DirectStore(cfg: S3DirectConfig, opts?: S3DirectOptions)
   // 实测 200 即恒 false——dispatcher 后续走全量切片通道
   let rangeOk = true;
 
-  /** 桶基 URL（不含 query）：path-style `{endpoint}/{bucket}`；virtual-host `{scheme}://{bucket}.{authority}`。 */
+  /**
+   * 桶基 URL（不含 query）：path-style `{endpoint}/{bucket}`；virtual-host
+   * `{scheme}://{bucket}.{authority}`。
+   *
+   * virtual-host + IP 型 endpoint 在此**提前抛错**（D-6）：`{bucket}.{IP}` 被
+   * WHATWG IPv4 解析器判非法主机名 → fetch 入口抛 TypeError → 被 rawFetch 的
+   * catch 特征化成「CORS 未配置 / 网络不可达」泛化文案（误导：请求根本没发出去，
+   * 与 CORS 无关）。本函数是 vhost URL 的**唯一构造入口**（list 与 read 都经它），
+   * 在此抛即「请求从未发出」，错误直陈寻址配置错误。
+   * 不做 path-style 自动回落（会静默改变用户显式选择的寻址语义）。
+   */
   function bucketBase(): string {
     if (pathStyle) return `${endpoint}/${bucket}`;
+    if (isIpAuthority(endpoint)) {
+      throw new Error(s3VirtualHostIpText(endpoint, bucket));
+    }
     const [scheme, authority] = splitSchemeAuthority(endpoint);
     return `${scheme}://${bucket}.${authority}`;
   }

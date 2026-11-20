@@ -8,9 +8,11 @@ import { webcrypto } from 'node:crypto';
 import {
   contentRangeMatches,
   createS3DirectStore,
+  isIpAuthority,
   parseListV2,
   rawFetch,
   s3DirectStoreId,
+  setS3VirtualHostIpText,
   signS3Get,
   type S3Credentials
 } from '../src/tree/directS3';
@@ -113,6 +115,41 @@ describe('signS3Get（AWS 官方向量交叉锚）', () => {
   it('缺省 amzDate 生成当下 UTC 形态（YYYYMMDDThhmmssZ）', async () => {
     const headers = await signS3Get('https://examplebucket.s3.amazonaws.com', CREDS);
     expect(headers['x-amz-date']).toMatch(/^\d{8}T\d{6}Z$/);
+  });
+});
+
+describe('isIpAuthority（virtual-host 寻址的 IP 型 endpoint 判定：D-6 前置条件）', () => {
+  it('IPv4 字面量（含端口 / 无端口 / 无 scheme）→ true', () => {
+    expect(isIpAuthority('http://127.0.0.1:9000')).toBe(true);
+    expect(isIpAuthority('https://127.0.0.1')).toBe(true);
+    expect(isIpAuthority('127.0.0.1:9000')).toBe(true);
+    expect(isIpAuthority('192.168.1.10')).toBe(true);
+  });
+
+  it('IPv6 字面量（方括号形态 / 裸形态 / 带端口）→ true', () => {
+    expect(isIpAuthority('http://[::1]:9000')).toBe(true);
+    expect(isIpAuthority('http://[2001:db8::1]')).toBe(true);
+    expect(isIpAuthority('::1')).toBe(true);
+    expect(isIpAuthority('2001:db8::1')).toBe(true);
+  });
+
+  it('主机名 endpoint → false（合法 vhost 不受影响）', () => {
+    expect(isIpAuthority('http://s3.example.test:9000')).toBe(false);
+    expect(isIpAuthority('http://s3.example.test')).toBe(false);
+    expect(isIpAuthority('s3.example.test:9000')).toBe(false);
+    expect(isIpAuthority('http://s3.amazonaws.com')).toBe(false);
+  });
+
+  it('非 IP 形态的边缘输入 → false（段数不足 / 段值越界 / 数字主机名）', () => {
+    expect(isIpAuthority('http://127.0.0')).toBe(false);
+    expect(isIpAuthority('http://999.1.1.1')).toBe(false);
+    expect(isIpAuthority('http://1234.1.1.1')).toBe(false);
+    expect(isIpAuthority('')).toBe(false);
+  });
+
+  it('userinfo 形态剥除后仍按 host 判定（`user:pass@127.0.0.1` → true）', () => {
+    expect(isIpAuthority('http://user:pass@127.0.0.1:9000')).toBe(true);
+    expect(isIpAuthority('http://user:pass@s3.example.test')).toBe(false);
   });
 });
 
@@ -225,7 +262,7 @@ describe('createS3DirectStore', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const store = createS3DirectStore({
-      endpoint: 'http://127.0.0.1:9000',
+      endpoint: 'http://s3.example.test:9000',
       bucket: 'bkt',
       accessKeyId: AK,
       secretAccessKey: SK,
@@ -235,7 +272,69 @@ describe('createS3DirectStore', () => {
     await store.listChildren('dir/sub');
     const [url] = fetchMock.mock.calls[0]!;
     expect(url).toBe(
-      'http://bkt.127.0.0.1:9000?list-type=2&delimiter=%2F&prefix=dir%2Fsub%2F'
+      'http://bkt.s3.example.test:9000?list-type=2&delimiter=%2F&prefix=dir%2Fsub%2F'
+    );
+  });
+
+  it('virtual-host + IP 型 endpoint：listChildren 提前抛寻址配置错误（请求从未发出）', async () => {
+    // D-6：`{bucket}.{IP}` 被 WHATWG IPv4 解析器判非法主机名 → fetch 入口 TypeError
+    // → 被 rawFetch 的 catch 特征化成「CORS 未配置」泛化文案（误导）。修法是在
+    // bucketBase（vhost URL 的唯一构造入口）就抛明确错误，请求从未发出。
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      xmlResponse('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>')
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const store = createS3DirectStore({
+      endpoint: 'http://127.0.0.1:9000',
+      bucket: 'bkt',
+      accessKeyId: AK,
+      secretAccessKey: SK,
+      label: 'vhost-ip',
+      pathStyle: false
+    });
+    await expect(store.listChildren('dir/sub')).rejects.toThrow(
+      /virtual-host addressing is not supported for IP endpoints: http:\/\/127\.0\.0\.1:9000 \(bucket bkt\)/
+    );
+    // 请求从未发出（不是「发出后失败」）
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('virtual-host + IP 型 endpoint：read 同样提前抛错（bucketBase 是唯一构造入口）', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => bytesResponse(new Uint8Array([1])));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = createS3DirectStore({
+      endpoint: 'http://127.0.0.1:9000',
+      bucket: 'bkt',
+      accessKeyId: AK,
+      secretAccessKey: SK,
+      label: 'vhost-ip',
+      pathStyle: false
+    });
+    await expect(store.read('a.txt')).rejects.toThrow(/virtual-host addressing is not supported for IP endpoints/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('注入缝 setS3VirtualHostIpText：抛出的文案取注入值（传 null 回落包内英文缺省）', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      xmlResponse('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>')
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const store = createS3DirectStore({
+      endpoint: 'http://127.0.0.1:9000',
+      bucket: 'bkt',
+      accessKeyId: AK,
+      secretAccessKey: SK,
+      label: 'vhost-ip',
+      pathStyle: false
+    });
+    setS3VirtualHostIpText((endpoint, bucket) => `注入文案 ${endpoint} ${bucket}`);
+    try {
+      await expect(store.listChildren('')).rejects.toThrow('注入文案 http://127.0.0.1:9000 bkt');
+    } finally {
+      setS3VirtualHostIpText(null);
+    }
+    await expect(store.listChildren('')).rejects.toThrow(
+      /S3 virtual-host addressing is not supported for IP endpoints/
     );
   });
 

@@ -181,6 +181,8 @@ export const messages = {
   //   apps/web 恒注入故直连面恒走本目录——Task 7 setRenderFailedText 先例）——
   'mounts.err.s3WebCrypto': 'WebCrypto 不可用：S3 直连签名需要 HTTPS 或 localhost 环境',
   'mounts.err.s3Cors': 'S3 直连失败：bucket CORS 未配置或网络不可达',
+  'mounts.err.s3VirtualHostIp':
+    'S3 虚拟主机寻址不支持 IP 型 endpoint：{endpoint}（桶 {bucket}）——请改用路径式寻址',
   'mounts.err.directTimeout': '直连请求超时（30s）: {url}',
   'mounts.err.httpFailed': '{label}请求失败: HTTP {status}{detail}',
   'mounts.err.davHttpFailed': 'WebDAV 请求失败: HTTP {status}{detail}',
