@@ -50,14 +50,16 @@
   }
 
   // ---------- 版本解析信息面（unpkg/cn 档显示解析值 + 重解析；运行时 URL 恒重定向形态） ----------
+  // 重解析钮走 force 通道（绕开版本缓存强制重解析——缓存热时不得是空操作）；切档 $effect
+  // 不传 force（仍走缓存优先语义）。
   type VersionProfile = 'unpkg' | 'cn';
   let versionState = $state<{ profile: VersionProfile; value: string[] | null } | null>(null);
   let resolving = $state(false);
 
-  async function resolveVersions(profile: VersionProfile): Promise<void> {
+  async function resolveVersions(profile: VersionProfile, force = false): Promise<void> {
     resolving = true;
     try {
-      versionState = { profile, value: await resolveCdnPackVersions(profile, grammarPackCount()) };
+      versionState = { profile, value: await resolveCdnPackVersions(profile, grammarPackCount(), force) };
     } finally {
       resolving = false;
     }
@@ -111,7 +113,7 @@
       {:else}
         {versionState.value.join(' / ')}
       {/if}
-      <button type="button" onclick={() => draft.cdn.grammars === 'unpkg' || draft.cdn.grammars === 'cn' ? resolveVersions(draft.cdn.grammars) : undefined} disabled={resolving}>
+      <button type="button" onclick={() => draft.cdn.grammars === 'unpkg' || draft.cdn.grammars === 'cn' ? resolveVersions(draft.cdn.grammars, true) : undefined} disabled={resolving}>
         {t('settings.cdn.versionRefresh')}
       </button>
     </div>

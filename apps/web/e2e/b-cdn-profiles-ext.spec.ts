@@ -20,7 +20,7 @@ import { realPptx } from './pptx-fixture';
  * - CDPX-01 unpkg 档：CDN 层请求 URL 精确形态（host=unpkg.com + /@bhxch/vviewer-grammars-full-p1/grammars/ + 无版本段）+ java 走 tree-sitter（wasm 来自 unpkg 档 base）
  * - CDPX-02 cn 档：请求 URL 精确形态（/latest/files/grammars/manifest.json）+ 白名单 403 跳层 warn 恰一条（按 host 分流）+ hljs 兜底 + cnWarn 警示行
  * - CDPX-03 档位 default→unpkg 应用后重建：已打开文档不立即重算（可证伪：若被重渲染必翻成 tree-sitter）+ 新开文档走 unpkg 档 base
- * - CDPX-04/缓存热 「重新解析」钮在版本缓存热时零 fetch（请求计数不增）
+ * - CDPX-04/缓存热 「重新解析」钮绕开版本缓存强制重解析（计数 1→2 + 版本行翻成新值 + 缓存分段被覆盖写）
  * - CDPX-04/清缓存后 清 localStorage 后「重新解析」触发第二次请求（计数 1→2）+ 版本行仍显示解析值
  * - CDPX-04/解析期间 延迟 mock 生效窗口内「重新解析」钮 disabled，解析结束恢复 enabled，全程无「解析失败」
  * - CDPX-05 版本解析失败态：「解析失败（运行中使用缺省重定向地址）」+ 运行时 CDN URL 仍为不带版本段的重定向形态
@@ -43,7 +43,7 @@ import { realPptx } from './pptx-fixture';
  * 链路源码锚：
  * - apps/web/src/lib/cdnProfiles.ts:86-88 unpkgGrammarsBases、:91-93 npmmirrorGrammarsBases、
  *   :100-114 resolveGrammarCdnBases（四档）、:29 CDN_VERSIONS_CACHE_KEY、
- *   :152-163 resolveCdnPackVersions（:153-154 缓存优先）、:165-184 readCache/writeCache、
+ *   :152-163 resolveCdnPackVersions（force 通道：绕开缓存/成功覆盖写/失败删段）、:165-184 readCache/writeCache、
  *   :186-199 resolvePackVersion（unpkg=package.json / cn=npmmirror /latest）
  * - apps/web/src/lib/grammarLayers.ts:66-86 fetchGrammarManifest（:70 403 warn 文案 / :82-84 catch warn）、
  *   :95-118 assembleGrammarLayers（:104-107 cdnBase 多基展开）
@@ -81,9 +81,9 @@ import { realPptx } from './pptx-fixture';
  * 5. **CDPX-04 的 disabled 断言依赖延迟 mock**：resolving 只在 await 期间为真，瞬时 mock
  *    下窗口在 Playwright 首次轮询前即闭合 → 必须靠 fulfill 前延迟撑开窗口（默认 300ms；
  *    disabled 子情形提到 1500ms 以保证轮询窗口可观测——无延迟时该断言不可观测，禁断言）。
- * 6. **CDPX-04 缓存热子情形的观察窗**：缓存命中的重解析是零 fetch 的空操作，「无请求」
- *    只能靠观察窗证明——装置为「清缓存 + 再点一次」以第二次解析的 disabled→enabled
- *    转换作为窗口闭合信号（两次点击的请求序保证先发先到，故此刻总请求数即最终值）。
+ * 6. **CDPX-04 缓存热子情形钉的是「钮不得是空操作」**：「重新解析」走 force 通道绕开
+ *    版本缓存强制重解析——请求计数必 1→2，且版本行从首次解析值翻成新值（请求序版本值
+ *    装置：9.9.9 → 8.8.8）。仍是旧值 ⇒ 按钮是空操作 ⇒ 红；计数未增 ⇒ 未重发 ⇒ 红。
  * 7. **CDPX-11/12/16/17 的非法值不得拼进运行时 URL**：落盘值经 normalizeSettings 归位后
  *    运行时读的是归位后的值（loadSettings），故断言「缺省 base 被命中 + 非法域零命中」。
  * 8. **构建期单子包前置**：e2e 构建只注入 VV_GRAMMAR_CDN（ci.yml:211），未注入
@@ -501,7 +501,7 @@ test('CDPX-03：档位 default→unpkg 应用后重建——已打开文档不�
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
 });
 
-test('CDPX-04/缓存热：「重新解析」钮在版本缓存热时零 fetch（版本行仍显示旧版本 + 该 package.json URL 请求计数不增）', async ({
+test('CDPX-04/缓存热：「重新解析」钮绕开版本缓存强制重解析（计数 1→2 + 版本行翻成新值 + 缓存分段被覆盖写）', async ({
   page,
   request
 }) => {
@@ -511,8 +511,8 @@ test('CDPX-04/缓存热：「重新解析」钮在版本缓存热时零 fetch（
   await abortDefaultCdnLayer(page);
   const javaWasm = await (await request.get('/grammars/java.wasm')).body();
   // 请求序版本值：第 1 次请求 → 9.9.9；第 2 次 → 8.8.8；第 3 次 → 7.7.7。
-  // 「缓存热的重解析是否真的发了请求」由此变成可观测的取值差异：若缓存热那次真的
-  // 取了数，它会吃掉第 2 个版本号（8.8.8），随后那次只能拿到 7.7.7。
+  // 「强制重解析是否真的发了请求」由此变成可观测的取值差异：缓存热那次点击若真的
+  // 取了数，版本行会从 9.9.9 翻成 8.8.8（仍是 9.9.9 ⇒ 按钮是空操作 ⇒ 红）。
   await mockUnpkg(page, {
     hits: unpkgHits,
     javaWasm,
@@ -527,21 +527,22 @@ test('CDPX-04/缓存热：「重新解析」钮在版本缓存热时零 fetch（
   await expect(versionRow(page)).toContainText('9.9.9', { timeout: 30_000 });
   expect(pkgHits(), '首次解析的 package.json 请求数').toBe(1);
 
-  // 缓存热：点「重新解析」→ 零 fetch → 版本行仍显示旧版本（重取将翻成 8.8.8）
-  await refreshButton(page).click();
-  await expect(versionRow(page)).toContainText('9.9.9');
-  await expect(versionRow(page)).not.toContainText('8.8.8');
-  // 观察窗闭合：清缓存 + 再点一次（本次必发请求，取第 2 个版本号 8.8.8）——版本行
-  // 翻成 8.8.8 即窗口结束信号；此刻总请求数即最终值
-  await page.evaluate(() => localStorage.removeItem('vviewer:cdn-versions'));
+  // 缓存热：点「重新解析」→ force 通道绕开缓存强制重解析 → 必须发请求（计数 1→2）
+  // 且版本行翻成新值（8.8.8）——「按钮是空操作」即本条红
   await refreshButton(page).click();
   await expect(versionRow(page)).toContainText('8.8.8', { timeout: 30_000 });
-  // 终值判别：缓存热那次若发了请求，它会吃掉 8.8.8，末态应为 7.7.7 → 此处红
-  await expect(versionRow(page)).not.toContainText('7.7.7');
-  expect(
-    pkgHits(),
-    '缓存热时「重新解析」零 fetch（总请求数应为 2 = 首次解析 + 清缓存后那次；出现 3 即缓存未命中）'
-  ).toBe(2);
+  await expect(versionRow(page)).not.toContainText('9.9.9');
+  await expect
+    .poll(() => pkgHits(), { timeout: 30_000, message: '等待强制重解析的第二次 package.json 请求' })
+    .toBe(2);
+  // 成功重解析 → 该 profile 缓存分段被覆盖写（新值，不是首次解析的旧值）
+  const cache = await page.evaluate(() => {
+    const raw = localStorage.getItem('vviewer:cdn-versions');
+    return raw === null ? null : (JSON.parse(raw) as unknown);
+  });
+  expect(cache, '强制重解析成功后该 profile 缓存分段应被覆盖写为新解析值').toEqual({
+    unpkg: { count: 1, versions: ['8.8.8'] }
+  });
 });
 
 test('CDPX-04/清缓存后：清 localStorage 后「重新解析」触发第二次请求（计数 1→2）+ 版本行仍显示解析值', async ({

@@ -1,11 +1,12 @@
 // cdnProfiles.test.ts — settings.cdn 三作用面档位解析纯函数（spec C §3.2，Task 3）。
 // 纯 .ts vitest 直测（根 vitest 无 svelte 插件）：多基解析/四档 grammars URL 构造/
 // 两档 engines·foreign/custom 校验失败不静默吞/子包数解析/版本解析（mock fetch +
-// localStorage 缓存）。
+// localStorage 缓存，含 force 强制重解析通道：绕开缓存/成功覆盖写/失败删段）。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CDN_VERSIONS_CACHE_KEY,
   GRAMMAR_PACK_NAME,
+  clearCacheSegment,
   enginesHostOk,
   foreignBaseOk,
   grammarPackCount,
@@ -186,5 +187,43 @@ describe('resolveCdnPackVersions（unpkg/npmmirror 子包版本解析：缓存 +
     expect(await resolveCdnPackVersions('cn', 1)).toEqual(['9.9.9']);
     // 失败（404）且无缓存 → null
     expect(await resolveCdnPackVersions('cn', 2)).toBeNull();
+  });
+  it('force=true：绕开版本缓存强制重解析——成功覆盖写该 profile 分段，失败删除该 profile 分段', async () => {
+    // 请求序取值：第 1 次 1.0.1（首次解析写缓存）/ 第 2 次 2.0.1（force 重解析）/
+    // 第 3 次 500（force 重解析失败 → 删段）
+    let seq = 0;
+    const fetchMock = vi.fn(async () => {
+      seq += 1;
+      if (seq === 3) return new Response('', { status: 500 });
+      return new Response(JSON.stringify({ version: seq === 1 ? '1.0.1' : '2.0.1' }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    // 首次解析：走缓存路径（force 缺省）→ 写缓存
+    expect(await resolveCdnPackVersions('unpkg', 1)).toEqual(['1.0.1']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // force=true：跳过 readCache → 重新发请求 → 覆盖写该 profile 分段
+    expect(await resolveCdnPackVersions('unpkg', 1, true)).toEqual(['2.0.1']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(localStorage.getItem(CDN_VERSIONS_CACHE_KEY)!).unpkg).toEqual({ count: 1, versions: ['2.0.1'] });
+    // force=true 且解析失败 → null + 该 profile 分段被删除（陈旧缓存不得留存）
+    expect(await resolveCdnPackVersions('unpkg', 1, true)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const cache = JSON.parse(localStorage.getItem(CDN_VERSIONS_CACHE_KEY) ?? '{}') as {
+      unpkg?: { count: number; versions: string[] };
+    };
+    expect(cache.unpkg, '强制重解析失败后该 profile 的陈旧缓存分段必须删除').toBeUndefined();
+  });
+  it('clearCacheSegment：只删指定 profile 分段，其余分段原样保留', () => {
+    localStorage.setItem(
+      CDN_VERSIONS_CACHE_KEY,
+      JSON.stringify({ unpkg: { count: 1, versions: ['1.0.1'] }, cn: { count: 1, versions: ['9.9.9'] } })
+    );
+    clearCacheSegment('unpkg');
+    expect(JSON.parse(localStorage.getItem(CDN_VERSIONS_CACHE_KEY)!)).toEqual({
+      cn: { count: 1, versions: ['9.9.9'] }
+    });
+    // 段空 → 整键移除（不留「键在但无分段」的悬空态）
+    clearCacheSegment('cn');
+    expect(localStorage.getItem(CDN_VERSIONS_CACHE_KEY)).toBeNull();
   });
 });

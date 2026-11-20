@@ -9,7 +9,8 @@
 // （latest 重定向，实测 -L 200 + ACAO）；cn = npmmirror files 通道 latest tag（白名单
 // 申请中，落地前不可用——CdnSection 警示行承接）。版本解析固化（resolveCdnPackVersions）
 // 为信息面：设置 UI 显示解析值 + 手动重解析（结果缓存独立 localStorage 键，不扩
-// settings.cdn 钉死 6 字段集），解析失败回退重定向形态提示。
+// settings.cdn 钉死 6 字段集），解析失败回退重定向形态提示。「重新解析」钮走 force
+// 通道——绕开版本缓存强制重解析（缓存热时不得是空操作）。
 import { resolveForeignAssetBase } from './foreignAssets';
 
 /**
@@ -148,18 +149,55 @@ interface CdnVersionsCache {
  * localStorage 键（按 profile 分段，count 变化视为失配重新解析）。任一子包解析失败或
  * 无缓存即返回 null——UI 回退「重定向形态运行中」提示（运行时 URL 恒重定向形态，
  * 解析值仅供核对 latest 版本，不改变运行时 URL）。
+ *
+ * force 通道（D-2 修法 M3）：「重新解析」钮的语义是**强制重解析**，缓存热时不得是空
+ * 操作——force=true 跳过 readCache 直走 fetch 循环；成功则覆盖写该 profile 分段
+ * （writeCache 现有形态即「读全量 → 改一个分段 → 写回」，天然分段覆盖）；失败则删除
+ * 该 profile 分段（避免「UI 显示解析失败、下次切档回来却命中旧缓存显示旧版本」的
+ * 状态不一致）。force=false（缺省）行为逐字节不变——切档 $effect 仍走缓存优先语义。
  */
-export async function resolveCdnPackVersions(profile: 'unpkg' | 'cn', count: number): Promise<string[] | null> {
-  const cached = readCache(profile);
-  if (cached && cached.count === count) return cached.versions;
+export async function resolveCdnPackVersions(
+  profile: 'unpkg' | 'cn',
+  count: number,
+  force = false
+): Promise<string[] | null> {
+  if (!force) {
+    const cached = readCache(profile);
+    if (cached && cached.count === count) return cached.versions;
+  }
   const versions: string[] = [];
   for (let i = 1; i <= count; i++) {
     const v = await resolvePackVersion(profile, i);
-    if (v === null) return null;
+    if (v === null) {
+      // 强制重解析失败：删该 profile 分段（陈旧分段不得留存）
+      if (force) clearCacheSegment(profile);
+      return null;
+    }
     versions.push(v);
   }
   writeCache(profile, { count, versions });
   return versions;
+}
+
+/**
+ * 删除该 profile 的版本缓存分段（force 强制重解析失败时调用）。
+ * 段空则整键移除——不留「键在但无分段」的悬空态。写失败静默（信息面不阻断）。
+ */
+export function clearCacheSegment(profile: 'unpkg' | 'cn'): void {
+  try {
+    const raw = localStorage.getItem(CDN_VERSIONS_CACHE_KEY);
+    if (!raw) return;
+    const cache = JSON.parse(raw) as CdnVersionsCache;
+    if (!(profile in cache)) return;
+    delete cache[profile];
+    if (Object.keys(cache).length === 0) {
+      localStorage.removeItem(CDN_VERSIONS_CACHE_KEY);
+      return;
+    }
+    localStorage.setItem(CDN_VERSIONS_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // 缓存清理失败（脏 JSON/隐私模式）静默——信息面不阻断
+  }
 }
 
 function readCache(profile: string): { count: number; versions: string[] } | null {
