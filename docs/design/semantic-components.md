@@ -86,9 +86,15 @@
 
 | 通道 | 形态锚 | 适用 | 现状成员（穷举见下方表 1/表 2） |
 |---|---|---|---|
-| **错误卡** | `.vv-error-card`（title/detail/meta/actions 四段，app.css:154-164） | 渲染失败/加载失败等阻断性错误 | core dispatcher `showErrorCard`（packages/vviewer-core/src/dispatch/errorRenderer.ts:41-52）+ `errorRenderer` 兜底渲染器（:71-82）+ svelte:boundary failed 片段（AppShell.svelte:1264-1273 复用 `.vv-error-*` 视觉 + 「重载」） |
+| **错误卡** | `.vv-error-card`（title/detail/meta/actions 四段，app.css:154-164）；**inline 变体 `.vv-error-card--inline`**（行内展开，复用 `.vv-error-card` 视觉段；与浮层形态**同视觉语言、同文案来源（目录值）**，仅承载位置不同——行内而非内容区卡片） | 渲染失败/加载失败等阻断性错误；**来源级/记录级**的错误留痕（inline 变体，仍属错误卡通道，**不是第四类通道**） | core dispatcher `showErrorCard`（packages/vviewer-core/src/dispatch/errorRenderer.ts:41-52）+ `errorRenderer` 兜底渲染器（:71-82）+ svelte:boundary failed 片段（AppShell.svelte:1264-1273 复用 `.vv-error-*` 视觉 + 「重载」）；inline 变体 `.vv-error-card--inline` **登记待实现**（2026-11-21 登记，实施锚待 Task 12/13 回填——见下方登记条目） |
 | **确认卡** | `.vv-dl-confirm`（role=alertdialog，DownloadConfirmCard.svelte:33）；`.vv-sc-confirm`（设置中心脏态条，z 31）；`.vv-storage-confirm`（role=alertdialog 危险确认面板，StorageSection.svelte:271-275，accent/danger 描边） | 不可逆/大代价动作前置确认 | 组件卡三形态（下载确认门 / 设置脏态关闭确认 / 存储七分类清除与恢复出厂确认面板）+ 原生轻确认 8 处（表 2） |
 | **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1285）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1780 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:538-545）；读屏可达行 27 处穷举见表 1 |
+
+**登记条目：错误卡 inline 变体（§7 模板；2026-11-21 登记——「先登记后使用」，§0 规则 2）**
+
+| 类名/通道 | 宿主组件 | z-index 档 | OVERLAY 入册(是/否) | 关闭通道 | 机检载体 |
+|---|---|---|---|---|---|
+| `.vv-error-card--inline`（错误卡 inline 变体） | 树源行（`FileTree.svelte` 的 `.vv-tree-src` 内，行内展开）+ 挂载直连行（`MountsManager.svelte` 的 `.vv-mm-item` 内，行内展开）——**实施锚待 Task 12/13 回填** | 无（in-flow，**不新开档位**） | **否**（非浮层，不参与 Esc 优先级与移动端返回键判定） | 无独立关闭通道：由宿主触发钮切换展开/收起（同宿主既有折叠语义） | 待 Task 12/13 实现时回填（计划：e2e 锚 `.vv-error-card--inline` 展开态 + axe 扫描态）；**登记期无通用机检**，落 frontend-conventions.md §6 评审必查 A3 |
 
 **表 1：读屏可达通道成员（`role="status"` 25 处 + `aria-live="polite"` 2 处；rg 2026-11-19 复核穷举 + spec C Task 3 新增点 2026-11-14 同步登记 + spec D 评审 minor 新增点 2026-11-19 同步登记，新增点同步登记本表）**
 
@@ -132,8 +138,9 @@
 1. 阻断性错误走错误卡；一次性告知走状态条/toast；危险动作走确认卡——三类不得互相替代（错误不得静默降级为 toast，确认不得降级为 toast）。原生 `window.confirm` 仅限表 2 已登记的轻量删除/代价类动作，新组件卡类确认走组件形态不新增原生 confirm。
 2. 状态条/toast 文案为**事件时刻取值**（历史提示不随 locale 回写，见 frontend-conventions.md 已知边界 ③⑤）。
 3. 异步结果必须对读屏可达：容器 `role="status"` 或 aria-live（成员以表 1 为穷举单源，新增点同步登记）；下载进度另经 `aria-label` 双通道（DownloadProgressCard.svelte:39/53）。
+4. **错误卡的 inline 变体（`.vv-error-card--inline`）仍是错误卡通道的变体，不是第四类通道**：承载「来源级/记录级」错误的**常驻留痕**（错误发生后不随一次性提示消失）；与浮层形态同视觉语言、同文案来源（目录值），承载位置在行内展开。**不入 OVERLAY_SELECTOR**（非浮层）、**不新开 z-index 档**（in-flow，无 z-index）。留痕面与状态条/toast 的一次性提示**互补不互相替代**——前者是「错误仍在」的常驻证据，后者是「刚刚发生」的即时反馈。
 
-**机检载体**：role/aria 结构经 axe 面板态扫描（A11Y-02~09）与 valid-compile；文案经 CJK 三形态 lint（静态属性值臂拦非 t() 的 aria）；表 1/表 2 的**新增点核对**落 PR 必查清单第 2 条（axe 不扫动态注入时机）。
+**机检载体**：role/aria 结构经 axe 面板态扫描（A11Y-02~09）与 valid-compile；文案经 CJK 三形态 lint（静态属性值臂拦非 t() 的 aria）；表 1/表 2 的**新增点核对**落 PR 必查清单第 2 条（axe 不扫动态注入时机）；错误卡 inline 变体的机检锚（e2e 展开态 + axe 扫描态）随 Task 12/13 实现回填上方登记条目（登记期落 PR 必查清单第 3 条）。
 
 ## 5. 焦点环 token
 
@@ -168,3 +175,4 @@
 
 - 实读：`apps/web/src/lib/AppShell.svelte:649-664`（OVERLAY_SELECTOR 现值 11 类）、`:1264-1273`（boundary failed 片段）、`:1652-1773`（抽屉/toast/zen-exit z 值）、`apps/web/src/app.css:104/154-164/168/195/329/362/392-397/420-425/474-484/549-552/579/650/680/799`、`packages/vviewer-core/src/dispatch/errorRenderer.ts`（全文，内联样式 :22-30）、`DownloadConfirmCard.svelte:33`、`TabBarMenu.svelte:246-262`、`GlobalSearchPanel.svelte:252`、`DownloadProgressCard.svelte:39-60`、`packages/vviewer-markdown/src/markdown.css:78`。
 - rg 实测（2026-11-19 复核）：`z-index` 全仓（apps/web/src + packages，值域 1/20/25/30/31/32/50/60/90/100 全档定位，竖条钮档 5 已随 spec A 退役）；`role="status"` 25 处 DOM 点（rg 29 行含 4 条注释引用行——CdnSection.svelte:4/:16、DownloadProgressCard.svelte:60、FontsSection.svelte:150）+ `aria-live="polite"` 2 处（表 1 穷举口径）；`window.confirm` 8 处 + 裸 `confirm(` 1 处（表 2 穷举口径）；`svelte-ignore a11y-*` 依据注释五处；`OVERLAY_SELECTOR` 消费面（mountsManagerUi.test.ts:143-147 源码锚）。
+- 登记（非现状实测）：`.vv-error-card--inline` 错误卡 inline 变体的登记条目（2026-11-21）依据设计稿 `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §7.3.1 与实施计划 `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 9（p2-semantic-reg）——登记先于使用（§0 规则 2），实施锚与机检锚待 Task 12/13 回填。
