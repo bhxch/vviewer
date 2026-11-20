@@ -58,6 +58,7 @@
 | 字体预设源矩阵（npmmirror 中文源一键添加、403 失败形态的自然语义、源矩阵契约、LXGW URL 形态） | [fonts-preset-sources.md](fonts-preset-sources.md) | FNT-12~15、FNT-16~20（9 编号，续 FNT- 段） | 2026-11-19-e2e-strengthening.md §3.8 + 2026-11-12-cdn-packages-and-presets-design.md §3.3 |
 | 源级错误常驻留痕面（树源行错误徽标 + 行内详情块可复制、恢复后徽标消失、挂载行状态列常驻） | [source-error-surface.md](source-error-surface.md) | TSE-01~05（5） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §7（P2 常驻错误面）+ 计划 Task 14 |
 | 壳层目录视图（左栏树\|目录切换器、目录视图装配件、zen 目录入口、目录视图零污染） | [shell-toc.md](shell-toc.md) | TOC-01~07、TOC-08~10、mTOC-01~03（13 编号，续 TOC- 段） | 2026-11-12-shell-toc-and-collapse-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.1（P3 组一壳层缺口）+ 计划 Task 16 |
+| 触屏适配档案（auto/touch/desktop 三态、档案常显与加大目标、中缝把手热区升档 24px、滚动箭头 24×24） | [touch-profile.md](touch-profile.md) | TP-01~07、TP-08~09（9 编号） | 2026-11-12-touch-profile-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.2（P3 组一壳层缺口）+ 计划 Task 18 |
 
 上表 file-viewer 五计划流水线与 2026-11-07 残余批的八行来自两个来源批次：2026-11-04/07 的 file-viewer 五计划流水线（计划 1~5，spec `2026-11-04-file-viewer-integration-design.md`），以及 2026-11-07 残余批的新特性补强（残余 A1/A2/A4/A7/A8 等已落库修复的回归锚）；两批文档编号自成体系、与首轮测试点编号不连续，各文档第 1 节载明 spec/plan 出处与现状脚本。
 
@@ -66,6 +67,8 @@
 表末 `TSE-` 一行来自 2026-11-20/21 e2e 缺陷收官批的 **P2 常驻错误面**（spec `2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §7 + 计划 Task 14）：新起编号段 `TSE-`（Tree Source Error，与既有 `SRC-` 段不混用），钉红线 I「绝不静默截断」的**常驻承载**面——树源行错误徽标 + 行内详情块（可复制），以及挂载行状态列的持久化留痕。
 
 表末 `TOC-` 一行来自 2026-11-20/21 e2e 缺陷收官批的 **P3 组一壳层缺口**（spec `2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.1 + 计划 Task 16）：**新建域文档**（该域此前散在既有 spec 里、无域文档），收录既有 TOC-01~07 / mTOC-01~03 与本轮新增的 TOC-08~10（左栏视图零污染：目录条目数随源换 / 切文件后目录视图保持且树 hidden 保留实例 / 切回树后目录卸载）。TOC-08~10 的落定过程**暴露并修掉一处产品缺陷**（切文件时左栏目录视图被目录数据的瞬时空态静默踢回树视图）——修法与断言翻转面见该文档 §3.1。
+
+表末 `TP-` 一行来自同一批的 **P3 组一壳层缺口**（spec `2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.2 + 计划 Task 18）：**新建域文档**（该域此前散在 `b-touch-profile.spec.ts` 里、无域文档），收录既有 TP-01~07（触屏档案三态切换 / 档案常显 / 加大目标 / matchMedia 热更新）与本轮新增的 TP-08/09（触控目标断言）：TP-08 把标签栏滚动箭头 `.vv-tabbar-arrow` 的 **24×24 钉成现状锚**（用户裁决 5：只扩 `.vv-colhandle`，箭头放大会溢出/盖行），TP-09 钉中缝把手 `.vv-colhandle` 在触屏档案下热区 **6px → 24px**（WCAG 2.2 AA 2.5.8 底线档，视觉线宽不变）且强制桌面档仍 6px 的双档对照。TP-09 **限 chromium project 断**——把手只在 ≥901px 段可见，mobile 375px 下恒隐（理由与翻红路径实测见该文档 §2.1/§3.1/§3.3）。
 
 首轮之后落库的其余特性域文档（cdn-diagram-engines、code-scan-resilience、error-card-open-as、filetree-src-remove、grammar-spa-fallback、io-degrade-matrix、jsonl-degrade-chain、multiroot-file-channel、override-lang、quickopen-multisource、susp-verification、tab-actions-enrichment、workspace-enrichment）：出处与编号段见各文档头注与 §2 场景清单，不在此重复转录。
 

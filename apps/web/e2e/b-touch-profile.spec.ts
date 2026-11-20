@@ -1,10 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
-import { openDrawerIfNarrow } from './drawer';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 import { openMenu, openSubmenu } from './tabbar-menu';
 
 /**
- * 触屏档案 e2e 锚（TP-01..05，触屏适配 spec B §4，Task 4）：
+ * 触屏档案 e2e 锚（TP-01..09，触屏适配 spec B §4，Task 4 + P3 Task 18）：
  * - TP-01：auto 档双 project 分流——chromium（fine pointer）不吃档案 / mobile
  *   project（hasTouch）吃档案（计划探针实证 1：hasTouch 天然翻转 any-pointer:coarse）
  * - TP-02：设置三态切换翻转（spec §4 ①）——touch 档常显翻转 / desktop 档回收 +
@@ -18,14 +18,22 @@ import { openMenu, openSubmenu } from './tabbar-menu';
  *   落地的两个常显变体此前零 e2e 直证锚（评审 minor）
  * - TP-07：matchMedia change 热更新（外接键鼠切换 → data-touch 档案即时翻转）——
  *   spec §3.1 的运行时面（评审 minor：此前只证初始态）
+ * - TP-08：.vv-tabbar-arrow 24×24 现状锚（spec B 用户裁决 5：只扩 .vv-colhandle，
+ *   箭头维持 24×24——放大有溢出/盖行风险）
+ * - TP-09：.vv-colhandle 触控目标升档（**期望锚**）——触屏档案热区 ≥24px
+ *   （WCAG 2.2 AA 2.5.8 底线档）+ touch-action:none 保留 + 视觉线宽不变；
+ *   强制桌面档仍 6px（双档对照：升档由触屏档案门控，非全局改宽）
  *
  * 装置复用（不新造）：目录注入 openLocalDir（b-filetree-src-remove/b-sidebar-roots
  * 同款 __vvOpenDirImpl + webkitRelativePath 通道——先例均为文件内局部函数未导出，
  * 随例复制同款体）；设置管线 openSettings/gotoGroup/applySettings/closeSettings
- * （e2e/settings-center.ts）；抽屉 openDrawerIfNarrow（e2e/drawer.ts）；菜单
- * openMenu（e2e/tabbar-menu.ts，含 T13b 委托监听就绪锚）。CDP 触摸模拟独立 test
- * 隔离（计划探针实证 4：模拟有特征残留迹象，enable 不 disable、page 每 test 重建
- * 即隔离）；emulateMedia({pointer}) 通道弃用（1.64.0 翻不动 any-pointer，探针实证 3）。
+ * （e2e/settings-center.ts）；抽屉 openDrawerIfNarrow/closeDrawerIfOpened
+ * （e2e/drawer.ts）；菜单 openMenu（e2e/tabbar-menu.ts，含 T13b 委托监听就绪锚）。
+ * CDP 触摸模拟独立 test 隔离（计划探针实证 4：模拟有特征残留迹象，enable 不
+ * disable、page 每 test 重建即隔离）；emulateMedia({pointer}) 通道弃用（1.64.0 翻不动
+ * any-pointer，探针实证 3）。TP-08 的溢出装置（25 文件 + 25 tab）是
+ * b-tabbar-scroll.spec.ts 的 openOverflowTabs 副本——该装置未导出且 spec 之间禁
+ * 互导（计划 Task 38 的 eslint 守卫），故域内复制（见下）。
  */
 
 /** 应用就绪锚（b-sidebar-roots waitAppMounted 同款）：openLocalDir 的
@@ -66,6 +74,60 @@ async function selectTouchMode(page: Page, mode: 'auto' | 'touch' | 'desktop'): 
   await page.getByLabel('触屏适配模式').selectOption(mode);
   await applySettings(page);
   await closeSettings(page);
+}
+
+// ---------- TP-08 溢出装置（域内副本；源装置在 b-tabbar-scroll.spec.ts，未导出） ----------
+
+/** 25 枚溢出文件（零补零名，两两互不为子串——树行 hasText 定位无歧义）。25 枚是
+ * 既有实测档（桌面 1280 视口 15 枚实测仅溢出 374px，余量不足；b-tabbar-scroll
+ * 同款注释）。 */
+const OVF_FILES = Array.from({ length: 25 }, (_, i) => `ovf-${String(i + 1).padStart(2, '0')}.txt`);
+
+/** 精确名 tab 定位（b-tabbar-scroll 同款：.vv-tab-name 锚定，根 textContent 含 ✕） */
+function tabNamed(page: Page, name: string): Locator {
+  return page.locator('.vv-tab').filter({
+    has: page.locator('.vv-tab-name', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) })
+  });
+}
+
+/** 目录注入（25 文件同源；产生 1 个「ovf」目录 tab + 树行） */
+async function injectOverflowDir(page: Page): Promise<void> {
+  await page.evaluate((names) => {
+    const files = names.map((name) => {
+      const f = new File(['ovf body\n'], name, { type: 'text/plain' });
+      Object.defineProperty(f, 'webkitRelativePath', { value: `ovf/${name}` });
+      return f;
+    });
+    return (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl(files);
+  }, OVF_FILES);
+  await expect(page.locator('.vv-tree-row').first()).toBeVisible();
+}
+
+/** 树行点击开文件 tab（≤900px 抽屉断点适配，b-tabbar-scroll openFileTab 同款） */
+async function openFileTab(page: Page, name: string): Promise<void> {
+  const drawer = await openDrawerIfNarrow(page);
+  await page.locator('.vv-tree-row', { hasText: name }).click();
+  await closeDrawerIfOpened(page, drawer);
+  await expect(tabNamed(page, name)).toBeVisible();
+}
+
+/** 置 tab 条 scrollLeft（滚动事件照常派发 → 箭头可见性重算；浏览器自行 clamp） */
+const setTabScrollLeft = (page: Page, v: number): Promise<void> =>
+  page.evaluate(
+    (val) => {
+      (document.querySelector('.vv-tabbar-tabs') as HTMLElement).scrollLeft = val;
+    },
+    v
+  );
+
+/** 溢出装置：注入 + 连开 25 文件 tab（+目录 tab = 26），回卷最左（连开时的激活滚入
+ * 会把 scrollLeft 带到最右端，不回卷则右箭头在滚定态恒不可见）。 */
+async function openOverflowTabs(page: Page): Promise<void> {
+  await waitAppMounted(page);
+  await injectOverflowDir(page);
+  for (const name of OVF_FILES) await openFileTab(page, name);
+  await expect(page.locator('.vv-tab')).toHaveCount(OVF_FILES.length + 1);
+  await setTabScrollLeft(page, 0);
 }
 
 test.describe('触屏档案（TP-01..07，spec B §4）', () => {
@@ -248,4 +310,59 @@ test('TP-07：matchMedia change 热更新——外接键鼠切换后 data-touch 
   // 再开 → 档案回归（双向热更新）
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+});
+
+test('TP-08：.vv-tabbar-arrow 24×24 现状锚——溢出时滚动箭头维持 24px 触控目标（用户裁决 5：只扩 .vv-colhandle，箭头不放大）', async ({
+  page
+}) => {
+  // 箭头由 {#if vis.left} / {#if vis.right} 条件挂载（TabBar.svelte:522/621），
+  // 仅在 tab 条溢出时出现 → 必须先造溢出（openOverflowTabs 域内副本）
+  await openOverflowTabs(page);
+  const arrowR = page.locator('.vv-tabbar-arrow[data-side="right"]');
+  await expect(arrowR).toBeVisible();
+  // 声明值 24×24（app.css:581-584）+ 渲染盒 24×24（button 的 UA box-sizing
+  // 为 border-box → 1px 边框含在 24px 内，两值合一）
+  await expect(arrowR).toHaveCSS('width', '24px');
+  await expect(arrowR).toHaveCSS('height', '24px');
+  const box = await arrowR.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.width).toBe(24);
+  expect(box!.height).toBe(24);
+});
+
+test('TP-09：.vv-colhandle 触摸档热区 ≥24px（视觉线宽不变）+ 强制桌面档仍 6px 双档对照', async ({
+  page
+}, testInfo) => {
+  testInfo.skip(
+    testInfo.project.name !== 'chromium',
+    '仅 chromium project 可断：把手的 display:block 只在 @media (min-width:901px) 段内（app.css:371-381），mobile 375px 下恒 display:none（探针实测：rect 0×0）——用例级取舍，非规则豁免'
+  );
+  await waitAppMounted(page);
+  const handles = page.locator('.vv-colhandle');
+  // 左右各一个把手（AppShell.svelte:1626 左树 / :1655 右属性栏；两侧同款 CSS）
+  await expect(handles).toHaveCount(2);
+
+  // ① 强制触屏档：热区 6px → 24px（WCAG 2.2 AA 2.5.8 目标尺寸底线档）
+  await selectTouchMode(page, 'touch');
+  await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+  for (const h of await handles.all()) {
+    await expect(h).toBeVisible();
+    const box = await h.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(24);
+    // 基态 touch-action:none 保留（触屏拖拽不被滚动接管）
+    await expect(h).toHaveCSS('touch-action', 'none');
+    // 视觉线宽不变：2px 线仍在 ::after（left:2px）——热区向右生长，视觉线不动
+    await expect(h).toHaveCSS('width', '2px', { pseudo: 'after' });
+    await expect(h).toHaveCSS('left', '2px', { pseudo: 'after' });
+  }
+
+  // ② 强制桌面档：热区回落 6px 基态（证明升档由触屏档案门控，而非全局改宽）
+  await selectTouchMode(page, 'desktop');
+  await expect(page.locator('html')).not.toHaveAttribute('data-touch');
+  for (const h of await handles.all()) {
+    const box = await h.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBe(6);
+  }
 });
