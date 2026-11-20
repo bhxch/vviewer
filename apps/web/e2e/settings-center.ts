@@ -26,7 +26,15 @@ export async function openSettings(page: Page): Promise<void> {
   await expect(page.locator(SETTINGS_ROOT)).toBeVisible();
 }
 
-/** 左导航切组（按钮文案即组名：外观/字体/图表/布局/搜索与排除/自动刷新/计算/存储与数据/关于） */
+/**
+ * 左导航切组（按钮文案即组名：外观/语言与辅助功能/字体/代码视图/图表/打开方式/
+ * Markdown/布局/搜索与排除/自动刷新/计算/存储与数据/网络资源/关于——共十四组，
+ * spec §2 定稿序）。
+ *
+ * 注：组名随 locale 变（重开面板才翻英）——**跨 locale 的定位**改用导航按钮的
+ * data-gid 稳定标识符（见 ./settings-groups 的 SETTINGS_GROUP_IDS）；本助手按
+ * 组名定位，仅供 zh locale 用例使用。
+ */
 export async function gotoGroup(page: Page, label: string): Promise<void> {
   await page.locator('.vv-sc-navitem', { hasText: label }).click();
 }

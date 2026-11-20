@@ -55,8 +55,8 @@
 | 行内盖 | 1 | `.vv-tabbar-arrow`（app.css:552）；tab 滚动渐隐上的箭头（app.css:549-552） | 容器内局部盖序 |
 | 抽屉带 | 20 | `.vv-side` 抽屉态（AppShell.svelte:1541）、`.vv-right` ≤600px 抽屉态（:1670）、`.vv-drawer-toggle`（:1765）、`.vv-right-toggle`（:1766）、`.vv-dl-progress` / `.vv-dl-confirm`（app.css:168/195，查看器内 absolute） | 压过 ArtPlayer `.art-video`（上游 absolute z-index:10）——PWA-09/2、MEDIA-11 修复口径 |
 | zen 浮钮 | 25 | `.vv-zen-exit`（AppShell.svelte:1772，≤900px 断点块内）、`.vv-zen-toc-btn`（AppShell.svelte:1786，全断点通用） | 刻意低于面板层 30：面板在场时返回键先关面板的视觉一致；zen 目录入口浮钮（spec A Task 4）与退出钮语义同层，禁新开档位 |
-| 面板层 | 30 | overlay 族：`.vv-settings-center`（SettingsCenter.svelte:526）、`.vv-mounts-manager`（MountsManager.svelte:651）、`.vv-gsearch`（GlobalSearchPanel.svelte:325）、`.vv-quickopen`（QuickOpenPanel.svelte:208）、`.vv-wscreate-panel`（app.css:474-477）、`.vv-wspanel`（app.css:484）、`.vv-status-picker`（app.css:680）、`.vv-git-blame-pop`（app.css:799） | 同位面板/浮层/拾取器基准档 |
-| 确认/模态 | 31 / 32 | `.vv-sc-confirm` 31（SettingsCenter.svelte:727）、`.vv-sc-modal` 32（:745） | 面板层之上的次级弹层 |
+| 面板层 | 30 | overlay 族：`.vv-settings-center`（SettingsCenter.svelte:530）、`.vv-mounts-manager`（MountsManager.svelte:651）、`.vv-gsearch`（GlobalSearchPanel.svelte:325）、`.vv-quickopen`（QuickOpenPanel.svelte:208）、`.vv-wscreate-panel`（app.css:474-477）、`.vv-wspanel`（app.css:484）、`.vv-status-picker`（app.css:680）、`.vv-git-blame-pop`（app.css:799） | 同位面板/浮层/拾取器基准档 |
+| 确认/模态 | 31 / 32 | `.vv-sc-confirm` 31（SettingsCenter.svelte:731）、`.vv-sc-modal` 32（:749） | 面板层之上的次级弹层 |
 | chrome 条 | 50 | `.vv-chrome-off` / `.vv-chrome-temp`（app.css:392/397） | 标签栏隐藏后的临时条 |
 | 通知/搜索 | 60 | `.vv-toast`（AppShell.svelte:1802）、`.vv-search-panel`（app.css:329） | 瞬态告知与搜索条 |
 | 菜单 | 90 | `.vv-tabctx`（app.css:650）、`.vv-chromemenu`（app.css:420）、`.vv-tbmenu-pop`（app.css:579） | 瞬态操作面，不被任何浮层压住 |
@@ -110,7 +110,7 @@
 | MountsManager.svelte:758 / :913 | 组② 直连行探测回显 / 表单探测回显 |
 | MountsManager.svelte:768 | 组② 直连行**探测失败留痕详情块**（错误卡 inline 变体，aria-live="polite"） |
 | FileTree.svelte:200 | 树源行**源加载失败留痕详情块**（错误卡 inline 变体，aria-live="polite"） |
-| SettingsCenter.svelte:368 / :444 | 脏态提示 / JSON 视图校验警示 |
+| SettingsCenter.svelte:371 / :448 | 脏态提示 / JSON 视图校验警示 |
 | AppearanceSection.svelte:440 / :454 / :480 | 亮槽警示 / 暗槽警示 / 导入错误摘要 |
 | FontsSection.svelte:479 / :533 | 字体操作提示（note）/ 网络字体错误行 |
 | CdnSection.svelte:100 / :144 / :169 | 网络资源节 custom 地址实时校验错误行（grammars / engines / foreign 三处同文案双用） |

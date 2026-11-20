@@ -14,10 +14,14 @@ import {
   openSettings,
   SETTINGS_ROOT
 } from './settings-center';
+import { readSettingsGroupIds, SETTINGS_GROUP_IDS } from './settings-groups';
 
 /**
  * b-settings-center 统一设置中心冒烟（settings center spec 2026-10-19，plan Task 5）：
  * - SC-01 骨架与双入口：⋯ 菜单「设置」/Ctrl+, 开合、十四组定稿序、切组、Esc 关闭
+ *   （组序断言 2026-11-20 P3 Task 19 翻转：由手写中文组名数组改为导航按钮
+ *    data-gid 稳定 id 序列——组名随 locale 变、id 不变；翻转面见用例内注释，
+ *    域文档 docs/e2e/settings-center.md 待 SC-20/21 任务创建后登记）
  * - SC-02 表单↔JSON 双视图：表单改动即时反映 JSON、非法 JSON 阻断（停留标错+
  *   文本不丢+应用拦截）、合法 JSON 应用落盘
  * - SC-03 应用订阅链三线生效：外观+字体+布局一次提交（订阅链 diff 注入语义）；
@@ -64,28 +68,21 @@ test.describe('b-settings-center 统一设置中心', () => {
     await expect(root).toBeVisible();
     await expect(page.getByRole('dialog', { name: '设置' })).toBeVisible();
 
-    // 定稿序（spec §2）+「代码视图」（自动换行）插在字体之后、「打开方式」（默认渲染器
-    // 偏好）插在图表之后、「语言与辅助功能」（i18n 基建，i18n-locale spec）插在
-    // 外观之后、「网络资源」（spec C §3.2，Task 3——十二→十三组为 D20 明示翻转）插在
-    // 存储与数据之后 + markdown 组插在打开方式之后（spec D §3.1，十三→十四组为
-    // spec D 明示翻转——D20 先例同款） + 默认外观组激活
-    const labels = await page.locator('.vv-sc-navitem').allTextContents();
-    expect(labels).toEqual([
-      '外观',
-      '语言与辅助功能',
-      '字体',
-      '代码视图',
-      '图表',
-      '打开方式',
-      'Markdown',
-      '布局',
-      '搜索与排除',
-      '自动刷新',
-      '计算',
-      '存储与数据',
-      '网络资源',
-      '关于'
-    ]);
+    // 定稿序（spec §2）按**稳定标识符**断言：导航按钮挂 data-gid={g.id}（组名随
+    // locale 变，id 不变——frontend-conventions §3.3 非显示用途取稳定标识符）。
+    // 期望 id 序列落 e2e 侧独立清单（./settings-groups 的 SETTINGS_GROUP_IDS），
+    // 与产品组表（SettingsCenter.svelte 内的局部常量）互不引用——新增/换序分组
+    // 必须人工同步清单，本断言随即翻红，不会静默漂移。
+    //
+    // 翻转面（2026-11-20 P3 Task 19，**有意翻转**，D20 口径登记在案的先例）：原断言
+    // 是手写中文组名数组 toEqual([…14 项])——组名随 locale 变（重开面板才翻英）、
+    // 且与产品组表双写；现改为 data-gid 序列断言（id 数组）。组序依据不变：
+    // 「语言与辅助功能」插在外观之后、「代码视图」（自动换行）插在字体之后、
+    // 「打开方式」（默认渲染器偏好）插在图表之后、「网络资源」（spec C §3.2，Task 3
+    // ——十二→十三组为 D20 明示翻转）插在存储与数据之后、markdown 组插在打开方式
+    // 之后（spec D §3.1，十三→十四组为 D20 明示翻转——D20 先例同款） + 默认外观组激活
+    const gids = await readSettingsGroupIds(page);
+    expect(gids).toEqual([...SETTINGS_GROUP_IDS]);
     await expect(page.locator('.vv-sc-navitem.active')).toHaveText('外观');
 
     // 切组：字体节表单在位（节组件按注册表激活渲染）

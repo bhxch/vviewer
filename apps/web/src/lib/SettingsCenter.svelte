@@ -64,6 +64,9 @@
   // 之后）。组名走 t()（域 C 抽取，Task 6）——挂载期取当下 locale（与 Task 3
   // languageA11y 先例同形：持久化 locale 重载后随启动接线翻英；会话中切语言组名不
   // 就地重渲，节内容模板 t() 响应式）
+  // 组 id 是**稳定标识符**（非显示用途）：左导航按钮挂 data-gid={g.id}，供 e2e
+  // 按 id 读组序/定位分组——组名随 locale 变，判别与断言一律取 id
+  // （frontend-conventions §3.3「非显示用途一律用稳定标识符」）。
   const groups: SettingsGroup[] = [
     { id: 'appearance', label: t('settings.nav.appearance'), content: AppearanceSection },
     { id: 'languageA11y', label: t('settings.nav.languageA11y'), content: LanguageA11ySection },
@@ -381,6 +384,7 @@
           type="button"
           class="vv-sc-navitem"
           class:active={g.id === activeId}
+          data-gid={g.id}
           aria-current={g.id === activeId ? 'true' : undefined}
           onclick={() => (activeId = g.id)}
         >
