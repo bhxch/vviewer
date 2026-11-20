@@ -391,7 +391,11 @@ async function create(gen: number): Promise<HighlightClient> {
   // 子包层）。档位变更经 recreateHighlightClient() 重建（本函数以新代际号重跑）。
   const cdnBases = resolveGrammarCdnBases(loadSettings(), import.meta.env.VV_GRAMMAR_CDN ?? '');
   if (cdnBases === null) {
-    // custom 档校验失败：CDN 层缺席 + warn 留痕（不静默吞——UI 错误态在设置节）
+    // 防御性保留（应用链路不可达）：非法 custom 值先经 loadSettings → normalizeSettings
+    // 归位为空串（stores/settings.ts:342，形态校验失败即归空，防手改 localStorage 注入
+    // 畸形 URL），resolveGrammarCdnBases 因此走「custom + 空串」分支回落构建期缺省
+    // base（cdnProfiles.ts:109），不产生 null。故此处 warn 不是「校验失败」的常态留痕，
+    // 而是绕过归位防线时的兜底（CDN 层缺席 + 留痕）。归位防线不可移除。
     console.warn('[vviewer] custom grammar CDN bases failed validation; CDN layer omitted');
   }
   const serverBase = loadLastServer()?.baseUrl ?? null;
