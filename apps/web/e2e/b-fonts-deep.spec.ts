@@ -82,6 +82,45 @@ async function submitFontUrl(page: Page, url: string, name?: string): Promise<vo
   await page.locator('form.vv-settings-add').locator('button[type="submit"]').click();
 }
 
+/**
+ * IndexedDB `fonts` store 直读（**载入状态落库**判据——D-4；spec 之间不得互相
+ * import，故 helper 就地内联；不带版本号 open——以显式版本号 open 会创建/钳死
+ * 库版本，产品库 v5 见 apps/web/src/lib/stores/session.ts:74-92）。
+ */
+function readFontLoadStates(page: Page): Promise<{ name: string; loadState?: string }[]> {
+  return page.evaluate(
+    () =>
+      new Promise<{ name: string; loadState?: string }[]>((resolve) => {
+        const done = (v: { name: string; loadState?: string }[]): void => resolve(v);
+        try {
+          const req = indexedDB.open('vviewer');
+          req.onerror = () => done([]);
+          req.onblocked = () => done([]);
+          req.onsuccess = () => {
+            const d = req.result;
+            try {
+              const all = d.transaction('fonts', 'readonly').objectStore('fonts').getAll();
+              all.onsuccess = () => {
+                done(
+                  (all.result as Array<Record<string, unknown>>).map((r) => ({
+                    name: String(r.name ?? ''),
+                    loadState: typeof r.loadState === 'string' ? r.loadState : undefined
+                  }))
+                );
+                d.close();
+              };
+              all.onerror = () => done([]);
+            } catch {
+              done([]);
+            }
+          };
+        } catch {
+          done([]);
+        }
+      })
+  );
+}
+
 /** 字号输入（onchange 提交语义：fill 后回车才进草稿——同 b-fonts 冒烟手法）。 */
 async function commitSize(page: Page, ariaLabel: string, value: string): Promise<void> {
   const inp = page.locator(`input[aria-label="${ariaLabel}"]`);
@@ -598,7 +637,7 @@ test.describe('b-fonts-deep css 预设在线语义（spec C §3.3，Task 5）', 
   // 同 b-fonts 预设 describe：mock 源屏蔽 SW（route 拦截确定性）
   test.use({ serviceWorkers: 'block' });
 
-  test('FNT-11 css 预设断网回退缺省（自然语义）：css 源 404 → 添加成功、link 在位、零 FontFace 注册、在线标注', async ({
+  test('FNT-11 css 预设断网回退缺省（自然语义）：css 源 404 → 添加成功、link 在位、零 FontFace 注册、在线标注 + 载入失败徽标', async ({
     page
   }) => {
     test.setTimeout(60_000);
@@ -621,5 +660,15 @@ test.describe('b-fonts-deep css 预设在线语义（spec C §3.3，Task 5）', 
       .locator('.vv-settings-font', { has: page.locator('.vv-settings-font-name', { hasText: /^Noto Serif SC$/ }) })
       .filter({ has: page.locator('input[type="checkbox"]') });
     await expect(recRow.getByText('在线字体')).toBeVisible();
+    // D-4 翻转面（css 通道失败**可见**）：行状态徽标落「载入失败」——添加仍成功
+    // （用户裁决「补可见面，不阻塞添加」），但「压根没拉到」不再静默
+    await expect(recRow.locator('.vv-settings-font-status')).toHaveText(/载入失败/, { timeout: 20_000 });
+    // 记录落库且载入状态为 error（落库判据直读 IndexedDB，不复用列表 DOM）
+    await expect
+      .poll(
+        async () => (await readFontLoadStates(page)).filter((r) => r.name === 'Noto Serif SC'),
+        { timeout: 20_000 }
+      )
+      .toEqual([expect.objectContaining({ name: 'Noto Serif SC', loadState: 'error' })]);
   });
 });

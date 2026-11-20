@@ -224,6 +224,11 @@ export const messages = {
   'settings.fonts.deleteConfirm': '删除网络字体「{name}」？',
   'settings.fonts.removedWithFallback': '已删除「{name}」，{slots}槽已回落默认字体',
   'settings.fonts.removed': '已删除「{name}」',
+  // —— css 型载入状态徽标（D-4 载入状态可见面；「未探测」≠「已就绪」）——
+  'settings.fonts.loadState.pending': '载入中',
+  'settings.fonts.loadState.ready': '已载入',
+  'settings.fonts.loadState.error': '载入失败',
+  'settings.fonts.loadState.unknown': '未探测',
 
   // —— 字体预设 label（settings.fonts.preset.*：fonts.ts 清单 label 键化——Task 10
   //    域 G；value（family 名）是存入 settings 的数据值不翻译，label 双侧同键；

@@ -104,7 +104,7 @@
 | MountsManager.svelte:636 / :774 | 组① 挂载行探测回显 / 组② 直连探测回显 |
 | SettingsCenter.svelte:368 / :444 | 脏态提示 / JSON 视图校验警示 |
 | AppearanceSection.svelte:440 / :454 / :480 | 亮槽警示 / 暗槽警示 / 导入错误摘要 |
-| FontsSection.svelte:431 / :480 | 字体操作提示（note）/ 网络字体错误行 |
+| FontsSection.svelte:479 / :533 | 字体操作提示（note）/ 网络字体错误行 |
 | CdnSection.svelte:98 / :142 / :167 | 网络资源节 custom 地址实时校验错误行（grammars / engines / foreign 三处同文案双用） |
 | StorageSection.svelte:285 / :295 | 清除操作提示 / 用量统计中 |
 | AboutSection.svelte:96 / :174 / :190 | 版本不一致警示 / 用量行 / 持久化结果 |
@@ -125,7 +125,7 @@
 | WorkspaceList.svelte:56 | 工作区删除 |
 | AppearanceSection.svelte:176 | 导入代码主题删除 |
 | AppearanceSection.svelte:244 | 导入图标主题删除 |
-| FontsSection.svelte:239 | 网络字体删除 |
+| FontsSection.svelte:287 | 网络字体删除 |
 
 **规则**：
 

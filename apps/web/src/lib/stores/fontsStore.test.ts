@@ -12,7 +12,9 @@ import {
   deleteFont,
   listFontRecords,
   loadEnabledFontFaces,
+  normalizeFontRecord,
   setEnabledFont,
+  subscribeFontRecords,
   withQuotaGuidance,
   type FontRecord
 } from './fontsStore';
@@ -397,5 +399,113 @@ describe('css 切片字体通道（spec C §3.3，Task 4；css 型不做离线�
     // 幂等：重复恢复不产生重复节点
     await loadEnabledFontFaces();
     expect(document.querySelectorAll(`[id="vv-font-css-${rec2.id}"]`).length).toBe(1);
+  });
+});
+
+describe('css 型载入状态可见面（D-4：loadState 落库 + link load/error 监听 + 先读后写）', () => {
+  /** 派发 link 的 load/error 事件（jsdom 不加载样式表——事件手动派发）。 */
+  function fireLinkEvent(rec: FontRecord, type: 'load' | 'error'): void {
+    const link = document.getElementById(`vv-font-css-${rec.id}`);
+    expect(link).not.toBeNull();
+    link!.dispatchEvent(new Event(type));
+  }
+
+  it('添加即落 pending（添加仍成功，不阻塞——补可见面不阻塞添加）', async () => {
+    const rec = await addCssFont('https://a.test/f.css', 'Css');
+    expect(rec.loadState).toBe('pending');
+    expect((await listFontRecords())[0]!.loadState).toBe('pending');
+  });
+
+  it('link 的 error 事件 → 落库 loadState=error（源 403/404 不再静默）', async () => {
+    const rec = await addCssFont('https://a.test/f.css', 'Css');
+    fireLinkEvent(rec, 'error');
+    await vi.waitFor(async () => {
+      expect((await listFontRecords())[0]!.loadState).toBe('error');
+    });
+  });
+
+  it('link 的 load 事件 → 落库 loadState=ready', async () => {
+    const rec = await addCssFont('https://a.test/f.css', 'Css');
+    fireLinkEvent(rec, 'load');
+    await vi.waitFor(async () => {
+      expect((await listFontRecords())[0]!.loadState).toBe('ready');
+    });
+  });
+
+  it('回写不覆盖并发变更：事件到达前用户停用字体 → enabled 不被插入时的旧快照回滚', async () => {
+    const rec = await addCssFont('https://a.test/f.css', 'Css');
+    const link = document.getElementById(`vv-font-css-${rec.id}`)!;
+    await setEnabledFont(rec.id, false); // 用户停用（enabled=false 先落库）
+    link.dispatchEvent(new Event('error')); // 迟到的 error 事件
+    await vi.waitFor(async () => {
+      const cur = (await listFontRecords())[0]!;
+      expect(cur.loadState).toBe('error');
+      expect(cur.enabled).toBe(false); // 未被旧快照覆盖回 true
+    });
+  });
+
+  it('记录已删除后事件回写跳过（不复活死记录、不抛错）', async () => {
+    const rec = await addCssFont('https://a.test/f.css', 'Css');
+    const link = document.getElementById(`vv-font-css-${rec.id}`)!;
+    await deleteFont(rec.id);
+    link.dispatchEvent(new Event('error'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await listFontRecords()).toEqual([]);
+  });
+
+  it('订阅面：载入状态回写后通知消费方（列表徽标即时更新）；退订后不再通知', async () => {
+    const seen: FontRecord[] = [];
+    const off = subscribeFontRecords((r) => seen.push(r));
+    const rec = await addCssFont('https://a.test/f.css', 'Css');
+    fireLinkEvent(rec, 'load');
+    await vi.waitFor(() => {
+      expect(seen.some((r) => r.id === rec.id && r.loadState === 'ready')).toBe(true);
+    });
+    off();
+    const before = seen.length;
+    fireLinkEvent(rec, 'error');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen).toHaveLength(before);
+  });
+
+  it('normalizeFontRecord：旧记录无 loadState → 未探测（不得默认 ready）；非法值归未探测；非 css 型不带 loadState', () => {
+    const legacy: FontRecord = {
+      id: 'font:legacy',
+      name: 'Legacy',
+      family: 'Legacy',
+      kind: 'css',
+      size: 0,
+      enabled: true,
+      addedAt: 1
+    };
+    expect(normalizeFontRecord(legacy).loadState).toBeUndefined();
+    const bogus = { ...legacy, loadState: 'weird' } as unknown as FontRecord;
+    expect(normalizeFontRecord(bogus).loadState).toBeUndefined();
+    expect('loadState' in normalizeFontRecord(bogus)).toBe(false);
+    const urlRec: FontRecord = { ...legacy, kind: 'url', loadState: 'ready' };
+    expect(normalizeFontRecord(urlRec).loadState).toBeUndefined();
+    expect(normalizeFontRecord({ ...legacy, loadState: 'ready' }).loadState).toBe('ready');
+  });
+
+  it('启停=重新探测：重新启用落 pending；停用归未探测（样式表已随 link 移除）', async () => {
+    const rec = await addCssFont('https://a.test/f.css', 'Css');
+    fireLinkEvent(rec, 'error');
+    await vi.waitFor(async () => {
+      expect((await listFontRecords())[0]!.loadState).toBe('error');
+    });
+    await setEnabledFont(rec.id, false);
+    expect((await listFontRecords())[0]!.loadState).toBeUndefined();
+    await setEnabledFont(rec.id, true);
+    expect((await listFontRecords())[0]!.loadState).toBe('pending');
+  });
+
+  it('启动恢复=重新探测：css 项恢复后状态落 pending（上次会话结论不跨会话固化）', async () => {
+    const rec = await addCssFont('https://a.test/f.css', 'Css');
+    fireLinkEvent(rec, 'error');
+    await vi.waitFor(async () => {
+      expect((await listFontRecords())[0]!.loadState).toBe('error');
+    });
+    await loadEnabledFontFaces();
+    expect((await listFontRecords())[0]!.loadState).toBe('pending');
   });
 });

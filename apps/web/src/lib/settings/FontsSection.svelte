@@ -30,6 +30,8 @@
     listFontRecords,
     setEnabledFont,
     stemOf,
+    subscribeFontRecords,
+    type FontLoadState,
     type FontRecord
   } from '../stores/fontsStore';
   import { FONT_PRESETS, type WebFontPreset, type WebFontPresetSource } from '../fontPresets';
@@ -92,6 +94,52 @@
       .then((rs) => (fontRecords = rs))
       .catch(() => (fontRecords = []));
   });
+
+  $effect(() => {
+    // 载入状态回写通知（D-4）：css 型 link 的 load/error 事件异步回写 loadState →
+    // 行状态徽标即时更新（落库判据仍以 IndexedDB 为准，此处只同步展示面）
+    const unsubscribe = subscribeFontRecords((updated) => {
+      fontRecords = fontRecords.map((r) => (r.id === updated.id ? updated : r));
+    });
+    return unsubscribe;
+  });
+
+  /** css 型载入状态徽标文案键（四态字面量联合——键集收窄后 t() 的占位符元组
+   *  推导为「无占位符」，故免传参）。 */
+  type LoadStateKey =
+    | 'settings.fonts.loadState.pending'
+    | 'settings.fonts.loadState.ready'
+    | 'settings.fonts.loadState.error'
+    | 'settings.fonts.loadState.unknown';
+
+  /** css 型载入状态徽标文案键（缺省=未探测——**不得默认当 ready**：那会把
+   * 「从没探测过」误报成「已就绪」）。 */
+  function loadStateKey(state: FontLoadState | undefined): LoadStateKey {
+    switch (state) {
+      case 'pending':
+        return 'settings.fonts.loadState.pending';
+      case 'ready':
+        return 'settings.fonts.loadState.ready';
+      case 'error':
+        return 'settings.fonts.loadState.error';
+      default:
+        return 'settings.fonts.loadState.unknown';
+    }
+  }
+
+  /** 状态字形（状态不靠颜色单独承载——字形 + 文案双通道；字形对读屏隐藏）。 */
+  function loadStateGlyph(state: FontLoadState | undefined): string {
+    switch (state) {
+      case 'pending':
+        return '…';
+      case 'ready':
+        return '✓';
+      case 'error':
+        return '⚠';
+      default:
+        return '○';
+    }
+  }
 
   /** 字体槽 picker（字体系统 spec §4）：选「自定义…」只展开手输框不改值；
    * 选默认/预设收起手输框并写 draft + touch。 */
@@ -445,6 +493,11 @@
               <span class="vv-settings-font-name" title={rec.name}>{rec.name}</span>
             </label>
             <span class="vv-settings-font-size">{rec.kind === 'css' ? t('settings.fonts.presetWeb.onlineTag') : formatFontSize(rec.size)}</span>
+            {#if rec.kind === 'css'}
+              <span class="vv-settings-font-status" data-load-state={rec.loadState ?? 'unknown'}
+                ><span aria-hidden="true">{loadStateGlyph(rec.loadState)}</span>{t(loadStateKey(rec.loadState))}</span
+              >
+            {/if}
             <button
               type="button"
               class="vv-settings-remove"
@@ -485,3 +538,19 @@
     <div class="vv-settings-empty">{t('settings.fonts.empty')}</div>
   {/if}
 </section>
+
+<style>
+  /* css 型载入状态徽标（D-4 载入状态可见面）：状态由「字形 + 文案」双通道承载
+     （不靠颜色单独区分——色弱用户亦可读）；失败态另加 danger 色强化。 */
+  .vv-settings-font-status {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vv-sp-2);
+    color: var(--ui-fg-muted);
+    font-size: var(--vv-fs-2xs);
+  }
+  .vv-settings-font-status[data-load-state='error'] {
+    color: var(--ui-danger);
+  }
+</style>

@@ -7,30 +7,41 @@
 
 - **npmmirror / unpkg 中文源一键添加**：`fontPresets.ts:60-71` 的 `fontsourceCss` 是 css 型条目的
   **中文可达性通道**（jsdelivr / unpkg / npmmirror 三源），既有 e2e 只点过 jsdelivr 源；
-- **403 失败形态的自然语义**：css 型通道**全程不 fetch css**（`fontsStore.ts:247-278` 只做
-  重名/逗号/URL/https 门禁后落库 + 插 `<link>`，`:244` 注释自陈「不做装载验证」）→ 源不可达时
+- **403 失败形态的自然语义**：css 型通道**全程不 fetch css**（`fontsStore.ts:341-373` 只做
+  重名/逗号/URL/https 门禁后落库 + 插 `<link>`，`:335` 注释自陈「不做装载验证」）→ 源不可达时
   「添加成功但无字形」是**设计语义**而非缺陷；
+- **css 通道失败的可见面（D-4，2026-11-21 缺陷收官）**：css 型记录随落库带
+  `loadState`（pending/ready/error，缺省=未探测），`<link>` 挂 load/error 监听回写终态
+  （先读后写，不覆盖并发启停），管理列表行有 `.vv-settings-font-status` 状态徽标 →
+  「压根没拉到」不再静默。**添加仍成功**（用户裁决 1「补可见面，不阻塞添加」）——
+  失败可见 ≠ 失败阻塞：403 仍落库、仍插 link、仍标「已添加」；
 - **single 源失败面的对偶**：single 型走 `addFontFromUrl`（有装载验证），源 404 → 错误注记可见 +
-  记录不落库（与 css 通道的「失败不可见」构成对偶）；
+  记录不落库（与 css 通道的「状态徽标可见但仍落库」构成对偶：两者可见面形态不同、
+  「是否阻塞添加」也不同）；
 - **源矩阵契约**：css 型条目**恰 3 源**（jsdelivr/unpkg/npmmirror）、single 型条目**恰 2 源**
   （西文不设中文源）；
 - **URL 形态**：npmmirror 走 `files/` 通道（`index.css` / `style.css` 两形态），unpkg 走
   `@fontsource/<pkg>@<ver>/index.css` 形态；
-- **css 型记录的重启恢复**：`loadEnabledFontFaces` 的 css 分支（link 幂等重建 + css 再次取数）；
+- **css 型记录的重启恢复**：`loadEnabledFontFaces` 的 css 分支（link 幂等重建 + css 再次取数
+  + **重新探测**：状态落 pending 后由 load/error 回写终态，上次会话结论不跨会话固化）；
 - **family 键遮蔽**：`presetAdded` 按记录 `family` 判定 → 手加同名字体会让预设行误显「已添加」。
 
 - 来源 spec/plan：plan `docs/superpowers/plans/2026-11-19-e2e-strengthening.md` §3.8
   （fonts-preset-sources 域，续 FNT-12）+ §6 决策 D10；spec
   `docs/superpowers/specs/2026-11-12-cdn-packages-and-presets-design.md` §3.3（预设字体多源
-  契约与「每条多源 + 来源标签可见」拍板）。
+  契约与「每条多源 + 来源标签可见」拍板）；**D-4 缺陷修复**：spec
+  `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §6.4（用户
+  裁决 1「补可见面，不阻塞添加」）+ plan
+  `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 4。
 - 现状脚本：`apps/web/e2e/b-fonts-preset-sources.spec.ts`（本域专属文件；spec 之间不得互相
   import，mock 副本内联在本文件内）。
 - **编号段**：`FNT-`（续 12）。rg 核对：FNT-01..11 全部落在 `b-fonts-deep.spec.ts`（FNT-01 在
-  `:95` … FNT-11 在 `:601-624`；`b-fonts.spec.ts` 的「预设字体」describe 覆盖 jsdelivr 源但
+  `:95` … FNT-11 在 `:640-673`；`b-fonts.spec.ts` 的「预设字体」describe 覆盖 jsdelivr 源但
   标题不带 FNT- 编号）。本域接续 12，不另起前缀。
 - 与既有覆盖的分工（不重复）：`b-fonts.spec.ts` 的「预设字体」describe 覆盖 **jsdelivr 源**
   的 single/css 添加、启停（css 启停=link 插拔）与删除回落；`b-fonts-deep.spec.ts` FNT-11 覆盖
-  **css 源 404** 形态（同款「添加成功 + link 在位 + 零 FontFace 注册 + 在线标注」口径）；
+  **css 源 404** 形态（同款「添加成功 + link 在位 + 零 FontFace 注册 + 在线标注」口径，D-4
+  起另加「载入失败徽标 + loadState=error」）；
   FNT-07 走的是「手输 URL」通道而非预设钮。本域补的是**npmmirror / unpkg 通道**、
   **403 形态**、**源矩阵契约**、**URL 形态**、**single 源失败面**、**css 重启恢复**、
   **family 键遮蔽**与**多族到达序**。
@@ -44,15 +55,17 @@
 | css 型三源 | `fontPresets.ts:60-71`（`fontsourceCss`：jsdelivr / unpkg / npmmirror 三个 `source.label` + `source.url`） |
 | single 型双源 | `fontPresets.ts:46-57`（`fontsourceSingle`：jsdelivr / unpkg 两个源，无中文源；woff2 直链的版本号是**路径段**而非 `@ver` 形态） |
 | 预设清单 | `fontPresets.ts:73-91`（7 条：css 型 3 条 —— LXGW WenKai / Noto Sans SC / Noto Serif SC；single 型 4 条 —— JetBrains Mono / Fira Code / Iosevka / Inter）；`:73-84` LXGW 的 npmmirror 源为 `.../lxgw-wenkai-webfont/1.7.0/files/style.css` |
-| 一键添加 | `apps/web/src/lib/settings/FontsSection.svelte:152-171`（`addPreset`：`:153` 早退门 `fontBusy \|\| presetAdded.has(family)`；css → `addCssFont(source.url, preset.family, source.label)`；`:161` 成功分支追加 `fontRecords`；`:166-167` 失败分支**对 single 源可达**） |
-| 已添加态判定键 | `FontsSection.svelte:147`（`presetAdded` = 记录 `family` 集合）+ `:395`（按钮 `disabled={fontBusy \|\| presetAdded.has(preset.family)}`） |
-| 预设行 DOM 面 | `FontsSection.svelte:381-399`（`.vv-settings-preset-font` / `.vv-settings-preset-name` / `.vv-settings-preset-tag` / 逐 `source` 渲染的来源按钮，按钮可见文本即 `source.label`；`:386-388` css 型行带「在线字体」标注；`:389-391` 已添加态「已添加」标注） |
-| 注记面 | `FontsSection.svelte:430-432`（`.vv-settings-note` role="status"——预设通道的**唯一**失败注记面；错误态行 `fontFailures` 只服务 URL 添加通道） |
-| css 型添加管线 | `apps/web/src/lib/stores/fontsStore.ts:247-278`（`addCssFont`：重名/逗号/URL/https 门禁 → 落库（`cssUrl` / `sourceLabel`）→ 插 link；`:244` 注释「不做装载验证」） |
-| single 型添加管线 | `fontsStore.ts:193-211`（`addFontFromUrl`：https 门禁 + fetch + 装载验证；非 2xx → `throw new Error('HTTP <status>')` → 被 `errors.fonts.downloadFailed` 包裹） |
-| link 插拔 | `fontsStore.ts:226-234`（`insertCssLink`：`link.id = vv-font-css-<id>`、`rel=stylesheet`、`href=cssUrl`，append 进 `document.head`） |
-| 启动恢复 | `fontsStore.ts:338-347`（`loadEnabledFontFaces`：kind==='css' → `insertCssLink(rec)` 幂等重建）+ `apps/web/src/lib/AppShell.svelte:851`（onMount）、`:941-945`（启动期调用） |
-| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/settings.ts:222-223`（`暂无网络字体` / `已添加字体「{name}」`）、`:256-260`（`在线字体` / `添加 {name}（来源 {label}）` / `已添加` / `已添加在线字体 {name}（切片 css，断网回退缺省）` / `已添加 {name}（入库离线可用）`）；`zh-CN/errors.ts:73`（`errors.fonts.downloadFailed` = `字体下载失败（字体源需开启 CORS）：{message}`） |
+| 一键添加 | `apps/web/src/lib/settings/FontsSection.svelte:192-211`（`addPreset`：`:193` 早退门 `fontBusy \|\| presetAdded.has(family)`；css → `addCssFont(source.url, preset.family, source.label)`；`:201` 成功分支追加 `fontRecords`；`:206-207` 失败分支**对 single 源可达**） |
+| 已添加态判定键 | `FontsSection.svelte:187`（`presetAdded` = 记录 `family` 集合）+ `:443`（按钮 `disabled={fontBusy \|\| presetAdded.has(preset.family)}`） |
+| 预设行 DOM 面 | `FontsSection.svelte:421-441`（`.vv-settings-preset-font` / `.vv-settings-preset-name` / `.vv-settings-preset-tag` / 逐 `source` 渲染的来源按钮，按钮可见文本即 `source.label`；`:426-428` css 型行带「在线字体」标注；`:429-431` 已添加态「已添加」标注） |
+| 注记面 | `FontsSection.svelte:470-472`（`.vv-settings-note` role="status"——预设通道的**唯一**失败注记面；错误态行 `fontFailures` 只服务 URL 添加通道） |
+| **载入状态徽标面（D-4）** | `FontsSection.svelte:488-492`（管理列表行的 `.vv-settings-font-status`：字形 + 文案双通道承载状态，`data-load-state` 为稳定判别符 pending/ready/error/unknown；`:109-121` 文案键映射 `:123-134` 字形映射）+ `apps/web/src/lib/i18n/catalogs/{zh-CN,en}/settings.ts`（`settings.fonts.loadState.pending/ready/error/unknown`） |
+| css 型添加管线 | `apps/web/src/lib/stores/fontsStore.ts:341-373`（`addCssFont`：重名/逗号/URL/https 门禁 → 落库（`cssUrl` / `sourceLabel` / **`loadState='pending'`**）→ 插 link；`:335` 注释「不做装载验证」） |
+| single 型添加管线 | `fontsStore.ts:255-273`（`addFontFromUrl`：https 门禁 + fetch + 装载验证；非 2xx → `throw new Error('HTTP <status>')` → 被 `errors.fonts.downloadFailed` 包裹） |
+| link 插拔 | `fontsStore.ts:311-325`（`insertCssLink`：`link.id = vv-font-css-<id>`、`rel=stylesheet`、`href=cssUrl`，append 进 `document.head`；**挂 load/error 监听**回写 `loadState`） |
+| **载入状态回写（D-4）** | `fontsStore.ts:293-304`（`writeLoadState`：**先读后写**——读当前记录 → 合并 `loadState` → 再 put（不 put 插入时的旧快照，否则覆盖用户并发启停）；记录已删除则跳过）+ `:92-100`（`normalizeFontRecord`：缺失/非法 `loadState` 归「未探测」，**不得默认当 ready**）+ `:144-165`（订阅面 `subscribeFontRecords`） |
+| 启动恢复 | `fontsStore.ts:450-469`（`loadEnabledFontFaces`：kind==='css' → 状态落 `pending` + `insertCssLink(rec)` 幂等重建 → load/error 回写终态）+ `apps/web/src/lib/AppShell.svelte:851`（onMount）、`:941-945`（启动期调用） |
+| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/settings.ts:222-223`（`暂无网络字体` / `已添加字体「{name}」`）、`:258-265`（`在线字体` / `添加 {name}（来源 {label}）` / `已添加` / `已添加在线字体 {name}（切片 css，断网回退缺省）` / `已添加 {name}（入库离线可用）`）、`:227-231`（载入状态四态文案）；`zh-CN/errors.ts:73`（`errors.fonts.downloadFailed` = `字体下载失败（字体源需开启 CORS）：{message}`） |
 | 记录落库面 | `apps/web/src/lib/stores/session.ts:60`（`FONTS = 'fonts'` store）、`:74-92`（库 `vviewer` v5，`fonts` store 无 keyPath、自管键） |
 
 ## 2. 场景清单
@@ -65,8 +78,8 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
 
 | 编号 | 前置 | 步骤 | 期望 |
 | --- | --- | --- | --- |
-| FNT-12 | mock `https://registry.npmmirror.com/@fontsource/noto-sans-sc/5.3.1/files/index.css` → 200 `text/css`（`@font-face` family `'Noto Sans SC'`，src 指向 mock 切片 woff2）+ ACAO/Timing-Allow-Origin/no-store；mock 该切片 → 200 `font/woff2`（真 woff2 字节） | 设置中心 →「字体」组 → Noto Sans SC 预设行的 **npmmirror** 源钮 | ① 提示行为**成功**文案（`^已添加在线字体`）；② `document.head` 内存在 `link[href="https://registry.npmmirror.com/@fontsource/noto-sans-sc/5.3.1/files/index.css"]`；③ 该族 head link 集合**恰一条**且就是 npmmirror 形态（jsdelivr/unpkg 形态混用即红）；④ css 请求**恰 1 次**；⑤ `document.fonts` 中出现 family `'Noto Sans SC'` 的 @font-face（css 注册生效 ⇔ 样式表被成功解析应用，见 §3.2）；⑥ 管理列表出现 Noto Sans SC 记录且体积位显示「在线字体」；⑦ IndexedDB `fonts` store 恰一条该 family 记录，`kind='css'`、`enabled=true`、`cssUrl` = npmmirror 入口、`sourceLabel='npmmirror'`；⑧ **现状锚**：管理列表条目文本**不含**来源文本（`sourceLabel` 只写不读，见 §3.4） |
-| FNT-13 | 同 FNT-12 装置，但 npmmirror css 入口 → **403**（白名单/权限失败形态） | 同上，点 Noto Sans SC 预设行的 npmmirror 源钮 | ① css 请求恰 1 次；② **门**：浏览器已观测到该 403（资源时序条目出现且 `responseStatus===403`，或该 link 触发 `error` 事件）——之后的否定才不是抢跑；③ 提示行是**成功**文案（不是错误注记），且无错误态行（`.vv-settings-font-failed` 计数 0）；④ `document.head` 内**存在**该 npmmirror link 节点；⑤ `document.fonts` 中**无** family `'Noto Sans SC'` 的 @font-face（403 → 样式表未被解析应用 → 零注册，字形回退缺省）；⑥ 记录落库（IndexedDB 恰一条 `kind='css'` / `cssUrl` = npmmirror 入口 / `sourceLabel='npmmirror'`），管理列表条目标「在线字体」；⑦ 预设行出现「已添加」标注、**三源按钮全 disabled**；⑧ 同族第二源不可共存：该族仍**恰一条**记录、**恰一个** link |
+| FNT-12 | mock `https://registry.npmmirror.com/@fontsource/noto-sans-sc/5.3.1/files/index.css` → 200 `text/css`（`@font-face` family `'Noto Sans SC'`，src 指向 mock 切片 woff2）+ ACAO/Timing-Allow-Origin/no-store；mock 该切片 → 200 `font/woff2`（真 woff2 字节） | 设置中心 →「字体」组 → Noto Sans SC 预设行的 **npmmirror** 源钮 | ① 提示行为**成功**文案（`^已添加在线字体`）；② `document.head` 内存在 `link[href="https://registry.npmmirror.com/@fontsource/noto-sans-sc/5.3.1/files/index.css"]`；③ 该族 head link 集合**恰一条**且就是 npmmirror 形态（jsdelivr/unpkg 形态混用即红）；④ css 请求**恰 1 次**；⑤ `document.fonts` 中出现 family `'Noto Sans SC'` 的 @font-face（css 注册生效 ⇔ 样式表被成功解析应用，见 §3.2）；⑥ 管理列表出现 Noto Sans SC 记录且体积位显示「在线字体」；⑦ IndexedDB `fonts` store 恰一条该 family 记录，`kind='css'`、`enabled=true`、`cssUrl` = npmmirror 入口、`sourceLabel='npmmirror'`；⑧ **D-4**：行状态徽标落「已载入」（`.vv-settings-font-status`）+ 记录 `loadState='ready'`（link 的 load 事件回写）；⑨ **现状锚**：管理列表条目文本**不含**来源文本（`sourceLabel` 只写不读，见 §3.4） |
+| FNT-13 | 同 FNT-12 装置，但 npmmirror css 入口 → **403**（白名单/权限失败形态） | 同上，点 Noto Sans SC 预设行的 npmmirror 源钮 | ① css 请求恰 1 次；② **门**：浏览器已观测到该 403（资源时序条目出现且 `responseStatus===403`，或该 link 触发 `error` 事件）——之后的否定才不是抢跑；③ 提示行是**成功**文案（不是错误注记），且无错误态行（`.vv-settings-font-failed` 计数 0）；④ `document.head` 内**存在**该 npmmirror link 节点；⑤ `document.fonts` 中**无** family `'Noto Sans SC'` 的 @font-face（403 → 样式表未被解析应用 → 零注册，字形回退缺省）；⑥ 记录落库（IndexedDB 恰一条 `kind='css'` / `cssUrl` = npmmirror 入口 / `sourceLabel='npmmirror'` / **`loadState='error'`**），管理列表条目标「在线字体」；⑦ 预设行出现「已添加」标注、**三源按钮全 disabled**；⑧ 同族第二源不可共存：该族仍**恰一条**记录、**恰一个** link；⑨ **D-4 翻转面**：行状态徽标落「**载入失败**」（`.vv-settings-font-status`，字形 + 文案）——**添加仍成功**（不落库失败/不报错），但「压根没拉到」不再静默 |
 | FNT-14 | 无 mock 需求（只读 DOM，**不点任何按钮**） | 设置中心 →「字体」组，遍历 `.vv-settings-preset-font` 行 | ① 预设行**恰 7** 行（css 三族 + single 四族；先等行挂载到位再读）；② css 型行（LXGW WenKai / Noto Sans SC / Noto Serif SC）来源按钮标签集合**恰** `{jsdelivr, unpkg, npmmirror}`（排序后逐元素比——集合等值，非 contains）；③ css 型行标注集合**恰** `{在线字体}`；④ single 型行（JetBrains Mono / Fira Code / Iosevka / Inter）来源按钮标签集合**恰** `{jsdelivr, unpkg}`（**不得**出现 npmmirror——西文条目不设中文源）；⑤ single 型行标注集合**恰为空**（「在线字体」是 css 型的排他标记） |
 | FNT-15 | mock `https://registry.npmmirror.com/lxgw-wenkai-webfont/1.7.0/files/style.css` → 200 `text/css`（`@font-face` family `'LXGW WenKai'`）+ ACAO 等；mock 该切片 → 200 `font/woff2` | 设置中心 →「字体」组 → 霞鹜文楷行的 **npmmirror** 源钮 | ① 提示行显示「已添加在线字体」；② `document.head` 内存在 `link[href="https://registry.npmmirror.com/lxgw-wenkai-webfont/1.7.0/files/style.css"]`；③ 该族 head link 集合**恰一条**且形态为 `style.css`（**不是** `index.css`——第二种族中文 css 包形态，URL 漂移可被此锚抓出）；④ css 请求恰 1 次；⑤ `document.fonts` 中出现 family `'LXGW WenKai'` 的 @font-face（样式表被成功解析应用） |
 | FNT-16 | mock `https://unpkg.com/@fontsource/noto-sans-sc@5.3.1/index.css` → 200 `text/css`（`@font-face` family `'Noto Sans SC'`）+ ACAO 等；mock 该切片 → 200 `font/woff2` | 设置中心 →「字体」组 → Noto Sans SC 预设行的 **unpkg** 源钮 | ① 提示行显示「已添加在线字体」；② `document.head` 内存在 `link[href="https://unpkg.com/@fontsource/noto-sans-sc@5.3.1/index.css"]`（第三源形态：无 `/files/` 段、版本是 `@ver` 形态）；③ 该族 head link 集合**恰一条**且就是 unpkg 形态（jsdelivr/npmmirror 形态混用即红）；④ css 请求恰 1 次；⑤ `document.fonts` 含 family `'Noto Sans SC'`（样式表被成功解析应用）；⑥ 记录落库且 `sourceLabel='unpkg'` |
@@ -85,8 +98,12 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
   见 §3.2）；④ IndexedDB `fonts` store 直读钉
   `sourceLabel='npmmirror'` / `kind='css'` / `cssUrl` 精确值（落库判据**不走**管理列表 DOM——
   后者与 `addPreset` 同源，复用会让「落库」失去独立性）。
-- **FNT-13（403 形态的自然语义）**：本条**钉现状**而非期望失败——css 型通道不做装载验证，
-  故 403 与 404 同款：**添加成功 + link 在位 + 记录落库**，唯一失败面是「无字形」。
+- **FNT-13（403 形态的自然语义 + D-4 失败可见）**：css 型通道不做装载验证，故 403 与 404
+  同款：**添加成功 + link 在位 + 记录落库**。**D-4 起（2026-11-21 缺陷收官）失败面可见**：
+  记录随落库带 `loadState`（403 → link 的 `error` 事件回写 `error`），管理列表行有
+  `.vv-settings-font-status` 徽标落「载入失败」。**断言方向已从「钉现状（失败不可见）」
+  翻成「期望（失败可见）」**——但**添加仍成功**（用户裁决 1「补可见面，不阻塞添加」）：
+  不翻成「403 即报错 + 记录不落库 + 预设钮可重加」。
   - **负断言的前置门（关键）**：`expect.poll(fn).not.toContain(x)` 在**首个采样**即成立
     （Playwright 1.64 `lib/matchers/expect.js` 的 `invokePollMatcher`：matcher 返回 pass=false
     即视为通过），故「样式表未应用 / 零 @font-face」的否定必须放在**失败已被观察**之后。门 =
@@ -98,9 +115,12 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
   - 「样式表未生效」的判据用 `document.fonts` 的 @font-face 缺席（**不**用 `link.sheet` /
     `document.styleSheets`——两者对失败加载同样登记样式表对象，见 §3.2）。
   - 「成功而非错误」的判据取**文案前缀**（`^已添加在线字体`）+ 错误态行计数 0
-    （`.vv-settings-font-failed`）——css 通道**无失败注记面**，失败分支
-    （`FontsSection.svelte:166-167`）对 css 源不可达。
-  - 回归护栏：FNT-11（`b-fonts-deep.spec.ts:601-624`，404 形态）与本条（403 形态）互补，
+    （`.vv-settings-font-failed`）——css 通道**无失败注记面**（失败分支
+    `FontsSection.svelte:206-207` 对 css 源不可达），**失败可见走的是行状态徽标而非注记面**。
+  - **回写不得覆盖并发变更**：loadState 回写是「先读后写」（读当前记录 → 合并 → put），
+    用户在 link 事件到达前启停该字体时，`enabled` 不被插入时的旧快照回滚（单测锚：
+    `apps/web/src/lib/stores/fontsStore.test.ts` 的「回写不覆盖并发变更」用例）。
+  - 回归护栏：FNT-11（`b-fonts-deep.spec.ts:640-673`，404 形态）与本条（403 形态）互补，
     任一被改成「403/404 即报错」都会红。
 - **FNT-14（源矩阵契约）**：判据是**集合等值**（排序后逐元素比），不是 `contains`——
   「恰 3 源 / 恰 2 源」是契约本体：多一个源（西文条目被误加中文源）或少一个源（中文源被
@@ -116,7 +136,8 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
   零 FontFace、预设钮**保持可点**（失败不写 `fontRecords` → `presetAdded` 不含该 family）。
   与 D10「css 通道失败不可见」构成对偶：single 通道失败**可见**。
 - **FNT-18（css 型记录的重启恢复）**：`loadEnabledFontFaces` 的 css 分支走 `insertCssLink`
-  幂等重建（`fontsStore.ts:341-344`），故 css 被**再次取数**（累计恰 2 次）。判据用**请求计数**
+  幂等重建（`fontsStore.ts:453-458`；D-4 起另落 `loadState='pending'` → 由 load/error 回写
+  终态，**上次会话的结论不跨会话固化**），故 css 被**再次取数**（累计恰 2 次）。判据用**请求计数**
   表达「恢复重建」而非时间戳。mock 响应带 `no-store`（不吃 HTTP 缓存 → 重载必重取，计数确定）。
 - **FNT-19（family 键遮蔽）**：**钉现状 + 登记缺陷项**（见 §3.5）。判据是「预设行误显『已添加』
   + 三源钮全禁用 + 库里只有那条 url 型记录 + npmmirror 通道零请求 + 无 link」。
@@ -135,21 +156,25 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
     成功/失败两侧都会登记该 link 的样式表对象。
   两个 DOM 面在两侧都非空 → 不可区分；可区分面只有「@font-face 是否入 `document.fonts`」
   与「link 的 load/error 事件 + 资源时序状态码」。
-- **§3.3 本域的已知实现缺口（独立缺陷项，见 plan §6 决策 D10）**：**css 字体通道失败不可见**
-  （403/404 均「添加成功」，管理列表只标「在线字体」，无任何可达性/字形状态提示，用户无法从
-  UI 区分「字体已装上」与「字体压根没拉到」）。本域**按现状钉**（FNT-13），不把期望反转成
-  「错误注记可见 + 记录不落库」——后者需给 css 通道补一次可达性探测，代价是失去「不做装载验证」
-  的离线语义（spec §3.3 落定项），属产品取舍。
-- **§3.4 `sourceLabel` 只写不读（并入 D10 缺陷项）**：`sourceLabel` 落库（`fontsStore.ts:271`）
-  但**管理列表无来源出口**（`rg -n sourceLabel apps/web/src` 只有写入点与无关的文件元数据同名字段）
-  ——用户在列表里看不出记录来自 jsdelivr/unpkg/npmmirror，也无法区分「手加字体」与「预设字体」。
-  设计稿 §3.3 的「来源标签可见」目前只由**按钮文案**满足。FNT-12 ⑨ 以现状锚钉住（条目文本不含
-  来源），避免后续把「sourceLabel 已落库」误读为「来源已可见」。
+- **§3.3 css 字体通道失败可见面（D-4 · 2026-11-21 缺陷收官，已闭合）**：原缺口是
+  **css 字体通道失败不可见**（403/404 均「添加成功」，管理列表只标「在线字体」，用户无法从
+  UI 区分「字体已装上」与「字体压根没拉到」）。**修法（用户裁决 1「补可见面，不阻塞添加」）**：
+  ① 记录落 `loadState`（pending/ready/error；缺省=**未探测**，不得默认当 ready）；② `<link>`
+  挂 load/error 监听回写终态（**先读后写**，不覆盖并发启停）；③ 管理列表行有
+  `.vv-settings-font-status` 徽标（字形 + 文案）。**断言方向随之翻转**：FNT-13/FNT-11 从
+  「钉现状（失败不可见）」翻成「期望（失败可见）」，但**添加仍成功**——未翻成「错误注记可见
+  + 记录不落库」（那会失去「不做装载验证」的离线语义，spec C §3.3 落定项）。
+- **§3.4 `sourceLabel` 只写不读（并入 D10 缺陷项·仍未闭合）**：`sourceLabel` 落库
+  （`fontsStore.ts:271`）但**管理列表无来源出口**（`rg -n sourceLabel apps/web/src` 只有写入点
+  与无关的文件元数据同名字段）——用户在列表里看不出记录来自 jsdelivr/unpkg/npmmirror，也无法
+  区分「手加字体」与「预设字体」。设计稿 §3.3 的「来源标签可见」目前只由**按钮文案**满足。
+  FNT-12 ⑨ 以现状锚钉住（条目文本不含来源），避免后续把「sourceLabel 已落库」误读为
+  「来源已可见」。
 - **§3.5 family 键遮蔽（独立缺陷项，本域新增登记）**：`presetAdded` 按记录 `family` 判定
-  （`FontsSection.svelte:147`），而 url/file 型记录的 `family === name`（`fontsStore.ts:169-172`）
+  （`FontsSection.svelte:187`），而 url/file 型记录的 `family === name`（`fontsStore.ts:169-172`）
   → **手加一条同名记录就会让对应预设行误显「已添加」并禁用全部源钮**，该预设字体从此加不上
   （须先删掉手加记录）。连带后果：`addCssFont` 的同名门禁（`fontsStore.ts:252-254`）经预设路径
-  根本不可达（按钮先被禁用 + `addPreset:153` 早退）。FNT-19 钉现状，修复方向建议：预设行按
+  根本不可达（按钮先被禁用 + `addPreset:193` 早退）。FNT-19 钉现状，修复方向建议：预设行按
   「记录的 `kind==='css' && cssUrl` 属于本预设任一源」判定已添加态，或让 url/file 型记录的
   `family` 与 `name` 解耦。
 - **全域回归护栏**：本域全部场景**零外网**（npmmirror / unpkg / jsdelivr 域整体 mock，同域
@@ -183,7 +208,7 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
 | single 源 woff2（JetBrains Mono · jsdelivr） | 404（`not found`）——single 通道的失败形态 | FNT-17 |
 | 手加字体 woff2 | 200 `font/woff2` + ACAO 等（真 woff2 字节） | FNT-19 |
 | 兜底 | 同域其余 URL → 404 + ACAO 等 + 体 `not found`（不返回 200 空体——静默假绿温床；URL 漂移时读错 key 也会显式翻红） | 全部 |
-| 落库取证 | IndexedDB `vviewer` 库 `fonts` store（无 keyPath、自管键）`getAll()` 直读；**不带版本号 open**（以显式版本号 open 会创建/钳死库版本——产品库 v5，见 `session.ts:74-92`）；库未就绪时回落空数组，由轮询重试 | FNT-12/13/16/17/18/19/20 |
+| 落库取证 | IndexedDB `vviewer` 库 `fonts` store（无 keyPath、自管键）`getAll()` 直读（含 css 型记录的 `loadState`——D-4）；**不带版本号 open**（以显式版本号 open 会创建/钳死库版本——产品库 v5，见 `session.ts:74-92`）；库未就绪时回落空数组，由轮询重试 | FNT-12/13/16/17/18/19/20 |
 | 失败观测 | 资源时序 `performance.getEntriesByName(cssUrl)`（条目 + `responseStatus`，需 mock 响应带 `Timing-Allow-Origin: *`）+ 页内 `MutationObserver` 记录 head 新增 `<link>` 的 `load`/`error` 事件（安装于点击之前） | FNT-13 |
 
 ### 4.3 边界与注意事项
@@ -212,3 +237,8 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
    不读盘）→ 无需在 `tools/check-e2e-surfaces.mjs` 的 `CONSUMER_SURFACES` 登记。
 9. **域索引未同步**：`docs/e2e/README.md` §2.1 的特性域表未新增本域行——按本次落点约束
    （只写 spec 与本域文档两个文件）不在本域改动范围，登记待后续统一补。
+10. **D-4 徽标断言的读法**：`.vv-settings-font-status` 徽标只对 **css 型**记录存在（url/file
+    通道「先装载验证后入库」，失败不落库，状态恒为已就绪语义 → 无徽标）；徽标文本取
+    **字形 + 文案**（不靠颜色单独区分），故断言用**子串**（`/载入失败/`、`/已载入/`）而非全等
+    （字形在前）；`data-load-state` 是稳定判别符（pending/ready/error/unknown），旧记录无该
+    字段 → 渲染为「未探测」，**不得默认当 ready**。

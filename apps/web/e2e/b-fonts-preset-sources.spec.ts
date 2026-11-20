@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { WOFF2_B64 } from './font-fixture';
 import { gotoGroup, openSettings } from './settings-center';
 
@@ -15,10 +15,11 @@ import { gotoGroup, openSettings } from './settings-center';
  * - FNT-12 预设 npmmirror 源一键添加（css 型中文条目 Noto Sans SC）：link href 精确为
  *   npmmirror files 通道 URL、记录 sourceLabel=npmmirror、管理列表标「在线字体」、
  *   `document.fonts` 中出现 family 'Noto Sans SC' 的 @font-face（css 注册生效 ⇔ 样式表
- *   被成功解析应用）。
+ *   被成功解析应用）、**D-4**：行状态徽标「已载入」+ 记录 loadState=ready。
  * - FNT-13 预设 npmmirror 源 403（白名单/权限失败形态）：添加**仍成功**（css 通道无
  *   装载验证面）、link 在位、零 FontFace 注册（样式表未生效）、记录落库、预设行「已添加」
- *   标注 + 三源按钮 disabled（同族第二源不可共存）。
+ *   标注 + 三源按钮 disabled（同族第二源不可共存）、**D-4**：行状态徽标「载入失败」+
+ *   记录 loadState=error（失败可见，但**仍不阻塞添加**——用户裁决 1）。
  * - FNT-14 预设源矩阵契约：css 型条目恰 3 源（jsdelivr/unpkg/npmmirror）、single 型
  *   条目恰 2 源（西文不设中文源）；css 型行带「在线字体」标注、single 型行不带。
  * - FNT-15 预设 LXGW 文楷的 npmmirror 源 URL 形态（`style.css` 而非 `index.css`）
@@ -44,14 +45,16 @@ import { gotoGroup, openSettings } from './settings-center';
  * - `apps/web/src/lib/fontPresets.ts:38-43`（SRC.npmmirror：`registry.npmmirror.com/<pkg>/<ver>/files/<file>`；
  *   `:40` SRC.unpkg = `https://unpkg.com/${path}`）、`:46-57`（fontsourceSingle 双源）、
  *   `:60-71`（fontsourceCss 三源）、`:73-91`（FONT_PRESETS 清单）。
- * - `apps/web/src/lib/settings/FontsSection.svelte:147`（`presetAdded` = 记录 family 集合）、
- *   `:152-171`（addPreset：`:153` 早退门、css → `addCssFont(url, family, label)`、
- *   `:161` 成功分支追加 fontRecords、`:166-167` 失败分支**对 single 源可达**）、
- *   `:381-399`（预设行 DOM 面）、`:430-432`（`.vv-settings-note` 注记面）。
- * - `apps/web/src/lib/stores/fontsStore.ts:193-211`（addFontFromUrl：https 门禁 + fetch +
- *   装载验证，失败抛错）、`:226-234`（insertCssLink）、`:247-278`（addCssFont：`:244`
- *   注释「不做装载验证」；落库 cssUrl/sourceLabel）、`:338-347`（loadEnabledFontFaces 的
- *   css 分支：insertCssLink 幂等重建）。
+ * - `apps/web/src/lib/settings/FontsSection.svelte:187`（`presetAdded` = 记录 family 集合）、
+ *   `:192-211`（addPreset：`:193` 早退门、css → `addCssFont(url, family, label)`、
+ *   `:201` 成功分支追加 fontRecords、`:206-207` 失败分支**对 single 源可达**）、
+ *   `:421-441`（预设行 DOM 面）、`:470-472`（`.vv-settings-note` 注记面）、
+ *   `:488-492`（管理列表行的 `.vv-settings-font-status` 载入状态徽标——D-4）。
+ * - `apps/web/src/lib/stores/fontsStore.ts:255-273`（addFontFromUrl：https 门禁 + fetch +
+ *   装载验证，失败抛错）、`:311-325`（insertCssLink：挂 load/error 监听回写 loadState）、
+ *   `:341-373`（addCssFont：`:335` 注释「不做装载验证」；落库 cssUrl/sourceLabel +
+ *   loadState=pending）、`:450-469`（loadEnabledFontFaces 的 css 分支：insertCssLink
+ *   幂等重建 + 重新探测落 pending）。
  * - `apps/web/src/lib/AppShell.svelte:851`（onMount）、`:941-945`（启动期
  *   `loadEnabledFontFaces()`）。
  *
@@ -76,6 +79,13 @@ import { gotoGroup, openSettings } from './settings-center';
  *   契约本体，多一个或少一个源都要红。
  * - 「记录落库」直读 IndexedDB `fonts` store（getAll）取证，不复用管理列表 DOM
  *   （同源面复用会让落库判据失去独立性）。
+ * - **D-4 载入状态可见面（断言翻转面）**：css 型记录的 `loadState` 随记录落库
+ *   （pending → ready/error，由 link 的 load/error 事件回写），管理列表行有
+ *   `.vv-settings-font-status` 徽标（字形 + 文案，不靠颜色单独区分）。FNT-13 的
+ *   断言方向已从「钉现状（失败不可见）」翻成「期望（失败可见）」——**但添加仍成功**
+ *   （用户裁决 1「补可见面，不阻塞添加」）：不翻成「403 即报错 + 记录不落库」。
+ * - **`.vv-settings-note` 选区已收窄到字体节**（`fontsSection(page)`）：全局选法在
+ *   字体节内出现第二个注记面后触发 Playwright strict-mode 多元素违规 → 红。
  */
 
 const NPMMIRROR_HOST = 'registry.npmmirror.com';
@@ -233,6 +243,8 @@ interface FontRecordSnapshot {
   enabled: boolean;
   cssUrl?: string;
   sourceLabel?: string;
+  /** css 型载入状态（D-4）：pending/ready/error；缺省=未探测（非 css 型恒缺省）。 */
+  loadState?: string;
 }
 
 function readFontRecords(page: Page): Promise<FontRecordSnapshot[]> {
@@ -262,7 +274,8 @@ function readFontRecords(page: Page): Promise<FontRecordSnapshot[]> {
                     kind: String(r.kind ?? ''),
                     enabled: r.enabled === true,
                     cssUrl: typeof r.cssUrl === 'string' ? r.cssUrl : undefined,
-                    sourceLabel: typeof r.sourceLabel === 'string' ? r.sourceLabel : undefined
+                    sourceLabel: typeof r.sourceLabel === 'string' ? r.sourceLabel : undefined,
+                    loadState: typeof r.loadState === 'string' ? r.loadState : undefined
                   }))
                 );
                 d.close();
@@ -383,6 +396,15 @@ async function submitFontUrl(page: Page, url: string, name?: string): Promise<vo
   await page.locator('form.vv-settings-add').locator('button[type="submit"]').click();
 }
 
+/**
+ * 字体节容器（**收窄 .vv-settings-note 的选区**）：全局选法 `page.locator(
+ * '.vv-settings-note')` 在字体节内出现第二个注记面后触发 Playwright strict-mode
+ * 多元素违规 → 红。锚为「字体节内含预设字体清单」（节级唯一锚）。
+ */
+function fontsSection(page: Page): Locator {
+  return page.locator('section.vv-sc-section', { has: page.locator('.vv-settings-preset-fonts') });
+}
+
 test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', () => {
   // SW 屏蔽：预设 mock 源与 SW 运行时缓存面相邻（b-fonts.spec.ts:238-240 同款口径——
   // SW fetch handler 放行的请求不进页面网络栈，route 拦截不可靠）。
@@ -417,7 +439,7 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
     await presetRow.locator('button', { hasText: 'npmmirror' }).click();
 
     // 提示行：成功文案（css 通道无失败注记面——文案前缀即判别）
-    await expect(page.locator('.vv-settings-note')).toHaveText(/^已添加在线字体/, { timeout: 20_000 });
+    await expect(fontsSection(page).locator('.vv-settings-note')).toHaveText(/^已添加在线字体/, { timeout: 20_000 });
 
     // link 在位且 href 精确为 npmmirror files 通道 URL
     await expect(page.locator(`head link[href="${NOTO_NPMMIRROR_CSS}"]`)).toHaveCount(1);
@@ -443,6 +465,10 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
     await expect(recRow).toBeVisible({ timeout: 20_000 });
     await expect(recRow.locator('.vv-settings-font-size')).toHaveText('在线字体');
 
+    // D-4 可见面（css 型成功态）：行状态徽标落「已载入」（link 的 load 事件回写
+    // loadState=ready；徽标缺席即 D-4 未落地）
+    await expect(recRow.locator('.vv-settings-font-status')).toHaveText(/已载入/, { timeout: 20_000 });
+
     // 记录落库：IndexedDB fonts store 恰一条，sourceLabel=npmmirror（落库判据独立取证）
     await expect
       .poll(
@@ -454,7 +480,8 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
           kind: 'css',
           enabled: true,
           cssUrl: NOTO_NPMMIRROR_CSS,
-          sourceLabel: 'npmmirror'
+          sourceLabel: 'npmmirror',
+          loadState: 'ready'
         })
       ]);
 
@@ -464,10 +491,10 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
   });
 
   // FNT-13：npmmirror 源 403（白名单/权限失败形态）——css 型通道不做装载验证，
-  // 故 403 与 404 同款：添加仍成功、link 在位、记录落库，唯一失败面是「无字形」
-  // （样式表未应用 + 零 FontFace 注册）。「css 通道失败不可见（无错误注记面）」按
-  // plan §6 决策 D10 登记为独立缺陷项。
-  test('FNT-13 预设 npmmirror 源 403：添加仍成功 + link 在位 + 零 FontFace 注册 + 记录落库 + 已添加态', async ({
+  // 故 403 与 404 同款：添加仍成功、link 在位、记录落库；**D-4 起失败可见**：行状态
+  // 徽标落「载入失败」+ 记录 loadState=error（**添加仍成功**——用户裁决「补可见面，
+  // 不阻塞添加」，故不翻成「403 即报错 + 记录不落库」）。
+  test('FNT-13 预设 npmmirror 源 403：添加仍成功 + link 在位 + 零 FontFace 注册 + 记录落库(loadState=error) + 载入失败徽标 + 已添加态', async ({
     page
   }) => {
     test.setTimeout(60_000);
@@ -501,7 +528,7 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
       .toBe(true);
 
     // 提示行是成功文案，不是错误注记（css 通道无失败注记面）；亦无错误态行
-    await expect(page.locator('.vv-settings-note')).toHaveText(/^已添加在线字体/, { timeout: 20_000 });
+    await expect(fontsSection(page).locator('.vv-settings-note')).toHaveText(/^已添加在线字体/, { timeout: 20_000 });
     await expect(page.locator('.vv-settings-font-failed')).toHaveCount(0);
 
     // link 在位（403 不影响 link 插入——css 通道不做装载验证）
@@ -511,7 +538,7 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
     // ——门已过（「失败已被观察」），此处是失败落地之后的否定
     await expect.poll(() => fontFaces(page), { timeout: 20_000 }).not.toContain('Noto Sans SC');
 
-    // 记录落库（403 不影响落库）
+    // 记录落库（403 不影响落库）；D-4：载入状态随记录落库（error）
     await expect
       .poll(
         async () => (await readFontRecords(page)).filter((r) => r.name === 'Noto Sans SC'),
@@ -522,7 +549,8 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
           kind: 'css',
           enabled: true,
           cssUrl: NOTO_NPMMIRROR_CSS,
-          sourceLabel: 'npmmirror'
+          sourceLabel: 'npmmirror',
+          loadState: 'error'
         })
       ]);
     // 管理列表条目标「在线字体」
@@ -533,6 +561,11 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
       .filter({ has: page.locator('input[type="checkbox"]') });
     await expect(recRow).toBeVisible({ timeout: 20_000 });
     await expect(recRow.locator('.vv-settings-font-size')).toHaveText('在线字体');
+
+    // D-4 翻转面（css 通道失败**可见**）：行状态徽标落「载入失败」——**添加仍成功**
+    // （用户裁决「补可见面，不阻塞添加」），但「压根没拉到」不再静默（徽标缺席即
+    // D-4 未落地；徽标落在 link 的 error 事件回写之后，故此断言自带失败已发生的前置）
+    await expect(recRow.locator('.vv-settings-font-status')).toHaveText(/载入失败/, { timeout: 20_000 });
 
     // 预设行已添加态：「已添加」标注 + 三源按钮全 disabled
     await expect(presetRow.locator('.vv-settings-preset-tag', { hasText: /^已添加$/ })).toBeVisible();
@@ -613,7 +646,7 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
     await expect(presetRow).toBeVisible();
     await presetRow.locator('button', { hasText: 'npmmirror' }).click();
 
-    await expect(page.locator('.vv-settings-note')).toHaveText(/^已添加在线字体/, { timeout: 20_000 });
+    await expect(fontsSection(page).locator('.vv-settings-note')).toHaveText(/^已添加在线字体/, { timeout: 20_000 });
 
     // link 在位且该族 head link 集合恰一条、形态为 style.css（不是 index.css）
     await expect(page.locator(`head link[href="${LXGW_NPMMIRROR_CSS}"]`)).toHaveCount(1);
@@ -653,7 +686,7 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
     await expect(presetRow).toBeVisible();
     await presetRow.locator('button', { hasText: 'unpkg' }).click();
 
-    await expect(page.locator('.vv-settings-note')).toHaveText(/^已添加在线字体/, { timeout: 20_000 });
+    await expect(fontsSection(page).locator('.vv-settings-note')).toHaveText(/^已添加在线字体/, { timeout: 20_000 });
 
     // link 在位且 href 精确为 unpkg 形态（该族 head link 集合恰一条 → jsdelivr /
     // npmmirror 形态混用即红）
@@ -699,7 +732,7 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
     await presetRow.locator('button', { hasText: 'jsdelivr' }).click();
 
     // 提示行是错误文案（downloadFailed 包裹 HTTP 404），不是「已添加…」
-    await expect(page.locator('.vv-settings-note')).toHaveText(/^字体下载失败.*HTTP 404$/, {
+    await expect(fontsSection(page).locator('.vv-settings-note')).toHaveText(/^字体下载失败.*HTTP 404$/, {
       timeout: 20_000
     });
     // 预设通道的失败只有注记面，无错误态行（fontFailures 只服务 URL 添加通道）
@@ -742,7 +775,7 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
     await gotoGroup(page, '字体');
     const presetRow = page.locator('.vv-settings-preset-font', { hasText: 'Noto Sans SC' });
     await presetRow.locator('button', { hasText: 'npmmirror' }).click();
-    await expect(page.locator('.vv-settings-note')).toHaveText(/^已添加在线字体/, { timeout: 20_000 });
+    await expect(fontsSection(page).locator('.vv-settings-note')).toHaveText(/^已添加在线字体/, { timeout: 20_000 });
     await expect.poll(() => mock.cssHits(NOTO_NPMMIRROR_CSS), { timeout: 20_000 }).toBe(1);
 
     // reload → 启动期 loadEnabledFontFaces 走 css 分支（insertCssLink 幂等重建）

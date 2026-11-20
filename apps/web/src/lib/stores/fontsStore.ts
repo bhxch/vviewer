@@ -15,6 +15,10 @@
  *   无 data 字段（切片不入库二进制不进 SW 缓存，断网回退缺省是自然语义），落库
  *   size=0 + cssUrl/sourceLabel，<link rel="stylesheet"> 插拔 document.head 承接
  *   启停/删除/启动恢复（不进 faceCache/FontFace）；重名/逗号/https 门禁沿用。
+ * - css 型载入状态可见面（D-4，2026-11-21 缺陷收官）：记录落 loadState
+ *   （pending/ready/error；缺省=未探测，**不得默认当 ready**），link 挂 load/error
+ *   监听回写终态（**先读后写**——不覆盖用户并发启停），订阅面通知消费方重渲；
+ *   添加仍成功（补可见面，**不阻塞添加**）——源 403/404 不再静默。
  * 测试形态：fake-indexeddb + mock FontFace/document.fonts 桩（jsdom 均缺失，
  * fontsStore.test.ts 同文件说明；css 通道 link 面走真 jsdom DOM）。
  */
@@ -22,6 +26,14 @@ import { db, FONTS } from './session';
 import { translate as t } from '../i18n/core';
 import { FETCH_TIMEOUT_MS } from '../fetchTimeout';
 import { tryRequestPersistentSilent } from '../storageHealth';
+
+/**
+ * css 型载入状态（D-4 可见面）：pending=探测中 / ready=样式表已被浏览器应用 /
+ * error=加载失败（403/404/网络失败）；**undefined=未探测**（旧记录或从未探测过）。
+ * 只有 css 型需要该字段——url/file 通道「先装载验证后入库」，失败根本不落库，
+ * 状态恒为已就绪语义。
+ */
+export type FontLoadState = 'pending' | 'ready' | 'error';
 
 /** 字体记录（spec §5.1 schema，键 id 无 keyPath 自管）：family = FontFace 族名
  * （创建时 = name；引号在装卸时加，不入库）。 */
@@ -42,6 +54,8 @@ export interface FontRecord {
   cssUrl?: string;
   /** css 型：来源标签（预设源 label——jsdelivr/unpkg/npmmirror） */
   sourceLabel?: string;
+  /** css 型：样式表载入状态（缺省=未探测——**不得默认当 ready**） */
+  loadState?: FontLoadState;
 }
 
 /** 单文件体积上限（spec §5.2：>30MB 拒收） */
@@ -70,13 +84,32 @@ export function withQuotaGuidance(err: unknown): unknown {
 
 // ---------- store 基元 ----------
 
+/**
+ * 记录归一（读出面）：loadState 只接受三态枚举；**缺失或非法值一律归「未探测」**
+ * （undefined）——不得默认当 ready（那会把「从没探测过」误报成「已就绪」）。
+ * 非 css 型不携带 loadState（url/file 通道失败不落库，状态恒为已就绪语义）。
+ */
+export function normalizeFontRecord(rec: FontRecord): FontRecord {
+  const state = rec.loadState;
+  const valid = state === 'pending' || state === 'ready' || state === 'error';
+  if (rec.kind === 'css' && valid) return rec;
+  if (rec.loadState === undefined) return rec;
+  const next: FontRecord = { ...rec };
+  delete next.loadState;
+  return next;
+}
+
 /** 全量列表（addedAt 升序 = 入库序，管理列表展示序）。 */
 export async function listFontRecords(): Promise<FontRecord[]> {
   const d = await db();
   return new Promise((resolve, reject) => {
     const req = d.transaction(FONTS, 'readonly').objectStore(FONTS).getAll();
     req.onsuccess = () =>
-      resolve(((req.result as FontRecord[] | undefined) ?? []).sort((a, b) => a.addedAt - b.addedAt));
+      resolve(
+        ((req.result as FontRecord[] | undefined) ?? [])
+          .map(normalizeFontRecord)
+          .sort((a, b) => a.addedAt - b.addedAt)
+      );
     req.onerror = () => reject(req.error);
   });
 }
@@ -85,7 +118,10 @@ async function getFontRecord(id: string): Promise<FontRecord | null> {
   const d = await db();
   return new Promise((resolve, reject) => {
     const req = d.transaction(FONTS, 'readonly').objectStore(FONTS).get(id);
-    req.onsuccess = () => resolve((req.result as FontRecord | undefined) ?? null);
+    req.onsuccess = () => {
+      const rec = (req.result as FontRecord | undefined) ?? null;
+      resolve(rec === null ? null : normalizeFontRecord(rec));
+    };
     req.onerror = () => reject(req.error);
   });
 }
@@ -100,6 +136,32 @@ async function putFontRecord(rec: FontRecord): Promise<void> {
     tx.onerror = () => reject(withQuotaGuidance(tx.error));
     tx.onabort = () => reject(withQuotaGuidance(tx.error ?? new Error('transaction aborted')));
   });
+}
+
+// ---------- 记录变更订阅（载入状态回写的通知面） ----------
+
+/** 记录变更通知（纯层无 runes → 回调订阅；消费方自持响应式状态并重渲）。 */
+export type FontRecordListener = (rec: FontRecord) => void;
+
+const recordListeners = new Set<FontRecordListener>();
+
+/** 订阅记录变更（css 型 link 的 load/error 回写后调用）；返回退订函数。 */
+export function subscribeFontRecords(listener: FontRecordListener): () => void {
+  recordListeners.add(listener);
+  return () => {
+    recordListeners.delete(listener);
+  };
+}
+
+/** 通知订阅方（单个订阅方抛错不阻断其余——通知面不得反噬主链路）。 */
+function notifyFontRecord(rec: FontRecord): void {
+  for (const listener of [...recordListeners]) {
+    try {
+      listener(rec);
+    } catch (err) {
+      console.warn('[vviewer] fonts: font record listener failed', err);
+    }
+  }
 }
 
 // ---------- FontFace 生命周期 ----------
@@ -222,7 +284,30 @@ function cssLinkId(id: string): string {
   return `vv-font-css-${id}`;
 }
 
-/** link 插入（幂等：先移除旧节点防重复——启动恢复/重复启用两路径共用）。 */
+/**
+ * 载入状态回写（**先读后写**，D-4）：link 的 load/error 事件是异步的 → 期间用户
+ * 可能已启停该字体（setEnabledFont 写整条记录）→ 直接 put 插入时的旧快照会把
+ * enabled 回滚。固定流程：读当前记录 → 在当前记录上合并 loadState → 再 put；
+ * 记录已被删除则跳过（不复活死记录）。
+ */
+async function writeLoadState(id: string, loadState: FontLoadState): Promise<void> {
+  try {
+    const cur = await getFontRecord(id);
+    if (cur === null) return; // 记录已被删除：状态无处可落
+    if (cur.loadState === loadState) return;
+    const next: FontRecord = { ...cur, loadState };
+    await putFontRecord(next);
+    notifyFontRecord(next);
+  } catch (err) {
+    console.warn(`[vviewer] fonts: failed to persist load state "${id}"`, err);
+  }
+}
+
+/**
+ * link 插入（幂等：先移除旧节点防重复——启动恢复/重复启用两路径共用）。
+ * 载入状态可见面（D-4）：link 挂 load/error 监听 → 样式表真被应用/真失败时回写
+ * loadState（先读后写，不覆盖并发启停）。
+ */
 function insertCssLink(rec: FontRecord): void {
   if (rec.cssUrl === undefined) return;
   removeCssLink(rec.id);
@@ -230,6 +315,12 @@ function insertCssLink(rec: FontRecord): void {
   link.id = cssLinkId(rec.id);
   link.rel = 'stylesheet';
   link.href = rec.cssUrl;
+  link.addEventListener('load', () => {
+    void writeLoadState(rec.id, 'ready');
+  });
+  link.addEventListener('error', () => {
+    void writeLoadState(rec.id, 'error');
+  });
   document.head.append(link);
 }
 
@@ -243,6 +334,9 @@ function removeCssLink(id: string): void {
  * → 落库（无 data、size=0、cssUrl/sourceLabel 随记录）→ <link> 插入 document.head。
  * 不做装载验证（无 FontFace——css 拉不到即无字形，断网回退缺省是自然语义）；
  * 切片不入库不进 SW 缓存（vite.config SW 规则锚定 host 面，css 型自定义无预置族）。
+ *
+ * D-4 可见面：**添加仍成功**（不阻塞添加——用户裁决），但记录落 loadState='pending'
+ * 并由 link 的 load/error 事件回写终态（ready/error），管理列表行有状态徽标。
  */
 export async function addCssFont(cssUrl: string, name: string, sourceLabel?: string): Promise<FontRecord> {
   const trimmed = name.trim();
@@ -268,6 +362,7 @@ export async function addCssFont(cssUrl: string, name: string, sourceLabel?: str
     enabled: true,
     addedAt: Date.now(),
     cssUrl,
+    loadState: 'pending',
     ...(sourceLabel !== undefined ? { sourceLabel } : {})
   };
   await putFontRecord(rec);
@@ -281,17 +376,31 @@ export async function addCssFont(cssUrl: string, name: string, sourceLabel?: str
  * 启停（spec §5.2）：enabled 即时落库。停用注销 document.fonts（缓存保留——重启用
  * 免重解析）；启用从缓存或 store buffer 重建并注册，重建失败抛错（记录已置 enabled，
  * 负缓存不固化故可重试）。
+ *
+ * css 型（D-4）：启停=link 插拔；重新启用=**重新探测**（状态先落 pending，
+ * link 的 load/error 回写终态）；停用=样式表已随 link 移除 → 上一轮探测结论不再
+ * 成立，状态归「未探测」。
  */
 export async function setEnabledFont(id: string, enabled: boolean): Promise<void> {
   const rec = await getFontRecord(id);
   if (!rec) throw new Error(t('errors.fonts.recordMissing', { id }));
-  await putFontRecord({ ...rec, enabled });
   if (rec.kind === 'css') {
     // css 型启停=link 插拔（不走 faceCache/FontFace）
-    if (!enabled) removeCssLink(id);
-    else insertCssLink(rec);
+    if (!enabled) {
+      removeCssLink(id);
+      const off: FontRecord = { ...rec, enabled: false };
+      delete off.loadState;
+      await putFontRecord(off);
+      notifyFontRecord(off);
+      return;
+    }
+    const on: FontRecord = { ...rec, enabled: true, loadState: 'pending' };
+    await putFontRecord(on);
+    insertCssLink(on);
+    notifyFontRecord(on);
     return;
   }
+  await putFontRecord({ ...rec, enabled });
   if (!enabled) {
     const face = faceCache.get(id);
     if (face) document.fonts.delete(face);
@@ -334,13 +443,19 @@ export async function deleteFont(id: string): Promise<FontRecord | null> {
 /**
  * 启动恢复（Task 5 消费）：从 store 重建全部 enabled 项并注册 document.fonts。
  * 单项失败 console.warn 不阻断其余（损坏字体不拖垮启动）。
+ *
+ * css 型（D-4）：恢复=**重新探测**（状态先落 pending，link 的 load/error 回写终态）
+ * ——上次会话的 ready/error 结论不跨会话固化（网络变了就应重判）。
  */
 export async function loadEnabledFontFaces(): Promise<void> {
   for (const rec of await listFontRecords()) {
     if (!rec.enabled) continue;
     if (rec.kind === 'css') {
       try {
-        insertCssLink(rec); // 幂等（先移除旧节点）——link 重建无装载失败面
+        const next: FontRecord = { ...rec, loadState: 'pending' };
+        await putFontRecord(next); // 幂等（先移除旧节点）——link 重建无装载失败面
+        insertCssLink(next);
+        notifyFontRecord(next);
       } catch (err) {
         console.warn(`[vviewer] fonts: failed to restore css link "${rec.name}"`, err);
       }
