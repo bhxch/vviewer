@@ -69,7 +69,9 @@
     clampWidth,
     DEFAULT_LAYOUT,
     enterZen,
-    exitZen,
+    // 别名避让：D-5 新增本地退出层 leaveZen，layout 的 exitZen（公共面，不改）
+    // 改别名 exitZenLayout 引用
+    exitZen as exitZenLayout,
     zenEscAction,
     zenPopAction,
     type LayoutSide,
@@ -553,25 +555,64 @@
   function toggleZen(viaPopstate = false): void {
     const fresh = loadSettings();
     const zen = !fresh.layout.zen;
-    fresh.layout = zen ? enterZen(fresh.layout) : exitZen(fresh.layout);
-    saveSettings(fresh);
     if (zen) {
+      // 进入分支：写盘 zen=true + 提示退出通道 + 压移动端守卫（语义零变化）
+      fresh.layout = enterZen(fresh.layout);
+      saveSettings(fresh);
       showZenToast(
         isDrawerBreakpoint() ? t('shell.zen.toastMobile') : t('shell.zen.toastDesktop')
       );
+      zenGuard.update(true, viaPopstate, isDrawerBreakpoint());
     } else {
-      // 退出只重置 zenSide 不关抽屉（spec A Task 4，混合场景规划评审 F4 落定）：
-      // ✕/菜单/Ctrl+Alt+Z 可在侧开时直退 zen——残留 zenSide 会让非 zen 态命中
-      // data-zen-side 放行规则；而退出是中性动作不回滚任何 drawers 开合位（进 zen
-      // 前左抽屉已开 → zen 期浮钮开侧 → 直退 zen：按「退出关抽屉」实现会关掉进
-      // zen 前就开着的抽屉，违反 mLZ-04「进入前开态还原」语义；实现上也无法区分
-      // 开合来源，本落定绕开该不可行面——mLZ-04 与「浮钮开的抽屉退出后保持」两面
-      // 同时成立）
-      zenSide = 'none';
-      clearTempTimers();
-      dismissZenToast();
+      // 退出分支：委派 leaveZen（持久化与本地副作用分离——本函数不再自行写盘，
+      // 否则 leaveZen 内 loadSettings() 读到已写的 zen=false 幂等早退，退出副作用
+      // 只能靠 notify 回调兜底（而那条路把 viaPopstate 写死为 false））
+      leaveZen(viaPopstate);
     }
-    zenGuard.update(zen, viaPopstate, isDrawerBreakpoint());
+  }
+
+  /**
+   * zen 退出的**本地副作用层**（D-5 统一退出通道）：从 toggleZen 退出分支体原样
+   * 抽出——复位 zenSide / 清临时条定时器 / 收回进入 toast / 消费移动端 history
+   * 守卫。四条动作与原分支体逐条等价（零新增）。
+   *
+   * 退出只重置 zenSide 不关抽屉（spec A Task 4，混合场景规划评审 F4 落定）：
+   * ✕/菜单/Ctrl+Alt+Z 可在侧开时直退 zen——残留 zenSide 会让非 zen 态命中
+   * data-zen-side 放行规则；而退出是中性动作不回滚任何 drawers 开合位（进 zen
+   * 前左抽屉已开 → zen 期浮钮开侧 → 直退 zen：按「退出关抽屉」实现会关掉进
+   * zen 前就开着的抽屉，违反 mLZ-04「进入前开态还原」语义；实现上也无法区分
+   * 开合来源，本落定绕开该不可行面——mLZ-04 与「浮钮开的抽屉退出后保持」两面
+   * 同时成立）。
+   *
+   * 本层**不写盘**（持久化归 leaveZen 层）：设置中心路径经 onSettingsChanged 订阅
+   * 落盘，若本层写盘会 saveSettings → notify → 同一回调 → 无限递归。
+   *
+   * 幂等：四条动作各自幂等；zenGuard.update 内部 armed 一次性置位 → 最多触发一次
+   * history.back()（leaveZen 的写盘会同步触发订阅回调先跑一次本层，随后 leaveZen
+   * 再跑一次 viaPopstate 版本——两次皆幂等）。
+   */
+  function applyZenExitEffects(viaPopstate: boolean): void {
+    zenSide = 'none';
+    clearTempTimers();
+    dismissZenToast();
+    zenGuard.update(false, viaPopstate, isDrawerBreakpoint());
+  }
+
+  /**
+   * zen 退出层（toggleZen 的对偶，幂等）：持久化（zen=false 落盘）+ 本地副作用层。
+   *
+   * 幂等门：已非 zen 直接返回——不重复写盘、不重复触发退出副作用（设置中心路径
+   * 已经写过盘时经 onSettingsChanged 回调进本层，此处早退）。
+   * viaPopstate 只透传给副作用层：popstate 路径在 onPopstate 已先 zenGuard.consume()
+   * （armed=false）→ 任何 update(false, …) 都在 armed 早退处返回，不会二次
+   * history.back()——「返回键退出 zen」语义原样保留。
+   */
+  function leaveZen(viaPopstate = false): void {
+    const fresh = loadSettings();
+    if (!fresh.layout.zen) return; // 幂等：已非 zen 不重复写盘
+    fresh.layout = exitZenLayout(fresh.layout);
+    saveSettings(fresh);
+    applyZenExitEffects(viaPopstate);
   }
 
   // ---------- zen 目录入口（spec A §4.2/§8 Task 4）：双浮钮 + zenSide 单开 ----------
@@ -887,13 +928,18 @@
       const prevGrammarsCustom = settings.cdn.grammarsCustom;
       const prevEnginesProfile = settings.cdn.engines;
       const prevEnginesCustom = settings.cdn.enginesCustom;
+      const prevZen = settings.layout.zen; // zen 跃迁判定须先于副本赋值（D-5）
       settings = s;
       document.documentElement.dataset.themeMode = s.themeMode;
-      // zen 退出的**非 toggleZen 路径**复位（评审 important ⑩）：设置中心「重置专注
-      // 模式」同样退出 zen，但不经 toggleZen 的退出分支 → zenSide 残留 → 非 zen 态
-      // 仍带 data-zen-side（重进 zen 自发开目录栏；非 zen 态首个 Esc 被 closeZenSide
-      // 吞掉）。与 toggleZen 退出分支同口径：只复位本态，不关抽屉（中性动作零回滚）。
-      if (!s.layout.zen && zenSide !== 'none') zenSide = 'none';
+      // zen 退出的**非 toggleZen 路径**（D-5 统一退出通道）：设置中心「重置专注模式」
+      // 同样退出 zen，但不经 toggleZen 的退出分支 → 须走 applyZenExitEffects（统一
+      // 副作用层）：否则 zenSide 残留（非 zen 态仍带 data-zen-side——重进 zen 自发开
+      // 目录栏；非 zen 态首个 Esc 被 closeZenSide 吞掉）、进入 toast 残留至 4.5s
+      // 定时器到点（盖住恢复后的 chrome）、移动端 history.state.vvZen 守卫项仍在
+      // （返回键语义被 zenPopAction 劫持）。
+      // **只在真跃迁（true→false）时触发**——任意设置变更都触发会在守卫在位时误
+      // history.back()（守卫消费是退出语义的一部分，非 zen 变更不应触发）。
+      if (prevZen && !s.layout.zen) applyZenExitEffects(false);
       // 注入通道（spec 2026-10-12 §2.4）：diff 四元组、槽相关变化才注入
       applyAppearanceFromSettings(s);
       // fonts 变更 → style#vv-font 重注入 + 激活 tab rev++ 重渲染（行高联动，

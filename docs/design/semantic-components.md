@@ -88,14 +88,14 @@
 |---|---|---|---|
 | **错误卡** | `.vv-error-card`（title/detail/meta/actions 四段，app.css:154-164） | 渲染失败/加载失败等阻断性错误 | core dispatcher `showErrorCard`（packages/vviewer-core/src/dispatch/errorRenderer.ts:41-52）+ `errorRenderer` 兜底渲染器（:71-82）+ svelte:boundary failed 片段（AppShell.svelte:1264-1273 复用 `.vv-error-*` 视觉 + 「重载」） |
 | **确认卡** | `.vv-dl-confirm`（role=alertdialog，DownloadConfirmCard.svelte:33）；`.vv-sc-confirm`（设置中心脏态条，z 31）；`.vv-storage-confirm`（role=alertdialog 危险确认面板，StorageSection.svelte:271-275，accent/danger 描边） | 不可逆/大代价动作前置确认 | 组件卡三形态（下载确认门 / 设置脏态关闭确认 / 存储七分类清除与恢复出厂确认面板）+ 原生轻确认 8 处（表 2） |
-| **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1285）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1734 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:494-498）；读屏可达行 27 处穷举见表 1 |
+| **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1285）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1780 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:538-545）；读屏可达行 27 处穷举见表 1 |
 
 **表 1：读屏可达通道成员（`role="status"` 25 处 + `aria-live="polite"` 2 处；rg 2026-11-19 复核穷举 + spec C Task 3 新增点 2026-11-14 同步登记 + spec D 评审 minor 新增点 2026-11-19 同步登记，新增点同步登记本表）**
 
 | 成员（文件:行） | 语义 |
 |---|---|
 | ViewerPane.svelte:1285 | 状态栏（含引擎指示/通知面） |
-| AppShell.svelte:1734 | zen 进入 toast（`.vv-toast`） |
+| AppShell.svelte:1780 | zen 进入 toast（`.vv-toast`） |
 | WorkspaceCreateModal.svelte:203 | 创建流提示（note） |
 | MetaPanel.svelte:320 | 导出结果回显 |
 | DownloadProgressCard.svelte:39 / :53 | 下载完成/进行中双态（另经 aria-label 双通道） |

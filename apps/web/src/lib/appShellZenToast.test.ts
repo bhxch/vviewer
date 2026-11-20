@@ -23,8 +23,10 @@ describe('zen 进入提示 Toast（退出通道发现性）', () => {
   const src = readSrc('src/lib/AppShell.svelte');
 
   it('toggleZen 进入分支弹 toast，文案按断点分支（桌面快捷键 / 移动端浮钮+返回键）', () => {
+    // D-5：进入分支的写盘（zen=true 落盘）随退出分支委派 leaveZen 一并收进分支体内
+    // ——锚随体扩展放宽（bounded gap 容纳分支内的写盘语句），语义零变化
     expect(src).toMatch(
-      /if \(zen\) \{\s*showZenToast\(\s*isDrawerBreakpoint\(\)/
+      /if \(zen\) \{[\s\S]{0,400}?showZenToast\(\s*isDrawerBreakpoint\(\)/
     );
     expect(src).toContain(
       "isDrawerBreakpoint() ? t('shell.zen.toastMobile') : t('shell.zen.toastDesktop')"
@@ -36,10 +38,9 @@ describe('zen 进入提示 Toast（退出通道发现性）', () => {
   it('退出 zen 立即收回 toast（dismissZenToast）——提示语义只属于 zen 在场期间，不残留盖在恢复的 chrome 上', () => {
     // spec A Task 4：退出分支体前置 zenSide = 'none' 重置（中性动作零回滚 drawers，
     // 契约锚在 appShellZenMobile「退出中性」）——toast 收回语义本体零变化，锚随
-    // 分支体扩展同步（bounded gap 上界容纳分支注释）
-    expect(src).toMatch(
-      /else \{[\s\S]{0,600}zenSide = 'none';\s*clearTempTimers\(\);\s*dismissZenToast\(\);\s*\}/
-    );
+    // D-5 统一退出通道同步（分支体 → applyZenExitEffects 副作用层函数体）
+    const body = src.match(/function applyZenExitEffects\([\s\S]*?\n[ ]{2}\}/)?.[0] ?? '';
+    expect(body).toMatch(/zenSide = 'none';\s*clearTempTimers\(\);\s*dismissZenToast\(\);/);
   });
 
   it('reload 落 zen 同样提示（恢复态用户与首次进入同样需要发现性）', () => {

@@ -16,6 +16,8 @@ import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
  * 场景清单（一个 test 对应一个场景编号，子情形写 <编号>/<子情形>）：
  * - LZ-16/草稿：设置中心「重置专注模式」只改草稿——未应用时 zen 与 data-zen-side 均留场
  * - LZ-16/应用：应用落盘后 zen 退出、data-zen-side 一并清除、左栏回树视图
+ * - SZB-D1：设置中心路径退出 zen 后进入 toast 立即收回（D-5 收口面——原登记缺口）
+ * - SZB-D2：移动端设置中心路径退出 zen 后 history 守卫被消费（D-5 收口面——原登记缺口）
  * - LZ-17：重置 zen 后未应用即关闭（放弃并关闭）——zen 与 zenSide 零污染
  * - LZ-19：退出路径差异——浮钮退出为中性动作不回滚抽屉；返回键路径关掉 zen 期开出的抽屉
  * - LZ-21：601–900px 平板段几何——左栏收抽屉、右栏流内、仅右栏折叠钮可见、调宽把手全隐
@@ -35,26 +37,31 @@ import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
  * 浮钮 / zenSide 会话态 / 断点分流）与布局自由化 spec 2026-10-19 §2/§3（断点几何）。
  *
  * 链路源码锚：
- * - zen 非 toggleZen 退出路径：apps/web/src/lib/AppShell.svelte:869-896 onSettingsChanged
- *   （:896 `if (!s.layout.zen && zenSide !== 'none') zenSide = 'none'`）；草稿写入口
+ * - zen 非 toggleZen 退出路径：apps/web/src/lib/AppShell.svelte:910-942 onSettingsChanged
+ *   （:931 `const prevZen = settings.layout.zen` 旧值捕获 → :932 `settings = s` →
+ *   :942 `if (prevZen && !s.layout.zen) applyZenExitEffects(false)`——只在真跃迁
+ *   true→false 时触发，否则任意设置变更都会误消费守卫）；草稿写入口
  *   apps/web/src/lib/settings/LayoutSection.svelte:37-40 resetZen（按钮 :119，
  *   aria-label「重置专注模式」= settings.layout.zenResetAria）
- * - toggleZen 退出分支：AppShell.svelte:553-575（:570 zenSide='none'、:571
- *   clearTempTimers、:572 dismissZenToast、:574 zenGuard.update；:563-569 注释自陈
- *   「退出只重置 zenSide 不关抽屉」——中性动作零回滚）
- * - closeZenSide：AppShell.svelte:603-611（断点下关对应侧抽屉——显式关闭动作语义）
- * - toggleZenSide：AppShell.svelte:585-596（:586-589 同值再点走 closeZenSide；:590 置
- *   zenSide；:591-592 左栏在 ≤900px 复用抽屉状态机；:593-594 右栏仅 ≤600px 开抽屉）
+ * - 统一退出通道（D-5 收口）：AppShell.svelte:594-599 applyZenExitEffects（本地副作用层
+ *   ：596 zenSide='none'、:597 clearTempTimers、:598 dismissZenToast、:599
+ *   zenGuard.update(false, …)）+ :610-616 leaveZen（退出层：loadSettings → 幂等门 →
+ *   exitZenLayout → saveSettings → applyZenExitEffects）
+ * - toggleZen：AppShell.svelte:555-572（:558-565 进入分支：写盘 + toast + 守卫压栈；
+ *   :566-571 退出分支委派 leaveZen——本函数不再自行写盘）
+ * - closeZenSide：AppShell.svelte:644-652（断点下关对应侧抽屉——显式关闭动作语义）
+ * - toggleZenSide：AppShell.svelte:626-637（:627-630 同值再点走 closeZenSide；:631 置
+ *   zenSide；:632-633 左栏在 ≤900px 复用抽屉状态机；:634-635 右栏仅 ≤600px 开抽屉）
  * - zen chrome 覆盖：apps/web/src/app.css:431-433（.vv-shell.zen 全件 chrome
  *   display:none，含 .vv-colhandle / .vv-strip / .vv-collapse-btn，特异性 (0,3,0)）/
  *   :441-444（data-zen-side 条件放行 aside 本体 + 栏内切换器隐藏）
  * - 断点几何：app.css:349（基态三件套 display:none）/:371-381（≥901px 放开 colhandle
  *   与 collapse-btn）/:382-384（601–900px 仅放开 .vv-collapse-right）；
- *   AppShell.svelte:1903-1934（≤900px 左栏抽屉化）/:1941-1967（≤600px 右栏抽屉化 +
+ *   AppShell.svelte:1949-1980（≤900px 左栏抽屉化）/:1987-2013（≤600px 右栏抽屉化 +
  *   .vv-right-toggle 入口）
- * - toast 断点分档：AppShell.svelte:558-561（isDrawerBreakpoint() ? toastMobile :
+ * - toast 断点分档：AppShell.svelte:562-564（isDrawerBreakpoint() ? toastMobile :
  *   toastDesktop）+ i18n zh-CN/shell.ts:9-10
- * - 守卫压栈断点门：apps/web/src/lib/zenGuard.ts:66-70（drawerBreakpoint 才 arm）
+ * - 守卫压栈断点门：apps/web/src/lib/zenGuard.ts:66-75（drawerBreakpoint 才 arm）
  *
  * 装置复用（不新造）：injectDir + openTreeFile（b-markdown-html-docs-helpers——目录注入
  *   与树行点击，≤900px 的抽屉适配经 drawer.ts 的 openDrawerIfNarrow/closeDrawerIfOpened
@@ -74,7 +81,9 @@ import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
  * - LZ-22 的 Esc 两段与 TOC-04（b-shell-toc.spec.ts:227-233）同状态机——本域差量在
  *   601–900px 断点分流（不带 rightopen、右栏 position static）；
  * - LZ-23 的右抽屉通道与 mTOC-03（b-shell-toc.spec.ts:424-452）同通道——本域差量在
- *   「与 LZ-22 的断点分流对照」与「zen 内 .vv-right-toggle 恒隐藏 / 退出后回归」。
+ *   「与 LZ-22 的断点分流对照」与「zen 内 .vv-right-toggle 恒隐藏 / 退出后回归」；
+ * - SZB-D1 与本域 LZ-16/应用 同装置（设置中心「重置专注模式」→ 应用）——差量在断言面：
+ *   SZB-D1 钉 toast 立即收回（LZ-16/应用 钉 zenSide 复位与栏内视图回树）。
  *
  * 断言口径注：
  * - 「隐藏」一律 toBeHidden（元素保留在 DOM，display:none 语义），不用 toHaveCount(0)；
@@ -84,7 +93,7 @@ import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
  *   computed transform 是旧值（'none'），用 transform 判「抽屉关」恒不可观测
  *   （2026-11-20 门禁实证：LZ-19 返回键路径后 transform 恒 'none'）；
  * - **几何读数一律等落定态**（expect.poll）：抽屉开合带 0.2s transform 过渡
- *   （AppShell.svelte:1909-1911），而 drawer.ts 的 isDrawerOpen 判据在过渡中段即读作
+ *   （AppShell.svelte:1957），而 drawer.ts 的 isDrawerOpen 判据在过渡中段即读作
  *   「已关」→ closeDrawerIfOpened 不等落定；直接读会拿到过渡中间值（2026-11-20 门禁
  *   r1 实证：LZ-21 右缘读到 94.9 / 123.2 而非落定的 0）；
  * - 视图切换（树|目录）以 .vv-side .toc 在场 / .vv-side .vv-tree 隐藏表达（FileTree 的
@@ -94,11 +103,21 @@ import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
  * - 键盘合成（Ctrl+Alt+Z / Ctrl+,）走自校验重试：合成键早于 window 监听挂载即永久
  *   丢失（b-layout-zen-deep LZ-13 同款装置）；
  * - 移动端退出通道只用「浮钮 / 返回键」（AppShell.svelte:529-531：桌面 Esc/Ctrl+Alt+Z，
- *   移动端浮钮/返回键）——移动 project 不用 Esc 退出 zen。
+ *   移动端浮钮/返回键）——移动 project 不用 Esc 退出 zen；
+ * - **toast 归零须带否定前提 + 收紧超时**（SZB-D1）：应用前 toast 仍在场 → 应用后
+ *   计数 0，且计数断言超时**限定 1s**——toast 的 4.5s 定时器到点同样会让计数归零，
+ *   用 Playwright 默认 5s 超时会被定时器自愈 → 断言恒真（2026-11-21 门禁实证：旧产品
+ *   下 SZB-D1 恒绿，实测应用后 toast 仍在场 11 次轮询均读到 1 个元素）；
+ * - **history 守卫消费须轮询**（SZB-D2）：非 popstate 通道经 zenGuard.update →
+ *   history.back() 消费守卫项，back() 异步落定 → 用 waitZenGuardConsumed 轮询
+ *   （禁同步断言）。
  *
- * 已知产品缺口（不在本域断言范围，缺陷号见 docs/e2e/shell-zen-breakpoints.md §4.4）：
- * - SZB-D1：设置中心路径退出 zen 不复位进入 toast（dismissZenToast 只在 :572/:964 调用）；
- * - SZB-D2：设置中心路径退出 zen 不消费移动端 history 守卫（zenGuard.update 只在 :574 调用）。
+ * 原登记缺口已收口（2026-11-21 D-5：zen 非 toggleZen 退出路径收口统一退出通道
+ *   applyZenExitEffects / leaveZen——缺陷号见 docs/e2e/shell-zen-breakpoints.md §4.4）：
+ * - SZB-D1：设置中心路径退出 zen 不复位进入 toast → 已修（dismissZenToast 经统一副作用层
+ *   回收），场景 SZB-D1 落断言；
+ * - SZB-D2：设置中心路径退出 zen 不消费移动端 history 守卫 → 已修（zenGuard.update 经
+ *   统一副作用层消费），场景 SZB-D2 落断言。
  */
 
 const ZEN_RESET_BTN = 'button[aria-label="重置专注模式"]';
@@ -298,6 +317,31 @@ test.describe('zen 非 toggleZen 退出路径与平板段几何（桌面）', ()
     await expect(page.locator('.vv-side .vv-tree')).toBeVisible();
     // 栏内切换器回归可见（zen 内被 app.css:443 锁隐藏）
     await expect(page.locator('.vv-left-switch')).toBeVisible();
+  });
+
+  test('SZB-D1：设置中心「重置专注模式」退出 zen 后进入 toast 立即收回（不留残盖在恢复的 chrome 上）', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    await openMdWithToc(page);
+    await primeUiInteractive(page);
+
+    await enterZenByKey(page);
+    const toast = page.locator('.vv-toast');
+    await expect(toast).toBeVisible();
+
+    await openSettingsByKey(page);
+    await resetZenInDraft(page);
+    // 应用前 toast 仍在场（否证「4.5s 定时器到点自愈」——否则「归 0」断言恒真空）
+    await expect(toast).toBeVisible();
+    await applySettings(page); // 落盘：commit → saveSettings → onSettingsChanged
+
+    // 退出 zen（落盘即退）
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+    // toast 立即收回（统一退出通道的副作用层）——**超时限定 1s**：toast 的 4.5s
+    // 定时器到点同样会让计数归零，超时放宽即成恒真空断言（2026-11-21 门禁实证：
+    // 旧产品下 toHaveCount(0) 的 5s 默认超时被定时器自愈 → 断言恒真）
+    await expect(page.locator('.vv-toast')).toHaveCount(0, { timeout: 1_000 });
   });
 
   test('LZ-17：重置 zen 后未应用即关闭（放弃并关闭）——zen 与 zenSide 零污染', async ({ page }) => {
@@ -643,6 +687,29 @@ test.describe('zen 退出路径差异与手机段断点（mobile project）', ()
     await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
     await expect(page.locator('.vv-side')).toBeVisible();
     await expect.poll(() => sideRightEdge(page), { timeout: 5_000 }).toBeLessThanOrEqual(0);
+  });
+
+  test('SZB-D2：移动端经设置中心退出 zen 后 history 守卫被消费（返回键语义回归原生）', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    await openMdWithToc(page); // 树行点击经抽屉适配（openTreeFile 内建）
+
+    await enterZenByKey(page);
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+    // 移动断点进 zen 压守卫项（zenGuard.arm——zenGuard.ts 的 drawerBreakpoint 门）
+    expect(await zenGuardState(page), '移动段进 zen 应压守卫项').toBe(1);
+
+    await openSettingsByKey(page);
+    await resetZenInDraft(page);
+    await applySettings(page); // 落盘：commit → saveSettings → onSettingsChanged
+
+    // 退出 zen（落盘即退）
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+    // 守卫消费：非 popstate 通道经 zenGuard.update → history.back() 弹出栈顶守卫项
+    // ——history.back() 异步落定，必须轮询等（禁同步断言）
+    await waitZenGuardConsumed(page);
+    expect(await zenGuardState(page), '守卫项未被消费').toBeNull();
   });
 
   test('LZ-23：≤600px 手机段 zen 右浮钮走右抽屉 + zen 内抽屉浮钮恒隐藏、退出后回归', async ({

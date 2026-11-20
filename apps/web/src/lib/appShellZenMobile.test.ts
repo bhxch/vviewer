@@ -98,10 +98,12 @@ describe('zen 目录入口（spec A §4.2/§8 Task 4）：data-zen-side 放行 +
     );
   });
 
-  it('toggleZen 退出只重置 zenSide 不关抽屉（中性动作零回滚 drawers 开合位——mLZ-04「进入前开态还原」与浮钮开的抽屉退出后保持两面同时成立，混合场景 F4 落定）', () => {
-    const body = src.match(/function toggleZen\(viaPopstate = false\): void \{[\s\S]*?\n[ ]{2}\}/)?.[0] ?? '';
+  it('退出副作用层只重置 zenSide 不关抽屉（中性动作零回滚 drawers 开合位——mLZ-04「进入前开态还原」与浮钮开的抽屉退出后保持两面同时成立，混合场景 F4 落定）', () => {
+    // D-5：toggleZen 退出分支体已抽为 applyZenExitEffects（统一退出通道）——中性
+    // 语义随体迁移，锚改指新位置（体零变化：仍只复位 zenSide，不写抽屉开合）
+    const body = src.match(/function applyZenExitEffects\([\s\S]*?\n[ ]{2}\}/)?.[0] ?? '';
     expect(body).toContain("zenSide = 'none'");
-    expect(body).not.toMatch(/drawers\s*=/); // 退出分支体无任何抽屉开合写入
+    expect(body).not.toMatch(/drawers\s*=/); // 退出副作用层无任何抽屉开合写入
   });
 
   it('浮钮显隐门=目录数据非空（spec §8 落定 2）+ 断点分流接线（≤900 左抽屉 / ≤600 右抽屉，置位非切换）', () => {
