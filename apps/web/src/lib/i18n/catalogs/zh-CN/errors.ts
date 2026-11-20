@@ -14,6 +14,24 @@ export const domain = 'errors' as const;
 export const messages = {
   'errors.renderFailed': '渲染失败',
 
+  // —— 错误卡族（errors.card.*：core dispatch 错误卡的标题 / meta 行片段 / 动作钮文案；
+  //    errors.route.*：选路失败 detail）——
+  // 包内形态：vviewer-core 零 i18n 依赖，包内英文缺省 + 注入缝（apps/web 装配时经
+  // viewer.ts 注入 getter，构造时刻现取当下 locale）；本目录值为 zh 侧渲染值，与被
+  // 替换的包内中文字面量**逐字节等价**（frontend-conventions §3.2）→ zh locale 渲染
+  // 输出零变化，既有 e2e 中文锚不翻。渲染器注册 label（'错误' 等）属渲染器 label 族，
+  // 遗留 L1，不在本域。
+  'errors.card.title': '无法预览此文件',
+  'errors.card.metaNoExt': '无扩展名',
+  'errors.card.metaExt': '扩展名 ".{ext}"',
+  'errors.card.metaBinary': '· 检测为二进制',
+  'errors.card.retry': '重试',
+  'errors.card.openAs': '以 {label} 打开',
+  'errors.card.openAsPlainText': '以纯文本打开',
+  'errors.card.openAsHex': '以 hex 打开',
+  'errors.route.unsupportedType': '不支持的文件类型（无扩展名且无法识别内容）',
+  'errors.route.unsupportedExt': '不支持的扩展名 ".{ext}"',
+
   // —— 高亮链（errors.highlight.*：computeResult 兜底 / highlightClient /
   //    highlightRouter 远程高亮错误）——
   'errors.highlight.remoteFailed': '远程高亮失败',

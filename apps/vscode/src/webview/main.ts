@@ -230,7 +230,8 @@ function assemble(current: WebviewSettings): void {
     openLink: createLinkOpener(bridge, (path) => {
       shell.setNotice(t('notice.file.missing', { path }), 'warn');
     }),
-    text: (key) => t(key)
+    // 文案取值带参透传（错误卡族文案含 {ext} / {label} 插值——漏传则占位符原样上屏）
+    text: (key, params) => t(key, params)
   });
 }
 

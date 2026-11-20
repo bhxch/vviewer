@@ -5,6 +5,22 @@ export const domain = 'errors' as const;
 export const messages = {
   'errors.renderFailed': 'Render failed',
 
+  // —— 错误卡族（errors.card.*：core dispatch 错误卡的标题 / meta 行片段 / 动作钮文案；
+  //    errors.route.*：选路失败 detail）——
+  // 包内形态：vviewer-core 零 i18n 依赖，包内英文缺省 + 注入缝（apps/web 装配时经
+  // viewer.ts 注入 getter）——本域给出 en 侧渲染值（zh 侧逐字节等价于被替换的中文
+  // 字面量，见 zh-CN/errors.ts 同段注释）。
+  'errors.card.title': 'Unable to preview this file',
+  'errors.card.metaNoExt': 'no extension',
+  'errors.card.metaExt': 'extension ".{ext}"',
+  'errors.card.metaBinary': '· detected as binary',
+  'errors.card.retry': 'Retry',
+  'errors.card.openAs': 'Open as {label}',
+  'errors.card.openAsPlainText': 'Open as plain text',
+  'errors.card.openAsHex': 'Open as hex',
+  'errors.route.unsupportedType': 'Unsupported file type (no extension and content could not be recognized)',
+  'errors.route.unsupportedExt': 'Unsupported extension ".{ext}"',
+
   // —— 高亮链（errors.highlight.*：computeResult 兜底 / highlightClient /
   //    highlightRouter 远程高亮错误）——
   'errors.highlight.remoteFailed': 'Remote highlighting failed',

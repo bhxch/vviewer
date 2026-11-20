@@ -11,13 +11,134 @@ export interface ErrorCardOptions {
   actions?: ErrorCardAction[];
 }
 
+// ---------- 错误卡文案族注入缝（i18n：包内保持零 i18n 依赖） ----------
+//
+// 形态照 dispatch/errors.ts 的 setRenderFailedText 与 tree/directS3.ts 的七条缝：
+// 包内**英文缺省** + `setXxxText(getter | null)` setter 缝 + 稳定访问函数；
+// apps/web 与 apps/vscode **两端各注入各自目录值**（包内英文只是独立消费方的缺省，
+// 对齐 frontend-conventions §5 边界⑥）。zh 目录值与被替换的中文字面量**逐字节等价**
+// （§3.2）→ zh locale 渲染输出零变化，既有 e2e 中文锚不翻。
+//
+// 范围（spec M1）：本族只收**错误卡内**的文案（标题 / meta 行片段 / 动作钮文案）。
+// **不含**渲染器注册 label（errorRenderer.label '错误'——进「打开方式」下拉与状态栏，
+// 非错误卡内文案）→ 遗留 L1「渲染器 label 族」。
+
+const ERROR_CARD_TITLE_DEFAULT = (): string => 'Unable to preview this file';
+let errorCardTitleTextImpl: () => string = ERROR_CARD_TITLE_DEFAULT;
+
+/** 错误卡标题文案（注入缝消费面同上）。 */
+export function errorCardTitleText(): string {
+  return errorCardTitleTextImpl();
+}
+
+/** 注入错误卡标题文案 getter（apps/web 与 apps/vscode 装配点消费；传 null 恢复缺省）。 */
+export function setErrorCardTitleText(getter: (() => string) | null): void {
+  errorCardTitleTextImpl = getter ?? ERROR_CARD_TITLE_DEFAULT;
+}
+
+const ERROR_CARD_META_NO_EXT_DEFAULT = (): string => 'no extension';
+let errorCardMetaNoExtTextImpl: () => string = ERROR_CARD_META_NO_EXT_DEFAULT;
+
+/** 错误卡 meta 行的「无扩展名」片段。 */
+export function errorCardMetaNoExtText(): string {
+  return errorCardMetaNoExtTextImpl();
+}
+
+/** 注入错误卡 meta 行「无扩展名」片段 getter（传 null 恢复缺省）。 */
+export function setErrorCardMetaNoExtText(getter: (() => string) | null): void {
+  errorCardMetaNoExtTextImpl = getter ?? ERROR_CARD_META_NO_EXT_DEFAULT;
+}
+
+const ERROR_CARD_META_EXT_DEFAULT = (ext: string): string => `extension ".${ext}"`;
+let errorCardMetaExtTextImpl: (ext: string) => string = ERROR_CARD_META_EXT_DEFAULT;
+
+/** 错误卡 meta 行的「扩展名 ".x"」片段（ext 传扩展名本体，不含点）。 */
+export function errorCardMetaExtText(ext: string): string {
+  return errorCardMetaExtTextImpl(ext);
+}
+
+/** 注入错误卡 meta 行「扩展名」片段 getter（传 null 恢复缺省）。 */
+export function setErrorCardMetaExtText(getter: ((ext: string) => string) | null): void {
+  errorCardMetaExtTextImpl = getter ?? ERROR_CARD_META_EXT_DEFAULT;
+}
+
+const ERROR_CARD_META_BINARY_DEFAULT = (): string => '· detected as binary';
+let errorCardMetaBinaryTextImpl: () => string = ERROR_CARD_META_BINARY_DEFAULT;
+
+/** 错误卡 meta 行的「· 检测为二进制」片段（非二进制文件该片段不出现）。 */
+export function errorCardMetaBinaryText(): string {
+  return errorCardMetaBinaryTextImpl();
+}
+
+/** 注入错误卡 meta 行「二进制」片段 getter（传 null 恢复缺省）。 */
+export function setErrorCardMetaBinaryText(getter: (() => string) | null): void {
+  errorCardMetaBinaryTextImpl = getter ?? ERROR_CARD_META_BINARY_DEFAULT;
+}
+
+const ERROR_CARD_RETRY_DEFAULT = (): string => 'Retry';
+let errorCardRetryTextImpl: () => string = ERROR_CARD_RETRY_DEFAULT;
+
+/** 错误卡动作钮「重试」文案。 */
+export function errorCardRetryText(): string {
+  return errorCardRetryTextImpl();
+}
+
+/** 注入错误卡动作钮「重试」文案 getter（传 null 恢复缺省）。 */
+export function setErrorCardRetryText(getter: (() => string) | null): void {
+  errorCardRetryTextImpl = getter ?? ERROR_CARD_RETRY_DEFAULT;
+}
+
+const ERROR_CARD_OPEN_AS_DEFAULT = (label: string): string => `Open as ${label}`;
+let errorCardOpenAsTextImpl: (label: string) => string = ERROR_CARD_OPEN_AS_DEFAULT;
+
+/**
+ * 错误卡动作钮「以 <渲染器 label> 打开」文案（label 传渲染器注册 label——**该 label
+ * 属渲染器 label 族，遗留 L1**，本族只 i18n 化句式不 i18n 化 label 本体）。
+ */
+export function errorCardOpenAsText(label: string): string {
+  return errorCardOpenAsTextImpl(label);
+}
+
+/** 注入错误卡动作钮「以 X 打开」文案 getter（传 null 恢复缺省）。 */
+export function setErrorCardOpenAsText(getter: ((label: string) => string) | null): void {
+  errorCardOpenAsTextImpl = getter ?? ERROR_CARD_OPEN_AS_DEFAULT;
+}
+
+const ERROR_CARD_OPEN_AS_PLAIN_TEXT_DEFAULT = (): string => 'Open as plain text';
+let errorCardOpenAsPlainTextImpl: () => string = ERROR_CARD_OPEN_AS_PLAIN_TEXT_DEFAULT;
+
+/** 错误卡动作钮「以纯文本打开」文案。 */
+export function errorCardOpenAsPlainText(): string {
+  return errorCardOpenAsPlainTextImpl();
+}
+
+/** 注入错误卡动作钮「以纯文本打开」文案 getter（传 null 恢复缺省）。 */
+export function setErrorCardOpenAsPlainText(getter: (() => string) | null): void {
+  errorCardOpenAsPlainTextImpl = getter ?? ERROR_CARD_OPEN_AS_PLAIN_TEXT_DEFAULT;
+}
+
+const ERROR_CARD_OPEN_AS_HEX_DEFAULT = (): string => 'Open as hex';
+let errorCardOpenAsHexTextImpl: () => string = ERROR_CARD_OPEN_AS_HEX_DEFAULT;
+
+/** 错误卡动作钮「以 hex 打开」文案。 */
+export function errorCardOpenAsHexText(): string {
+  return errorCardOpenAsHexTextImpl();
+}
+
+/** 注入错误卡动作钮「以 hex 打开」文案 getter（传 null 恢复缺省）。 */
+export function setErrorCardOpenAsHexText(getter: (() => string) | null): void {
+  errorCardOpenAsHexTextImpl = getter ?? ERROR_CARD_OPEN_AS_HEX_DEFAULT;
+}
+
 function buildErrorCard(actions?: ErrorCardAction[]): HTMLDivElement {
   const card = document.createElement('div');
   card.className = 'vv-error-card';
+  // 标题走注入缝（文案经 textContent 落盘，不进 innerHTML 模板）
   card.innerHTML = `
-    <div class="vv-error-title">无法预览此文件</div>
+    <div class="vv-error-title"></div>
     <div class="vv-error-detail"></div>
     <div class="vv-error-meta"></div>`;
+  (card.querySelector('.vv-error-title') as HTMLElement).textContent = errorCardTitleText();
   if (actions && actions.length > 0) {
     // 样式内联：app.css 归属其他修复包，卡片按钮需开箱可见；类名保留语义钩子供 e2e/样式接管
     const box = document.createElement('div');
@@ -74,8 +195,11 @@ export const errorRenderer: Renderer = {
   extensions: [],
   async render(buffer: Uint8Array, target: HTMLElement, source: FileSource, det: Detection): Promise<RenderedInstance> {
     const card = buildErrorCard();
+    // meta 行三片段（无扩展名 / 扩展名 ".x" / 二进制标记）各走注入缝，**行内排版
+    // （分隔符与片段顺序）归本包**——目录值只提供词句，zh 目录值与被替换的中文
+    // 字面量逐字节等价 → zh locale 渲染输出零变化。
     (card.querySelector('.vv-error-meta') as HTMLElement).textContent =
-      `${source.name} · ${det.ext === '' ? '无扩展名' : `扩展名 ".${det.ext}"`} ${det.binary ? '· 检测为二进制' : ''}`;
+      `${source.name} · ${det.ext === '' ? errorCardMetaNoExtText() : errorCardMetaExtText(det.ext)} ${det.binary ? errorCardMetaBinaryText() : ''}`;
     target.replaceChildren(card);
     return { destroy() { card.remove(); } };
   }

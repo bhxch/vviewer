@@ -30,6 +30,18 @@ export const en: EnMessages = {
 
   // errors
   'errors.render.failed': 'Rendering failed',
+  // 错误卡族（core dispatch 错误卡的标题 / meta 行片段 / 动作钮文案与选路失败 detail；
+  // 包内英文缺省 + 注入缝，扩展侧恒注入本目录值）
+  'errors.card.title': 'Unable to preview this file',
+  'errors.card.metaNoExt': 'no extension',
+  'errors.card.metaExt': 'extension ".{ext}"',
+  'errors.card.metaBinary': '· detected as binary',
+  'errors.card.retry': 'Retry',
+  'errors.card.openAs': 'Open as {label}',
+  'errors.card.openAsPlainText': 'Open as plain text',
+  'errors.card.openAsHex': 'Open as hex',
+  'errors.route.unsupportedType': 'Unsupported file type (no extension and content could not be recognized)',
+  'errors.route.unsupportedExt': 'Unsupported extension ".{ext}"',
   'errors.link.openExternalFailed': 'Failed to open the external link',
   'errors.common.unknown': 'An unknown error occurred'
 };

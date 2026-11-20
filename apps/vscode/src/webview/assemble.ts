@@ -8,10 +8,25 @@
 // archive 裁剪、foreign 20 组与 Office 三件套不在 MVP 范围）：
 // code → markdown → html → image → av → pdf → hex → jsonl → generated 兜底。
 //
-// **十一处 setter 逐一接线**（计划 T3 缝表；缝只注入一次，重复注入即语义漂移）：
-// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包｜⑩⑪ 两个渲染包的 worker URL 缝。
+// **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
+// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 10）｜⑩⑪ 两个渲染包的 worker URL 缝。
 // 返回值里的 `seams` 暴露本层注入的函数，供单测逐条断言（getter 形态比对）。
-import { createDispatcher, setRenderFailedText, type Dispatcher, type Registry } from '@bhxch/vviewer-core';
+import {
+  createDispatcher,
+  setRenderFailedText,
+  setErrorCardMetaBinaryText,
+  setErrorCardMetaExtText,
+  setErrorCardMetaNoExtText,
+  setErrorCardOpenAsHexText,
+  setErrorCardOpenAsPlainText,
+  setErrorCardOpenAsText,
+  setErrorCardRetryText,
+  setErrorCardTitleText,
+  setErrorRoutingUnsupportedExtText,
+  setErrorRoutingUnsupportedTypeText,
+  type Dispatcher,
+  type Registry
+} from '@bhxch/vviewer-core';
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
 import {
   renderMarkdownBody,
@@ -36,7 +51,7 @@ import { setHexWorkerUrlProvider } from '@bhxch/vviewer-render-binary';
 import { allowRemoteOf, resolveDiagramMode, resolveDiagramRenderer } from './diagramGate';
 import { createMvpRegistry } from './renderers';
 import type { AssetUris, WebviewSettings } from '../host/protocol';
-import type { MessageKey } from '../i18n/core';
+import type { MessageKey, MessageParams } from '../i18n/core';
 
 /** 装配入参（一切外部输入经此注入——装配层自身零框架依赖） */
 export interface AssembleDeps {
@@ -53,7 +68,7 @@ export interface AssembleDeps {
   /** 相对链接打开 */
   openLink: RelativeLinkOpener;
   /** 文案取值（错误面走目录） */
-  text: (key: MessageKey) => string;
+  text: (key: MessageKey, params?: MessageParams) => string;
 }
 
 /** 本层注入的缝（供单测逐条断言——getter 形态比对） */
@@ -67,6 +82,17 @@ export interface InjectedSeams {
   diagramOptions: () => DiagramRenderOptions;
   externalImagePolicyProvider: () => { policy: WebviewSettings['externalImages']; allowlist: string[] };
   renderFailedText: () => string;
+  /** 错误卡族文案（core 错误卡标题 / meta 行片段 / 动作钮 / 选路失败 detail） */
+  errorCardTitleText: () => string;
+  errorCardMetaNoExtText: () => string;
+  errorCardMetaExtText: (ext: string) => string;
+  errorCardMetaBinaryText: () => string;
+  errorCardRetryText: () => string;
+  errorCardOpenAsText: (label: string) => string;
+  errorCardOpenAsPlainText: () => string;
+  errorCardOpenAsHexText: () => string;
+  errorRoutingUnsupportedTypeText: () => string;
+  errorRoutingUnsupportedExtText: (ext: string) => string;
   pdfWorkerUrlProvider: () => string;
   hexWorkerUrlProvider: () => string;
 }
@@ -144,6 +170,29 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   const renderFailedText = () => deps.text('errors.render.failed');
   setRenderFailedText(renderFailedText);
 
+  // ⑨' 错误卡族文案（core 错误卡标题 / meta 行片段 / 动作钮 / 选路失败 detail）：
+  // 包内英文缺省 + 注入缝，扩展恒注入本目录值（两端各自目录——apps/web 与扩展不共用）
+  const errorCardTitleText = () => deps.text('errors.card.title');
+  const errorCardMetaNoExtText = () => deps.text('errors.card.metaNoExt');
+  const errorCardMetaExtText = (ext: string) => deps.text('errors.card.metaExt', { ext });
+  const errorCardMetaBinaryText = () => deps.text('errors.card.metaBinary');
+  const errorCardRetryText = () => deps.text('errors.card.retry');
+  const errorCardOpenAsText = (label: string) => deps.text('errors.card.openAs', { label });
+  const errorCardOpenAsPlainText = () => deps.text('errors.card.openAsPlainText');
+  const errorCardOpenAsHexText = () => deps.text('errors.card.openAsHex');
+  const errorRoutingUnsupportedTypeText = () => deps.text('errors.route.unsupportedType');
+  const errorRoutingUnsupportedExtText = (ext: string) => deps.text('errors.route.unsupportedExt', { ext });
+  setErrorCardTitleText(errorCardTitleText);
+  setErrorCardMetaNoExtText(errorCardMetaNoExtText);
+  setErrorCardMetaExtText(errorCardMetaExtText);
+  setErrorCardMetaBinaryText(errorCardMetaBinaryText);
+  setErrorCardRetryText(errorCardRetryText);
+  setErrorCardOpenAsText(errorCardOpenAsText);
+  setErrorCardOpenAsPlainText(errorCardOpenAsPlainText);
+  setErrorCardOpenAsHexText(errorCardOpenAsHexText);
+  setErrorRoutingUnsupportedTypeText(errorRoutingUnsupportedTypeText);
+  setErrorRoutingUnsupportedExtText(errorRoutingUnsupportedExtText);
+
   // ⑩ pdfjs worker URL（双分支按能力选支——选支在 webview 侧：worker 与主模块同构建）
   const pdfWorkerUrlProvider = () =>
     preferModernBuild() ? deps.assets.pdfWorkerModernUrl : deps.assets.pdfWorkerLegacyUrl;
@@ -166,6 +215,16 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
       diagramOptions,
       externalImagePolicyProvider,
       renderFailedText,
+      errorCardTitleText,
+      errorCardMetaNoExtText,
+      errorCardMetaExtText,
+      errorCardMetaBinaryText,
+      errorCardRetryText,
+      errorCardOpenAsText,
+      errorCardOpenAsPlainText,
+      errorCardOpenAsHexText,
+      errorRoutingUnsupportedTypeText,
+      errorRoutingUnsupportedExtText,
       pdfWorkerUrlProvider,
       hexWorkerUrlProvider
     }

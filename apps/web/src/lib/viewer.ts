@@ -33,7 +33,19 @@ import { configureLibarchive } from '@bhxch/vviewer-render-archive/libarchiveSto
 import { jsonlRenderer } from '@bhxch/vviewer-render-text/jsonl';
 import { downloadNestedAttachment, markForeignNestedDepth, FOREIGN_NESTED_DEPTH_LIMIT, type NestedDispatch } from '@bhxch/vviewer-render-foreign';
 import { browser } from '$app/env';
-import { setRenderFailedText } from '@bhxch/vviewer-core';
+import {
+  setRenderFailedText,
+  setErrorCardMetaBinaryText,
+  setErrorCardMetaExtText,
+  setErrorCardMetaNoExtText,
+  setErrorCardOpenAsHexText,
+  setErrorCardOpenAsPlainText,
+  setErrorCardOpenAsText,
+  setErrorCardRetryText,
+  setErrorCardTitleText,
+  setErrorRoutingUnsupportedExtText,
+  setErrorRoutingUnsupportedTypeText
+} from '@bhxch/vviewer-core';
 import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { translate as t } from './i18n/core';
 import { ensureHighlightClient, computeRouter } from './highlightClient';
@@ -69,6 +81,22 @@ export const registry: Registry = createRegistry();
 // getter 形态使错误卡构造时刻现取当下 locale（apps/web 恒注入，渲染输出恒走目录；
 // core 独立消费回落包内英文缺省，非显示面契约）。
 setRenderFailedText(() => t('errors.renderFailed'));
+
+// core 错误卡族文案注入（i18n Task 21 域 core，errors 域）：错误卡的标题 / meta 行
+// 三片段 / 动作钮文案与选路失败 detail 此前是包内中文字面量——现改为「包内英文缺省 +
+// 注入缝」，本块注入 zh/en 目录值（getter 形态 → 构造时刻现取当下 locale）。zh 目录值
+// 与被替换的字面量逐字节等价 → zh locale 渲染输出零变化（既有 e2e 中文锚不翻）。
+// 渲染器注册 label（errorRenderer.label '错误'）属渲染器 label 族（遗留 L1），不在此面。
+setErrorCardTitleText(() => t('errors.card.title'));
+setErrorCardMetaNoExtText(() => t('errors.card.metaNoExt'));
+setErrorCardMetaExtText((ext) => t('errors.card.metaExt', { ext }));
+setErrorCardMetaBinaryText(() => t('errors.card.metaBinary'));
+setErrorCardRetryText(() => t('errors.card.retry'));
+setErrorCardOpenAsText((label) => t('errors.card.openAs', { label }));
+setErrorCardOpenAsPlainText(() => t('errors.card.openAsPlainText'));
+setErrorCardOpenAsHexText(() => t('errors.card.openAsHex'));
+setErrorRoutingUnsupportedTypeText(() => t('errors.route.unsupportedType'));
+setErrorRoutingUnsupportedExtText((ext) => t('errors.route.unsupportedExt', { ext }));
 
 /** 图表文件 server 分支的远端调用通道（DiagramFileRenderOpts.remoteCall 执行缝）：
  * md 管线同源的 computeRouter 描述缝（{url, headers}，与 setDiagramOptions 注入点

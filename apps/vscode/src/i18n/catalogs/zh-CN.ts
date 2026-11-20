@@ -30,6 +30,18 @@ export const zhCN = {
 
   // errors —— 错误面
   'errors.render.failed': '渲染失败',
+  // 错误卡族（core dispatch 错误卡的标题 / meta 行片段 / 动作钮文案与选路失败 detail；
+  // 包内英文缺省 + 注入缝，扩展侧恒注入本目录值）
+  'errors.card.title': '无法预览此文件',
+  'errors.card.metaNoExt': '无扩展名',
+  'errors.card.metaExt': '扩展名 ".{ext}"',
+  'errors.card.metaBinary': '· 检测为二进制',
+  'errors.card.retry': '重试',
+  'errors.card.openAs': '以 {label} 打开',
+  'errors.card.openAsPlainText': '以纯文本打开',
+  'errors.card.openAsHex': '以 hex 打开',
+  'errors.route.unsupportedType': '不支持的文件类型（无扩展名且无法识别内容）',
+  'errors.route.unsupportedExt': '不支持的扩展名 ".{ext}"',
   'errors.link.openExternalFailed': '无法打开外部链接',
   'errors.common.unknown': '发生未知错误'
 } as const;

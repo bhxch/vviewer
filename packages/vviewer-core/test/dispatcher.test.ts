@@ -1,7 +1,26 @@
-import { describe, it, expect, vi } from 'vitest';
+// dispatcher.test.ts — 派发链契约。
+//
+// **断言翻转面登记（i18n：core 错误卡族提 i18n，Task 21）**：错误卡的标题 / meta 行 /
+// 动作钮文案与选路失败 detail 此前是包内中文字面量，现改为「包内英文缺省 + 注入缝」
+// （apps/web 与 apps/vscode 两端各注入各自目录值）→ 本文件的相关断言**由中文锚翻成
+// 包内英文缺省**（core 单测锚缺省面；zh 渲染由 apps/web + apps/vscode 注入链与
+// e2e I18N-08 承接）。zh 目录值与被替换的中文字面量逐字节等价 → zh locale 渲染输出
+// 零变化，apps/web e2e 的中文锚不翻。
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createRegistry } from '../src/registry/registry';
-import { createDispatcher, signatureRouteOf, type ReadProgressEvent } from '../src/dispatch/dispatcher';
+import { createDispatcher, setErrorRoutingUnsupportedTypeText, signatureRouteOf, type ReadProgressEvent } from '../src/dispatch/dispatcher';
 import { abortReadError, isAbortError } from '../src/dispatch/errors';
+import {
+  errorRenderer,
+  setErrorCardMetaBinaryText,
+  setErrorCardMetaExtText,
+  setErrorCardMetaNoExtText,
+  setErrorCardOpenAsHexText,
+  setErrorCardOpenAsPlainText,
+  setErrorCardOpenAsText,
+  setErrorCardRetryText,
+  setErrorCardTitleText
+} from '../src/dispatch/errorRenderer';
 import type { Detection, Renderer, StreamCtx, TreeStore } from '../src/types';
 
 const mk = (id: string, exts: string[], over: Partial<Renderer> = {}): Renderer => ({
@@ -144,7 +163,7 @@ describe('dispatch retry/open-as 的 abort 过滤（错误身份与字节映射 
     await createDispatcher(reg).dispatch(source('a.txt'), new TextEncoder().encode('hi'), target);
     expect(target.querySelector('.vv-error-card'), '前置：首次失败已落卡').not.toBeNull();
     const retryBtn = [...target.querySelectorAll<HTMLButtonElement>('.vv-error-action')]
-      .find((b) => b.textContent === '重试');
+      .find((b) => b.textContent === 'Retry');
     expect(retryBtn, '前置：卡片含重试按钮').toBeDefined();
     retryBtn!.click();
     await vi.waitFor(() => expect(calls).toBe(2));
@@ -169,7 +188,7 @@ describe('dispatch retry/open-as 的 abort 过滤（错误身份与字节映射 
     const target = document.createElement('div');
     await createDispatcher(reg).dispatch(source('a.txt'), new TextEncoder().encode('hi'), target);
     const openAsBtn = [...target.querySelectorAll<HTMLButtonElement>('.vv-error-action')]
-      .find((b) => b.textContent === '以纯文本打开');
+      .find((b) => b.textContent === 'Open as plain text');
     expect(openAsBtn, '前置：卡片含以纯文本打开按钮').toBeDefined();
     openAsBtn!.click();
     await vi.waitFor(() => expect(calls).toBeGreaterThanOrEqual(2));
@@ -319,7 +338,7 @@ describe('dispatcher 无扩展名回退链（BUG-07）', () => {
       source('blob'), new Uint8Array([0x00, 0x01, 0x02, 0x03, 0x00]), target);
     expect(rendererId).toBe('error');
     expect(det.ext).toBe('');
-    expect(target.textContent).toContain('无扩展名且无法识别内容');
+    expect(target.textContent).toContain('Unsupported file type (no extension and content could not be recognized)');
     expect(target.textContent).not.toContain('""');
   });
   it('真二进制无扩展名 + hex 已注册 → hex 兜底，reclassifiedFrom 不置位（原生 extless 不算改派）', async () => {
@@ -360,7 +379,7 @@ describe('dispatcher 错误卡片 actions（BUG-14）', () => {
     expect(target.querySelector('.vv-error-card'), 'detached buffer 不得吃掉错误卡').not.toBeNull();
     const buttons = [...target.querySelectorAll<HTMLButtonElement>('button.vv-error-action')];
     expect(buttons.length, '错误卡动作钮（重试至少在）').toBeGreaterThanOrEqual(1);
-    expect(buttons.map((b) => b.textContent)).toContain('重试');
+    expect(buttons.map((b) => b.textContent)).toContain('Retry');
     target.remove();
   });
 
@@ -391,7 +410,7 @@ describe('dispatcher 错误卡片 actions（BUG-14）', () => {
     expect(target.querySelector('.vv-error-detail')?.textContent).toBe('PPTX 中没有可成功渲染的幻灯片。');
     const buttons = [...target.querySelectorAll<HTMLButtonElement>('button.vv-error-action')];
     // 候选紧随「重试」（同格式的其它渲染器是最贴切的兜底），通用 open-as 在后
-    expect(buttons.map((b) => b.textContent)).toEqual(['重试', '以 PowerPoint（文本提纲） 打开', '以 hex 打开']);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Retry', 'Open as PowerPoint（文本提纲）', 'Open as hex']);
     buttons[1]!.click();
     await vi.waitFor(() => expect(outlineRendered).toBe(1));
     expect(target.textContent).toContain('outline');
@@ -412,11 +431,11 @@ describe('dispatcher 错误卡片 actions（BUG-14）', () => {
     document.body.append(target);
     await createDispatcher(reg).dispatch(source('deck.pptx'), new Uint8Array([1]), target, { rendererOverride: 'outline' });
     const labels = [...target.querySelectorAll<HTMLButtonElement>('button.vv-error-action')].map((b) => b.textContent);
-    expect(labels).toEqual(['重试', '以 演示文稿 打开']);
+    expect(labels).toEqual(['Retry', 'Open as 演示文稿']);
     target.remove();
   });
 
-  it('render 失败的卡片带「重试」「以纯文本打开」「以 hex 打开」按钮；重试成功即恢复渲染且新实例被级联托管', async () => {
+  it('render 失败的卡片带 retry / open-as-plain-text / open-as-hex 三钮（包内英文缺省，app 注入后走目录值）；重试成功即恢复渲染且新实例被级联托管', async () => {
     const reg = createRegistry();
     let attempts = 0;
     const retryDestroyed = vi.fn();
@@ -435,8 +454,8 @@ describe('dispatcher 错误卡片 actions（BUG-14）', () => {
       source('a.txt'), new TextEncoder().encode('hi'), target);
     expect(rendererId).toBe('error');
     const buttons = [...target.querySelectorAll<HTMLButtonElement>('button.vv-error-action')];
-    // 「降级查看」已更名「以 hex 打开」（C 项 open-as）；registry 无 code 渲染器 → 无文本按钮
-    expect(buttons.map((b) => b.textContent)).toEqual(['重试', '以 hex 打开']);
+    // 「降级查看」已更名 open-as-hex（C 项 open-as）；registry 无 code 渲染器 → 无文本按钮
+    expect(buttons.map((b) => b.textContent)).toEqual(['Retry', 'Open as hex']);
     buttons[0]!.click();
     await Promise.resolve();
     await Promise.resolve();
@@ -450,7 +469,7 @@ describe('dispatcher 错误卡片 actions（BUG-14）', () => {
     target.remove();
   });
 
-  it('「以 hex 打开」（override 重入 dispatch）成功的 hex 实例同样被级联托管', async () => {
+  it('open-as-hex（override 重入 dispatch）成功的 hex 实例同样被级联托管', async () => {
     const reg = createRegistry();
     reg.install(mk('boom', ['txt'], { render: async () => { throw new Error('boom'); } }));
     const hexDestroyed = vi.fn();
@@ -465,8 +484,8 @@ describe('dispatcher 错误卡片 actions（BUG-14）', () => {
     const { instance: cardInstance } = await createDispatcher(reg).dispatch(
       source('a.txt'), new TextEncoder().encode('hi'), target);
     const buttons = [...target.querySelectorAll<HTMLButtonElement>('button.vv-error-action')];
-    expect(buttons.map((b) => b.textContent)).toEqual(['重试', '以 hex 打开']);
-    buttons[1]!.click(); // 以 hex 打开 = rendererOverride 重入 dispatch（不再直调 hex.render）
+    expect(buttons.map((b) => b.textContent)).toEqual(['Retry', 'Open as hex']);
+    buttons[1]!.click(); // open-as-hex = rendererOverride 重入 dispatch（不再直调 hex.render）
     await new Promise<void>((resolve) => { setTimeout(resolve, 0); }); // 重入链路跨多个微任务，宏任务边界冲刷
     expect(target.textContent).toContain('hexdump');
     cardInstance.destroy();
@@ -480,7 +499,7 @@ describe('dispatcher 错误卡片 actions（BUG-14）', () => {
     document.body.append(target);
     await createDispatcher(reg).dispatch(source('a.txt'), new TextEncoder().encode('hi'), target);
     const buttons = [...target.querySelectorAll<HTMLButtonElement>('button.vv-error-action')];
-    expect(buttons.map((b) => b.textContent)).toEqual(['重试']); // 无 hex 渲染器 → 无降级按钮
+    expect(buttons.map((b) => b.textContent)).toEqual(['Retry']); // 无 hex 渲染器 → 无降级按钮
     buttons[0]!.click();
     await Promise.resolve();
     await Promise.resolve();
@@ -560,7 +579,7 @@ describe('error card open-as actions (C 项)', () => {
     const text = new TextEncoder().encode('hello\n');
     await d.dispatch(source('a.txt'), text, target);
     const labels = [...target.querySelectorAll('.vv-error-action')].map(b => b.textContent);
-    expect(labels).toEqual(['重试', '以纯文本打开', '以 hex 打开']);
+    expect(labels).toEqual(['Retry', 'Open as plain text', 'Open as hex']);
   });
 
   it('hex failure offers only open-as-text (no duplicate hex)', async () => {
@@ -574,7 +593,7 @@ describe('error card open-as actions (C 项)', () => {
     await d.dispatch(source('b.foo'), bin, target);
     const labels = [...target.querySelectorAll('.vv-error-action')].map(b => b.textContent);
     // 当前 renderer 即 hex：不重复给「以 hex 打开」（重试保留，BUG-14 语义不变）
-    expect(labels).toEqual(['重试', '以纯文本打开']);
+    expect(labels).toEqual(['Retry', 'Open as plain text']);
   });
 
   it('routing failure still offers open-as actions', async () => {
@@ -596,7 +615,7 @@ describe('error card open-as actions (C 项)', () => {
     );
     expect(rendererId).toBe('error');
     const labels = [...target.querySelectorAll('.vv-error-action')].map(b => b.textContent);
-    expect(labels).toEqual(['以纯文本打开']); // 无重试；hex 缺失只给文本
+    expect(labels).toEqual(['Open as plain text']); // 无重试；hex 缺失只给文本
   });
 });
 
@@ -722,7 +741,7 @@ describe('dispatch opts.lineMetrics 透传（字体系统 Task 2 协议，opts.s
       source('a.txt'), new TextEncoder().encode('hello\n'), target, { lineMetrics });
     // 初渲染失败落错误卡片：点「以 hex 打开」触发 redisplay 重入
     const hexBtn = [...target.querySelectorAll('.vv-error-action')]
-      .find((b) => b.textContent === '以 hex 打开') as HTMLButtonElement;
+      .find((b) => b.textContent === 'Open as hex') as HTMLButtonElement;
     expect(hexBtn).toBeTruthy();
     hexBtn.click();
     await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
@@ -745,7 +764,7 @@ describe('dispatch opts.lineMetrics 透传（字体系统 Task 2 协议，opts.s
         read: async () => full
       });
     const hexBtn = [...target.querySelectorAll('.vv-error-action')]
-      .find((b) => b.textContent === '以 hex 打开') as HTMLButtonElement;
+      .find((b) => b.textContent === 'Open as hex') as HTMLButtonElement;
     expect(hexBtn).toBeTruthy();
     hexBtn.click();
     await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
@@ -779,7 +798,7 @@ describe('dispatch opts.langOverride 透传（spec §4.1 手动高亮语言，li
     await createDispatcher(reg).dispatch(
       source('a.txt'), new TextEncoder().encode('hello\n'), target, { langOverride: 'python' });
     const hexBtn = [...target.querySelectorAll('.vv-error-action')]
-      .find((b) => b.textContent === '以 hex 打开') as HTMLButtonElement;
+      .find((b) => b.textContent === 'Open as hex') as HTMLButtonElement;
     expect(hexBtn).toBeTruthy();
     hexBtn.click();
     await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
@@ -798,7 +817,7 @@ describe('dispatch opts.langOverride 透传（spec §4.1 手动高亮语言，li
     await createDispatcher(reg).dispatch(
       source('a.txt'), null, target, { langOverride: 'python', read: async () => full });
     const hexBtn = [...target.querySelectorAll('.vv-error-action')]
-      .find((b) => b.textContent === '以 hex 打开') as HTMLButtonElement;
+      .find((b) => b.textContent === 'Open as hex') as HTMLButtonElement;
     expect(hexBtn).toBeTruthy();
     hexBtn.click();
     await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
@@ -980,7 +999,7 @@ describe('dispatch 读下沉（io-streaming §3：streaming 选路 + StreamCtx �
       srcWith('a.stx', fakeStore(true), BIG.length), null, target, { read });
     const buttons = [...target.querySelectorAll<HTMLButtonElement>('button.vv-error-action')];
     // 头部 0x00… 非文本：open-as 排序 hex 在前（head-only 时以 head 探测替代全量 looksTextual）
-    expect(buttons.map((b) => b.textContent)).toEqual(['重试', '以 hex 打开']);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Retry', 'Open as hex']);
     buttons[1]!.click(); // open-as 重入：redisplay 必须透传 read，否则重入 dispatch 直接拒绝
     await new Promise<void>((resolve) => { setTimeout(resolve, 0); }); // 重入链路跨多个微任务，宏任务边界冲刷
     expect(hexBufLen).toBe(8192); // 重入后仍 streaming：hex 收 head 而非全量
@@ -1011,7 +1030,7 @@ describe('dispatch 读下沉（io-streaming §3：streaming 选路 + StreamCtx �
       srcWith('a.stx', fakeStore(true), BIG.length), null, target, { read });
     expect(calls).toStrictEqual([{ start: 0, end: 8191 }]); // 仅 head 探测：排序判据 = 探测块
     const buttons = [...target.querySelectorAll<HTMLButtonElement>('button.vv-error-action')];
-    expect(buttons.map((b) => b.textContent)).toEqual(['重试', '以 hex 打开', '以纯文本打开']);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Retry', 'Open as hex', 'Open as plain text']);
   });
 
   it('⑥b 失败卡片 open-as 排序（code 已注册）：head 探测块为文本 → 纯文本在前', async () => {
@@ -1027,7 +1046,7 @@ describe('dispatch 读下沉（io-streaming §3：streaming 选路 + StreamCtx �
       srcWith('a.stx', fakeStore(true), BIG.length), null, target, { read });
     expect(calls).toStrictEqual([{ start: 0, end: 8191 }]);
     const buttons = [...target.querySelectorAll<HTMLButtonElement>('button.vv-error-action')];
-    expect(buttons.map((b) => b.textContent)).toEqual(['重试', '以纯文本打开', '以 hex 打开']);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Retry', 'Open as plain text', 'Open as hex']);
   });
 
   // 读失败 ≠ 渲染失败（T3 评审活面）：延迟全量读在选路 try 内，失败若落错误卡片，
@@ -1139,7 +1158,7 @@ describe('dispatch 读下沉（io-streaming §3：streaming 选路 + StreamCtx �
       const { instance: cardInstance } = await createDispatcher(reg).dispatch(
         srcWith('a.stx', fakeStore(true), BIG.length), null, target, { read });
       const buttons = [...target.querySelectorAll<HTMLButtonElement>('button.vv-error-action')];
-      expect(buttons[0]!.textContent).toBe('重试');
+      expect(buttons[0]!.textContent).toBe('Retry');
       buttons[0]!.click();
       await new Promise<void>((resolve) => { setTimeout(resolve, 0); }); // 重试链路跨微任务，宏任务边界冲刷
       expect(attempts).toBe(2);
@@ -1597,4 +1616,79 @@ describe('dispatch 全量物化分块泵（计划 2 Task 2，spec §6.4）', () 
     expect(Array.from(seenBuf!.slice(CHUNK))).toEqual(Array.from(src.slice(CHUNK, SIZE))); // 尾窗 1B 收口正确
   });
 
+});
+
+// ---------- 错误卡文案族注入链（app 注入后按注入值渲染） ----------
+//
+// 双面契约的另一面（core 英文缺省见 errors.test.ts）：注入 getter 后，错误卡的
+// 标题 / meta 行 / 动作钮与选路失败 detail 一律按注入值渲染——apps/web 与
+// apps/vscode 的目录值经同一条链落到 DOM（两端注入块形态同款）。
+
+describe('错误卡文案族注入链（注入值渲染 + 复位）', () => {
+  afterEach(() => {
+    setErrorCardTitleText(null);
+    setErrorCardMetaNoExtText(null);
+    setErrorCardMetaExtText(null);
+    setErrorCardMetaBinaryText(null);
+    setErrorCardRetryText(null);
+    setErrorCardOpenAsText(null);
+    setErrorCardOpenAsPlainText(null);
+    setErrorCardOpenAsHexText(null);
+  });
+
+  it('注入后：dispatch 失败卡的标题 / 动作钮文案取注入值', async () => {
+    setErrorCardTitleText(() => '无法预览此文件');
+    setErrorCardRetryText(() => '重试');
+    setErrorCardOpenAsPlainText(() => '以纯文本打开');
+    setErrorCardOpenAsHexText(() => '以 hex 打开');
+
+    const reg = createRegistry();
+    reg.install(mk('code', ['txt'], { render: async () => { throw new Error('boom'); } }));
+    reg.install(mk('hex', ['bin']));
+    const target = document.createElement('div');
+    await createDispatcher(reg).dispatch(source('a.txt'), new TextEncoder().encode('hi'), target);
+
+    const card = target.querySelector('.vv-error-card')!;
+    expect(card.querySelector('.vv-error-title')!.textContent).toBe('无法预览此文件');
+    const labels = [...card.querySelectorAll<HTMLButtonElement>('.vv-error-action')].map((b) => b.textContent);
+    expect(labels).toEqual(['重试', '以纯文本打开', '以 hex 打开']);
+  });
+
+  it('注入后：error 渲染器的 meta 行三片段取注入值（排版归包内）', async () => {
+    setErrorCardMetaExtText((ext) => `扩展名 ".${ext}"`);
+    setErrorCardMetaBinaryText(() => '· 检测为二进制');
+    setErrorCardMetaNoExtText(() => '无扩展名');
+
+    const target = document.createElement('div');
+    await errorRenderer.render(
+      new Uint8Array([1, 2, 3]),
+      target,
+      { storeId: 's', storeLabel: 's', path: 'a.bin', name: 'a.bin', store: {} as never },
+      { ext: 'bin', binary: true }
+    );
+    // meta 行排版归包内（name · 片段 片段），词句取注入值
+    expect(target.querySelector('.vv-error-meta')!.textContent).toBe('a.bin · 扩展名 ".bin" · 检测为二进制');
+
+    const target2 = document.createElement('div');
+    await errorRenderer.render(
+      new Uint8Array([1, 2, 3]),
+      target2,
+      { storeId: 's', storeLabel: 's', path: 'blob', name: 'blob', store: {} as never },
+      { ext: '', binary: false }
+    );
+    expect(target2.querySelector('.vv-error-meta')!.textContent).toBe('blob · 无扩展名 ');
+  });
+
+  it('注入后：无扩展名选路失败的 detail 取注入值', async () => {
+    setErrorRoutingUnsupportedTypeText(() => '不支持的文件类型（无扩展名且无法识别内容）');
+    try {
+      const reg = createRegistry();
+      const target = document.createElement('div');
+      await createDispatcher(reg).dispatch(
+        source('blob'), new Uint8Array([0x00, 0x01, 0x02, 0x03, 0x00]), target);
+      expect(target.querySelector('.vv-error-detail')!.textContent).toBe('不支持的文件类型（无扩展名且无法识别内容）');
+    } finally {
+      setErrorRoutingUnsupportedTypeText(null);
+    }
+  });
 });

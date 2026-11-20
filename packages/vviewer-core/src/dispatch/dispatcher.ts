@@ -2,12 +2,50 @@ import type { ByteRange, Detection, FileSource, LineMetrics, RenderedInstance, R
 import type { Registry } from '../registry/registry';
 import { detect, refineEncoding, looksTextual, shebangLangOf } from '@bhxch/vviewer-detect';
 import {
+  errorCardOpenAsHexText,
+  errorCardOpenAsPlainText,
+  errorCardOpenAsText,
+  errorCardRetryText,
   errorRenderer,
   setHexFallbackRenderer,
   showErrorCard,
   type ErrorCardAction
 } from './errorRenderer';
 import { classifyDispatchError, DispatchReadError, errorMessageOf, isAbortError } from './errors';
+
+// ---------- 选路失败 detail 文案注入缝（i18n：包内保持零 i18n 依赖） ----------
+//
+// 形态照 dispatch/errors.ts 的 setRenderFailedText 与 tree/directS3.ts 的七条缝：
+// 包内**英文缺省** + `setXxxText(getter | null)` setter 缝 + 稳定访问函数；
+// apps/web 与 apps/vscode 两端各注入各自目录值（包内英文只是独立消费方的缺省）。
+// zh 目录值与被替换的中文字面量逐字节等价 → zh locale 渲染输出零变化。
+
+const ERROR_ROUTING_UNSUPPORTED_TYPE_DEFAULT = (): string =>
+  'Unsupported file type (no extension and content could not be recognized)';
+let errorRoutingUnsupportedTypeTextImpl: () => string = ERROR_ROUTING_UNSUPPORTED_TYPE_DEFAULT;
+
+/** 选路失败 detail（无扩展名且无法识别内容）文案。 */
+export function errorRoutingUnsupportedTypeText(): string {
+  return errorRoutingUnsupportedTypeTextImpl();
+}
+
+/** 注入选路失败 detail（无扩展名）文案 getter（传 null 恢复缺省）。 */
+export function setErrorRoutingUnsupportedTypeText(getter: (() => string) | null): void {
+  errorRoutingUnsupportedTypeTextImpl = getter ?? ERROR_ROUTING_UNSUPPORTED_TYPE_DEFAULT;
+}
+
+const ERROR_ROUTING_UNSUPPORTED_EXT_DEFAULT = (ext: string): string => `Unsupported extension ".${ext}"`;
+let errorRoutingUnsupportedExtTextImpl: (ext: string) => string = ERROR_ROUTING_UNSUPPORTED_EXT_DEFAULT;
+
+/** 选路失败 detail（不支持的扩展名 ".x"）文案（ext 传扩展名本体，不含点）。 */
+export function errorRoutingUnsupportedExtText(ext: string): string {
+  return errorRoutingUnsupportedExtTextImpl(ext);
+}
+
+/** 注入选路失败 detail（扩展名）文案 getter（传 null 恢复缺省）。 */
+export function setErrorRoutingUnsupportedExtText(getter: ((ext: string) => string) | null): void {
+  errorRoutingUnsupportedExtTextImpl = getter ?? ERROR_ROUTING_UNSUPPORTED_EXT_DEFAULT;
+}
 
 export interface Dispatcher {
   dispatch(
@@ -266,19 +304,19 @@ function buildRenderErrorActions(
         });
       });
   };
-  const actions: ErrorCardAction[] = [{ label: '重试', onClick: retry }];
+  const actions: ErrorCardAction[] = [{ label: errorCardRetryText(), onClick: retry }];
   // 同扩展名的其它候选渲染器（所有者 + altExtensions 声明者，去掉失败者自身）紧随「重试」：
   // 同格式的另一渲染器是最贴切的兜底（如演示文稿引擎解析不了的 pptx 改用文本提纲），
   // 通用 code/hex 在后；code/hex 本身是候选时不重复列出
   for (const alt of det.ext !== '' ? registry.candidatesOf(det.ext) : []) {
     if (alt.id === renderer.id || alt.id === 'code' || alt.id === 'hex') continue;
-    actions.push(openAsAction(alt.id, `以 ${alt.label} 打开`, redisplay, onRendered));
+    actions.push(openAsAction(alt.id, errorCardOpenAsText(alt.label), redisplay, onRendered));
   }
   const text = registry.byId('code')
-    ? openAsAction('code', '以纯文本打开', redisplay, onRendered)
+    ? openAsAction('code', errorCardOpenAsPlainText(), redisplay, onRendered)
     : null;
   const hex = registry.byId('hex') && renderer.id !== 'hex'
-    ? openAsAction('hex', '以 hex 打开', redisplay, onRendered)
+    ? openAsAction('hex', errorCardOpenAsHexText(), redisplay, onRendered)
     : null;
   // looksTextual 判定用的字节面：buffer 可能已 detached（渲染器把底层 ArrayBuffer
   // transfer 走——pdfjs getDocument({data}) 零拷贝 transfer）——对 detached buffer
@@ -308,8 +346,8 @@ function buildRoutingErrorActions(
   redisplay: Redisplay
 ): ErrorCardAction[] {
   const actions: ErrorCardAction[] = [];
-  if (registry.byId('code')) actions.push(openAsAction('code', '以纯文本打开', redisplay, onRendered));
-  if (registry.byId('hex')) actions.push(openAsAction('hex', '以 hex 打开', redisplay, onRendered));
+  if (registry.byId('code')) actions.push(openAsAction('code', errorCardOpenAsPlainText(), redisplay, onRendered));
+  if (registry.byId('hex')) actions.push(openAsAction('hex', errorCardOpenAsHexText(), redisplay, onRendered));
   return actions;
 }
 
@@ -517,8 +555,8 @@ export function createDispatcher(registry: Registry): Dispatcher {
           // 选路失败时 det.ext 必为 ''（extless 回退链未命中）或非空未知扩展名
           throw new Error(
             det.ext === ''
-              ? '不支持的文件类型（无扩展名且无法识别内容）'
-              : `不支持的扩展名 ".${det.ext}"`
+              ? errorRoutingUnsupportedTypeText()
+              : errorRoutingUnsupportedExtText(det.ext)
           );
         }
         let redirected = false;
