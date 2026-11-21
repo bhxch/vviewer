@@ -47,6 +47,21 @@ jobs:
       # schema，故此类缺陷本地全绿、GitHub 整文件拒——本门禁把该规则前置为本地可跑
       # 的文本门禁（纯文本解析，无 yaml 依赖）。
       - run: node tools/check-workflow-schema/check-workflow-schema.mjs
+      # 构建链契约门禁（spec §11.5 / 计划 Task 39）：两个**零依赖本地脚本**，纯文本
+      # 扫描、秒级、无生成物依赖 → 与上面的 lint/发布链接线/workflow schema 门禁同
+      # 属「install 完即可跑」的早失败位；不引入任何外网请求面。
+      #   ① check-build-panic-msg：server/core/build.rs 的 panic 文案须带
+      #      `pnpm gen:sources` 双指针 + 「不入库」语义词（编译期 panic 无法用
+      #      #[should_panic] 覆盖，只能文本门禁），并锁「恰 2 处 panic」的计数。
+      #   ② e2e-scenario-id-guard：e2e 场景编号跨 spec 文件唯一（既有 31 条真重号
+      #      落 baseline.json 快照作豁免，基线外新增即红）。**显式带 `check` 子命令**
+      #      （脚本虽有无子命令默认 check 的形态，CI 侧仍写显式子命令以免语义漂移）。
+      # 位置纪律：这两个脚本的产物面**不进** tools/check-e2e-surfaces.mjs 的全局
+      # CONSUMER_SURFACES（vscode 产物面由 vscode-e2e job 就地 `test -d` 自断言——
+      # 进全局清单会让既不构建 vscode、也不下发 vscode 产物的 e2e-prep / e2e 两个
+      # job「缺件即红」）；故本处只挂脚本本体，不动既有消费面清单与路径集合锁。
+      - run: node tools/check-build-panic-msg.mjs
+      - run: node tools/e2e-scenario-id-guard.mjs check
       # highlight 单测用真实 wasm（bash/html/css/javascript/typescript）
       - uses: ./.github/actions/setup-grammars
         with:
