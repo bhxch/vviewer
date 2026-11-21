@@ -319,6 +319,25 @@ jobs:
           # 语言集，target 目录不可混存）；key 仍按 Cargo.lock 哈希失效
           key: rust-e2e-server
       - run: cargo build --manifest-path server/Cargo.toml
+      # 本次构建实际生效的 compute 语言集（2026-11 口径修订）：服务端注册判据 =
+      # build.rs 已编译（partial 构建跳过无源树条目）∩ queries.rs 已注册（剔除空
+      # highlights 资产）——CI 的服务端二进制是 **16 语 partial 构建**，与全量
+      # manifest（301 语 / 284 条有查询）不等，故 e2e-server 侧的宣告集断言须按
+      # 「本次构建实际生效集」口径断言（此前取全量 manifest 口径：CI 侧因 manifest
+      # 刻意不下发而恒退化为「长度 > 0」，真断言从未执行）。该清单随 artifact 下发，
+      # e2e-server job 经 VV_E2E_COMPUTE_LANGS 消费。
+      - name: 导出本次构建生效的 compute 语言集
+        run: |
+          set -euo pipefail
+          node tools/gen-e2e-compute-langs.mjs --out "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
+          # 写后回读校验：产物内容须与现算一致（防写路径破损/半截文件随 artifact 下发）
+          node tools/gen-e2e-compute-langs.mjs --check "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-compute-langs
+          path: ${{ runner.temp }}/e2e-compute-langs
+          retention-days: 1
+          if-no-files-found: error
       # 多源渲染语料不入库（避免上游许可证问题）：经下载脚本按 SOURCES 表拉取各上游
       # 仓固定 commit 的文件到 apps/web/e2e/fixtures/corpus/<source-id>/（幂等，失败清单记
       # manifest）；github.token 提升 API 限流（匿名 60 → 1000 req/h）
@@ -538,7 +557,7 @@ jobs:
     # spec §11.1 M12：e2e-server 套件（apps/web/e2e-server/）此前**完全不在 CI 拓扑
     # 内**——18 个 spec / 101 处 test( ) 只在本地跑，CI 侧零覆盖。needs 与既有 e2e
     # job 同款（web 门禁 + prep 产物）；构建成本零增量（复用 prep 已下发的 debug
-    # 二进制，不新增 artifact、不跑 cargo build）。
+    # 二进制，job 内零 cargo build；额外只多下发一份 compute 语言集清单——见下）。
     needs: [web, e2e-prep]
     env:
       # **必须绝对路径**（R6 易漏点）：CI 的 run: 步骤 cwd 是仓库根（ci.yml 全文无
@@ -547,6 +566,10 @@ jobs:
       # `server/target/debug/vviewer` 在 test -x（仓库根）判真、在 playwright 进程
       # （apps/web）解析成 apps/web/server/... → 启动时 ENOENT。
       VV_E2E_SERVER_BIN: ${{ github.workspace }}/server/target/debug/vviewer
+      # 本次构建实际生效的 compute 语言集（e2e-prep 导出，随 artifact 下发）：
+      # t-cmp 的 CMP-01/2 宣告集断言按该清单断言（**绝对路径**——spec 进程 cwd 是
+      # apps/web，相对路径会解析成 apps/web/.temp/... → 文件不存在即抛错）
+      VV_E2E_COMPUTE_LANGS: ${{ github.workspace }}/.temp/e2e-compute-langs/compute-languages.json
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -556,13 +579,15 @@ jobs:
       # 分片共享前置产物（job 内零 setup-grammars/零 build/零语料步/零 cargo 编译）：
       # 三类「spec 进程消费面」逐一下发，缺一即整文件用例 error（非断言红）——
       #   ① e2e-web-build  = preview 伺服面（apps/web/.svelte-kit/output）——
-      #      b-grammar-layers-server.spec.ts 自起 vite preview 伺服 :4180，kit 的
+      #      b-grammar-layers-server.spec.ts 自起 vite preview 伺服 :4188，kit 的
       #      preview 读 .svelte-kit/output/server（缺件即 preview_build_missing
       #      「did you run build first?」→ 整域红）
       #   ② e2e-web-static = adapter-static 部署产物（apps/web/build）——server
       #      --web-dist 面 + fixtures.mjs 的构建产物预检
       #   ③ e2e-server-bin = 预编译 server 二进制（grammar 源树 1.9GB 不过 artifact，
       #      job 内零 Rust 编译即等价于 prep 侧 cargo build 面）
+      #   ④ e2e-compute-langs = 本次构建实际生效的 compute 语言集（prep 侧按
+      #      build.rs/queries.rs 判据算出）——t-cmp 的宣告集断言面
       - uses: actions/download-artifact@v8
         with:
           name: e2e-web-build
@@ -575,6 +600,10 @@ jobs:
         with:
           name: e2e-server-bin
           path: server/target/debug
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-compute-langs
+          path: .temp/e2e-compute-langs
       # artifact 打包可能丢 unix mode 位——显式补可执行位（spawn 直依赖）
       - name: server 二进制可执行位
         run: chmod +x server/target/debug/vviewer
@@ -583,6 +612,10 @@ jobs:
       # 仓库树生成物）——改为就地断言所用二进制在位
       - name: server 二进制在位自检
         run: test -x "$VV_E2E_SERVER_BIN"
+      # compute 语言集清单在位自检（宣告集断言面）：缺件即在用例前红，而非让
+      # CMP-01/2 的期望值退化为 null（真断言从未执行）
+      - name: compute 语言集清单在位自检
+        run: test -f "$VV_E2E_COMPUTE_LANGS"
       # Playwright 浏览器缓存（chromium ~150MB，按 lockfile 哈希失效；key 与 e2e
       # job 逐字一致）——系统级 apt 依赖不过 artifact，--with-deps 必装
       - uses: actions/cache@v6

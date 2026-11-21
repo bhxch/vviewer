@@ -1,5 +1,5 @@
 import { menuConnectServer } from '../e2e/tabbar-menu';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -148,26 +148,59 @@ async function openFile(page: Page, name: string): Promise<void> {
 }
 
 /**
- * 服务端应宣告的语言集长度期望值：**server manifest 中「有查询资产」的条目数**
- * （服务端按此注册语言——无查询资产的语言不注册，见 server/core/src/compute/queries.rs
- * 的空 highlights 剔除）。manifest 缺失（未跑 pnpm gen:sources）→ null（不断言长度）。
+ * 服务端应宣告的语言集期望值：**本次构建实际生效集**（build.rs 已编译 ∩
+ * queries.rs 已注册——与服务端注册判据同源，算口见
+ * tools/gen-e2e-compute-langs.mjs）。
+ *
+ * 口径沿革（2026-11）：此前取 server/grammars-manifest.json 的「有查询资产」条目数
+ * （**全量** manifest → 284 条），该口径只在全量构建下成立——CI 的服务端二进制是
+ * 16 语 partial 构建（e2e-prep 只 fetch 16 语源树），且 manifest 刻意不下发
+ * （e2e-repo-tree 说明）→ CI 侧期望恒为 null、断言退化为「长度 > 0」（真断言从未
+ * 执行）；若改为下发 manifest，又会因 284 ≠ 16 而必红。故改为「本次构建实际生效集」。
+ *
+ * 期望值来源：
+ * - CI：e2e-prep 在 cargo build 后导出该清单、随 artifact 下发
+ *   （VV_E2E_COMPUTE_LANGS 指向文件）——构建输入口径，与被测二进制同源；
+ * - 本地：同一脚本就地计算（构建输入口径，与 CI 同源；刚变更源树集合后需重建二进制，
+ *   否则期望与二进制不一致——这正是「宣告集必须等于实际生效集」的语义）；
+ * - 两者都不可得（manifest 缺失，未跑 pnpm gen:sources）→ null（不断言具体集合）。
  */
-function expectedComputeLanguageCount(): number | null {
-  const manifestPath = resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    '../../../server/grammars-manifest.json'
-  );
-  if (!existsSync(manifestPath)) return null;
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
-    grammars?: Array<{ queries?: boolean }>;
-  };
-  const withQueries = (manifest.grammars ?? []).filter((g) => g.queries === true).length;
-  return withQueries > 0 ? withQueries : null;
+function expectedComputeLanguages(): string[] | null {
+  // ① CI：e2e-prep 下发的「本次构建实际生效集」
+  const shippedPath = process.env.VV_E2E_COMPUTE_LANGS;
+  if (shippedPath) {
+    if (!existsSync(shippedPath)) {
+      throw new Error(
+        `VV_E2E_COMPUTE_LANGS 指向的文件不存在：${shippedPath}\n` +
+          '  · CI 侧由 e2e-prep 的「导出本次构建生效的 compute 语言集」步产出并随 artifact 下发\n' +
+          '  · 缺件即断言面破损（不可降级为「长度 > 0」——那会让 CMP-01/2 恒空跑）'
+      );
+    }
+    const shipped = JSON.parse(readFileSync(shippedPath, 'utf8')) as { languages?: string[] };
+    const languages = shipped.languages ?? [];
+    if (languages.length === 0) {
+      throw new Error(`下发的 compute 语言集为空：${shippedPath}（构建输入面破损）`);
+    }
+    return languages;
+  }
+  // ② 本地：同脚本就地计算（判据与 prep 侧同源）
+  try {
+    const out = execFileSync(process.execPath, [join(repoRoot, 'tools', 'gen-e2e-compute-langs.mjs')], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    const local = JSON.parse(out) as { languages?: string[] };
+    const languages = local.languages ?? [];
+    return languages.length > 0 ? languages : null;
+  } catch {
+    // manifest 缺失（未跑 pnpm gen:sources）→ 不断言具体集合（其余断言照常）
+    return null;
+  }
 }
 
-test('CMP-01/2: --compute 实例 health computeLanguages 宣告全量可高亮语言集（长度按 server manifest 有查询资产条目数 + 排序 + 集内抽样），无 --compute 实例字段整体省略', async () => {
+test('CMP-01/2: --compute 实例 health computeLanguages 宣告本次构建实际生效的可高亮语言集（集合相等 + 排序 + 集内抽样），无 --compute 实例字段整体省略', async () => {
   test.setTimeout(60_000);
-  // ① compute 实例（:4181）：capabilities 尾部追加 + computeLanguages 全量可高亮语言集
+  // ① compute 实例（:4191）：capabilities 尾部追加 + computeLanguages 全量可高亮语言集
   const withCompute = (await (await fetch(`${COMPUTE_BASE}/api/health`)).json()) as {
     capabilities: string[];
     computeLanguages?: string[];
@@ -175,15 +208,16 @@ test('CMP-01/2: --compute 实例 health computeLanguages 宣告全量可高亮�
   expect(withCompute.capabilities).toEqual(['file-server', 'kroki-proxy', 'compute']);
   const langs = withCompute.computeLanguages;
   expect(Array.isArray(langs)).toBe(true);
-  // 长度断言以 **server manifest 的「有查询资产」条目数**为准（评审 important ①）：
-  // 服务端按「有查询资产」注册语言（无查询资产的语言不注册——上游 helix 删了 17 个
-  // 语言的 queries 目录，宣告集随之缩小），硬编码具体数字必随 pin 漂移而红。
-  const expected = expectedComputeLanguageCount();
+  // 集合断言以 **本次构建实际生效集**为准（评审 important ① + 2026-11 口径修订）：
+  // 服务端按「已编译 ∩ 有查询资产」注册语言（build.rs partial 构建跳过无源树的
+  // 条目；queries.rs 剔除空 highlights）——硬编码具体数字必随 pin/构建集漂移而红，
+  // 而全量 manifest 口径在 CI 的 partial 构建下必红。故按集合相等断言。
+  const expected = expectedComputeLanguages();
   if (expected === null) {
-    // manifest 缺失（未跑 pnpm gen:sources）→ 不断言具体数量（其余断言照常）
+    // 期望集不可得（manifest 缺失，未跑 pnpm gen:sources）→ 不断言具体集合（其余断言照常）
     expect(langs!.length).toBeGreaterThan(0);
   } else {
-    expect(langs).toHaveLength(expected);
+    expect([...langs!].sort()).toEqual([...expected].sort());
   }
   expect(JSON.stringify(langs)).toBe(JSON.stringify([...langs!].sort())); // canonical 排序（health.rs:156 同口径）
   for (const name of ['rust', 'python', 'go', 'cpp', 'java', 'sql']) {
