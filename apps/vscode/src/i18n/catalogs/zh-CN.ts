@@ -43,11 +43,14 @@ export const zhCN = {
   'errors.route.unsupportedType': '不支持的文件类型（无扩展名且无法识别内容）',
   'errors.route.unsupportedExt': '不支持的扩展名 ".{ext}"',
   // 错误卡族 · render-text 域（超大输入降级卡 / 图表失败卡 / 图表降级卡；包内英文
-  // 缺省 + 注入缝，扩展侧恒注入本目录值；降级视图标签 {mode} 属包内显示标签族，
-  // 遗留 L1——本目录只 i18n 化句式不 i18n 化标签本体）
+  // 缺省 + 注入缝，扩展侧恒注入本目录值；降级视图标签 {mode} 的**显示词**由本目录
+  // errors.card.view* 给出（包内只传稳定标识 'source' / 'plainText'，显示词按
+  // locale 派生；zh 值与被替换的包内中文字面量逐字节等价 → zh 渲染输出零变化））
   'errors.card.degradedTitle': '文件过大，已降级显示',
   'errors.card.degradedDetail':
     '文件超过 {size}MB，富文本渲染已跳过（避免长时间阻塞），已降级为{mode}视图（代码视图/纯文本查看）。',
+  'errors.card.viewSource': '源码',
+  'errors.card.viewPlainText': '纯文本',
   'errors.card.diagramFailedTitle': '图表渲染失败，已回退源码视图',
   'errors.card.diagramOversizeTitle': '图表文件过大，已降级显示',
   'errors.card.diagramOversizeDetail':

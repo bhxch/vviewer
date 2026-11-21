@@ -28,7 +28,7 @@ import {
   type Registry
 } from '@bhxch/vviewer-core';
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
-import { setDegradedCardTitleText, setDegradedCardDetailText } from '@bhxch/vviewer-render-text';
+import { setDegradedCardTitleText, setDegradedCardDetailText, type DegradedViewMode } from '@bhxch/vviewer-render-text';
 import {
   setDiagramFailureCardTitleText,
   setDiagramOversizeCardTitleText,
@@ -105,7 +105,7 @@ export interface InjectedSeams {
   errorRoutingUnsupportedExtText: (ext: string) => string;
   /** 错误卡族 · render-text 域（降级卡标题 / detail、图表失败卡与降级卡标题 / detail） */
   degradedCardTitleText: () => string;
-  degradedCardDetailText: (size: number, mode: string) => string;
+  degradedCardDetailText: (size: number, mode: DegradedViewMode) => string;
   diagramFailureCardTitleText: () => string;
   diagramOversizeCardTitleText: () => string;
   diagramOversizeCardDetailText: (size: number) => string;
@@ -219,11 +219,16 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
 
   // ⑨'' 错误卡族 · render-text 域（超大输入降级卡标题 / detail、图表失败卡标题、
   // 图表降级卡标题 / detail）：包内英文缺省 + 注入缝，扩展恒注入本目录值（两端各自
-  // 目录——apps/web 与扩展不共用）。降级视图标签（{mode}）与图表失败原因 message 属
-  // 包内显示标签 / 错误 message 族，遗留 L1，本族只 i18n 化句式。
+  // 目录——apps/web 与扩展不共用）。降级视图标签（{mode}）：包内只传**稳定标识**
+  // （'source' / 'plainText'），显示词经本目录键（errors.card.view*）按 locale 派生
+  // ——包内传中文标签会让 en locale 的降级卡成为中英混排句。图表失败原因 message
+  // 仍属包内错误 message 族，遗留 L1，本族只 i18n 化句式。
   const degradedCardTitleText = () => deps.text('errors.card.degradedTitle');
-  const degradedCardDetailText = (size: number, mode: string) =>
-    deps.text('errors.card.degradedDetail', { size, mode });
+  const degradedCardDetailText = (size: number, mode: DegradedViewMode) =>
+    deps.text('errors.card.degradedDetail', {
+      size,
+      mode: deps.text(mode === 'plainText' ? 'errors.card.viewPlainText' : 'errors.card.viewSource')
+    });
   const diagramFailureCardTitleText = () => deps.text('errors.card.diagramFailedTitle');
   const diagramOversizeCardTitleText = () => deps.text('errors.card.diagramOversizeTitle');
   const diagramOversizeCardDetailText = (size: number) =>

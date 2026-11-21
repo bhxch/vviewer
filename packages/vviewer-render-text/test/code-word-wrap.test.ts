@@ -150,7 +150,7 @@ describe('复用代码视图的源码面同样遵循换行设置', () => {
   it('超大降级源码视图（renderDegradedCode）：opts.wordWrap 透传', () => {
     stubResizeObserver();
     const host = mountHost();
-    const code = renderDegradedCode(new TextEncoder().encode(TEXT), host, { name: 'big.html', mode: '源码', wordWrap: true });
+    const code = renderDegradedCode(new TextEncoder().encode(TEXT), host, { name: 'big.html', mode: 'source', wordWrap: true });
     expect(wrapped(host)).toBe(true);
     code.setWordWrap?.(false);
     expect(wrapped(host)).toBe(false);

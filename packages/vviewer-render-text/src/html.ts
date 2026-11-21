@@ -120,7 +120,7 @@ export const htmlRenderer: Renderer = {
       target.classList.add('vv-html'); // 撑满宿主高度（同正常路径），降级内容纵向排布
       const code = renderDegradedCode(buffer, target, {
         name: source.name,
-        mode: '源码',
+        mode: 'source', // 降级视图标签的稳定标识（显示文案由 app 侧目录派生）
         encoding: det.encoding,
         ext: det.ext,
         highlight: true,

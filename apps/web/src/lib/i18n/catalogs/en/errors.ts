@@ -25,11 +25,14 @@ export const messages = {
   //    errors.card.diagram*：图表失败卡 / 图表降级卡）——
   // 包内形态：@bhxch/vviewer-render-text 零 i18n 依赖，包内英文缺省 + 注入缝
   // （apps/web 装配时经 viewer.ts 注入 getter）——本域给出 en 侧渲染值（zh 侧逐字节
-  // 等价于被替换的中文字面量，见 zh-CN/errors.ts 同段注释）。{mode} = 降级视图标签
-  // （包内显示标签族，遗留 L1——本域只 i18n 化句式不 i18n 化标签本体）。
+  // 等价于被替换的中文字面量，见 zh-CN/errors.ts 同段注释）。{mode} = 降级视图标签的
+  // **显示词**（本域 errors.card.view* 给出；包内只传稳定标识 'source' /
+  // 'plainText'，显示词按 locale 派生——键化后 en locale 不再混排中文）。
   'errors.card.degradedTitle': 'File is too large, degraded display',
   'errors.card.degradedDetail':
     'File exceeds {size}MB, rich text rendering was skipped (to avoid blocking), degraded to {mode} view (code view / plain text).',
+  'errors.card.viewSource': 'source',
+  'errors.card.viewPlainText': 'plain text',
   'errors.card.diagramFailedTitle': 'Diagram rendering failed, fell back to source view',
   'errors.card.diagramOversizeTitle': 'Diagram file is too large, degraded display',
   'errors.card.diagramOversizeDetail':

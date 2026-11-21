@@ -7,6 +7,7 @@ import {
   setDiagramOversizeCardDetailText
 } from '@bhxch/vviewer-render-text/diagramFile';
 import { createForeignFileRenderers, NESTED_ATTACHMENT_STORE } from './foreignRenderers';
+import { degradedViewLabel } from './degradedViewLabels';
 // markdown 渲染组合包（@bhxch/vviewer-markdown）：渲染器与注入缝的实现单源。装配语义
 // 与 render-text 转出口时期一致（render-text/markdown/* 现为对组合包的纯转出口）。
 import {
@@ -110,11 +111,15 @@ setErrorRoutingUnsupportedExtText((ext) => t('errors.route.unsupportedExt', { ex
 // ——现改为「包内英文缺省 + 注入缝」，本块注入 zh/en 目录值（getter 形态 → 构造时刻
 // 现取当下 locale）。zh 目录值与被替换的字面量逐字节等价 → zh locale 渲染输出零变化
 // （既有 e2e 中文锚不翻）。
-// 降级视图标签（opts.mode，如「源码」/「纯文本」）与失败原因 message（reasonText(e)）
-// 属包内显示标签 / 错误 message 族，遗留 L1，本族只 i18n 化句式不 i18n 化标签本体。
+// 降级视图标签：包内只传**稳定标识**（'source' / 'plainText'），显示词由本块经
+// 目录键（errors.card.view*）按 locale 派生——包内传中文标签会让 en locale 的
+// 降级卡成为中英混排句。失败原因 message（reasonText(e)）仍属包内错误 message 族，
+// 遗留 L1，本族只 i18n 化句式不 i18n 化 message 本体。
 // 缝归属：render-text 与 markdown / render-media 是并列包，各有各的 setter，缝不共用。
 setDegradedCardTitleText(() => t('errors.card.degradedTitle'));
-setDegradedCardDetailText((size, mode) => t('errors.card.degradedDetail', { size, mode }));
+setDegradedCardDetailText((size, mode) =>
+  t('errors.card.degradedDetail', { size, mode: degradedViewLabel(mode) })
+);
 setDiagramFailureCardTitleText(() => t('errors.card.diagramFailedTitle'));
 setDiagramOversizeCardTitleText(() => t('errors.card.diagramOversizeTitle'));
 setDiagramOversizeCardDetailText((size) => t('errors.card.diagramOversizeDetail', { size }));

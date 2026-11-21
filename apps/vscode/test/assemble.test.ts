@@ -195,8 +195,8 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     const { seams } = assembleViewer(makeDeps());
     expect(degradedCardTitleText()).toBe(seams.degradedCardTitleText());
     expect(seams.degradedCardTitleText()).toBe('t:errors.card.degradedTitle');
-    expect(degradedCardDetailText(20, '源码')).toBe(seams.degradedCardDetailText(20, '源码'));
-    expect(seams.degradedCardDetailText(20, '源码')).toBe('t:errors.card.degradedDetail');
+    expect(degradedCardDetailText(20, 'source')).toBe(seams.degradedCardDetailText(20, 'source'));
+    expect(seams.degradedCardDetailText(20, 'source')).toBe('t:errors.card.degradedDetail');
     expect(diagramFailureCardTitleText()).toBe(seams.diagramFailureCardTitleText());
     expect(seams.diagramFailureCardTitleText()).toBe('t:errors.card.diagramFailedTitle');
     expect(diagramOversizeCardTitleText()).toBe(seams.diagramOversizeCardTitleText());

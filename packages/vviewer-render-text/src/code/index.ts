@@ -236,20 +236,34 @@ export function setDegradedCardTitleText(getter: (() => string) | null): void {
   degradedCardTitleTextImpl = getter ?? DEGRADED_CARD_TITLE_DEFAULT;
 }
 
-const DEGRADED_CARD_DETAIL_DEFAULT = (sizeMb: number, mode: string): string =>
-  `File exceeds ${sizeMb}MB, rich text rendering was skipped (to avoid blocking), degraded to ${mode} view (code view / plain text).`;
-let degradedCardDetailTextImpl: (sizeMb: number, mode: string) => string = DEGRADED_CARD_DETAIL_DEFAULT;
+/**
+ * 降级视图标签（**稳定标识**，非显示文案）：'source' = 源码视图 / 'plainText' =
+ * 纯文本视图。显示文案由消费侧（app 注入的 getter）按 locale 派生——包内零 i18n
+ * 依赖，且显示串不进包内 API（非显示串禁入目录纪律：标识符稳定、显示串本地化）。
+ */
+export type DegradedViewMode = 'source' | 'plainText';
+
+/** 包内英文缺省的降级视图标签（app 未注入本地化标签时的回落词）。 */
+const DEGRADED_VIEW_LABEL_EN: Record<DegradedViewMode, string> = {
+  source: 'source',
+  plainText: 'plain text'
+};
+
+const DEGRADED_CARD_DETAIL_DEFAULT = (sizeMb: number, mode: DegradedViewMode): string =>
+  `File exceeds ${sizeMb}MB, rich text rendering was skipped (to avoid blocking), degraded to ${DEGRADED_VIEW_LABEL_EN[mode] ?? mode} view (code view / plain text).`;
+let degradedCardDetailTextImpl: (sizeMb: number, mode: DegradedViewMode) => string = DEGRADED_CARD_DETAIL_DEFAULT;
 
 /**
- * 降级卡 detail 文案（sizeMb = 阈值（MB），mode = 降级视图标签——**该标签属包内
- * 显示标签族，遗留 L1**，本族只 i18n 化句式不 i18n 化标签本体）。
+ * 降级卡 detail 文案（sizeMb = 阈值（MB），mode = 降级视图的**稳定标识**）。
+ * 标识 → 显示标签的映射由消费侧的注入 getter 负责（app 侧读目录值 → locale 化）；
+ * 包内英文缺省用 DEGRADED_VIEW_LABEL_EN。
  */
-export function degradedCardDetailText(sizeMb: number, mode: string): string {
+export function degradedCardDetailText(sizeMb: number, mode: DegradedViewMode): string {
   return degradedCardDetailTextImpl(sizeMb, mode);
 }
 
 /** 注入降级卡 detail 文案 getter（传 null 恢复缺省）。 */
-export function setDegradedCardDetailText(getter: ((sizeMb: number, mode: string) => string) | null): void {
+export function setDegradedCardDetailText(getter: ((sizeMb: number, mode: DegradedViewMode) => string) | null): void {
   degradedCardDetailTextImpl = getter ?? DEGRADED_CARD_DETAIL_DEFAULT;
 }
 
@@ -265,7 +279,15 @@ export function setDegradedCardDetailText(getter: ((sizeMb: number, mode: string
 export function renderDegradedCode(
   buffer: Uint8Array,
   target: HTMLElement,
-  opts: { name: string; mode: string; encoding?: Encoding; ext?: string; highlight?: boolean; wordWrap?: boolean }
+  opts: {
+    name: string;
+    /** 降级视图标签的稳定标识（显示文案由注入 getter 按 locale 派生） */
+    mode: DegradedViewMode;
+    encoding?: Encoding;
+    ext?: string;
+    highlight?: boolean;
+    wordWrap?: boolean;
+  }
 ): RenderCodeHandle {
   target.classList.add('vv-degraded');
   const card = document.createElement('div');
