@@ -138,7 +138,8 @@
     }
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "e2e": "playwright test --config playwright.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.64.0",

@@ -1252,7 +1252,14 @@ git add apps/web/e2e-server/ apps/web/playwright.server.config.ts apps/web/tscon
 
 - [ ] **Step 1: 落工程面** —— `apps/vscode/playwright.config.ts`（双根 URL 布局按上）+ 夹具页 + spec；`apps/vscode/tsconfig.json` include 补 `playwright.config.ts` 与 `e2e/**`；`eslint.config.js` 的 e2e 块 files 扩 `apps/vscode/e2e/**`；`apps/vscode/package.json` 加 devDep；**重新生成 `pnpm-lock.yaml`**。
 - [ ] **Step 2: 接 CI** —— `ci.yml` 加 vscode e2e job（先 `setup-grammars(languages: lite)` → 构建 → `test -d apps/vscode/dist/webview` → 跑 `apps/vscode` 的 playwright config）。
-- [ ] **Step 3: 门禁** —— `pnpm install --frozen-lockfile`（锁文件同步）；`pnpm run lint && pnpm run typecheck && pnpm vitest run` → 全绿（**新 spec 必须进类型检查与 lint 面**：tsconfig include 与 eslint e2e 块扩完后，`apps/vscode/e2e/**` 与 `playwright.config.ts` 不再是零覆盖区）；**本地实跑**：`pnpm --filter @bhxch/vviewer-vscode exec playwright test --config playwright.config.ts` → 冒烟绿，**并断言 chunk 请求全 200**（`page.on('response')` 收 `/assets/` 或 chunk 路径的响应，任何 404 即红 —— chunk 404 会被误判成「webview 侧渲染成功」）；**CI 实跑在 P6 收口**。
+- [ ] **Step 3: 门禁** —— `pnpm install --frozen-lockfile`（锁文件同步）；`pnpm run lint && pnpm run typecheck && pnpm vitest run` → 全绿（**新 spec 必须进类型检查与 lint 面**：tsconfig include 与 eslint e2e 块扩完后，`apps/vscode/e2e/**` 与 `playwright.config.ts` 不再是零覆盖区）；**本地实跑**：`pnpm --filter @bhxch/vviewer-vscode e2e`（包内 `e2e` 脚本 = `playwright test --config playwright.config.ts`；跑前须有产物 `pnpm build:vscode`）→ 冒烟绿，**并断言 chunk 请求全 200**（`page.on('response')` 收 `/assets/` 或 chunk 路径的响应，任何 404 即红 —— chunk 404 会被误判成「webview 侧渲染成功」）；**CI 实跑在 P6 收口**。
+  - **门禁执行器的套件分派（本机工具，`.temp/e2e-gate/run.mjs` 不入库）**：该执行器原固定
+    `cwd=apps/web` + 默认配置（`apps/web/playwright.config.ts`，testDir=./e2e）→ 本套件的
+    spec（`apps/vscode/e2e/**`）**永不被收集**（`No tests found`，exit 1）。playwright 的
+    **配置发现是 cwd 相对**的，各套件各持一份 config 且 testDir 互不覆盖 → 执行器须按 spec
+    所属套件分派（apps/vscode → 该包 config；apps/web/e2e-server → playwright.server.config.ts；
+    apps/web → 默认），并按套件决定前置构建（web 套件 build:e2e；vscode 套件 build:vscode）。
+    **仓库侧不依赖该本机工具**：CI 与本地一律走 `pnpm --filter @bhxch/vviewer-vscode e2e`。
 - [ ] **Step 4: 提交**
 ```bash
 git add apps/vscode/playwright.config.ts apps/vscode/e2e/webview-smoke.spec.ts apps/vscode/e2e/fixtures/webview.html apps/vscode/tsconfig.json eslint.config.js apps/vscode/package.json pnpm-lock.yaml .github/workflows/ci.yml && git commit -m "test(vscode): VSCode webview e2e 首个冒烟——独立 playwright config（双根 URL：/ 产物根 + /__fixture__/ 夹具，夹具页以绝对路径引 main.js 固定 chunk 解析基准）+ acquireVsCodeApi 桩（同对象）+ 新 spec 进 tsconfig include 与 eslint e2e 块（此前零类型检查零 lint）"

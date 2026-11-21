@@ -109,6 +109,7 @@ VSCode 扩展（`apps/vscode/`）此前**零 e2e 覆盖**：webview 侧入口 `s
 | 伺服实现 | 内联 node 内建模块（`webServer.command` 内 `node --input-type=module -e`）——零外部依赖，CI 无需另装静态伺服包 |
 | 浏览器 | chromium（playwright 自带；CI 侧 `playwright install --with-deps chromium`） |
 | 依赖产物 | `apps/vscode/dist/webview/`（`pnpm build:vscode` 产出，不入库） |
+| 运行入口 | `pnpm --filter @bhxch/vviewer-vscode e2e`（包内 `e2e` 脚本 = `playwright test --config playwright.config.ts`）——CI job 与本地门禁同一条命令；**跑前须有产物**（`pnpm build:vscode`），否则套件的产物守卫即报错 |
 | locale | webview locale 跟随 `navigator.language`（headless chromium = en-US → **en 目录**）→ 断言文案用英文 |
 
 ### 4.2 夹具与 mock 数据

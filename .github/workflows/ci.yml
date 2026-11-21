@@ -165,7 +165,7 @@ jobs:
       - run: pnpm --filter @bhxch/vviewer-vscode exec playwright install --with-deps chromium
       # 扩展 webview 侧冒烟（独立 playwright config：双根 URL 静态伺服——产物根 dist/webview
       # + 夹具根 e2e/fixtures；夹具页以绝对路径引 /main.js 固定 chunk 解析基准）
-      - run: pnpm --filter @bhxch/vviewer-vscode exec playwright test --config playwright.config.ts
+      - run: pnpm --filter @bhxch/vviewer-vscode e2e
 
   rust:
     name: rust（cargo test）
