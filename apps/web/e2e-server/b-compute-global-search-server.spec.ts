@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
 import { stopServer, waitHealthy } from '../e2e/serverHarness';
 import { SERVER_BIN as BIN } from './serverBin';
+import { assertInstanceMatches } from './instance';
 
 /**
  * compute-global-search 域补缺（docs/e2e/compute-global-search.md 第 2/3 节）。
@@ -37,6 +38,15 @@ import { SERVER_BIN as BIN } from './serverBin';
  * 页面源，高亮/markdown 路由类场景经连接表单跨源连接，同 m5/m6 跨源前例）；同源
  * --compute 实例 :4180（无 token，宣告门用例专用——X-VV-Lang 需同源可读）；辅助无 rg
  * 实例 :4179（PATH 剔除 rg 所在目录，CMP-09 专用）。夹具 cg- 前缀写入共享 fixture 根。
+ *
+ * 端口占用全局唯一（2026-11 修订）：本文件的 :4180 此前与 b-grammar-layers-server 的
+ * **页面源**（vite preview）重号——辅助实例「健康即复用」的语义下，先跑文件的残留
+ * 进程会让后跑文件静默改用配置不同的实例（vite preview 占住 :4180 则本文件的同源
+ * compute 实例起不来；反之 vviewer 实例占住页面源口则页面被同源伺服 → 层判定失真）。
+ * 故 b-grammar-layers-server 的页面源/服务端迁至 :4188/:4189、t-cmp 的同源 compute
+ * 实例迁至 :4190；本文件三个端口（:4178/:4179/:4180）保持不变且现已全局唯一。
+ * 另：复用前校验能力集（./instance.ts）——配置不符即显式报错，不静默改用。
+ * 套件端口占用全表见 b-grammar-layers-server.spec.ts 头部注释。
  */
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -110,19 +120,17 @@ test.beforeAll(async () => {
   }
   writeFileSync(join(FIXTURE, 'cg-needle.txt'), 'needle in text\n');
 
-  // ---- 辅助实例（重试安全复用，同 b-server-file-service.spec.ts 口径） ----
+  // ---- 辅助实例（重试安全复用，同 b-server-file-service.spec.ts 口径；复用前
+  //      校验能力集——端口上若是配置不同的残留实例，显式报错而非静默改用） ----
   async function ensureServe(
     port: number,
     args: string[],
     env: NodeJS.ProcessEnv | undefined,
-    store: (c: ChildProcess | null) => void
+    store: (c: ChildProcess | null) => void,
+    expectCompute: boolean
   ): Promise<void> {
     const url = `http://127.0.0.1:${port}`;
-    try {
-      if ((await fetch(`${url}/api/health`)).ok) return;
-    } catch {
-      // 端口空闲
-    }
+    if (await assertInstanceMatches(url, expectCompute, `cg 辅助实例 :${port}`)) return;
     const child = spawnServe(port, args, env);
     store(child);
     await waitHealthy(url);
@@ -131,7 +139,8 @@ test.beforeAll(async () => {
     PORT_COMPUTE,
     ['--compute', '--token', CG_TOKEN, '--cors-origin', PAGE_ORIGIN],
     undefined,
-    (c) => (computeServer = c)
+    (c) => (computeServer = c),
+    true
   );
   // 宣告门专用同源实例：无 token、无 --cors-origin（页面与 API 同源，X-VV-Lang/
   // X-VV-Encoding 检测头无需 Access-Control-Expose-Headers 即可读——跨源部署下
@@ -140,13 +149,15 @@ test.beforeAll(async () => {
     PORT_COMPUTE_SAME,
     ['--compute'],
     undefined,
-    (c) => (computeSameServer = c)
+    (c) => (computeSameServer = c),
+    true
   );
   await ensureServe(
     PORT_NORG,
     ['--cors-origin', PAGE_ORIGIN],
     { ...process.env, PATH: pathWithoutRg() },
-    (c) => (norgServer = c)
+    (c) => (norgServer = c),
+    false
   );
 });
 

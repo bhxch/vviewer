@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { stopServer, waitHealthy } from '../e2e/serverHarness';
 import { SERVER_BIN as BIN } from './serverBin';
+import { assertInstanceMatches } from './instance';
 
 /**
  * compute-global-search 域补缺 · 本轮新增（t- 前缀，docs/e2e/compute-global-search.md）。
@@ -37,18 +38,29 @@ import { SERVER_BIN as BIN } from './serverBin';
  *   整用例转 fixme（CAND-cmp-F1，断言原强度保留）。
  *
  * 拓扑：主实例 :4174（webServer 自带，无 compute）承担 CMP-01 对照半；
- * 同源 --compute 实例 :4181（beforeAll ensureServe 拉起，afterAll 停止，同
- * b-compute-global-search-server.spec.ts:46-47 模式，端口错开其 4178/4179/4180）
- * 承担宣告/矩阵/指纹——同源部署 X-VV-Lang 无需 CORS expose，宣告门语义完整
- * （跨源边界见该文件 CMP-02 描述组 jsonc 用例注释）。夹具 tcmp- 前缀写入共享
- * fixture 根，与既有 cg- 前缀互不干扰。
+ * 同源 --compute 实例 :4191（beforeAll ensureServe 拉起，afterAll 停止，同
+ * b-compute-global-search-server.spec.ts:46-47 模式）承担宣告/矩阵/指纹——同源部署
+ * X-VV-Lang 无需 CORS expose，宣告门语义完整（跨源边界见该文件 CMP-02 描述组
+ * jsonc 用例注释）。夹具 tcmp- 前缀写入共享 fixture 根，与既有 cg- 前缀互不干扰。
+ *
+ * 端口占用全局唯一（2026-11 修订）：此前本文件取 :4181，与
+ * b-grammar-layers-server 的服务端实例（:4181，仅 --cors-origin、**无 --compute**）
+ * **重号**——辅助实例「健康即复用」的语义下，先跑文件的残留进程会让本文件静默改用
+ * 无 --compute 的实例 → CMP-01 的 capabilities 断言（['file-server','kroki-proxy',
+ * 'compute']）必红。故迁至 :4191（e2e-server 与 web e2e 两套件均未占用），并加
+ * 「复用前校验能力集」（./instance.ts）。套件端口占用全表见
+ * b-grammar-layers-server.spec.ts 头部注释。
+ * ⚠ 端口选取约束：**4190 不可用**——它属 WHATWG fetch 的 bad ports 清单
+ * （ManageSieve），Node undici 与 Chromium 的 fetch 直接拒连（报 "bad port"），
+ * 症状是 health 轮询永不返回、beforeAll 静默超时。新增端口须避开该清单
+ * （4045/4190/5060/5061/6000/6566/6665-6669/6697/10080 等）。
  */
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const WEB_DIST = join(repoRoot, 'apps/web/build');
 const FIXTURE = process.env.VV_E2E_SERVER_FIXTURE ?? join(repoRoot, '.temp/e2e-server-fixture');
 const BASE = 'http://127.0.0.1:4174'; // webServer 主实例（无 compute）
-const PORT_COMPUTE = 4181; // 同源 --compute 实例（本轮专用）
+const PORT_COMPUTE = 4191; // 同源 --compute 实例（本轮专用，端口全局唯一）
 const COMPUTE_BASE = `http://127.0.0.1:${PORT_COMPUTE}`;
 
 function spawnServe(port: number, extraArgs: string[]): ChildProcess {
@@ -105,14 +117,13 @@ test.beforeAll(async () => {
     Array.from({ length: 60 }, (_, i) => `vvneedle line ${i + 1}`).join('\n') + '\n'
   );
 
-  // ---- 同源 compute 实例（重试安全复用，同 b-server-file-service 口径） ----
-  try {
-    if ((await fetch(`${COMPUTE_BASE}/api/health`)).ok) return;
-  } catch {
-    // 端口空闲
+  // ---- 同源 compute 实例（重试安全复用，同 b-server-file-service 口径；复用前
+  //      校验能力集——端口上若是非 compute 实例（他 spec 残留进程），显式报错而非
+  //      静默改用：静默改用会让 CMP-01 的 capabilities 断言以语义漂移的形态红） ----
+  if (!(await assertInstanceMatches(COMPUTE_BASE, true, 'tcmp 同源 compute 实例'))) {
+    computeServer = spawnServe(PORT_COMPUTE, ['--compute']);
+    await waitHealthy(COMPUTE_BASE);
   }
-  computeServer = spawnServe(PORT_COMPUTE, ['--compute']);
-  await waitHealthy(COMPUTE_BASE);
 });
 
 test.afterAll(async () => {
@@ -343,7 +354,7 @@ test(
 // BUG-33 / BUG-36 根因在 server/src/compute/highlight.rs（服务端 compute 高亮链路），
 // 按根因归属落本文件（README §3.2.1 一域一文件；需 spawn 二进制 / 直呼 compute API 的
 // 断言归 e2e-server）。来源标注 [探索]：hl 域探索复核会话独立复现确认。注意两条缺陷态
-// 缺陷态会破坏/拖垮共享 :4181 compute 实例；两条均已于 2026-10-17 修复转正。
+// 缺陷态会破坏/拖垮共享 :4191 compute 实例；两条均已于 2026-10-17 修复转正。
 
 test('BUG-33 [探索]: lang=djot 高亮含命中内容文本不再 SIGSEGV——单请求不杀死服务进程（djot C 编译单元 -O0 缓解）', async () => {
   // 2026-10-10 复核成立（severity high，text/path/range 三模式全触发）；2026-10-17
@@ -412,7 +423,7 @@ test('BUG-36 [探索]: 服务端 compute 高亮多区间超长单行不触超时
 // ── 计算卸载与全局搜索域探索复核确认缺陷回归占位（2026-10-10 编号勘误轮补落）──
 // BUG-56 / BUG-57 由 cmp 域缺陷清单（2026-10-10 探索复核）确认，全仓库此前无任何占位
 // 锚点（rg 两 e2e 目录全量核对），按清单落位规则新增于本文件（需 spawn 二进制 / API
-// 断言的归 e2e-server；复用上方 :4181 同源 compute 实例拓扑与 helper）。来源标注
+// 断言的归 e2e-server；复用上方 :4191 同源 compute 实例拓扑与 helper）。来源标注
 // [探索]：缺陷由探索/复核会话独立复现确认；已于 2026-10-17 修复转正。
 
 test(
