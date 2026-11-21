@@ -129,11 +129,18 @@ const SCANNED_GROUP_IDS = SETTINGS_GROUP_IDS.filter((id) => !UNSCANNED_GROUP_IDS
  * - `fonts`：`select option` —— 两个字体族下拉的选项 = **字体族枚举**（族名是
  *   字体产品专名，含 CJK 的 family 名按 D8 审计数据值裁决保留原文）；
  *   `.vv-settings-preset-name` —— 网络字体预设卡的**产品名**（'霞鹜文楷
- *   LXGW WenKai'，双语并列保留原文）。
+ *   LXGW WenKai'，双语并列保留原文）；
+ *   `.vv-settings-font-sample` —— 字体**样张**（`FONT_SPECIMEN` = 'AaBbYyZz 0123
+ *   永江流千里 0OIl1|'，apps/web/src/lib/fonts.ts:64）是字体渲染预览的**固定样本
+ *   数据**（en 态同样要展示 CJK 字形效果，非翻译文案）——设计稿
+ *   docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md
+ *   §8.4 白名单表明列该项（样张三处落点：FontsSection.svelte:365 / :405 的槽位
+ *   样张、:509 的管理列表行）。默认态不渲染（仅「自定义…」态渲染），但白名单按
+ *   设计稿逐条对齐，不依赖当前态的巧合。
  */
 const SETTINGS_GROUP_WHITELIST: Readonly<Record<string, readonly string[]>> = {
   languageA11y: ['option[value="zh-CN"]'],
-  fonts: ['select option', '.vv-settings-preset-name']
+  fonts: ['select option', '.vv-settings-preset-name', '.vv-settings-font-sample']
 };
 
 /** 融合菜单白名单：`.vv-ws-name` —— 工作区名是**数据值**（会话快照持久化，

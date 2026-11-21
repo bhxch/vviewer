@@ -162,12 +162,15 @@ en 目录的合法文案用 `＋`（新建工作区 / 添加来源）、`…`（
 实现：白名单元素先从 DOM **摘除**、读完 `innerText` 再**原位复位**（逆序复位保原序）。
 摘除而非 `display:none`：`<option>` 的 `display:none` **不影响** `select.innerText`
 （Chromium 实测：`select.innerText` 恒含全部 option 文本），而白名单里恰有 option。
+摘除范围 = 容器的**后代**（`querySelectorAll`）——容器自身不在摘除集内（扫描面选取
+时避开白名单元素本身即可）。
 
 | 扫描面 | 白名单选择器 | 原文 | 为什么允许中文 |
 | --- | --- | --- | --- |
 | 设置中心「语言与辅助功能」组 | `option[value="zh-CN"]` | `简体中文` | **语言专名**：用户在语言列表里找的正是「简体中文」这个专名（en 目录 `settings.language.zhCN` 的设计值，`catalogs/en/settings.ts:192`） |
 | 设置中心「字体」组 | `select option` | `微软雅黑 Microsoft YaHei` / `思源黑体 Source Han Sans` | 两个字体族下拉的选项 = **字体族枚举**；族名是字体产品专名（含 CJK 的 family 名按 D8 审计数据值裁决保留原文，`apps/web/src/lib/fonts.ts:10`） |
 | 设置中心「字体」组 | `.vv-settings-preset-name` | `霞鹜文楷 LXGW WenKai` | 网络字体**预设卡的产品名**（双语并列保留原文，`apps/web/src/lib/fontPresets.ts:77`） |
+| 设置中心「字体」组 | `.vv-settings-font-sample` | `永江流千里` | 字体**样张**（`FONT_SPECIMEN`，`apps/web/src/lib/fonts.ts:64`）= 字体渲染预览的**固定样本数据**（en 态同样要展示 CJK 字形效果，非翻译文案）；设计稿 §8.4 白名单表明列该项 → 白名单按表逐条对齐。落点三处：`FontsSection.svelte:365` / `:405`（槽位落「自定义…」态时的样张行）+ `:509`（管理列表行）；默认态（前两处 `{#if uiCustomMode}` / `{#if codeCustomMode}` 未成立、管理列表无记录）不渲染 → 当前态不误报，但白名单不依赖该巧合 |
 | 融合菜单 `.vv-tbmenu-pop` | `.vv-ws-name` | `默认` | 工作区名是**数据值**（会话快照持久化，恒 zh 值不随 locale 变——`apps/web/src/lib/workspaceStore.ts:18` 的 D8 审计裁决） |
 | tab 管理面板 `.vv-wspanel` | `.vv-wspanel-gname` | `默认` | 同上（工作区名的面板侧承载） |
 | 错误卡 `.vv-error-card` | （无） | — | 错误卡族已全量 i18n 化 → 本面**不留白名单**：任何中文残留都该红 |
@@ -177,7 +180,6 @@ en 目录的合法文案用 `＋`（新建工作区 / 添加来源）、`…`（
 
 | 值 | 落点 | 说明 |
 | --- | --- | --- |
-| `永江流千里`（`FONT_SPECIMEN`，`apps/web/src/lib/fonts.ts:64`） | 字体样张 `.vv-settings-font-sample` | 只在槽位落「自定义…」态时渲染（`FontsSection.svelte:352` / `:392` 的 `{#if uiCustomMode}` / `{#if codeCustomMode}`，样张行 `:365` / `:405`）→ 默认态不在扫描面；样张是**字体渲染预览的固定样本数据**（en 态同样要展示 CJK 字形效果），非翻译文案 |
 | `· 根N/…`（`apps/web/src/lib/openFlow.svelte.ts:325`） | 直连远端根的 storeLabel（树源标签 / 状态条 / 工作区面板的路径行） | **标识串非显示文案**（D8 审计裁决：locale 化会使同一 rootIndex/basePath 派生不同 storeId → SSE 双流/双树行/快照恢复链 storeLabel 回环断裂）；默认会话无直连挂载 → 不在扫描面 |
 
 ### 3.4 错误卡族的载体选择与边界（I18N-08/09/10）
