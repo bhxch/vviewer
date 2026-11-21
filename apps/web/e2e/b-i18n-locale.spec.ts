@@ -57,8 +57,18 @@ const HAN = /[㐀-䶿一-鿿豈-﫿]/;
  * - 摘除而非 `display:none`：`<option>` 的 `display:none` 不影响
  *   `select.innerText`（Chromium 实测：select.innerText 恒含全部 option 文本），
  *   而白名单里恰有 option（locale 显示名）。
+ *
+ * **防空断言（扫描面非空）**：摘除白名单后的扫描面**无非空行**时**抛错**——
+ * 「无汉字」只在扫描面确非空时才成立；扫描面退化为空（容器没渲染出来 / 文本全被
+ * 白名单摘除 / innerText 取空）时必须**变红**，而不是恒绿（设计稿
+ * docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md
+ * §2.3「不得引入恒空/恒真断言」）。
  */
-async function cjkLines(container: Locator, whitelist: string[] = []): Promise<string[]> {
+async function cjkLines(
+  container: Locator,
+  whitelist: string[] = [],
+  label = '扫描面'
+): Promise<string[]> {
   const text = await container.evaluate((node, selectors) => {
     const el = node as HTMLElement;
     const removed: { node: Element; parent: Node; next: Node | null }[] = [];
@@ -82,10 +92,17 @@ async function cjkLines(container: Locator, whitelist: string[] = []): Promise<s
     }
     return out;
   }, whitelist);
-  return text
+  const lines = text
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && HAN.test(line));
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) {
+    throw new Error(
+      `CJK 扫描面为空（${label}）：摘除白名单 ${JSON.stringify(whitelist)} 后扫描面` +
+        '文本无非空行——「无汉字」在空扫描面上恒真，须变红'
+    );
+  }
+  return lines.filter((line) => HAN.test(line));
 }
 
 /**
@@ -278,7 +295,11 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
       await expect(nav).toHaveAttribute('aria-current', 'true');
       const section = page.locator('.vv-sc-section').first();
       await expect(section).toBeVisible();
-      const hits = await cjkLines(section, [...(SETTINGS_GROUP_WHITELIST[gid] ?? [])]);
+      const hits = await cjkLines(
+        section,
+        [...(SETTINGS_GROUP_WHITELIST[gid] ?? [])],
+        `设置中心组 ${gid}`
+      );
       expect(hits, `设置中心组 ${gid} 的节内容含汉字`).toEqual([]);
     }
 
@@ -302,7 +323,7 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     await openMenu(page);
     const pop = page.locator(MENU_POP);
     await expect(pop).toBeVisible();
-    expect(await cjkLines(pop, MENU_WHITELIST), '融合菜单首层含汉字').toEqual([]);
+    expect(await cjkLines(pop, MENU_WHITELIST, '融合菜单首层'), '融合菜单首层含汉字').toEqual([]);
 
     // 三个就地手风琴子菜单（工作区 / 打开 / 主题）逐一展开后各扫一遍
     // （就地手风琴：同刻至多一个展开，展开下一个即收起上一个）
@@ -310,7 +331,10 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
       const row = pop.getByRole('button', { name: sub, exact: true });
       await row.click();
       await expect(row).toHaveAttribute('aria-expanded', 'true');
-      expect(await cjkLines(pop, MENU_WHITELIST), `融合菜单「${sub}」子菜单含汉字`).toEqual([]);
+      expect(
+        await cjkLines(pop, MENU_WHITELIST, `融合菜单「${sub}」子菜单`),
+        `融合菜单「${sub}」子菜单含汉字`
+      ).toEqual([]);
     }
     await page.keyboard.press('Escape');
     await expect(pop).toHaveCount(0);
@@ -319,7 +343,10 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     await page.keyboard.press('Alt+KeyW');
     const panel = page.locator('.vv-wspanel');
     await expect(panel).toBeVisible();
-    expect(await cjkLines(panel, WS_PANEL_WHITELIST), 'tab 管理面板含汉字').toEqual([]);
+    expect(
+      await cjkLines(panel, WS_PANEL_WHITELIST, 'tab 管理面板'),
+      'tab 管理面板含汉字'
+    ).toEqual([]);
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
   });
@@ -337,7 +364,7 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     await expect(card).toBeVisible({ timeout: 20_000 });
     // 标题非空（防空断言：卡片在场但标题空 → 扫描面为空即恒绿）
     await expect(card.locator('.vv-error-title')).not.toBeEmpty();
-    expect(await cjkLines(card), '错误卡含汉字').toEqual([]);
+    expect(await cjkLines(card, [], '错误卡'), '错误卡含汉字').toEqual([]);
   });
 
   test('I18N-09 · en locale 降级卡无汉字（超大输入降级卡的视图标签已键化）', async ({ page }) => {
@@ -353,7 +380,7 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     const card = page.locator('.vv-error-card.vv-oversize-card');
     await expect(card).toBeVisible({ timeout: 60_000 });
     await expect(card.locator('.vv-error-title')).not.toBeEmpty();
-    expect(await cjkLines(card), '降级卡含汉字').toEqual([]);
+    expect(await cjkLines(card, [], '降级卡'), '降级卡含汉字').toEqual([]);
     // 正断言：{mode} 代入的是英文显示词（负断言防「扫描面为空即恒绿」）
     await expect(card.locator('.vv-error-detail')).toContainText('degraded to source view');
   });
@@ -384,6 +411,6 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     await expect(card.locator('.vv-error-action').filter({ hasText: 'Open as' }).first()).toHaveText(
       'Open as Word document (simplified view)'
     );
-    expect(await cjkLines(card), '错误卡动作钮含汉字').toEqual([]);
+    expect(await cjkLines(card, [], '错误卡动作钮'), '错误卡动作钮含汉字').toEqual([]);
   });
 });
