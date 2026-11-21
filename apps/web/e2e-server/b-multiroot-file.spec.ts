@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
 import { assertPortFree, stopServer, waitHealthy } from '../e2e/serverHarness';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from '../e2e/drawer';
+import { SERVER_BIN as BIN } from './serverBin';
 
 /**
  * 多根 file 通道与越界防护（MRF-01~08，编号对照 docs/e2e/multiroot-file-channel.md
@@ -36,7 +37,6 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from '../e2e/drawer';
  */
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const BIN = join(repoRoot, 'server/target/release/vviewer');
 const WEB_DIST = join(repoRoot, 'apps/web/build');
 const BASE = 'http://127.0.0.1:4174'; // 主实例（webServer，单根）
 

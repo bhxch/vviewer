@@ -1,11 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
-import { join, resolve } from 'node:path';
-import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { assertPortFree, stopServer, waitHealthy } from '../e2e/serverHarness';
+import { SERVER_BIN as BIN } from './serverBin';
 
 /**
  * 运行时挂载三 API e2e（目录挂载阶段二 spec §3，plan Task 3；编号 MTS-*）。
@@ -27,8 +26,6 @@ import { assertPortFree, stopServer, waitHealthy } from '../e2e/serverHarness';
  *   4173/4174/4178-4180/4375-4377/4383/4384/4395/4396-4399/4857/8030/8399/8449 错开。
  */
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const BIN = join(repoRoot, 'server/target/release/vviewer');
 const BASE = 'http://127.0.0.1:4174';
 
 const PORT_AUX = 4401;

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { stopServer, waitHealthy } from '../e2e/serverHarness';
+import { SERVER_BIN as BIN } from './serverBin';
 
 /**
  * compute-global-search 域补缺 · 本轮新增（t- 前缀，docs/e2e/compute-global-search.md）。
@@ -44,7 +45,6 @@ import { stopServer, waitHealthy } from '../e2e/serverHarness';
  */
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const BIN = join(repoRoot, 'server/target/release/vviewer');
 const WEB_DIST = join(repoRoot, 'apps/web/build');
 const FIXTURE = process.env.VV_E2E_SERVER_FIXTURE ?? join(repoRoot, '.temp/e2e-server-fixture');
 const BASE = 'http://127.0.0.1:4174'; // webServer 主实例（无 compute）

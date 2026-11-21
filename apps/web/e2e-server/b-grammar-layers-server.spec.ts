@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
 import { stopServer, waitHealthy } from '../e2e/serverHarness';
+import { SERVER_BIN as BIN } from './serverBin';
 
 /**
  * b-grammar-layers-server E2E（P2 资产三层解析链 · 服务端层冒烟，spec §3/§7.2）。
@@ -45,7 +46,6 @@ import { stopServer, waitHealthy } from '../e2e/serverHarness';
 test.use({ serviceWorkers: 'block' });
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const BIN = join(repoRoot, 'server/target/release/vviewer');
 const FIXTURE = process.env.VV_E2E_SERVER_FIXTURE ?? join(repoRoot, '.temp/e2e-server-fixture');
 const WEB_DIST = join(repoRoot, 'apps/web/build');
 const VITE_BIN = join(repoRoot, 'apps/web/node_modules/.bin/vite');

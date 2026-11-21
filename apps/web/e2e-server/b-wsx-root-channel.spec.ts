@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
 import { assertPortFree, stopServer, waitHealthy } from '../e2e/serverHarness';
+import { SERVER_BIN as BIN } from './serverBin';
 
 /**
  * workspace 富化域 server 面（WSX-01~06，编号对照 docs/e2e/workspace-enrichment.md
@@ -32,7 +33,6 @@ import { assertPortFree, stopServer, waitHealthy } from '../e2e/serverHarness';
  */
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const BIN = join(repoRoot, 'server/target/release/vviewer');
 const WEB_DIST = join(repoRoot, 'apps/web/build');
 const BASE = 'http://127.0.0.1:4174';
 const PAGE_ORIGIN = 'http://127.0.0.1:4174';

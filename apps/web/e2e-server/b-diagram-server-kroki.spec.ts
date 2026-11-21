@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { stopServer, waitHealthy } from '../e2e/serverHarness';
+import { SERVER_BIN as BIN } from './serverBin';
 
 /**
  * 服务端图表与 kroki 代发 e2e（DSV-01/02/05，P3 plan Task 9，spec
@@ -37,7 +38,6 @@ import { stopServer, waitHealthy } from '../e2e/serverHarness';
  */
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const BIN = join(repoRoot, 'server/target/release/vviewer');
 const WEB_DIST = join(repoRoot, 'apps/web/build');
 const FIXTURE = process.env.VV_E2E_SERVER_FIXTURE ?? join(repoRoot, '.temp/e2e-server-fixture');
 const PORT_COMPUTE = 4186; // 同源 compute+kroki 实例（本轮专用）

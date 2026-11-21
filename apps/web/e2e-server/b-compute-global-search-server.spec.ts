@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
 import { stopServer, waitHealthy } from '../e2e/serverHarness';
+import { SERVER_BIN as BIN } from './serverBin';
 
 /**
  * compute-global-search 域补缺（docs/e2e/compute-global-search.md 第 2/3 节）。
@@ -39,7 +40,6 @@ import { stopServer, waitHealthy } from '../e2e/serverHarness';
  */
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const BIN = join(repoRoot, 'server/target/release/vviewer');
 const FIXTURE = process.env.VV_E2E_SERVER_FIXTURE ?? join(repoRoot, '.temp/e2e-server-fixture');
 const BASE = 'http://127.0.0.1:4174';
 const PAGE_ORIGIN = 'http://127.0.0.1:4174';

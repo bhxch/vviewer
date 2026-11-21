@@ -8,15 +8,20 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const binPath = `${repoRoot}/server/target/release/vviewer`;
+// 二进制路径 env 化：CI 只下发 debug 产物（artifact e2e-server-bin），硬编码 release
+// 路径在 CI 必 ENOENT。缺省仍指 release（本地行为不变）。必须是**绝对路径**——
+// CI 的 run: 步骤 cwd 是仓库根，playwright 进程 cwd 是 apps/web，两者不同。
+const binPath =
+  process.env.VV_E2E_SERVER_BIN ?? `${repoRoot}/server/target/release/vviewer`;
 // 固定路径（非每次临时目录）：reuseExistingServer 复用已运行 server 时，
 // webServer.command 不再执行，夹具必须常驻才能与复用实例一致
 const outDir = process.env.VV_E2E_SERVER_FIXTURE ?? `${repoRoot}/.temp/e2e-server-fixture`;
 
 if (!existsSync(binPath)) {
   console.error(
-    `[e2e-server fixtures] release 二进制不存在: ${binPath}\n` +
-      `请先执行: cargo build --release --manifest-path ${repoRoot}/server/Cargo.toml`
+    `[e2e-server fixtures] server 二进制不存在: ${binPath}\n` +
+      `缺省指向 release：cargo build --release --manifest-path ${repoRoot}/server/Cargo.toml\n` +
+      `CI 侧由 VV_E2E_SERVER_BIN 指向下发的 debug 产物（须绝对路径）`
   );
   process.exit(1);
 }

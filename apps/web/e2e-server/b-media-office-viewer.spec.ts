@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
+import { SERVER_BIN } from './serverBin';
 
 /**
  * media-office-viewer 域 · 服务端模式补充 E2E（b- 前缀）。
@@ -32,8 +33,12 @@ const FIXTURE = process.env.VV_E2E_SERVER_FIXTURE ?? join(repoRoot, '.temp/e2e-s
 const MEDIA_DIR = FIXTURE;
 
 test.beforeAll(() => {
-  if (!existsSync(join(repoRoot, 'server/target/release/vviewer'))) {
-    throw new Error('release 二进制不存在：先执行 cargo build --release --manifest-path server/Cargo.toml');
+  if (!existsSync(SERVER_BIN)) {
+    throw new Error(
+      `server 二进制不存在：${SERVER_BIN}\n` +
+        '缺省指向 server/target/release/vviewer（先执行 cargo build --release --manifest-path server/Cargo.toml）；' +
+        'CI 侧由 VV_E2E_SERVER_BIN 指向下发的 debug 产物'
+    );
   }
   mkdirSync(MEDIA_DIR, { recursive: true });
   // 6s HLS（3×2s 分片，duration=6 与报告样例口径一致）

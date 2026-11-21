@@ -4,6 +4,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
+import { SERVER_BIN } from './serverBin';
 
 /**
  * t- 前缀：media-office-viewer 域 · 服务端模式缺口补齐（2026-10 缺口分析第二轮）。
@@ -24,8 +25,12 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const FIXTURE = process.env.VV_E2E_SERVER_FIXTURE ?? join(repoRoot, '.temp/e2e-server-fixture');
 
 test.beforeAll(() => {
-  if (!existsSync(join(repoRoot, 'server/target/release/vviewer'))) {
-    throw new Error('release 二进制不存在：先执行 cargo build --release --manifest-path server/Cargo.toml');
+  if (!existsSync(SERVER_BIN)) {
+    throw new Error(
+      `server 二进制不存在：${SERVER_BIN}\n` +
+        '缺省指向 server/target/release/vviewer（先执行 cargo build --release --manifest-path server/Cargo.toml）；' +
+        'CI 侧由 VV_E2E_SERVER_BIN 指向下发的 debug 产物'
+    );
   }
   mkdirSync(FIXTURE, { recursive: true });
   execSync(

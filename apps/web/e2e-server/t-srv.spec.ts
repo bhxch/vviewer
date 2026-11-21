@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
 import { assertPortFree, stopServer, waitHealthy } from '../e2e/serverHarness';
 import { applySettings, closeSettings, gotoGroup, openSettings } from '../e2e/settings-center';
+import { SERVER_BIN as BIN } from './serverBin';
 
 /**
  * server-file-service 域缺口补齐（t- 前缀标记本轮新增；编号对照
@@ -41,7 +42,6 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from '../e2e/se
  */
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const BIN = join(repoRoot, 'server/target/release/vviewer');
 const FIXTURE = process.env.VV_E2E_SERVER_FIXTURE ?? join(repoRoot, '.temp/e2e-server-fixture');
 const BASE = 'http://127.0.0.1:4174';
 const PAGE_ORIGIN = 'http://127.0.0.1:4174';
