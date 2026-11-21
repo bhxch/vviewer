@@ -195,6 +195,8 @@ export const messages = {
   'mounts.err.s3Cors': 'S3 直连失败：bucket CORS 未配置或网络不可达',
   'mounts.err.s3VirtualHostIp':
     'S3 虚拟主机寻址不支持 IP 型 endpoint：{endpoint}（桶 {bucket}）——请改用路径式寻址',
+  'mounts.err.s3VirtualHostInvalid':
+    'S3 虚拟主机寻址配置错误：{endpoint}（桶 {bucket}）——桶名拼接后的地址不合法，请改用路径式寻址',
   'mounts.err.s3Truncated': 'S3 列表被截断：服务端未下发续传令牌，清单不完整（已中止拉取）',
   'mounts.err.s3PaginationLimit': 'S3 列表分页超过上限（{max} 页）',
   'mounts.err.directTimeout': '直连请求超时（30s）: {url}',

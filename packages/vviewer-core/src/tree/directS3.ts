@@ -17,8 +17,9 @@ import { naturalCompare } from './localFiles';
  * 全量切片通道（!rangeCapable 语义）。
  * CORS：浏览器直连要求 bucket 配 CORS；fetch 网络层失败（TypeError）特征化
  * 为「bucket CORS 未配置或网络不可达」。
- * 寻址约束：virtual-host 寻址（`{bucket}.{host}`）对 IP 型 endpoint 不可用
- * （`bkt.127.0.0.1` 非法主机名）——在 bucketBase 提前抛错（请求从未发出），
+ * 寻址约束：virtual-host 寻址（`{bucket}.{host}`）对「桶名拼接后不是合法主机名」
+ * 的 endpoint 不可用（`bkt.127.0.0.1` / `bkt.s3.internal.1` / `bkt.999.1.1.1`
+ * 等形态被 URL 解析器判非法主机名）——在 bucketBase 提前抛错（请求从未发出），
  * 不让 TypeError 落到上面的 CORS 误特征化里。
  * 截断纪律：清单截断**绝不静默**——页数超限（MAX_LIST_PAGES）与「服务端称截断
  * 却不下发续传 token」两形态都抛明确错误、整份清单丢弃（红线「绝不静默截断」）。
@@ -120,6 +121,29 @@ export function s3VirtualHostIpText(endpoint: string, bucket: string): string {
 /** 注入 S3 virtual-host IP 型 endpoint 错误文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
 export function setS3VirtualHostIpText(getter: ((endpoint: string, bucket: string) => string) | null): void {
   s3VirtualHostIpTextImpl = getter ?? S3_VIRTUAL_HOST_IP_DEFAULT;
+}
+
+const S3_VIRTUAL_HOST_INVALID_DEFAULT = (endpoint: string, bucket: string): string =>
+  `S3 virtual-host addressing is misconfigured: ${endpoint} (bucket ${bucket}) — the bucket-qualified URL is invalid; use path-style addressing`;
+
+let s3VirtualHostInvalidTextImpl: (endpoint: string, bucket: string) => string = S3_VIRTUAL_HOST_INVALID_DEFAULT;
+
+/**
+ * S3 virtual-host 寻址构造出的 URL 非法的错误文案（注入缝消费面同上）。
+ * 与 s3VirtualHostIpText 分家：后者是「endpoint 本身是 IP 字面量」这一形态的
+ * 专属诊断；本文案覆盖其余「`{bucket}.{authority}` 拼不出合法 URL」的形态
+ * （越界数字段 `999.1.1.1` / 十六进制段 `0x7f.0.0.1` / 尾点 `127.0.0.1.` /
+ * 末段为数字的主机名 `s3.internal.1` 等——URL 解析器判非法主机名 → fetch 入口
+ * 抛 TypeError → 被 rawFetch 的 catch 特征化成「CORS 未配置」泛化文案）。
+ * 与 s3CorsFailureText 同样**语义不同**：请求从未发出，与 CORS 无关。
+ */
+export function s3VirtualHostInvalidText(endpoint: string, bucket: string): string {
+  return s3VirtualHostInvalidTextImpl(endpoint, bucket);
+}
+
+/** 注入 S3 virtual-host 主机名非法错误文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
+export function setS3VirtualHostInvalidText(getter: ((endpoint: string, bucket: string) => string) | null): void {
+  s3VirtualHostInvalidTextImpl = getter ?? S3_VIRTUAL_HOST_INVALID_DEFAULT;
 }
 
 const S3_TRUNCATED_DEFAULT = (): string =>
@@ -620,6 +644,27 @@ export function isIpAuthority(endpoint: string): boolean {
   return parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
 }
 
+/**
+ * vhost URL 合法性（WHATWG URL 解析器口径 = 浏览器 fetch 入口同口径）：
+ * `{bucket}.{authority}` 在多种 authority 形态下**不是合法主机名**——IP 字面量
+ * （`bkt.127.0.0.1`）、越界数字段（`bkt.999.1.1.1`）、十六进制段
+ * （`bkt.0x7f.0.0.1`）、尾点（`bkt.127.0.0.1.`）、末段为数字的主机名
+ * （`bkt.s3.internal.1`——URL 解析器按 IPv4 解析失败）——此时 `new URL` 抛
+ * TypeError，fetch 入口同样抛 TypeError → 被 rawFetch 的 catch 特征化成
+ * 「CORS 未配置 / 网络不可达」（误导：请求从未发出，与 CORS 无关）。
+ *
+ * 判据取 URL 解析器本身而非手写 IP 正则：正则窄于真实失效条件
+ * （isIpAuthority 只覆盖裸 IPv4/IPv6 字面量，其余形态仍会落到 CORS 泛化文案）。
+ */
+function isValidVhostUrl(url: string): boolean {
+  try {
+    new URL(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 统一请求通道：签名注入 + 30s 超时与调用方 signal 合并 + CORS/超时特征化。 */
 async function signedFetch(
   url: string,
@@ -712,11 +757,16 @@ export function createS3DirectStore(cfg: S3DirectConfig, opts?: S3DirectOptions)
    * 桶基 URL（不含 query）：path-style `{endpoint}/{bucket}`；virtual-host
    * `{scheme}://{bucket}.{authority}`。
    *
-   * virtual-host + IP 型 endpoint 在此**提前抛错**（D-6）：`{bucket}.{IP}` 被
-   * WHATWG IPv4 解析器判非法主机名 → fetch 入口抛 TypeError → 被 rawFetch 的
-   * catch 特征化成「CORS 未配置 / 网络不可达」泛化文案（误导：请求根本没发出去，
-   * 与 CORS 无关）。本函数是 vhost URL 的**唯一构造入口**（list 与 read 都经它），
-   * 在此抛即「请求从未发出」，错误直陈寻址配置错误。
+   * virtual-host + 「桶名拼接后不是合法主机名」的 endpoint 在此**提前抛错**
+   * （D-6）：`{bucket}.{authority}` 被 URL 解析器判非法主机名 → fetch 入口抛
+   * TypeError → 被 rawFetch 的 catch 特征化成「CORS 未配置 / 网络不可达」泛化
+   * 文案（误导：请求根本没发出去，与 CORS 无关）。本函数是 vhost URL 的**唯一
+   * 构造入口**（list 与 read 都经它），在此抛即「请求从未发出」，错误直陈寻址
+   * 配置错误。
+   *
+   * 两级判据：①isIpAuthority 快路径（endpoint 本身是 IP 字面量——给专属诊断
+   * 文案）；②URL 解析器判定（其余形态：越界数字段 / 十六进制段 / 尾点 / 末段
+   * 为数字的主机名等——手写 IP 正则覆盖不到的真实失效条件）。
    * 不做 path-style 自动回落（会静默改变用户显式选择的寻址语义）。
    */
   function bucketBase(): string {
@@ -725,7 +775,11 @@ export function createS3DirectStore(cfg: S3DirectConfig, opts?: S3DirectOptions)
       throw new Error(s3VirtualHostIpText(endpoint, bucket));
     }
     const [scheme, authority] = splitSchemeAuthority(endpoint);
-    return `${scheme}://${bucket}.${authority}`;
+    const vhost = `${scheme}://${bucket}.${authority}`;
+    if (!isValidVhostUrl(vhost)) {
+      throw new Error(s3VirtualHostInvalidText(endpoint, bucket));
+    }
+    return vhost;
   }
 
   /** 挂载相对路径 → 对象 key（prefix 前置；空路径 = 挂载根 → 空 key）。 */

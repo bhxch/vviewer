@@ -13,8 +13,10 @@ import {
   rawFetch,
   s3DirectStoreId,
   s3PaginationLimitText,
+  s3VirtualHostInvalidText,
   setS3PaginationLimitText,
   setS3TruncatedText,
+  setS3VirtualHostInvalidText,
   setS3VirtualHostIpText,
   signS3Get,
   type S3Credentials
@@ -403,6 +405,84 @@ describe('createS3DirectStore', () => {
     }
     await expect(store.listChildren('')).rejects.toThrow(
       /S3 virtual-host addressing is not supported for IP endpoints/
+    );
+  });
+
+  // D-6 补强：寻址守卫的判据从「authority 是不是 IP 字面量」换成「构造出的
+  // vhost URL 是不是合法」——手写 IP 正则窄于真实失效条件（isIpAuthority 判
+  // false 的形态里仍有多类拼不出合法主机名 → 落到 CORS 泛化文案）。
+  it('virtual-host + 非 IP 但拼不出合法主机的 endpoint：提前抛寻址配置错误（请求从未发出）', async () => {
+    // 四类形态：越界数字段 / 十六进制段 / 尾点 / 末段为数字的主机名
+    // （末段为数字 → URL 解析器按 IPv4 解析 → 段数或取值不合即失败）
+    const endpoints = [
+      'http://999.1.1.1:9000',
+      'http://0x7f.0.0.1:9000',
+      'http://127.0.0.1.:9000',
+      'http://s3.internal.1:9000'
+    ];
+    for (const endpoint of endpoints) {
+      const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        xmlResponse('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>')
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const store = createS3DirectStore({
+        endpoint,
+        bucket: 'bkt',
+        accessKeyId: AK,
+        secretAccessKey: SK,
+        label: 'vhost-invalid',
+        pathStyle: false
+      });
+      await expect(store.listChildren(''), endpoint).rejects.toThrow(
+        /S3 virtual-host addressing is misconfigured/
+      );
+      // 请求从未发出（不是「发出后失败」——更不是 CORS 问题）
+      expect(fetchMock, endpoint).not.toHaveBeenCalled();
+    }
+  });
+
+  it('virtual-host + 合法主机名 endpoint：不受寻址守卫影响（正常发请求）', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      xmlResponse('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>')
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const store = createS3DirectStore({
+      endpoint: 'http://s3.example.test:9000',
+      bucket: 'bkt',
+      accessKeyId: AK,
+      secretAccessKey: SK,
+      label: 'vhost-ok',
+      pathStyle: false
+    });
+    await store.listChildren('');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![0]).toBe('http://bkt.s3.example.test:9000?list-type=2&delimiter=%2F&prefix=');
+  });
+
+  it('注入缝 setS3VirtualHostInvalidText：抛出的文案取注入值（传 null 回落包内英文缺省）', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      xmlResponse('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>')
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const store = createS3DirectStore({
+      endpoint: 'http://s3.internal.1:9000',
+      bucket: 'bkt',
+      accessKeyId: AK,
+      secretAccessKey: SK,
+      label: 'vhost-invalid',
+      pathStyle: false
+    });
+    setS3VirtualHostInvalidText((endpoint, bucket) => `注入文案 ${endpoint} ${bucket}`);
+    try {
+      await expect(store.listChildren('')).rejects.toThrow('注入文案 http://s3.internal.1:9000 bkt');
+    } finally {
+      setS3VirtualHostInvalidText(null);
+    }
+    await expect(store.listChildren('')).rejects.toThrow(
+      /S3 virtual-host addressing is misconfigured/
+    );
+    expect(s3VirtualHostInvalidText('http://s3.internal.1:9000', 'bkt')).toMatch(
+      /bucket-qualified URL is invalid/
     );
   });
 

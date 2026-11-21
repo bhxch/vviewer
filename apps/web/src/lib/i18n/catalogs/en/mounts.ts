@@ -191,6 +191,8 @@ export const messages = {
   'mounts.err.s3Cors': 'S3 direct mount failed: bucket CORS not configured or network unreachable',
   'mounts.err.s3VirtualHostIp':
     'S3 virtual-host addressing is not supported for IP endpoints: {endpoint} (bucket {bucket}) — use path-style addressing',
+  'mounts.err.s3VirtualHostInvalid':
+    'S3 virtual-host addressing is misconfigured: {endpoint} (bucket {bucket}) — the bucket-qualified URL is invalid; use path-style addressing',
   'mounts.err.s3Truncated':
     'S3 listing truncated: server provided no continuation token (listing incomplete, cannot continue)',
   'mounts.err.s3PaginationLimit': 'S3 list pagination exceeded {max} pages',

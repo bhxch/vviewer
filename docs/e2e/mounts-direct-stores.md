@@ -40,14 +40,14 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
 | 无续传 token 截断 | `directS3.ts:790-797`（**D-7 起抛明确错误** `s3TruncatedText()`——此前是静默 `break` 只给半份清单，红线「绝不静默截断」） |
 | 错误文案与体采样 | `directS3.ts:666-675`（`ensureOk`：非 2xx → `httpFailedText(label, status, detail)`，体采样 `slice(0, 512)`（`:67-68` `ERROR_BODY_SNIPPET`）） |
 | DAV 错误文案 | `directDav.ts:161-171`（`ensureDavOk`：401 附 `davAuthHintText()`） |
-| 基址形态 | `directS3.ts:722-729`（`bucketBase`：path-style `${endpoint}/${bucket}`；virtual-host `${scheme}://${bucket}.${authority}`，无尾 `/`；**virtual-host + IP 型 endpoint 在此提前抛错**——D-6）、`:752`（`const url = ${bucketBase()}?${query}`）、`:603-621`（`isIpAuthority`：IP 型 endpoint 判定，IPv4 四段点分 / IPv6 方括号或裸形态） |
-| 寻址配置错误文案 | `directS3.ts:105-123`（`setS3VirtualHostIpText` 注入缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts:67-69`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:184-185`（`mounts.err.s3VirtualHostIp`） |
+| 基址形态 | `directS3.ts`（`bucketBase`：path-style `${endpoint}/${bucket}`；virtual-host `${scheme}://${bucket}.${authority}`，无尾 `/`；**virtual-host + 拼不出合法主机名的 endpoint 在此提前抛错**——D-6 两级判据：IP 快路径 + URL 解析器判定）、`isIpAuthority`（IP 型 endpoint 判定，IPv4 四段点分 / IPv6 方括号或裸形态）、`isValidVhostUrl`（URL 解析器口径的主机名合法性判定） |
+| 寻址配置错误文案 | `directS3.ts`（`setS3VirtualHostIpText` / `setS3VirtualHostInvalidText` 两个注入缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts`（`mounts.err.s3VirtualHostIp` / `mounts.err.s3VirtualHostInvalid`） |
 | 截断两形态文案 | `directS3.ts:125-144`（`setS3TruncatedText` 缝 + 包内英文缺省）、`:146-162`（`setS3PaginationLimitText` 缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts:70-73`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:186-187`（`mounts.err.s3Truncated` / `mounts.err.s3PaginationLimit`） |
 | prefix 语义 | `directS3.ts:732-741`（`objectKey` / `listPrefixOf`，挂载前缀回补）、`directDav.ts:149-158`（`collectionUrl` / `resourceUrl`） |
 | storeId 身份 | `directS3.ts:570-573`（`s3DirectStoreId`：endpoint/bucket/prefix/pathStyle 入 hash，不含凭据与 label）、`directDav.ts:124-127`（`davDirectStoreId`：endpoint/prefix） |
 | 失败态呈现 | `apps/web/src/lib/FileTree.svelte:31-57`（源级 `listChildren` 失败 → 状态栏一次性提示，该源为空列表不拖垮其他源） |
 | 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`）、`zh-CN/mounts.ts:201-204`（`{label}请求失败: HTTP {status}{detail}` / `WebDAV 请求失败: HTTP {status}{detail}` / `WebDAV 直连失败：服务器 CORS 未配置或网络不可达` / `（认证失败：检查用户名/密码）`）、`:91`（`连接失败：{error}`） |
-| 注入缝 | `apps/web/src/lib/mountsSync.ts:65-100`（`setHttpFailedText` / `setDavHttpFailedText` / `setDavAuthHintText` / `setS3VirtualHostIpText` / `setS3TruncatedText` / `setS3PaginationLimitText` 装配） |
+| 注入缝 | `apps/web/src/lib/mountsSync.ts`（`setHttpFailedText` / `setDavHttpFailedText` / `setDavAuthHintText` / `setS3VirtualHostIpText` / `setS3VirtualHostInvalidText` / `setS3TruncatedText` / `setS3PaginationLimitText` 装配） |
 | 重试入口 | `apps/web/src/lib/TabBarMenu.svelte:221`（`manualRefresh`）→ `apps/web/src/lib/tabsModel.svelte.ts:435`（`refreshPaths`）→ `:652`（`storeRevisions` 分桶自增）→ `AppShell.svelte:847-849`（`treeKey` 聚合）→ `{#key treeKey}` 重建 FileTree |
 | 探测留痕（挂载侧常驻面） | `apps/web/src/lib/mountsSync.ts:197`（`DirectMountRecord.lastProbe` 记录面）、`:392-399`（`saveDirectMountProbe`：先读后写合并落盘）、`apps/web/src/lib/mountsManager.ts:414-421`（`MountRowState` error 态）、`:498-506`（直连行状态派生）、`apps/web/src/lib/MountsManager.svelte:364-383`（探测结果落盘）、`:732-739`（状态列徽标钮）、`:768-777`（行内详情块） |
 | 记录变更 | `apps/web/src/lib/MountsManager.svelte:275-318`（`submitForm`：direct 分支 `old.id !== rec.id` → `deleteMount(old.id)` → `saveDirectMount(rec)` → `releaseDirectMountStore(rec.id)`）、`:455-495`（`removeRecord`：删除只摘记录面，运行中 tab 不中断） |
@@ -169,6 +169,17 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
   `bkt.127.0.0.1` 形态 URL（fetch 构造 URL 录制器；构造即 TypeError，
   构造串若出现即说明提前抛错被绕过）。
   不做 path-style 自动回落（会静默改变用户显式选择的寻址语义）。
+- **MMX-17 补强 · 守卫判据从「是不是 IP 字面量」换成「vhost URL 是不是合法」**：
+  手写 IP 正则窄于真实失效条件——`isIpAuthority` 判 false 的形态里仍有多类拼不出
+  合法主机名（越界数字段 `999.1.1.1` / 十六进制段 `0x7f.0.0.1` / 尾点
+  `127.0.0.1.` / 末段为数字的主机名 `s3.internal.1`——URL 解析器按 IPv4 解析
+  失败），这些形态此前仍走 TypeError → CORS 泛化文案（**D-6 要消除的误导原样
+  留存**）。现 `bucketBase()` 两级判据：①`isIpAuthority` 快路径（endpoint 本身是
+  IP 字面量 → 专属诊断文案 `mounts.err.s3VirtualHostIp`）；②URL 解析器判定
+  （`new URL(vhost)` 抛 → `mounts.err.s3VirtualHostInvalid`，文案泛化为「寻址配置
+  错误」）。两级均在构造阶段抛 → 请求从未发出（list 请求计数 0、无 CORS 字样）。
+  core 单测锚见 `packages/vviewer-core/test/directS3.test.ts`「virtual-host + 非 IP
+  但拼不出合法主机的 endpoint」组（四形态逐个断言 + fetch 零调用）。
 
 ### 3.2 截断面统一（两条合起来的口径）
 

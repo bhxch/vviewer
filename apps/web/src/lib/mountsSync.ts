@@ -24,6 +24,7 @@ import {
   setS3WebCryptoMissingText,
   setS3CorsFailureText,
   setS3VirtualHostIpText,
+  setS3VirtualHostInvalidText,
   setS3TruncatedText,
   setS3PaginationLimitText,
   setDirectTimeoutText,
@@ -67,6 +68,10 @@ setS3CorsFailureText(() => t('mounts.err.s3Cors'));
 // virtual-host 寻址遇 IP 型 endpoint 的寻址配置错误（D-6）——独立缝不复用 s3Cors：
 // 该错误的请求从未发出（bucketBase 构造 URL 阶段即抛），说成「CORS 未配置」是误导
 setS3VirtualHostIpText((endpoint, bucket) => t('mounts.err.s3VirtualHostIp', { endpoint, bucket }));
+// virtual-host 寻址构造出的 URL 非法（其余「非 IP 但拼不出合法主机名」的形态：
+// 越界数字段 / 十六进制段 / 尾点 / 末段为数字的主机名）——同样不是 CORS 问题
+// （请求从未发出），独立缝不复用 s3Cors
+setS3VirtualHostInvalidText((endpoint, bucket) => t('mounts.err.s3VirtualHostInvalid', { endpoint, bucket }));
 // S3 清单截断两形态（D-7）：页数超限与服务端「称截断却不下发续传 token」统一
 // 抛明确错误（红线「绝不静默截断」）——截断面恒走目录，英文硬编码退场
 setS3TruncatedText(() => t('mounts.err.s3Truncated'));
