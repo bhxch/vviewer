@@ -212,6 +212,8 @@ export default defineConfig(
       '**/*.test.ts',
       'apps/web/e2e/**',
       'apps/web/e2e-server/**',
+      // VSCode 扩展 webview 侧 e2e（spec §11.2 M13）：此前零 lint 面
+      'apps/vscode/e2e/**',
       'packages/*/test/**',
       'tools/*/test/**'
     ],
@@ -223,7 +225,7 @@ export default defineConfig(
   // `({}, testInfo)` 是官方写法，改成具名形参即运行期抛错。只放行「空对象模式作形参」，
   // 其余空解构照拦
   {
-    files: ['apps/web/e2e/**', 'apps/web/e2e-server/**'],
+    files: ['apps/web/e2e/**', 'apps/web/e2e-server/**', 'apps/vscode/e2e/**'],
     rules: {
       'no-empty-pattern': ['error', { allowObjectPatternsAsParameters: true }]
     }

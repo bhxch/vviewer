@@ -141,6 +141,7 @@
     "build": "node build.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "1.64.0",
     "@types/node": "^26.6.4",
     "@types/vscode": "~1.90.0",
     "@vscode/vsce": "^4.1.1",

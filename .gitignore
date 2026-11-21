@@ -16,6 +16,9 @@ packages/*/dist/
 # VSCode 扩展（spec H）：dist/ 是 VSIX 的打包根（构建产物），out/ 放 .vsix 实包
 apps/vscode/dist/
 apps/vscode/out/
+# 扩展 webview 侧 e2e 的 playwright 产物（失败用例 trace / 附件），不入库
+apps/vscode/test-results/
+apps/vscode/playwright-report/
 
 # Rust
 server/target/

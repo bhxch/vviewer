@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>VViewer webview fixture</title>
+  </head>
+  <body>
+    <!--
+      webview 壳根：产物 main.ts 取 `document.getElementById('vv-root')`（缺席即回落
+      document.body）——本夹具给出真壳根，使断言落在 `.vv-shell` 子面上而非 body。
+    -->
+    <div id="vv-root"></div>
+    <script>
+      // acquireVsCodeApi 桩（webview 侧唯一的宿主入口面）。
+      //
+      // 纪律一：**必须返回同一对象**——main.ts:48 注释「只能取一次」（真 VSCode 重复取用
+      // 抛错），故桩内部持有单例而非每次新建。
+      // 纪律二：桩**只实现 webview 侧用到的面**——postMessage（webview → 宿主单向通道）
+      // 与 getState/setState（webview 侧当前未消费，留面以免调用即抛）。
+      // 纪律三：宿主消息留痕在 window.__vvHostMessages ——spec 侧据此观测就绪握手、
+      // 相对链接往返（stat-file）与外链拦截（open-external）三条通道。
+      (() => {
+        const messages = [];
+        const api = {
+          postMessage(message) {
+            messages.push(message);
+          },
+          getState() {
+            return undefined;
+          },
+          setState() {}
+        };
+        window.__vvHostMessages = messages;
+        window.acquireVsCodeApi = () => api;
+      })();
+    </script>
+    <!--
+      产物入口：**绝对路径**（`/main.js`）——模块 URL 固定为 `http://127.0.0.1:<port>/main.js`，
+      其相对 chunk import（`./chunk-*.js`）一律解析到产物根 `/`。
+      若改相对路径（`./main.js`），模块 URL 变成 `/__fixture__/main.js` → chunk 解析基准漂移到
+      夹具根 → 全部 chunk 404（且因主模块仍能执行，会被误判成「webview 侧渲染成功」）。
+    -->
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

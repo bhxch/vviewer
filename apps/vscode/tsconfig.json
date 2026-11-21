@@ -3,5 +3,8 @@
   "compilerOptions": {
     "types": ["node", "vscode"]
   },
-  "include": ["src", "test", "scripts"]
+  // e2e 与 playwright.config.ts 纳入类型检查面（spec §11.2 M13 / 计划 Task 35）：
+  // 此前两者零类型检查——协议形态漂移（init 消息字段变更、资产 URL 族改名）不会被编译器拦。
+  // playwright types 走 @playwright/test 自带类型（devDeps），node 内建走 @types/node。
+  "include": ["src", "test", "scripts", "e2e", "playwright.config.ts"]
 }
