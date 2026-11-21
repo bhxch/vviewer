@@ -88,7 +88,7 @@
 |---|---|---|---|
 | **错误卡** | `.vv-error-card`（title/detail/meta/actions 四段，app.css:154-164）；**inline 变体 `.vv-error-card--inline`**（行内展开，复用 `.vv-error-card` 视觉段；与浮层形态**同视觉语言、同文案来源（目录值）**，仅承载位置不同——行内而非内容区卡片） | 渲染失败/加载失败等阻断性错误；**来源级/记录级**的错误留痕（inline 变体，仍属错误卡通道，**不是第四类通道**） | core dispatcher `showErrorCard`（packages/vviewer-core/src/dispatch/errorRenderer.ts:41-52）+ `errorRenderer` 兜底渲染器（:71-82）+ svelte:boundary failed 片段（AppShell.svelte:1468-1481 复用 `.vv-error-*` 视觉 + 「重载」）；inline 变体 `.vv-error-card--inline` **树源行侧 + 挂载直连行侧均已实现**（2026-11-21 登记 + Task 12/13 实施，`FileTree.svelte:200` / `MountsManager.svelte:768`——见下方登记条目） |
 | **确认卡** | `.vv-dl-confirm`（role=alertdialog，DownloadConfirmCard.svelte:33）；`.vv-sc-confirm`（设置中心脏态条，z 31）；`.vv-storage-confirm`（role=alertdialog 危险确认面板，StorageSection.svelte:271-275，accent/danger 描边） | 不可逆/大代价动作前置确认 | 组件卡三形态（下载确认门 / 设置脏态关闭确认 / 存储七分类清除与恢复出厂确认面板）+ 原生轻确认 8 处（表 2） |
-| **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1299）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1802 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:557-564）；读屏可达行 27 处穷举见表 1 |
+| **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1307）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1802 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:557-564）；读屏可达行 27 处穷举见表 1 |
 
 **登记条目：错误卡 inline 变体（§7 模板；2026-11-21 登记——「先登记后使用」，§0 规则 2）**
 
@@ -100,7 +100,7 @@
 
 | 成员（文件:行） | 语义 |
 |---|---|
-| ViewerPane.svelte:1299 | 状态栏（含引擎指示/通知面） |
+| ViewerPane.svelte:1307 | 状态栏（含引擎指示/通知面） |
 | AppShell.svelte:1802 | zen 进入 toast（`.vv-toast`） |
 | WorkspaceCreateModal.svelte:203 | 创建流提示（note） |
 | MetaPanel.svelte:320 | 导出结果回显 |

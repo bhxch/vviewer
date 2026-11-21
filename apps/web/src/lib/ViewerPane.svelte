@@ -1138,6 +1138,14 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
         // 切换器纯属性）+ 跟随句柄撤除——鸭子缺席路径上行 []，不抛错
         onoutline?.([]);
         setOutlineLineHandle(null);
+        // 渲染失败同样是「落定空态」（空态归属判据的落定面，归属**当前 tab**）：
+        // 错误卡片无目录数据可报，须显式上行空态——否则左栏目录视图的空态归属判据
+        //（AppShell 校正 effect：空态归属当前激活 tab 才归位 'tree'）拿到的仍是
+        // cleanup 的**上一 tab** 归属（≠ 当前激活 tab）→ 判为「切文件途中的瞬时空态」
+        // → 不归位；叠加切换器随数据消失（显隐门 = tocEntries/outlineDefinitions 非空）
+        // + 树容器 hidden → 左栏滞留在**空目录视图**且无任何回树视图的出口（死胡同）。
+        // 与同 catch 内 onoutline?.([]) 对称：失败渲染 = 当前 tab 确实无目录数据。
+        ontoc?.([], current.id);
         // 错误卡片实例无 meta：状态栏元数据段清空，属性面板保留名称/来源占位
         metaLabel = '';
         // 读取失败卡片：指示器/候选随实例清空（浮层一并关）
