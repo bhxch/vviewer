@@ -125,6 +125,48 @@ jobs:
       # 工具链（构建走条件桩按设计降级，采集面另有单测覆盖）。
       - run: pnpm build:vscode
 
+  vscode-e2e:
+    name: vscode-e2e（扩展 webview 冒烟）
+    runs-on: ubuntu-latest
+    # 扩展 webview 侧 e2e 首个冒烟（spec §11.2 M13 / 计划 Task 35）：webview 侧此前
+    # **零 e2e 覆盖**（main.ts / assemble.ts / toc.ts / highlight.ts / links.ts）——本 job
+    # 是该面的首个黑盒回归位。宿主侧（editorProvider / webviewPanel，需真 VSCode API）
+    # 不覆盖。
+    # needs: vscode —— 依赖扩展构建面（vscode job 已跑同一构建脚本）；构建坏了不必再起
+    # 浏览器 runner。
+    needs: [vscode]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      # 扩展资产（grammar lite 集 / queries / runtime wasm / 扩展名清单）取自生成物
+      # （构建源头化：随 helix pin 再生，不入库）——与 vscode job 同款调用：
+      # apps/vscode/build.mjs 对缺失生成资产 fail-fast，没有 grammar 资产构建直接死。
+      # 缓存键与 vscode job 同款 → 命中同一条 cache entry（不重复建 wasm）。
+      - uses: ./.github/actions/setup-grammars
+        with:
+          languages: lite
+      # 扩展构建（webview bundle + chunk + 资产）：本 job **自建**（vscode job 不上传
+      # artifact——webview 产物面 69MB，过 artifact 不划算）→ 产物面自检紧随其后。
+      - run: pnpm build:vscode
+      # 产物面自检：**不进** tools/check-e2e-surfaces.mjs 的全局 CONSUMER_SURFACES
+      # （e2e-prep / e2e 两个 job 既不构建 vscode、也不下发任何 vscode 产物，加进去即让
+      # 它们「缺件即红」）——改为本 job 就地断言（与 e2e-server job 的 `test -x` 同款）。
+      - name: webview 产物面在位自检
+        run: test -d apps/vscode/dist/webview
+      # Playwright 浏览器缓存（chromium ~150MB；key 与 e2e job 逐字一致 → 共享同一条
+      # cache entry）；系统级 apt 依赖不过 artifact，--with-deps 本 job 必装
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm --filter @bhxch/vviewer-vscode exec playwright install --with-deps chromium
+      # 扩展 webview 侧冒烟（独立 playwright config：双根 URL 静态伺服——产物根 dist/webview
+      # + 夹具根 e2e/fixtures；夹具页以绝对路径引 /main.js 固定 chunk 解析基准）
+      - run: pnpm --filter @bhxch/vviewer-vscode exec playwright test --config playwright.config.ts
+
   rust:
     name: rust（cargo test）
     runs-on: ubuntu-latest
