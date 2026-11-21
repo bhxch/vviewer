@@ -164,6 +164,13 @@ async function openFile(page: Page, name: string): Promise<void> {
  * - 本地：同一脚本就地计算（构建输入口径，与 CI 同源；刚变更源树集合后需重建二进制，
  *   否则期望与二进制不一致——这正是「宣告集必须等于实际生效集」的语义）；
  * - 两者都不可得（manifest 缺失，未跑 pnpm gen:sources）→ null（不断言具体集合）。
+ *
+ * 失败分流（2026-11-22 修订）：脚本**刻意区分失败等级**（tools/gen-e2e-compute-langs.mjs
+ * 退出码 0 成功 / 2 manifest 不在位 / 3 校验目标缺失 / 4 清单漂移），调用方不得一律吞掉：
+ * 原先 catch {} 把「脚本自身崩溃 / JSON 解析失败 / 空集 / 清单形态漂移」与「manifest 缺失」
+ * 同等降级为 null → 集合相等断言被**无声丢掉**（正是 d583c9f 声称要消灭的「真断言从未
+ * 执行」）。故本地路径仅退出码 2（脚本自述的本地降级面）才 return null，其余一律 rethrow
+ * ——「期望值算不出来」= 断言面破损，必须让用例红，不许降级为「长度 > 0」。
  */
 function expectedComputeLanguages(): string[] | null {
   // ① CI：e2e-prep 下发的「本次构建实际生效集」
@@ -184,18 +191,50 @@ function expectedComputeLanguages(): string[] | null {
     return languages;
   }
   // ② 本地：同脚本就地计算（判据与 prep 侧同源）
+  //    失败按退出码分流：仅 2（manifest 不在位——脚本自述的本地降级面）才降级为 null，
+  //    其余非零退出码与解析异常一律 rethrow（见函数头「失败分流」注）。
+  let out: string;
   try {
-    const out = execFileSync(process.execPath, [join(repoRoot, 'tools', 'gen-e2e-compute-langs.mjs')], {
+    out = execFileSync(process.execPath, [join(repoRoot, 'tools', 'gen-e2e-compute-langs.mjs')], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe']
     });
-    const local = JSON.parse(out) as { languages?: string[] };
-    const languages = local.languages ?? [];
-    return languages.length > 0 ? languages : null;
-  } catch {
-    // manifest 缺失（未跑 pnpm gen:sources）→ 不断言具体集合（其余断言照常）
-    return null;
+  } catch (err) {
+    const status = (err as { status?: number | null }).status ?? null;
+    const stderr = String((err as { stderr?: Buffer | string }).stderr ?? '').trim();
+    if (status === 2) {
+      // manifest 缺失（未跑 pnpm gen:sources）→ 不断言具体集合（其余断言照常）
+      return null;
+    }
+    throw new Error(
+      '期望值计算失败 → 断言面破损，不得降级为「长度 > 0」（集合相等断言必须真执行）。\n' +
+        `  · 脚本：node tools/gen-e2e-compute-langs.mjs（退出码 ${status ?? '未知'}）\n` +
+        `  · stderr：${stderr === '' ? '(空)' : stderr}\n` +
+        '  · 退出码 2 = manifest 不在位（本地降级面，已按「不断言具体集合」处理）；\n' +
+        '    其余退出码（1 脚本崩溃 / 3 校验目标缺失 / 4 清单漂移）与解析异常 = 构建面破损',
+      { cause: err }
+    );
   }
+  let local: { languages?: string[] };
+  try {
+    local = JSON.parse(out) as { languages?: string[] };
+  } catch (err) {
+    throw new Error(
+      '期望值计算失败 → 断言面破损，不得降级为「长度 > 0」（集合相等断言必须真执行）。\n' +
+        `  · 脚本输出非 JSON：${(err as Error).message}\n` +
+        `  · stdout 片段：${out.slice(0, 200)}`,
+      { cause: err }
+    );
+  }
+  const languages = local.languages ?? [];
+  if (languages.length === 0) {
+    // 空集 = 构建输入面破损（与 CI 侧同口径：下发的语言集为空即显式 throw）
+    throw new Error(
+      '期望值计算失败 → 断言面破损，不得降级为「长度 > 0」（集合相等断言必须真执行）。\n' +
+        '  · 脚本算出的「本次构建实际生效集」为空（构建输入面破损——先跑 pnpm gen:sources 并重建二进制）'
+    );
+  }
+  return languages;
 }
 
 test('CMP-01/2: --compute 实例 health computeLanguages 宣告本次构建实际生效的可高亮语言集（集合相等 + 排序 + 集内抽样），无 --compute 实例字段整体省略', async () => {
@@ -214,7 +253,8 @@ test('CMP-01/2: --compute 实例 health computeLanguages 宣告本次构建实�
   // 而全量 manifest 口径在 CI 的 partial 构建下必红。故按集合相等断言。
   const expected = expectedComputeLanguages();
   if (expected === null) {
-    // 期望集不可得（manifest 缺失，未跑 pnpm gen:sources）→ 不断言具体集合（其余断言照常）
+    // 期望集不可得——**唯一合法成因**：脚本退出码 2（manifest 缺失，未跑 pnpm gen:sources）
+    // → 不断言具体集合（其余断言照常）。其余任何失败都已在 helper 内 rethrow（断言面破损）。
     expect(langs!.length).toBeGreaterThan(0);
   } else {
     expect([...langs!].sort()).toEqual([...expected].sort());
