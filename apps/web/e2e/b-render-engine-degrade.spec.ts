@@ -144,8 +144,15 @@ interface MiniServer {
     startLine: number | null;
     baseLine: number | null;
   }>;
-  /** /api/file 的 Range 读采集（区间 + 响应状态；206 = 按窗切片，200 = 全量） */
-  fileRangeRequests: Array<{ path: string; start: number; end: number; status: number }>;
+  /**
+   * /api/file 的**全部**读采集（每请求一条：区间 + 响应状态）。
+   *
+   * - status 206 = 按 Range 窗切片；status 200 = **无 Range 头的全量读**（客户端
+   *   退回整文件拉取的形态）。
+   * - 无 Range 头的 200 分支**必须入采集**：只收 206 条目时「每次都是 206」是
+   *   同义反复（恒真），证不了「读通道确为 Range 切片」。
+   */
+  fileReads: Array<{ path: string; start: number; end: number; status: number }>;
   close: () => Promise<void>;
 }
 
@@ -161,13 +168,15 @@ interface MiniServer {
  *   CORS 下浏览器读不到，前端 remote.ts:388 会拿到 null）；
  * - /api/file 的 Range 读：Range: bytes=start-end → 206 + Content-Range + Accept-Ranges
  *   + Content-Length（形态照 b-stream-resilience-helpers.ts 的 serveSlice；真实服务端
- *   server/core/src/file.rs:99-114 同形），206 响应仍带文件自身的 X-VV-* 头。
+ *   server/core/src/file.rs:99-114 同形），206 响应仍带文件自身的 X-VV-* 头；
+ *   **无 Range 头的 200 全量分支同样入采集**（fileReads）——只采 206 时「每次都是
+ *   206」是恒真断言，证不了「读通道确为 Range 切片」。
  * 另：POST /api/compute/highlight 带 content-type: application/json → 非简单请求必经
  * CORS 预检，故本服务器实现 OPTIONS 预检分支（真实服务端由 axum CorsLayer 放行）。
  */
 async function startMiniServer(opts: MiniServerOptions): Promise<MiniServer> {
   const highlightRequests: MiniServer['highlightRequests'] = [];
-  const fileRangeRequests: MiniServer['fileRangeRequests'] = [];
+  const fileReads: MiniServer['fileReads'] = [];
   const cors: Record<string, string> = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
@@ -249,7 +258,7 @@ async function startMiniServer(opts: MiniServerOptions): Promise<MiniServer> {
           return;
         }
         const slice = bytes.subarray(start, end + 1);
-        fileRangeRequests.push({ path: p, start, end, status: 206 });
+        fileReads.push({ path: p, start, end, status: 206 });
         res.writeHead(206, {
           ...cors,
           ...(file.headers ?? {}),
@@ -261,6 +270,9 @@ async function startMiniServer(opts: MiniServerOptions): Promise<MiniServer> {
         res.end(slice);
         return;
       }
+      // 无 Range 头 = 全量读（客户端退回整文件拉取）——**入采集**：断言「读通道
+      // 确为 Range 切片」要能看见这类退化读，否则「每次都是 206」恒真
+      fileReads.push({ path: p, start: 0, end: bytes.length - 1, status: 200 });
       res.writeHead(200, {
         ...cors,
         ...(file.headers ?? {}),
@@ -332,7 +344,7 @@ async function startMiniServer(opts: MiniServerOptions): Promise<MiniServer> {
     base: `http://127.0.0.1:${port}`,
     host: `127.0.0.1:${port}`,
     highlightRequests,
-    fileRangeRequests,
+    fileReads,
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((ok) => server.close(() => ok()));
@@ -521,8 +533,23 @@ test('ENG-RM-02：>2MB 远程文件懒 chunk 路由——文件读通道 206 切
     // 降级非失败：不落错误卡
     await expect(page.locator('.vv-error-card')).toHaveCount(0);
     // 装置一：文件读通道确为 Range 切片（每次都是 206 窗响应，非 200 全量）
-    expect(fake.fileRangeRequests.length).toBeGreaterThan(0);
-    expect(fake.fileRangeRequests.every((r) => r.status === 206)).toBe(true);
+    // 采集含假服务器的**无 Range 200 分支**（见 fileReads doc）→ 本组断言是真
+    // 判据：客户端退回整文件拉取即出现 200 条目 → 变红（此前只采 206，
+    // 「每次都是 206」是恒真的同义反复）。
+    expect(fake.fileReads.length).toBeGreaterThan(0);
+    expect(fake.fileReads.filter((r) => r.status === 206).length).toBeGreaterThan(0);
+    // 大文件（>2MB 窗口流式路径）的读：每次都是 206 窗——「内存有界」属性的
+    // 承重断言（整量 200 读 = 整文件拉取回归）
+    const bigReads = fake.fileReads.filter((r) => r.path === 'big.sql');
+    expect(bigReads.length).toBeGreaterThan(0);
+    expect(
+      bigReads.filter((r) => r.status === 200),
+      'big.sql 出现 200 全量读（>2MB 窗口流式退化为整文件拉取）'
+    ).toEqual([]);
+    expect(
+      fake.fileReads.filter((r) => r.status === 200),
+      '文件读通道出现 200 全量读（Range 切片选路回归）'
+    ).toEqual([]);
     // 装置二：compute 请求带 range，且每个响应的 baseLine 与请求的 range.startLine 恒等
     const ranged = fake.highlightRequests.filter((r) => r.startLine !== null);
     expect(ranged.length).toBeGreaterThan(0);
