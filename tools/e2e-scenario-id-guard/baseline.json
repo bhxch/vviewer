@@ -1,0 +1,134 @@
+{
+  "scanRoots": [
+    "apps/web/e2e",
+    "apps/web/e2e-server"
+  ],
+  "conflicts": {
+    "BIN-08": [
+      "apps/web/e2e-server/t-bin.spec.ts",
+      "apps/web/e2e/b-binary-hex-archive.spec.ts"
+    ],
+    "BIN-10": [
+      "apps/web/e2e-server/b-binary-hex-archive.spec.ts",
+      "apps/web/e2e-server/t-bin.spec.ts",
+      "apps/web/e2e/b-binary-hex-archive.spec.ts"
+    ],
+    "BUG-04": [
+      "apps/web/e2e-server/b-server-regression.spec.ts",
+      "apps/web/e2e/b-app-shell-sources.spec.ts",
+      "apps/web/e2e/b-code-highlight-degrade.spec.ts"
+    ],
+    "BUG-05": [
+      "apps/web/e2e-server/b-server-regression.spec.ts",
+      "apps/web/e2e/b-app-shell-sources.spec.ts"
+    ],
+    "BUG-07": [
+      "apps/web/e2e/b-app-shell-sources.spec.ts",
+      "apps/web/e2e/b-code-highlight-degrade.spec.ts"
+    ],
+    "CMP-02": [
+      "apps/web/e2e-server/b-compute-global-search-server.spec.ts",
+      "apps/web/e2e-server/t-cmp.spec.ts"
+    ],
+    "CMP-03": [
+      "apps/web/e2e-server/b-compute-global-search-server.spec.ts",
+      "apps/web/e2e-server/t-cmp.spec.ts"
+    ],
+    "GIT-01": [
+      "apps/web/e2e/b-git-panel.spec.ts",
+      "apps/web/e2e/b-git-remote-mounts.spec.ts"
+    ],
+    "GIT-02": [
+      "apps/web/e2e/b-git-panel.spec.ts",
+      "apps/web/e2e/b-git-remote-mounts.spec.ts"
+    ],
+    "GIT-03": [
+      "apps/web/e2e/b-git-panel.spec.ts",
+      "apps/web/e2e/b-git-remote-mounts.spec.ts"
+    ],
+    "GIT-04": [
+      "apps/web/e2e/b-git-panel.spec.ts",
+      "apps/web/e2e/b-git-remote-mounts.spec.ts"
+    ],
+    "GIT-05": [
+      "apps/web/e2e/b-git-panel.spec.ts",
+      "apps/web/e2e/b-git-remote-mounts.spec.ts"
+    ],
+    "GIT-06": [
+      "apps/web/e2e/b-git-panel.spec.ts",
+      "apps/web/e2e/b-git-remote-mounts.spec.ts"
+    ],
+    "HL-03": [
+      "apps/web/e2e/b-code-highlight-degrade.spec.ts",
+      "apps/web/e2e/t-hl.spec.ts"
+    ],
+    "HL-11": [
+      "apps/web/e2e/b-code-highlight-degrade.spec.ts",
+      "apps/web/e2e/t-hl.spec.ts"
+    ],
+    "MEDIA-01": [
+      "apps/web/e2e/b-media-office-viewer.spec.ts",
+      "apps/web/e2e/t-media.spec.ts"
+    ],
+    "MEDIA-03": [
+      "apps/web/e2e/b-media-office-viewer.spec.ts",
+      "apps/web/e2e/t-media.spec.ts"
+    ],
+    "MEDIA-04": [
+      "apps/web/e2e-server/b-media-office-viewer.spec.ts",
+      "apps/web/e2e-server/t-media.spec.ts"
+    ],
+    "PWA-06": [
+      "apps/web/e2e/b-pwa-mobile-performance.spec.ts",
+      "apps/web/e2e/t-pwa.spec.ts"
+    ],
+    "PWA-08": [
+      "apps/web/e2e/b-pwa-mobile-performance.spec.ts",
+      "apps/web/e2e/t-pwa.spec.ts"
+    ],
+    "PWA-09": [
+      "apps/web/e2e/b-pwa-mobile-performance.spec.ts",
+      "apps/web/e2e/t-pwa.spec.ts"
+    ],
+    "SRV-04": [
+      "apps/web/e2e-server/b-server-file-service.spec.ts",
+      "apps/web/e2e-server/t-srv.spec.ts"
+    ],
+    "SRV-05": [
+      "apps/web/e2e-server/b-server-file-service.spec.ts",
+      "apps/web/e2e-server/t-srv.spec.ts"
+    ],
+    "SRV-06": [
+      "apps/web/e2e-server/b-server-file-service.spec.ts",
+      "apps/web/e2e-server/t-srv.spec.ts"
+    ],
+    "SRV-07": [
+      "apps/web/e2e-server/b-server-file-service.spec.ts",
+      "apps/web/e2e-server/t-srv.spec.ts"
+    ],
+    "SRV-10": [
+      "apps/web/e2e-server/b-server-file-service.spec.ts",
+      "apps/web/e2e-server/t-srv.spec.ts"
+    ],
+    "SRV-11": [
+      "apps/web/e2e-server/b-server-file-service.spec.ts",
+      "apps/web/e2e-server/t-srv.spec.ts"
+    ],
+    "SRV-12": [
+      "apps/web/e2e-server/b-server-file-service.spec.ts",
+      "apps/web/e2e-server/t-srv.spec.ts"
+    ],
+    "THEME-03": [
+      "apps/web/e2e/b-theme-system.spec.ts",
+      "apps/web/e2e/t-theme.spec.ts"
+    ],
+    "THEME-06": [
+      "apps/web/e2e/b-theme-system.spec.ts",
+      "apps/web/e2e/t-theme.spec.ts"
+    ],
+    "THEME-07": [
+      "apps/web/e2e/b-theme-system.spec.ts",
+      "apps/web/e2e/t-theme.spec.ts"
+    ]
+  }
+}
