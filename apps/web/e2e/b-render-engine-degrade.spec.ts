@@ -18,6 +18,9 @@ import { setComputePolicy } from './settings-center';
  * 场景清单（与 docs/e2e/render-engine-degrade.md §2 一一对应）：
  * - ENG-RM-01：本地清单外语言 + 远程 compute 可用 → 走远程 tree-sitter，
  *   状态栏出 no-grammar-remote 注记（「语言 sql 本地无 grammar，已用远程 tree-sitter」）。
+ * - ENG-RM-02：>2MB 远程文件走窗口流式（lazy chunk）——文件读通道按 Range 返 206 切片，
+ *   compute/highlight 按 body.range 回 baseLine（区间基准），滚到第 200 行后
+ *   chunk(startLine=200) 仍走远程 tree-sitter（零回落 hljs）。
  * - ENG-RF-01：显式 remote 策略下远程高亮失败 → 如实错误卡（RemoteComputeError），
  *   不静默降级 hljs、无降级注记、状态栏无「执行: 远程」。
  * - ENG-RF-02：auto 策略远程失败回退本地、本地亦无 grammar → hljs 兜底 +
@@ -59,6 +62,21 @@ import { setComputePolicy } from './settings-center';
  *   轮询上行）、apps/web/src/lib/MetaPanel.svelte:99-108/277（grammarFirst/rest 分组 + datalist）。
  * - 文案：apps/web/src/lib/i18n/catalogs/zh-CN/viewer.ts:46（执行: {where}）/55-56（高亮: …）/
  *   64（no-grammar-remote）/65（no-grammar-hljs）/68-69（远程/本地）。
+ * - 窗口流式（>2MB）链路锚（ENG-RM-02）：分派侧
+ *   packages/vviewer-core/src/dispatch/dispatcher.ts:592-619（rangeCapable 来源走
+ *   StreamCtx：size=source.size、head 探测窗、read 闭包透传区间）、
+ *   packages/vviewer-render-text/src/code/index.ts:102-105（size>2MB → 窗口路径）、
+ *   packages/vviewer-render-text/src/code/strategy.ts:89/109-113（TREE_SITTER_MAX_BYTES
+ *   = 2MB；>2MB 且 ≤200MB → lazy）；渲染侧
+ *   packages/vviewer-render-text/src/code/renderCodeWindowed.ts:437-499（chunk 路由：
+ *   :447 router+computeSrc 门、:450 携 {startLine,lineCount} 调路由、:475 baseLine 与
+ *   请求 startLine 不符（或区间越出 chunk 长度）→ 落行级 hljs 兜底、:480-493 合并区间
+ *   并置 no-grammar-remote 注记）；路由侧
+ *   apps/web/src/lib/highlightRouter.ts:82-160（:114-127 请求体携 range、:130-133 读
+ *   baseLine、缺字段兜 0、:140-146 解码 + 会话缓存）、区间平移
+ *   packages/vviewer-highlight/src/lines.ts:185-195（mergeChunkLines 按 baseLine 平移）。
+ *   文件读通道：packages/vviewer-core/src/tree/remote.ts:377-397（Range: bytes=start-end
+ *   透传，206 回区间字节）。
  *
  * 装置复用声明：helpers.ts（waitAppMounted/openDirText/openFile）、tabbar-menu.ts
  * （menuConnectServer）、settings-center.ts（setComputePolicy）、drawer.ts（树行点击的
@@ -117,25 +135,39 @@ interface MiniServerOptions {
 interface MiniServer {
   base: string;
   host: string;
-  /** /api/compute/highlight 请求采集（计数 + body 的 path/lang） */
-  highlightRequests: Array<{ path: string | null; lang: string | null }>;
+  /** /api/compute/highlight 请求采集（计数 + body 的 path/lang + range 基准）
+   *  startLine = 请求体 range.startLine（无 range 字段 = 全文件请求 → null）；
+   *  baseLine = 本次响应的区间基准（无 range 分支 = null） */
+  highlightRequests: Array<{
+    path: string | null;
+    lang: string | null;
+    startLine: number | null;
+    baseLine: number | null;
+  }>;
+  /** /api/file 的 Range 读采集（区间 + 响应状态；206 = 按窗切片，200 = 全量） */
+  fileRangeRequests: Array<{ path: string; start: number; end: number; status: number }>;
   close: () => Promise<void>;
 }
 
 /**
- * mini 假服务器（域内自建，端点集仿 e2e/fake-file-server.ts 并补三处）：
+ * mini 假服务器（域内自建，端点集仿 e2e/fake-file-server.ts 并补四处）：
  * - /api/compute/highlight：计数 + body 采集（协议 {path,lang} → {intervals,captures}，
  *   核对 apps/web/src/lib/highlightClient.ts:259-287 与 packages/vviewer-core/src/compute/
- *   remote.ts:59-88 的紧凑编码解码）；
+ *   remote.ts:59-88 的紧凑编码解码）；ENG-RM-02 起增 body.range 分支：回
+ *   {intervals,captures,baseLine}（baseLine = range.startLine），区间相对 chunk 首行；
  * - /api/health 的 computeLanguages 宣告（server/core/src/health.rs:16-17 形状）；
  * - X-VV-Lang 响应头 + Access-Control-Expose-Headers（真实服务端 server/src/lib.rs:164-182
  *   以 CorsLayer expose_headers（:178-180）暴露 x-vv-lang/x-vv-encoding——非 Expose 头在
- *   CORS 下浏览器读不到，前端 remote.ts:388 会拿到 null）。
+ *   CORS 下浏览器读不到，前端 remote.ts:388 会拿到 null）；
+ * - /api/file 的 Range 读：Range: bytes=start-end → 206 + Content-Range + Accept-Ranges
+ *   + Content-Length（形态照 b-stream-resilience-helpers.ts 的 serveSlice；真实服务端
+ *   server/core/src/file.rs:99-114 同形），206 响应仍带文件自身的 X-VV-* 头。
  * 另：POST /api/compute/highlight 带 content-type: application/json → 非简单请求必经
  * CORS 预检，故本服务器实现 OPTIONS 预检分支（真实服务端由 axum CorsLayer 放行）。
  */
 async function startMiniServer(opts: MiniServerOptions): Promise<MiniServer> {
   const highlightRequests: MiniServer['highlightRequests'] = [];
+  const fileRangeRequests: MiniServer['fileRangeRequests'] = [];
   const cors: Record<string, string> = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
@@ -203,6 +235,32 @@ async function startMiniServer(opts: MiniServerOptions): Promise<MiniServer> {
         res.end('no such file');
         return;
       }
+      const bytes = Buffer.from(file.body, 'utf8');
+      // Range 读（ENG-RM-02 装置一）：Range: bytes=start-end → 206 + Content-Range +
+      // Accept-Ranges + Content-Length（窗内字节原样交付）；无 Range → 200 全量。
+      // 真实服务端同形：server/core/src/file.rs:83-114（206 窗 + Content-Range）。
+      const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
+      if (range !== null) {
+        const start = Number(range[1]);
+        const end = Math.min(Number(range[2]), bytes.length - 1);
+        if (!Number.isFinite(start) || start >= bytes.length || start > end) {
+          res.writeHead(416, { ...cors, 'Content-Range': `bytes */${bytes.length}` });
+          res.end();
+          return;
+        }
+        const slice = bytes.subarray(start, end + 1);
+        fileRangeRequests.push({ path: p, start, end, status: 206 });
+        res.writeHead(206, {
+          ...cors,
+          ...(file.headers ?? {}),
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': String(slice.length),
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes ${start}-${end}/${bytes.length}`
+        });
+        res.end(slice);
+        return;
+      }
       res.writeHead(200, {
         ...cors,
         ...(file.headers ?? {}),
@@ -217,27 +275,51 @@ async function startMiniServer(opts: MiniServerOptions): Promise<MiniServer> {
         chunks.push(chunk);
       });
       req.on('end', () => {
-        let body: { path?: unknown; lang?: unknown };
+        let body: { path?: unknown; lang?: unknown; range?: unknown };
         try {
           body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
             path?: unknown;
             lang?: unknown;
+            range?: unknown;
           };
         } catch {
           body = {};
         }
-        highlightRequests.push({
+        // range 分支（ENG-RM-02 装置二）：body.range.startLine = chunk 首行的全文件
+        // 0 基行号（apps/web/src/lib/highlightRouter.ts:121-126 随参透传）——响应
+        // 区间相对 chunk 首行，基准由响应体 baseLine 表达（渲染侧 renderCodeWindowed.ts:475
+        // 以 baseLine 与请求 startLine 比对，不符即落行级 hljs 兜底）。
+        const rawRange = body.range;
+        const startLine =
+          typeof rawRange === 'object' &&
+          rawRange !== null &&
+          typeof (rawRange as { startLine?: unknown }).startLine === 'number' &&
+          Number.isFinite((rawRange as { startLine: number }).startLine)
+            ? (rawRange as { startLine: number }).startLine
+            : null;
+        const record: MiniServer['highlightRequests'][number] = {
           path: typeof body.path === 'string' ? body.path : null,
-          lang: typeof body.lang === 'string' ? body.lang : null
-        });
+          lang: typeof body.lang === 'string' ? body.lang : null,
+          startLine,
+          baseLine: null
+        };
+        highlightRequests.push(record);
         if (opts.highlightMode === 'error') {
           res.writeHead(500, { ...cors, 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'compute unavailable' }));
           return;
         }
-        res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
         // 区间 [0,6) 覆盖 SQL 文本首词 SELECT（capture 'keyword' → span.ts-keyword）
-        res.end(JSON.stringify({ intervals: [[0, 6, 0]], captures: ['keyword'] }));
+        const payload: { intervals: number[][]; captures: string[]; baseLine?: number } = {
+          intervals: [[0, 6, 0]],
+          captures: ['keyword']
+        };
+        if (startLine !== null) {
+          payload.baseLine = startLine;
+          record.baseLine = startLine;
+        }
+        res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(payload));
       });
       return;
     }
@@ -250,6 +332,7 @@ async function startMiniServer(opts: MiniServerOptions): Promise<MiniServer> {
     base: `http://127.0.0.1:${port}`,
     host: `127.0.0.1:${port}`,
     highlightRequests,
+    fileRangeRequests,
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((ok) => server.close(() => ok()));
@@ -264,6 +347,20 @@ const SERVER_FILES: Record<string, MiniFile> = {
   'query2.py': { body: PY_SRC },
   'run.sh': { body: SH_SRC, headers: { 'X-VV-Lang': 'sh' } }
 };
+
+/**
+ * >2MB 的 .sql 夹具（ENG-RM-02）：40 000 行 × 64B = 2 560 000B ≈ 2.44MiB >
+ * TREE_SITTER_MAX_BYTES（2MiB，packages/vviewer-render-text/src/code/strategy.ts:89）
+ * → 走窗口流式（lazy chunk）路径而非整文件 tree-sitter 路径。
+ * 程序生成（不把 2.5MB 字面量写进 spec）；每行首词恒为 SELECT —— 远程应答的区间
+ * [0,6) 恰覆盖 chunk 首行首词（capture 'keyword' → span.ts-keyword），故任意
+ * chunk（含 startLine=200 的那个）的首行着色形态一致，断言可定点到具体行号。
+ */
+function buildBigSql(rows: number): string {
+  const head = 'SELECT id, name FROM users WHERE id = 42; -- ';
+  const line = `${head}${'x'.repeat(63 - head.length)}\n`; // 恰 64B/行（含换行）
+  return line.repeat(rows);
+}
 
 /** 连接 mini 假服务器（标签栏融合菜单「连接服务器」→ 填址 → 连接）。
  * 连接成功判据 = 远程来源树的行在场（store 创建 + listChildren 成功） */
@@ -354,6 +451,86 @@ test('ENG-RM-01：本地清单外语言 + 远程 compute 可用 → 走远程 tr
     expect(fake.highlightRequests.length).toBe(1);
     expect(fake.highlightRequests[0]?.lang).toBe('sql');
     expect(fake.highlightRequests[0]?.path).toBe('query.sql');
+  } finally {
+    await fake.close();
+  }
+});
+
+// ---------------------------------------------------------------- ENG-RM-02
+
+/**
+ * ENG-RM-02：>2MB 远程文件走窗口流式（lazy chunk）路由——两套装置：
+ * ① 文件读通道 Range → 206 切片（server/core/src/file.rs:83-114 同形）；
+ * ② compute/highlight 按 body.range 回 baseLine（区间相对 chunk 首行，基准由响应体
+ *    表达——highlightRouter.ts:121-133；206 只在文件读通道，compute 是 POST body
+ *    range，恒 200）。
+ *
+ * 打红点：服务端把 baseLine 错回 0（旧服务端 wholeFile 应答形态）→ 渲染侧
+ * renderCodeWindowed.ts:475 命中 → 该 chunk 落行级 hljs 兜底 → ts-* 计数 0 /
+ * hljs-* 计数 >0 → 用例变红。
+ */
+test('ENG-RM-02：>2MB 远程文件懒 chunk 路由——文件读通道 206 切片 + compute body range/baseLine 对齐（零回落 hljs）', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  const BIG_ROWS = 40_000; // 40 000 × 64B = 2 560 000B > 2MiB（TREE_SITTER_MAX_BYTES）
+  const fake = await startMiniServer({
+    capabilities: ['file-server', 'compute'],
+    computeLanguages: ['sql'],
+    files: { ...SERVER_FILES, 'big.sql': { body: buildBigSql(BIG_ROWS) } },
+    highlightMode: 'ok'
+  });
+  try {
+    await waitAppMounted(page);
+    await connectMini(page, fake);
+    // 清单预热：python 未被服务端宣告（auto 下走纯本地），ts-* 到达 = 合并清单已就位
+    // （清单未就绪时 grammarTableHas fail-open=true → 注记与判定全失真）
+    await openCodeFile(page, 'query.py', 'def greet');
+    await waitTreeSitter(page);
+    // 打开 >2MB 的 big.sql → 窗口流式路径（code/index.ts:102-105 size>2MB → 窗口）
+    await openFile(page, 'big.sql');
+    await expect(page.locator('.vv-tab.active', { hasText: 'big.sql' })).toBeVisible({
+      timeout: 20_000
+    });
+    const pre = page.locator('.vv-code-pre');
+    await expect(pre).toBeVisible({ timeout: 30_000 });
+    // 索引推进到 EOF（行数上屏）——滚动高度据此定档，未到 EOF 时 scrollTop 会被钳
+    await expect(page.locator('.vv-statusbar')).toContainText(`行: ${BIG_ROWS}`, { timeout: 60_000 });
+    // 首块 chunk（startLine=0）远程命中 → ts-* 产物上屏（窗口路径的远程分支）
+    await expect(pre.locator('span[class^="ts-"]').first()).toBeVisible({ timeout: 30_000 });
+    // 滚到第 200 行（chunk 粒度 200 行 → chunkKey=200；首块 chunkKey=0 无区分度）。
+    // 行高 20px（codeSize 13 → round(13×1.5)=20，theme.ts:369-371）
+    await pre.evaluate((el) => {
+      el.scrollTop = 200 * 20;
+    });
+    // 第 200 行（0 基行号 → data-line="200"）是 chunk(startLine=200) 的首行：
+    // 该 chunk 的远程区间落在它身上，文本为行首词 SELECT
+    const line200 = pre.locator('.vv-code-line[data-line="200"]');
+    await expect(line200).toBeVisible({ timeout: 30_000 });
+    await expect(line200.locator('span[class^="ts-"]').first()).toHaveText('SELECT', {
+      timeout: 30_000
+    });
+    // 零回落 hljs：整页无行级 hljs 兜底产物（baseLine 错回 0 即此面翻红）
+    await expect(pre.locator('span[class^="hljs-"]')).toHaveCount(0);
+    // 状态栏：执行位置 = 远程；注记 = 语言 sql 本地无 grammar，已用远程 tree-sitter
+    await expect(page.locator('.vv-statusbar')).toContainText('执行: 远程', { timeout: 20_000 });
+    await expect(page.locator('.vv-status-engine-note')).toHaveText(
+      '语言 sql 本地无 grammar，已用远程 tree-sitter',
+      { timeout: 20_000 }
+    );
+    // 降级非失败：不落错误卡
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+    // 装置一：文件读通道确为 Range 切片（每次都是 206 窗响应，非 200 全量）
+    expect(fake.fileRangeRequests.length).toBeGreaterThan(0);
+    expect(fake.fileRangeRequests.every((r) => r.status === 206)).toBe(true);
+    // 装置二：compute 请求带 range，且每个响应的 baseLine 与请求的 range.startLine 恒等
+    const ranged = fake.highlightRequests.filter((r) => r.startLine !== null);
+    expect(ranged.length).toBeGreaterThan(0);
+    // 出现 >0 的 startLine → 确证走的是懒 chunk（首块 startLine=0）而非整文件通道
+    expect(ranged.some((r) => (r.startLine ?? 0) > 0)).toBe(true);
+    for (const r of ranged) {
+      expect(r.baseLine).toBe(r.startLine);
+    }
   } finally {
     await fake.close();
   }
