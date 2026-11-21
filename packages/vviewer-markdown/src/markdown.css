@@ -68,7 +68,13 @@
 .vv-markdown .md-diagram-view { display: flex; justify-content: center; padding: .6rem; overflow-x: auto; }
 .vv-markdown .md-diagram-view svg { max-width: 100%; height: auto; }
 .vv-markdown .md-diagram-view img { max-width: 100%; }
-.vv-markdown .md-diagram-view.md-diagram-error { display: block; white-space: pre-wrap; color: var(--ui-fg-muted, #656d76); font-family: var(--vv-code-font, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace); font-size: var(--vv-code-font-size, 13px); }
+/* 图表错误卡（渲染失败的终态）：danger 语义色 + 卡片框（淡底/描边/圆角）——与源码块
+   （等宽灰字、无框）明确区分；失败原因原文（reasonText）在此上屏，不回落源码块 */
+.vv-markdown .md-diagram-view.md-diagram-error { display: block; white-space: pre-wrap; color: var(--ui-danger, #cf222e);
+  background: color-mix(in srgb, var(--ui-danger, #cf222e) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-danger, #cf222e) 40%, transparent);
+  border-radius: var(--vv-radius-sm, 4px);
+  font-family: var(--vv-code-font, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace); font-size: var(--vv-code-font-size, 13px); }
 /* hidden 属性兜底：上方 display:flex/block 作者规则特异性压过 UA [hidden]，切换/源码
    模式/kroki 失败态设了 hidden 视图仍可见——末位同特异性显式 display:none */
 .vv-markdown .md-diagram-view[hidden] { display: none; }

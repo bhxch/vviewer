@@ -38,8 +38,12 @@ import { MENU_POP, openSubmenu } from './tabbar-menu';
  *  krokiHost 归一后等于公共默认 kroki.io——自建地址 kroki 404 直落单跳文案错误卡 +
  *  官方 host 零请求（用户指定服务端的源码不得静默扩散到第三方）。
  * - DSV-10 official→kroki 降级链中间成功跳：官方 404 → kroki img 接管出图（官方请求
- *  计数恰 1 锚 official 跳确曾发生，非 effectiveModeOf 静默降级；DM-01 只锚双跳全败
- *  终态，本锚补中间成功跳）。
+ *   计数恰 1 锚 official 跳确曾发生，非 effectiveModeOf 静默降级；DM-01 只锚双跳全败
+ *   终态，本锚补中间成功跳）。
+ * - DM-13 (DIA-CHAIN-01) md 围栏 math 失败终态：内容型失败（```math + 非法命令 →
+ *   katex throwOnError 抛 ParseError，零 mock）→ 图内错误卡带失败原因、不回落源码块
+ *   （原文经 toggle 手动切换）、零 kroki 外呼；编号双号（DIA-CHAIN-01 落 DM 域——
+ *   DIA 族注册表去掉了 math，.math 文件进不了图表渲染器 → 无文件域载体）。
  *
  * 契约锚：注册表/别名 packages/vviewer-render-diagram/src/markdown/diagrams.ts:39 起
  * DIAGRAM_TYPES（officialServer 双类型 :42-43、DEFAULT_PLANTUML_HOST :94）；生效模式
@@ -573,6 +577,45 @@ test.describe('b-md-diagrams-deep 图表三通道矩阵补强', () => {
     expect(officialHits).toHaveLength(1);
     // 成功态交互面：toggle 留「源码」（错误卡态为「图」，DM-01 对照）
     await expect(wrap.locator('.md-diagram-toggle')).toHaveText('源码');
+  });
+
+  // md 围栏域 math 失败终态（DIA-CHAIN-01 / DM-13）：katex 解析失败（内容型失败，
+  // 零 mock——非法命令让 katex throwOnError 抛 ParseError）→ 图内错误卡带失败原因，
+  // 不回落源码块（终态曾只有源码原文、观感近似源码块，用户看不到为何失败）。
+  // 装置注记：路径 B（拦 katex chunk 让 import('katex') reject）不用——katex 是同源
+  // chunk，page.route 对经 SW 的同源 chunk 拦截不可靠（DM-03 注释已记）。
+  test('DM-13 (DIA-CHAIN-01) math 围栏解析失败：图内错误卡带失败原因 + 零 kroki 外呼 + 不回落源码块', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    const krokiHits: string[] = [];
+    page.on('request', (r) => {
+      if (/kroki\.io/.test(r.url())) krokiHits.push(r.url());
+    });
+    // kroki abort 兜底（DM-12/DSV-08 同构）：真发外呼也不会真连第三方；计数锚照常
+    await page.route('**kroki.io/**', (route) => route.abort());
+    await openDoc(
+      page,
+      'dd-13-math-fail.md',
+      ['# math 失败', '', fence('math', '\\notacommand'), ''].join('\n')
+    );
+    const wrap = wrapByLang(page, 'math');
+    // 终态：图内错误卡（md-diagram-error）可见——不是全局错误卡（.vv-error-card）
+    const errView = wrap.locator('.md-diagram-view.md-diagram-error');
+    await expect(errView).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+    // 失败原因文案在场（本轮产品改动面）：katex ParseError 的 message 原样上屏，
+    // 且原因指向出错的命令（不是「只有源码原文」的旧终态）
+    await expect(errView).toContainText('KaTeX parse error');
+    await expect(errView).toContainText('notacommand');
+    // 未回落 kroki img（math 无 krokiType → 不降级）
+    await expect(wrap.locator('.md-diagram-view img')).toHaveCount(0);
+    // 零外呼：链未发任何 kroki 请求
+    expect(krokiHits).toHaveLength(0);
+    // 不回落源码块：源码面板仍隐藏，但 toggle 在场（可手动切源码——区分「不回落
+    // 源码块」与「没有源码」两态）
+    await expect(wrap.locator('.md-diagram-source')).toBeHidden();
+    await expect(wrap.locator('.md-diagram-toggle')).toHaveCount(1);
   });
 });
 

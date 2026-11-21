@@ -2,7 +2,7 @@
 
 > 来源：plan `.superpowers/sdd/2026-10-23-renderer-lang-override-p3-server-types/`（Task 9）。spec 依据：`docs/superpowers/specs/2026-10-23-renderer-lang-override-markpad-alignment-design.md` §8（图表 server 模式、/api/compute/diagram、/api/kroki 服务端代发、krokiVia 设置与能力协商）+ §9.2（mermaid 主题即时重画，Task 7 承接）+ §10（kroki 类型扩容 30 类与新 CDN 引擎，DSV-04/06 为 Task 8 申报的真网承接）。服务端契约单测面（diagrams.rs/kroki.rs/core）不在本档——此处只收浏览器端到端面。
 >
-> 脚本：`apps/web/e2e/b-diagram-server-kroki.spec.ts`（DSV-03/04/06 + T7，默认通道双 project）与 `apps/web/e2e-server/b-diagram-server-kroki.spec.ts`（DSV-01/02/05，server 通道 chromium）。旧锚承接：`b-settings-center-deep.spec.ts` SC-10（30 类扩容后网格行数锚 18→30 + diagrams 节落盘 toEqual 补全五键，见 §5）。官方服务器档续编（DSV-07a/b、08~10，07 = DM-11/12 落库承接拆行）见 §2 末节，实现锚 fd0987f/e43080a，现状脚本 `apps/web/e2e/b-md-diagrams-deep.spec.ts`。
+> 脚本：`apps/web/e2e/b-diagram-server-kroki.spec.ts`（DSV-03/04/06 + T7，默认通道双 project）与 `apps/web/e2e-server/b-diagram-server-kroki.spec.ts`（DSV-01/02/05，server 通道 chromium）。旧锚承接：`b-settings-center-deep.spec.ts` SC-10（30 类扩容后网格行数锚 18→30 + diagrams 节落盘 toEqual 补全五键，见 §5）。官方服务器档续编（DSV-07a/b、08~10，07 = DM-11/12 落库承接拆行）见 §2 末节，实现锚 fd0987f/e43080a，现状脚本 `apps/web/e2e/b-md-diagrams-deep.spec.ts`。md 围栏域 math 失败终态续编（DM-13 = DIA-CHAIN-01，2026-11-20「修产品 + 翻断言」轮）见 §2 末节末段。
 
 ## 1. 目的与来源
 
@@ -48,6 +48,22 @@ Task 4（b-compute-diagrams.spec.ts）已锚「服务端 markdown 后处理」�
 
 DSV-08..10 与 DM-11/12 同离线稳定（全 route mock）；DSV-09 的自建 krokiHost 走浏览器 img 直发通道（client 通道，`page.route` 可拦——与 DSV-03b 同理；服务端代发 krokiVia=server 的 host 来自部署侧 `--kroki-host`，不经浏览器栈，见 §3 记档）。
 
+### md 围栏域 math 失败终态（2026-11-20 续编，DM-13 = DIA-CHAIN-01）
+
+> 落点：`apps/web/e2e/b-md-diagrams-deep.spec.ts`（DM 域文件，续 DM-13；双号理由见 spec M7：DIA 族注册表去掉了 math，`.math` 文件进不了图表渲染器 → 无文件域载体，双号写法有仓库先例 `DM-11 (DSV-07a)` / `DM-12 (DSV-07b)`）。
+>
+> **本轮是「修产品 + 翻断言」**（spec §2.3 反目标：不得为了让 e2e 变绿而弱化产品语义）。缺陷面（spec E7 / §9.3）：md 围栏域 math 的失败终态此前只有 `md-diagram-error` 类 + **源码原文**（无失败原因文案），CSS（`packages/vviewer-markdown/src/markdown.css` 的 `.md-diagram-view.md-diagram-error`）把它渲染成灰字等宽块——观感与源码块几乎一致，用户看不到「为何失败」。文件域的对应终态（`packages/vviewer-render-text/src/diagramFile.ts` 的 `showSourceFallback(reasonText(e))`）是**带原因的**。
+>
+> 本轮处置：**对齐文件域**——md 围栏域 math 失败终态补失败原因文案（`reasonText(e)` 形态，katex ParseError 的 message 原样上屏）+ 错误卡视觉（danger 语义色 + 卡片框），**不回落源码块**（原文仍在源码面板，经 toggle 手动切换查看；错误卡与源码两态不同时展开）。
+>
+> 翻转面（改产品导致的断言变更，逐条登记）：包单测 `packages/vviewer-markdown/test/pipeline.diagrams.test.ts` 的 math 失败用例由「错误卡含源码原文」翻成「错误卡含失败原因 + 源码面板仍 hidden + toggle 在场 + 错误卡不含源码原文」。**不翻**：kroki / official 两张错误卡的文案（`kroki 渲染失败（plantuml）` / `kroki 与官方服务器渲染失败（plantuml）`）与「错误卡 + 源码同展」语义不变，DM-01 / DSV-09 / MD-05 断言照旧。
+
+| 编号 | 前置条件 | 步骤 | 期望 | 依赖网络 |
+| --- | --- | --- | --- | --- |
+| DM-13（= DIA-CHAIN-01） | 默认通道（无服务端）；`page.route` 拦 `**kroki.io/**` abort + kroki 请求计数器；**不注入 settings**（math `defaultMode='local'`、`local=true`；web 端未注入 `allowRemote`——该契约只在 vscode webview 用 → 不走外联闸分支，`pipeline.ts` 的 `allowRemote === false` 分支不成立） | 打开含 ```math 围栏（`\notacommand`，**内容型失败零 mock**：katex `throwOnError` 抛 ParseError）的 md | ① 图内错误卡 `.md-diagram-view.md-diagram-error` 可见；② **失败原因文案在场**（本轮产品改动面：katex ParseError 的 message 原样上屏，含 `KaTeX parse error` 且指向出错命令）；③ `.md-diagram-view img` 计数 0（math 无 krokiType → 不降级 kroki img）；④ kroki.io 请求计数 **0**（链未发任何外呼）；⑤ `.md-diagram-source` 仍 hidden（**不回落源码块**）；⑥ `.md-diagram-toggle` 计数 1（仍可手动切源码——区分「不回落源码块」与「没有源码」两态）；⑦ `.vv-error-card` 计数 0（终态是图内错误块，不是全局错误卡） | 否（零外呼） |
+
+路径 B（拦 katex chunk 让 `import('katex')` reject）**不用**：katex 是同源 chunk，`page.route` 对经 SW 的同源 chunk 拦截不可靠（DM-03 注释已记）。
+
 ## 3. mock 策略记档（kroki 上游）
 
 **page.route 拦不到 kroki.io 上游请求**：DSV-02 的出站段是 vviewer 服务端进程的 reqwest 请求，不经过浏览器网络栈——`page.route('**/kroki.io/**')` 只能拦浏览器侧（img 直发）请求。上游离线模拟的唯一通道是**部署侧配置**：`--kroki-host http://127.0.0.1:4187` 指向 spec 内自起的 node http mock（POST `{lang}/svg` 恒 200 `image/svg+xml`，每轮必重建、不幂等复用——无探测端点）。该形态顺带真实穿过 SSRF 防线（host 只来自部署侧、lang 白名单、raw 源码透传——core kroki.rs 语义），mock 侧命中台账（路径+body）是转发链发生的直接观测面。
@@ -63,6 +79,7 @@ DSV-08..10 与 DM-11/12 同离线稳定（全 route mock）；DSV-09 的自建 k
 | `dsv-03-fallback.md` / `dsv-04-wavedrom.md` / `dsv-06-d2.md` / `t7-mermaid-theme.md` | 默认通道 spec 内联构造（injectDir，不落 samples） | DSV-03b/04/06/T7 |
 | `dd-11-official-fallback.md` / `dd-12-official-mode.md` | ```plantuml `@startuml A -> B @enduml` 围栏（`b-md-diagrams-deep.spec.ts` 内联构造，同款不落 samples） | DM-11/12 |
 | `dsv-08-c4-official.md` / `dsv-09-selfhost-nofallback.md` / `dsv-10-official-failover.md` | ```c4plantuml / ```plantuml 最小围栏（官方档续编，构造同 dd-1x 先例） | DSV-08/09/10 |
+| `dd-13-math-fail.md` | ```math `\notacommand` 围栏（内容型失败：katex `throwOnError` 抛 ParseError；`b-md-diagrams-deep.spec.ts` 内联构造，同款不落 samples） | DM-13 |
 | wavedrom wavejson | `{"signal":[{"name":"clk","wave":"p..."},{"name":"dat","wave":"x3.4x","data":["A","B"]}]}`（经典入门样例裁剪） | DSV-04 |
 | d2 源 | `x -> y`（最小有向边） | DSV-06 |
 | mock 上游应答 | 最小 `<svg><rect/></svg>`（data-* 是否穿过客户端 sanitize 不进断言面） | DSV-02 |

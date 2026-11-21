@@ -131,14 +131,24 @@ describe('diagrams 步：注册表分发', () => {
     expect(doc.querySelector('.md-diagram-error')).toBeNull();
   });
 
-  it('local 引擎失败且无 krokiType（math）：spec §6 回退链终点，仍错误卡保留源码', async () => {
+  it('local 引擎失败且无 krokiType（math）：spec §6 回退链终点，错误卡带失败原因（不回落源码块）', async () => {
     const doc = docWithFence('math', '\\notacommand'); // katex throwOnError 抛 ParseError
     await runPipeline(doc, {
       ...baseCtx,
       diagram: { krokiHost: 'https://k', mermaidTheme: 'default', modeOf: () => 'local' }
     });
-    expect(doc.querySelector('.md-diagram-error')).not.toBeNull();
-    expect(doc.querySelector('.md-diagram-error')!.textContent).toContain('\\notacommand');
+    const err = doc.querySelector('.md-diagram-error');
+    expect(err).not.toBeNull();
+    // 失败原因文案在场（DM-13 / DIA-CHAIN-01 的产品改动面）：katex ParseError 的
+    // message 原样上屏（reasonText(e) 形态，对齐文件域 showSourceFallback(reason)）
+    expect(err!.textContent).toContain('KaTeX parse error');
+    expect(err!.textContent).toContain('\\notacommand'); // 原因指向出错的命令
+    // 不回落源码块：终态不再只有源码原文（源码经 toggle 手动切换查看，错误卡观感
+    // 不近似源码块——spec 2026-11-20 §9.3 的处置）
+    expect(err!.textContent).not.toBe('\\notacommand');
+    expect(doc.querySelector('.md-diagram-source')!.hasAttribute('hidden')).toBe(true);
+    expect(doc.querySelector('.md-diagram-source code')!.textContent).toBe('\\notacommand');
+    expect(doc.querySelector('.md-diagram-toggle')).not.toBeNull();
     expect(doc.querySelector('.md-diagram-view img')).toBeNull(); // 无 krokiType 不降级 img
   });
 

@@ -192,6 +192,16 @@ async function runDiagrams(root: Document, ctx: PipelineCtx): Promise<void> {
 }
 
 /**
+ * 失败原因文本（Error message 优先，其余 String 化）——与文件域
+ * packages/vviewer-render-text/src/diagramFile.ts 的 reasonText 同款形态：
+ * 图内错误卡只带失败原因（不回落源码块），见 spec 2026-11-20 §9.3（DM-13 /
+ * DIA-CHAIN-01：md 围栏域 math 失败终态补原因文案 + 错误卡视觉）。
+ */
+function reasonText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/**
  * 生效模式解析（含能力回退链）：local 未启用→kroki（krokiType 空则 source）；
  * kroki 无类型→source；server（spec §8.3）按注入能力协商（serverDiagramOf），
  * 未命中按既有链降级——恰好 graphviz/svgbob 两类都有前端本地引擎，降级链全通；
@@ -381,7 +391,7 @@ function wrapServerDiagrams(root: Document, ctx: PipelineCtx): void {
  *   official→kroki 降级链转 appendKrokiImg（其 fallback 档对官方 URL 再试一跳）；
  * - local：动态引擎渲染 svg/katex HTML 注入视图；失败按 spec §6 回退链降级——有
  *   krokiType 先降 kroki img（kroki img error 再落错误卡），无 krokiType 直落错误卡片
- *   （保留源码）。
+ *   （带失败原因，不回落源码块；原文经 toggle 手动切换查看）。
  * mermaid 视图容器带 data-mermaid 源码属性（重渲染锚，Task 5 主题联动依赖）：
  * local/kroki/server 模式带，source 模式无（未渲染无需重渲染锚）；local 失败态同样
  * 保留——旧实现语义，渲染成功与否不影响锚存在。
@@ -557,7 +567,8 @@ async function renderDiagramBlock(code: HTMLElement, type: DiagramType, ctx: Pip
   }
 
   // local：spec §6 回退链——引擎失败且有 krokiType 先降级 kroki img（kroki 也失败，
-  // img error 既有路径，才落错误卡+源码）；无 krokiType（math）直落错误卡保留源码。
+  // img error 既有路径，才落错误卡+源码）；无 krokiType（math）直落错误卡——带失败
+  // 原因、不回落源码块（原文经 toggle 手动切换）。
   // renderer 透传（spec §9.1）：多渲染器类型（graphviz）按 rendererOf 注入选择，
   // 缺省 undefined = 注册表默认渲染器（viz-js）。
   try {
@@ -567,7 +578,7 @@ async function renderDiagramBlock(code: HTMLElement, type: DiagramType, ctx: Pip
       host: ctx.diagram?.cdnEnginesHost
     });
     view.innerHTML = html;
-  } catch {
+  } catch (e) {
     if (ctx.diagram?.allowRemote === false) {
       // 外联闸关：直接落源码块（不外发源码给 kroki / 官方服务器）
       await showSourceBlock(w, type, source, ctx);
@@ -576,8 +587,12 @@ async function renderDiagramBlock(code: HTMLElement, type: DiagramType, ctx: Pip
     if (type.krokiType) {
       await appendKrokiImg();
     } else {
+      // 无 krokiType（math）：终态错误卡——带失败原因（reasonText(e) 形态，对齐
+      // 文件域 showSourceFallback(reason)），不回落源码块（终态曾只有源码原文，
+      // CSS 观感近似源码块、用户看不到为何失败——spec 2026-11-20 §9.3 处置）。
+      // 原文仍在源码面板，经 toggle 手动切换查看（错误卡与源码两态不同时展开）。
       view.classList.add(cls(ctx, 'diagramError'));
-      view.textContent = source;
+      view.textContent = reasonText(e);
     }
   }
   if (type.id === 'mermaid') view.setAttribute('data-mermaid', source); // 重渲染锚（成功/失败态都在）
