@@ -221,13 +221,33 @@ export default defineConfig(
       'no-console': 'off'
     }
   },
-  // Playwright 夹具参数：框架按函数源码解析夹具名，首参必须是对象解构——无夹具时
-  // `({}, testInfo)` 是官方写法，改成具名形参即运行期抛错。只放行「空对象模式作形参」，
-  // 其余空解构照拦
+  // e2e 面（apps/web/e2e、apps/web/e2e-server、apps/vscode/e2e）的两条硬约束：
+  // ① Playwright 夹具参数：框架按函数源码解析夹具名，首参必须是对象解构——无夹具时
+  //    `({}, testInfo)` 是官方写法，改成具名形参即运行期抛错。只放行「空对象模式作形参」，
+  //    其余空解构照拦。
+  // ② spec 之间禁互导（Task 38）：spec 顶层即注册用例，跨 spec import 会重复注册并污染
+  //    报告；共享装置一律放非 spec 文件（helper 形态，如 sw-route-helpers.ts）。
   {
     files: ['apps/web/e2e/**', 'apps/web/e2e-server/**', 'apps/vscode/e2e/**'],
     rules: {
-      'no-empty-pattern': ['error', { allowObjectPatternsAsParameters: true }]
+      'no-empty-pattern': ['error', { allowObjectPatternsAsParameters: true }],
+      // 形态订正（ESLint 10.14.0 实测）：`group` 只存在于 `patterns` 的子对象（顶层是
+      // paths/patterns）——写成顶层 group 会让整仓 lint 的配置校验直接失败、lint 崩。
+      // glob 必须同时带 `.spec` 与 `.spec.ts`：本仓 import 一律无扩展名（'./helpers' 形态），
+      // 单 `**/*.spec.ts` 对 './y.spec' 恒不命中（守卫恒空，实测 0 error）；双形态对
+      // './y.spec' 与 '../e2e/y.spec' 均命中（实测）。
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/*.spec', '**/*.spec.ts'],
+              message:
+                'spec 之间不得互相 import；共享装置请放非 spec 文件（如 sw-route-helpers.ts）'
+            }
+          ]
+        }
+      ]
     }
   },
   // 配置文件与 node 脚本：node 全局

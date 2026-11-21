@@ -289,4 +289,43 @@ describe('eslint 机检样例（规则自身被机检）', () => {
     ).toBe(true);
     expect(exitCode).toBe(1);
   }, LINT_TIMEOUT);
+
+  // ---------- spec 互导禁令（Task 38）----------
+  // e2e 块挂的 no-restricted-imports 守卫：spec 之间不得互相 import（spec 顶层即注册用例，
+  // 跨 spec import 会重复注册并污染报告）；共享 helper（非 .spec 后缀）合法。
+  // 样例经 --stdin --stdin-filename 喂 e2e 路径形态——「规则块真的挂上了」与「内容真的命中」
+  // 同时被验（fixtures 目录在全局 ignores 内，落不进 e2e 块）。
+
+  it('spec 互导必命中（stdin→e2e 路径）：import 另一 spec 被 no-restricted-imports 以 error 拦下', () => {
+    const { exitCode, messages } = lintStdin('sample.spec-import.ts', 'apps/web/e2e/x.spec.ts');
+    const errors = messages.filter((m) => m.severity === 2);
+    expect(
+      errors.some(
+        (m) =>
+          m.ruleId === 'no-restricted-imports' &&
+          m.message.includes('spec 之间不得互相 import') &&
+          m.message.includes('./y.spec')
+      ),
+      'spec 之间互导未被 no-restricted-imports 以 error 命中'
+    ).toBe(true);
+    expect(exitCode, 'eslint 应以 lint error 收场').toBe(1);
+  }, LINT_TIMEOUT);
+
+  it('spec 互导零误伤（stdin→e2e 路径）：import 非 spec 装置（helper）不被拦', () => {
+    const { messages } = lintStdin('sample.spec-import.ts', 'apps/web/e2e/x.spec.ts');
+    // 样例必须真的解析成功（ruleId 为 null 即 fatal 解析错误）——解析失败时报告为空，
+    // 「helper 未被拦」会恒真地通过，断言即失去判别力
+    expect(
+      messages.filter((m) => m.ruleId === null),
+      '样例解析失败（fatal）——零误伤断言失去判别力'
+    ).toEqual([]);
+    // 规则确实在跑：同一文件里的 spec 导入被拦下（恒空守卫会让这条也假通过）
+    const restricted = messages.filter((m) => m.ruleId === 'no-restricted-imports');
+    expect(restricted.length, '规则未生效（守卫恒空）——本断言失去判别力').toBe(1);
+    // 拦的只是「spec 之间互导」：helper 导入（'./helpers'）不得出现在任何一条报告里
+    expect(
+      restricted.some((m) => m.message.includes('./helpers')),
+      'helper 导入被误拦（禁的只是 spec 之间互导）'
+    ).toBe(false);
+  }, LINT_TIMEOUT);
 });
