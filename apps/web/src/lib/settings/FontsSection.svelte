@@ -494,7 +494,11 @@
             </label>
             <span class="vv-settings-font-size">{rec.kind === 'css' ? t('settings.fonts.presetWeb.onlineTag') : formatFontSize(rec.size)}</span>
             {#if rec.kind === 'css'}
-              <span class="vv-settings-font-status" data-load-state={rec.loadState ?? 'unknown'}
+              <!-- 载入状态徽标（D-4）：css 型 link 的 load/error 事件异步回写 loadState → 徽标
+                   文案由「载入中」翻成「已载入/载入失败」（全程无用户动作）→ 异步结果须对读屏
+                   可达（frontend-conventions §4.3/§6 A2）：本行入 role="status" 通道（与本节
+                   :537 网络字体错误行同形态），登记见 semantic-components.md 表 1。 -->
+              <span class="vv-settings-font-status" data-load-state={rec.loadState ?? 'unknown'} role="status"
                 ><span aria-hidden="true">{loadStateGlyph(rec.loadState)}</span>{t(loadStateKey(rec.loadState))}</span
               >
             {/if}
