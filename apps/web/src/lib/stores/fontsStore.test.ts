@@ -3,7 +3,7 @@
 // （既有教训先例）：FontFace 以类桩全局替换，document.fonts 以记录 add/delete 的
 // 桩对象替换；IndexedDB 用 fake-indexeddb，每个用例换全新库实例（互不串扰）。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory } from 'fake-indexeddb';
 import {
   MAX_FONT_BYTES,
   addCssFont,
@@ -57,6 +57,44 @@ function stubFetch(buf: ArrayBuffer, ok = true, status = 200): void {
 }
 
 const fileOf = (bytes: number[], name: string): File => new File([new Uint8Array(bytes)], name);
+
+/**
+ * fonts store 的事务计数器（D-4 原子性锚）：「读当前记录 + 合并 + put」必须在
+ * **同一个**事务内——分立事务即丢更新面（读快照与写之间可被另一写者插入 →
+ * 一方的快照把另一方的变更静默回滚）。计数打在 fake-indexeddb 的
+ * IDBDatabase.prototype.transaction 上（覆盖全部连接；只数 fonts store——含
+ * readonly：只读事务 + 写事务分立即「读改写不原子」）。
+ */
+function countFontsTransactions(): { start(): void; count(): number; stop(): number } {
+  const proto = IDBDatabase.prototype as unknown as {
+    transaction: (names: string | string[], mode?: string) => IDBTransaction;
+  };
+  const original = proto.transaction;
+  let count = 0;
+  let active = false;
+  const patched = function patched(
+    this: unknown,
+    names: string | string[],
+    mode?: string
+  ): IDBTransaction {
+    const list = Array.isArray(names) ? names : [names];
+    if (active && list.includes('fonts')) count++;
+    return original.call(this, names, mode);
+  };
+  return {
+    start() {
+      count = 0;
+      active = true;
+      proto.transaction = patched;
+    },
+    count: () => count,
+    stop() {
+      active = false;
+      proto.transaction = original;
+      return count;
+    }
+  };
+}
 
 /** 绕过 add 管线直写 store（构造「库里已有但 FaceFace 损坏」的恢复期场景） */
 async function rawPut(rec: FontRecord): Promise<void> {
@@ -437,11 +475,45 @@ describe('css 型载入状态可见面（D-4：loadState 落库 + link load/erro
     const link = document.getElementById(`vv-font-css-${rec.id}`)!;
     await setEnabledFont(rec.id, false); // 用户停用（enabled=false 先落库）
     link.dispatchEvent(new Event('error')); // 迟到的 error 事件
-    await vi.waitFor(async () => {
-      const cur = (await listFontRecords())[0]!;
-      expect(cur.loadState).toBe('error');
-      expect(cur.enabled).toBe(false); // 未被旧快照覆盖回 true
+    await new Promise((r) => setTimeout(r, 20));
+    const cur = (await listFontRecords())[0]!;
+    expect(cur.enabled).toBe(false); // 未被旧快照覆盖回 true
+    // 已停用 → 探测结论无处可落（样式表已随 link 移除，状态归「未探测」）
+    expect(cur.loadState).toBeUndefined();
+  });
+
+  it('并发交错：探测事件与停用同刻发生 → 最终 enabled=false 且不落探测结论', async () => {
+    const rec = await addCssFont('https://a.test/f.css', 'Css');
+    const link = document.getElementById(`vv-font-css-${rec.id}`)!;
+    // 不 await 停用：探测回写与启停并发（真实时序：事件回调在途、用户同刻点停用）
+    const disabling = setEnabledFont(rec.id, false);
+    link.dispatchEvent(new Event('error'));
+    await disabling;
+    await new Promise((r) => setTimeout(r, 20));
+    const cur = (await listFontRecords())[0]!;
+    expect(cur.enabled).toBe(false);
+    expect(cur.loadState).toBeUndefined();
+  });
+
+  it('启停与载入状态回写同事务（读改写原子：并发写者不丢更新）', async () => {
+    // 事务计数锚：fonts store 的事务数——「读当前记录 + 合并 + put」必须在**同一个**
+    // 事务内（只读事务 + 写事务分立即丢更新面：读到的快照在 put 时可能已过期，
+    // 两个写者各开事务时可交错 → 用户的启停被迟到的探测结论回滚）。
+    const rec = await addCssFont('https://a.test/f.css', 'Css');
+    const link = document.getElementById(`vv-font-css-${rec.id}`)!;
+
+    const counter = countFontsTransactions();
+    counter.start();
+    await setEnabledFont(rec.id, false);
+    expect(counter.stop(), '启停应只开一个 fonts 事务（读+写同事务）').toBe(1);
+
+    counter.start();
+    link.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => {
+      expect(counter.count()).toBeGreaterThanOrEqual(1);
     });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(counter.stop(), '载入状态回写应只开一个 fonts 事务（读+写同事务）').toBe(1);
   });
 
   it('记录已删除后事件回写跳过（不复活死记录、不抛错）', async () => {

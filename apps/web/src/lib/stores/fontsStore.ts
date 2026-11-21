@@ -17,7 +17,7 @@
  *   启停/删除/启动恢复（不进 faceCache/FontFace）；重名/逗号/https 门禁沿用。
  * - css 型载入状态可见面（D-4，2026-11-21 缺陷收官）：记录落 loadState
  *   （pending/ready/error；缺省=未探测，**不得默认当 ready**），link 挂 load/error
- *   监听回写终态（**先读后写**——不覆盖用户并发启停），订阅面通知消费方重渲；
+ *   监听回写终态（**单事务读改写**——不覆盖用户并发启停），订阅面通知消费方重渲；
  *   添加仍成功（补可见面，**不阻塞添加**）——源 403/404 不再静默。
  * 测试形态：fake-indexeddb + mock FontFace/document.fonts 桩（jsdom 均缺失，
  * fontsStore.test.ts 同文件说明；css 通道 link 面走真 jsdom DOM）。
@@ -68,10 +68,10 @@ function newFontId(): string {
 
 /**
  * 配额错误文案引导（settings center spec §2.2「配额错误引导」，评审 M-1）：
- * IndexedDB 写入路径（putFontRecord reject——添加/启停两条管线的唯一写盘漏斗）
- * 捕获 QuotaExceededError 时错误信息附「设置→存储与数据 清理空间」引导（FontsSection
- * 错误态展示链路渲染 message，无需另行接线）。name 以 /quota/i 匹配——覆盖标准
- * QuotaExceededError 与 Firefox 旧变体 _quota；其余错误原样透传（同一对象）。
+ * IndexedDB 写入路径（putFontRecord / updateFontRecord reject——添加/启停两条管线的
+ * 唯一写盘漏斗）捕获 QuotaExceededError 时错误信息附「设置→存储与数据 清理空间」引导
+ * （FontsSection 错误态展示链路渲染 message，无需另行接线）。name 以 /quota/i 匹配
+ * ——覆盖标准 QuotaExceededError 与 Firefox 旧变体 _quota；其余错误原样透传（同一对象）。
  */
 export function withQuotaGuidance(err: unknown): unknown {
   const name = typeof err === 'object' && err !== null ? (err as { name?: unknown }).name : undefined;
@@ -135,6 +135,50 @@ async function putFontRecord(rec: FontRecord): Promise<void> {
     // reject 统一经配额引导包装（spec §2.2 配额错误引导，评审 M-1）
     tx.onerror = () => reject(withQuotaGuidance(tx.error));
     tx.onabort = () => reject(withQuotaGuidance(tx.error ?? new Error('transaction aborted')));
+  });
+}
+
+/**
+ * 事务内「读→改→写」原语（D-4 并发闸门）：**单个 readwrite 事务内** get 当前记录
+ * → updater 派生新记录 → put。IndexedDB 对同一 object store 的 readwrite 事务
+ * **串行化** → 两个写者（启停 setEnabledFont / 载入状态回写 writeLoadState）
+ * 不可能在 get 与 put 之间交错。
+ *
+ * 分立事务的「读→合并→写」三段式会丢更新：读到的快照在 put 时可能已过期——另一
+ * 写者已提交（用户刚停用的字体被回滚回 enabled=true；已停用字体被写入探测结论）。
+ * 事务化后两个写者整体串行，且校验以**事务内读到的记录**为准。
+ *
+ * updater 返回 null = 不写（记录不存在 / 条件不满足——如已停用不落 loadState）。
+ * 返回值 = 实际写入的记录（未写则为 null），供通知面消费。
+ */
+async function updateFontRecord(
+  id: string,
+  updater: (cur: FontRecord) => FontRecord | null
+): Promise<FontRecord | null> {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction(FONTS, 'readwrite');
+    const os = tx.objectStore(FONTS);
+    let next: FontRecord | null = null;
+    let failure: unknown = null;
+    const req = os.get(id);
+    req.onsuccess = () => {
+      const raw = (req.result as FontRecord | undefined) ?? null;
+      if (raw === null) return; // 记录已被删除：状态无处可落（不复活死记录）
+      try {
+        const updated = updater(normalizeFontRecord(raw));
+        if (updated === null) return;
+        next = normalizeFontRecord(updated);
+        os.put(next, id);
+      } catch (err) {
+        failure = err;
+        tx.abort();
+      }
+    };
+    tx.oncomplete = () => resolve(next);
+    // reject 统一经配额引导包装（spec §2.2 配额错误引导，评审 M-1）
+    tx.onerror = () => reject(withQuotaGuidance(tx.error));
+    tx.onabort = () => reject(withQuotaGuidance(failure ?? tx.error ?? new Error('transaction aborted')));
   });
 }
 
@@ -285,19 +329,22 @@ function cssLinkId(id: string): string {
 }
 
 /**
- * 载入状态回写（**先读后写**，D-4）：link 的 load/error 事件是异步的 → 期间用户
- * 可能已启停该字体（setEnabledFont 写整条记录）→ 直接 put 插入时的旧快照会把
- * enabled 回滚。固定流程：读当前记录 → 在当前记录上合并 loadState → 再 put；
- * 记录已被删除则跳过（不复活死记录）。
+ * 载入状态回写（D-4）：link 的 load/error 事件是异步的 → 期间用户可能已启停该
+ * 字体（setEnabledFont 写整条记录）。回写走 **updateFontRecord 单事务读改写**：
+ * 事务内读到的记录是权威（读-改-写不跨事务 → 无丢更新，用户的启停不被回滚）。
+ * 事务内判定：记录已删除 → 跳过（不复活死记录）；非 css 型 → 不承载 loadState；
+ * **已停用 → 不回写**（样式表已随 link 移除，上一轮探测结论不再成立，状态归
+ * 「未探测」——把 error 落到已停用记录上是错的）。
  */
 async function writeLoadState(id: string, loadState: FontLoadState): Promise<void> {
   try {
-    const cur = await getFontRecord(id);
-    if (cur === null) return; // 记录已被删除：状态无处可落
-    if (cur.loadState === loadState) return;
-    const next: FontRecord = { ...cur, loadState };
-    await putFontRecord(next);
-    notifyFontRecord(next);
+    const next = await updateFontRecord(id, (cur) => {
+      if (cur.kind !== 'css') return null;
+      if (!cur.enabled) return null; // 已停用：探测结论无处可落
+      if (cur.loadState === loadState) return null; // 同态：无变化不写
+      return { ...cur, loadState };
+    });
+    if (next !== null) notifyFontRecord(next);
   } catch (err) {
     console.warn(`[vviewer] fonts: failed to persist load state "${id}"`, err);
   }
@@ -306,7 +353,7 @@ async function writeLoadState(id: string, loadState: FontLoadState): Promise<voi
 /**
  * link 插入（幂等：先移除旧节点防重复——启动恢复/重复启用两路径共用）。
  * 载入状态可见面（D-4）：link 挂 load/error 监听 → 样式表真被应用/真失败时回写
- * loadState（先读后写，不覆盖并发启停）。
+ * loadState（单事务读改写，不覆盖并发启停）。
  */
 function insertCssLink(rec: FontRecord): void {
   if (rec.cssUrl === undefined) return;
@@ -380,27 +427,32 @@ export async function addCssFont(cssUrl: string, name: string, sourceLabel?: str
  * css 型（D-4）：启停=link 插拔；重新启用=**重新探测**（状态先落 pending，
  * link 的 load/error 回写终态）；停用=样式表已随 link 移除 → 上一轮探测结论不再
  * 成立，状态归「未探测」。
+ *
+ * 落库走 **updateFontRecord 单事务读改写**：读-改-写不跨事务 → 与并发的载入状态
+ * 回写（writeLoadState）互不丢更新——用户的启停不会被迟到的探测结论回滚，反之
+ * 探测结论也不会把刚停用的字体改回启用。
  */
 export async function setEnabledFont(id: string, enabled: boolean): Promise<void> {
-  const rec = await getFontRecord(id);
-  if (!rec) throw new Error(t('errors.fonts.recordMissing', { id }));
-  if (rec.kind === 'css') {
-    // css 型启停=link 插拔（不走 faceCache/FontFace）
-    if (!enabled) {
-      removeCssLink(id);
-      const off: FontRecord = { ...rec, enabled: false };
-      delete off.loadState;
-      await putFontRecord(off);
-      notifyFontRecord(off);
-      return;
+  const updated = await updateFontRecord(id, (cur) => {
+    if (cur.kind === 'css') {
+      if (!enabled) {
+        const off: FontRecord = { ...cur, enabled: false };
+        delete off.loadState; // 样式表已随 link 移除 → 状态归「未探测」
+        return off;
+      }
+      return { ...cur, enabled: true, loadState: 'pending' }; // 重新启用=重新探测
     }
-    const on: FontRecord = { ...rec, enabled: true, loadState: 'pending' };
-    await putFontRecord(on);
-    insertCssLink(on);
-    notifyFontRecord(on);
+    return { ...cur, enabled };
+  });
+  if (updated === null) throw new Error(t('errors.fonts.recordMissing', { id }));
+  if (updated.kind === 'css') {
+    // css 型启停=link 插拔（不走 faceCache/FontFace）；DOM 面在落库之后动——
+    // 落库失败即不动 DOM（记录与界面同侧一致，不留「已停用却仍挂着样式表」）。
+    if (!enabled) removeCssLink(updated.id);
+    else insertCssLink(updated);
+    notifyFontRecord(updated);
     return;
   }
-  await putFontRecord({ ...rec, enabled });
   if (!enabled) {
     const face = faceCache.get(id);
     if (face) document.fonts.delete(face);
@@ -410,7 +462,7 @@ export async function setEnabledFont(id: string, enabled: boolean): Promise<void
     faceCache.delete(id);
     return;
   }
-  document.fonts.add(await ensureFontFace(rec));
+  document.fonts.add(await ensureFontFace(updated));
 }
 
 /**
@@ -452,9 +504,13 @@ export async function loadEnabledFontFaces(): Promise<void> {
     if (!rec.enabled) continue;
     if (rec.kind === 'css') {
       try {
-        const next: FontRecord = { ...rec, loadState: 'pending' };
-        await putFontRecord(next); // 幂等（先移除旧节点）——link 重建无装载失败面
-        insertCssLink(next);
+        // 单事务读改写：事务内复读并判 enabled——恢复期间用户停用则不落 pending、
+        // 不插 link（列表快照的 enabled 已被事务内读到的记录取代）。
+        const next = await updateFontRecord(rec.id, (cur) =>
+          cur.enabled ? { ...cur, loadState: 'pending' } : null
+        );
+        if (next === null) continue;
+        insertCssLink(next); // 幂等（先移除旧节点）——link 重建无装载失败面
         notifyFontRecord(next);
       } catch (err) {
         console.warn(`[vviewer] fonts: failed to restore css link "${rec.name}"`, err);
