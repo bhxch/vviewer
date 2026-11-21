@@ -127,7 +127,7 @@
     }
   }
 
-  /** 状态字形（状态不靠颜色单独承载——字形 + 文案双通道；字形对读屏隐藏）。 */
+  /** 状态字形（状态不靠颜色单独承载——字形 + 文案双通道；字形对读屏隐藏；字形取设计系统 §6.1 单色字形白名单——error 态原 ⚠ 因 U+26A0 属 Emoji=Yes、跨平台呈现不一，改白名单内 !，登记与理由见该文档 §6.1）。 */
   function loadStateGlyph(state: FontLoadState | undefined): string {
     switch (state) {
       case 'pending':
@@ -135,7 +135,7 @@
       case 'ready':
         return '✓';
       case 'error':
-        return '⚠';
+        return '!';
       default:
         return '○';
     }
