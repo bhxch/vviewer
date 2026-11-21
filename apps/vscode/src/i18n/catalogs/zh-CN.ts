@@ -58,6 +58,14 @@ export const zhCN = {
   'errors.card.mdDegradedTitle': '文件过大，已降级显示',
   'errors.card.mdDegradedDetail':
     '文件超过 {size}MB，富文本渲染已跳过（避免长时间阻塞），已降级为纯文本视图。',
+  // 错误卡族 · render-media 域（图片解码失败文案 / 媒体播放失败 detail 句式；包内英文
+  // 缺省 + 注入缝，扩展侧恒注入本目录值；{message} = 运行期错误 message，属包内错误
+  // message 族，遗留 L1——本目录只 i18n 化句式不 i18n 化 message 本体）
+  'errors.card.mediaDecodeFailed': '图片解码失败：数据损坏或格式不支持',
+  'errors.card.mediaPlaybackFailed': '无法播放此媒体：{message}',
+  'errors.card.svgParseFailed': 'SVG 解析失败',
+  'errors.card.localHlsUnsupported':
+    '本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件',
   'errors.link.openExternalFailed': '无法打开外部链接',
   'errors.common.unknown': '发生未知错误'
 } as const;

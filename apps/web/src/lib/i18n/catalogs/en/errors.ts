@@ -44,6 +44,17 @@ export const messages = {
   'errors.card.mdDegradedDetail':
     'File exceeds {size}MB, rich text rendering was skipped (to avoid blocking), degraded to plain text view.',
 
+  // —— 错误卡族 · render-media 域（errors.card.media*：图片解码失败 / 媒体播放失败）——
+  // 包内形态：@bhxch/vviewer-render-media 零 i18n 依赖，包内英文缺省 + 注入缝
+  // （apps/web 装配时经 viewer.ts 注入 getter）——本域给出 en 侧渲染值（zh 侧逐字节
+  // 等价于被替换的中文字面量，见 zh-CN/errors.ts 同段注释）。{message} = 运行期错误
+  // message（包内错误 message 族，遗留 L1——本域只 i18n 化句式不 i18n 化 message 本体）。
+  'errors.card.mediaDecodeFailed': 'Image decoding failed: data is corrupted or the format is not supported',
+  'errors.card.mediaPlaybackFailed': 'Unable to play this media: {message}',
+  'errors.card.svgParseFailed': 'SVG parsing failed',
+  'errors.card.localHlsUnsupported':
+    'Playing local HLS (m3u8) files is not supported: open this file through a connected server',
+
   // —— 高亮链（errors.highlight.*：computeResult 兜底 / highlightClient /
   //    highlightRouter 远程高亮错误）——
   'errors.highlight.remoteFailed': 'Remote highlighting failed',

@@ -19,7 +19,14 @@
 // 映射表复用），liveChild 级联并入音频实例 destroy，不再静默。
 // 类型分派/协议映射/配置构造/HLS 直连解析/清单改写/fatal 决策为纯函数导出（单测直测；
 // jsdom 无法真渲染 ArtPlayer，真实播放 E2E 留 T7）。
-import { getHexFallbackRenderer, getRemoteBase, SESSION_LAST_SERVER_KEY, showErrorCard } from '@bhxch/vviewer-core';
+import {
+  errorCardOpenAsHexText,
+  errorCardRetryText,
+  getHexFallbackRenderer,
+  getRemoteBase,
+  SESSION_LAST_SERVER_KEY,
+  showErrorCard
+} from '@bhxch/vviewer-core';
 import type { ErrorCardAction } from '@bhxch/vviewer-core';
 import type { Option } from 'artplayer';
 import type Artplayer from 'artplayer';
@@ -283,6 +290,52 @@ export function videoErrorMessage(code: number | null | undefined): string {
   }
 }
 
+// ---------- 媒体播放失败文案族注入缝（i18n：包内保持零 i18n 依赖） ----------
+//
+// 形态照 vviewer-core dispatch/errorRenderer.ts 的错误卡文案族缝：包内**英文缺省**
+// + `setXxxText(getter | null)` setter 缝 + 稳定访问函数；apps/web 与 apps/vscode
+// **两端各注入各自目录值**（包内英文只是独立消费方的缺省，对齐 frontend-conventions
+// §5 边界⑥）。zh 目录值与被替换的中文字面量**逐字节等价**（§3.2）→ zh locale 渲染
+// 输出零变化，既有 e2e 中文锚不翻。
+//
+// 范围（spec M1）：本族只收**错误卡内**的句式（detail 的前缀）。{message} 代入的是
+// 运行期错误 message（`videoErrorMessage(code)` 的映射文案 / HLS fatal 文案）——属
+// 包内错误 message 族，遗留 L1（与 core 的 remote/compute message 族、render-text 的
+// 图表失败原因 message 族同口径），本族只 i18n 化句式不 i18n 化 message 本体。
+//
+// 缝归属：本包与 vviewer-core / vviewer-render-text / vviewer-markdown 是**并列包**，
+// 缝**不共用**（各有各的 setter）——见 spec §8.4「缝的分包归属」条。
+
+const MEDIA_PLAYBACK_FAILED_TEXT_DEFAULT = (message: string): string =>
+  `Unable to play this media: ${message}`;
+let mediaPlaybackFailedTextImpl: (message: string) => string = MEDIA_PLAYBACK_FAILED_TEXT_DEFAULT;
+
+/** 媒体播放失败文案（detail = 句式 + 运行期错误 message）。 */
+export function mediaPlaybackFailedText(message: string): string {
+  return mediaPlaybackFailedTextImpl(message);
+}
+
+/** 注入媒体播放失败文案 getter（传 null 恢复缺省）。 */
+export function setMediaPlaybackFailedText(getter: ((message: string) => string) | null): void {
+  mediaPlaybackFailedTextImpl = getter ?? MEDIA_PLAYBACK_FAILED_TEXT_DEFAULT;
+}
+
+// 同族的第二处静态错误卡文案（本地 m3u8 不可播放 → throw → dispatcher 错误卡 detail）：
+// 与媒体播放失败文案同形态（包内英文缺省 + 注入缝），同族同处置。
+const LOCAL_HLS_UNSUPPORTED_TEXT_DEFAULT = (): string =>
+  'Playing local HLS (m3u8) files is not supported: open this file through a connected server';
+let localHlsUnsupportedTextImpl: () => string = LOCAL_HLS_UNSUPPORTED_TEXT_DEFAULT;
+
+/** 本地 m3u8 不可播放文案（av render throw → 错误卡 detail）。 */
+export function localHlsUnsupportedText(): string {
+  return localHlsUnsupportedTextImpl();
+}
+
+/** 注入本地 m3u8 不可播放文案 getter（传 null 恢复缺省）。 */
+export function setLocalHlsUnsupportedText(getter: (() => string) | null): void {
+  localHlsUnsupportedTextImpl = getter ?? LOCAL_HLS_UNSUPPORTED_TEXT_DEFAULT;
+}
+
 /** hls.js loader：仅在 .m3u8 时动态 import（可选依赖不进主包）；装配失败 notice 提示并吞异常，
  * 运行期 fatal 按 hlsFatalDecision 决策（重试上限），终态经 onFatal 升级错误卡片。
  * pLoader 为改写 loader：清单/子清单文本中的相对分片在响应期改写为 /api/file 绝对地址 */
@@ -367,7 +420,7 @@ export const avRenderer: Renderer = {
     // 消除「静默挂起」（错误卡片由 dispatcher catch 统一呈现）
     const hlsDirect = det.ext === 'm3u8' ? resolveHlsDirect(source) : null;
     if (det.ext === 'm3u8' && !hlsDirect) {
-      throw new Error('本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件');
+      throw new Error(localHlsUnsupportedText());
     }
 
     // ---------- BUG-14：运行期错误 → 统一错误卡片（重试/降级查看） ----------
@@ -389,7 +442,9 @@ export const avRenderer: Renderer = {
     const buildActions = (): ErrorCardAction[] => {
       const actions: ErrorCardAction[] = [
         {
-          label: '重试',
+          // 动作钮文案走 core 已有的错误卡族缝（与 dispatcher 级错误卡同源，
+          // 免二次定义同义文案）；core 缺省英文，两端恒注入各自目录值
+          label: errorCardRetryText(),
           onClick: () => {
             // 重跑本渲染器 render（自持闭包）；再失败转新错误卡片（按钮随重建，信息不丢）
             avRenderer.render(buffer, target, source, det)
@@ -404,8 +459,9 @@ export const avRenderer: Renderer = {
       const hex = getHexFallbackRenderer();
       if (hex) {
         actions.push({
-          // label 与 dispatch 级 open-as 动作统一（C 项口径：「降级查看」已更名）
-          label: '以 hex 打开',
+          // label 与 dispatch 级 open-as 动作统一（C 项口径：「降级查看」已更名）；
+          // 文案走 core 的错误卡族缝（zh 目录值与被替换的字面量逐字节等价）
+          label: errorCardOpenAsHexText(),
           onClick: () => {
             release(); // 先释放播放器资源（blob/worker），再以 hex 渲染原始字节（当前为原始字节视图）
             Promise.resolve(hex.render(buffer, target, source, det))
@@ -423,7 +479,7 @@ export const avRenderer: Renderer = {
       if (cardShown) return; // 首错收口：HLS fatal 已出卡片时，后续 video error 不再双报
       cardShown = true;
       release(); // 摘除黑屏容器并释放播放器资源，错误卡片随即替换
-      showErrorCard(target, `无法播放此媒体：${message}`, source, { actions: buildActions() });
+      showErrorCard(target, mediaPlaybackFailedText(message), source, { actions: buildActions() });
     };
 
     if (playerKindOf(det.ext) === 'audio') {

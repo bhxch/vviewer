@@ -28,8 +28,8 @@ import {
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
 import { DEFAULT_KROKI_HOST, resolveDiagramType } from '@bhxch/vviewer-render-diagram';
 import { htmlRenderer } from '@bhxch/vviewer-render-text/html';
-import { imageRenderer } from '@bhxch/vviewer-render-media';
-import { avRenderer } from '@bhxch/vviewer-render-media/av';
+import { imageRenderer, setImageDecodeFailedText, setSvgParseFailedText } from '@bhxch/vviewer-render-media';
+import { avRenderer, setLocalHlsUnsupportedText, setMediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
 import { pdfRenderer } from '@bhxch/vviewer-render-doc';
 import { docxRenderer } from '@bhxch/vviewer-render-doc/docx';
 import { xlsxRenderer } from '@bhxch/vviewer-render-doc/xlsx';
@@ -129,6 +129,21 @@ setDiagramOversizeCardDetailText((size) => t('errors.card.diagramOversizeDetail'
 // （故键名与 render-text 的 degraded* 区分）。
 setMarkdownDegradedCardTitleText(() => t('errors.card.mdDegradedTitle'));
 setMarkdownDegradedCardDetailText((size) => t('errors.card.mdDegradedDetail', { size }));
+
+// render-media 错误卡族文案注入（i18n Task 24 域 render-media，errors 域）：图片解码
+// 失败文案（throw 与超时兜底卡双点同源）、媒体播放失败 detail 的句式、SVG 解析失败与
+// 本地 m3u8 不可播放两处静态错误卡文案，此前是包内中文字面量——现改为「包内英文缺省 +
+// 注入缝」，本块注入 zh/en 目录值（getter 形态 → 构造时刻现取当下 locale）。zh 目录值
+// 与被替换的字面量逐字节等价 → zh locale 渲染输出零变化（既有 e2e 中文锚不翻）。
+// 运行期错误 message（videoErrorMessage 映射文案 / HLS fatal 文案）属包内错误 message
+// 族，遗留 L1，本族只 i18n 化句式不 i18n 化 message 本体。
+// 缝归属：render-media 与 core / render-text / markdown 是并列包，各有各的 setter，缝
+// 不共用。媒体错误卡的动作钮文案沿用 core 已有的错误卡族缝（与 dispatcher 级错误卡
+// 同源，不二次定义同义文案）。
+setImageDecodeFailedText(() => t('errors.card.mediaDecodeFailed'));
+setMediaPlaybackFailedText((message) => t('errors.card.mediaPlaybackFailed', { message }));
+setSvgParseFailedText(() => t('errors.card.svgParseFailed'));
+setLocalHlsUnsupportedText(() => t('errors.card.localHlsUnsupported'));
 
 /** 图表文件 server 分支的远端调用通道（DiagramFileRenderOpts.remoteCall 执行缝）：
  * md 管线同源的 computeRouter 描述缝（{url, headers}，与 setDiagramOptions 注入点

@@ -1,8 +1,63 @@
-import { abortReadError, getHexFallbackRenderer, showErrorCard, type Encoding, type ErrorCardAction, type RenderedInstance, type Renderer } from '@bhxch/vviewer-core';
+import {
+  abortReadError,
+  errorCardOpenAsHexText,
+  errorCardRetryText,
+  getHexFallbackRenderer,
+  showErrorCard,
+  type Encoding,
+  type ErrorCardAction,
+  type RenderedInstance,
+  type Renderer
+} from '@bhxch/vviewer-core';
 
 /** 超时护栏（spec §4.2）：decode 挂死（异常大图/畸形编码）时按成功放行，迟到失败
  * 走渲染器内构兜底卡——不阻塞查看器主路径。 */
 const IMAGE_DECODE_TIMEOUT_MS = 10_000;
+
+// ---------- 图片解码失败文案族注入缝（i18n：包内保持零 i18n 依赖） ----------
+//
+// 形态照 vviewer-core dispatch/errorRenderer.ts 的错误卡文案族缝：包内**英文缺省**
+// + `setXxxText(getter | null)` setter 缝 + 稳定访问函数；apps/web 与 apps/vscode
+// **两端各注入各自目录值**（包内英文只是独立消费方的缺省，对齐 frontend-conventions
+// §5 边界⑥）。zh 目录值与被替换的中文字面量**逐字节等价**（§3.2）→ zh locale 渲染
+// 输出零变化，既有 e2e 中文锚不翻。
+//
+// **双点同源**（spec E16）：解码校验失败的 throw（本文件下方 `throw new Error(...)`，
+// message 经 dispatcher catch 原样上屏 → 错误卡 detail）与超时护栏的迟到兜底卡
+// 是**同一句话**——两处必须同源，故只留一个访问函数、两处共用（漏改任一处，
+// I18N-08 的「错误卡无 CJK」断言必红）。
+//
+// 缝归属：本包与 vviewer-core / vviewer-render-text / vviewer-markdown 是**并列包**，
+// 缝**不共用**（各有各的 setter）——见 spec §8.4「缝的分包归属」条。
+
+const IMAGE_DECODE_FAILED_TEXT_DEFAULT = (): string =>
+  'Image decoding failed: data is corrupted or the format is not supported';
+let imageDecodeFailedTextImpl: () => string = IMAGE_DECODE_FAILED_TEXT_DEFAULT;
+
+/** 图片解码失败文案（解码校验失败 → 错误卡 detail；throw 与兜底卡共用）。 */
+export function imageDecodeFailedText(): string {
+  return imageDecodeFailedTextImpl();
+}
+
+/** 注入图片解码失败文案 getter（传 null 恢复缺省）。 */
+export function setImageDecodeFailedText(getter: (() => string) | null): void {
+  imageDecodeFailedTextImpl = getter ?? IMAGE_DECODE_FAILED_TEXT_DEFAULT;
+}
+
+// 同族的第二处静态错误卡文案（SVG 消毒解析失败 → throw → dispatcher 错误卡 detail）：
+// 与解码失败文案同形态（包内英文缺省 + 注入缝），同族同处置。
+const SVG_PARSE_FAILED_TEXT_DEFAULT = (): string => 'SVG parsing failed';
+let svgParseFailedTextImpl: () => string = SVG_PARSE_FAILED_TEXT_DEFAULT;
+
+/** SVG 解析失败文案（sanitizeSvg throw → 错误卡 detail）。 */
+export function svgParseFailedText(): string {
+  return svgParseFailedTextImpl();
+}
+
+/** 注入 SVG 解析失败文案 getter（传 null 恢复缺省）。 */
+export function setSvgParseFailedText(getter: (() => string) | null): void {
+  svgParseFailedTextImpl = getter ?? SVG_PARSE_FAILED_TEXT_DEFAULT;
+}
 
 type DecodeOutcome = { kind: 'ok' } | { kind: 'failed' } | { kind: 'timeout' } | { kind: 'aborted' };
 
@@ -48,7 +103,7 @@ export function sanitizeSvg(svgText: string): string {
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
   const svg = doc.documentElement;
   if (svg.nodeName === 'parsererror' || svg.getElementsByTagName('parsererror').length) {
-    throw new Error('SVG 解析失败');
+    throw new Error(svgParseFailedText());
   }
   for (const el of [...svg.querySelectorAll('script, foreignObject')]) el.remove();
 
@@ -294,7 +349,7 @@ export const imageRenderer: Renderer = {
     }
     if (outcome.kind === 'failed') {
       URL.revokeObjectURL(url);
-      throw new Error('图片解码失败：数据损坏或格式不支持');
+      throw new Error(imageDecodeFailedText());
     }
     const lateGuard = outcome.kind === 'timeout';
     wrap.append(img);
@@ -317,7 +372,9 @@ export const imageRenderer: Renderer = {
     const buildActions = (): ErrorCardAction[] => {
       const actions: ErrorCardAction[] = [
         {
-          label: '重试',
+          // 动作钮文案走 core 已有的错误卡族缝（与 dispatcher 级错误卡同源，
+          // 免二次定义同义文案）；core 缺省英文，两端恒注入各自目录值
+          label: errorCardRetryText(),
           onClick: () => {
             imageRenderer.render(buffer, target, source, det)
               .then(takeOver)
@@ -331,7 +388,8 @@ export const imageRenderer: Renderer = {
       const hex = getHexFallbackRenderer();
       if (hex) {
         actions.push({
-          label: '以 hex 打开',
+          // 同上：动作钮文案走 core 的错误卡族缝（zh 目录值与被替换的字面量逐字节等价）
+          label: errorCardOpenAsHexText(),
           onClick: () => {
             detachImage();
             Promise.resolve(hex.render(buffer, target, source, det))
@@ -351,7 +409,7 @@ export const imageRenderer: Renderer = {
         cardShown = true;
         detach();
         detachImage();
-        showErrorCard(target, '图片解码失败：数据损坏或格式不支持', source, { actions: buildActions() });
+        showErrorCard(target, imageDecodeFailedText(), source, { actions: buildActions() });
       });
     }
     // BUG-04（SHELL-12 验收）：图片状态栏/属性面板至少含大小与编码——det.encoding

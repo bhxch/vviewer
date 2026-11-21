@@ -14,9 +14,13 @@ import {
   hlsFatalDecision,
   manifestPathOf,
   mediaMimeOf,
+  mediaPlaybackFailedText,
+  localHlsUnsupportedText,
+  setLocalHlsUnsupportedText,
   playerKindOf,
   resolveHlsDirect,
   rewriteHlsManifest,
+  setMediaPlaybackFailedText,
   streamProtocolOf,
   videoErrorMessage
 } from '../src/av';
@@ -315,9 +319,9 @@ describe('avRenderer', () => {
     el!.dispatchEvent(new Event('error'));
     const card = target.querySelector('.vv-error-card');
     expect(card, '解码失败应出错误卡片').not.toBeNull();
-    expect(card!.querySelector('.vv-error-detail')!.textContent).toContain('无法播放此媒体');
+    expect(card!.querySelector('.vv-error-detail')!.textContent).toContain('Unable to play this media');
     expect(card!.querySelector('.vv-error-detail')!.textContent).toContain('MEDIA_ERR_SRC_NOT_SUPPORTED');
-    expect([...card!.querySelectorAll('.vv-error-action')].map((b) => b.textContent)).toContain('重试');
+    expect([...card!.querySelectorAll('.vv-error-action')].map((b) => b.textContent)).toContain('Retry');
     // 首错收口：二次 error 不重弹（cardShown guard）——卡片仍恰一张
     el!.dispatchEvent(new Event('error'));
     expect(target.querySelectorAll('.vv-error-card').length).toBe(1);
@@ -415,5 +419,112 @@ describe('avRenderer extensions：.mpeg/.weba 绑定', () => {
     expect(registry.byExtension('MPEG')?.id).toBe('av');
     expect(registry.byExtension('weba')?.id).toBe('av');
     expect(registry.byExtension('WEBA')?.id).toBe('av');
+  });
+});
+
+// ---------- 媒体播放失败文案族注入缝（i18n：包内英文缺省 + 复位语义） ----------
+//
+// 双面契约（frontend-conventions §5 边界⑥）：包单测锚**包内英文缺省**，app 侧注入链
+// 渲染由 apps/web（装配点 viewer.ts）与 apps/vscode（assemble.ts）承接——两端各注入
+// 各自目录值，zh 目录值与被替换的中文字面量逐字节等价（§3.2）→ zh locale 渲染输出
+// 零变化（既有 e2e 中文锚不翻）。
+// 本块另钉「传 null 恢复缺省」——注入缝的复位语义（否则一次注入后包内测试全被污染）。
+describe('媒体播放失败文案族注入缝（包内英文缺省 + 复位语义）', () => {
+  let urlCreate: ReturnType<typeof vi.fn>;
+  let urlRevoke: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    urlCreate = vi.fn(() => 'blob:mock');
+    urlRevoke = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { value: urlCreate, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: urlRevoke, configurable: true });
+  });
+  afterEach(() => {
+    setMediaPlaybackFailedText(null);
+    delete (URL as unknown as { createObjectURL?: unknown }).createObjectURL;
+    delete (URL as unknown as { revokeObjectURL?: unknown }).revokeObjectURL;
+  });
+  function fakeSource(name: string): FileSource {
+    return {
+      storeId: 'localfiles:samples', storeLabel: 'samples', path: name, name,
+      store: { id: 'x', displayName: () => 'x', listChildren: async () => [], read: async () => new Uint8Array() }
+    };
+  }
+  /** 音频分支触发一次 error → 内构错误卡（首错收口） */
+  async function renderErrorCard(target: HTMLElement): Promise<HTMLElement> {
+    await avRenderer.render(new Uint8Array(8), target, fakeSource('broken.mp3'), { ext: 'mp3' } as never);
+    const el = target.querySelector('audio')!;
+    Object.defineProperty(el, 'error', { value: { code: 4 }, configurable: true });
+    el.dispatchEvent(new Event('error'));
+    return target.querySelector('.vv-error-card')!;
+  }
+
+  it('缺省为包内英文（独立消费方拿英文；apps/web 与 apps/vscode 恒注入目录值）', () => {
+    expect(mediaPlaybackFailedText('boom')).toBe('Unable to play this media: boom');
+  });
+
+  it('注入 getter 后取注入值（app 注入链渲染的核）；传 null 恢复英文缺省', () => {
+    setMediaPlaybackFailedText((message) => `无法播放此媒体：${message}`);
+    expect(mediaPlaybackFailedText('boom')).toBe('无法播放此媒体：boom');
+
+    setMediaPlaybackFailedText(null);
+    expect(mediaPlaybackFailedText('boom')).toBe('Unable to play this media: boom');
+  });
+
+  it('错误卡 detail 取注入值（缺省英文 → 注入后中文）；运行期 message 本体不 i18n 化', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+
+    // 缺省：包内英文（未注入时）；{message} 仍是包内映射文案（L1 遗留，不在本族）
+    const card = await renderErrorCard(target);
+    expect(card.querySelector('.vv-error-detail')!.textContent).toContain('Unable to play this media: ');
+    expect(card.querySelector('.vv-error-detail')!.textContent).toContain('MEDIA_ERR_SRC_NOT_SUPPORTED');
+
+    // 注入：目录值上屏（zh 目录值与被替换的中文字面量逐字节等价）
+    setMediaPlaybackFailedText((message) => `无法播放此媒体：${message}`);
+    const injected = await renderErrorCard(target);
+    expect(injected.querySelector('.vv-error-detail')!.textContent).toContain('无法播放此媒体：');
+    expect(injected.querySelector('.vv-error-detail')!.textContent).toContain('MEDIA_ERR_SRC_NOT_SUPPORTED');
+    target.remove();
+  });
+});
+
+// ---------- 本地 m3u8 不可播放文案族注入缝（同族第二处静态错误卡文案） ----------
+describe('本地 m3u8 不可播放文案族注入缝（包内英文缺省 + 复位语义）', () => {
+  afterEach(() => {
+    setLocalHlsUnsupportedText(null);
+  });
+
+  it('缺省为包内英文（独立消费方拿英文；apps/web 与 apps/vscode 恒注入目录值）', () => {
+    expect(localHlsUnsupportedText()).toBe(
+      'Playing local HLS (m3u8) files is not supported: open this file through a connected server'
+    );
+  });
+
+  it('注入 getter 后取注入值；传 null 恢复英文缺省', () => {
+    setLocalHlsUnsupportedText(() => '本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件');
+    expect(localHlsUnsupportedText()).toBe(
+      '本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件'
+    );
+
+    setLocalHlsUnsupportedText(null);
+    expect(localHlsUnsupportedText()).toContain('Playing local HLS (m3u8) files is not supported');
+  });
+
+  it('本地 m3u8 → render throw 注入值（错误卡 detail 的文案来源）', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    const source: FileSource = {
+      storeId: 'localfiles:samples', storeLabel: 'samples', path: 'a.m3u8', name: 'a.m3u8',
+      store: { id: 'x', displayName: () => 'x', listChildren: async () => [], read: async () => new Uint8Array() }
+    };
+    await expect(
+      avRenderer.render(new Uint8Array(8), target, source, { ext: 'm3u8' } as never)
+    ).rejects.toThrow('Playing local HLS (m3u8) files is not supported');
+
+    setLocalHlsUnsupportedText(() => '本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件');
+    await expect(
+      avRenderer.render(new Uint8Array(8), target, source, { ext: 'm3u8' } as never)
+    ).rejects.toThrow('本地文件的 HLS（m3u8）暂不支持播放');
+    target.remove();
   });
 });

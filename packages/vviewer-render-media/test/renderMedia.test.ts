@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { FileSource, RenderedInstance } from '@bhxch/vviewer-core';
 import { isAbortError } from '@bhxch/vviewer-core';
-import { imageRenderer, sanitizeSvg } from '../src/image';
+import { imageRenderer, sanitizeSvg, imageDecodeFailedText, setImageDecodeFailedText, svgParseFailedText, setSvgParseFailedText } from '../src/image';
 
 describe('sanitizeSvg', () => {
   it('strips scripts, event handlers, external refs', () => {
@@ -83,13 +83,13 @@ describe('imageRenderer 解码校验（BUG-53）', () => {
     return el;
   };
 
-  it('decode() reject → render throw「图片解码失败」+ blob 已 revoke + DOM 未污染', async () => {
+  it('decode() reject → render throw「Image decoding failed」（包内英文缺省）+ blob 已 revoke + DOM 未污染', async () => {
     (HTMLImageElement.prototype as { decode?: unknown }).decode = () => Promise.reject(new DOMException('bad', 'EncodingError'));
     const target = document.createElement('div');
     document.body.append(target);
     await expect(
       imageRenderer.render(new Uint8Array(8), target, fakeSource('broken.jpg'), { ext: 'jpg' } as never)
-    ).rejects.toThrow('图片解码失败');
+    ).rejects.toThrow('Image decoding failed');
     expect(revoke).toHaveBeenCalledTimes(1);
     expect(target.querySelector('.vv-image'), '校验失败不得污染 DOM').toBeNull();
   });
@@ -158,12 +158,12 @@ describe('imageRenderer 解码校验（BUG-53）', () => {
     (target.querySelector('.vv-image img') as HTMLImageElement).dispatchEvent(new Event('error'));
     const card = target.querySelector('.vv-error-card');
     expect(card, '迟到失败应出兜底卡').not.toBeNull();
-    expect(card!.querySelector('.vv-error-detail')!.textContent).toContain('图片解码失败');
-    expect([...card!.querySelectorAll('.vv-error-action')].map((b) => b.textContent)).toContain('重试');
+    expect(card!.querySelector('.vv-error-detail')!.textContent).toContain('Image decoding failed');
+    expect([...card!.querySelectorAll('.vv-error-action')].map((b) => b.textContent)).toContain('Retry');
     expect(
       [...card!.querySelectorAll('.vv-error-action')].map((b) => b.textContent),
-      'hex 未注册：兜底卡不出现以 hex 打开（ledger 负断言）'
-    ).not.toContain('以 hex 打开');
+      'hex 未注册：兜底卡不出现 Open as hex（ledger 负断言）'
+    ).not.toContain('Open as hex');
     instance.destroy();
   });
 
@@ -193,5 +193,118 @@ describe('imageRenderer 解码校验（BUG-53）', () => {
     instance.destroy();
     captured!.dispatchEvent(new Event('error'));
     expect(t.querySelector('.vv-error-card'), 'destroy 后不再画卡').toBeNull();
+  });
+});
+
+// ---------- 图片解码失败文案族注入缝（i18n：包内英文缺省 + 复位语义） ----------
+//
+// 双面契约（frontend-conventions §5 边界⑥）：包单测锚**包内英文缺省**，app 侧注入链
+// 渲染由 apps/web（装配点 viewer.ts）与 apps/vscode（assemble.ts）承接——两端各注入
+// 各自目录值，zh 目录值与被替换的中文字面量逐字节等价（§3.2）→ zh locale 渲染输出
+// 零变化（既有 e2e 中文锚不翻）。
+// 本块另钉「传 null 恢复缺省」——注入缝的复位语义（否则一次注入后包内测试全被污染）。
+describe('图片解码失败文案族注入缝（包内英文缺省 + 复位语义）', () => {
+  const create = vi.fn(() => 'blob:mock-seam');
+  const revoke = vi.fn();
+  beforeEach(() => {
+    create.mockClear();
+    revoke.mockClear();
+    Object.defineProperty(URL, 'createObjectURL', { value: create, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revoke, configurable: true });
+  });
+  afterEach(() => {
+    setImageDecodeFailedText(null);
+    if (vi.isFakeTimers()) vi.useRealTimers();
+    vi.restoreAllMocks();
+    delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
+    document.body.innerHTML = '';
+  });
+  function fakeSource(name: string): FileSource {
+    return {
+      storeId: 'localfiles:s', storeLabel: 's', path: name, name,
+      store: { id: 'x', displayName: () => 'x', listChildren: async () => [], read: async () => new Uint8Array() }
+    };
+  }
+
+  it('缺省为包内英文（独立消费方拿英文；apps/web 与 apps/vscode 恒注入目录值）', () => {
+    expect(imageDecodeFailedText()).toBe(
+      'Image decoding failed: data is corrupted or the format is not supported'
+    );
+  });
+
+  it('注入 getter 后取注入值（app 注入链渲染的核）；传 null 恢复英文缺省', () => {
+    setImageDecodeFailedText(() => '图片解码失败：数据损坏或格式不支持');
+    expect(imageDecodeFailedText()).toBe('图片解码失败：数据损坏或格式不支持');
+
+    setImageDecodeFailedText(null);
+    expect(imageDecodeFailedText()).toBe(
+      'Image decoding failed: data is corrupted or the format is not supported'
+    );
+  });
+
+  // spec E16：throw 面（解码校验失败 → dispatcher catch 上屏）与兜底卡面（超时护栏的
+  // 迟到 error → 渲染器内构卡）是**同一句话**——两处必须同源（漏改任一处，I18N-08 的
+  // 「错误卡无 CJK」断言必红）。
+  it('双点同源：throw 的 message 与超时兜底卡的 detail 同一句，且随注入值同步', async () => {
+    vi.useFakeTimers();
+    const target = document.createElement('div');
+    document.body.append(target);
+
+    // ① throw 面：解码校验失败 → render reject，message 即错误卡 detail 文案
+    (HTMLImageElement.prototype as { decode?: unknown }).decode = () => Promise.reject(new DOMException('bad', 'EncodingError'));
+    const thrown = await imageRenderer
+      .render(new Uint8Array(8), target, fakeSource('broken.jpg'), { ext: 'jpg' } as never)
+      .then(() => null, (e: unknown) => (e as Error).message);
+    expect(thrown).toBe(imageDecodeFailedText());
+
+    // ② 兜底卡面：超时放行后迟到 error → 渲染器内构卡，detail 与 throw 面同一句
+    (HTMLImageElement.prototype as { decode?: unknown }).decode = () => new Promise(() => {});
+    const p = imageRenderer.render(new Uint8Array(8), target, fakeSource('slow.png'), { ext: 'png' } as never);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const instance = await p;
+    (target.querySelector('.vv-image img') as HTMLImageElement).dispatchEvent(new Event('error'));
+    const detail = target.querySelector('.vv-error-card .vv-error-detail')?.textContent;
+    expect(detail, '兜底卡 detail 与 throw 面同源').toBe(thrown);
+    instance.destroy();
+
+    // ③ 注入后两面同步取注入值（app 注入链渲染的核）
+    setImageDecodeFailedText(() => '图片解码失败：数据损坏或格式不支持');
+    (HTMLImageElement.prototype as { decode?: unknown }).decode = () => Promise.reject(new DOMException('bad', 'EncodingError'));
+    const injectedThrown = await imageRenderer
+      .render(new Uint8Array(8), target, fakeSource('broken.jpg'), { ext: 'jpg' } as never)
+      .then(() => null, (e: unknown) => (e as Error).message);
+    expect(injectedThrown).toBe('图片解码失败：数据损坏或格式不支持');
+  });
+});
+
+// ---------- SVG 解析失败文案族注入缝（同族第二处静态错误卡文案） ----------
+describe('SVG 解析失败文案族注入缝（包内英文缺省 + 复位语义）', () => {
+  afterEach(() => {
+    setSvgParseFailedText(null);
+  });
+
+  it('缺省为包内英文（独立消费方拿英文；apps/web 与 apps/vscode 恒注入目录值）', () => {
+    expect(svgParseFailedText()).toBe('SVG parsing failed');
+  });
+
+  it('注入 getter 后取注入值；传 null 恢复英文缺省', () => {
+    setSvgParseFailedText(() => 'SVG 解析失败');
+    expect(svgParseFailedText()).toBe('SVG 解析失败');
+
+    setSvgParseFailedText(null);
+    expect(svgParseFailedText()).toBe('SVG parsing failed');
+  });
+
+  it('sanitizeSvg 解析失败 → throw 注入值（错误卡 detail 的文案来源）', () => {
+    // 缺省：包内英文
+    expect(() => sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg">')).toThrow('SVG parsing failed');
+
+    // 注入：目录值上屏（zh 目录值与被替换的中文字面量逐字节等价）
+    setSvgParseFailedText(() => 'SVG 解析失败');
+    expect(() => sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg">')).toThrow('SVG 解析失败');
+
+    // 复位：回到包内英文缺省
+    setSvgParseFailedText(null);
+    expect(() => sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg">')).toThrow('SVG parsing failed');
   });
 });

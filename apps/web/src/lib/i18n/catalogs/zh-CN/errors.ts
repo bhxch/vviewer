@@ -58,6 +58,19 @@ export const messages = {
   'errors.card.mdDegradedDetail':
     '文件超过 {size}MB，富文本渲染已跳过（避免长时间阻塞），已降级为纯文本视图。',
 
+  // —— 错误卡族 · render-media 域（errors.card.media*：图片解码失败 / 媒体播放失败）——
+  // 包内形态：@bhxch/vviewer-render-media 零 i18n 依赖，包内英文缺省 + 注入缝
+  // （apps/web 装配时经 viewer.ts 注入 getter，构造时刻现取当下 locale）。本目录值与
+  // 被替换的包内中文字面量**逐字节等价**（frontend-conventions §3.2）→ zh locale 渲染
+  // 输出零变化，既有 e2e 中文锚不翻。{message} = 运行期错误 message（videoErrorMessage
+  // 映射文案 / HLS fatal 文案），属包内错误 message 族，遗留 L1——本域只 i18n 化句式
+  // 不 i18n 化 message 本体。
+  'errors.card.mediaDecodeFailed': '图片解码失败：数据损坏或格式不支持',
+  'errors.card.mediaPlaybackFailed': '无法播放此媒体：{message}',
+  'errors.card.svgParseFailed': 'SVG 解析失败',
+  'errors.card.localHlsUnsupported':
+    '本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件',
+
   // —— 高亮链（errors.highlight.*：computeResult 兜底 / highlightClient /
   //    highlightRouter 远程高亮错误）——
   'errors.highlight.remoteFailed': '远程高亮失败',

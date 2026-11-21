@@ -9,7 +9,7 @@
 // code → markdown → html → image → av → pdf → hex → jsonl → generated 兜底。
 //
 // **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
-// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 10）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑩⑪ 两个渲染包的 worker URL 缝。
+// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 10）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝。
 // 返回值里的 `seams` 暴露本层注入的函数，供单测逐条断言（getter 形态比对）。
 import {
   createDispatcher,
@@ -54,6 +54,8 @@ import {
   type ResolveRemoteBase
 } from '@bhxch/vviewer-markdown';
 import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
+import { setImageDecodeFailedText, setSvgParseFailedText } from '@bhxch/vviewer-render-media';
+import { setLocalHlsUnsupportedText, setMediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
 import { preferModernBuild, setPdfWorkerUrlProvider } from '@bhxch/vviewer-render-doc';
 import { setHexWorkerUrlProvider } from '@bhxch/vviewer-render-binary';
 import { allowRemoteOf, resolveDiagramMode, resolveDiagramRenderer } from './diagramGate';
@@ -110,6 +112,11 @@ export interface InjectedSeams {
   /** 错误卡族 · markdown 域（超大输入降级为纯文本视图的提示卡标题 / detail） */
   markdownDegradedCardTitleText: () => string;
   markdownDegradedCardDetailText: (size: number) => string;
+  /** 错误卡族 · render-media 域（图片解码失败文案 / 媒体播放失败 detail 句式 / SVG 解析失败 / 本地 m3u8 不可播放） */
+  mediaDecodeFailedText: () => string;
+  mediaPlaybackFailedText: (message: string) => string;
+  svgParseFailedText: () => string;
+  localHlsUnsupportedText: () => string;
   pdfWorkerUrlProvider: () => string;
   hexWorkerUrlProvider: () => string;
 }
@@ -236,6 +243,21 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   setMarkdownDegradedCardTitleText(markdownDegradedCardTitleText);
   setMarkdownDegradedCardDetailText(markdownDegradedCardDetailText);
 
+  // ⑨'''' 错误卡族 · render-media 域（图片解码失败文案——throw 与超时兜底卡双点同源；
+  // 媒体播放失败 detail 句式；SVG 解析失败；本地 m3u8 不可播放）：包内英文缺省 + 注入
+  // 缝，扩展恒注入本目录值（两端各自目录——apps/web 与扩展不共用）。运行期错误 message
+  // （videoErrorMessage 映射文案 / HLS fatal 文案）属包内错误 message 族，遗留 L1，本族
+  // 只 i18n 化句式。
+  const mediaDecodeFailedText = () => deps.text('errors.card.mediaDecodeFailed');
+  const mediaPlaybackFailedText = (message: string) =>
+    deps.text('errors.card.mediaPlaybackFailed', { message });
+  const svgParseFailedText = () => deps.text('errors.card.svgParseFailed');
+  const localHlsUnsupportedText = () => deps.text('errors.card.localHlsUnsupported');
+  setImageDecodeFailedText(mediaDecodeFailedText);
+  setMediaPlaybackFailedText(mediaPlaybackFailedText);
+  setSvgParseFailedText(svgParseFailedText);
+  setLocalHlsUnsupportedText(localHlsUnsupportedText);
+
   // ⑩ pdfjs worker URL（双分支按能力选支——选支在 webview 侧：worker 与主模块同构建）
   const pdfWorkerUrlProvider = () =>
     preferModernBuild() ? deps.assets.pdfWorkerModernUrl : deps.assets.pdfWorkerLegacyUrl;
@@ -275,6 +297,10 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
       diagramOversizeCardDetailText,
       markdownDegradedCardTitleText,
       markdownDegradedCardDetailText,
+      mediaDecodeFailedText,
+      mediaPlaybackFailedText,
+      svgParseFailedText,
+      localHlsUnsupportedText,
       pdfWorkerUrlProvider,
       hexWorkerUrlProvider
     }

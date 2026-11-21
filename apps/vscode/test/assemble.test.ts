@@ -30,6 +30,8 @@ import {
   diagramOversizeCardDetailText,
   diagramOversizeCardTitleText
 } from '@bhxch/vviewer-render-text/diagramFile';
+import { imageDecodeFailedText, svgParseFailedText } from '@bhxch/vviewer-render-media';
+import { localHlsUnsupportedText, mediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
 import { assembleViewer, type AssembleDeps } from '../src/webview/assemble';
 import { createSingleFileSource } from '../src/webview/store';
 import { DEFAULT_WEBVIEW_SETTINGS, type AssetUris } from '../src/host/protocol';
@@ -211,6 +213,20 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     expect(seams.markdownDegradedCardTitleText()).toBe('t:errors.card.mdDegradedTitle');
     expect(markdownDegradedCardDetailText(20)).toBe(seams.markdownDegradedCardDetailText(20));
     expect(seams.markdownDegradedCardDetailText(20)).toBe('t:errors.card.mdDegradedDetail');
+  });
+
+  // ⑨'''' render-media 错误卡族文案缝（i18n Task 24 域 render-media）：包内英文缺省 +
+  // 注入缝，扩展恒注入本目录值——断言「注入后取到目录值」（不接即扩展侧回落英文缺省）。
+  it('⑨4 render-media 错误卡族文案缝（注入后取到扩展目录值）', () => {
+    const { seams } = assembleViewer(makeDeps());
+    expect(imageDecodeFailedText()).toBe(seams.mediaDecodeFailedText());
+    expect(seams.mediaDecodeFailedText()).toBe('t:errors.card.mediaDecodeFailed');
+    expect(mediaPlaybackFailedText('boom')).toBe(seams.mediaPlaybackFailedText('boom'));
+    expect(seams.mediaPlaybackFailedText('boom')).toBe('t:errors.card.mediaPlaybackFailed');
+    expect(svgParseFailedText()).toBe(seams.svgParseFailedText());
+    expect(seams.svgParseFailedText()).toBe('t:errors.card.svgParseFailed');
+    expect(localHlsUnsupportedText()).toBe(seams.localHlsUnsupportedText());
+    expect(seams.localHlsUnsupportedText()).toBe('t:errors.card.localHlsUnsupported');
   });
 
   it('⑩ setPdfWorkerUrlProvider（注入后取到 worker URL——不接即 pdf 渲染死）', () => {
