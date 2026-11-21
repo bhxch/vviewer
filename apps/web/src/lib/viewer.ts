@@ -1,4 +1,4 @@
-import { createRegistry, createDispatcher, GENERATED_EXTENSIONS, getRemoteBase, type Dispatcher, type Registry, type FileSource } from '@bhxch/vviewer-core';
+import { createRegistry, createDispatcher, GENERATED_EXTENSIONS, getRemoteBase, type Dispatcher, type Registry, type Renderer, type FileSource } from '@bhxch/vviewer-core';
 import { codeRenderer, attachHighlightRouter, setDegradedCardTitleText, setDegradedCardDetailText } from '@bhxch/vviewer-render-text';
 import {
   createDiagramFileRenderers,
@@ -7,6 +7,7 @@ import {
   setDiagramOversizeCardDetailText
 } from '@bhxch/vviewer-render-text/diagramFile';
 import { createForeignFileRenderers, NESTED_ATTACHMENT_STORE } from './foreignRenderers';
+import { withLocalizedLabel } from './rendererLabels';
 import { degradedViewLabel } from './degradedViewLabels';
 // markdown 渲染组合包（@bhxch/vviewer-markdown）：渲染器与注入缝的实现单源。装配语义
 // 与 render-text 转出口时期一致（render-text/markdown/* 现为对组合包的纯转出口）。
@@ -81,8 +82,22 @@ export { hasNonDiagramFence };
  * （id diagram-<type>），必须先于 codeRenderer 安装（generated 补空位铁律，见下）。
  * 计划 3 Task 2 追加（spec §6.3）：file-viewer 桥接第一波 10 组 41 扩展名 + 计划 4
  * Task 2 第二波 10 组 75 扩展名（jxl 不绑定，wasm 自 hex 转移；id foreign-<group>），
- * 同铁律下居 codeRenderer 之前（diagram 块之后）。 */
-export const registry: Registry = createRegistry();
+ * 同铁律下居 codeRenderer 之前（diagram 块之后）。
+ *
+ * 装配面包装：内置渲染器的 label 经目录键化（rendererLabels.ts——包内中文字面量
+ * → `get label()` getter 派生，zh 值逐字节等价、en 值给英文）。包装点定在 install
+ * 一处：装配语句序（diagram → foreign 桥接 → code → … → generated fallback）与
+ * 其源序锚零改动。label 消费点同源生效——错误卡 open-as 动作钮（「以 X 打开」
+ * 此前在 en 下渲染成「Open as HTML 预览」中英混排）、「打开方式」下拉、状态栏
+ * 渲染器指示器。未列入键表者（图表渲染器 / markdown / pdf / jsonl——label 已是
+ * 通行专名或英文）原样沿用包内 label。 */
+const rawRegistry = createRegistry();
+export const registry: Registry = {
+  ...rawRegistry,
+  install(renderer: Renderer): void {
+    rawRegistry.install(withLocalizedLabel(renderer));
+  }
+};
 
 // core dispatch 错误面兜底文案注入（Task 7 域 D，errors 域）：vviewer-core 保持零
 // i18n 依赖（依赖方向不反转），errorMessageOf 空文案兜底经注入缝从目录取值——

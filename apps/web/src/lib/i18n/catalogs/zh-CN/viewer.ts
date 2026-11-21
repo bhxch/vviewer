@@ -32,6 +32,19 @@ export const messages = {
   'viewer.renderer.foreign-drawing': 'Draw.io 图表',
   'viewer.renderer.foreign-midi': 'MIDI 音乐',
 
+  // —— registry label · 内置渲染器（viewer.renderer.*，id 即键尾；包内中文字面量
+  //    经目录键化——rendererLabels.ts 的 get label() getter 派生，zh 值与包内字面量
+  //    逐字节等价）——
+  'viewer.renderer.code': '代码/文本',
+  'viewer.renderer.html': 'HTML 预览',
+  'viewer.renderer.image': '图片',
+  'viewer.renderer.av': '音视频',
+  'viewer.renderer.docx': 'Word 文档（简化视图）',
+  'viewer.renderer.xlsx': 'Excel 表格（简化视图）',
+  'viewer.renderer.pptx': 'PowerPoint（文本提纲）',
+  'viewer.renderer.hex': '二进制',
+  'viewer.renderer.archive': '压缩包',
+
   // —— 打开方式候选面（viewer.openwith.*：状态栏浮层/MetaPanel 下拉/openWith.ts 首项）——
   'viewer.openwith.auto': '自动（按扩展名）',
   'viewer.openwith.more': '更多渲染器…',

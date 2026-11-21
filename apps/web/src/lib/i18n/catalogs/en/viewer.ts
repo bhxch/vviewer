@@ -29,6 +29,19 @@ export const messages = {
   'viewer.renderer.foreign-drawing': 'Draw.io diagrams',
   'viewer.renderer.foreign-midi': 'MIDI music',
 
+  // —— registry label · 内置渲染器（id 即键尾；包内中文字面量经目录键化——
+  //    rendererLabels.ts 的 get label() getter 派生。此前 en 下渲染出中文，
+  //    错误卡动作钮成「Open as HTML 预览」中英混排）——
+  'viewer.renderer.code': 'Code / Text',
+  'viewer.renderer.html': 'HTML preview',
+  'viewer.renderer.image': 'Image',
+  'viewer.renderer.av': 'Audio / Video',
+  'viewer.renderer.docx': 'Word document (simplified view)',
+  'viewer.renderer.xlsx': 'Excel spreadsheet (simplified view)',
+  'viewer.renderer.pptx': 'PowerPoint (text outline)',
+  'viewer.renderer.hex': 'Binary',
+  'viewer.renderer.archive': 'Archive',
+
   // —— 打开方式候选面 ——
   'viewer.openwith.auto': 'Auto (by extension)',
   'viewer.openwith.more': 'More renderers…',
