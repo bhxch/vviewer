@@ -8,8 +8,8 @@ import type { AddressInfo } from 'node:net';
 import { parseRoutes, resolveRoute, literalPrefix, type RouteRow } from './sw-route-helpers';
 
 /**
- * b-sw-runtime-cache —— SW 运行时缓存路由域（SWR-ROUTE-01~07 / SWR-TABLE-01~02 /
- * SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~02）。
+ * b-sw-runtime-cache —— SW 运行时缓存路由域（SWR-ROUTE-01~12 / SWR-TABLE-01~02 /
+ * SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03）。
  *
  * 覆盖对象：apps/web/vite.config.ts 的 workbox `runtimeCaching` 路由表（先匹配先赢，
  * 数组顺序即优先级）与 `genSwCleanup` 跨版本清理脚本（构建期生成 static/vv-sw-cleanup.js
@@ -40,6 +40,10 @@ import { parseRoutes, resolveRoute, literalPrefix, type RouteRow } from './sw-ro
  * - SW 缓存一律用 caches API 断言（page.route 对经 SW 的请求恒为 0——请求由 SW 的
  *   fetch 事件发起，不进页面网络栈）。
  * - 不写死注册面数量；路由归属用「族前缀 + 恰好一个持有者」表达。
+ * - 产物层路由归属按 workbox `RegExpRoute` 语义判定：**同源只要求命中，跨域额外要求
+ *   match.index === 0**（grammar 路由是路径型规则 `/\/grammars\/.*\.wasm$/`，对同源
+ *   URL 的匹配位置天然非 0 → 同源仍命中；跨域 CDN 档的 wasm 则不入任何 SW 缓存——
+ *   产品事实，见遗留 L9 与 SWR-ROUTE-11/12）。
  * - 产物层断言（路由表 / 清理正则）读 apps/web/build 产物——CI 由 e2e-prep job 的
  *   `pnpm --filter web build` 步产出（.github/workflows/ci.yml:167-169），随
  *   e2e-web-static artifact 下发到分片 runner，产物为当次构建。
@@ -692,6 +696,108 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
       ).toEqual([]);
     }
   );
+
+  // 产物层「同源命中 / 跨域不命中」对照（spec §10.2，M19/E10）：grammar 路由是
+  // **路径型**规则（`/\/grammars\/.*\.wasm$/`，不锚 host），而 workbox 的
+  // `RegExpRoute` 对**跨域** URL 额外要求「匹配位置 index === 0」（同源只要求命中，
+  // 见共享 helper `resolveRoute` 的注释与 workbox 产物形态：
+  // `s&&(e.origin===location.origin||0===s.index)`）→ 跨域 CDN 档的 wasm 根本不进
+  // 任何 SW 缓存（产品事实：**CDN 档的 grammar 无离线能力**——遗留 L9，非缺陷）。
+  // 这两条把该语义钉成可证伪的对照（初稿若按「四档 base 的 wasm 都命中」写，断言
+  // 会恒空——既不红也不绿，正是本轮要杜绝的恒空断言）。
+
+  test('SWR-ROUTE-11: grammar wasm 路由的同源命中 / 跨域 CDN 档不命中对照（workbox 跨域 index===0 门槛）', async () => {
+    const sw = await readFile(join(BUILD_DIR, 'sw.js'), 'utf8');
+    const rows = parseRoutes(sw);
+    const origin = 'http://127.0.0.1:4173';
+
+    // ① 同源：路径型规则对同源 URL **只要求命中**（match.index 允许非 0）→ 命中
+    //    vv-grammars-* 族。族名拼 BUILD_REVISION（版本 + 分钟级 base36 时间戳，
+    //    vite.config.ts:38）→ 每次构建都变，故只钉族前缀、不写死修订号。
+    const sameUrl = `${origin}/grammars/bash.wasm`;
+    const sameRow = resolveRoute(rows, sameUrl, origin);
+    expect(
+      sameRow,
+      `同源 ${sameUrl} 应命中 grammar 路由（workbox 语义：同源不要求 index===0）`
+    ).not.toBeNull();
+    expect(sameRow?.cacheName ?? '', '同源 grammar wasm 应归 vv-grammars-* 族').toMatch(
+      /^vv-grammars-.+$/
+    );
+
+    // ② 跨域 CDN 档：同一「路径型」正则对跨域 URL 亦能匹配，但匹配位置非 0 →
+    //    workbox 的跨域门槛（url.origin !== location.origin 且 match.index !== 0
+    //    → 不接管）→ 不命中任何路由 → 不入任何 SW 缓存。
+    const grammarSource = sameRow?.source ?? '';
+    const crossUrls = [
+      // unpkg 档（cdnProfiles.ts unpkgGrammarsBases：@bhxch/vviewer-grammars-full-p1）
+      'https://unpkg.com/@bhxch/vviewer-grammars-full-p1/grammars/bash.wasm',
+      // cn 档（cdnProfiles.ts npmmirrorGrammarsBases：registry.npmmirror.com files 通道）
+      'https://registry.npmmirror.com/@bhxch/vviewer-grammars-full-p1/latest/files/grammars/bash.wasm'
+    ];
+    for (const crossUrl of crossUrls) {
+      const m = new RegExp(grammarSource).exec(crossUrl);
+      expect(
+        m,
+        `grammar 路由正则应能匹配跨域 CDN 档 URL（路径型规则不锚 host）：${crossUrl}`
+      ).not.toBeNull();
+      expect(
+        m?.index ?? -1,
+        `跨域 URL 的匹配位置应非 0（workbox 跨域接管的门槛条件）：${crossUrl}`
+      ).not.toBe(0);
+      expect(
+        resolveRoute(rows, crossUrl, origin),
+        `跨域 CDN 档的 wasm 不应命中任何 SW 路由（不入缓存）：${crossUrl}`
+      ).toBeNull();
+    }
+  });
+
+  test('SWR-ROUTE-12: engines/foreign custom 档的自定义域不入任何 SW 路由（在线直取不入缓存），同源 grammar 仍命中', async () => {
+    const sw = await readFile(join(BUILD_DIR, 'sw.js'), 'utf8');
+    const rows = parseRoutes(sw);
+    const origin = 'http://127.0.0.1:4173';
+
+    // custom 档形态（cdnProfiles.ts resolveEnginesHost / resolveForeignBase：custom 值
+    // 须为以 / 结尾的 https URL——enginesHostOk / foreignBaseOk 同一校验）：
+    // - engines custom：注入 diagramOptions.cdnEnginesHost（cdnEngines.ts 以
+    //   `${host}/<pkg>@<ver>/<path>/+esm` 取包）；
+    // - foreign custom：resolveForeignAssetBase 的 runtime 覆写层（资产 URL = base + 资产路径）。
+    const customUrls = [
+      'https://cdn.example.com/npm/bpmn-js@18.31.0/lib/NavigatedViewer.js/+esm',
+      'https://cdn.example.com/viewer/vendor/docx/docx.js'
+    ];
+    for (const url of customUrls) {
+      expect(
+        resolveRoute(rows, url, origin),
+        `custom 档自定义域的 URL 不应命中任何 SW 路由（在线直取不入运行时缓存）：${url}`
+      ).toBeNull();
+    }
+
+    // 对照组①（缺省档 host 锚定的两条仍命中）：custom 档只影响「自定义域」这一面，
+    // 缺省 jsdelivr 档的 engines / foreign 仍各归其族——若这两条也不命中，则上面的
+    // 「null」断言是恒空（路由整体消失也会绿），失去可证伪性。
+    const engineRow = resolveRoute(
+      rows,
+      'https://cdn.jsdelivr.net/npm/bpmn-js@18.31.0/lib/NavigatedViewer.js/+esm',
+      origin
+    );
+    expect(engineRow?.cacheName ?? '', '缺省档 engines URL 应归 vv-cdn-engines-* 族').toMatch(
+      /^vv-cdn-engines-/
+    );
+    const foreignRow = resolveRoute(
+      rows,
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/viewer/vendor/docx/docx.js',
+      origin
+    );
+    expect(foreignRow?.cacheName ?? '', '缺省档 foreign 资产 URL 应归 vv-foreign-assets-* 族').toMatch(
+      /^vv-foreign-assets-/
+    );
+
+    // 对照组②：同源 /grammars/ 仍命中 vv-grammars- 族（custom 档只作用于跨域面）
+    const sameRow = resolveRoute(rows, `${origin}/grammars/bash.wasm`, origin);
+    expect(sameRow?.cacheName ?? '', '同源 grammar wasm 仍应命中 vv-grammars-* 族').toMatch(
+      /^vv-grammars-.+$/
+    );
+  });
 
   test('SWR-TABLE-01: 构建产物路由表契约——族归属、处理器、方法、可缓存状态与过期配额', async () => {
     const sw = await readFile(join(BUILD_DIR, 'sw.js'), 'utf8');

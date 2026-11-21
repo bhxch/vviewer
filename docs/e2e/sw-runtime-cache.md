@@ -5,14 +5,14 @@
 > `apps/web/build/vv-sw-cleanup.js`）。残余 A7（worker 图同源 wasm 路由）与残余 A8
 > （env `VV_FOREIGN_ASSETS` 跨域镜像域路由）的 e2e 补强。
 >
-> 脚本：`apps/web/e2e/b-sw-runtime-cache.spec.ts`（SWR-ROUTE-01~07 / SWR-TABLE-01~02 /
+> 脚本：`apps/web/e2e/b-sw-runtime-cache.spec.ts`（SWR-ROUTE-01~12 / SWR-TABLE-01~02 /
 > SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03）。共享 helper（非 spec 文件）：
 > `apps/web/e2e/sw-route-helpers.ts`（产物层路由解析器，见 §4.1）。既有锚（相邻域，未改动）：
 > `m7.spec.ts:30`、`fix-pwa.spec.ts:59,87,107`、`t-pwa.spec.ts:206,230,251,263,303,352,550,649,736`。
 >
 > **落库形态**：SWR-CLEAN-01/02 两条缺陷锚**已修产品侧并转正式断言**（清理正则补入
 > `vv-worker-wasm` 族，见 §3.1）；SWR-ROUTE-07 亦**已转正式断言**（服务端 fallback 收窄后
-> 未知资产 404 不入缓存；cargo 集成锚守服务端契约，见 §3.2）；其余 10 条为常规断言。
+> 未知资产 404 不入缓存；cargo 集成锚守服务端契约，见 §3.2）；其余 16 条为常规断言。
 
 ## 1. 目的与来源
 
@@ -63,6 +63,12 @@
    `vv-foreign-assets` 缓存，与 `vite.config.ts:776` 的注释承诺相悖。**已修**：服务端 SPA
    fallback 收窄为只对导航请求生效（Accept 含 `text/html`，`server/src/lib.rs`
    `serve_index`），非导航 fetch 的未知资产 URL 一律 404。实测口径与修复锚见 §3.2。
+6. **跨域 CDN 档的路由归属零锚**（M19/E10，P5 组三补齐）：grammar 路由是**路径型**规则
+   （`/\/grammars\/.*\.wasm$/`，不锚 host），而 workbox `RegExpRoute` 对**跨域** URL 额外
+   要求「匹配位置 index === 0」（同源只要求命中）→ CDN 档（unpkg / npmmirror）的 wasm
+   **不进任何 SW 缓存**。该产品事实此前无锚，且初稿命题写成「四档 base 的 wasm 都命中
+   `vv-grammars-`」→ 按实测恒空（既不红也不绿）。本轮以「同源命中 / 跨域不命中」对照
+   补两条锚（SWR-ROUTE-11/12），产品事实登记为遗留 **L9**（见 §4.4）。
 
 ## 2. 场景清单
 
@@ -83,7 +89,12 @@
 | SWR-ROUTE-05 | 真网可达（**用页面 fetch 探可达性**，非 200/失败即 `test.skip`——CDN-01/CDN-04 同策略） | ① no-cors fetch（opaque 应答）；② cors fetch（200 应答） | ① opaque（status 0）**不入**任何 `vv-*` 缓存（`statuses:[200]` 拒收 status 0）；② 恰好被 1 个 `vv-*` 缓存持有且族为 `vv-foreign-assets-*`（**不被 jsdelivr 通配路由截胡**） | 缺口 2（跨域侧）+ 跨域应答形态 |
 | SWR-ROUTE-06 | 真网可达（同上，页面 fetch 口径） | fetch `https://cdn.jsdelivr.net/npm/lodash@4.17.21/package.json` | 恰好被 1 个 `vv-*` 缓存持有且族为 `vv-cdn-engines-*`（不被 foreign 路由截胡） | 缺口 2（跨域侧） |
 | SWR-ROUTE-07 | 同上（**已转正式断言**） | fetch `/file-viewer-assets/swr-spa.js`（服务端 404——修复后契约：非导航 fetch 的未知资产由 Accept 收窄回 404）；再 fetch 同族 200 wasm 探针并等其入缓存 | 未知资产 fetch 应答 404；同族 wasm 探针入缓存（put 通道已跑通）；**404 不入 `vv-foreign-assets` 缓存**（`cacheableResponse` 只收 200，拒收 404） | **SWR-DEF-01（已修）** |
-| SWR-TABLE-01 | `apps/web/build/sw.js` 存在（CI 由 e2e-prep job 的 `pnpm --filter web build` 步产出并随 `e2e-web-static` artifact 下发到分片 runner，`.github/workflows/ci.yml:167-169`） | 解析产物 `registerRoute` 调用表（含 plugins 段与 method 参数），按 workbox 匹配语义（正则对完整 URL 匹配；跨域须从头匹配）解析 9 条代表 URL | 每条 URL 首个命中路由：族归属符合预期（先匹配先赢）、处理器为 `CacheFirst`、方法为 `GET`、`statuses` 恰为 `[200]`、配 `maxEntries>0` 与 `purgeOnQuotaError`；`vv-runtime` 族两条路由共用同一 cacheName 且同一 maxEntries | 缺口 2/3（离线可验面）+ 路由表全参契约 |
+| SWR-ROUTE-08 | `apps/web/build/sw.js` 存在；真网 unpkg 可达（不可达即 skip） | 断言产物 `sw.js` 含 `registerRoute(/\/grammars\/.*\.wasm$/` 字面（grammar 路由是**路径型**规则、不锚 host）；再 fetch 真网 unpkg 档（拆包档位形态）wasm URL | 产物字面断言成立（路由正则形态：路径型不锚 host）；真网可达则 200（不可达/页面 fetch 被 CORS 拒即 skip 软锚，不假红） | 缺口 6（路径型规则形态） |
+| SWR-ROUTE-09 | 真网 unpkg 可达（同上，页面 fetch 口径） | fetch unpkg 域上**非** `/grammars/` 路径的资源 | 200 到页面（在线直取）；**不入任何 `vv-*` 缓存**（非 jsdelivr 域 + 非 grammars 路径 → 不命中任何路由） | 缺口 6（在线直取边界） |
+| SWR-ROUTE-10 | 真网 jsdelivr 可达（同上，页面 fetch 口径） | fetch css 型预置字体切片的 jsdelivr URL（`@fontsource/noto-sans-sc@5.3.1/index.css`） | 200 到页面；**不入 `vv-cdn-engines-*`**（引擎通配规则的负向前瞻排除集派生于 fontPresets——css 型字体切片排除，避免挤占引擎 LRU 配额） | spec §7 负向前瞻排除 |
+| SWR-ROUTE-11 | `apps/web/build/sw.js` 存在（**纯产物层**：无浏览器、无网络） | 按 workbox `RegExpRoute` 语义解析三形态 URL：同源 `${origin}/grammars/bash.wasm`；跨域 unpkg 档 wasm URL（`@bhxch/vviewer-grammars-full-p1/grammars/bash.wasm`）；跨域 cn 档 wasm URL（`registry.npmmirror.com/.../latest/files/grammars/bash.wasm`） | 同源：**命中** grammar 路由且族为 `vv-grammars-*`（同源只要求命中，match.index 允许非 0）；跨域两档：grammar 正则**本身能匹配**该 URL 但匹配位置非 0 → workbox 跨域门槛（跨域且 index!==0 不接管）→ **不命中任何路由**（不入任何 SW 缓存） | 缺口 6（M19/E10 命题重定义） |
+| SWR-ROUTE-12 | 同上 | 解析 custom 档自定义域的两条 URL（engines custom：`https://cdn.example.com/npm/<pkg>@<ver>/<path>/+esm`；foreign custom：`https://cdn.example.com/<资产路径>`）＋三条对照（缺省档 jsdelivr 的 engines / foreign 两条 URL、同源 `/grammars/bash.wasm`） | custom 档两条：**不命中任何路由**（在线直取不入运行时缓存）；对照：缺省档 engines 归 `vv-cdn-engines-*`、缺省档 foreign 归 `vv-foreign-assets-*`、同源 grammar 归 `vv-grammars-*`（对照组防「null 断言恒空」——路由整体消失也会绿） | 缺口 6（custom 档在线直取语义） |
+| SWR-TABLE-01 | `apps/web/build/sw.js` 存在（CI 由 e2e-prep job 的 `pnpm --filter web build` 步产出并随 `e2e-web-static` artifact 下发到分片 runner，`.github/workflows/ci.yml:167-169`） | 解析产物 `registerRoute` 调用表（含 plugins 段与 method 参数），按 workbox 匹配语义（正则对完整 URL 匹配；**跨域且**须从头匹配——同源不要求 index===0）解析 9 条代表 URL | 每条 URL 首个命中路由：族归属符合预期（先匹配先赢）、处理器为 `CacheFirst`、方法为 `GET`、`statuses` 恰为 `[200]`、配 `maxEntries>0` 与 `purgeOnQuotaError`；`vv-runtime` 族两条路由共用同一 cacheName 且同一 maxEntries | 缺口 2/3（离线可验面）+ 路由表全参契约 |
 | SWR-TABLE-02 | 同上 | 解析产物 `importScripts` 路径与 `manifest.webmanifest` 的 scope；解析客户端产物的 SW 注册 URL/scope | 清理脚本 importScripts 目录与 manifest scope 目录一致（base 接线正确）；importScripts 目标为 `vv-sw-cleanup.js`；SW 注册 URL 为相对路径或带 base 前缀、scope 为 `./` 或与 manifest scope 一致 | VV_BASE_PATH 子路径部署面 |
 | SWR-MIRROR-01 | 同上；从构建产物注入字面量读出构建期 `VV_FOREIGN_ASSETS` 值 | 解析产物路由表，按 env 值推导期望的绝对 URL 路由条数（env 空⇒2、env 非空且 http(s)⇒3） | 绝对 URL 路由条数 == env 推导值；每条绝对 URL 路由：字面前缀可命中 + 元字符已转义（按字面匹配）+ 归属 foreign 族或 cdn-engines 族；env 非空时镜像路由字面前缀恰为 env base 且归 foreign 族；env 空时跨域主机集合恰为 `{cdn.jsdelivr.net}` | 残余 A8 零锚（双态） |
 | SWR-EXP-01 | 同上；应用启动会预热 `/tree-sitter.wasm` 并入 `vv-runtime` 族（`highlightClient.ts:297`），故族内基线非零 | 经 **tree-sitter 与 libarchive 两条不同路由**写入 6 条不同 URL 到 `vv-runtime` 族 | 族内条目数 ≤ maxEntries(4)；本用例写入的 6 条中至少 2 条被逐出（无过期插件则全留→红）；逐出非全清（族内仍有条目） | expiration 配额（maxEntries）+ 共用族挤占 |
@@ -93,11 +104,12 @@
 
 ### 2.1 skipIf 策略
 
-- **SWR-ROUTE-05/06 是本 spec 仅有的真网依赖用例**：跨域 CDN 请求经 SW 的 fetch 事件发起，
+- **SWR-ROUTE-05/06/08/09/10 是本 spec 仅有的真网依赖用例**：跨域 CDN 请求经 SW 的 fetch 事件发起，
   不进页面网络栈，`page.route` 拦不到。可达性探针与断言**同口径（页面 fetch，受 CORS 约束）**——
   CDN 撤掉 ACAO 或不可达时页面 fetch 失败/非 200 → `test.skip`，不把「CORS 缺失」误判成产品缺陷。
   （`page.request` 探针不受 CORS 约束，与页面 fetch 不同口径，本 spec 不用。）
-  离线环境的等价覆盖由 SWR-TABLE-01（产物层路由归属）承担。
+  离线环境的等价覆盖由 SWR-TABLE-01（产物层路由归属）承担；本轮新增的 SWR-ROUTE-11/12 是
+  **纯产物层**（读 `build/sw.js`，无浏览器、无网络）。
 - 其余场景全部离线稳定：探针 URL 由本域自建服务器合成应答，不依赖外网与真实资产内容。
 
 ### 2.2 恒真性自查（每条断言对应的「产品改动会打红」）
@@ -111,6 +123,11 @@
 | SWR-ROUTE-05 opaque 不入缓存 + foreign 族归属 | `statuses` 放宽到含 0（opaque 被缓存）；foreign 规则被通配规则吞掉；族名写错 |
 | SWR-ROUTE-06 cdn-engines 族归属 | 两条 jsdelivr 规则顺序对调（foreign 被吞）；族名写错 |
 | SWR-ROUTE-07 未知资产 404 不入缓存 | 服务端 fallback 收窄回退（非导航请求重新拿到 200 index.html——则 fetch 得 200，第一条断言红）；`cacheableResponse` 放宽到含 404（则 404 入缓存，零持有者断言红） |
+| SWR-ROUTE-08 grammar 路由正文字面 | grammar 路由正则改成 host 锚定形态（如 `^https://…/grammars/`）或改路径形态 → 产物字面断言红 |
+| SWR-ROUTE-09 非 jsdelivr 域不入缓存 | 路由表新增覆盖 custom/任意域的通配规则 → 该 URL 入 `vv-*` 缓存，零持有者断言红 |
+| SWR-ROUTE-10 css 型字体切片不入 `vv-cdn-engines-*` | 引擎通配规则的负向前瞻排除集被移除（fontPresets 派生面失联）→ 切片入 `vv-cdn-engines-*`，零持有者断言红 |
+| SWR-ROUTE-11 同源命中 + 跨域不命中 | grammar 路由改成 host 锚定（对同源 URL 匹配位置变 0 仍命中，但形态变了→正则对跨域 URL 不再匹配，「正则能匹配跨域 URL」断言红）；或新增覆盖 CDN 域的 grammar 路由（跨域 URL 命中位置为 0 → 「不命中任何路由」断言红）；或 helper 的跨域门槛被收紧成**无条件** index===0（同源 `/grammars/` 不再命中，第一条断言红） |
+| SWR-ROUTE-12 custom 档不入缓存 + 对照组命中 | 路由表新增覆盖任意自定义域的通配规则（custom 两条不再为 null）；或缺省档 engines / foreign 路由被删（对照组两条归族断言红——防 null 断言恒空）；或同源 grammar 路由被改（同源对照红） |
 | SWR-TABLE-01 族归属/handler/method/statuses/过期配额 | 任一 urlPattern 改动；handler 由 CacheFirst 改为其它策略；method 改为 POST；statuses 放宽到 [0,200] 或 [200,404]；删 ExpirationPlugin 或去掉 purgeOnQuotaError；两条 vv-runtime 路由族分裂 |
 | SWR-TABLE-02 base 接线 | importScripts 路径与 scope 脱钩（base 接错 → 清理脚本 404）；SW 注册 URL 改为不带 base 的绝对路径；注册 scope 与 manifest scope 不一致 |
 | SWR-MIRROR-01 条数 + 字面匹配 + 族归属 | env 为空时仍生成镜像路由（条数多一条）；env 非空时不生成镜像路由（条数少一条）；镜像路由 base 未转义（`re.test(mutated)` 转真）；镜像路由归错族；jsdelivr 规则族归属错位 |
@@ -203,6 +220,10 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
   `[200]`、均配 `maxEntries` + `purgeOnQuotaError`；两条 vv-runtime 路由仍共用同一 cacheName 与配额。
 - SWR-TABLE-02：SW 注册与清理脚本的 base 接线仍与 manifest scope 一致。
 - SWR-MIRROR-01 默认态：env 为空时跨域路由仍只有 jsdelivr 两族。
+- SWR-ROUTE-11/12：grammar 路由的「同源命中 / 跨域不命中」对照不变；engines/foreign
+  custom 档的自定义域仍不入任何运行时缓存（在线直取）。注意：workbox 的跨域门槛
+  （`RegExpRoute` 对跨域 URL 要求 match.index === 0）是**workbox 既定语义**而非本仓策略——
+  若确要改产品语义（例如给 CDN 档 grammar 加缓存），须同步改锚与本文档，不得只改一侧。
 
 ## 4. 环境与数据
 
@@ -214,7 +235,7 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 | 合成探针（同源，200） | `/grammars/swr-probe.wasm`、`/queries/swr-probe/highlight.scm`、`/_app/immutable/assets/svgbob_wasm_bg.swrprobe.wasm`、`/_app/immutable/workers/assets/swr-probe.wasm`、`/file-viewer-assets/swr-probe.wasm`（均为最小 wasm 头 8 字节 / 文本） | SWR-ROUTE-01~04 / SWR-CLEAN-01 |
 | 合成探针（同源，404） | `/file-viewer-assets/swr-missing.wasm`；`/file-viewer-assets/swr-spa.js`（模拟**修复后**服务端契约：非导航 fetch 的未知资产路径 404——server/src/lib.rs `serve_index` Accept 收窄） | SWR-ROUTE-03 / SWR-ROUTE-07 |
 | vv-runtime 族探针 | `/y1..y3/libarchive/libarchive.wasm`（走 libarchive 路由）、`/z1..z3/tree-sitter.wasm`（走 tree-sitter 路由）——两条**不同路由**写入同一族，用于验证共用配额互相挤占 | SWR-EXP-01 |
-| 产物层解析器 | **共享 helper `apps/web/e2e/sw-route-helpers.ts`**（2026-11-21 抽出；非 spec 文件，可跨 spec 导入）：解析 `build/sw.js` 的 `registerRoute` 调用表（含 `CacheableResponsePlugin.statuses`、`ExpirationPlugin.maxEntries/purgeOnQuotaError` 与 method 参数；压缩产物的命名空间字母随打包变化，按 `new <ns>.<Ctor>(` 形态匹配不写死字母）；按 workbox `RegExpRoute` 语义解析首个命中路由（正则对完整 URL 匹配；**跨域且** match.index≠0 不接管——**同源不要求 index===0**，该限定不得收紧）；另解析 `importScripts` 路径与客户端产物的 SW 注册 URL/scope | SWR-TABLE-01~02 / SWR-MIRROR-01 / SWR-CLEAN-02~03 |
+| 产物层解析器 | **共享 helper `apps/web/e2e/sw-route-helpers.ts`**（2026-11-21 抽出；非 spec 文件，可跨 spec 导入）：解析 `build/sw.js` 的 `registerRoute` 调用表（含 `CacheableResponsePlugin.statuses`、`ExpirationPlugin.maxEntries/purgeOnQuotaError` 与 method 参数；压缩产物的命名空间字母随打包变化，按 `new <ns>.<Ctor>(` 形态匹配不写死字母）；按 workbox `RegExpRoute` 语义解析首个命中路由（正则对完整 URL 匹配；**跨域且** match.index≠0 不接管——**同源不要求 index===0**，该限定不得收紧）；另解析 `importScripts` 路径与客户端产物的 SW 注册 URL/scope | SWR-TABLE-01~02 / SWR-MIRROR-01 / SWR-CLEAN-02~03 / **SWR-ROUTE-11~12** |
 
 > **产物层解析器的加固（2026-11-21）**：`parseRoutes` 依赖产物里的三种字面量形态
 > （`registerRoute(` / `cacheName:"` / `CacheableResponsePlugin({statuses:[`）——workbox 升级改压缩形态时
@@ -237,7 +258,7 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 - **族内基线非零**：`vv-runtime` 族在应用启动即被预热 `/tree-sitter.wasm`
   （`apps/web/src/lib/highlightClient.ts:297`），故 SWR-EXP-01 的断言不假设族初始为空。
 
-### 4.3 实测记录（2026-11-08，chromium + mobile 两 project）
+### 4.3 实测记录（2026-11-08 首轮 + 2026-11-21 补跑，chromium + mobile 两 project）
 
 本域 spec 自带静态伺服面（随机端口），不依赖 playwright webServer 的 4173，可独立运行：
 
@@ -246,6 +267,7 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 | SWR-ROUTE-01~06、SWR-TABLE-01~02、SWR-MIRROR-01、SWR-EXP-01、SWR-CLEAN-03 | **passed**（11 条，两 project 各一遍） | SWR-ROUTE-05/06 在有外网时走真网断言（jsdelivr 直链），无外网时按 §2.1 skip |
 | SWR-ROUTE-07 | **已转正式断言**（服务端 fallback 收窄后伺服面改为修复后契约：swr-spa.js → 404）。缺陷态实测（2026-11-08，以普通 test 跑旧 200-HTML 伺服面）确实为红：收到 `vv-foreign-assets-0.1.0-hsw4k` 持有者——证明锚非恒真；修复后契约形态的实跑待 CI/实机复核 | 缺陷锚历史证据保留；断言面已改为修复后契约（404 透传 + 零缓存条目，§3.2） |
 | SWR-CLEAN-01、SWR-CLEAN-02 | **已转正式断言（产品侧已修）**：修复前以普通 test 执行时确实为红（SWR-CLEAN-01 收到 `vv-worker-wasm-0.1.0-hsw4k` 残留、SWR-CLEAN-02 报 `清理正则未覆盖的 current 缓存族：vv-worker-wasm-0.1.0-hsw4k`）——变异核验与修复后复跑证明二者非恒真 | 删除正则补族后转绿（§3.1） |
+| 全域 19 场景（SWR-ROUTE-01~12、SWR-TABLE-01~02、SWR-MIRROR-01、SWR-EXP-01、SWR-CLEAN-01~03） | **passed**（2026-11-21 实跑：19 场景 × chromium + mobile 两 project = **38 条全绿**，0 failed / 0 skipped；真网用例 SWR-ROUTE-05/06/08/09/10 本次均可达、未 skip） | 本轮新增的 SWR-ROUTE-11/12 是**纯产物层**（无浏览器、无网络）。三条**变异核验**证明断言可证伪（非恒空）：① grammar 路由改 host 锚定 → 「grammar 正则应能匹配跨域 CDN 档 URL」红；② 新增 CDN 域的 grammar 路由（跨域 URL 匹配位置为 0）→ 「跨域 CDN 档不命中任何 SW 路由」红；③ 改 jsdelivr engines 路由主机 → SWR-ROUTE-12 对照组「缺省档 engines 归 `vv-cdn-engines-*`」红（对照组防 null 断言恒空） |
 
 ### 4.4 已知状态与未覆盖项
 
@@ -267,3 +289,10 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
   非空态待双态构建」记录。
 - **跨域路由的运行期覆盖依赖外网**：SWR-ROUTE-05/06 在离线 CI 上 skip，离线等价面由
   SWR-TABLE-01（产物层路由归属 + statuses + 过期配额）承担。
+- **跨域 CDN 档的 grammar 无离线能力（遗留 L9）**：grammar 路由是**路径型**规则
+  （`/\/grammars\/.*\.wasm$/`，不锚 host），而 workbox `RegExpRoute` 对**跨域** URL 额外要求
+  「匹配位置 index === 0」（同源只要求命中）→ unpkg / npmmirror 两档的 wasm URL
+  **不进任何 SW 缓存**（在线直取，CDN 档的 grammar 无离线能力）。这是 **workbox 的既定语义、
+  不是缺陷**；本轮以 SWR-ROUTE-11/12 把该事实钉成「同源命中 / 跨域不命中」对照（初稿若按
+  「四档 base 都命中」写，断言恒空）。若日后要给 CDN 档 grammar 补离线能力，须改产品语义
+  （新增 host 锚定的 CDN 路由）并**同步改锚与本文档**，不得只改一侧。
