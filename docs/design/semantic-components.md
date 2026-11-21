@@ -94,7 +94,7 @@
 
 | 类名/通道 | 宿主组件 | z-index 档 | OVERLAY 入册(是/否) | 关闭通道 | 机检载体 |
 |---|---|---|---|---|---|
-| `.vv-error-card--inline`（错误卡 inline 变体） | 树源行（`FileTree.svelte:200` 的 `.vv-tree-src` 内，行内展开；徽标钮 `:179-186`，样式 `.vv-tree-src-badge` `:241-259` / `.vv-error-card--inline` `:264-275`——**2026-11-21 实施锚已回填**）+ 挂载直连行（`MountsManager.svelte:768` 的 `.vv-mm-item` 内，行内展开；触发钮 = 状态列徽标 `:732-739`（`.vv-mm-state-badge`），样式 `.vv-mm-state-badge` `:1135-1148` / `.vv-error-card--inline` `:1153-1164`——**2026-11-21 Task 13 实施锚已回填**） | 无（in-flow，**不新开档位**） | **否**（非浮层，不参与 Esc 优先级与移动端返回键判定） | 无独立关闭通道：由宿主触发钮切换展开/收起（同宿主既有折叠语义） | 树源行侧：e2e 锚 `.vv-error-card--inline` 展开态 + axe 扫描态（计划 Task 14/15 落）；挂载行侧：e2e 锚 TSE-05「挂载行状态列常驻」（计划 Task 14 落）；**登记期无通用机检**，落 frontend-conventions.md §6 评审必查 A3 |
+| `.vv-error-card--inline`（错误卡 inline 变体） | 树源行（`FileTree.svelte:200` 的 `.vv-tree-src` 内，行内展开；徽标钮 `:179-186`，样式 `.vv-tree-src-badge` `:245-271`（钮盒 24px 触控档 + ::before 16px 视觉环）/ `.vv-error-card--inline` `:276-287`——**2026-11-21 实施锚已回填**）+ 挂载直连行（`MountsManager.svelte:768` 的 `.vv-mm-item` 内，行内展开；触发钮 = 状态列徽标 `:732-739`（`.vv-mm-state-badge`），样式 `.vv-mm-state-badge` `:1135-1155`（min-height 24px 触控档）/ `.vv-error-card--inline` `:1160-1171`——**2026-11-21 Task 13 实施锚已回填**） | 无（in-flow，**不新开档位**） | **否**（非浮层，不参与 Esc 优先级与移动端返回键判定） | 无独立关闭通道：由宿主触发钮切换展开/收起（同宿主既有折叠语义） | 树源行侧：e2e 锚 `.vv-error-card--inline` 展开态 + axe 扫描态（计划 Task 14/15 落）；挂载行侧：e2e 锚 TSE-05「挂载行状态列常驻」（计划 Task 14 落）；**登记期无通用机检**，落 frontend-conventions.md §6 评审必查 A3 |
 
 **表 1：读屏可达通道成员（`role="status"` 25 处 + `aria-live="polite"` 4 处；rg 2026-11-19 复核穷举 + spec C Task 3 新增点 2026-11-14 同步登记 + spec D 评审 minor 新增点 2026-11-19 同步登记 + 常驻错误面 Task 12/13 的两处 inline 详情块 2026-11-21 同步登记，新增点同步登记本表）**
 

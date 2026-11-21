@@ -1,6 +1,6 @@
 # vviewer UI 设计系统规范
 
-版本：2026-10-30（首版）。
+版本：2026-10-30（首版）；2026-11-21 增补（e2e 缺陷收官批·常驻错误面：§12.2-G6 触控目标升档变更声明）。
 适用范围：`apps/web`（Svelte 5 + 原生 CSS 变量，无 CSS 框架）。
 规范基线：`apps/web/src/app.css`（约 658 行，全站唯一全局样式表）+ `apps/web/src/lib/theme.ts`（运行时注入）。所有「现状」断言均来自本仓库代码实读与 node 实测（对比度），标注为 `文件:行号`。
 
@@ -474,6 +474,7 @@ vviewer 是「只读文件查看器」：阅读面积最大化、chrome 极薄�
 - **G4**：十类全局类恢复（§9 表即实施文案）；fs-md 收敛（15→14px 变更）；`var(--vv-code-font)` 四处替换；`.vv-sc-apply` primary 化（灰→accent 描边变更）；modalbox 阴影/圆角归档。
 - **G5**：色/弱化/em/圆角四张映射表照 §10-G5 执行；`--ui-text`→`--ui-fg`。
 - **基础层（随组先行，一次到位）**：§12.1 token 块；`button,input,select` 补 `font-family: inherit; font-size: var(--vv-fs-sm);`；全局 focus-visible 规则；`checkbox accent-color`；`prefers-reduced-motion` 块；`#d33` 死回退清理；`.vv-pdf-page-label` 暗色修复；markdown-alert 七色→令牌（**双端同步段，须同步 exportBaseCss**）；`--vv-hit-active` 暗色覆盖（修复 2.58→7.63:1）；`.vv-collapse-btn` 22→24px；`.vv-docx-content` 15px→`0.9375em`（U=16 等值零漂移）；小圆角并档（pdf 页码 chip 3px app.css:211、gsearch mark 2px GlobalSearchPanel.svelte:396 → `--vv-radius-sm`；G5 按钮 5px → `--vv-radius-md`）。
+- **G6（2026-11-21，e2e 缺陷收官批·常驻错误面·触控目标）**：本批两处常驻错误面徽标（可点钮）补 WCAG 2.2 AA 2.5.8 的 24px 触控目标底线（§6.4「指针环境 ≥24px」——同批 `.vv-colhandle` 触摸档 6px→24px 已援引同一条）。**变更声明（红线 6 要求逐项声明）**：①树源行错误徽标 `.vv-tree-src-badge`（FileTree.svelte）钮盒 **16×16 → 24×24**，**视觉环仍 16px**（环改由 `::before` 承担，钮自身无边框无底色，字形「!」在钮盒内居中、位置与原 16px 环时同；`::before` 不入文本流 → 徽标可见文本仍是「!」，e2e TSE-01 字形断言不变）；②挂载行状态徽标 `.vv-mm-state-badge`（MountsManager.svelte）**高 ~22.4px → ≥24px**（`min-height: 24px` + inline-flex 垂直居中；宽 62px 不变）；③树源行移除钮 `.vv-tree-src-remove` 加 `margin-left: var(--vv-sp-2)`（与徽标间距 4px → **6px**：徽标升 24px 后移除钮 15×15 仍不足 24px，靠 2.5.8「间距不足可豁免」——两靶 24px 圆心距 12+6+7.5 = 25.5px ≥ 24px；4px 间距时 23.5px 不成立）。
 
 ### 12.3 回归检查单
 

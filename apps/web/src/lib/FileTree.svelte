@@ -237,17 +237,21 @@
     color: var(--ui-fg-muted);
   }
   /* 源级错误徽标：字形「!」+ danger 边框/文字（状态不靠颜色单独区分）；
-     pill 圆角取 --vv-radius-full、字号取徽标档 --vv-fs-2xs（设计系统 §6 徽标档） */
+     pill 圆角取 --vv-radius-full、字号取徽标档 --vv-fs-2xs（设计系统 §6 徽标档）。
+     触控目标：钮盒 16px → 24px（WCAG 2.2 AA 2.5.8 的 24px 底线，设计系统 §6.4
+     「指针环境 ≥24px」）——**视觉环仍 16px**：环改由 ::before 承担（钮自身无边框
+     无底色），字形「!」在钮盒内居中（位置与 16px 环时同）；::before 不入文本流
+     → 徽标可见文本仍是字形「!」（e2e TSE-01 字形通道断言不变） */
   .vv-tree-src-badge {
     flex: none;
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 16px;
-    height: 16px;
+    width: 24px;
+    height: 24px;
     padding: 0;
-    border: 1px solid var(--ui-danger);
-    border-radius: var(--vv-radius-full);
+    border: 0;
     background: none;
     color: var(--ui-danger);
     font: inherit;
@@ -256,7 +260,15 @@
     line-height: 1;
     cursor: pointer;
   }
-  .vv-tree-src-badge:hover { background: var(--ui-hover-bg); }
+  .vv-tree-src-badge::before {
+    content: '';
+    position: absolute;
+    inset: 4px; /* 24 - 16 = 8 → 四边各 4px，环的外径仍 16px */
+    border: 1px solid var(--ui-danger);
+    border-radius: var(--vv-radius-full);
+    pointer-events: none;
+  }
+  .vv-tree-src-badge:hover::before { background: var(--ui-hover-bg); }
   /* 错误卡 inline 变体（semantic-components.md §4 登记条目）：行内展开的来源级
      错误留痕——视觉段复用 app.css 的 .vv-error-detail / .vv-error-actions /
      .vv-error-action（错误卡同视觉语言、同文案来源）；承载位置在源行内，
@@ -298,6 +310,11 @@
     font: inherit;
     font-size: var(--vv-fs-2xs);
     padding: 0 var(--vv-sp-4);
+    /* 与错误徽标的间距 4px → 6px（margin-left 2px）：徽标升档 24px 后，移除钮
+       （15×15）自身仍不足 24px，靠 WCAG 2.2 AA 2.5.8 的「间距不足可豁免」——
+       两靶 24px 圆心距须 ≥24px：12（徽标半宽）+ 6（间距）+ 7.5（移除钮半宽）
+       = 25.5px ≥ 24px ✓（4px 间距时为 23.5px，不成立） */
+    margin-left: var(--vv-sp-2);
     border-radius: var(--vv-radius-sm);
     cursor: pointer;
     opacity: 0; /* hover 揭示；键盘等价见 :focus-within */

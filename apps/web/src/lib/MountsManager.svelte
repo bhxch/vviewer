@@ -1128,11 +1128,18 @@
   }
   /* 探测失败常驻态（常驻错误面 spec §7.3.4）：danger 语义令牌 + 文字「测试失败」
      （状态不靠颜色单独区分，a11y 基线 A7）；徽标钮形态照树源行侧 .vv-tree-src-badge
-     （pill 圆角取 --vv-radius-full、字号取徽标档 --vv-fs-2xs） */
+     （pill 圆角取 --vv-radius-full；此处带文字，字号取 --vv-fs-xs 非徽标档 2xs） */
   .vv-mm-state[data-state='error'] {
     color: var(--ui-danger);
   }
   .vv-mm-state-badge {
+    /* 触控目标 ≥24px（WCAG 2.2 AA 2.5.8 底线，设计系统 §6.4）：原 padding 形态
+       实测高 ~22.4px < 24px → min-height 24px + inline-flex 垂直居中（宽度 62px
+       不变，横向本已达标） */
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
     font-family: inherit;
     font-size: var(--vv-fs-xs);
     padding: 0.1em 0.5em;
