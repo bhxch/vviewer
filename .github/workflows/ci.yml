@@ -583,6 +583,21 @@ jobs:
       # 断言主实例宣告 rg）：新 runner 镜像不再预装（2026-10-14 CI 实证降级 grep），
       # 显式安装保通道真实——系统级前置不过 artifact，本 job 自装
       - run: sudo apt-get update && sudo apt-get install -y ripgrep
+      # 媒体域夹具的 ffmpeg 供给（b-media-office-viewer / t-media 的 beforeAll 以
+      # ffmpeg 生成 HLS/mpegts/flv 夹具）：runner 镜像**不预装 ffmpeg**（ubuntu-latest
+      # 镜像说明的 Tools 与 apt 清单里 ffmpeg 零命中，只有 MediaInfo），且 Ubuntu 的
+      # ffmpeg **不含 libopenh264**（noble 的 ffmpeg 构建依赖只有 libx264-dev）→
+      # 此前硬编码 `-c:v libopenh264` 在 runner 上必红（本地 Fedora 反之：只有
+      # libopenh264）——「本地绿 / CI 红」双向分叉。显式装 ffmpeg 并预检编码器：
+      # 镜像变动时红在预检步，而不是红在两个 beforeAll。
+      - name: ffmpeg 供给与编码器预检
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          # 编码器清单与 apps/web/e2e-server/ffmpeg.ts 的偏好序一致（libx264 → libopenh264）
+          ffmpeg -hide_banner -encoders | grep -qE '[[:space:]](libx264|libopenh264)[[:space:]]' \
+            || { echo '::error::ffmpeg 缺受支持的 H.264 编码器（libx264 / libopenh264）' >&2; exit 1; }
       # playwright.server.config.ts 的 webServer 在 CI 下自行启动 vviewer serve
       #（CI 环境变量内置 → reuseExistingServer=false → 本 job 独立实例伺服下载的
       # build/）；二进制路径经 VV_E2E_SERVER_BIN（job 级 env，绝对路径）

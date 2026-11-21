@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { SERVER_BIN } from './serverBin';
+import { FFMPEG_BIN, pickVideoEncoder } from './ffmpeg';
 
 /**
  * media-office-viewer 域 · 服务端模式补充 E2E（b- 前缀）。
@@ -20,8 +21,10 @@ import { SERVER_BIN } from './serverBin';
  * missing-seg.m3u8「分片不可达出错误卡片」（曾以 test.fixme 占位）：av.ts
  * buildHlsConfig 收紧重试（34b310f）后分片 404 数秒升级 fatal 走错误卡片，
  * 已转正为文件末尾正式用例。
- * 夹具：beforeAll 以 ffmpeg（libopenh264）生成 HLS 切片组/flv/ts 写入 server fixture
- * 根（与基础夹具及其他域用例文件名不重叠），生成后经 ⋯ 菜单
+ * 夹具：beforeAll 以 ffmpeg 生成 HLS 切片组/flv/ts 写入 server fixture
+ * 根（与基础夹具及其他域用例文件名不重叠），视频编码器按 ffmpeg.ts 的偏好序探测
+ * （libx264 → libopenh264，皆 H.264；CI 的 Ubuntu ffmpeg 只有 libx264、本机 Fedora
+ * 只有 libopenh264——硬编码任一者都会造成「本地绿 / CI 红」分叉），生成后经 ⋯ 菜单
  * 连接服务器从真实目录树打开。服务端模式单 worker（playwright.server.config.ts），
  * 夹具文件名与 b-binary-hex-archive 服务端用例不相交，workers=2 下亦无竞争。
  */
@@ -41,12 +44,14 @@ test.beforeAll(() => {
     );
   }
   mkdirSync(MEDIA_DIR, { recursive: true });
+  // 编码器按可用性探测（见 ./ffmpeg.ts）：缺失即抛错并给出供给指引，不静默 skip
+  const videoCodec = pickVideoEncoder();
   // 6s HLS（3×2s 分片，duration=6 与报告样例口径一致）
   execSync(
-    `ffmpeg -hide_banner -loglevel error -y ` +
+    `${FFMPEG_BIN} -hide_banner -loglevel error -y ` +
       `-f lavfi -i testsrc=duration=6:size=320x240:rate=15 ` +
       `-f lavfi -i sine=frequency=440:duration=6 ` +
-      `-c:v libopenh264 -pix_fmt yuv420p -c:a aac -b:a 32k ` +
+      `-c:v ${videoCodec} -pix_fmt yuv420p -c:a aac -b:a 32k ` +
       `-force_key_frames 'expr:gte(t,n_forced*2)' ` +
       `-f hls -hls_time 2 -hls_list_size 0 -hls_segment_filename '${MEDIA_DIR}/seg%d.ts' ` +
       `${MEDIA_DIR}/video-hls.m3u8`,
@@ -60,12 +65,12 @@ test.beforeAll(() => {
   const common =
     `-f lavfi -i testsrc=duration=3:size=320x240:rate=15 ` +
     `-f lavfi -i sine=frequency=440:duration=3 ` +
-    `-c:v libopenh264 -pix_fmt yuv420p -c:a aac -b:a 32k `;
-  execSync(`ffmpeg -hide_banner -loglevel error -y ${common}-f mpegts ${MEDIA_DIR}/video.ts`, {
+    `-c:v ${videoCodec} -pix_fmt yuv420p -c:a aac -b:a 32k `;
+  execSync(`${FFMPEG_BIN} -hide_banner -loglevel error -y ${common}-f mpegts ${MEDIA_DIR}/video.ts`, {
     stdio: 'inherit'
   });
   execSync(
-    `ffmpeg -hide_banner -loglevel error -y ${common}-force_key_frames 'expr:gte(t,n_forced*1)' -f flv ${MEDIA_DIR}/video.flv`,
+    `${FFMPEG_BIN} -hide_banner -loglevel error -y ${common}-force_key_frames 'expr:gte(t,n_forced*1)' -f flv ${MEDIA_DIR}/video.flv`,
     { stdio: 'inherit' }
   );
 });

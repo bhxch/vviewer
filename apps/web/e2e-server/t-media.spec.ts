@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { SERVER_BIN } from './serverBin';
+import { FFMPEG_BIN, pickVideoEncoder } from './ffmpeg';
 
 /**
  * t- 前缀：media-office-viewer 域 · 服务端模式缺口补齐（2026-10 缺口分析第二轮）。
@@ -14,10 +15,13 @@ import { SERVER_BIN } from './serverBin';
  * 未断言「播完」（ended）；本文件补该子项（标题按 README §3.2 携带编号后缀）。
  * HLS 要求 remote store 直连（packages/vviewer-render-media/src/av.ts:120-128 resolveHlsDirect
  * 仅对服务端 base 生效），故必须跑 playwright.server.config.ts（4174）。
- * 夹具：beforeAll 以 ffmpeg（libopenh264）生成 2s HLS（2×~1s 分片，总时长取最小
- * 以缩短播完等待），文件名 t-hls-done.m3u8 / t-seg%d.ts 与 b-media 夹具
- * （video-hls.m3u8/seg%d.ts/missing-seg.m3u8/video.ts/video.flv）及基础夹具不重叠；
- * 服务端套件单 worker（playwright.server.config.ts），无并发 fs 竞争。
+ * 夹具：beforeAll 以 ffmpeg 生成 2s HLS（2×~1s 分片，总时长取最小
+ * 以缩短播完等待），视频编码器按 ffmpeg.ts 的偏好序探测（libx264 → libopenh264，
+ * 皆 H.264；CI 的 Ubuntu ffmpeg 只有 libx264、本机 Fedora 只有 libopenh264——
+ * 硬编码任一者都会造成「本地绿 / CI 红」分叉），文件名 t-hls-done.m3u8 /
+ * t-seg%d.ts 与 b-media 夹具（video-hls.m3u8/seg%d.ts/missing-seg.m3u8/video.ts/
+ * video.flv）及基础夹具不重叠；服务端套件单 worker（playwright.server.config.ts），
+ * 无并发 fs 竞争。
  */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PORT = 4174;
@@ -33,11 +37,13 @@ test.beforeAll(() => {
     );
   }
   mkdirSync(FIXTURE, { recursive: true });
+  // 编码器按可用性探测（见 ./ffmpeg.ts）：缺失即抛错并给出供给指引，不静默 skip
+  const videoCodec = pickVideoEncoder();
   execSync(
-    `ffmpeg -hide_banner -loglevel error -y ` +
+    `${FFMPEG_BIN} -hide_banner -loglevel error -y ` +
       `-f lavfi -i testsrc=duration=2:size=320x240:rate=15 ` +
       `-f lavfi -i sine=frequency=440:duration=2 ` +
-      `-c:v libopenh264 -pix_fmt yuv420p -c:a aac -b:a 32k ` +
+      `-c:v ${videoCodec} -pix_fmt yuv420p -c:a aac -b:a 32k ` +
       `-force_key_frames 'expr:gte(t,n_forced*1)' ` +
       `-f hls -hls_time 1 -hls_list_size 0 -hls_segment_filename '${FIXTURE}/t-seg%d.ts' ` +
       `${FIXTURE}/t-hls-done.m3u8`,
