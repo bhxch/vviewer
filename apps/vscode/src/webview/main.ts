@@ -129,7 +129,12 @@ async function handleHostMessage(message: HostToWebview): Promise<void> {
     case 'export-request':
       await exportCurrentDocument();
       return;
+    // 桥回执三型全量转交：`file-bytes`（按路径读文件）+ `file-stat`（存在性探测）
+    // + `export-result`（导出写盘）。**`file-stat` 不可漏**——漏则相对链接的存在性
+    // 探测永不结算（pending promise 悬空）→ 相对链接点击既不切文档也不报缺件
+    // （spec §7 ① 的两条分支同时失效，且表面无任何反馈）。
     case 'file-bytes':
+    case 'file-stat':
     case 'export-result':
       bridge.handleMessage(message);
       return;
