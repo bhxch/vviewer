@@ -63,6 +63,18 @@ jobs:
               process.exit(1);
             }
           "
+      - name: PKG-01 拆包体积门禁（真实资产实测：每包 ≤50MB + 拆包守恒）
+        # 全量 wasm 在位处（languages: all）——本地 lite 集（34 语言 / 47MB）不适用，
+        # 用例按 manifest.grammars **子对象键数** ≥100 条件实跑（顶层恒 note/generatedAt/
+        # source/grammars 四键，按顶层键数计数会让本门永远 skip → 真实体积门禁静默失效）。
+        # VV_PACK_REAL_REQUIRED=1：跳过本身判红（清单条目数不足 = 全量资产未就位，不得绿灯过）。
+        # 四条断言：①每包解包字节 ≤50MB ②包数 ≥载荷下界 ③拆包载荷守恒（拆包 vs 单包互为对照）
+        # ④每包 manifest 条目 file 集 == 包内 wasm 文件集。
+        # 输入面：apps/web/static/grammars（setup-grammars 产出）+ server/GRAMMAR_LICENSES.md
+        # （上一步 gen-licenses 再生）+ packages/vviewer-highlight/assets/queries（setup-grammars 产出）。
+        env:
+          VV_PACK_REAL_REQUIRED: '1'
+        run: pnpm vitest run tools/grammar-builder/test/pack-npm.real.test.ts
       - name: 归集 artifact（grammars + queries + GRAMMAR_LICENSES.md 同根布局）
         run: |
           mkdir -p artifacts/grammar-wasm
