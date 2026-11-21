@@ -361,6 +361,20 @@ test.describe('b-source-error-surface 源级错误留痕域', () => {
     await expect(badge).toHaveAttribute('aria-label', new RegExp(MOUNT_LABEL));
     // 未展开态：aria-expanded=false（徽标是展开触发钮，默认收起）
     await expect(badge).toHaveAttribute('aria-expanded', 'false');
+    // 触控目标 ≥24px（WCAG 2.2 AA 2.5.8 底线，设计系统 §6.4「指针环境 ≥24px」）：
+    // 徽标钮盒 16×16 → 24×24（视觉环仍 16px，由 ::before 承担——字形/位置不变）。
+    // **尺寸回退可翻红**：本域此前只断言字形/aria（对尺寸完全不敏感）→ 该升档产品
+    // 变更零断言承载，钮盒回退到 16×16 不会让任何用例翻红。测渲染盒（boundingBox）
+    // 而非只测声明值——声明值对了但被外层样式压扁同样要红。
+    const drawer = await openDrawerIfNarrow(page);
+    await expect(badge).toBeVisible();
+    const badgeBox = await badge.boundingBox();
+    expect(badgeBox).not.toBeNull();
+    expect(badgeBox!.width).toBeGreaterThanOrEqual(24);
+    expect(badgeBox!.height).toBeGreaterThanOrEqual(24);
+    await expect(badge).toHaveCSS('width', '24px');
+    await expect(badge).toHaveCSS('height', '24px');
+    await closeDrawerIfOpened(page, drawer);
 
     // 状态栏的一次性提示仍在（两面互补：状态栏是「刚刚发生」，徽标是「错误仍在」）
     await expectStatusSeen(page, 'S3请求失败: HTTP 500');
@@ -511,6 +525,15 @@ test.describe('b-source-error-surface 源级错误留痕域', () => {
     const state = mountRow(page, MOUNT_LABEL).locator('.vv-mm-state');
     await expect(state).toHaveAttribute('data-state', 'error', { timeout: 20_000 });
     await expect(mountRow(page, MOUNT_LABEL).locator('.vv-mm-state-badge')).toHaveText('测试失败');
+    // 触控目标 ≥24px（WCAG 2.2 AA 2.5.8 底线，设计系统 §6.4）：挂载行状态徽标
+    // min-height 24px（实测高 ~22.4px → 24）。**尺寸回退可翻红**：本域此前只断言
+    // 徽标文案，对高度完全不敏感 → 该升档产品变更零断言承载。
+    const mmBadge = mountRow(page, MOUNT_LABEL).locator('.vv-mm-state-badge');
+    await expect(mmBadge).toBeVisible();
+    const mmBox = await mmBadge.boundingBox();
+    expect(mmBox).not.toBeNull();
+    expect(mmBox!.height).toBeGreaterThanOrEqual(24);
+    expect(mmBox!.width).toBeGreaterThanOrEqual(24);
 
     // 关闭面板再打开：状态列仍在（常驻判据 = 持久化 vs 组件内存的分野）
     await page.keyboard.press('Escape');
