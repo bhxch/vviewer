@@ -585,7 +585,7 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
   // 命中；foreign/engines 规则 host 锚定 jsdelivr，custom 域（起步语义=在线直取不入
   // 运行时缓存）以「非 jsdelivr 域非 grammars 路径 → 不入缓存」的同构证据锁定。
 
-  test('SWR-ROUTE-08: grammars wasm 路径型规则不锚 host——产物路由字面断言 + 真网 unpkg 可达软锚（spec C 拆包档位形态）', async ({
+  test('SWR-ROUTE-08: grammars wasm 路径型规则不锚 host——产物路由字面断言 + 真网 unpkg 可达软锚（拆包档 -p1 后缀、无版本段）', async ({
     page
   }) => {
     test.setTimeout(120_000);
@@ -595,10 +595,22 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     // unpkg 形态 URL 可达性软锚（skipIf——wasm 恒 200+ACAO，拆包档位（unpkg preset）
     // 的 wasm 即此形态）。真网跨域缓存写入面在本环境不稳定（curl 实证 200+ACAO+
     // application/wasm 而 vvHolders=0，记台账 Task 5④），不做硬断言。
+    //
+    // URL 形态订正（2026-11-21，P5 §10.3）：真网 URL 须与实现同形——拆包档包名是
+    // `${scope}/vviewer-grammars-full-p${i}`（cdnProfiles.ts 的 GRAMMAR_PACK_NAME +
+    // packGrammarsBases，scope 缺省 @bhxch），且 unpkg 档**刻意不带版本段**
+    // （cdnProfiles.ts 的 unpkgGrammarsBases：latest 重定向形态）。故取
+    // `https://unpkg.com/@bhxch/vviewer-grammars-full-p1/grammars/bash.wasm`。
+    // 旧字面量 `@bhxch/vviewer-grammars-full@0.1.1` 是**单包 + 版本段**形态，与实现
+    // 不同形，而标题却写「拆包档位形态」→ 标题与实现不一致本身是隐性断言失效点
+    // （读者按标题以为钉的是拆包档，锚的却是另一个形态）。
+    // 注：拆包子包尚未发布（实测 unpkg 对 -p1 返回 404，同仓既有真网软锚
+    // b-grammar-layers.spec.ts:345-349 同形态同结论）→ 本用例按 §2.1 走 test.skip
+    // 软锚收场（不假红）；本轮价值在**字面量与实现对齐**，不是把它变成可运行的真网断言。
     const swSource = readFileSync(join(BUILD_DIR, 'sw.js'), 'utf8');
     // grammars wasm 路由正则字面无 host 锚（相对路径型）
     expect(swSource).toContain('registerRoute(/\\/grammars\\/.*\\.wasm$/');
-    const url = 'https://unpkg.com/@bhxch/vviewer-grammars-full@0.1.1/grammars/bash.wasm';
+    const url = 'https://unpkg.com/@bhxch/vviewer-grammars-full-p1/grammars/bash.wasm';
     await page.goto(fixture.base);
     await waitSwActivated(page);
     const r = await probe(page, url);
