@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
+import { parseRoutes, resolveRoute, literalPrefix, type RouteRow } from './sw-route-helpers';
 
 /**
  * b-sw-runtime-cache —— SW 运行时缓存路由域（SWR-ROUTE-01~07 / SWR-TABLE-01~02 /
@@ -14,11 +15,11 @@ import type { AddressInfo } from 'node:net';
  * 数组顺序即优先级）与 `genSwCleanup` 跨版本清理脚本（构建期生成 static/vv-sw-cleanup.js
  * → 烘焙进产物 apps/web/build/vv-sw-cleanup.js）。
  *
- * 装置（自建在本文件内——本域 e2e 铁律：装置自建、不抽公共 helper，避免域间文件冲突；
- * 允许的既有 helper 只读引用白名单为 ./b-markdown-html-docs-helpers、./drawer、
- * ./settings-center、./helpers，均不含本域所需的「伺服构建产物 + 合成探针 + 产物内
- * REV 改写」装置。serverHarness.ts 是 m5/m6 的 Rust 进程 harness（cargo build + spawn
- * vviewer 二进制 + /api/health 轮询），它伺服的是文件服务根目录而非构建产物目录，
+ * 装置（**域特有装置**自建在本文件内——本域 e2e 铁律：伺服面/探针/换版模拟自建，
+ * 避免域间文件冲突；既有 helper 只读引用白名单为 ./b-markdown-html-docs-helpers、
+ * ./drawer、./settings-center、./helpers，均不含本域所需的「伺服构建产物 + 合成探针 +
+ * 产物内 REV 改写」装置。serverHarness.ts 是 m5/m6 的 Rust 进程 harness（cargo build +
+ * spawn vviewer 二进制 + /api/health 轮询），它伺服的是文件服务根目录而非构建产物目录，
  * 且未知路径走 server/src/lib.rs `serve_index` 的 SPA fallback（SWR-DEF-01 收窄后仅
  * 导航请求回 index.html，fetch 形态一律 404），无法提供本域需要的「指定路径精确
  * 200/404 应答」合成面，故本域自建静态伺服面）：
@@ -30,6 +31,10 @@ import type { AddressInfo } from 'node:net';
  *   activated + controller 在位 + precache 填充后开始断言。
  * - 换版模拟：伺服面把 sw.js / vv-sw-cleanup.js 内的 BUILD_REVISION 全量替换后再交付
  *   （真实换版时这两个产物随部署同步换新），配合 reload 即「部署换版」（同 BUG-60 锚手法）。
+ * - 产物层路由解析器（parseRoutes / resolveRoute / literalPrefix + RouteRow 类型）：
+ *   **域无关的纯函数**，零逻辑改动抽到共享 helper `./sw-route-helpers`（非 spec 文件 →
+ *   Playwright testMatch 不收，不影响 `--list` 的 files 计数；helper 可跨 spec 导入，
+ *   spec 之间不可互导——口径见 docs/e2e/README.md §3.2 第 7 条）。
  *
  * 断言纪律：
  * - SW 缓存一律用 caches API 断言（page.route 对经 SW 的请求恒为 0——请求由 SW 的
@@ -316,134 +321,14 @@ async function cacheNames(page: Page): Promise<string[] | null> {
   return safeEval(page, () => caches.keys());
 }
 
-interface RouteRow {
-  kind: 'navigation' | 'cache';
-  /** 正则源码（不含首尾斜杠） */
-  source: string;
-  /** 处理器构造名（CacheFirst / NavigationRoute） */
-  handler: string;
-  cacheName: string | null;
-  /** 路由方法（产物里为 "GET"） */
-  method: string | null;
-  /** CacheableResponsePlugin 的 statuses 白名单 */
-  statuses: number[] | null;
-  /** ExpirationPlugin 的 maxEntries */
-  maxEntries: number | null;
-  /** ExpirationPlugin 的 purgeOnQuotaError */
-  purgeOnQuotaError: boolean | null;
-}
-
 /**
- * 解析构建产物 sw.js 的 registerRoute 调用表（含 plugins 段与 method 参数）。
- * 压缩产物的命名空间字母随打包变化，故一律按「new <ns>.<Ctor>(」形态匹配，不写死字母。
+ * 产物层路由解析器（`parseRoutes` / `resolveRoute` / `literalPrefix` + `RouteRow` 类型）
+ * 已抽到共享 helper `./sw-route-helpers`（非 spec 文件 → Playwright `testMatch` 不收，
+ * 不影响 `--list` 的 files 计数）。**零逻辑改动迁出**，只加一处加固：`parseRoutes`
+ * 解析到 0 条路由时显式抛错（workbox 升级改压缩形态会让解析器静默失配，失效形态是
+ * 「解析到 0 条」而非明确报错）。helper 的注释里另钉死 `resolveRoute` 的「跨域**且**
+ * match.index !== 0 时不接管」语义——`index === 0` 只是**跨域时**的附加条件，同源不要求。
  */
-function parseRoutes(sw: string): RouteRow[] {
-  const rows: RouteRow[] = [];
-  const KEY = 'registerRoute(';
-  const NAV = /^new\s+[A-Za-z_$][\w$]*\.NavigationRoute\(/;
-  const CTOR = /^,\s*new\s+[A-Za-z_$][\w$]*\.([A-Za-z][\w$]*)\(/;
-  let idx = 0;
-  for (;;) {
-    const at = sw.indexOf(KEY, idx);
-    if (at === -1) break;
-    const j = at + KEY.length;
-    if (NAV.test(sw.slice(j, j + 80))) {
-      rows.push({
-        kind: 'navigation',
-        source: '',
-        handler: 'NavigationRoute',
-        cacheName: null,
-        method: null,
-        statuses: null,
-        maxEntries: null,
-        purgeOnQuotaError: null
-      });
-      idx = j + 1;
-      continue;
-    }
-    if (sw[j] !== '/') {
-      idx = j + 1;
-      continue;
-    }
-    let k = j + 1;
-    let source = '';
-    // 字符类 [..] 内的 '/' 不是正则结束符（评审修复引入的排除正则含 [^/]+）——
-    // 提取循环补字符类状态，类内 '/' 不截断
-    let inClass = false;
-    while (k < sw.length) {
-      const ch = sw[k] as string;
-      if (ch === '\\') {
-        source += ch + (sw[k + 1] ?? '');
-        k += 2;
-        continue;
-      }
-      if (ch === '[' && !inClass) inClass = true;
-      else if (ch === ']' && inClass) inClass = false;
-      else if (ch === '/' && !inClass) break;
-      source += ch;
-      k += 1;
-    }
-    const tail = sw.slice(k + 1, k + 600);
-    const ctor = CTOR.exec(tail);
-    const cm = /cacheName:"([^"]+)"/.exec(tail);
-    const st = /CacheableResponsePlugin\(\{statuses:\[([^\]]*)\]\}/.exec(tail);
-    const me = /ExpirationPlugin\(\{maxEntries:(\d+)/.exec(tail);
-    const po = /purgeOnQuotaError:(!0|!1|true|false)/.exec(tail);
-    const method = /,"([A-Z]+)"\)/.exec(tail);
-    rows.push({
-      kind: 'cache',
-      source,
-      handler: ctor?.[1] ?? '?',
-      cacheName: cm?.[1] ?? null,
-      method: method?.[1] ?? null,
-      statuses: st ? (st[1] ?? '').split(',').map((s) => Number(s.trim())) : null,
-      maxEntries: me ? Number(me[1]) : null,
-      purgeOnQuotaError: po ? po[1] === '!0' || po[1] === 'true' : null
-    });
-    idx = k + 1;
-  }
-  return rows;
-}
-
-/**
- * 按 workbox 的匹配语义解析首个命中路由（先匹配先赢）：
- * 正则对完整 URL（href）匹配；跨域请求必须从头匹配（workbox RegExpRoute：
- * 跨域且 match.index !== 0 时不接管）。
- */
-function resolveRoute(rows: RouteRow[], url: string, origin: string): RouteRow | null {
-  const u = new URL(url);
-  for (const r of rows) {
-    if (r.kind !== 'cache') continue;
-    const m = new RegExp(r.source).exec(u.href);
-    if (!m) continue;
-    if (u.origin !== origin && m.index !== 0) continue;
-    return r;
-  }
-  return null;
-}
-
-/**
- * 绝对 URL 路由的「字面前缀」：按正则源码逐字符扫描——转义字符（\x）按字面取，
- * 遇到未转义的正则元字符即止。例：`^https:\/\/cdn\.jsdelivr\.net\/npm\/.*`
- * → 字面前缀 `https://cdn.jsdelivr.net/npm/`（末尾 `.*` 为通配，不入前缀）。
- * 用于「元字符已转义、按字面匹配」的判定，不依赖任何特定主机的启发式。
- */
-function literalPrefix(source: string): string | null {
-  if (!source.startsWith('^')) return null;
-  let out = '';
-  let i = 1;
-  for (; i < source.length; i += 1) {
-    const ch = source[i] as string;
-    if (ch === '\\') {
-      out += source[i + 1] ?? '';
-      i += 1;
-      continue;
-    }
-    if ('.*+?()[]{}|^$'.includes(ch)) break;
-    out += ch;
-  }
-  return out.startsWith('http') ? out : null;
-}
 
 /** 枚举构建产物的客户端 JS 文件（读注入字面量用） */
 function builtClientJsFiles(): string[] {

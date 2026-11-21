@@ -6,7 +6,8 @@
 > （env `VV_FOREIGN_ASSETS` 跨域镜像域路由）的 e2e 补强。
 >
 > 脚本：`apps/web/e2e/b-sw-runtime-cache.spec.ts`（SWR-ROUTE-01~07 / SWR-TABLE-01~02 /
-> SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03）。既有锚（相邻域，未改动）：
+> SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03）。共享 helper（非 spec 文件）：
+> `apps/web/e2e/sw-route-helpers.ts`（产物层路由解析器，见 §4.1）。既有锚（相邻域，未改动）：
 > `m7.spec.ts:30`、`fix-pwa.spec.ts:59,87,107`、`t-pwa.spec.ts:206,230,251,263,303,352,550,649,736`。
 >
 > **落库形态**：SWR-CLEAN-01/02 两条缺陷锚**已修产品侧并转正式断言**（清理正则补入
@@ -66,8 +67,12 @@
 ## 2. 场景清单
 
 公共环境：chromium + mobile 两 project（场景不依赖视口，不做 project 跳过）。
-装置全部自建在本 spec 内（node:http 假静态服务器 + 合成探针 + 产物内 REV 改写 + 产物层解析器），
-不复用其它域 helper，也不抽公共文件——理由见 §2.3。
+**域特有装置**自建在本 spec 内（node:http 假静态服务器 + 合成探针 + 产物内 REV 改写），
+不复用其它域的运行时装置——理由见 §2.3。**产物层路由解析器**（`parseRoutes` /
+`resolveRoute` / `literalPrefix` + `RouteRow` 类型）是域无关的纯函数，2026-11-21 起抽到
+共享 helper `apps/web/e2e/sw-route-helpers.ts`（**非 spec 文件** → Playwright `testMatch`
+不收，不计入 `--list` 的 files 计数；helper 可跨 spec 导入、spec 之间不可互导——口径见
+`docs/e2e/README.md` §3.2 第 7 条），见 §4.1。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -130,6 +135,16 @@ harness**（cargo build + spawn vviewer 二进制 + `/api/health` 轮询），�
 收窄后 fetch 形态恒 404，无法对指定路径给精确 200 合成应答），不满足本域的合成探针需求；
 本域 e2e 铁律亦要求装置自建在本文件内（避免域间文件冲突），故不复用。§2.1 的 `page.route`
 拦截面与本域无关（SW 缓存面一律走 caches API）。
+
+**共享 helper 的边界（2026-11-21 订正）**：上条的「装置自建」约束**只针对运行时装置**
+（伺服面 / 探针 / REV 改写）——它们与域强绑定，抽出去会引入域间耦合。而**产物层路由解析器**
+（`parseRoutes` / `resolveRoute` / `literalPrefix`）是**域无关的纯函数**（只吃 sw.js 文本、
+只依赖 workbox 的匹配语义），故 2026-11-21 起抽到共享 helper `apps/web/e2e/sw-route-helpers.ts`
+（零逻辑改动迁出，只加「解析到 0 条路由即显式抛错」一处加固，见 §4.1）。**导入口径**：
+helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec 文件之间不可互导**
+（spec 顶层即注册用例 → 重复注册污染报告）——口径见 `docs/e2e/README.md` §3.2 第 7 条。
+本条订正同时消解了 `docs/e2e/save-as-pipeline.md` §4.2 第 3 条原写的「域间文件互斥约束」
+（该表述把「spec 互导禁令」误扩成「不可抽公共 helper 文件」，与仓内既有形态矛盾）。
 
 ## 3. 验收行为
 
@@ -199,7 +214,14 @@ harness**（cargo build + spawn vviewer 二进制 + `/api/health` 轮询），�
 | 合成探针（同源，200） | `/grammars/swr-probe.wasm`、`/queries/swr-probe/highlight.scm`、`/_app/immutable/assets/svgbob_wasm_bg.swrprobe.wasm`、`/_app/immutable/workers/assets/swr-probe.wasm`、`/file-viewer-assets/swr-probe.wasm`（均为最小 wasm 头 8 字节 / 文本） | SWR-ROUTE-01~04 / SWR-CLEAN-01 |
 | 合成探针（同源，404） | `/file-viewer-assets/swr-missing.wasm`；`/file-viewer-assets/swr-spa.js`（模拟**修复后**服务端契约：非导航 fetch 的未知资产路径 404——server/src/lib.rs `serve_index` Accept 收窄） | SWR-ROUTE-03 / SWR-ROUTE-07 |
 | vv-runtime 族探针 | `/y1..y3/libarchive/libarchive.wasm`（走 libarchive 路由）、`/z1..z3/tree-sitter.wasm`（走 tree-sitter 路由）——两条**不同路由**写入同一族，用于验证共用配额互相挤占 | SWR-EXP-01 |
-| 产物层解析器 | 解析 `build/sw.js` 的 `registerRoute` 调用表（含 `CacheableResponsePlugin.statuses`、`ExpirationPlugin.maxEntries/purgeOnQuotaError` 与 method 参数；压缩产物的命名空间字母随打包变化，按 `new <ns>.<Ctor>(` 形态匹配不写死字母）；按 workbox `RegExpRoute` 语义解析首个命中路由（正则对完整 URL 匹配；跨域且 match.index≠0 不接管）；另解析 `importScripts` 路径与客户端产物的 SW 注册 URL/scope | SWR-TABLE-01~02 / SWR-MIRROR-01 / SWR-CLEAN-02~03 |
+| 产物层解析器 | **共享 helper `apps/web/e2e/sw-route-helpers.ts`**（2026-11-21 抽出；非 spec 文件，可跨 spec 导入）：解析 `build/sw.js` 的 `registerRoute` 调用表（含 `CacheableResponsePlugin.statuses`、`ExpirationPlugin.maxEntries/purgeOnQuotaError` 与 method 参数；压缩产物的命名空间字母随打包变化，按 `new <ns>.<Ctor>(` 形态匹配不写死字母）；按 workbox `RegExpRoute` 语义解析首个命中路由（正则对完整 URL 匹配；**跨域且** match.index≠0 不接管——**同源不要求 index===0**，该限定不得收紧）；另解析 `importScripts` 路径与客户端产物的 SW 注册 URL/scope | SWR-TABLE-01~02 / SWR-MIRROR-01 / SWR-CLEAN-02~03 |
+
+> **产物层解析器的加固（2026-11-21）**：`parseRoutes` 依赖产物里的三种字面量形态
+> （`registerRoute(` / `cacheName:"` / `CacheableResponsePlugin({statuses:[`）——workbox 升级改压缩形态时
+> 解析器会**静默失配**，失效形态是「解析到 0 条路由」而非明确报错（下游断言随之恒空/恒红且难定位）。
+> 故 helper 在 `parseRoutes` 解析到 **0 条**时**显式抛错**，把形态失配当场暴露成明确错误。
+> 该加固**不放宽任何断言**（三条调用点的下游判据——SWR-TABLE-01 的「首个命中路由非空」、
+> SWR-MIRROR-01 的「绝对 URL 路由条数 > 0」、SWR-CLEAN-03 的「路由 cacheName 条数 > 0」——本已覆盖该情形）。
 
 ### 4.2 数据与环境依赖
 
