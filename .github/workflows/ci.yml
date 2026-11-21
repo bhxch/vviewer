@@ -181,6 +181,17 @@ jobs:
       # 扩展 webview 侧冒烟（独立 playwright config：双根 URL 静态伺服——产物根 dist/webview
       # + 夹具根 e2e/fixtures；夹具页以绝对路径引 /main.js 固定 chunk 解析基准）
       - run: pnpm --filter @bhxch/vviewer-vscode e2e
+      # 失败用例 trace 取证（config 的 trace: retain-on-failure——网络面板/DOM 快照，
+      # 远程取证面）：与 web 侧 e2e job 的 playwright-traces-* 同款上传。此前本 job 声明了
+      # trace 却在步骤里**无任何 upload-artifact** → CI 失败时 trace/DOM 快照/网络记录
+      # 随 runner 一起丢弃，只剩一行 job 日志，取证承诺不成立。
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-traces-vscode
+          path: apps/vscode/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
   rust:
     name: rust（cargo test）
