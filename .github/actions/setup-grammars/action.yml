@@ -11,6 +11,8 @@
 # helix-pin.json 与 aliases.json 为入库文件，不进缓存 paths（被缓存版本覆盖 checkout 版本
 # 即失效——spec F 红线）；gen-sources 产物（languages.toml/build-list/queries/themes/
 # manifest/licenses/generated-extensions）随缓存下发。
+# cache-bust 输入：非空则缓存键追加后缀 → 必然落空 → 强制冷重建（weekly cache-bust 的
+# 唯一入口）；留空则键逐字不变（既有条目不受影响）。
 name: 'Setup grammar 资产'
 description: 'gen-sources 再生源清单后浅取 grammar 源并用 tree-sitter-cli 自建 wasm 到 apps/web/static（构建期生成，不入库）'
 inputs:
@@ -22,17 +24,32 @@ inputs:
     description: '仅获取源树（服务端构建输入），跳过 wasm self-build'
     required: false
     default: 'false'
+  cache-bust:
+    description: '缓存键后缀：非空时追加到 cache key（强制冷重建——weekly cache-bust 用）；留空则既有缓存键逐字不变'
+    required: false
+    default: ''
 runs:
   using: 'composite'
   steps:
-    - name: 归一缓存键语言清单（逗号不合法于 cache key）
+    - name: 归一缓存键语言清单与 cache-bust 后缀（逗号不合法于 cache key）
       id: key
       shell: bash
       env:
         LANGS: ${{ inputs.languages }}
+        CACHE_BUST: ${{ inputs.cache-bust }}
       # 表达式无 split/replace 可用（join 有、split 无），经 shell tr 归一；
       # all/lite 等无逗号输入原样透传，既有缓存键不受影响
-      run: echo "languages=$(printf '%s' "$LANGS" | tr ',' '-')" >> "$GITHUB_OUTPUT"
+      # cache-bust 后缀：**仅在输入非空时**产出（留空 → 键逐字不变，避免一次性作废
+      # 全部既有缓存条目）；归一到 [A-Za-z0-9._-]（cache key 禁逗号，时间戳的 ':' 也要避开）
+      run: |
+        echo "languages=$(printf '%s' "$LANGS" | tr ',' '-')" >> "$GITHUB_OUTPUT"
+        bust=""
+        if [ -n "$CACHE_BUST" ]; then
+          bust=$(printf '%s' "$CACHE_BUST" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-64)
+          [ -n "$bust" ] || bust="bust"
+          bust="-bust-$bust"
+        fi
+        echo "bust_suffix=$bust" >> "$GITHUB_OUTPUT"
     - name: 缓存 grammar 工具链/源树/gen 产物/生成物
       id: grammars-cache
       uses: actions/cache@v6
@@ -54,7 +71,11 @@ runs:
         # 同键互踩——self-build 恢复到空产物缓存后重建再回写同键，双 job 竞争抖动。
         # hash 段换 helix-pin hash（spec F）：pin 不变即缓存命中（languages.toml/build-list
         # 已出库不入库，旧 key 的 hashFiles 引用恒空）。
-        key: grammars-${{ runner.os }}-${{ steps.key.outputs.languages }}-${{ inputs.fetch-only }}-${{ hashFiles('pnpm-lock.yaml', 'tools/grammar-builder/helix-pin.json', 'tools/grammar-builder/aliases.json', 'tools/grammar-builder/gen-sources.mjs', 'tools/grammar-builder/build.mjs') }}
+        # 末段 bust_suffix：cache-bust 输入非空时才出现（空串 → 既有键逐字不变）；
+        # 落新键 = 缓存必然落空 → 强制全量重建（weekly cache-bust 的唯一入口）。
+        # **不配 restore-keys**：restore 会把上一轮的 wasm 产物带回来（build.mjs 的
+        # 「已存在则 skip」语义）→ bust 退化为恒绿空跑。
+        key: grammars-${{ runner.os }}-${{ steps.key.outputs.languages }}-${{ inputs.fetch-only }}-${{ hashFiles('pnpm-lock.yaml', 'tools/grammar-builder/helix-pin.json', 'tools/grammar-builder/aliases.json', 'tools/grammar-builder/gen-sources.mjs', 'tools/grammar-builder/build.mjs') }}${{ steps.key.outputs.bust_suffix }}
     - name: gen-sources（缓存未命中时从 helix pin 重生成；命中跳）
       if: steps.grammars-cache.outputs.cache-hit != 'true'
       shell: bash

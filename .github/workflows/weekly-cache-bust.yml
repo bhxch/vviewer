@@ -1,0 +1,161 @@
+# weekly cache-bust：周期性强制 grammar 全量冷重建 + 三道门禁（spec §11.3 M14）。
+#
+# 为什么需要：grammar wasm 资产走 actions/cache（setup-grammars action 内）——命中即
+# 「gen 跳过 + self-build 全部 skip(cached)」秒级完成。代价是**冷重建路径无任何常规
+# 触发器覆盖**：tree-sitter CLI 工具链下载、301 语言编译、拆包体积门禁这些只在缓存
+# 落空时才走的分支，平时一次都不跑；上游产物与 pin 不符时坏产物还会被缓存长期固化。
+# 本 workflow 每周一次强制冷重建并跑门禁，把「只会在冷启动暴露」的缺陷提前暴露。
+#
+# 为什么独立成文件（**不挂 ci.yml 的 schedule**）：ci.yml 的 concurrency.group 是
+# `${{ github.workflow }}-${{ github.ref }}`（ci.yml:20-23），schedule 下 ref 是默认分支
+# → 与 PR 触发**共用同一 group**，而 ci.yml 的 cancel-in-progress: true → 两者互杀。
+# 本文件用独立 group（见下），互不影响。
+#
+# 触发器：每周一 04:17 UTC（避开整点，错开其它定时任务）+ workflow_dispatch（手动复跑
+# ——schedule 失败默认只在 Actions 页面可见，无人盯时靠手动重跑补跑）。
+#
+# 两个 job 互不 needs（照 grammar.yml 的 self-build / server-full 同款）：任一面坏掉
+# 另一面的诊断照常产出（各自 timeout 独立，不因上游红而被跳过）。
+#
+# 缓存预算：bust 每次落**新键**（既有键逐字不动）→ 每周新增一条含源树 + wasm 的条目；
+# GitHub 缓存按 LRU 淘汰（仓上限 10GB）——被挤掉的既有条目只会让对应 job 多跑一次
+# 冷构建，不影响正确性。
+name: Weekly cache-bust
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 独立 group（**不与 ci.yml 共用**——schedule 与 PR 共用 group 会互杀，见上）
+concurrency:
+  group: weekly-cache-bust-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cache-bust:
+    name: cache-bust（grammar 全量重建 + 动态等式 + PKG-01 体积门禁）
+    runs-on: ubuntu-latest
+    # 全量 301 语言 self-build ~2h（grammar.yml 的 self-build job 同量级，timeout 120）
+    # + PKG-01 真实资产拆包（~230MB 载荷两次装箱）→ 240 上限
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # cache-bust 时间戳：每次触发（含手动重跑同一 job）都取新值 → 缓存键必然落空
+      # → 强制全量重建。归一化（cache key 禁逗号等）在 action 内的 key 步做，此处给原始值。
+      - id: bust
+        name: 计算 cache-bust 时间戳
+        run: echo "value=$(date -u +%Y%m%dT%H%M%SZ)" >> "$GITHUB_OUTPUT"
+      # 全量重建：languages=all 走 build-list 全集（grammar.yml 的 self-build job 同款）；
+      # action 内已含 fetch + self-build（**不重复跑** build.mjs——重复跑即二次编译）。
+      # cache-bust 非空 → 该次落到新键 → 缓存不命中 → gen-sources 重生成 + 全量重编译。
+      - uses: ./.github/actions/setup-grammars
+        with:
+          languages: all
+          cache-bust: ${{ steps.bust.outputs.value }}
+      # GRAMMAR_LICENSES.md 再生（grammar.yml:45-46 同款）：需全量源树在手（上方 fetch
+      # 已完成）；不入 setup-grammars——lite/子集档源树残缺会产出「(源未取)」残缺 license。
+      - run: node tools/grammar-builder/gen-licenses.mjs
+      # 动态等式门禁（复刻 grammar.yml:47-65）：wasm manifest 键数 + self-build 失败清单数
+      # == gen-sources 产出的 manifest 条目数（gen-sources 产出即真相，随 pin 自然增长）。
+      # 单门防双计：fetch 失败已被 self-build 的 parser.c-missing 失败条目吸收，只算 build 失败。
+      - name: 门禁摘要与动态等式断言（wasm + build 失败 == manifest 条目数）
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const fetchFails = JSON.parse(fs.readFileSync('tools/grammar-builder/out/fetch-failures.json', 'utf8'));
+            const buildFails = JSON.parse(fs.readFileSync('tools/grammar-builder/out/failure-list.json', 'utf8'));
+            const manifest = JSON.parse(fs.readFileSync('apps/web/static/grammars/manifest.json', 'utf8'));
+            const expected = JSON.parse(fs.readFileSync('server/grammars-manifest.json', 'utf8')).grammars.length;
+            const count = Object.keys(manifest.grammars).length;
+            console.log('fetch failures:', fetchFails.length, '（不参与等式——被 self-build 的 parser.c-missing 失败条目吸收）');
+            console.log('self-build failures:', buildFails.length);
+            console.log('manifest entries:', count);
+            console.log('expected (gen-sources manifest):', expected);
+            // 单门防双计：等式只算 build 失败清单（fetch 失败已被 parser.c-missing 失败条目吸收）
+            if (count + buildFails.length !== expected) {
+              console.error('动态门禁不通过：wasm ' + count + ' + build 失败 ' + buildFails.length + ' ≠ manifest ' + expected + '（gen-sources 产出即真相）');
+              process.exit(1);
+            }
+          "
+      # PKG-01 拆包体积门禁（真实资产实测：每包 ≤50MB + 拆包守恒 + manifest/wasm 键集一致）
+      # 全量 wasm 在位处（languages: all）——本地 lite 集（34 语言 / 47MB）不适用，
+      # 用例按 manifest.grammars **子对象键数** ≥100 条件实跑（顶层恒 note/generatedAt/
+      # source/grammars 四键，按顶层键数计数会让本门永远 skip → 真实体积门禁静默失效）。
+      # VV_PACK_REAL_REQUIRED=1：跳过本身判红（清单条目数不足 = 全量资产未就位，不得绿灯过）。
+      # 输入面：apps/web/static/grammars（setup-grammars 产出）+ server/GRAMMAR_LICENSES.md
+      # （上一步 gen-licenses 再生）+ packages/vviewer-highlight/assets/queries（setup-grammars 产出）。
+      - name: PKG-01 拆包体积门禁（真实资产实测：每包 ≤50MB + 拆包守恒）
+        env:
+          VV_PACK_REAL_REQUIRED: '1'
+        run: |
+          set -o pipefail
+          pnpm vitest run tools/grammar-builder/test/pack-npm.real.test.ts 2>&1 | tee /tmp/pkg01.log | tail -n 40
+      # 失败日志尾部落 job summary：schedule 触发时无人盯 Actions 页面，summary 是
+      # 免凭证可读面（照 ci.yml 的 rust job 同款落法）
+      - name: PKG-01 失败日志尾部落 summary
+        if: failure()
+        run: |
+          {
+            echo '## PKG-01 拆包体积门禁失败尾部（最近 120 行）'
+            echo '```'
+            tail -n 120 /tmp/pkg01.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  server-manifest:
+    name: server-manifest（全量 manifest 对齐门禁）
+    runs-on: ubuntu-latest
+    # 与 grammar.yml 的 server-full job 同款：全量源树 + cargo test 对齐门禁
+    # （server/ 为 workspace 根，全量 301 语言编译重 → 300 上限）
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: bust
+        name: 计算 cache-bust 时间戳
+        run: echo "value=$(date -u +%Y%m%dT%H%M%SZ)" >> "$GITHUB_OUTPUT"
+      # fetch-only：服务端构建输入是**源树**（server/grammars-manifest.json + 源树 +
+      # assets/queries），不需 wasm（wasm 归 cache-bust job 的职责面）。
+      # cache-bust 同样带时间戳 → 本 job 也走冷路径（不复用既有缓存条目里的源树/清单）。
+      - uses: ./.github/actions/setup-grammars
+        with:
+          languages: all
+          fetch-only: 'true'
+          cache-bust: ${{ steps.bust.outputs.value }}
+      # Rust 工具链与 cargo 缓存（照 grammar.yml:107-110）：**必须先装工具链**，
+      # 否则 runner 上 cargo 不可用 → 门禁步直接失败。
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      # 全量构建 + manifest 对齐门禁（spec F 动态化）
+      # --workspace 必需：server/ 为 workspace 根（vviewer + vviewer-storage），
+      # 单包默认不含成员 crate 的测试二进制 → 过滤器匹配 0 个测试即 exit 0（假绿）。
+      - name: 全量构建 + manifest 对齐门禁
+        run: |
+          set -o pipefail
+          cargo test --manifest-path server/Cargo.toml --workspace full_registry_count_matches_manifest -- --nocapture 2>&1 | tee /tmp/cargo-test.log | tail -n 40
+      - name: cargo test 失败日志尾部落 summary
+        if: failure()
+        run: |
+          {
+            echo '## cargo test 失败尾部（最近 120 行）'
+            echo '```'
+            tail -n 120 /tmp/cargo-test.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
