@@ -1,10 +1,12 @@
-# Markdown 外链媒体放行面 — e2e 场景（MDX- 段续编：MDX-04..07）
+# Markdown 外链媒体放行面 + 相对链接跨 store 面 — e2e 场景（MDX- 段续编：MDX-04..07；MDL-05）
 
 > 来源 spec `docs/superpowers/specs/2026-11-12-markdown-links-and-external-images-design.md`（§3.1 外链图片三档放行 / §6 落定 1~2：manual 档 src 迁 `data-vv-external-src`、AV 一律换元素替换）+ plan `docs/superpowers/plans/2026-11-19-e2e-strengthening.md` §3.5（`markdown-external-media` 域 4 场景，续 MDX-04）。
 >
 > 脚本：`apps/web/e2e/b-markdown-external-media.spec.ts`（新建域文件，未改动任何既有 spec）。
 >
 > 前序域：`apps/web/e2e/b-markdown-links-media.spec.ts`（MDX-01..03 三档放行与防线 + MDL-01..04 相对链接）——本域接续 MDX- 编号段，不另起前缀。
+>
+> **MDL-05 追加**（2026-11-21，spec `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §9.2 / 决策 M8，plan `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 27）：相对链接域的**跨 store 同名路径**补一条锚（用例落在前序域文件 `b-markdown-links-media.spec.ts` 的 MDL 段，场景行记在本文件——MDL-01..04 此前无域文档行，MDL-05 起在本文件登记）。
 
 ## 1. 目的与来源
 
@@ -27,9 +29,31 @@
 | 会话集 | `packages/vviewer-markdown/src/enrich.ts:329-334` | 模块级 `loadedExternalSrcs`（页面生命周期）+ `__resetExternalMediaSessionForTest` |
 | 档位装配 | `apps/web/src/lib/viewer.ts:293-296` | `setExternalImagePolicyProvider` 现读设置 → 下一次渲染生效 |
 
+### 1.1 MDL-05 追加：相对链接的跨 store 语义（钉构造性形态）
+
+相对链接的站内解析与打开**两侧都恒绑当前文件的 `source.store`**：resolver 只在源 store 内探测目标是否存在，opener 只用源 store 打开 `target.path`。因此「别的 store 里存在同名文件」**不构成接管理由**——源 store 缺该文件即落 missing 提示。
+
+对应源码锚：
+
+| 环节 | 位置 | 行为 |
+| --- | --- | --- |
+| 解析（resolver） | `apps/web/src/lib/viewer.ts:376-378` | `resolveRelativeLinkTarget((source as FileSource).store, source.path, href)`——恒取源 store |
+| 存在性探测 | `apps/web/src/lib/markdownLinks.ts:57-75` | `probeStorePath` 只查传入 store（`listChildren` 未命中 → `read` 兜底）；命中即按 kind 分流 file/dir |
+| 打开（opener） | `apps/web/src/lib/viewer.ts:379-384` | file → `addTab(store, target.path, …)`；directory → `addDirStoreTab(store)`；missing → 状态栏提示 `notice.openflow.relativeMissing`（文案取 `target.path ?? href`） |
+| 目标形态 | `packages/vviewer-markdown/src/relativeLinks.ts:13-16` | `RelativeLinkTarget` 的 `storeId` 是**装饰字段**——opener 完全不读它 |
+| store 身份 | `packages/vviewer-core/src/tree/localFiles.ts:42` | store id = `localfiles:${prefix}`（`webkitRelativePath` 首段）——前缀不同即不同 store |
+
+**「不接管」由什么保证**（三点勘察结论，写进用例注释防后来者误读 `storeId`）：
+
+1. 当前由「resolver / opener 双侧都绑 `source.store`」保证，**不是**由 `RelativeLinkTarget.storeId` 保证——opener（`apps/web/src/lib/viewer.ts:379-384`）**完全不读** `target.storeId`。将来若引入跨 store 解析，会**静默把别的 store 的路径开到源 store**。
+2. 场景前提是**源 store 缺该文件**；若两个 store 都有同名文件，行为是就近打开源 store 的同名文件（不是 missing）——那种装置会绿但测的不是本条。
+3. missing 文案取 `target.path ?? href`；解析失败（越根 / 纯锚）时退化为原始 href。本例为正常解析路径。
+
 ## 2. 场景清单
 
 公共装置：`b-markdown-html-docs-helpers.ts` 的 `injectDir`（`__vvOpenDirImpl` 本地管线，`webkitRelativePath` 虚拟根 `bmd/`）+ `openTreeFile`（树行点击开文件，窄视口经 `drawer.ts` 抽屉适配）+ `PIXEL_PNG_B64`（1×1 PNG）；`helpers.ts` 的 `tabNamed`（tab 切换）。**默认档位即 `manual`**（`settings.ts:178`），本域不需设置中心档位切换装置。外域请求一律 `page.route` mock（零出网）。
+
+**MDL-05 的追加装置**（在 `apps/web/e2e/b-markdown-links-media.spec.ts` 内就地实现，不改共享 helper）：`injectDirWithPrefix(page, rootName, files)`——与 `injectDir` 同通道（`__vvOpenDirImpl`），但**虚拟根目录名可传**且**不 page.goto**（`injectDir` 每次调用都重载页面，重载会洗掉已注入的 store，故同页第二份目录必须走它）。两处细节是本条能成立的前提：① 根目录名**不带尾斜杠**（拼成 `storeB/same.md`）——多一个斜杠会让 store 内路径变成 `/same.md`（剥根后残留前导斜杠，core `localFiles.ts:27`），两个 store 就不再是「同名路径」，跨 store 解析根本命中不了，用例会退化成测不到接管的空断言；② 虚拟根不同即不同 store（`localFiles.ts:42` 的 `localfiles:${prefix}`）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -38,6 +62,7 @@
 | MDX-05 | 默认 manual 档；`mdx05-srcset.md` 正文用裸 HTML（markdown-it `html:true`，`packages/vviewer-markdown-engine/src/engine.ts:49`）：① `<img src="https://external.example.com/pic.png" srcset="https://external.example.com/pic2.png 2x" alt="p">`；② `<img src="./local.png" srcset="https://external.example.com/pic2.png 2x, ./local.png 1x">` | ① 读两 img 的属性；② 点「加载图片」 | ① ①号 img：**无 `src` 属性、无 `srcset` 属性**，`data-vv-external-src` = `https://external.example.com/pic.png`、`data-vv-external-srcset` = `https://external.example.com/pic2.png 2x`（整串）、`data-vv-blocked-external` = `1`；②号 img：`src` = `./local.png`（在场）、`srcset` = `./local.png 1x`（**只剩相对候选**，外域候选被剔除）、**无** `data-vv-external-srcset`、无 `data-vv-blocked-external`、无 `data-vv-external-src`；②号 img **不在占位语义内**：全文档 `.md-ext-media-load` 计数 1（仅①号带按钮）、`.md-ext-media img` 计数 1；② 点钮后：①号 img 的 `src` 与 `srcset` **两属性同时恢复**、`data-vv-external-src`/`-srcset`/`-blocked-external` 与 `title` 均清除、`.md-ext-media` 与 `.md-ext-media-load` 计数 0、无 `.vv-error-card` | — |
 | MDX-06 | 默认 manual 档；`md-a.md`（`![外域图](https://external.example.com/pic.png)`）与 `md-b.md`（`![同一外域图](https://external.example.com/pic.png)`，**同一 URL**） | ① md-a 点「加载图片」放行；② 打开 md-b；③ 切回 md-a | ① md-a 的 img 带 `src` = 外域 URL；② md-b 的 img **直接带** `src` = 外域 URL、**无** `data-vv-external-src`、**无** `data-vv-blocked-external`、**无** `title` 拦截文案、`.md-ext-media` 与 `.md-ext-media-load` 计数均 0（不再询问）、img 可见、md-a 的 img 计数 0（md-a 内容已退场）；③ 切回 md-a 后 img 仍带 `src`、`.md-ext-media` 与 `.md-ext-media-load` 计数 0（放行结果不被二次改写）、无 `.vv-error-card` | —（会话集跨渲染实例形态：单测易漏） |
 | MDX-07 | 默认 manual 档；`md-a.md`（`![视频](https://external.example.com/clip.mp4)`）与 `md-b.md`（`![同一视频](https://external.example.com/clip.mp4)`，**同一 URL**） | ① md-a 点「加载视频」放行（建立会话免确认集）；② 打开 md-b | ① md-a 出现 `video[controls][preload="none"][src="https://external.example.com/clip.mp4"]`；② md-b 直接出现 `video[aria-label="同一视频"][controls][preload="none"][src="https://external.example.com/clip.mp4"]`（**元素替换**）、**`img` 计数 0**（原 img 已被替换掉——若实现退化为回填 `src` 则 img 计数为 1 且 video 不存在，本条即红）、`.md-ext-media` 与 `.md-ext-media-load` 计数 0、md-a 的 video 计数 0、无 `.vv-error-card` | —（评审 I3 分叉面） |
+| MDL-05 | **两个 store**：store A（虚拟根 `bmd/`）只含 `a.md`（正文 `[same](./same.md)`，**源 store 缺 `same.md`**）；store B（虚拟根 `storeB/`）含同名 `same.md`（正文「这是 store B 的同名文件」）——虚拟根不同即不同 store（`packages/vviewer-core/src/tree/localFiles.ts:42` store id = `localfiles:${prefix}`） | ① 树里确认 store B 的**根级**恰有一个条目 `same.md`（根级条目 path === name → 钉的正是「同名路径 same.md」）；② 打开 store A 的 `a.md`，点 `[same]` 链接 | ② 状态栏含「目标不存在：same.md」（`notice.openflow.relativeMissing`，文案取 `target.path ?? href`）；tab 计数与点击前一致、`tabNamed(page,'same.md')` 计数 0（缺失目标不开新 tab）；**页面无「这是 store B 的同名文件」文本**（防串 store 的硬判据）；无 `.vv-error-card` | —（缺口补齐：spec M8 钉构造性形态——resolver/opener 双侧恒绑 `source.store`） |
 
 ## 3. 验收行为
 
@@ -50,6 +75,9 @@
 - **MDX-06/07 的会话集判据**：命中免确认集的直接证据是「**零占位按钮** + 直接带 `src`/media 元素」。反向若会话集随渲染实例销毁清空（`__resetExternalMediaSessionForTest` 之外的误清空），md-b 会重新出现占位按钮，`.md-ext-media-load` 计数 0 即红。
 - **MDX-07 与 MDX-06 的分支差异**：图片分支回填 `src`（`img` 仍在，计数 1），AV 分支换元素（`img` 计数 0）。两条合起来把 `enrich.ts:396-405` 的 `isVideo || isAudio` 分叉钉死——只做其中一条会让另一条退化为回填而无锚。
 - **回归护栏**：MDX-01..03（`b-markdown-links-media.spec.ts`）的三档与防线判据零翻转——本域只加 manual 档的**交互分支**锚，不改档位语义；`enrich.ts` 的幂等代币（`data-md-ext-media`）与 `sanitize` 的 `data-vv-blocked-external` 标记语义均不在本域改动面。
+- **MDL-05 的判据分工**（三段缺一不可）：① **missing 提示**（「目标不存在：same.md」）证明解析绑的是源 store；② **tab 计数不变 + `tabNamed('same.md')` 计数 0**证明没有把「同名路径」当成可打开目标；③ **页面无 store B 的正文文本**是防串 store 的硬判据——只断言 ①② 时，若实现改成「去别的 store 取内容显示」仍可能绿，③ 把这条路堵死。
+- **MDL-05 的装置有效性判据**：用例先断言 store B 的**根级**恰有一个条目 `same.md`（根级条目 path === name）。这条不是形式主义——**路径不同就不是同名路径**，跨 store 解析根本命中不了，用例会退化成测不到接管的空断言；装置没生效（第二份注入失败）时同样假绿。
+- **MDL-05 的打红点**：把解析侧改成查另一个 store（模拟将来引入跨 store 解析的缺陷形态）→ 解析返回 `file` → opener 在源 store 打开 `same.md` → 新开同名 tab、源 store 读不到该路径（视图转「无法预览此文件 未知路径: same.md」）→ 状态栏无 missing 提示、tab 计数 +1、`tabNamed('same.md')` 计数 1 → 用例变红（chromium + mobile 双 project 均红，其余 18 条仍绿）。
 
 ## 4. 环境与数据
 
@@ -57,7 +85,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 套件 | `apps/web/e2e/b-markdown-external-media.spec.ts`（playwright `testDir: apps/web/e2e`） |
+| 套件 | `apps/web/e2e/b-markdown-external-media.spec.ts`（playwright `testDir: apps/web/e2e`）；**MDL-05 用例落在 `apps/web/e2e/b-markdown-links-media.spec.ts`**（MDL 域文件，续 MDL-05；现 MDL-01..04）——双 project 同跑，无桌面专属场景 |
 | project | `chromium`（桌面默认视口）与 `mobile`（375×667）双 project 均跑——本域无桌面专属场景：树行点击经 `openDrawerIfNarrow`/`closeDrawerIfOpened` 适配（`drawer.ts`），断言全为文本/属性/计数，无窄视口几何面 |
 | 预览面 | `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`（playwright.config `webServer` 自动拉起，`baseURL=http://127.0.0.1:4173`） |
 | 外网依赖 | **零**。外域媒体请求（`https://external.example.com/**`）一律 `page.route` mock：`.png` 回 1×1 PNG 字节，其余（`.mp4`/`.mp3`）回空体——AV 元素 `preload="none"` 本不发起请求，mock 只作兜底防真实 DNS 解析 |
@@ -74,3 +102,5 @@
 | `mdx05-srcset.md` | 裸 HTML 两行（各自独立 HTML 块）：① `<img src="https://external.example.com/pic.png" srcset="https://external.example.com/pic2.png 2x" alt="p">`；② `<img src="./local.png" srcset="https://external.example.com/pic2.png 2x, ./local.png 1x">`——② 的 `./local.png` **刻意不注入真实文件**：相对候选只用于验证「外域候选被剔除、相对候选留存」，缺失时相对图片解析失败保留原 `src`（`markdownRenderer.ts:262-283` 的 catch 兜底），`src` 值恒为 `./local.png` 可逐值断言 | MDX-05 |
 | `md-a.md` / `md-b.md` | 同一外域 URL `https://external.example.com/pic.png`（图片分支，MDX-06）与 `https://external.example.com/clip.mp4`（AV 分支，MDX-07）；两文档的图片 alt 互异（`外域图` / `同一外域图`；`视频` / `同一视频`）供跨文件断言按内容锚定，规避 tab 切换过渡窗的假通过 | MDX-06、MDX-07 |
 | `PIXEL_PNG_B64` | 1×1 PNG（`b-markdown-html-docs-helpers` 共享夹具）——`page.route` 兑现体 | MDX-04..07 的 mock 兑现体 |
+| `a.md`（store A，虚拟根 `bmd/`） | `# 源页 a` + 空行 + `[same](./same.md)`——**只有链接，没有同名文件**（源 store 缺 `same.md` 是本条的前提） | MDL-05 |
+| `same.md`（store B，虚拟根 `storeB/`） | `# 同名文件` + 空行 + `这是 store B 的同名文件`——正文文本是「串 store」的判据锚（页面上出现即红）；**路径与 store A 缺的那个同名**（根级条目 path === name） | MDL-05 |

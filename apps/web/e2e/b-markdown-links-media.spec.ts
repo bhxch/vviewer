@@ -1,5 +1,10 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { PIXEL_PNG_B64, injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
+import {
+  PIXEL_PNG_B64,
+  injectDir,
+  openTreeFile,
+  type TextFileSpec
+} from './b-markdown-html-docs-helpers';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 import { tabNamed } from './helpers';
 import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
@@ -20,6 +25,7 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  *   basename，T5 Interfaces 锁口径；计划评审二轮 ①）
  *   MDL-03 不接管面：外域/页内锚无 data-vv-rel-link（分类面断言，不实点外域防导航离场）
  *   MDL-04 wikilink 升级可点（[[b]] 裸名经 .md 变体探测命中 b.md）
+ *   MDL-05 跨 store 同名路径不接管（钉构造性形态：resolver/opener 双侧恒绑 source.store）
  */
 
 /** 外域请求收集器（t-md BUG-40 同款 inline 形态：request 事件发起即触发，不依赖响应） */
@@ -81,6 +87,39 @@ async function openNestedTreeFile(page: Page, dir: string, name: string): Promis
   await page.locator('.vv-tree-row', { hasText: name }).click();
   await closeDrawerIfOpened(page, drawer);
   await expect(page.locator('.vv-tab.active', { hasText: name })).toBeVisible();
+}
+
+/**
+ * 目录注入（虚拟根目录名可传）：`__vvOpenDirImpl` 本地管线，与 helpers 的 injectDir
+ * 同款（同一注入通道），两处差别：
+ * 1. 根目录名可传——`injectDir` 固定 `bmd/`，而 MDL-05 需要**两个 store**：
+ *    core `localFiles.ts:42` 的 store id = `localfiles:${prefix}`，前缀不同即不同
+ *    store（`openDirectoryViaInput` 取 `webkitRelativePath` 首段作 label）。
+ * 2. **不 page.goto**——`injectDir` 每次调用都重载页面，重载会把已注入的 store
+ *    洗掉（页面态重建），故同页第二份目录走本 helper。
+ *
+ * 根目录名**不带尾斜杠**（拼接形如 `storeB/same.md`）：多一个斜杠会让 store 内路径
+ * 变成 `/same.md`（剥根后剩前导斜杠，core `localFiles.ts:27`），两个 store 的同名
+ * 路径就不再「同名」——本域要钉的正是同名路径。
+ */
+async function injectDirWithPrefix(page: Page, rootName: string, files: TextFileSpec[]): Promise<void> {
+  const payloads = files.map((f) => ({
+    name: f.name,
+    type: f.type ?? (f.name.endsWith('.md') ? 'text/markdown' : 'text/html'),
+    b64: f.b64 ?? Buffer.from(f.content, 'utf-8').toString('base64')
+  }));
+  await page.evaluate(
+    ({ root: r, ps }) => {
+      const list = ps.map(({ name, type, b64 }) => {
+        const f = new File([Uint8Array.from(atob(b64!), (c) => c.charCodeAt(0))], name, { type });
+        // webkitRelativePath 是原型上仅 getter 的访问器，defineProperty 写自有属性遮蔽（与真实 input 一致）
+        Object.defineProperty(f, 'webkitRelativePath', { value: `${r}/${name}` });
+        return f;
+      });
+      (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl(list);
+    },
+    { root: rootName, ps: payloads }
+  );
 }
 
 test.describe('b-markdown-links-media 外链媒体域（MDX）', () => {
@@ -211,6 +250,10 @@ test.describe('b-markdown-links-media 相对链接域（MDL）', () => {
   ].join('\n');
   const B_MD = '# 页面 b\n\n这是 b 的正文内容锚。\n';
   const C_MD = '# 页面 c\n\nc 的正文内容。\n';
+  /** MDL-05 装置语料：store A 的源文件（正文一个指向 ./same.md 的相对链接） */
+  const A_MD = '# 源页 a\n\n[same](./same.md)\n';
+  /** MDL-05 装置语料：store B 的同名文件（内容作「串 store」判据的锚文本） */
+  const SAME_MD = '# 同名文件\n\n这是 store B 的同名文件\n';
 
   async function injectIndex(page: Page): Promise<void> {
     await injectDir(page, [
@@ -302,6 +345,57 @@ test.describe('b-markdown-links-media 相对链接域（MDL）', () => {
     await wikis.nth(0).click();
     await expect(tabNamed(page, 'b.md')).toBeVisible();
     await expect(page.locator('.vv-markdown')).toContainText('这是 b 的正文内容锚');
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  });
+
+  /**
+   * MDL-05 跨 store 同名路径不接管（spec M8：钉**构造性形态**——resolver 与 opener
+   * 双侧都恒绑 `source.store`）：
+   * - store A（虚拟根 `bmd`）只含 `a.md`（正文 `[same](./same.md)`）——**源 store 缺
+   *   `same.md`**；
+   * - store B（虚拟根 `storeB`）含同名 `same.md`（正文「这是 store B 的同名文件」）。
+   *   两次注入建两个 store（core `localFiles.ts:42` store id = `localfiles:${prefix}`，
+   *   虚拟根不同即不同 store）。
+   *
+   * 三点勘察结论（写进注释防后来者误读 `RelativeLinkTarget.storeId`）：
+   * 1. 「不接管」当前由「resolver / opener 双侧都绑 `source.store`」保证，**不是**由
+   *    `RelativeLinkTarget.storeId` 保证——opener（`apps/web/src/lib/viewer.ts:379-384`）
+   *    **完全不读** `target.storeId`（它是**装饰字段**）。将来若引入跨 store 解析，会
+   *    **静默把别的 store 的路径开到源 store**。
+   * 2. 本场景的前提是**源 store 缺该文件**；若 A、B 都有 `same.md`，行为是就近打开
+   *    A 的同名文件（不是 missing）——那种装置会绿但测的不是本条。
+   * 3. missing 文案取 `target.path ?? href`；解析失败（越根 / 纯锚）时退化为原始
+   *    href。本例为正常解析路径（`a.md` + `./same.md` → `same.md`）。
+   */
+  test('MDL-05 跨 store 同名路径不接管：源 store 缺该文件 → missing 提示（另一 store 的同名文件不被接管）', async ({
+    page
+  }) => {
+    // 装置：store A（虚拟根 bmd）只含 a.md；store B（虚拟根 storeB）含同名 same.md
+    await injectDir(page, [{ name: 'a.md', content: A_MD }]);
+    await injectDirWithPrefix(page, 'storeB', [{ name: 'same.md', content: SAME_MD }]);
+    // 装置有效性（否则「未被接管」是恒真断言——第二份注入没生效时本用例会假绿）：
+    // store B 的**根级**恰有一个条目 same.md。根级条目的树行名即其 store 内路径
+    // （localFiles store 的根级条目 path === name）——故此处钉的正是「同名路径
+    // same.md」：路径不同（如多一个前导斜杠）时跨 store 解析根本命中不了，
+    // 本用例会退化成测不到接管的空断言。
+    const storeBGroup = page
+      .locator('.vv-tree-src', { hasText: 'storeB' })
+      .locator('xpath=following-sibling::ul[1]');
+    await expect(storeBGroup.locator('.vv-tree-row')).toHaveCount(1);
+    await expect(storeBGroup.locator('.vv-tree-row')).toHaveText('same.md');
+
+    await openTreeFile(page, 'a.md');
+    const md = page.locator('.vv-markdown');
+    await expect(md).toBeVisible({ timeout: 20_000 });
+    const tabsBefore = await page.locator('.vv-tab').count();
+
+    await md.getByRole('link', { name: 'same', exact: true }).click();
+    // 解析恒绑源 store → 源 store 缺 same.md → missing 提示（不跨 store 接管）
+    await expect(page.locator('.vv-statusbar')).toContainText('目标不存在：same.md');
+    await expect(page.locator('.vv-tab')).toHaveCount(tabsBefore); // 缺失目标不开新 tab
+    await expect(tabNamed(page, 'same.md')).toHaveCount(0);
+    // 防串 store 的硬判据：store B 的同名文件内容一个字符都不许出现在页面上
+    await expect(page.locator('body')).not.toContainText('这是 store B 的同名文件');
     await expect(page.locator('.vv-error-card')).toHaveCount(0);
   });
 });
