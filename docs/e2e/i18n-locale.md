@@ -27,6 +27,9 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 
 ### 1.1 链路源码锚
 
+> 本表锚点**有机检面**：`apps/web/src/lib/e2eDocAnchors.test.ts`（按语义反查行号锚——代码移位
+> 即红；文档锚集与守卫期望表互为穷举，登记面与守卫面不得脱节）。
+
 | 面 | 锚 |
 | --- | --- |
 | locale 状态与 `t()` | `apps/web/src/lib/i18n/index.svelte.ts`（响应式 `t()`，`$state` locale 镜像）；`apps/web/src/lib/i18n/core.ts`（纯 `translate`） |
