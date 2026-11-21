@@ -29,7 +29,7 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 
 | 面 | 锚 |
 | --- | --- |
-| locale 状态与 `t()` | `apps/web/src/lib/i18n/index.svelte`（响应式 `t()`，`$state` locale 镜像）；`apps/web/src/lib/i18n/core.ts`（纯 `translate`） |
+| locale 状态与 `t()` | `apps/web/src/lib/i18n/index.svelte.ts`（响应式 `t()`，`$state` locale 镜像）；`apps/web/src/lib/i18n/core.ts`（纯 `translate`） |
 | 设置中心分组注册表 | `apps/web/src/lib/SettingsCenter.svelte:70-84`（十四组，组名走 `t('settings.nav.*')`——**挂载期取值**，会话中切语言组名不就地重渲）；`:385-387`（左导航按钮挂 `data-gid={g.id}`——稳定标识符，非显示用途） |
 | 设置中心节容器 | `apps/web/src/lib/SettingsCenter.svelte:437`（`<Section draft={draft} touch={touch} />`——同刻只挂载活动组一节）；各节组件自身渲染 `<section class="vv-sc-section">` |
 | 融合菜单浮层 | `apps/web/src/lib/TabBarMenu.svelte:257`（`.vv-tbmenu-pop`）；`:273-283`（工作区子项 + `.vv-tbmenu-sub` 就地手风琴） |
