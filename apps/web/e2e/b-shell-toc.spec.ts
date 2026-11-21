@@ -23,6 +23,10 @@ import { injectDir, openTreeFile, type TextFileSpec } from './b-markdown-html-do
  * - mTOC-02 zen 左浮钮抽屉通道：goBack 先关侧（closeZenSide 含关抽屉、zenGuard
  *   重压 history.state.vvZen===1）再退 zen（mLZ-02 分派先例同构）
  * - mTOC-03 ≤600px 右浮钮右抽屉通道同构（移动无 Esc——返回键承接，goBack 两段）
+ * - TOC-11 渲染失败通道（2026-11-22 补）：左栏目录视图在场时切到**渲染失败**（读失败
+ *   → 错误卡）的 tab → 左栏须归位树视图（失败渲染是「落定空态」，归属当前 tab）——
+ *   修复前该分支无目录空态上报 → 空态归属停在上一 tab → 校正 effect 判为「瞬时空态」
+ *   → 不归位 → 左栏滞留在空目录视图且回不去树视图（死胡同）
  *
  * 断言口径注：栏内切换器/折叠钮的 zen 隐藏与 FileTree 的视图隐藏均为元素在 DOM
  * （display:none）——一律 toBeHidden 表达「隐藏」而非 toHaveCount(0)（元素保留
@@ -301,6 +305,79 @@ test.describe('左栏视图零污染（TOC-08/09/10，桌面）', () => {
     // 目录视图卸载（条目零计数）、文件树回显
     await expect(page.locator('.vv-side .toc')).toHaveCount(0);
     await expect(page.locator('.vv-side .vv-tree')).toBeVisible();
+  });
+});
+
+/**
+ * TOC-11 载体注入：目录视图在场时切到**渲染失败**的 tab。
+ *
+ * 失败制造面选「**读失败**」（store.read 必失败 → dispatch 抛 DispatchReadError
+ * 读失败身份 → 向上 reject → ViewerPane 的 render catch 路径落错误卡）。不选
+ * 「渲染器失败」（损坏 svg / 解码失败 / 不支持类型）：渲染器失败由 dispatcher
+ * **内部** catch 就地内构错误卡并以「错误卡实例」正常 resolve（dispatcher 的
+ * `rendererId: errorRenderer.id` 返回面）→ 走 ViewerPane 的**成功**路径 → 目录空态
+ * 在成功路径已带归属上报 → 无归属判据缺口。缺口只在 ViewerPane 的 catch 路径。
+ *
+ * 注入手法：File 覆写 arrayBuffer/slice 使本地 store 的 read 必失败（本地 store
+ * 的 read 走 File.arrayBuffer() 或 File.slice().arrayBuffer()）。
+ */
+async function injectDirWithFailingFile(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.waitForFunction(
+    () => typeof (window as unknown as { __vvOpenDirImpl?: unknown }).__vvOpenDirImpl === 'function'
+  );
+  await page.evaluate((md) => {
+    const mk = (name: string, bytes: BlobPart[], type: string): File => {
+      const f = new File(bytes, name, { type });
+      Object.defineProperty(f, 'webkitRelativePath', { value: `tocfail/${name}` });
+      return f;
+    };
+    const mdFile = mk('toc-a.md', [md], 'text/markdown');
+    const bad = mk('bad.bin', [new Uint8Array([1, 2, 3, 0, 4, 5])], 'application/octet-stream');
+    const boom = (): Promise<ArrayBuffer> => Promise.reject(new Error('e2e 注入读失败'));
+    (bad as unknown as { arrayBuffer: () => Promise<ArrayBuffer> }).arrayBuffer = boom;
+    (bad as unknown as { slice: () => unknown }).slice = () => ({
+      arrayBuffer: boom,
+      size: 6,
+      type: 'application/octet-stream'
+    });
+    (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl([mdFile, bad]);
+  }, TOC_SRC_A_MD);
+}
+
+test.describe('渲染失败归位（TOC-11，桌面）', () => {
+  test.beforeEach(({}, testInfo) => {
+    testInfo.skip(testInfo.project.name !== 'chromium', '桌面视口专属（仅 chromium project）');
+  });
+
+  test('TOC-11：切到渲染失败的 tab → 左栏归位树视图（空目录视图死胡同已销）', async ({ page }) => {
+    test.setTimeout(90_000);
+    await injectDirWithFailingFile(page);
+
+    // md tab 在场且带目录数据（切换器显隐门 = 目录数据非空）
+    await openTreeFile(page, 'toc-a.md');
+    await expect(page.locator('.vv-markdown')).toBeVisible({ timeout: 20_000 });
+    // 失败 tab 在场：读失败 → 错误卡落在 ViewerPane 的 render catch 路径
+    await openTreeFile(page, 'bad.bin');
+    await expect(page.locator('.vv-error-card')).toBeVisible({ timeout: 20_000 });
+
+    // 回到 md tab → 目录数据回归 → 左栏切目录视图（前置形态：目录视图确在在场）
+    await page.locator('.vv-tab', { hasText: 'toc-a.md' }).click();
+    await expect(page.locator('.vv-markdown')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.vv-left-switch')).toBeVisible({ timeout: 10_000 });
+    await page.locator('.vv-left-switch-btn', { hasText: '目录' }).click();
+    await expect(page.locator('.vv-side .toc li')).toHaveCount(3);
+    const tree = page.locator('.vv-side .vv-tree');
+    await expect(tree).toBeHidden();
+    await expect(tree).toHaveCount(1);
+
+    // 切到失败 tab → 错误卡 → 失败渲染是「落定空态」（归属当前 tab）→ 左栏归位树视图
+    // （修复前：catch 无目录空态上报 → 归属停在上一 tab → 判为瞬时空态 → 不归位 →
+    //   切换器随数据消失 + 树 hidden → 左栏滞留在空目录视图且回不去树视图）
+    await page.locator('.vv-tab', { hasText: 'bad.bin' }).click();
+    await expect(page.locator('.vv-error-card')).toBeVisible({ timeout: 20_000 });
+    await expect(tree).toBeVisible();
+    await expect(page.locator('.vv-side .toc')).toHaveCount(0);
   });
 });
 
