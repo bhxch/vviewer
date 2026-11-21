@@ -89,14 +89,18 @@ async function cjkLines(container: Locator, whitelist: string[] = []): Promise<s
 }
 
 /**
- * 设置中心「打开方式」组（data-gid=renderers）**本轮不扫**：该组下拉直接渲染
- * **包内渲染器 label 族**（`'代码/文本'` / `'Word 文档（简化视图）'` 等，属遗留
- * L1，见 docs/e2e/i18n-locale.md §3）→ 该组恒含汉字，扫描必红。跳过是**显式
- * 登记**（域文档「未扫组 + 理由 + 遗留编号」），不是白名单糊弄。
+ * 设置中心的**未扫组**登记（显式登记，非白名单糊弄——见域文档
+ * docs/e2e/i18n-locale.md §3.2「未扫组登记」）。
+ *
+ * 「打开方式」组（data-gid=renderers）曾因**包内渲染器 label 族**（`'代码/文本'` /
+ * `'Word 文档（简化视图）'` 等，遗留 L1）而跳过——该组下拉直接渲染这些 label，
+ * en locale 下恒含汉字。渲染器 label 族键化后（`rendererLabels.ts`：内置渲染器
+ * label 经目录键派生，foreign 组经既有 FOREIGN_LABEL_KEYS）该组已无包内中文 →
+ * **本轮起纳入扫描面**，未扫组清空。
  */
-const UNSCANNED_GROUP_IDS = new Set(['renderers']);
+const UNSCANNED_GROUP_IDS = new Set<string>([]);
 
-/** 本轮扫描面：十四组去掉「打开方式」组 = 13 组逐组扫。 */
+/** 本轮扫描面：十四组逐组扫（未扫组为空）。 */
 const SCANNED_GROUP_IDS = SETTINGS_GROUP_IDS.filter((id) => !UNSCANNED_GROUP_IDS.has(id));
 
 /**
@@ -141,6 +145,27 @@ function makeBrokenSvgBytes(): Uint8Array {
   out.set(head);
   out.fill(0x78, head.length); // 'x'
   return out;
+}
+
+/**
+ * 页内构造超大 .html（>MARKUP_MAX_BYTES=20MB）→ html 渲染器降级为源码视图 +
+ * 降级卡（I18N-09 载体）。
+ *
+ * 页内构造而非经 evaluate 传字节：20MB 的数组序列化过桥极慢（openDirBytes 的
+ * `Array.from(bytes)` 路径）。内容按行结构化（每 40 字节一行）——降级源码面走
+ * code 渲染器的懒高亮路径，单行长文本对该路径不友好（既有 degrade e2e 同用行
+ * 结构化语料）。
+ */
+async function openBigHtml(page: Page, name: string): Promise<void> {
+  await page.evaluate((n) => {
+    const size = 21 * 1024 * 1024; // > MARKUP_MAX_BYTES（20MB）
+    const bytes = new Uint8Array(size);
+    for (let i = 0; i < size; i += 40) bytes.fill(0x61, i, Math.min(i + 39, size));
+    for (let i = 39; i < size; i += 40) bytes[i] = 0x0a;
+    const f = new File([bytes], n, { type: 'text/html' });
+    Object.defineProperty(f, 'webkitRelativePath', { value: `i18n/${n}` });
+    return (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl([f]);
+  }, name);
 }
 
 test.describe('b-i18n-locale 语言与减少动效', () => {
@@ -236,14 +261,14 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
 
   // ─────────────────── en locale chrome 面（I18N-06/07/08） ───────────────────
 
-  test('I18N-06 · en locale 设置中心 13 组 chrome 无汉字（renderers 组跳过见 L1）', async ({ page }) => {
+  test('I18N-06 · en locale 设置中心 14 组 chrome 无汉字（含「打开方式」组——渲染器 label 族已键化）', async ({ page }) => {
     await waitAppMounted(page);
     await switchToEnglish(page);
 
-    // 扫描面口径：十四组去掉「打开方式」组 = 13 组（组序期望清单 = 产品的
-    // data-gid 序列，见 ./settings-groups；新增组必红——期望清单需人工同步）
-    expect(SCANNED_GROUP_IDS).toHaveLength(13);
-    expect(UNSCANNED_GROUP_IDS.has('renderers')).toBe(true);
+    // 扫描面口径：十四组逐组扫（组序期望清单 = 产品的 data-gid 序列，见
+    // ./settings-groups；新增组必红——期望清单需人工同步）
+    expect(SCANNED_GROUP_IDS).toHaveLength(14);
+    expect(UNSCANNED_GROUP_IDS.has('renderers')).toBe(false);
 
     // 组名是挂载期 t() 取值 → 切 en 后**重开面板**组名才翻英（spec E11）
     await openSettings(page);
@@ -256,6 +281,17 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
       const hits = await cjkLines(section, [...(SETTINGS_GROUP_WHITELIST[gid] ?? [])]);
       expect(hits, `设置中心组 ${gid} 的节内容含汉字`).toEqual([]);
     }
+
+    // 「打开方式」组的正断言（防空断言）：该组扫描面非空且候选渲染器 label 取
+    // en 目录值——内置渲染器 label 族键化前此处是包内中文字面量（恒含汉字）
+    const renderersNav = page.locator('.vv-sc-navitem[data-gid="renderers"]');
+    await renderersNav.click();
+    await expect(renderersNav).toHaveAttribute('aria-current', 'true');
+    const renderersSection = page.locator('.vv-sc-section').first();
+    await expect(renderersSection).toBeVisible();
+    await expect(
+      renderersSection.locator('option').filter({ hasText: 'Word document (simplified view)' })
+    ).toHaveCount(1);
   });
 
   test('I18N-07 · en locale 融合菜单 + tab 管理面板 chrome 无汉字', async ({ page }) => {
@@ -302,5 +338,52 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     // 标题非空（防空断言：卡片在场但标题空 → 扫描面为空即恒绿）
     await expect(card.locator('.vv-error-title')).not.toBeEmpty();
     expect(await cjkLines(card), '错误卡含汉字').toEqual([]);
+  });
+
+  test('I18N-09 · en locale 降级卡无汉字（超大输入降级卡的视图标签已键化）', async ({ page }) => {
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 超大 .html（>MARKUP_MAX_BYTES=20MB）→ html 渲染器跳过净化管线、降级为源码
+    // 视图 + 降级卡。降级卡 detail 句式里的 {mode} = 降级视图标签——包内只传稳定
+    // 标识（'source'），显示词按 locale 派生（此前 en 下混排成「源码」）。
+    await openBigHtml(page, 'big.html');
+    await openFile(page, 'big.html');
+
+    const card = page.locator('.vv-error-card.vv-oversize-card');
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    await expect(card.locator('.vv-error-title')).not.toBeEmpty();
+    expect(await cjkLines(card), '降级卡含汉字').toEqual([]);
+    // 正断言：{mode} 代入的是英文显示词（负断言防「扫描面为空即恒绿」）
+    await expect(card.locator('.vv-error-detail')).toContainText('degraded to source view');
+  });
+
+  test('I18N-10 · en locale 错误卡动作钮无汉字（渲染器 label 族已键化）', async ({ page }) => {
+    // 断外网（仅放行预览服务器）：.docx 的默认所有者（file-viewer 桥接的
+    // foreign-word）取不到 CDN 资产 → 渲染失败 → dispatcher 级错误卡；同扩展名
+    // 的候选渲染器（core docx）以「以 <渲染器 label> 打开」动作钮上屏——该 label
+    // 此前是包内中文字面量（en 下混排成「Open as Word 文档（简化视图）」）。
+    await page.route('**/*', (route) => {
+      const url = route.request().url();
+      if (url.startsWith('http://127.0.0.1:4173')) return route.continue();
+      return route.abort();
+    });
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 伪 ZIP 头（.docx 扩展名 → 选路到 foreign-word；内容必然渲染失败）
+    await openDirBytes(page, 'i18n', 'broken.docx', new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]));
+    await openFile(page, 'broken.docx');
+
+    const card = page.locator('.vv-error-card');
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    await expect(card.locator('.vv-error-title')).not.toBeEmpty();
+    // 动作钮在卡内（渲染器 label 族的暴露面）——正断言防「扫描面为空即恒绿」：
+    // 候选渲染器（core docx）的 label 此前是包内中文字面量（en 下混排成
+    // 「Open as Word 文档（简化视图）」），现取 en 目录值
+    await expect(card.locator('.vv-error-action').filter({ hasText: 'Open as' }).first()).toHaveText(
+      'Open as Word document (simplified view)'
+    );
+    expect(await cjkLines(card), '错误卡动作钮含汉字').toEqual([]);
   });
 });
