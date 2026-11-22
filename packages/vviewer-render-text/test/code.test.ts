@@ -52,6 +52,23 @@ import {
 // 执行）；需真实透传的 mock 须用此常量，不能用 named import。
 const REAL_SEARCH_CODE = searchModule.searchCode;
 
+/**
+ * 重型等待闸（本文件统一）：vi.waitFor 的缺省上限为 1s（vitest 默认，见
+ * vitest@5 dist waitFor：interval=50 / timeout=1e3），而本文件多为「窗口流式」
+ * 用例——等待闸门是 IO 闸（喂 25 块串行读、2048 块级联、扫描补块等），在
+ * 「全量 vitest（226 文件并发）+ CI 机器负载」下 IO 闸实测偶发超 1s：
+ * 全量跑随机红于 `expected 3495 to be 4200`（等待条件在 1s 内未成立即判红，
+ * 与产品行为无关）。
+ *
+ * 此处统一给 10s 上限：断言语义不变——仍等同一条件成立（IO 未到位即红），
+ * 只是不再被缺省 1s 截断。显式传入的 timeout 优先（用例自身的上限约定不覆盖）。
+ */
+const HEAVY_WAIT_TIMEOUT_MS = 10_000;
+
+function waitForHeavy<T>(fn: () => T | Promise<T>, opts?: { timeout?: number; interval?: number }): Promise<T> {
+  return vi.waitFor(fn, { timeout: HEAVY_WAIT_TIMEOUT_MS, ...opts });
+}
+
 describe('buildLineIndex', () => {
   it('splits keeping line count（BUG-38 尾 \\n 归一：无末尾虚行，行数 = wc -l）', () => {
     expect(buildLineIndex('a\nb\nc')).toEqual(['a', 'b', 'c']);
@@ -363,7 +380,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(new TextEncoder().encode('let x'), host, { ext: 'rs', lang: 'rust' });
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelectorAll('.ts-keyword').length).toBeGreaterThan(0);
     });
     expect(host.querySelector('.ts-keyword')?.textContent).toBe('let');
@@ -384,7 +401,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(new TextEncoder().encode(text), host, { ext: 'rs', lang: 'rust' });
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.ts-constant-character-escape')).not.toBeNull();
     });
     expect(host.querySelector('.ts-constant-character-escape')?.textContent).toBe('\\n');
@@ -408,7 +425,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(new TextEncoder().encode(text), host, { ext: 'md', lang: 'markdown' });
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelectorAll('.ts-keyword').length).toBe(2);
     });
     // 内层完整可见，外层只覆盖间隙
@@ -427,7 +444,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(new TextEncoder().encode('const a = 1'), host, { ext: 'js', lang: 'javascript' });
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       // highlightAuto 的具体类名取决于识别出的语言，断言出现了任一 hljs 高亮 span
       expect(host.querySelectorAll('[class*="hljs-"]').length).toBeGreaterThan(0);
     });
@@ -470,7 +487,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     document.body.append(host);
     // 纯空白文本采样检不出任何语言（hljs highlightAuto 无命中 → language undefined）
     const handle = renderCode(new TextEncoder().encode('   \n  \n'), host, { ext: 'txt' });
-    await vi.waitFor(() => expect(handle.getEngine()).not.toBe('pending'));
+    await waitForHeavy(() => expect(handle.getEngine()).not.toBe('pending'));
     expect(handle.getEngine()).toBe('plain');
     handle.destroy();
   });
@@ -485,7 +502,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     const text = 'RANGEFAIL-HEAD;' + 'x'.repeat(40_000) + ';RANGEFAIL-TAIL';
     const handle = renderCode(new TextEncoder().encode(text), host, { ext: 'txt' });
     // mount 先行：纯文本上屏不依赖高亮完成，首尾哨兵完整可见
-    await vi.waitFor(
+    await waitForHeavy(
       () => {
         const body = host.querySelector('.vv-code-body')?.textContent ?? '';
         expect(body).toContain('RANGEFAIL-HEAD');
@@ -494,7 +511,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
       { timeout: 5_000 }
     );
     // 采样防线：auto 检测限时收敛落终态（hljs=采样命中后全量线性高亮 / plain=未检出）
-    await vi.waitFor(() => expect(handle.getEngine()).not.toBe('pending'), { timeout: 5_000 });
+    await waitForHeavy(() => expect(handle.getEngine()).not.toBe('pending'), { timeout: 5_000 });
     expect(['hljs', 'plain']).toContain(handle.getEngine());
     // 终态后内容仍完整（高亮重绘不丢行）
     expect(host.querySelector('.vv-code-body')?.textContent).toContain('RANGEFAIL-TAIL');
@@ -512,7 +529,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     const handle = renderCode(new TextEncoder().encode('let x'), host, { ext: 'rs', lang: 'rust' });
     expect(handle.getEngine()).toBe('pending');
     resolveHighlight([{ start: 0, end: 3, capture: 'keyword' }]);
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     handle.destroy();
   });
 
@@ -526,7 +543,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(new TextEncoder().encode('const a = 1'), host, { ext: 'js', lang: 'javascript' });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('hljs'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('hljs'));
     handle.destroy();
   });
 
@@ -546,7 +563,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
       lang: 'rust',
       computeSrc: { path: 'src/main.rs' },
     });
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-error-card')).not.toBeNull();
     });
     expect(host.querySelector('.vv-error-card')?.textContent).toContain('HTTP 500');
@@ -569,7 +586,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(new TextEncoder().encode('let x\r\nlet y\r\n'), host, { ext: 'rs', lang: 'rust' });
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       const row = host.querySelector('[data-line="1"] .vv-code-body');
       expect(row?.innerHTML).toContain('<span class="ts-keyword">y</span>');
     });
@@ -584,7 +601,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(new TextEncoder().encode('a\r\nb\rc\nd'), host, { ext: 'rs', lang: 'rust' });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     // 4 行：a/b/c/d（\r\n 与孤 \r 都算一个换行）
     for (const [i, ch] of ['a', 'b', 'c', 'd'].entries()) {
       expect(host.querySelector(`[data-line="${i}"] .vv-code-body`)?.textContent).toBe(ch);
@@ -606,7 +623,7 @@ describe('renderCode（tree-sitter 主路径，fake client）', () => {
     setTimeout(() => {
       attachHighlightClient({ highlight: async () => [{ start: 0, end: 3, capture: 'keyword' }] });
     }, 10);
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(handle.getEngine()).toBe('tree-sitter');
     });
     expect(host.querySelector('.ts-keyword')?.textContent).toBe('let');
@@ -674,7 +691,7 @@ describe('renderCode 引擎注记（spec E 修 2：清单感知降级两态）',
       ext: 'hs',
       lang: 'haskell'
     });
-    await vi.waitFor(() => expect(handle.getEngine()).not.toBe('pending'));
+    await waitForHeavy(() => expect(handle.getEngine()).not.toBe('pending'));
     expect(handle.getEngine()).toBe('hljs');
     expect(handle.getMeta().engineNote).toEqual({ kind: 'no-grammar-hljs', lang: 'haskell' });
     handle.destroy();
@@ -696,7 +713,7 @@ describe('renderCode 引擎注记（spec E 修 2：清单感知降级两态）',
       lang: 'rust',
       computeSrc: { path: 'a.rs' }
     });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     expect(handle.getComputeWhere()).toBe('remote');
     expect(handle.getMeta().engineNote).toEqual({ kind: 'no-grammar-remote', lang: 'rust' });
     handle.destroy();
@@ -712,7 +729,7 @@ describe('renderCode 引擎注记（spec E 修 2：清单感知降级两态）',
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(new TextEncoder().encode('const a = 1'), host, { ext: 'js', lang: 'javascript' });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('hljs'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('hljs'));
     expect(handle.getMeta().engineNote).toBeUndefined();
   });
 
@@ -727,7 +744,7 @@ describe('renderCode 引擎注记（spec E 修 2：清单感知降级两态）',
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(new TextEncoder().encode('const a = 1'), host, { ext: 'js', lang: 'javascript' });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('hljs'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('hljs'));
     expect(handle.getMeta().engineNote).toBeUndefined();
   });
 
@@ -748,7 +765,7 @@ describe('renderCode 引擎注记（spec E 修 2：清单感知降级两态）',
       ctx: streamCtx({ size: content.length, content, head: content.slice(0, 8192) })
     });
     // 挂载即首屏 onRange → scheduleChunks → highlightChunk（本地 worker 分支 reject → hljs 兜底 + 注记）
-    await vi.waitFor(() =>
+    await waitForHeavy(() =>
       expect(handle.getMeta().engineNote).toEqual({ kind: 'no-grammar-hljs', lang: 'javascript' })
     );
     handle.destroy();
@@ -1118,7 +1135,7 @@ describe('renderCode search（BUG-18 词级/行级 + BUG-23 caseSensitive）', (
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(new TextEncoder().encode('alpha beta\n'), host, { ext: 'rs', lang: 'rust' });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     await handle.search('beta');
     const body = host.querySelector('[data-line="0"] .vv-code-body')!;
     const mark = body.querySelector('mark.vv-search-hit');
@@ -1431,7 +1448,7 @@ describe('renderCode getOutline/firstVisibleLine（code-outline Task 2）', () =
       outline: outlineSpy
     });
     const handle = renderCode(enc('let x'), newHost(), { ext: 'rs', lang: 'rust' });
-    await vi.waitFor(() => expect(order).toContain('outline'));
+    await waitForHeavy(() => expect(order).toContain('outline'));
     // 触发时机：parse（client.highlight await）完成之后才投递，全文一次
     expect(order).toStrictEqual(['highlight', 'outline']);
     expect(outlineSpy).toHaveBeenCalledTimes(1);
@@ -1443,7 +1460,7 @@ describe('renderCode getOutline/firstVisibleLine（code-outline Task 2）', () =
     resolveOutline([
       { name: 'x', kind: 'definition.function', line: 0, byteStart: 0, byteEnd: 5, depth: 0 }
     ]);
-    await vi.waitFor(() => expect(getOutline.call(handle)).toHaveLength(1));
+    await waitForHeavy(() => expect(getOutline.call(handle)).toHaveLength(1));
     expect(getOutline.call(handle)).toEqual([
       { name: 'x', kind: 'definition.function', line: 0, byteStart: 0, byteEnd: 5, depth: 0 }
     ]);
@@ -1460,7 +1477,7 @@ describe('renderCode getOutline/firstVisibleLine（code-outline Task 2）', () =
       outline: outlineSpy
     });
     const handle = renderCode(enc('const a = 1'), newHost(), { ext: 'js', lang: 'javascript' });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('hljs'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('hljs'));
     expect(outlineSpy).not.toHaveBeenCalled();
     expect(outlineOf(handle)!.call(handle)).toEqual([]);
     handle.destroy();
@@ -1488,7 +1505,7 @@ describe('renderCode getOutline/firstVisibleLine（code-outline Task 2）', () =
     });
     const host = newHost();
     const handle = renderCode(enc('let x'), host, { ext: 'rs', lang: 'rust' });
-    await vi.waitFor(() => expect(host.querySelector('.ts-keyword')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('.ts-keyword')).not.toBeNull());
     await new Promise((r) => setTimeout(r, 10)); // outline rejection 已被 then 双参消化
     expect(outlineOf(handle)!.call(handle)).toEqual([]);
     handle.destroy();
@@ -1506,7 +1523,7 @@ describe('renderCode getOutline/firstVisibleLine（code-outline Task 2）', () =
     });
     const host = newHost();
     const handle = renderCode(enc('let x'), host, { ext: 'rs', lang: 'rust' });
-    await vi.waitFor(() => expect(host.querySelector('.ts-keyword')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('.ts-keyword')).not.toBeNull());
     await new Promise((r) => setTimeout(r, 20)); // 同步 throw 的 rejection 已在微任务落地
     expect(handle.getEngine()).toBe('tree-sitter'); // 引擎不被翻转
     expect(host.querySelectorAll('[class*="hljs-"]').length).toBe(0); // 未走 hljs 兜底
@@ -1524,7 +1541,7 @@ describe('renderCode getOutline/firstVisibleLine（code-outline Task 2）', () =
       cancelOutline
     });
     const handle = renderCode(enc('let x'), newHost(), { ext: 'rs', lang: 'rust' });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     expect(cancelOutline).not.toHaveBeenCalled(); // 未销毁不撤
     handle.destroy();
     expect(cancelOutline).toHaveBeenCalledTimes(1);
@@ -1540,7 +1557,7 @@ describe('renderCode getOutline/firstVisibleLine（code-outline Task 2）', () =
       cancelOutline: cancelOutline2
     });
     const handle2 = renderCode(enc('let x'), newHost(), { ext: 'rs', lang: 'rust' });
-    await vi.waitFor(() => expect(outlineOf(handle2)!.call(handle2)).toHaveLength(1));
+    await waitForHeavy(() => expect(outlineOf(handle2)!.call(handle2)).toHaveLength(1));
     handle2.destroy();
     expect(cancelOutline2).not.toHaveBeenCalled();
   });
@@ -1583,7 +1600,7 @@ describe('renderCode getOutline/firstVisibleLine（code-outline Task 2）', () =
       lang: 'javascript',
       ctx: streamCtx({ size: content.length, content, head: content.slice(0, 8192) })
     });
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     const g = outlineOf(handle);
     expect(g, '窗口 handle 亦有 getOutline（契约在位，鸭子探测不出错）').toBeTypeOf('function');
     expect(g!.call(handle)).toEqual([]); // 不产大纲：恒空
@@ -1607,7 +1624,7 @@ describe('renderCode getOutline/firstVisibleLine（code-outline Task 2）', () =
       { ext: 'rs', encoding: 'utf-8', lang: 'rust' },
       undefined, {}
     )) as CodeInstance & { getOutline(): OutlineEntry[]; firstVisibleLine?(): number };
-    await vi.waitFor(() => expect(inst.getOutline()).toHaveLength(1)); // 实例经 inst 缓存转投
+    await waitForHeavy(() => expect(inst.getOutline()).toHaveLength(1)); // 实例经 inst 缓存转投
     expect(inst.getOutline()![0]!.name).toBe('top_fn');
     expect(inst.firstVisibleLine, '全量实例透传 firstVisibleLine（Task 3 滚动跟随消费面）').toBeTypeOf('function');
     expect(inst.firstVisibleLine!()).toBe(0);
@@ -1623,7 +1640,7 @@ describe('renderCode getOutline/firstVisibleLine（code-outline Task 2）', () =
       { ext: 'js', encoding: 'utf-8', lang: 'javascript' },
       streamCtx({ size: content.length, content, head: content.slice(0, 8192) }), {}
     )) as CodeInstance & { getOutline(): OutlineEntry[]; firstVisibleLine?(): number };
-    await vi.waitFor(() => expect(bodyText(winHost, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(winHost, 0)).toBeDefined());
     expect(winInst.getOutline()).toEqual([]);
     expect(winInst.firstVisibleLine).toBeUndefined();
     winInst.destroy();
@@ -1667,12 +1684,12 @@ describe('renderCode lazy 本地 chunk 管线', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(lazyJsBuffer(), host, { ext: 'js', lang: 'javascript' });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     expect(handle.getComputeWhere()).toBe('local');
     // 初始可视窗口（jsdom 高度 0 → ~30 行）落在 chunk 0：只请求这一个 chunk
     expect(calls).toHaveLength(1);
     expect(calls[0]!.chunk).toEqual({ startLine: 0, lineCount: 200 });
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('[data-line="0"] .ts-keyword')?.textContent).toBe('const');
     });
     handle.destroy();
@@ -1692,9 +1709,9 @@ describe('renderCode lazy 本地 chunk 管线', () => {
         highlight: async () => [{ start: 0, end: 5, capture: 'keyword' }]
       });
     }, 10);
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     expect(handle.getComputeWhere()).toBe('local');
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('[data-line="0"] .ts-keyword')?.textContent).toBe('const');
     });
     expect(host.querySelector('[data-line="1"] .hljs-keyword')).toBeNull(); // 未落行级 hljs 兜底
@@ -1712,7 +1729,7 @@ describe('renderCode lazy 本地 chunk 管线', () => {
     const handle = renderCode(lazyJsBuffer(), host, { ext: 'js', lang: 'javascript' });
     expect(handle.getEngine()).toBe('pending');
     resolveChunk([{ start: 0, end: 5, capture: 'keyword' }]);
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     handle.destroy();
   });
 
@@ -1737,7 +1754,7 @@ describe('renderCode lazy 本地 chunk 管线', () => {
     handle.revealLine(5000);
     handle.revealLine(12000);
     handle.revealLine(80000);
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     await new Promise((r) => setTimeout(r, 80)); // 队列排空
     expect(maxActive).toBe(1); // 串行：任一时刻至多 1 个在-flight chunk
     // 全部按 200 行对齐；过期窗口（5000/12000 处）被裁剪，只补最新窗口（80000 附近）
@@ -1756,7 +1773,7 @@ describe('renderCode lazy 本地 chunk 管线', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(lazyJsBuffer(), host, { ext: 'js', lang: 'javascript' });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('hljs'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('hljs'));
     expect(handle.getComputeWhere()).toBe('local');
     expect(host.querySelector('[data-line="0"] [class*="hljs-"]')).not.toBeNull();
     handle.destroy();
@@ -1789,7 +1806,7 @@ describe('renderCode lazy 本地 chunk 管线', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(lazyJsBuffer(), host, { ext: 'js', lang: 'javascript' });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     await handle.search('a = 1');
     const body = host.querySelector('[data-line="0"] .vv-code-body')!;
     expect(body.querySelector('mark.vv-search-hit')?.textContent).toBe('a = 1');
@@ -1836,12 +1853,12 @@ describe('renderCode lazy 服务端 range 路由（阶段 4 契约，接替 BUG-
       lang: 'javascript',
       computeSrc: { path: 'big.js' }
     });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     expect(handle.getComputeWhere()).toBe('remote');
     expect(router).toHaveBeenCalledWith({ path: 'big.js' }, 'javascript', { startLine: 0, lineCount: 200 });
     // 滚到 chunk 200：请求 range {200,200}，区间按 baseLine=200 平移到绝对行 240
     handle.revealLine(250);
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(router).toHaveBeenCalledWith({ path: 'big.js' }, 'javascript', { startLine: 200, lineCount: 200 });
       expect(host.querySelector('[data-line="240"] .ts-keyword')?.textContent).toBe('const');
     });
@@ -1861,7 +1878,7 @@ describe('renderCode lazy 服务端 range 路由（阶段 4 契约，接替 BUG-
     const host = document.createElement('div');
     document.body.append(host);
     const handle = renderCode(buf, host, { ext: 'js', lang: 'javascript', computeSrc: { path: 'big.js' } });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('tree-sitter'));
     // 首窗口恰请求一次（chunk 0），窗口行着色
     expect(router).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-line="0"] .ts-keyword')).not.toBeNull();
@@ -1874,7 +1891,7 @@ describe('renderCode lazy 服务端 range 路由（阶段 4 契约，接替 BUG-
     // 跨 chunk 窗口照常请求（(240,260) 经 chunkRangeFor 恰落 chunk 200 单 chunk）；
     // 应答同样裁剪到自身窗口 [200,400)——行 250 的着色来自窗口切片，非整文件条目泄漏
     handle.revealLine(250);
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('[data-line="250"] .ts-keyword')).not.toBeNull();
     });
     expect(router).toHaveBeenCalledTimes(2);
@@ -1897,7 +1914,7 @@ describe('renderCode lazy 服务端 range 路由（阶段 4 契约，接替 BUG-
       lang: 'javascript',
       computeSrc: { path: 'big.js' }
     });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('hljs'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('hljs'));
     expect(handle.getComputeWhere()).toBe('local');
     expect(host.querySelector('[data-line="0"] [class*="hljs-"]')).not.toBeNull();
     expect(clientSpy).not.toHaveBeenCalled();
@@ -1916,7 +1933,7 @@ describe('renderCode lazy 服务端 range 路由（阶段 4 契约，接替 BUG-
       lang: 'javascript',
       computeSrc: { path: 'big.js' }
     });
-    await vi.waitFor(() => expect(host.querySelector('.vv-error-card')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('.vv-error-card')).not.toBeNull());
     expect(host.querySelector('.vv-error-card')?.textContent).toContain('HTTP 500');
     expect(host.innerHTML).not.toContain('hljs-');
     expect(handle.getEngine()).toBe('plain');
@@ -1934,7 +1951,7 @@ describe('renderCode lazy 服务端 range 路由（阶段 4 契约，接替 BUG-
       ext: 'unknownext',
       computeSrc: { path: 'big.unknownext' }
     });
-    await vi.waitFor(() => expect(handle.getEngine()).toBe('hljs'));
+    await waitForHeavy(() => expect(handle.getEngine()).toBe('hljs'));
     expect(router).not.toHaveBeenCalled();
     expect(handle.getComputeWhere()).toBe('local');
     handle.destroy();
@@ -2067,7 +2084,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       ctx: streamCtx({ size: null, content, head: content.slice(0, 8192), calls })
     });
     pausePump(handle); // 冻结后台泵：本用例锁「首屏最小 IO、不滚动零续读」契约面
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     expect(bodyText(host, 0)!.startsWith('const a = 0; // ')).toBe(true);
     expect(bodyText(host, 12)!.startsWith('const a = 12;')).toBe(true); // 视口内行（jsdom 高度 0 → ~20+ 行窗口）
     expect(calls).toStrictEqual([{ start: 0, end: WINDOW_BLOCK - 1 }]); // 仅首块
@@ -2124,27 +2141,27 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       ctx: streamCtx({ size: bytes.length, content: bytes, head: bytes.slice(0, 8192) })
     });
     pausePump(instB); // B 冻结泵：与 A 同为滚动驱动口径，逐字节比对不受后台推进扰动
-    await vi.waitFor(() => expect(instA.getEngine()).toBe('tree-sitter'));
-    await vi.waitFor(() => expect(instB.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(instA.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(instB.getEngine()).toBe('tree-sitter'));
     // 先双双滚到底：B 经续读排空到 EOF（spacer 总行数与 meta 与 A 一致）后再比对
     scrollCode(hostA, Number.MAX_SAFE_INTEGER);
     scrollCode(hostB, Number.MAX_SAFE_INTEGER);
-    await vi.waitFor(() => expect(instB.getMeta().lines).toBe(instA.getMeta().lines)); // EOF 且 wc-l 口径一致
+    await waitForHeavy(() => expect(instB.getMeta().lines).toBe(instA.getMeta().lines)); // EOF 且 wc-l 口径一致
     expect(instB.getMeta().size).toBe(instA.getMeta().size);
     // 底部窗口逐字节一致（悬挂尾行 + 行级渐进 chunk 的覆盖率补齐收敛）
-    await vi.waitFor(() => expect(preHtml(hostB)).toBe(preHtml(hostA)));
+    await waitForHeavy(() => expect(preHtml(hostB)).toBe(preHtml(hostA)));
     // 回顶部（「中」/emoji 骑切口行 + chunk 覆盖率重发收敛）
     scrollCode(hostA, 0);
     scrollCode(hostB, 0);
-    await vi.waitFor(() => expect(preHtml(hostB)).toBe(preHtml(hostA)));
+    await waitForHeavy(() => expect(preHtml(hostB)).toBe(preHtml(hostA)));
     // 中部（巨行所在窗口：跨块 gather 解码）
     scrollCode(hostA, 1_600_000);
     scrollCode(hostB, 1_600_000);
-    await vi.waitFor(() => expect(preHtml(hostB)).toBe(preHtml(hostA)));
+    await waitForHeavy(() => expect(preHtml(hostB)).toBe(preHtml(hostA)));
     // 再回顶部（窗口侧行进中缓存的自然回看）
     scrollCode(hostA, 0);
     scrollCode(hostB, 0);
-    await vi.waitFor(() => expect(preHtml(hostB)).toBe(preHtml(hostA)));
+    await waitForHeavy(() => expect(preHtml(hostB)).toBe(preHtml(hostA)));
     instA.destroy();
     instB.destroy();
   });
@@ -2194,7 +2211,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       { ext: 'js', encoding: 'utf-8', lang: 'javascript' },
       streamCtx({ size: content.length, content, head: content.slice(0, 8192), calls }))) as CodeInstance;
     expect(calls).toStrictEqual([{ start: 0, end: WINDOW_BLOCK - 1 }]); // 窗口模式：无全量 read
-    await vi.waitFor(() => expect(inst.getEngine()).toBe('tree-sitter'));
+    await waitForHeavy(() => expect(inst.getEngine()).toBe('tree-sitter'));
     expect(inst.getComputeWhere()).toBe('local');
     // chunk 按已构建索引渐进：首块后 rows()=174 → 首请求 174 行（索引驱动边界）
     expect(chunkCalls[0]!.chunk).toEqual({ startLine: 0, lineCount: 174 });
@@ -2204,9 +2221,9 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     expect(inst.getMeta().size).toBe(content.length);
     // 续读到 EOF 后回顶部：chunk 0 覆盖率裁决（174 < 200）触发重发，补齐 chunk 尾段高亮
     scrollCode(host, Number.MAX_SAFE_INTEGER);
-    await vi.waitFor(() => expect(inst.getMeta().lines).toBe(1400));
+    await waitForHeavy(() => expect(inst.getMeta().lines).toBe(1400));
     scrollCode(host, 0);
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(chunkCalls.some((c) => c.chunk?.startLine === 0 && c.chunk.lineCount === 200)).toBe(true);
     });
     const refilled = chunkCalls.find((c) => c.chunk?.startLine === 0 && c.chunk.lineCount === 200)!;
@@ -2249,11 +2266,11 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     });
     pausePump(handle); // 冻结泵：首块 174 / 滚动续读到 400 的动态口径逐字保留
     expect(handle.getMeta().lines).toBe(0); // 同步构造期：首拉未落地（异步 start）
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(174)); // 首块已加载行数
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(174)); // 首块已加载行数
     scrollCode(host, Number.MAX_SAFE_INTEGER);
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(400)); // EOF 后恰 400（尾 \n 不产虚行条目）
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(400)); // EOF 后恰 400（尾 \n 不产虚行条目）
     // 滚动到底：末视口行 = 行 399（最后内容行，gutter '400'；BUG-38 起无行 400 虚行）
-    await vi.waitFor(() => expect(host.querySelector('[data-line="399"]')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('[data-line="399"]')).not.toBeNull());
     expect(host.querySelector('[data-line="400"]')).toBeNull();
     expect(bodyText(host, 399)!.startsWith('const a = 399;')).toBe(true);
     handle.destroy();
@@ -2384,7 +2401,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     expect(inst.getMeta().encoding).toBe('utf-8'); // 精判翻转抵达渲染（head 口径为 gb18030）
     expect(inst.getMeta().lines).toBe(100); // 全文件行数
     inst.revealLine(81); // 行 81 在首屏视口外（jsdom 高度 0）：跳转后断言行文本
-    await vi.waitFor(() => expect(bodyText(host, 81)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 81)).toBeDefined());
     expect(bodyText(host, 81)).toBe('A'.repeat(90) + '🎉' + 'A'.repeat(5)); // 精判解码正确（gb18030 解码此处必为替换符）
     inst.destroy();
   });
@@ -2399,7 +2416,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       lang: 'javascript',
       ctx: streamCtx({ size: content.length, content, head: content.slice(0, 8192), calls, ignoreRange: true })
     });
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(1400)); // 排空到 EOF（全量底座零 IO）
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(1400)); // 排空到 EOF（全量底座零 IO）
     expect(calls).toStrictEqual([
       { start: 0, end: WINDOW_BLOCK - 1 }, // 首块请求收到全量 → 触发回退
       { start: 0, end: Number.MAX_SAFE_INTEGER } // 回退重取全量
@@ -2432,7 +2449,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       const host = newHost();
       const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
       scrollCode(host, Number.MAX_SAFE_INTEGER); // 触发续读 → 块 2 read 失败
-      await vi.waitFor(() => expect(readCount).toBeGreaterThanOrEqual(3));
+      await waitForHeavy(() => expect(readCount).toBeGreaterThanOrEqual(3));
       await new Promise((r) => setTimeout(r, 30)); // 失败处理链（停机/refresh）落地
       expect(unhandled).toStrictEqual([]); // 失败被 catch 自兜底
       expect(calls.length).toBe(3); // 块 0/1 成功 + 块 2 失败尝试
@@ -2441,7 +2458,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       scrollCode(host, 0); // 用户动作：解除停机
       await new Promise((r) => setTimeout(r, 10));
       scrollCode(host, Number.MAX_SAFE_INTEGER);
-      await vi.waitFor(() => expect(handle.getMeta().lines).toBe(1200));
+      await waitForHeavy(() => expect(handle.getMeta().lines).toBe(1200));
       expect(calls[3]).toStrictEqual(calls[2]); // 同块重试（不跳块）
       expect(calls[2]).toStrictEqual({ start: 2 * WINDOW_BLOCK, end: 3 * WINDOW_BLOCK - 1 });
       handle.destroy();
@@ -2479,12 +2496,12 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
     scrollCode(host, Number.MAX_SAFE_INTEGER); // 触发续读 → 块 2 失败 → 停机
-    await vi.waitFor(() => expect(readCount).toBeGreaterThanOrEqual(3));
+    await waitForHeavy(() => expect(readCount).toBeGreaterThanOrEqual(3));
     await new Promise((r) => setTimeout(r, 30)); // 失败处理链（停机闩）落地
     const readsAtFail = calls.length;
     expect(roCallbacks.length).toBeGreaterThanOrEqual(1); // 窗口 RO 已挂载（自校验非空转）
     roCallbacks[0]!(); // 模拟视口 resize：解锁停机 + 单次重评（不经 scroll 事件）
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(1200)); // 恢复续读到 EOF
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(1200)); // 恢复续读到 EOF
     expect(calls.length).toBeGreaterThan(readsAtFail); // 重试真实发生
     expect(calls[3]).toStrictEqual(calls[2]); // 同块重试（不跳块）
     handle.destroy();
@@ -2501,11 +2518,11 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       ctx: streamCtx({ size: content.length, content, head: content.slice(0, 8192), calls })
     });
     scrollCode(host, Number.MAX_SAFE_INTEGER); // 续读到 EOF：前向喂块恰每块一次
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(3400));
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(3400));
     expect(calls.length).toBe(20);
     // 跳到行 350 附近（字节 525,000 → 块 1/2：块表与文本缓存均已逐出且从未渲染）
     scrollCode(host, 7000); // 行 350 × 20px
-    await vi.waitFor(() => expect(bodyText(host, 345)).toContain('= 345;')); // 重拉完成后实行渲染
+    await waitForHeavy(() => expect(bodyText(host, 345)).toContain('= 345;')); // 重拉完成后实行渲染
     // 块 1/2 各恰重拉一次（pendingReload 去重：占位期不重复登记，refresh 后零多余 IO）
     expect(calls.filter((c) => c.start === WINDOW_BLOCK && c.end === 2 * WINDOW_BLOCK - 1).length).toBe(2);
     expect(calls.filter((c) => c.start === 2 * WINDOW_BLOCK && c.end === 3 * WINDOW_BLOCK - 1).length).toBe(2);
@@ -2524,7 +2541,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       lang: 'javascript',
       ctx: streamCtx({ size: content.length, content, head: content.slice(0, 8192) })
     });
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(2));
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(2));
     expect(bodyText(host, 0)).toBe('const first = 1;'); // 无 \uFEFF 残留
     expect(bodyText(host, 1)).toBe('const second = 2;');
     handle.destroy();
@@ -2552,10 +2569,10 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
     scrollCode(host, Number.MAX_SAFE_INTEGER); // 续读到 EOF：前向喂块恰每块一次
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(3400));
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(3400));
     expect(calls.length).toBe(20);
     scrollCode(host, 7000); // 跳入块 1/2 区间：占位 + 回看重拉 → 块 1 失败 → 停机
-    await vi.waitFor(() => expect(block1Reads).toBe(2)); // 失败落地
+    await waitForHeavy(() => expect(block1Reads).toBe(2)); // 失败落地
     await new Promise((r) => setTimeout(r, 30));
     const readsAtFail = calls.length;
     await new Promise((r) => setTimeout(r, 30));
@@ -2563,7 +2580,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     // 用户滚动动作（onUserScroll）：解除停机 → 单次重试（恢复批串行 ensure：块 1/2/0）
     scrollCode(host, 0);
     scrollCode(host, 7000); // 补块到位：窗口实卡渲染
-    await vi.waitFor(() => expect(bodyText(host, 345)).toContain('= 345;'));
+    await waitForHeavy(() => expect(bodyText(host, 345)).toContain('= 345;'));
     expect(calls.filter((c) => c.start === WINDOW_BLOCK && c.end === 2 * WINDOW_BLOCK - 1).length).toBe(3);
     await new Promise((r) => setTimeout(r, 30)); // 恢复批全部落地
     const stable = calls.length;
@@ -2601,7 +2618,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
     pausePump(handle); // 冻结泵：EOF 前的读全由滚动续读驱动，扫描补读计数不受泵干扰
     scrollCode(host, Number.MAX_SAFE_INTEGER); // 续读到 EOF：25 次串行前向喂块（在飞 1）
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(4200));
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(4200));
     expect(maxInflight).toBe(1); // 自证：续读链全串行，非空在飞只来自扫描补拉
     const readsAtEof = readCount;
     await handle.search(''); // 空 query（退出搜索）：短路扫描/补拉面
@@ -2642,7 +2659,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
     scrollCode(host, Number.MAX_SAFE_INTEGER); // 续读到 EOF：前向喂块恰每块一次
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(4200));
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(4200));
     expect(calls.length).toBe(25);
     const matches = await handle.search('zzneedle');
     expect(matches.map((m) => m.line)).toEqual([42, 1000]); // 其余块照常扫描（块 0/5 重拉成功）
@@ -2675,7 +2692,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       ctx: streamCtx({ size: content.length, content, head: content.slice(0, 8192), calls })
     });
     pausePump(handle); // 冻结泵：readsAtMount 之后的前向读全部由扫描自驱动（原契约面）
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     const readsAtMount = calls.length;
     const matches = await handle.search('zzneedle');
     expect(matches.map((m) => m.line)).toEqual([0, 1, 3000]);
@@ -2707,14 +2724,14 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     let aSettled = false;
     const pA = handle.search('alpha').then((m) => {
       aSettled = true;
       return m;
     });
     // 旧扫描推进到块 1（无 alpha）后在末块闸前停住
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBeGreaterThan(5000));
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBeGreaterThan(5000));
     expect(aSettled).toBe(false);
     const pB = handle.search('beta'); // 重入：旧扫描令牌即刻失效
     releaseTail!();
@@ -2749,13 +2766,13 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     let aSettled = false;
     const pA = handle.search('zzneedle').then((m) => {
       aSettled = true;
       return m;
     });
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBeGreaterThan(5000)); // 块 0/1 已扫
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBeGreaterThan(5000)); // 块 0/1 已扫
     const readsBeforeCancel = readCount; // 含已发起而挂闸的末块读（取消前发起不计数变化）
     handle.search(''); // 退出搜索：取消在飞扫描
     releaseTail!();
@@ -2791,7 +2808,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     const first = await handle.search('zzneedle');
     expect(first.map((m) => m.line)).toEqual([5]); // 停机收场：仅已加载区部分结果
     const readsAtStop = readCount;
@@ -2829,7 +2846,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
     pausePump(handle); // 冻结后台泵：前向读全部由扫描自驱动，读计数确定
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     const first = await handle.search('zzneedle'); // 首扫自驱动至 EOF：全文完成
     expect(first.map((m) => m.line)).toEqual([5, 3300]);
     const readsAfterFirst = readCount;
@@ -2875,9 +2892,9 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
     pausePump(handle); // 冻结后台泵：前向读全部由扫描自驱动，读计数确定
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     const first = handle.search('zzneedle'); // 在飞：块 0/1 已扫（行 5 已入命中集），块 2 闸前挂起
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBeGreaterThan(300)); // 块 0/1 已入索引
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBeGreaterThan(300)); // 块 0/1 已入索引
     const readsAtExit = readCount;
     handle.search(''); // 扫描中途退出：令牌失效 + 视觉清理，短路缓存（命中集/游标）保留
     expect(host.querySelector('[data-line="5"] mark.vv-search-hit')).toBeNull(); // 视觉清理照旧
@@ -2925,11 +2942,11 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     attachHighlightClient(null);
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
     pausePump(handle); // 冻结泵：前向喂块全由扫描自驱动（SCAN 域既有口径），读计数归因唯一
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     expect(block0Reads).toBe(1); // 自证：打开首拉恰一次
     const matches = await handle.search('zzneedle'); // 扫描自驱动喂块 1..19 到 EOF（视口驻块 0）
     expect(matches.map((m) => m.line)).toEqual([100]); // 全文扫描完成（布点行入集）
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(3400));
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(3400));
     // 断言核心：视口（顶部行 0..~20 ∈ 块 0）全程实卡——扫描新块未将块 0 挤出
     //（修前：喂块至 16 块挤出块 0 → 视口行占位化 → pendingReload 回拉 = 第 2 次读）
     expect(block0Reads, '视口块 0 应恰 1 次读（扫描期触新驻留，无占位化回拉）').toBe(1);
@@ -2979,9 +2996,9 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       ctx
     });
     pausePump(handle); // 冻结泵：EOF 前的前向读全由贴底滚动续读驱动（读计数归因唯一）
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     scrollCode(host, Number.MAX_SAFE_INTEGER); // 视口离顶贴前沿：块 0 停触，续读至 EOF
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(7000));
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(7000));
     const matches = await handle.search('zzneedle'); // EOF 已至：纯内存扫描 + 已逐出块补拉
     expect(matches.map((m) => m.line)).toEqual([100]); // 块 0 补拉（读 2）时布点已入集
     const topBefore = handle.scrollTop();
@@ -2989,7 +3006,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     await new Promise((r) => setTimeout(r, 30)); // ensure 读挂闸：同步阶段与微任务均不得提前跳转
     expect(handle.scrollTop()).toBe(topBefore); // ensure 未完成：不跳转
     releaseEnsure!(); // 放行 gotoMatch 的补块读
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       const row = host.querySelector('[data-line="100"]');
       expect(row?.classList.contains('vv-search-hit-line-active')).toBe(true);
       expect(row?.querySelector('mark.vv-search-hit')?.textContent).toBe('zzneedle');
@@ -3022,7 +3039,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
     pausePump(handle); // 冻结泵：armed 门只拦扫描的读，渐进时序不被泵抢跑
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     armed = true;
     let settled = false;
     const pending = handle.search('zzneedle').then((m) => {
@@ -3030,19 +3047,26 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       return m;
     });
     // 块 0 命中即时上屏（行已驻留，无需任何 IO）
-    await vi.waitFor(() =>
+    await waitForHeavy(() =>
       expect(host.querySelector('[data-line="3"] mark.vv-search-hit')).not.toBeNull()
     );
     expect(settled).toBe(false); // 全文未扫完：Promise 不落地
     scrollCode(host, 60_000); // 视口移到行 ~3000：索引未及 → 占位行
-    releases[0]!(); // 放行块 1：扫描推进并渐进落地行 3000 的命中
-    await vi.waitFor(() =>
+    await waitForHeavy(() => expect(releases.length).toBeGreaterThan(0)); // 在飞读已挂闸（扫描/续读发起）
+    releases.shift()!(); // 放行块 1：扫描推进并渐进落地行 3000 的命中
+    await waitForHeavy(() =>
       expect(host.querySelector('[data-line="3000"] mark.vv-search-hit')).not.toBeNull()
     );
     expect(settled).toBe(false); // 末块仍在闸前：前块命中先于全文完成可见
-    for (const rel of releases) rel();
+    // 放行余下在飞读：扫描逐块推进会续发新读（每笔挂闸待放行）——单次快照放行在
+    // 推进竞态下会漏放后续读（末块读永挂 → 扫描 Promise 永不落地 → 整例 30s
+    // 超时红；实测负载下必现：快照后扫描才发起末块读）。此循环持续放行至扫描落地。
+    for (let i = 0; i < 2_000 && !settled; i++) {
+      for (const rel of releases.splice(0)) rel();
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    expect(settled).toBe(true); // 闸门放行到位：扫描已落地（未落地 = 放行面失效，断言即失败而非整例超时）
     const matches = await pending;
-    expect(settled).toBe(true);
     expect(matches.map((m) => m.line)).toEqual([3, 3000]);
     handle.destroy();
   }, 30_000);
@@ -3061,10 +3085,10 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       ctx: streamCtx({ size: content.length, content, head: content.slice(0, 8192), calls })
     });
     pausePump(handle); // 冻结泵：行 3300 的未加载状态由 reveal 驱动续读抵达（原契约面）
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(174)); // 仅首块已加载
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(174)); // 仅首块已加载
     const readsAtJump = calls.length;
     handle.revealLine(3300); // 目标行远部未加载
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       const row = host.querySelector('[data-line="3300"]');
       expect(row?.classList.contains('vv-search-hit-line-active')).toBe(true); // 跳转已落地
     });
@@ -3085,9 +3109,9 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
       ctx: streamCtx({ size: content.length, content, head: content.slice(0, 8192), calls })
     });
     pausePump(handle); // 冻结泵：EOF 确认由 reveal 驱动续读达成（原契约面）
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(174));
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(174));
     handle.revealLine(999_999); // 越出 EOF：驱动续读到 EOF 才能判定不存在
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(400)); // EOF 已确认（补读非空转）
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(400)); // EOF 已确认（补读非空转）
     await new Promise((r) => setTimeout(r, 20));
     expect(host.querySelector('.vv-search-hit-line-active')).toBeNull(); // 静默兜底：不跳转
     handle.destroy();
@@ -3116,9 +3140,9 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
           }
         }
       });
-      await vi.waitFor(() => expect(handle.getMeta().lines).toBe(174));
+      await waitForHeavy(() => expect(handle.getMeta().lines).toBe(174));
       handle.revealLine(3300);
-      await vi.waitFor(() => expect(readCount).toBeGreaterThanOrEqual(2)); // 失败落地
+      await waitForHeavy(() => expect(readCount).toBeGreaterThanOrEqual(2)); // 失败落地
       await new Promise((r) => setTimeout(r, 30));
       expect(unhandled).toStrictEqual([]); // 失败被 catch 自兜底
       expect(host.querySelector('.vv-search-hit-line-active')).toBeNull(); // 静默兜底：不跳转
@@ -3147,19 +3171,19 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const inst = (await codeRenderer.render(content.slice(0, 8192), host, winSource,
       { ext: 'js', encoding: 'utf-8', lang: 'javascript' },
       streamCtx({ size: content.length, content, head: content.slice(0, 8192), calls }))) as CodeInstance;
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     expect(calls.some((c) => c.end === Number.MAX_SAFE_INTEGER)).toBe(false); // 窗口模式：无全量补拉
     expect(host.textContent).not.toContain('\uFFFD'); // 首块干净
     scrollCode(host, Number.MAX_SAFE_INTEGER); // 续读触达脏块 → 嗅探判非 UTF-8 → 降级
-    await vi.waitFor(() => expect(inst.getMeta().encoding).toBe('gb18030')); // 精判回填（方法面转投）
+    await waitForHeavy(() => expect(inst.getMeta().encoding).toBe('gb18030')); // 精判回填（方法面转投）
     expect(calls.some((c) => c.start === 0 && c.end === Number.MAX_SAFE_INTEGER)).toBe(true); // 补拉全量
     // 全文正确解码：脏区行（1400..1499）'汉' 就位、无 U+FFFD 扩散
     inst.revealLine(1450);
-    await vi.waitFor(() => expect(bodyText(host, 1450)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 1450)).toBeDefined());
     expect(bodyText(host, 1450)).toContain('汉');
     expect(host.textContent).not.toContain('\uFFFD');
     expect(inst.getMeta().lines).toBe(1500); // wc-l 口径回环全量
-    await vi.waitFor(() => expect(inst.getEngine()).toBe('tree-sitter')); // 引擎指示随全量实例
+    await waitForHeavy(() => expect(inst.getEngine()).toBe('tree-sitter')); // 引擎指示随全量实例
     inst.destroy(); // 复合销毁：全量实例随宿主收口，无 DOM 残留
     expect(host.querySelector('.vv-code-pre')).toBeNull();
   });
@@ -3185,12 +3209,12 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     expect(host.querySelector('.vv-code-scan-progress')).toBeNull(); // 未搜索：无进度元素
     // —— 取消态：destroy 即移除（不待在途读闸收场）。闸被扫描拉取面实际持有
     //（release 非空）才断言——bar 出现早于首个续块拉取，时序不确定会假挂 ——
     void handle.search('zzz-no-hit');
-    await vi.waitFor(() => expect(release).not.toBeNull());
+    await waitForHeavy(() => expect(release).not.toBeNull());
     const barText = host.querySelector('.vv-code-scan-progress')!.textContent!;
     expect(barText).toMatch(/扫描中 \d+%/); // size 已知：百分比形态
     expect(barText).toContain('已命中 0 处');
@@ -3200,7 +3224,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     // Promise 契约不变）。runScan 同步执行至首个 await：search 返回时元素必已挂 ——
     const host2 = newHost();
     const handle2 = renderCode(content.slice(0, 8192), host2, { ext: 'js', lang: 'javascript', ctx });
-    await vi.waitFor(() => expect(bodyText(host2, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host2, 0)).toBeDefined());
     const pending = handle2.search('zzz-no-hit');
     expect(host2.querySelector('.vv-code-scan-progress')).not.toBeNull();
     const hits = await pending;
@@ -3231,13 +3255,13 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     const pA = handle.search('qqq-no-hit'); // 扫描 A 在飞：拉块 1 挂闸
-    await vi.waitFor(() => expect(release).not.toBeNull());
+    await waitForHeavy(() => expect(release).not.toBeNull());
     expect(host.querySelector('.vv-code-scan-progress')).not.toBeNull();
     const pB = handle.search('const'); // 换 query：新扫描 B 接管进度条（属主切换）
     // 文本随新扫描更新：块 0 行全含 const，命中数 > 0（旧查询无命中，形态可分辨）
-    await vi.waitFor(() =>
+    await waitForHeavy(() =>
       expect(host.querySelector('.vv-code-scan-progress')!.textContent).toMatch(/已命中 [1-9]/)
     );
     release!(); // 放行：扫描 A 令牌已失效，取消收场（finally 清理路径）
@@ -3271,11 +3295,11 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     scrollCode(host, Number.MAX_SAFE_INTEGER); // 滚动续读在飞：pulling 由续读持有（块 1 挂闸）
-    await vi.waitFor(() => expect(release).not.toBeNull());
+    await waitForHeavy(() => expect(release).not.toBeNull());
     const pending = handle.search('qqq-no-hit'); // 续读在飞期间启动扫描 → 4ms 轮询等待期
-    await vi.waitFor(() =>
+    await waitForHeavy(() =>
       expect(host.querySelector('.vv-code-scan-progress')!.textContent).not.toBe('')
     ); // 扫描已挂条并写过首轮进度（自证非空转）
     const bar = host.querySelector('.vv-code-scan-progress')!;
@@ -3318,7 +3342,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     const first = await handle.search('alpha'); // 全文完成：完成旗标置 true
     expect(first.map((m) => m.line)).toEqual([10]);
     const spy = vi.spyOn(searchModule, 'searchCode');
@@ -3386,7 +3410,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
     scrollCode(host, Number.MAX_SAFE_INTEGER); // 续读到 EOF
-    await vi.waitFor(() => expect(handle.getMeta().lines).toBe(4200));
+    await waitForHeavy(() => expect(handle.getMeta().lines).toBe(4200));
     expect(readCalls).toBe(25); // 自校验：初始前向喂块恰每块一次（与项 3 用例同基线）
     const first = await handle.search('zzneedle');
     expect(first.map((m) => m.line)).toEqual([42, 400]); // 首扫：块 1 补拉失败行 200 缺失，失败块之后的行 400 照常命中
@@ -3420,7 +3444,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const handle = renderCode(content.slice(0, 8192), host, { ext: 'js', lang: 'javascript', ctx });
-    await vi.waitFor(() => expect(bodyText(host, 0)).toBeDefined());
+    await waitForHeavy(() => expect(bodyText(host, 0)).toBeDefined());
     const spy = vi.spyOn(searchModule, 'searchCode');
     try {
       let injected = 0;
@@ -3472,11 +3496,11 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const inst = renderCode(content.slice(0, 8192), host, { ctx, ext: 'js', highlight: false });
-    await vi.waitFor(() => expect(calls.length).toBe(2)); // 首块成功 + 泵 tick 已发出块 1 读（在飞挂起）
+    await waitForHeavy(() => expect(calls.length).toBe(2)); // 首块成功 + 泵 tick 已发出块 1 读（在飞挂起）
     expect(calls[1]!.start).toBe(WINDOW_BLOCK); // 在飞的正是泵的续拉（自校验非首块）
     inst.destroy();
     // 断言 1：destroy 后实例持有的 signal 立即 aborted（不等读自然结束）
-    await vi.waitFor(() => expect(sawSignal!.aborted).toBe(true), { timeout: 2_000 });
+    await waitForHeavy(() => expect(sawSignal!.aborted).toBe(true), { timeout: 2_000 });
     await new Promise((r) => setTimeout(r, 20)); // abort reject 落地：泵 catch 静默路径执行完
     // 断言 2：泵 catch 静默——不打印「后台索引泵拉块失败」（abort ≠ 读失败）
     expect(debugSpy).not.toHaveBeenCalledWith(expect.stringContaining('后台索引泵拉块失败'), expect.anything());
@@ -3500,7 +3524,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const inst = renderCode(content.slice(0, 8192), host, { ctx, ext: 'js', highlight: false });
-    await vi.waitFor(
+    await waitForHeavy(
       () => expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining('后台索引泵拉块失败'), expect.anything()),
       { timeout: 2_000 }
     );
@@ -3537,12 +3561,12 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     };
     const host = newHost();
     const inst = renderCode(content.slice(0, 8192), host, { ctx, ext: 'js', highlight: false });
-    await vi.waitFor(() => expect(calls.length).toBe(2)); // 首块成功 + 泵 tick 已发出块 1 读（挂起中）
+    await waitForHeavy(() => expect(calls.length).toBe(2)); // 首块成功 + 泵 tick 已发出块 1 读（挂起中）
     expect(calls[1]!.start).toBe(WINDOW_BLOCK); // 在飞的正是泵的续拉（自校验非首块）
     inst.destroy(); // 竞态注入点：块 1 在飞挂起中 destroy → signal aborted
-    await vi.waitFor(() => expect(sawSignal!.aborted).toBe(true), { timeout: 2_000 });
+    await waitForHeavy(() => expect(sawSignal!.aborted).toBe(true), { timeout: 2_000 });
     // 收紧断言：catch 时 signal 已 aborted 且 err 非 AbortError → 不静默（旧实现误吞）
-    await vi.waitFor(
+    await waitForHeavy(
       () => expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining('后台索引泵拉块失败'), expect.anything()),
       { timeout: 2_000 }
     );
