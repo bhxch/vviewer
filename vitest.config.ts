@@ -20,6 +20,14 @@ export default defineConfig({
       'apps/vscode/test/**/*.test.ts'
     ],
     environment: 'jsdom',
+    // 门禁稳定性下限（全仓）：vitest 缺省 testTimeout=5s / hookTimeout=10s，在
+    // 「全量 226 文件并发 + CI 机器负载」下把正常但偏慢的用例判红——实测
+    // pipeline.diagrams 用例（5s 缺省）于负载下红（Test timed out in 5000ms），
+    // 而该用例单跑仅数百毫秒（判定逻辑未变，是并发下的时间预算不足）。
+    // 抬到 30s（与仓内窗口流式重型用例的显式上限同档）：只放宽「慢但正确」的
+    // 容差，不改任何断言语义（真挂死仍会红，只是判红更晚）。
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     // vitest 的 css-disable 对 *.css?raw 一并 stub 成空串（enforce:pre 早于 vite 的
     // ?raw 资产处理，css.exclude 亦不可逃）；md-export Task 2b 的 katexExportCss
     // 需真实读取 katex.min.css 文本——按 id 精准放行 katex 系 css，其余维持 stub
