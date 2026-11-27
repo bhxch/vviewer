@@ -873,8 +873,6 @@ test('IO-09：code 后台全文扫描搜索——逐块拉取至 EOF + 命中跳
     await panelSearch(page, 'zzneedleqz');
     await expect(page.locator('.vv-search-count')).toHaveText('1/3', { timeout: 90_000 });
 
-    // ① 扫描 IO 证据：块 1..39 全部经 256KB Range 步进拉取（块 0 在 baseline 前），
-    //    覆盖命中行 80000 所在块 19 与末块 39（扫到 EOF），全程无全量 200
     await stats.settled();
     // ① 扫描 IO 证据（泵时代重定基，f0bee90 同法补遗）：块拉取由「后台索引泵（BUG-201，
     //    mount 起空闲逐块推进至 EOF）+ 扫描前向喂块 + LRU（maxBlocks=16）逐出重拉 +
