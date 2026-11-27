@@ -15,10 +15,12 @@ import { MENU_POP, openMenu } from './tabbar-menu';
  * - I18N-04 切回 zh-CN：en↔zh 双向往返，html[lang] 与标签双侧复原
  * - I18N-05 减少动效三态：on/off 显式打标 html[data-reduce-motion]，
  *   system 移除属性（CSS media 块承接=现状语义）
- * - I18N-06 en locale 设置中心 13 组 chrome 无汉字（`renderers`「打开方式」组跳过，
- *   包内渲染器 label 族见遗留 L1——理由与登记见 docs/e2e/i18n-locale.md §3）
+ * - I18N-06 en locale 设置中心 14 组 chrome 无汉字（含 `renderers`「打开方式」组——
+ *   渲染器 label 族已键化，apps/web 装配层派生 label → 该组无包内中文 → 未扫组清空）
  * - I18N-07 en locale 融合菜单 + tab 管理面板 chrome 无汉字
  * - I18N-08 en locale 错误卡无汉字（本轮 i18n 化面 = 错误卡族的核心断言）
+ * - I18N-09 en locale 降级卡无汉字（超大输入降级为源码视图，{mode} 显示词已键化）
+ * - I18N-10 en locale 错误卡动作钮无汉字（动作钮上的渲染器 label 已键化）
  *
  * 每用例独立 context（Playwright 默认）→ localStorage 净空，I18N-01 默认态
  * 不受同文件前序用例污染；I18N-03/04 内部自建 en 前置（UI 管线复走，不依赖
