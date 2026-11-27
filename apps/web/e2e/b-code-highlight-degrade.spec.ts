@@ -380,11 +380,13 @@ test('PERF-LAZY：25MB 文件懒高亮性能锚点——首屏纯文本 <1s、�
     timeout: 30_000
   });
   await page.evaluate(() => {
-    const w = window as unknown as { __vvScriptLongTasks?: number; __vvUnknownLongTasks?: number };
+    const w = window as unknown as { __vvScriptLongTasks: number; __vvUnknownLongTasks: number };
     w.__vvScriptLongTasks = 0;
     w.__vvUnknownLongTasks = 0;
+    // attribution 是 Chromium longtask 扩展（TaskAttributionTiming[]），DOM lib 未建型
+    type LongTaskEntry = PerformanceEntry & { attribution?: Array<{ name?: string }> };
     new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) {
+      for (const e of list.getEntries() as LongTaskEntry[]) {
         // 归因过滤（2026-11-28 门禁负载批实测订正）：脚本导致的长任务 Chromium 给
         // name="script" 归因（container 指向脚本源）；"unknown" 归因 = GC/UA 内部
         // 任务——本用例 25MB 夹具自身的分配即 GC 噪声源，共享负载（并发门禁/宿主

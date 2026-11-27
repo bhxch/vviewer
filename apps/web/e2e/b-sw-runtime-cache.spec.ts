@@ -1156,17 +1156,17 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
         // 缺陷锚/护栏读数取稳定清单：autoUpdate 控制权交接 reload 在途时 evaluate 经
         // safeEval 折叠为 null——旧单次快照 `?? []` 会把「页面在途」误读成「缓存全空」
         // （a2 门禁 mobile retry 实证护栏红于空数组），轮询到非 null 真值再断言。
-        let after: string[] | null = null;
+        let cacheKeys: string[] = [];
         await expect
           .poll(async () => {
-            after = await cacheNames(page);
-            return after === null ? 'in-flight' : `ready:${after.length}`;
+            const keys = await cacheNames(page);
+            if (keys !== null) cacheKeys = keys;
+            return keys === null ? 'in-flight' : `ready:${keys.length}`;
           }, {
             timeout: 30_000,
             message: '等待换版 reload 在途窗口结束（cacheNames 非 null 稳定值）'
           })
           .not.toBe('in-flight');
-        const cacheKeys = after as string[];
         // 缺陷锚：清理正则漏 vv-worker-wasm → 旧 REV 缓存永久残留
         expect(
           cacheKeys.filter((k) => k.startsWith('vv-worker-wasm-') && k !== `vv-worker-wasm-${rev2}`),
