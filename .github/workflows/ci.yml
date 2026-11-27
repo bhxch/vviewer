@@ -691,7 +691,13 @@ jobs:
       # cwd=apps/web（--filter exec）——dir 参数相对 cwd；html 输出 env 钉绝对路径
       #（playwright lib/runner/index.js:3684）
       - name: 合并分片 blob 报告为 HTML
-        run: pnpm --filter web exec playwright merge-reports --reporter=html blob-report
+        # -c merge config 必需（2026-11-27 CI 首跑实证）：blob 来自两个 config 家族
+        # （e2e 四分片 testDir=e2e + e2e-server testDir=e2e-server）→ rootDir 不一致，
+        # merge-reports 硬检拒绝合并（「different test directories」）。-c 传入
+        # playwright.merge.config.ts（testDir='.' → rootDir=apps/web）跳过该检查，
+        # 两家族用例路径统一相对 apps/web 显示。修法验证：本地同版本探针复现失败
+        # 形态 + -c 合并两家族成功（2026-11-27）。
+        run: pnpm --filter web exec playwright merge-reports --reporter=html blob-report -c playwright.merge.config.ts
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ github.workspace }}/apps/web/playwright-report
       # HTML 报告为失败分诊主载体（比 trace 7 天长）：合并失败也上传已合成面。

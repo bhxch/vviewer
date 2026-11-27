@@ -15,5 +15,11 @@
 		"skipLibCheck": true,
 		"noEmit": true
 	},
-	"include": ["e2e/**/*.ts", "e2e-server/**/*.ts", "playwright.config.ts", "playwright.server.config.ts"]
+	"include": [
+		"e2e/**/*.ts",
+		"e2e-server/**/*.ts",
+		"playwright.config.ts",
+		"playwright.server.config.ts",
+		"playwright.merge.config.ts"
+	]
 }
