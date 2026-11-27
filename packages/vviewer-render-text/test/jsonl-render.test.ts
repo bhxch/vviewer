@@ -39,6 +39,14 @@ function stubResizeObserver(): void {
   });
 }
 
+/** 重型等待闸统一（4b5d027 同款，code.test.ts 姊妹）：vi.waitFor 缺省 1s 在全量
+ * vitest（226 文件并发）+ 负载下被 IO 等待击穿（随机红），本文件的流式续读/滚动
+ * 重拉等待同属该形态——统一抬到显式 10s。 */
+const HEAVY_WAIT_TIMEOUT_MS = 10_000;
+function waitForHeavy<T>(fn: () => T | Promise<T>, opts?: { timeout?: number; interval?: number }): Promise<T> {
+  return vi.waitFor(fn, { timeout: HEAVY_WAIT_TIMEOUT_MS, ...opts });
+}
+
 afterEach(() => {
   attachHighlightClient(null);
   vi.unstubAllGlobals();
@@ -145,7 +153,7 @@ describe('renderJsonl 卡片级高亮', () => {
     });
     const host = mount();
     const inst = await jsonlRenderer.render(enc('{"a":1}'), host, source, det);
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-jsonl-card .ts-keyword')).not.toBeNull();
     });
     expect(host.querySelector('.vv-jsonl-card .ts-keyword')?.textContent).toBe('{');
@@ -388,11 +396,11 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const host = mount();
     const inst = (await jsonlRenderer.render(content.slice(0, 8192), host, source, det,
       streamCtx({ size: null, content, head: content.slice(0, 8192) }))) as JsonlInstance;
-    await vi.waitFor(() => expect(inst.getMeta().lines).toBeGreaterThan(0));
+    await waitForHeavy(() => expect(inst.getMeta().lines).toBeGreaterThan(0));
     const first = inst.getMeta();
     expect(first.size).toBeLessThan(content.length); // 首屏：size 未知 → 已确认字节（未 EOF）
     scrollToBottom(host);
-    await vi.waitFor(() => expect(inst.getMeta().lines).toBe(400));
+    await waitForHeavy(() => expect(inst.getMeta().lines).toBe(400));
     expect(inst.getMeta().size).toBe(content.length); // EOF：已确认字节=全量（轮询可见增长）
     inst.destroy();
   });
@@ -406,7 +414,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const inst = (await jsonlRenderer.render(content.slice(0, 8192), host, source, det,
       streamCtx({ size: null, content, head: content.slice(0, 8192), calls }))) as JsonlInstance;
     scrollToBottom(host);
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-jsonl-status')!.textContent!.startsWith('共 400 行')).toBe(true);
     });
     expect(inst.getMeta().lines).toBe(400);
@@ -444,7 +452,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const calls: RangeCall[] = [];
     const instB = (await jsonlRenderer.render(bytes.slice(0, 8192), hostB, source, det,
       streamCtx({ size: bytes.length, content: bytes, head: bytes.slice(0, 8192), calls }))) as JsonlInstance;
-    await vi.waitFor(() => { // 检查点为 EOF 排空后而非首帧：本文件行数少（9 行 < 可视窗
+    await waitForHeavy(() => { // 检查点为 EOF 排空后而非首帧：本文件行数少（9 行 < 可视窗
       // ~20 行），首帧任意可视末行都「近尾部」→ 静默续读直至 EOF 的设计行为（首帧即终态）
       expect(hostB.querySelector('.vv-jsonl-status')!.textContent!.startsWith('共 9 行')).toBe(true);
     });
@@ -481,7 +489,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const inst = (await jsonlRenderer.render(content.slice(0, 8192), host, source, det,
       streamCtx({ size: content.length, content, head: content.slice(0, 8192) }))) as JsonlInstance;
     scrollToBottom(host); // 先续读到全文加载
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-jsonl-status')!.textContent!.startsWith('共 2000 行')).toBe(true);
     });
     // 分步扫过整文件：行文本提取触及 >8 个块（15000px ≈ 125 行 ≈ 0.6 块/步）
@@ -506,7 +514,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
       streamCtx({ size: content.length, content, head: content.slice(0, 8192) }))) as JsonlInstance;
     expect(host.querySelectorAll('.vv-jsonl-card').length).toBe(1); // 巨行未终结：只加载第 1 行
     scrollToBottom(host);
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-jsonl-status')!.textContent).toBe('共 3 行');
     });
     const oversizeCard = host.querySelector('[data-line="1"]') as HTMLElement;
@@ -542,7 +550,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     expect(host.querySelector('.vv-jsonl-status')!.textContent)
       .toMatch(/^已加载 \d+ 行 · 1 行解析失败$/);
     scrollToBottom(host);
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-jsonl-status')!.textContent).toBe('共 401 行 · 1 行解析失败');
     });
     inst.destroy();
@@ -679,7 +687,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
       const host = mount();
       const inst = (await jsonlRenderer.render(content.slice(0, 8192), host, source, det, ctx)) as JsonlInstance;
       scrollToBottom(host); // 触发续读 → 块 2 read 失败
-      await vi.waitFor(() => expect(readCount).toBeGreaterThanOrEqual(3));
+      await waitForHeavy(() => expect(readCount).toBeGreaterThanOrEqual(3));
       await new Promise((r) => setTimeout(r, 30)); // 失败处理链（catch/停机/refresh）落地
       expect(unhandled).toStrictEqual([]); // 失败被 catch 自兜底，无 unhandled rejection
       // 失败停机：refresh 重评不再自动重试（read 数不增长——无「失败→重评→再失败」活锁）
@@ -694,7 +702,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
       await new Promise((r) => setTimeout(r, 10));
       scroll.scrollTop = Number.MAX_SAFE_INTEGER;
       scroll.dispatchEvent(new Event('scroll'));
-      await vi.waitFor(() => {
+      await waitForHeavy(() => {
         expect(host.querySelector('.vv-jsonl-status')!.textContent!.startsWith('共 1200 行')).toBe(true);
       });
       // 同块重试（不跳块）：第 4 次 read 与失败尝试（第 3 次）区间相同
@@ -718,7 +726,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const inst = (await jsonlRenderer.render(content.slice(0, 8192), host, source, det,
       streamCtx({ size: content.length, content, head: content.slice(0, 8192), calls }))) as JsonlInstance;
     scrollToBottom(host); // 续读到 EOF：前向喂块恰好每块一次，表内只留块 4..19
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-jsonl-status')!.textContent!.startsWith('共 3400 行')).toBe(true);
     });
     expect(calls.length).toBe(20);
@@ -727,7 +735,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const scroll = host.querySelector('.vv-jsonl-scroll') as HTMLElement;
     scroll.scrollTop = 120 * 350;
     scroll.dispatchEvent(new Event('scroll'));
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       const body = host.querySelector('[data-line="345"] .vv-jsonl-body') as HTMLElement | null;
       expect(body?.textContent ?? '').toContain('"i": 345'); // 重拉完成后实卡渲染
     });
@@ -761,14 +769,14 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const host = mount();
     const inst = (await jsonlRenderer.render(content.slice(0, 8192), host, source, det, ctx)) as JsonlInstance;
     scrollToBottom(host); // 续读到 EOF：前向喂块恰每块一次
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-jsonl-status')!.textContent!.startsWith('共 3400 行')).toBe(true);
     });
     expect(calls.length).toBe(20);
     const scroll = host.querySelector('.vv-jsonl-scroll') as HTMLElement;
     scroll.scrollTop = 120 * 350; // 跳入块 1/2 区间：占位卡 + 回看重拉 → 块 1 失败 → 停机
     scroll.dispatchEvent(new Event('scroll'));
-    await vi.waitFor(() => expect(block1Reads).toBe(2)); // 失败落地
+    await waitForHeavy(() => expect(block1Reads).toBe(2)); // 失败落地
     await new Promise((r) => setTimeout(r, 30));
     const readsAtFail = calls.length;
     await new Promise((r) => setTimeout(r, 30));
@@ -779,7 +787,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     await new Promise((r) => setTimeout(r, 10));
     scroll.scrollTop = 120 * 350; // 补块到位：窗口实卡渲染
     scroll.dispatchEvent(new Event('scroll'));
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       const body = host.querySelector('[data-line="345"] .vv-jsonl-body') as HTMLElement | null;
       expect(body?.textContent ?? '').toContain('"i": 345');
     });
@@ -811,7 +819,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const hostB = mount();
     const instB = (await jsonlRenderer.render(bytes.slice(0, 8192), hostB, source, det,
       streamCtx({ size: bytes.length, content: bytes, head: bytes.slice(0, 8192) }))) as JsonlInstance;
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(hostB.querySelector('.vv-jsonl-status')!.textContent!.startsWith('共 3 行')).toBe(true);
     });
     const bodyA = hostA.querySelector('[data-line="2"] .vv-jsonl-body') as HTMLElement;
@@ -859,7 +867,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const host = mount();
     const inst = (await jsonlRenderer.render(block, host, source, det, ctx)) as JsonlInstance;
     scrollToBottom(host); // 触发续读级联（一次滚动即逐块推进）至达限停机
-    await vi.waitFor(
+    await waitForHeavy(
       () => {
         expect(host.querySelector('.vv-jsonl-status')!.textContent).toBe(
           '已加载 0 行 · 已达流式上限，建议以 hex 打开'
@@ -921,12 +929,12 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
       streamCtx({ size: content.length, content, head: content.slice(0, 8192), calls }))) as JsonlInstance;
     // 首块正常：窗口模式在跑（无全量补拉）、首屏无替换符、状态条「已加载」口径
     expect(calls.some((c) => c.end === Number.MAX_SAFE_INTEGER)).toBe(false);
-    await vi.waitFor(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
     expect(host.textContent).not.toContain('\uFFFD');
     expect(host.querySelector('.vv-jsonl-status')!.textContent!.startsWith('已加载 ')).toBe(true);
     // 滚动续读触达脏块 → 嗅探判非 UTF-8 → 全量重渲（状态条转「共 N 行」全量口径）
     scrollToBottom(host);
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-jsonl-status')!.textContent).toBe('共 600 行');
     });
     expect(calls.some((c) => c.start === 0 && c.end === Number.MAX_SAFE_INTEGER)).toBe(true); // 补拉全量
@@ -934,7 +942,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const rescroll = host.querySelector('.vv-jsonl-scroll') as HTMLElement;
     rescroll.scrollTop = Number.MAX_SAFE_INTEGER;
     rescroll.dispatchEvent(new Event('scroll'));
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect([...host.querySelectorAll('.vv-jsonl-body')].some((b) => b.textContent!.includes('汉'))).toBe(true);
     });
     expect(host.textContent).not.toContain('\uFFFD');
@@ -961,10 +969,10 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const localDet: Detection = { ext: 'jsonl', encoding: 'utf-8' };
     const inst = (await jsonlRenderer.render(content.slice(0, 8192), host, source, localDet,
       streamCtx({ size: null, content, head: content.slice(0, 8192), calls }))) as JsonlInstance;
-    await vi.waitFor(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
     expect(inst.getMeta().size).toBeLessThan(content.length); // 降级前：size 未知 → 已确认字节
     scrollToBottom(host); // 续读触脏 → 嗅探判非 UTF-8 → 全量重渲
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-jsonl-status')!.textContent).toBe(`共 ${1000} 行`);
     });
     expect(inst.getMeta().size).toBe(content.length); // 项 D：降级后转投全量字节（旧底座为判脏前缀）
@@ -985,7 +993,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const localDet: Detection = { ext: 'jsonl', encoding: 'utf-8' };
     const inst = (await jsonlRenderer.render(content.slice(0, 8192), host, source, localDet,
       streamCtx({ size: null, content, head: content.slice(0, 8192), calls }))) as JsonlInstance;
-    await vi.waitFor(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
     const statusText = host.querySelector('.vv-jsonl-status')!.textContent!;
     const loaded = Number(/已加载 (\d+) 行/.exec(statusText)?.[1]);
     expect(loaded, '前置自校验：首屏窗口模式已加载行数可解析').toBeGreaterThan(30);
@@ -997,7 +1005,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     scroll.dispatchEvent(new Event('scroll'));
     const anchor = loaded - 16;
     // 降级完成信号：全量实例接管（状态条转「共 N 行」全量口径）
-    await vi.waitFor(() => {
+    await waitForHeavy(() => {
       expect(host.querySelector('.vv-jsonl-status')!.textContent).toBe('共 600 行');
     });
     // 恢复语义锚点（jsdom 可断面）：锚行卡片（±overscan 容差）在降级后视口集合内，
@@ -1066,7 +1074,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const inst = await renderJsonl(content.slice(0, 8192), host, localDet,
       streamCtx({ size: null, content, head: content.slice(0, 8192), calls }),
       { onEncodingBroken: async () => fakeCode as unknown as JsonlInstance });
-    await vi.waitFor(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
     const statusText = host.querySelector('.vv-jsonl-status')!.textContent!;
     const loaded = Number(/已加载 (\d+) 行/.exec(statusText)?.[1]);
     expect(loaded, '前置自校验：首屏窗口模式已加载数据行数可解析').toBeGreaterThan(30);
@@ -1076,7 +1084,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     scroll.dispatchEvent(new Event('scroll'));
     const anchor = loaded - 16;
     const expectedPhysical = 2 * anchor; // 数据行 k 前各有 k 个空行 → 物理行号 2k
-    await vi.waitFor(() => expect(revealArgs.length).toBeGreaterThan(0));
+    await waitForHeavy(() => expect(revealArgs.length).toBeGreaterThan(0));
     expect(seen.length, 'lineAtOffset 应恰被调用一次（锚行字节偏移换算）').toBe(1);
     expect(seen[0]!.offset, '锚行字节偏移 = index.offsets[anchor]（非 BOM 夹具 = 文件字节偏移）')
       .toBe(physicalStarts[expectedPhysical]);
@@ -1114,7 +1122,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const inst = await renderJsonl(content.slice(0, 8192), host, localDet,
       streamCtx({ size: null, content, head: content.slice(0, 8192), calls }),
       { onEncodingBroken: async () => fakeCode as unknown as JsonlInstance });
-    await vi.waitFor(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
     const loaded = Number(/已加载 (\d+) 行/.exec(host.querySelector('.vv-jsonl-status')!.textContent!)?.[1]);
     expect(loaded, '前置自校验：首屏窗口模式已加载数据行数可解析').toBeGreaterThan(30);
     const scroll = host.querySelector('.vv-jsonl-scroll') as HTMLElement;
@@ -1122,7 +1130,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     scroll.dispatchEvent(new Event('scroll'));
     const anchor = loaded - 16;
     const expectedPhysical = 2 * anchor;
-    await vi.waitFor(() => expect(revealArgs.length).toBeGreaterThan(0));
+    await waitForHeavy(() => expect(revealArgs.length).toBeGreaterThan(0));
     expect(byteCalls.length, '应优先走字节域精确通道').toBe(1);
     expect(byteCalls[0]).toBe(physicalStarts[expectedPhysical]);
     expect(charCalls.length, '字节域命中后不得回退字符域近似').toBe(0);
@@ -1167,7 +1175,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const inst = await renderJsonl(content.slice(0, 8192), host, localDet,
       streamCtx({ size: null, content, head: content.slice(0, 8192), calls }),
       { onEncodingBroken: async () => fakeCode as unknown as JsonlInstance });
-    await vi.waitFor(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
     const loaded = Number(/已加载 (\d+) 行/.exec(host.querySelector('.vv-jsonl-status')!.textContent!)?.[1]);
     expect(loaded, '前置自校验：首屏窗口模式已加载数据行数可解析').toBeGreaterThan(30);
     const scroll = host.querySelector('.vv-jsonl-scroll') as HTMLElement;
@@ -1175,7 +1183,7 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     scroll.dispatchEvent(new Event('scroll'));
     const anchor = loaded - 16;
     const expectedPhysical = 2 * anchor; // 数据行 k 前各有 k 个空行
-    await vi.waitFor(() => expect(revealArgs.length).toBeGreaterThan(0));
+    await waitForHeavy(() => expect(revealArgs.length).toBeGreaterThan(0));
     expect(byteCalls.length).toBe(1);
     expect(byteCalls[0]).toBe(physicalStarts[expectedPhysical]);
     expect(revealArgs[0]).toBe(expectedPhysical);
@@ -1198,13 +1206,13 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const inst = await renderJsonl(content.slice(0, 8192), host, localDet,
       streamCtx({ size: null, content, head: content.slice(0, 8192) }),
       { onEncodingBroken: async () => fakeCode as unknown as JsonlInstance });
-    await vi.waitFor(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
+    await waitForHeavy(() => expect(host.querySelector('[data-line="0"]')).not.toBeNull());
     const loaded = Number(/已加载 (\d+) 行/.exec(host.querySelector('.vv-jsonl-status')!.textContent!)?.[1]);
     expect(loaded, '前置自校验：首屏窗口模式已加载数据行数可解析').toBeGreaterThan(30);
     const scroll = host.querySelector('.vv-jsonl-scroll') as HTMLElement;
     scroll.scrollTop = 120 * (loaded - 11);
     scroll.dispatchEvent(new Event('scroll'));
-    await vi.waitFor(() => expect(revealArgs.length).toBeGreaterThan(0));
+    await waitForHeavy(() => expect(revealArgs.length).toBeGreaterThan(0));
     expect(revealArgs[0], '无 lineAtOffset：回退现行为（内容行号直传，向后兼容）')
       .toBe(loaded - 16);
     inst.destroy();
@@ -1244,10 +1252,10 @@ describe('renderJsonl 窗口模式（ctx + UTF-8 流式）', () => {
     const inst = (await jsonlRenderer.render(content.slice(0, 8192), host, source, localDet, ctx)) as JsonlInstance;
     expect(calls.length).toBe(2); // 首屏恰前两块（自校验非空转）
     scrollToBottom(host); // 触发续读：块 2 read 在飞挂起
-    await vi.waitFor(() => expect(calls.length).toBe(3));
+    await waitForHeavy(() => expect(calls.length).toBe(3));
     inst.destroy();
     // 断言 1：destroy 后实例持有的 signal 立即 aborted（在飞读被取消，不等自然结束）
-    await vi.waitFor(() => expect(sawSignal!.aborted).toBe(true), { timeout: 2_000 });
+    await waitForHeavy(() => expect(sawSignal!.aborted).toBe(true), { timeout: 2_000 });
     await new Promise((r) => setTimeout(r, 20)); // abort reject 落地：续读 catch 静默路径执行完
     // 断言 2：续读 catch 静默——不打印「流式续读失败」（abort ≠ 读失败）
     expect(debugSpy).not.toHaveBeenCalledWith(expect.stringContaining('流式续读失败'), expect.anything());
