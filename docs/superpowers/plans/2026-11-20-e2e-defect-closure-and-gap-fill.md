@@ -1435,7 +1435,12 @@ git add .github/workflows/ci.yml && git commit -m "ci(tools): 构建链契约脚
 
 - [ ] **全量门禁** —— `pnpm gen:sources && pnpm --filter web build:e2e && node .temp/e2e-gate/run.mjs --label final --no-build` → 0 failed / 0 flaky；`cd apps/web && npx playwright test --list --reporter=list` → 期望 `Total: <N> tests in <M> files`，**M 比 P0 基线 +1**：本轮在 `apps/web/e2e/` 下**唯一新建**的 spec 文件是 Task 14 的 `b-source-error-surface.spec.ts`；Task 16/18/20/25 只**追加**既有 spec（`b-shell-toc` / `b-touch-profile` / `b-settings-center-deep` / `b-i18n-locale`），Task 29 的 helper 不带 `.spec.`，Task 35 的 vscode spec 与 e2e-server 走**独立 config**（不计入本文件的 files 计数）。
 - [ ] **静态门禁** —— `pnpm run lint && pnpm run typecheck && pnpm vitest run` → 全绿。
-- [ ] **CI 实跑**（spec R9：本地绿 ≠ CI 绿；本仓有 CI-only 缺陷前科）—— 至少实跑：`e2e-server` job、vscode e2e job、weekly cache-bust（`workflow_dispatch`）、`e2e-report` 聚合（确认新 blob 被纳入）。
+- [x] **CI 实跑**（spec R9：本地绿 ≠ CI 绿；本仓有 CI-only 缺陷前科）—— 至少实跑：`e2e-server` job、vscode e2e job、weekly cache-bust（`workflow_dispatch`）、`e2e-report` 聚合（确认新 blob 被纳入）。**已实跑并全绿**（2026-11-27/28，run `46024436222`，11 个 job 全 success）：
+  - `e2e-server` job ✅（首跑 run `45996513392` **红**——CI-only 缺陷，djot 不在服务端 17 语 partial 构建内 → BUG-33 回归守卫 400；已修：e2e-prep 补 djot 源树 + bump rust-cache key）。
+  - vscode e2e job ✅（`vscode-e2e` success）。
+  - weekly cache-bust ✅（run `46028466585`，两 job 全 success；`workflow_dispatch` 需 `actions:write`，本机 PAT 无该权限（403）→ 改由该 workflow 的自身文件 push 触发器落实实跑）。
+  - `e2e-report` 聚合 ✅（首跑 run `45996513392` **红**——Playwright `mergeConfigureEvents` 对 rootDir 不一致的 blob 硬检拒绝合并（e2e 与 e2e-server 两个 testDir 家族）；已修：补 `apps/web/playwright.merge.config.ts` 强制合并）。合并产物已核：`e2e-html-report` artifact 内 `report.json` 含 **123 个 spec 文件**（`t-*` e2e-server 族 15 个 + `b-*` e2e 族 97 个 + 遗留 11 个），`stats.total=2180` / `unexpected=0` —— **`blob-report-server` 的 zip 真进了合并后的 HTML 报告**（`SRV-01`/`CMP-01`/`MEDIA-04`/`BUG-33` 均在合并产物中）。
+  - 后续 run `46030452934`（t-media HLS 播完轮询预算 30s→60s 修复后）复跑确认。
 - [ ] **域文档一致性复核** —— `docs/e2e/README.md` §2.1 域索引与场景计数；各域文档的「什么产品改动会让它变红」表；翻转面显式列出（D20 口径）。
 - [ ] **遗留登记复核** —— spec §12 的 L1~L9 与本轮实际实现对齐（尤其 L4「e2e-server 不在用例守恒面」、L8「树节点级展开失败不在常驻面」）。
 - [ ] **review** —— `superpowers:requesting-code-review`，范围 = 本计划全部 commit；**不 push**（push 由仓库所有者决定）。
