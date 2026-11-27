@@ -35,7 +35,8 @@ import { isGitProbeFileRequest } from './b-stream-resilience-helpers';
  * - IO-08：≤2MB code 全量路径——head 探测后守卫经 ctx.read 补拉全量（Range
  *   bytes=0-<MAX> 原样透传形状断言 + body 恰全尺寸），tree-sitter 整文件引擎，
  *   滚动零 IO（整件在手）
- * - IO-09：code 后台全文扫描搜索端到端——扫描逐块拉到 EOF（40 块）、命中渐进、
+ * - IO-09：code 后台全文扫描搜索端到端——全文逐块拉到 EOF（40 块；泵时代拉取面为
+ *   后台索引泵+扫描前向喂块+LRU 重拉并路，见断言 ① 注）、命中渐进、
  *   gotoMatch ensure 补块后行号与三布点构造吻合（T5 评审待验面「命中跳转正确」）
  * - IO-10：扫描取消不悬挂 + 扫描中滚动交错（T5 评审待验面）——假服务器 stall 门
  *   冻结块 2+ 的 Range 应答：扫描停在门上时越界滚动零额外请求不崩溃，Esc 取消
@@ -867,7 +868,6 @@ test('IO-09：code 后台全文扫描搜索——逐块拉取至 EOF + 命中跳
   try {
     const stats = new IoStats();
     await openRemoteCodeFile(page, fake, stats, 'big.js');
-    const baseline = stats.count();
 
     // 后台全文扫描：命中渐进上屏（先到先出），Promise 完成制——计数在扫描至 EOF 后落定
     await panelSearch(page, 'zzneedleqz');
@@ -876,10 +876,21 @@ test('IO-09：code 后台全文扫描搜索——逐块拉取至 EOF + 命中跳
     // ① 扫描 IO 证据：块 1..39 全部经 256KB Range 步进拉取（块 0 在 baseline 前），
     //    覆盖命中行 80000 所在块 19 与末块 39（扫到 EOF），全程无全量 200
     await stats.settled();
-    const scanRanges = stats.records.slice(baseline).map((r) => r.range ?? '');
-    expect(scanRanges.length, '全文扫描应逐块拉取全文件（≥39 新块）').toBeGreaterThanOrEqual(39);
-    expect(scanRanges, `实得 ${JSON.stringify(scanRanges)}`).toContain(codeBlockRange(19));
-    expect(scanRanges, `实得 ${JSON.stringify(scanRanges)}`).toContain(codeBlockRange(39));
+    // ① 扫描 IO 证据（泵时代重定基，f0bee90 同法补遗）：块拉取由「后台索引泵（BUG-201，
+    //    mount 起空闲逐块推进至 EOF）+ 扫描前向喂块 + LRU（maxBlocks=16）逐出重拉 +
+    //    gotoMatch ensure 补块」共同构成，且共用同一单飞闸——泵在 open 收敛窗即先行
+    //    拉走前缀块（实测 baseline 前已推进至块 27 一带），baseline 后计数在重拉次数
+    //    补偿下 31~41+ 震荡，「恰 39 新块」的扫描归属不再是稳定不变量（重定基前仅靠
+    //    重拉偶然补偿成绿）。稳定面改锚：probe 8KB 之外每一请求均为 256KB 块步进形态
+    //    （无全量 200），块 0..39 于全测试周期全部拉取到位——「1/3」计数落定与命中
+    //    三布点现身已函盖扫至 EOF 的功能面，此处补逐块 IO 形状面。
+    const allRanges = stats.records.map((r) => r.range ?? '');
+    for (let b = 0; b < (BIG_JS_ROWS * CODE_ROW_BYTES) / CODE_BLOCK_BYTES; b++) {
+      expect(
+        allRanges,
+        `块 ${b} 应于测试周期内经 256KB Range 拉取（泵+扫描并路面，实得 ${JSON.stringify(allRanges)}）`
+      ).toContain(codeBlockRange(b));
+    }
     for (const r of stats.records) {
       expect(r.range, '搜索扫描全程不得出现全量 200 拉取').not.toBeNull();
     }
