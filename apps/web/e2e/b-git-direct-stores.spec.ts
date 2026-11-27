@@ -472,10 +472,13 @@ async function statusTexts(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __vvStatusTexts?: string[] }).__vvStatusTexts ?? []);
 }
 
-/** 「状态栏曾出现某文案」断言（轮询探针历史，不与 4s 自动消失窗口赛跑）。 */
+/** 「状态栏曾出现某文案」断言（轮询探针历史，不与 4s 自动消失窗口赛跑）。预算
+ * 20s→60s（2026-11-28 门禁负载批订正）：慢路径（GITX-03 BFS 打满 1000 请求）
+ * 实测 solo 已 12s，并发门禁/宿主构建负载下线性放大越 20s——谓词不变，预算对齐
+ * 本文件用例级 180s 口径；命中即返回，不影响快路径。 */
 async function expectStatusContains(page: Page, needle: string): Promise<void> {
   await expect
-    .poll(async () => (await statusTexts(page)).join('\n'), { timeout: 20_000 })
+    .poll(async () => (await statusTexts(page)).join('\n'), { timeout: 60_000 })
     .toContain(needle);
 }
 
