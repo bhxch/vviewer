@@ -47,6 +47,16 @@ on:
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:
+  # 自身文件 push 触发（desktop-build-probe.yml 同款先例）：workflow_dispatch 需
+  # `actions:write`（细粒度 PAT 不可用时无法手动点燃），而本 workflow 的 job 面
+  # （setup-grammars cache-bust 全量冷重建 + 门禁）必须被实跑过才算接线成立
+  # （spec R9「本地绿 ≠ CI 绿」——2026-11-27 首跑即靠它落实）。对本文件的每次
+  # 修改触发一次全量冷重建（~2-4h），语义自洽：改 bust 逻辑正是需要重验它的时机。
+  # 只挂 main（PR 编辑本文件不触发，避免 PR 门挂上小时级 job）；schedule 仍是主触发器。
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/weekly-cache-bust.yml'
 
 permissions:
   contents: read
