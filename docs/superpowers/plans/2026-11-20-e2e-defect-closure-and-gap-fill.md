@@ -1439,7 +1439,8 @@ git add .github/workflows/ci.yml && git commit -m "ci(tools): 构建链契约脚
   - `e2e-server` job ✅（首跑 run `45996513392` **红**——CI-only 缺陷，djot 不在服务端 17 语 partial 构建内 → BUG-33 回归守卫 400；已修：e2e-prep 补 djot 源树 + bump rust-cache key）。
   - vscode e2e job ✅（`vscode-e2e` success）。
   - weekly cache-bust ✅（run `46028466585`，两 job 全 success；`workflow_dispatch` 需 `actions:write`，本机 PAT 无该权限（403）→ 改由该 workflow 的自身文件 push 触发器落实实跑）。
-  - `e2e-report` 聚合 ✅（首跑 run `45996513392` **红**——Playwright `mergeConfigureEvents` 对 rootDir 不一致的 blob 硬检拒绝合并（e2e 与 e2e-server 两个 testDir 家族）；已修：补 `apps/web/playwright.merge.config.ts` 强制合并）。合并产物已核：`e2e-html-report` artifact 内 `report.json` 含 **123 个 spec 文件**（`t-*` e2e-server 族 15 个 + `b-*` e2e 族 97 个 + 遗留 11 个），`stats.total=2180` / `unexpected=0` —— **`blob-report-server` 的 zip 真进了合并后的 HTML 报告**（`SRV-01`/`CMP-01`/`MEDIA-04`/`BUG-33` 均在合并产物中）。
+  - `e2e-report` 聚合 ✅（首跑 run `45996513392` **红**——Playwright `mergeConfigureEvents` 对 rootDir 不一致的 blob 硬检拒绝合并（e2e 与 e2e-server 两个 testDir 家族）；已修：补 `apps/web/playwright.merge.config.ts` 强制合并）。合并产物已核：`e2e-html-report` artifact 内 `report.json` 含 **123 个 spec 文件 / 2180 个测试**（`stats.total=2180`、`unexpected=0`、`flaky=0`）—— **`blob-report-server` 的 zip 真进了合并后的 HTML 报告**：按「仅存在于一个套件的 spec 文件」核，两个家族的文件**全部到齐**（e2e-server 独占 16 个文件 / 121 用例：`t-cmp` / `t-srv` / `b-server-*` / `b-mounts` / `b-multiroot-file` / `smoke` 等；e2e 独占 11 个文件 / 218 用例：`t-app-shell-html` / `t-hl` / `t-theme` 等），两侧的用例标题亦在合并产物中（`SRV-01` / `CMP-01` / `MEDIA-04` / `BUG-33` / `B-THEME-1`）。
+    （**口径订正**：不可按文件名前缀分族——`t-bin.spec.ts` / `t-media.spec.ts` 在两个套件里同名共存，故按「独占文件名」判定。）
   - 后续 run `46030452934`（t-media HLS 播完轮询预算 30s→60s 修复后）复跑确认。
 - [ ] **域文档一致性复核** —— `docs/e2e/README.md` §2.1 域索引与场景计数；各域文档的「什么产品改动会让它变红」表；翻转面显式列出（D20 口径）。
 - [ ] **遗留登记复核** —— spec §12 的 L1~L9 与本轮实际实现对齐（尤其 L4「e2e-server 不在用例守恒面」、L8「树节点级展开失败不在常驻面」）。
