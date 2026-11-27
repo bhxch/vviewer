@@ -95,7 +95,7 @@
 
 | # | 议题 | 裁决 | 依据 |
 |---|---|---|---|
-| M1 | I18N-08「包内中文」的边界 | **只收错误卡族**：会出现在 `.vv-error-card` 里的包内中文（标题 / detail / meta / 动作按钮）。**不含**渲染器 `label` 族、hex/jsonl/pdf/office/media 的内部 UI 族、core remote/compute 的错误 message 族 | 勘察发现包内中文共 150+ 处、跨 12 个包，全量提 i18n 是一整个季度的工程量；而错误卡是「chrome 容器」里明确的一块，且是本轮 I18N-08 断言的目标面。其余族登记为遗留 L1 |
+| M1 | I18N-08「包内中文」的边界 | **只收错误卡族**：会出现在 `.vv-error-card` 里的包内中文（标题 / detail / meta / 动作按钮）。**不含**渲染器 `label` 族、hex/jsonl/pdf/office/media 的内部 UI 族、core remote/compute 的错误 message 族 | 勘察发现包内中文共 150+ 处、跨 12 个包，全量提 i18n 是一整个季度的工程量；而错误卡是「chrome 容器」里明确的一块，且是本轮 I18N-08 断言的目标面。其余族登记为遗留 L1。**2026-11-21 回填**：本裁决写作时「不含渲染器 `label` 族」成立（当时该族仍是包内中文字面量）；该族其后在 **apps/web 装配层键化**（内置 9 个渲染器 id → `viewer.renderer.*` 目录键，`apps/web/src/lib/rendererLabels.ts` + `apps/web/src/lib/viewer.ts` 的 `registry.install` 包装点，commit 42a50e7）——包内中文字面量**保留为包独立消费的缺省**（依赖方向不反转），app 侧显示值经目录键派生。故 L1 登记随之回填（见 §12 L1），M1 的原始范围裁决未被推翻、仅补记实现订正 |
 | M2 | D-6 的修法 | **在 `bucketBase()` 内抛明确错误**，新增注入缝 `setS3VirtualHostIpText`。**不做** path-style 自动回落 | 自动回落会静默改变用户显式选择的寻址语义；且 `bucketBase` 是 vhost URL 的唯一构造入口，在那里抛错直接绕开 `rawFetch` 的「TypeError → CORS 误特征化」 |
 | M3 | D-2 的修法 | `resolveCdnPackVersions(profile, count, force = false)`；`force=true` 时跳过 `readCache`、成功则**覆盖写**该 profile 分段、失败则**删除该 profile 分段** | `writeCache` 现有形态就是「读全量 → 改一个分段 → 写回」，天然分段覆盖，无需新写函数；失败时清段是为了避免「UI 显示解析失败、下次切档回来却命中旧缓存显示旧版本」的状态不一致。缓存值 shape **不动**（两处 `toEqual` 深等值断言会红） |
 | M4 | D-3 的修法 | **只订正 `highlightClient.ts` 的失真注释**，保留 `normalizeSettings` 的归位防线；CDPX-11 断言不动 | 归位是既有防注入防线；改链路会削弱它。缺陷实质就是「注释与实现不符」 |
@@ -912,7 +912,7 @@ export async function copyText(text: string): Promise<boolean>
 
 | # | 内容 | 出处 | 建议 |
 |---|---|---|---|
-| L1 | **包内中文的其余族**：渲染器 `label` 族（9 个包，`'代码/文本'` / `'二进制'` / `'HTML 预览'` …，经 `openWith.ts:29/38` + `ViewerPane.svelte:1027/1291` 进「打开方式」下拉与状态栏）、hex / jsonl / pdf / office / media / archive / markdown / highlight 的内部 UI 与 message 族、core `remote.ts` / `compute/*` 的错误 message 族 | §8.4 的扫描 | 独立一批。渲染器 label 族有现成正解先例（`foreignRenderers.ts:332` 的 `FOREIGN_LABEL_KEYS` + `get label()` getter 形态 + `foreignRenderers.test.ts:136` 源码锚） |
+| L1 | **包内中文的其余族**（**2026-11-21 回填**：渲染器 `label` 族的**内置 9 个**已解，见下）：① **未键化的 label 族**——图表 / markdown / pdf / jsonl 等渲染器（label 本身为通行专名或英文，见 `rendererLabels.ts` 注）+ core `error` 渲染器的 `label: '错误'`（未进注册表 → 不上屏）；foreign 20 组**早已**经 `foreignRenderers.ts` 的 `FOREIGN_LABEL_KEYS` 键化 ② hex / jsonl / pdf / office / media / archive / markdown / highlight 的内部 UI 与 message 族 ③ core `remote.ts` / `compute/*` 的错误 message 族 | §8.4 的扫描 | 独立一批。**渲染器 label 族（内置 9 个）已于 2026-11-21 在 apps/web 装配层键化**（`apps/web/src/lib/rendererLabels.ts`：内置 9 个渲染器 id → `viewer.renderer.*` 目录键 + `get label()` getter；装配点 `apps/web/src/lib/viewer.ts:98` 的 `registry.install`；commit 42a50e7）——**包内中文字面量保留为包独立消费的缺省**（依赖方向不反转），故 L1 剩余项不再含该族；其余项仍按「独立一批」处置。正解先例：`foreignRenderers.ts:332` 的 `FOREIGN_LABEL_KEYS` + `get label()` getter 形态 + `foreignRenderers.test.ts:136` 源码锚 |
 | L2 | **`packages/**` 不在 CJK lint 面**（`eslint.config.js:239-248` 块 A 只作用 `apps/web/src/lib/**`）→ 包内中文能长期存在的根因 | 扫描注 | 可给 `packages/*/src/**` 加一条「只拦新增中文文案」的门禁；本轮不做（会一次性把 150+ 处存量打红） |
 | L3 | **树源行错误详情的「重试」按钮** | §7.3.3 | 需扩 core `TreeStore` 接口（无 reload 语义），独立设计 |
 | L4 | **e2e-server 纳入用例守恒口径** | §11.1 | 需另开一条 baseline 口径（独立 config 的 `--list`） |
