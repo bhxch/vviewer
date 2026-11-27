@@ -28,7 +28,7 @@ export async function probeCapabilities(base: string): Promise<string[] | null> 
 /**
  * 复用前的配置校验。
  *
- * @param base 实例 base URL（如 http://127.0.0.1:4190）
+ * @param base 实例 base URL（如 http://127.0.0.1:4191）
  * @param expectCompute 该端口期望的形态：true = 须含 compute（--compute 实例），
  *   false = 须不含 compute（普通 file-server 实例）
  * @param what 实例用途描述（错误文案用）
