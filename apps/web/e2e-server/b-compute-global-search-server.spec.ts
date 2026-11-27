@@ -44,7 +44,8 @@ import { assertInstanceMatches } from './instance';
  * 进程会让后跑文件静默改用配置不同的实例（vite preview 占住 :4180 则本文件的同源
  * compute 实例起不来；反之 vviewer 实例占住页面源口则页面被同源伺服 → 层判定失真）。
  * 故 b-grammar-layers-server 的页面源/服务端迁至 :4188/:4189、t-cmp 的同源 compute
- * 实例迁至 :4190；本文件三个端口（:4178/:4179/:4180）保持不变且现已全局唯一。
+ * 实例迁至 :4191（:4190 属 WHATWG fetch bad ports 清单，不可用）；本文件三个端口
+ * （:4178/:4179/:4180）保持不变且现已全局唯一。
  * 另：复用前校验能力集（./instance.ts）——配置不符即显式报错，不静默改用。
  * 套件端口占用全表见 b-grammar-layers-server.spec.ts 头部注释。
  */

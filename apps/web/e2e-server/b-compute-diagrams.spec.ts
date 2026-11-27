@@ -34,7 +34,7 @@ import { SERVER_BIN as BIN } from './serverBin';
  *   marker 定义，钉住「片段引用放行」穿过真实 sanitize 层。
  *
  * 拓扑：主实例 :4174（webServer，无 compute）不参与；同源 --compute 实例 :4185
- * （beforeAll ensureServe 拉起，afterAll 停止，同 t-cmp.spec.ts:4181 模式——端口错开
+ * （beforeAll ensureServe 拉起，afterAll 停止，同 t-cmp.spec.ts:4191 模式——端口错开
  * 既有 4178-4182）承担全部四用例（同源部署无需 CORS/token，契约链端到端走真实
  * POST /api/compute/markdown）。夹具 bcd- 前缀写入共享 fixture 根。
  */
