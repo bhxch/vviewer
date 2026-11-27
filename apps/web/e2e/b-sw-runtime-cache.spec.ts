@@ -1071,7 +1071,7 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
   test(
     'SWR-CLEAN-01: 换版后旧 REV 的 vv-worker-wasm-* 缓存应被 activate 清理',
     async ({ page }) => {
-      test.setTimeout(240_000);
+      test.setTimeout(300_000); // 240s→300s：接管轮询预算 90s→150s 同步放宽（负载批订正）
       // 部署换版模拟：sw.js 与 vv-sw-cleanup.js 两处的 BUILD_REVISION 全量替换
       // （真实换版时这两个产物随部署同步换新；其余产物内容不变不影响缓存行为）
       const swText = await readFile(join(BUILD_DIR, 'sw.js'), 'utf8');
@@ -1132,7 +1132,10 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
                 return false;
               }
             },
-            { timeout: 90_000, message: '等待新 REV SW 接管并建立新 REV 运行时缓存' }
+            // 90s→150s（2026-11-28 门禁负载批订正）：换版接管链（reload 竞态吞错 →
+            // autoUpdate 重注册 → 装升激活）在 a1∥a2 并发门禁下首见越 90s；谓词不变，
+            // 用例总预算 240s→300s 对齐。
+            { timeout: 150_000, message: '等待新 REV SW 接管并建立新 REV 运行时缓存' }
           )
           .toBe(true);
         // 控制组（最小化，仅证「清理动作确实执行过」以排除「清理整体没跑」的另一种
@@ -1150,14 +1153,27 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
           )
           .toBe(0);
 
-        const after = (await cacheNames(page)) ?? [];
+        // 缺陷锚/护栏读数取稳定清单：autoUpdate 控制权交接 reload 在途时 evaluate 经
+        // safeEval 折叠为 null——旧单次快照 `?? []` 会把「页面在途」误读成「缓存全空」
+        // （a2 门禁 mobile retry 实证护栏红于空数组），轮询到非 null 真值再断言。
+        let after: string[] | null = null;
+        await expect
+          .poll(async () => {
+            after = await cacheNames(page);
+            return after === null ? 'in-flight' : `ready:${after.length}`;
+          }, {
+            timeout: 30_000,
+            message: '等待换版 reload 在途窗口结束（cacheNames 非 null 稳定值）'
+          })
+          .not.toBe('in-flight');
+        const cacheKeys = after as string[];
         // 缺陷锚：清理正则漏 vv-worker-wasm → 旧 REV 缓存永久残留
         expect(
-          after.filter((k) => k.startsWith('vv-worker-wasm-') && k !== `vv-worker-wasm-${rev2}`),
+          cacheKeys.filter((k) => k.startsWith('vv-worker-wasm-') && k !== `vv-worker-wasm-${rev2}`),
           '旧 REV 的 vv-worker-wasm-* 缓存应随换版被清理（vite.config.ts:130 current 清单含该族，:148 清理正则漏该族 → 永久残留）'
         ).toEqual([]);
         // 护栏：当前 REV 的同族缓存不得被误删
-        expect(after, '当前 REV 的 vv-worker-wasm-* 缓存须保留').toContain(`vv-worker-wasm-${rev2}`);
+        expect(cacheKeys, '当前 REV 的 vv-worker-wasm-* 缓存须保留').toContain(`vv-worker-wasm-${rev2}`);
       } finally {
         await local.close();
       }
