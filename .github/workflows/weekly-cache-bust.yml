@@ -17,9 +17,30 @@
 # 两个 job 互不 needs（照 grammar.yml 的 self-build / server-full 同款）：任一面坏掉
 # 另一面的诊断照常产出（各自 timeout 独立，不因上游红而被跳过）。
 #
-# 缓存预算：bust 每次落**新键**（既有键逐字不动）→ 每周新增一条含源树 + wasm 的条目；
-# GitHub 缓存按 LRU 淘汰（仓上限 10GB）——被挤掉的既有条目只会让对应 job 多跑一次
-# 冷构建，不影响正确性。
+# 缓存预算（**对常规 CI 的连带影响须在册**）：bust 每次落**新键**（既有键逐字不动）
+# → 每周新增条目；GitHub 缓存按 LRU 淘汰（仓上限 10GB）。
+#
+# 每周新增量级：两个 job 各调一次 setup-grammars（cache-bust job `languages: all` 自建
+# + server-full job `languages: all, fetch-only: true` 源树）→ 每周约 **2 条新条目**。
+# 每条的缓存 paths（`.github/actions/setup-grammars/action.yml:58-73`）含
+# `tools/grammar-builder/out/grammars`（**全量 grammar 源树，本机实测 1.9GB**，
+# 见 `ci.yml:307` 同款口径）与 `apps/web/static/grammars`（wasm，全量 301 语言量级
+# 远大于本机 lite 集的 47MB）→ 两条合计约 **4GB/周**（压缩后入账量小于此）。
+#
+# **连带后果（此前未在册）**：10GB 仓级上限下，常规 CI 的 grammar 缓存条目会在
+# **约 2~3 周内被 LRU 淘汰一次** → 那次 CI 从「缓存命中秒过」退化为**冷重建**
+# （tree-sitter 工具链下载 + 301 语言编译，量级 ~2h，见下方 job 的 timeout 240）。
+# 正确性不受影响（冷重建路径本就由本 workflow 每周覆盖），代价是**每周 CI 的时长
+# 呈锯齿状**（命中秒过 / 淘汰后 ~2h 交替）。
+#
+# 被挤掉的既有条目只会让对应 job 多跑一次冷构建，不影响正确性。
+#
+# 可选优化（**本轮不做**，登记备查）：把 bust 只作用于**产物层**（对
+# `apps/web/static/grammars` 用独立键），不把 1.9GB 源树也写进新条目 → 每周新增量
+# 降到百 MB 级、常规 CI 缓存基本不被淘汰。**但会弱化本 workflow 的既有语义**
+# （源树缓存恒命中 → `gen-sources` 不再走冷路径，上游产物与 pin 不符时的坏产物
+# 仍可能被缓存固化——正是本 workflow 要暴露的缺陷面），故须先定夺「冷重建覆盖面」
+# 这一产品语义再改，不在本次登记里顺手做。
 name: Weekly cache-bust
 
 on:
