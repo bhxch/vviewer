@@ -555,9 +555,12 @@ jobs:
     name: e2e-server（服务端模式 Playwright）
     runs-on: ubuntu-latest
     # spec §11.1 M12：e2e-server 套件（apps/web/e2e-server/）此前**完全不在 CI 拓扑
-    # 内**——18 个 spec / 101 处 test( ) 只在本地跑，CI 侧零覆盖。needs 与既有 e2e
+    # 内**——18 个 spec / 94 个用例只在本地跑，CI 侧零覆盖。needs 与既有 e2e
     # job 同款（web 门禁 + prep 产物）；构建成本零增量（复用 prep 已下发的 debug
     # 二进制，job 内零 cargo build；额外只多下发一份 compute 语言集清单——见下）。
+    # 用例数以 `playwright test --list` 实测为准（Total: 94 tests in 18 files）；
+    # 源码里 `test(` token 出现 101 处（含 test.skip / test.fixme / test.describe
+    # 等非用例调用）——两者口径不同，勿混用。
     needs: [web, e2e-prep]
     env:
       # **必须绝对路径**（R6 易漏点）：CI 的 run: 步骤 cwd 是仓库根（ci.yml 全文无

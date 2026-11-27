@@ -813,7 +813,7 @@ export async function copyText(text: string): Promise<boolean>
 
 ### 11.1 e2e-server 接 CI
 
-**现状**：`apps/web/e2e-server/` 18 个 spec（**101 处 `test(`**），**完全不在 CI 拓扑内**。`ci.yml` 六个 job（`web` / `vscode` / `rust` / `e2e-prep` / `e2e` / `e2e-report`）无一跑 e2e-server。
+**现状**：`apps/web/e2e-server/` 18 个 spec（**94 个用例**，实测口径 `npx playwright test --config playwright.server.config.ts --list` → `Total: 94 tests in 18 files`；源码里 `test(` token 出现 101 处，含 `test.skip` / `test.fixme` / `test.describe` 等非用例调用——**两个口径不同，勿混用**），**完全不在 CI 拓扑内**。`ci.yml` 六个 job（`web` / `vscode` / `rust` / `e2e-prep` / `e2e` / `e2e-report`）无一跑 e2e-server。
 
 **修法**（M12 + E13/E14）：
 

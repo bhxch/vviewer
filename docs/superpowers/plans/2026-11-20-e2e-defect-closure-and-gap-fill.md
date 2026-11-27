@@ -1164,7 +1164,7 @@ git add tools/check-build-panic-msg.mjs tools/check-build-panic-msg/test/check-b
 - Modify: `.github/workflows/ci.yml`（新增 `e2e-server` job + 改 `e2e-report` 的 `needs`/`if`）
 
 **怎么改（源码锚）：**
-- 现状：`apps/web/e2e-server/` 18 个 spec（**101 处 `test(`**），**完全不在 CI 拓扑内**。`ci.yml` 六个 job（`web` / `vscode` / `rust` / `e2e-prep` / `e2e` / `e2e-report`）无一跑 e2e-server。
+- 现状：`apps/web/e2e-server/` 18 个 spec（**94 个用例**，实测口径 `npx playwright test --config playwright.server.config.ts --list` → `Total: 94 tests in 18 files`；源码里 `test(` token 出现 101 处，含 `test.skip` / `test.fixme` / `test.describe` 等非用例调用——两个口径不同，勿混用），**完全不在 CI 拓扑内**。`ci.yml` 六个 job（`web` / `vscode` / `rust` / `e2e-prep` / `e2e` / `e2e-report`）无一跑 e2e-server。
 - **二进制路径 env 化是 13 个文件，不是 3 处（订正）**：`grep -rln "server/target/release/vviewer" apps/web/e2e-server/` → **13 个文件**硬编码 release 路径：
   | 文件 | 行 | 形态 |
   | --- | --- | --- |
