@@ -154,9 +154,10 @@ async function openFile(page: Page, name: string): Promise<void> {
  *
  * 口径沿革（2026-11）：此前取 server/grammars-manifest.json 的「有查询资产」条目数
  * （**全量** manifest → 284 条），该口径只在全量构建下成立——CI 的服务端二进制是
- * 16 语 partial 构建（e2e-prep 只 fetch 16 语源树），且 manifest 刻意不下发
+ * 17 语 partial 构建（e2e-prep 只 fetch 17 语源树，2026-11-27 起含 djot——BUG-33
+ * 回归守卫所需），且 manifest 刻意不下发
  * （e2e-repo-tree 说明）→ CI 侧期望恒为 null、断言退化为「长度 > 0」（真断言从未
- * 执行）；若改为下发 manifest，又会因 284 ≠ 16 而必红。故改为「本次构建实际生效集」。
+ * 执行）；若改为下发 manifest，又会因 284 ≠ 17 而必红。故改为「本次构建实际生效集」。
  *
  * 期望值来源：
  * - CI：e2e-prep 在 cargo build 后导出该清单、随 artifact 下发

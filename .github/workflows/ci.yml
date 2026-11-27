@@ -250,25 +250,33 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # 服务端二进制档**补 5 语源树**（fetch-only：只取源树，不建 wasm）——服务端
+      # 服务端二进制档**补 6 语源树**（fetch-only：只取源树，不建 wasm）——服务端
       # 二进制的语言集与 web 侧 wasm 集**刻意不等**，两侧各自有断言钉死：
       #   · 服务端侧需含 go/c/cpp/sql/php：e2e-server 套件的 CMP-01/2（宣告集抽样
       #     含 go/cpp/sql）、CMP-03/2（rs/go/c/cpp/java/sql 六语 auto 走远程
       #     tree-sitter）、CMP-04（php 属服务端集 → 真实 POST 200）三处锚；
       #     该套件只断言**服务端**宣告集，与 web 侧清单无关。
+      #   · 服务端侧需含 djot（2026-11-27 CI 首跑实证补）：e2e-server 的 BUG-33
+      #     （t-cmp.spec.ts:433，djot 外部扫描器 -O2 UB → SIGSEGV 的回归守卫）
+      #     硬编码 POST lang=djot 期望 200——CI 二进制无 djot 时该语言 400，守卫
+      #     首跑即红（93 过 1 红）。Rust 侧同源测试（compute_highlight.rs）有
+      #     is_supported 跳过闸、e2e 侧无——补源树让守卫在 CI 真跑，比照 Rust 侧
+      #     加 skip 更强（high 缺陷回归锚不因 CI 精简集而失活）。djot 有非空
+      #     highlights.scm（assets queries 由 gen-sources 全量再生，与 languages
+      #     输入无关）→ queries.rs 注册生效 → is_supported 真。
       #   · web 侧**不得**含 sql/c/cpp/go/php：e2e 套件的 ENG-RF-02 断言
       #     「语言 sql 无 tree-sitter grammar（当前资源清单）→ hljs 兜底」——sql 进
       #     web 侧清单即翻红；perl 同理（OUT-04），故 web 档维持下方 11 语不动。
-      # 故 fetch 档（16 语）≠ self-build 档（11 语）：setup-grammars 的 languages
+      # 故 fetch 档（17 语）≠ self-build 档（11 语）：setup-grammars 的 languages
       # 输入同时驱动两者，故此处另起一次 fetch-only 调用补源树（独立 cache key，
       # 源树缓存不与 11 语档混存）。
       # **顺序要求**：本次 fetch-only 调用须在下方 11 语 self-build 调用**之前**——
       # action 的 cache paths 含 apps/web/static/grammars，各 cache entry 均快照
       # 该目录；web 侧 wasm 的归属方是 11 语档（其 cache key 含 web 语言清单），
-      # 故由它最后落盘，避免 5 语档的陈旧 wasm 快照覆盖新构建（web 语言清单变更时）。
+      # 故由它最后落盘，避免 6 语档的陈旧 wasm 快照覆盖新构建（web 语言清单变更时）。
       - uses: ./.github/actions/setup-grammars
         with:
-          languages: go,cpp,c,php,sql
+          languages: go,cpp,c,php,sql,djot
           fetch-only: 'true'
       # 与原单 e2e job 逐字一致的 11 语言输入（缓存键不变=仍命中）；用例资产理由：
       # e2e 高亮断言依赖真实 wasm（m1 js / m2 ts+rs / m3 围栏 ts+bash）；
@@ -277,7 +285,7 @@ jobs:
       # ocaml 供 b-code-outline OUT-05（无 tags.scm 语言的零大纲锚——须 wasm 在场
       # 走真 parse 路径，缺失会 hljs 兜底使前置锚假红）。
       # 此档只建 web 侧 wasm（apps/web/static/grammars）——服务端二进制另需上方
-      # 5 语源树档（go/c/cpp/c/php/sql），两档不可合并（ENG-RF-02 锚 sql 不入
+      # 6 语源树档（go/c/cpp/c/php/sql/djot），两档不可合并（ENG-RF-02 锚 sql 不入
       # web 侧清单，见上）。
       - uses: ./.github/actions/setup-grammars
         with:
@@ -306,22 +314,29 @@ jobs:
       # server 二进制预编译（分片内零 Rust 编译，spec G §5 前置共享语义）：grammar
       # 源树全量 1.9GB 不过 artifact——改由 prep 侧一次编译成二进制后下发。编译输入
       # （server/grammars-manifest.json + assets/queries + 源树）皆在 prep 侧在位
-      # （上方两次 setup-grammars：11 语 fetch+self-build + 5 语 fetch-only 补源树
-      # = 服务端 16 语 partial 构建），源集/profile 与旧单 e2e job 内「serverHarness
+      # （上方两次 setup-grammars：11 语 fetch+self-build + 6 语 fetch-only 补源树
+      # = 服务端 17 语 partial 构建），源集/profile 与旧单 e2e job 内「serverHarness
       # 的 cargo build」同 profile（partial 构建，build.rs 语义不变）——故分片零编译
       # 即等价于旧单 job 面。
-      # 服务端 16 语 = web 侧 11 语 + go/c/cpp/c/php/sql（e2e-server 套件的宣告集
-      # 断言所需；web 侧刻意不含 sql——ENG-RF-02 锚，见上方补源树步的注释）。
+      # 服务端 17 语 = web 侧 11 语 + go/c/cpp/c/php/sql + djot（e2e-server 套件的
+      # 宣告集断言与 BUG-33 回归守卫所需；web 侧刻意不含 sql——ENG-RF-02 锚，见上
+      # 方补源树步的注释）。
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server
-          # 与 rust job 的 cache key 分开（rust job 为 15 语言集，e2e-prep 为 16
-          # 语言集，target 目录不可混存）；key 仍按 Cargo.lock 哈希失效
-          key: rust-e2e-server
+          # 与 rust job 的 cache key 分开（rust job 为 15 语言集，e2e-prep 为 17
+          # 语言集，target 目录不可混存）；key 仍按 Cargo.lock 哈希失效。
+          # key 尾缀 -17langs（2026-11-27）：语言集 16→17 加 djot 必须冷构建——
+          # build.rs 的 rerun-if-changed 是**逐文件**追踪（parser.c/scanner.cc，
+          # server/core/build.rs:167/201），**新增**的 djot 源树路径此前从未被
+          # 追踪，cargo 不会因新路径出现而重跑 build script → 旧缓存 target 的
+          # 二进制永不含 djot（BUG-33 仍 400）。bump key 强制一次冷构建，之后
+          # 按新键常态命中（rust job 的 rust-ci-bust-20261024 同款先例）。
+          key: rust-e2e-server-17langs
       - run: cargo build --manifest-path server/Cargo.toml
       # 本次构建实际生效的 compute 语言集（2026-11 口径修订）：服务端注册判据 =
       # build.rs 已编译（partial 构建跳过无源树条目）∩ queries.rs 已注册（剔除空
-      # highlights 资产）——CI 的服务端二进制是 **16 语 partial 构建**，与全量
+      # highlights 资产）——CI 的服务端二进制是 **17 语 partial 构建**，与全量
       # manifest（301 语 / 284 条有查询）不等，故 e2e-server 侧的宣告集断言须按
       # 「本次构建实际生效集」口径断言（此前取全量 manifest 口径：CI 侧因 manifest
       # 刻意不下发而恒退化为「长度 > 0」，真断言从未执行）。该清单随 artifact 下发，

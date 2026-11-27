@@ -4,12 +4,13 @@
 // 为什么需要（2026-11 CI 首跑取证）：服务端 /api/health 的 computeLanguages 宣告集
 // = **本次构建实际注册**的可高亮语言集，两道收窄各有依据：
 //   ① build.rs（server/core/build.rs）：manifest 条目中**源树缺失**者跳过（partial
-//      构建，CI 只 fetch 16 语源树 → 只编译 16 语）；
+//      构建，CI 只 fetch 17 语源树 → 只编译 17 语；2026-11-27 起含 djot——BUG-33
+//      e2e 回归守卫所需，见 ci.yml e2e-prep 补源树步注释）；
 //   ② queries.rs（server/core/src/compute/queries.rs）：**缺 highlights.scm 资产**
 //      者剔除（上游 helix 删了 17 语的 queries 目录）。
 // 而 e2e-server 侧的断言原本取 server/grammars-manifest.json 的「有查询资产」条目数
 // （全量 301 语 → 284 条）——该口径只在**全量构建**下成立：CI 的服务端二进制是
-// 16 语 partial 构建，manifest 又**刻意不下发**（e2e-prep 的 e2e-repo-tree 说明），
+// 17 语 partial 构建，manifest 又**刻意不下发**（e2e-prep 的 e2e-repo-tree 说明），
 // 故 CI 侧该期望恒为 null、断言退化为「长度 > 0」（恒不执行真断言）。
 //
 // 本脚本按 build.rs + queries.rs 的**同款判据**算出「本次构建实际生效集」，
