@@ -28,6 +28,20 @@ export default defineConfig({
     // 容差，不改任何断言语义（真挂死仍会红，只是判红更晚）。
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    // 关掉 vitest 的「上次结果缓存」——它只用于给测试文件排序（vitest@5
+    // BaseSequencer.sort：上轮失败优先 → 上轮耗时长的优先；缓存缺失时回落「大文件
+    // 优先」，见 node_modules/vitest/dist/chunks/index.DpLw24bj.js:13385-13413；该
+    // 缓存的唯一消费点就是排序，见同文件 :13398-13399）。
+    // 缓存文件是 node_modules/.vite/vitest/<project-hash>/results.json：**CI 的 vitest
+    // 门禁是冷缓存首跑（该文件不存在）→ 走「大文件优先」（code.test.ts 178KB /
+    // dispatcher.test.ts 89KB / jsonl-render.test.ts 70KB 同批起跑）；本地热缓存跑走
+    // 「上轮耗时长的优先」**——同一份代码的两种跑次顺序，重文件是否同批起跑不同 →
+    // 并发形态不同 → 时间预算吃紧的用例暴露面不同（本轮报告的「8 次全量跑里第 1 次
+    // 红、其后 7 次绿」即此形态：首跑与其后各跑的顺序不是同一套）。
+    // 关掉后每次跑都是同一顺序（大文件优先 = CI 冷缓存首跑的顺序），门禁行为可复现，
+    // CI 首跑不再是「另一种顺序」的盲区。代价：失去「上轮失败的文件优先跑」这一便利
+    // 排序（单次全量门禁无重试诉求，不影响判红语义）。
+    cache: false,
     // vitest 的 css-disable 对 *.css?raw 一并 stub 成空串（enforce:pre 早于 vite 的
     // ?raw 资产处理，css.exclude 亦不可逃）；md-export Task 2b 的 katexExportCss
     // 需真实读取 katex.min.css 文本——按 id 精准放行 katex 系 css，其余维持 stub
