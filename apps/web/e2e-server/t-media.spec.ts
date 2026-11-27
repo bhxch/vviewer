@@ -98,10 +98,14 @@ test('MEDIA-04/播完：video-hls.m3u8 起播后播放至 ended，不落错误�
   expect(
     await page.locator('.vv-artplayer video').evaluate((el) => (el as HTMLMediaElement).error?.code ?? 0)
   ).toBe(0);
-  // 播完：2s 流自然播至 ended（BUG-01 验收第 1 条「可播完」），且全程无错误卡片
+  // 播完：2s 流自然播至 ended（BUG-01 验收第 1 条「可播完」），且全程无错误卡片。
+  // 预算 30s→60s（2026-11-28）：CI run 46028466618 首见本轮询在 runner 负载下
+  // 越过 30s（同代码 run 46024436222 全绿、run 45996513392 本用例亦过）——
+  // 2s 流的「播完」耗时受 runner CPU 竞争支配，谓词与断言面不变，只放宽等待预算
+  // （476c35a「2048 块恰界用例级超时 20s→60s」同款纪律）。
   await expect
     .poll(() => page.locator('.vv-artplayer video').evaluate((el) => (el as HTMLMediaElement).ended), {
-      timeout: 30_000,
+      timeout: 60_000,
       intervals: [500, 1_000]
     })
     .toBe(true);
