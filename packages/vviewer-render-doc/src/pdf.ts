@@ -10,7 +10,7 @@
 // 流式（io-streaming 计划 5 Task 1，spec §6.6）：声明 streaming 后 dispatcher 交付
 // head 探测块 + StreamCtx；capable 且 size 已知且 buffer 短于 size 时走
 // PDFDataRangeTransport（requestRange → ctx.read 窗段）渐进加载，回退矩阵见 render 入口注释。
-import { isAbortError } from '@bhxch/vviewer-core';
+import { isAbortError, DispatchReadError } from '@bhxch/vviewer-core';
 import type { Detection, FileSource, RenderedInstance, Renderer, StreamCtx } from '@bhxch/vviewer-core';
 import { docError } from './errors';
 import type {
@@ -445,8 +445,17 @@ export const pdfRenderer: Renderer = {
         (loadingTask as unknown as { _worker?: { destroy(): void } })._worker?.destroy();
         // 有码错误直抛保真（L6 Task 5）：onReadFailure nullish 防御分支的 doc 域码经
         // 读失败门到此——重建 Error 会剥 code 使错误卡裸显 code（M39 接缝求值失效），
-        // 故有码面绕过重建（有码错误 name='Error' 不属 abort 身份，分类语义不变）
-        if (typeof (e as { code?: unknown }).code === 'string' && (e as { code?: unknown }).code !== '') {
+        // 故有码面绕过重建（有码错误 name='Error' 不属 abort 身份，分类语义不变）。
+        // DispatchReadError 例外（L6 收口 R-06 回归清偿）：其 code 是「不上键」的
+        // 结构身份码（dispatch.read-failed，message 构造时刻已承载底层译文，重建零
+        // 裸码风险）；直抛会被 dispatcher catch 归类 'read' 向上 reject 走调用方读取
+        // 失败面（零动作钮）——M1「generic 落错误卡片 + 重试」锚（b-pdf-range
+        // R-06）被剥。重建剥 read 身份 → generic 带钮卡，detail 与码化前逐字节一致。
+        if (
+          !(e instanceof DispatchReadError) &&
+          typeof (e as { code?: unknown }).code === 'string' &&
+          (e as { code?: unknown }).code !== ''
+        ) {
           throw e;
         }
         // cause 只留诊断链，不回流 abort 身份：isAbortError / classifyDispatchError 只看

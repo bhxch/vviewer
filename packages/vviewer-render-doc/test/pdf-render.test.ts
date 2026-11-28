@@ -12,7 +12,7 @@
 // - 终审修复波锚：memo 命中重入仍可成功打开（I-2 transfer 毒化）/ 本地 >1MB →
 //   transport 且零网络读（I-1 实态对齐）
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { abortReadError, isAbortError } from '@bhxch/vviewer-core';
+import { abortReadError, DispatchReadError, isAbortError } from '@bhxch/vviewer-core';
 import type { ByteRange, Detection, FileSource, StreamCtx, TreeStore } from '@bhxch/vviewer-core';
 import { PDFDataRangeTransport } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createPdfRangeTransport, pdfRenderer } from '../src/pdf';
@@ -325,6 +325,35 @@ describe('mid-load 读失败收口（M1 评审：requestRange 非 abort 读失�
     await vi.waitFor(() => expect(getDocumentMock).toHaveBeenCalled());
     lastGetDocumentArg().range!.requestDataRange(0, 100); // mid-load 读失败
     await expect(renderPromise).rejects.toThrow('模拟网络错');
+    expect(lastDestroy).toHaveBeenCalled();
+  });
+
+  it('非 abort 读失败 DispatchReadError 形态（文档未开）→ 重抛剥 read 身份（重建普通 Error 保 message）', async () => {
+    // R-06 锚语义（b-pdf-range PDF-RANGE-06）：M1 读失败退化重抛若保留 DispatchReadError
+    // 身份，dispatch catch classifyDispatchError 归类 'read' 向上 reject——调用方读取
+    // 失败面零动作钮，「generic 落错误卡片 + 重试」被剥（L6 b03c66a 直抛保真副作用回归）。
+    // 重抛必须重建为普通 Error：message 保真（DispatchReadError 构造时刻已承载底层
+    // 译文），read 身份剥离交 dispatcher generic 分支落带钮卡。
+    const host = document.createElement('div');
+    stubPendingGetDocument();
+    lastDestroy.mockImplementation(async () => {
+      await new Promise(() => {}); // 镜像真实 pdfjs：中段 destroy 永不落定
+    });
+    const read = vi.fn(async () => {
+      throw new DispatchReadError(new Error('模拟网络错'));
+    });
+    const ctx = makeCtx({ size: BIG_SIZE, head: HEAD, read: asCtxRead(read) });
+    const renderPromise = pdfRenderer.render(HEAD, host, makeSource({ rangeCapable: true }), DET, ctx);
+    await vi.waitFor(() => expect(getDocumentMock).toHaveBeenCalled());
+    lastGetDocumentArg().range!.requestDataRange(0, 100); // mid-load 读失败
+    const err = await renderPromise.then(
+      () => {
+        throw new Error('render 应 reject');
+      },
+      (e: unknown) => e
+    );
+    expect((err as Error).message).toBe('模拟网络错');
+    expect((err as Error).name).toBe('Error'); // read 身份已剥（generic → 带钮卡）
     expect(lastDestroy).toHaveBeenCalled();
   });
 
