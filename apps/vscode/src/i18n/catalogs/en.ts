@@ -253,5 +253,22 @@ export const en: EnMessages = {
   'hex.struct.truncatedSuffix': ' (parse timed out, structure incomplete)',
   'hex.struct.rootStatus': '{size} · {name}',
   'hex.struct.unknownBinary': '{size} · Unknown binary',
-  'hex.struct.parseFailed': '{size} · Structure parse failed'
+  'hex.struct.parseFailed': '{size} · Structure parse failed',
+
+  // doc —— vviewer-render-doc 包 pdf/xlsx/pptx 三渲染器部件 UI 文案（en 直译；键集/
+  // 占位符与 zh 侧一致，扩展 i18n 机检锁；L1 族③ closure Task 10：包内英文缺省 +
+  // setPdfUiTexts / setXlsxUiTexts / setPptxUiTexts per-文件单缝，扩展侧 assembleViewer
+  // 恒注入本目录值。en 值与包内缺省英文同文）——
+  'doc.pdf.pageIndicator': 'Page {current} / {total}',
+  'doc.pdf.zoomOut': 'Zoom out',
+  'doc.pdf.zoomIn': 'Zoom in',
+  'doc.pdf.fitAria': 'Fit to width',
+  'doc.pdf.fitTitle': 'Fit to width',
+  'doc.xlsx.emptySheet': '(empty worksheet)',
+  'doc.xlsx.rowsTruncated': '{total} rows total, showing first {limit}',
+  'doc.xlsx.colsTruncated': '{total} columns total, showing first {limit}',
+  'doc.xlsx.notePrefix': 'Content truncated: ',
+  'doc.pptx.notice': 'Text outline view: slide text only, original layout not reproduced',
+  'doc.pptx.pageHeading': 'Page {page}',
+  'doc.pptx.emptyPage': '(no text on this page)'
 };

@@ -1,7 +1,8 @@
 // zh-CN.ts — 扩展 i18n 目录（中文侧）。spec H T2。
 //
 // key 纪律（沿 docs/design/frontend-conventions.md §3.1）：三段 `{域}.{模块}.{语义}`；
-// 域为扩展自有域（shell / viewer / notice / errors + hex[L1 族③ Task 9]）——**不复用
+// 域为扩展自有域（shell / viewer / notice / errors + hex[L1 族③ Task 9] + doc[L1 族③
+// Task 10]）——**不复用
 // apps/web 的 12 域全集**（扩展是独立运行时，无目录树/标签栏/设置中心等面对应域）。
 //
 // 占位符纪律：占位符 `{name}` 双侧同名；未提供的占位符保留原样（漏参可发现）。
@@ -292,5 +293,27 @@ export const zhCN = {
   'hex.struct.truncatedSuffix': '（解析超时，结构不完整）',
   'hex.struct.rootStatus': '{size} · {name}',
   'hex.struct.unknownBinary': '{size} · 未知二进制',
-  'hex.struct.parseFailed': '{size} · 结构解析失败'
+  'hex.struct.parseFailed': '{size} · 结构解析失败',
+
+  // doc —— vviewer-render-doc 包 pdf/xlsx/pptx 三渲染器部件 UI 文案（doc.*：pdf 页码
+  // 指示/工具条 aria/title、xlsx 空表与截断提示条、pptx 提纲 notice/卡片页头/空页。
+  // L1 族③ closure Task 10：包内英文缺省 + setPdfUiTexts / setXlsxUiTexts /
+  // setPptxUiTexts per-文件单缝（getter 读取时刻求值，共用包内 uiTexts.ts 工厂），
+  // 扩展侧 assembleViewer 恒注入本目录值。zh 值与被替换的包内中文字面量**逐字节
+  // 等价**（frontend-conventions §3.2）→ zh 渲染输出零变化。xlsx 截断提示条拆
+  // 「前缀键（notePrefix）+ 骨架键 ×2 + 分隔符 '；' 直拼」；带占位符骨架键
+  // pageIndicator/rowsTruncated/colsTruncated/pageHeading——键与 apps/web doc 域
+  // 同表两端镜像）——
+  'doc.pdf.pageIndicator': '第 {current} / {total} 页',
+  'doc.pdf.zoomOut': '缩小',
+  'doc.pdf.zoomIn': '放大',
+  'doc.pdf.fitAria': '适应宽度',
+  'doc.pdf.fitTitle': '适应宽度',
+  'doc.xlsx.emptySheet': '（空工作表）',
+  'doc.xlsx.rowsTruncated': '共 {total} 行，仅显示前 {limit} 行',
+  'doc.xlsx.colsTruncated': '共 {total} 列，仅显示前 {limit} 列',
+  'doc.xlsx.notePrefix': '内容较长：',
+  'doc.pptx.notice': '文本提纲视图：仅提取幻灯片文本，不还原原始版式',
+  'doc.pptx.pageHeading': '第 {page} 页',
+  'doc.pptx.emptyPage': '（本页无文本）'
 } as const;

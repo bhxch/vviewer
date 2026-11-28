@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Detection, FileSource, RenderedInstance, TreeStore } from '@bhxch/vviewer-core';
-import { pdfRenderer } from '../src/pdf';
+import { pdfRenderer, setPdfUiTexts } from '../src/pdf';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -103,6 +103,15 @@ beforeEach(() => {
   FakeResizeObserver.instances = [];
   getViewportMock.mockClear();
   getDocumentMock.mockReset();
+  // L1 族③（closure Task 10）：包内缺省改英文 + setPdfUiTexts 单缝——本文件选择器
+  // 沿用 zh aria（「适应宽度」等）钉住 zh 渲染面，注入 zh getter 镜像装配恒注入现实。
+  setPdfUiTexts({
+    pageIndicator: (params) => `第 ${params?.current ?? 1} / ${params?.total ?? 1} 页`,
+    zoomOut: () => '缩小',
+    zoomIn: () => '放大',
+    fitAria: () => '适应宽度',
+    fitTitle: () => '适应宽度'
+  });
   getDocumentMock.mockImplementation(() => ({ promise: Promise.resolve(makeDoc()), destroy: vi.fn(async () => {}) }));
   vi.stubGlobal(
     'IntersectionObserver',
@@ -130,6 +139,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  setPdfUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
   document.head.innerHTML = '';
   document.body.innerHTML = '';
 });

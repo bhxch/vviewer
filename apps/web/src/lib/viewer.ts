@@ -34,10 +34,10 @@ import { htmlRenderer } from '@bhxch/vviewer-render-text/html';
 import { imageRenderer } from '@bhxch/vviewer-render-media';
 import { isMediaErrorCode } from '@bhxch/vviewer-render-media/errors';
 import { avRenderer, setLocalHlsUnsupportedText, setMediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
-import { pdfRenderer } from '@bhxch/vviewer-render-doc';
+import { pdfRenderer, setPdfUiTexts } from '@bhxch/vviewer-render-doc';
 import { docxRenderer } from '@bhxch/vviewer-render-doc/docx';
-import { xlsxRenderer } from '@bhxch/vviewer-render-doc/xlsx';
-import { pptxRenderer } from '@bhxch/vviewer-render-doc/pptx';
+import { setXlsxUiTexts, xlsxRenderer } from '@bhxch/vviewer-render-doc/xlsx';
+import { setPptxUiTexts, pptxRenderer } from '@bhxch/vviewer-render-doc/pptx';
 import { hexRenderer, setHexUiTexts } from '@bhxch/vviewer-render-binary';
 import { archiveRenderer } from '@bhxch/vviewer-render-archive';
 import { configureLibarchive } from '@bhxch/vviewer-render-archive/libarchiveStore';
@@ -218,6 +218,35 @@ setHexUiTexts({
   rootStatus: (params) => (t as LooseT)('hex.struct.rootStatus', params),
   unknownBinary: (params) => (t as LooseT)('hex.struct.unknownBinary', params),
   parseFailed: (params) => (t as LooseT)('hex.struct.parseFailed', params)
+});
+
+// doc 包三渲染器部件 UI 文案注入（L1 族③，closure Task 10，doc 域）：pdf 页码指示/
+// 工具条 aria/title、xlsx 空表与截断提示条、pptx 提纲 notice/卡片页头/空页此前是
+// 包内中文字面量——现改为「包内英文缺省 + setPdfUiTexts / setXlsxUiTexts /
+// setPptxUiTexts per-文件单缝」（共用包内 uiTexts.ts makeUiTexts 工厂，与 hex 单缝
+// 同构），本块注入 zh/en 目录值（getter 形态 → 读取时刻现取当下 locale，locale 切换
+// 即生效）。zh 目录值与被替换的字面量逐字节等价 → zh locale 渲染输出零变化（既有
+// e2e 中文锚不翻：b-media-office-viewer「第 1 / 6 页」「放大」等）。带占位符骨架键
+// （pageIndicator/rowsTruncated/colsTruncated/pageHeading）经 LooseT 传 params；
+// 静态键仍走严格 t——键名拼错编译红。缝归属：render-doc 与 render-binary 是并列包，
+// 各有各的 setter，缝不共用。
+setPdfUiTexts({
+  pageIndicator: (params) => (t as LooseT)('doc.pdf.pageIndicator', params),
+  zoomOut: () => t('doc.pdf.zoomOut'),
+  zoomIn: () => t('doc.pdf.zoomIn'),
+  fitAria: () => t('doc.pdf.fitAria'),
+  fitTitle: () => t('doc.pdf.fitTitle')
+});
+setXlsxUiTexts({
+  emptySheet: () => t('doc.xlsx.emptySheet'),
+  rowsTruncated: (params) => (t as LooseT)('doc.xlsx.rowsTruncated', params),
+  colsTruncated: (params) => (t as LooseT)('doc.xlsx.colsTruncated', params),
+  notePrefix: () => t('doc.xlsx.notePrefix')
+});
+setPptxUiTexts({
+  notice: () => t('doc.pptx.notice'),
+  pageHeading: (params) => (t as LooseT)('doc.pptx.pageHeading', params),
+  emptyPage: () => t('doc.pptx.emptyPage')
 });
 
 /** 图表文件 server 分支的远端调用通道（DiagramFileRenderOpts.remoteCall 执行缝）：

@@ -286,7 +286,9 @@ describe('pptxRenderer（降级：文本提纲）', () => {
     const target = await renderInto(pptxRenderer, buf);
     const cards = [...target.querySelectorAll('.vv-pptx-slide')];
     expect(cards[0]?.querySelector('p')?.textContent).toBe('a & b');
-    expect(cards[1]?.querySelector('.vv-pptx-empty')?.textContent).toContain('无文本');
+    // L1 族③（closure Task 10）：包内缺省改英文 + setPptxUiTexts 单缝——结构断言随
+    // 缺省表走英文（zh 渲染面由 uiTexts.test.ts 注入组逐字节钉住）
+    expect(cards[1]?.querySelector('.vv-pptx-empty')?.textContent).toContain('no text');
   });
 
   it('无幻灯片部件时抛有码错误（doc.pptx-invalid）', async () => {

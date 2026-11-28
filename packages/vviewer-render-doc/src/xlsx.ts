@@ -6,6 +6,7 @@
 // 仅读前 200 行 × 前 200 列（按 !ref 范围直接寻址，不物化全部行）+ 提示条；多 sheet 页签切换。
 import type { Detection, FileSource, RenderedInstance, Renderer } from '@bhxch/vviewer-core';
 import { sniffOoxml } from './ooxml';
+import { makeUiTexts, type UiTextGetter } from './uiTexts';
 
 type XlsxModule = typeof import('xlsx');
 
@@ -13,6 +14,35 @@ type XlsxModule = typeof import('xlsx');
 export const MAX_ROWS_PER_SHEET = 200;
 /** 每 sheet 最大渲染列数（超出截断 + 提示条，与行截断同构） */
 export const MAX_COLS_PER_SHEET = 200;
+
+// ---------- xlsx 面板 UI 文案注入缝（L1 族③，closure Task 10：包内保持零 i18n 依赖） ----------
+//
+// 形态照 render-binary hex.ts 先例（hexUiTexts 记录单缝）：包内**英文缺省** +
+// `setXlsxUiTexts(partial getter 对象 | null)` 单缝 + 稳定访问函数 xlsxUiText；
+// apps/web 与 apps/vscode 两端各注入各自目录值（catalogs `doc.*` 键域，双端对称）。
+// getter 为读取时刻求值纪律（hexUiTexts 同款）；zh 目录值与被替换的中文字面量
+// **逐字节等价** → zh locale 渲染输出零变化。截断提示条拼串拆「前缀键（notePrefix）
+// + 骨架键 ×2（rowsTruncated/colsTruncated）+ 分隔符 '；' 直拼」——zh 拼接结果与
+// 原模板串逐字节一致（L1 族③拆分纪律同 hex truncatedSuffix）。
+
+/** xlsx 面板 UI 文案键（4 键：空表 1 + 截断提示条 3）。 */
+export type XlsxUiKey = 'emptySheet' | 'rowsTruncated' | 'colsTruncated' | 'notePrefix';
+
+/** 缺省英文文案表（包独立消费缺省；`{占位符}` 骨架经 xlsxUiText 内 interpolate 求值）。 */
+const XLSX_UI_TEXTS_DEFAULT: Record<XlsxUiKey, UiTextGetter> = {
+  emptySheet: () => '(empty worksheet)',
+  rowsTruncated: () => '{total} rows total, showing first {limit}',
+  colsTruncated: () => '{total} columns total, showing first {limit}',
+  notePrefix: () => 'Content truncated: '
+};
+
+const xlsxUi = makeUiTexts<XlsxUiKey>(XLSX_UI_TEXTS_DEFAULT);
+
+/** 注入 xlsx 面板 UI 文案 getter 表（宿主装配时调用；传 null 解绑回缺省英文）。 */
+export const setXlsxUiTexts = xlsxUi.set;
+
+/** 当前生效文案（缺省表与注入表按键取用后统一过 interpolate）。供包内赋值点与单测直读。 */
+export const xlsxUiText = xlsxUi.text;
 
 /** xlsx 类型面的最小切片（避免整包 any 蔓延） */
 interface CellObject {
@@ -47,7 +77,7 @@ function buildSheetDom(sheet: WorkSheet, XLSX: XlsxModule): DocumentFragment {
   if (!ref) {
     const empty = document.createElement('div');
     empty.className = 'vv-xlsx-truncated';
-    empty.textContent = '（空工作表）';
+    empty.textContent = xlsxUiText('emptySheet');
     frag.append(table, empty);
     return frag;
   }
@@ -70,14 +100,15 @@ function buildSheetDom(sheet: WorkSheet, XLSX: XlsxModule): DocumentFragment {
     // 行/列超限合并为一条提示（同构措辞，实际触发哪项显示哪项）
     const parts: string[] = [];
     if (totalRows > MAX_ROWS_PER_SHEET) {
-      parts.push(`共 ${totalRows} 行，仅显示前 ${MAX_ROWS_PER_SHEET} 行`);
+      parts.push(xlsxUiText('rowsTruncated', { total: totalRows, limit: MAX_ROWS_PER_SHEET }));
     }
     if (totalCols > MAX_COLS_PER_SHEET) {
-      parts.push(`共 ${totalCols} 列，仅显示前 ${MAX_COLS_PER_SHEET} 列`);
+      parts.push(xlsxUiText('colsTruncated', { total: totalCols, limit: MAX_COLS_PER_SHEET }));
     }
     const note = document.createElement('div');
     note.className = 'vv-xlsx-truncated';
-    note.textContent = `内容较长：${parts.join('；')}`;
+    // 前缀键 + 骨架键直拼 + 分隔符 '；'（标点不入目录）：zh 拼接与原模板串逐字节等价
+    note.textContent = xlsxUiText('notePrefix') + parts.join('；');
     frag.append(note);
   }
   return frag;

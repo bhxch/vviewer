@@ -20,6 +20,7 @@ import type {
   PDFPageProxy
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { extractPageText, searchPdfPages, type PdfSearchMatch, type PdfTextItem } from './pdfText';
+import { makeUiTexts, type UiTextGetter } from './uiTexts';
 
 // 类型与运行期同取 legacy 入口（legacy/build/pdf.d.mts 即 `export * from "pdfjs-dist"`，
 // 类型面与现代入口等价；同源书写免得两处入口分叉）
@@ -154,6 +155,39 @@ export function getPdfWorkerUrl(): string {
     ? new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
     : new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
 }
+
+// ---------- pdf 面板 UI 文案注入缝（L1 族③，closure Task 10：包内保持零 i18n 依赖） ----------
+//
+// 形态照 render-binary hex.ts 先例（hexUiTexts 记录单缝）：包内**英文缺省** +
+// `setPdfUiTexts(partial getter 对象 | null)` 单缝 + 稳定访问函数 pdfUiText；apps/web
+// 与 apps/vscode 两端各注入各自目录值（catalogs `doc.*` 键域，双端对称；包内英文
+// 只是独立消费方的缺省，对齐 frontend-conventions §5 边界⑥）。
+//
+// getter 为读取时刻求值纪律（hexUiTexts 同款）：注入函数体内取当下 locale 译文，
+// locale 切换后对新渲染即时生效。zh 目录值与被替换的中文字面量**逐字节等价**
+// （「第 {current} / {total} 页」空格逐字节保真）→ zh locale 渲染输出零变化，
+// 既有 e2e 中文锚不翻。
+
+/** pdf 面板 UI 文案键（5 键：页码指示 1 + 工具条 4；fit 按钮的 aria-label 与 title
+ * 各一键——DOM 属性一对一，zh 同值 en 同文）。 */
+export type PdfUiKey = 'pageIndicator' | 'zoomOut' | 'zoomIn' | 'fitAria' | 'fitTitle';
+
+/** 缺省英文文案表（包独立消费缺省；`{占位符}` 骨架经 pdfUiText 内 interpolate 求值）。 */
+const PDF_UI_TEXTS_DEFAULT: Record<PdfUiKey, UiTextGetter> = {
+  pageIndicator: () => 'Page {current} / {total}',
+  zoomOut: () => 'Zoom out',
+  zoomIn: () => 'Zoom in',
+  fitAria: () => 'Fit to width',
+  fitTitle: () => 'Fit to width'
+};
+
+const pdfUi = makeUiTexts<PdfUiKey>(PDF_UI_TEXTS_DEFAULT);
+
+/** 注入 pdf 面板 UI 文案 getter 表（宿主装配时调用；传 null 解绑回缺省英文）。 */
+export const setPdfUiTexts = pdfUi.set;
+
+/** 当前生效文案（缺省表与注入表按键取用后统一过 interpolate）。供包内赋值点与单测直读。 */
+export const pdfUiText = pdfUi.text;
 
 let pdfjsPromise: Promise<Pdfjs> | null = null;
 
@@ -619,7 +653,7 @@ export const pdfRenderer: Renderer = {
           }
         }
         const nums = [...visible].sort((a, b) => a - b);
-        if (nums.length > 0) pageIndicator.textContent = `第 ${nums[0]} / ${doc.numPages} 页`;
+        if (nums.length > 0) pageIndicator.textContent = pdfUiText('pageIndicator', { current: nums[0]!, total: doc.numPages });
       },
       { root: pagesHost, rootMargin: LAZY_ROOT_MARGIN }
     );
@@ -631,22 +665,22 @@ export const pdfRenderer: Renderer = {
     // ---- 工具条 ----
     const pageIndicator = document.createElement('span');
     pageIndicator.className = 'vv-pdf-page-indicator';
-    pageIndicator.textContent = `第 1 / ${doc.numPages} 页`;
+    pageIndicator.textContent = pdfUiText('pageIndicator', { current: 1, total: doc.numPages });
     const zoomBtn = document.createElement('span');
     zoomBtn.className = 'vv-pdf-zoom-label';
     const zoomOut = document.createElement('button');
     zoomOut.type = 'button';
     zoomOut.textContent = '−';
-    zoomOut.setAttribute('aria-label', '缩小');
+    zoomOut.setAttribute('aria-label', pdfUiText('zoomOut'));
     const zoomIn = document.createElement('button');
     zoomIn.type = 'button';
     zoomIn.textContent = '＋';
-    zoomIn.setAttribute('aria-label', '放大');
+    zoomIn.setAttribute('aria-label', pdfUiText('zoomIn'));
     const fitBtn = document.createElement('button');
     fitBtn.type = 'button';
     fitBtn.textContent = '↔';
-    fitBtn.setAttribute('aria-label', '适应宽度');
-    fitBtn.title = '适应宽度';
+    fitBtn.setAttribute('aria-label', pdfUiText('fitAria'));
+    fitBtn.title = pdfUiText('fitTitle');
     toolbar.append(zoomOut, zoomBtn, zoomIn, fitBtn, pageIndicator);
 
     function syncZoomUi(): void {

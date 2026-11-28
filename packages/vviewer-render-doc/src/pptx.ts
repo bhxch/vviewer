@@ -11,10 +11,37 @@ import type { Detection, FileSource, RenderedInstance, Renderer } from '@bhxch/v
 import { docError } from './errors';
 import { sniffOoxml } from './ooxml';
 import { extractSlideLines } from './pptxText';
+import { makeUiTexts, type UiTextGetter } from './uiTexts';
 
 type ZipModule = typeof import('jszip');
 
 const SLIDE_RE = /^ppt\/slides\/slide(\d+)\.xml$/;
+
+// ---------- pptx 面板 UI 文案注入缝（L1 族③，closure Task 10：包内保持零 i18n 依赖） ----------
+//
+// 形态照 render-binary hex.ts 先例（hexUiTexts 记录单缝）：包内**英文缺省** +
+// `setPptxUiTexts(partial getter 对象 | null)` 单缝 + 稳定访问函数 pptxUiText；
+// apps/web 与 apps/vscode 两端各注入各自目录值（catalogs `doc.*` 键域，双端对称）。
+// getter 为读取时刻求值纪律（hexUiTexts 同款）；zh 目录值与被替换的中文字面量
+// **逐字节等价**（「第 {page} 页」空格保真）→ zh locale 渲染输出零变化。
+
+/** pptx 面板 UI 文案键（3 键：提纲 notice 1 + 卡片 2）。 */
+export type PptxUiKey = 'notice' | 'pageHeading' | 'emptyPage';
+
+/** 缺省英文文案表（包独立消费缺省；`{占位符}` 骨架经 pptxUiText 内 interpolate 求值）。 */
+const PPTX_UI_TEXTS_DEFAULT: Record<PptxUiKey, UiTextGetter> = {
+  notice: () => 'Text outline view: slide text only, original layout not reproduced',
+  pageHeading: () => 'Page {page}',
+  emptyPage: () => '(no text on this page)'
+};
+
+const pptxUi = makeUiTexts<PptxUiKey>(PPTX_UI_TEXTS_DEFAULT);
+
+/** 注入 pptx 面板 UI 文案 getter 表（宿主装配时调用；传 null 解绑回缺省英文）。 */
+export const setPptxUiTexts = pptxUi.set;
+
+/** 当前生效文案（缺省表与注入表按键取用后统一过 interpolate）。供包内赋值点与单测直读。 */
+export const pptxUiText = pptxUi.text;
 
 export const pptxRenderer: Renderer = {
   id: 'pptx',
@@ -43,7 +70,7 @@ export const pptxRenderer: Renderer = {
     root.className = 'vv-pptx';
     const notice = document.createElement('div');
     notice.className = 'vv-pptx-notice';
-    notice.textContent = '文本提纲视图：仅提取幻灯片文本，不还原原始版式';
+    notice.textContent = pptxUiText('notice');
     const list = document.createElement('div');
     list.className = 'vv-pptx-slides';
     root.append(notice, list);
@@ -53,7 +80,7 @@ export const pptxRenderer: Renderer = {
       card.className = 'vv-pptx-slide';
       const head = document.createElement('span');
       head.className = 'vv-pptx-slide-no';
-      head.textContent = `第 ${idx + 1} 页`;
+      head.textContent = pptxUiText('pageHeading', { page: idx + 1 });
       card.append(head);
       const file = zip.file(slide.path);
       if (!file) continue;
@@ -62,7 +89,7 @@ export const pptxRenderer: Renderer = {
       if (lines.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'vv-pptx-empty';
-        empty.textContent = '（本页无文本）';
+        empty.textContent = pptxUiText('emptyPage');
         card.append(empty);
       } else {
         for (const line of lines) {

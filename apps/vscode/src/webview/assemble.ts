@@ -57,7 +57,7 @@ import {
 import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { isMediaErrorCode } from '@bhxch/vviewer-render-media/errors';
 import { setLocalHlsUnsupportedText, setMediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
-import { preferModernBuild, setPdfWorkerUrlProvider } from '@bhxch/vviewer-render-doc';
+import { preferModernBuild, setPdfUiTexts, setPdfWorkerUrlProvider } from '@bhxch/vviewer-render-doc';
 import { setHexUiTexts, setHexWorkerUrlProvider } from '@bhxch/vviewer-render-binary';
 import { allowRemoteOf, resolveDiagramMode, resolveDiagramRenderer } from './diagramGate';
 import { createMvpRegistry } from './renderers';
@@ -314,6 +314,22 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
     rootStatus: (params) => deps.text('hex.struct.rootStatus', params),
     unknownBinary: (params) => deps.text('hex.struct.unknownBinary', params),
     parseFailed: (params) => deps.text('hex.struct.parseFailed', params)
+  });
+
+  // ⑬ pdf 面板 UI 文案（L1 族③，closure Task 10，doc 域）：pdf 页码指示/工具条
+  // aria/title 此前是包内中文字面量——现改为「包内英文缺省 + setPdfUiTexts 单缝」
+  // （getter 读取时刻求值），扩展恒注入本目录值（zh 值与被替换的字面量逐字节等价
+  // → zh 渲染输出零变化）。带占位符骨架键 pageIndicator 经 deps.text params 槽传参。
+  // 缝归属：render-doc 与 render-binary 是并列包，各有各的 setter，缝不共用。
+  // doc 域的 xlsx/pptx 两缝（setXlsxUiTexts/setPptxUiTexts）暂不接线——两渲染器未入
+  // 扩展 MVP 集（renderers.ts），键已与 apps/web doc 域同表两端镜像（viewer.renderer.
+  // xlsx label 键同款预留先例），渲染器入集时随装配接线。
+  setPdfUiTexts({
+    pageIndicator: (params) => deps.text('doc.pdf.pageIndicator', params),
+    zoomOut: () => deps.text('doc.pdf.zoomOut'),
+    zoomIn: () => deps.text('doc.pdf.zoomIn'),
+    fitAria: () => deps.text('doc.pdf.fitAria'),
+    fitTitle: () => deps.text('doc.pdf.fitTitle')
   });
 
   return {

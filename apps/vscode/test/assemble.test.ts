@@ -3,7 +3,8 @@
 // 覆盖面（计划 T3 Step 2 明列）：注册表安装序（code → markdown → …；`md` 归 markdown）、
 // **十二处 setter 逐一断言**（含 `setPdfWorkerUrlProvider` / `setHexWorkerUrlProvider`
 // 两条**必须接线**的缝：断言注入后取到 worker URL，**不接即 pdf 渲染死 / hex 挂死**；
-// ⑫ setHexUiTexts 为 L1 族③ closure Task 9 新增）、
+// ⑫ setHexUiTexts 为 L1 族③ closure Task 9 新增、⑬ setPdfUiTexts 为 L1 族③
+// closure Task 10 新增）、
 // dispatcher 对单文件 source 选中预期渲染器。
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { errorMessageOf, GENERATED_EXTENSIONS } from '@bhxch/vviewer-core';
@@ -19,7 +20,7 @@ import {
   markdownDegradedCardTitleText
 } from '@bhxch/vviewer-markdown';
 import { getExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
-import { getPdfWorkerUrl } from '@bhxch/vviewer-render-doc';
+import { getPdfWorkerUrl, pdfUiText, setPdfUiTexts } from '@bhxch/vviewer-render-doc';
 import { getHexWorkerUrl, hexUiText, setHexUiTexts } from '@bhxch/vviewer-render-binary';
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
 import {
@@ -249,6 +250,19 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     expect(hexUiText('hitIndexed', { index: 1, total: 2 })).toBe('t:hex.status.hitIndexed');
     setHexUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
     expect(hexUiText('cancel')).toBe('Cancel');
+  });
+
+  // ⑬ pdf 面板 UI 文案缝（L1 族③ closure Task 10）：包内英文缺省 + setPdfUiTexts
+  // 单缝，扩展恒注入本目录值——断言「注入后取到目录值」（不接即扩展侧回落英文
+  // 缺省）。静态键 + 带占位符骨架键各抽一；doc 域 xlsx/pptx 两缝暂不接线（渲染器
+  // 未入扩展 MVP 集，键同表预留——见 assemble.ts ⑬ 段注）。模块级态用后即清。
+  it('⑬ setPdfUiTexts（注入后取到扩展目录值）', () => {
+    assembleViewer(makeDeps());
+    expect(pdfUiText('zoomIn')).toBe('t:doc.pdf.zoomIn');
+    expect(pdfUiText('fitTitle')).toBe('t:doc.pdf.fitTitle');
+    expect(pdfUiText('pageIndicator', { current: 1, total: 6 })).toBe('t:doc.pdf.pageIndicator');
+    setPdfUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
+    expect(pdfUiText('zoomIn')).toBe('Zoom in');
   });
 });
 
