@@ -1168,6 +1168,9 @@
      （不入 OVERLAY_SELECTOR）、in-flow 无 z-index */
   .vv-error-card--inline {
     flex: 0 0 100%;
+    /* app 全局无 box-sizing 重置（content-box 缺省）：100% 基再叠自身 padding+
+       border 会右溢行框 ~7.4px（截图对照实测，L7 收官），显式 border-box 收回 */
+    box-sizing: border-box;
     align-self: flex-start;
     display: flex;
     flex-direction: column;
