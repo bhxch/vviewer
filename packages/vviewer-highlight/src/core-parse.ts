@@ -252,14 +252,17 @@ export class TreeSitterEngine {
   async highlight(text: string, lang: string, depth = 0, _chunk?: HighlightChunk): Promise<HighlightResult> {
     try {
       const prepared = await this.prepare(lang);
-      if (!prepared) return { ok: false, error: `语言 ${lang} 无可用 grammar 或查询` };
+      // 技术诊断串英文缺省（M21 剔除面，carry 裁决 2026-11-28）：highlight/outline 的
+      // ok:false error 经 worker→client reject，消费点只落渲染端 hljs 兜底/静默空，
+      // message 不进 DOM 错误面（判据链钉 docs/e2e/code-highlight-degrade.md §7）。
+      if (!prepared) return { ok: false, error: `no grammar or queries available for language ${lang}` };
 
       const budgetMicros = queryBudget(text);
       const startedAt = performance.now();
       const parser = this.parser;
       parser.setLanguage(prepared.language);
       const tree = parser.parse(text);
-      if (!tree) return { ok: false, error: `语言 ${lang} 解析失败` };
+      if (!tree) return { ok: false, error: `parse failed for language ${lang}` };
 
       try {
         const intervals: HighlightInterval[] = [];
@@ -277,7 +280,7 @@ export class TreeSitterEngine {
         // 判据取"空区间 + 墙钟 ≥ 90% 预算"——真实零捕获的文本不会恰好贴着预算完成，误伤即
         // 便发生也只是多走一次 hljs 兜底，代价可接受。
         if (intervals.length === 0 && (performance.now() - startedAt) * 1000 >= budgetMicros * 0.9) {
-          return { ok: false, error: `查询执行超时（预算 ${Math.round(budgetMicros / 1000)}ms），已丢弃空结果以转兜底` };
+          return { ok: false, error: `query execution timed out (budget ${Math.round(budgetMicros / 1000)}ms), empty result discarded for hljs fallback` };
         }
         return { ok: true, intervals };
       } finally {
@@ -299,13 +302,14 @@ export class TreeSitterEngine {
   async outline(text: string, lang: string): Promise<OutlineResult> {
     try {
       const prepared = await this.prepare(lang);
-      if (!prepared) return { ok: false, error: `语言 ${lang} 无可用 grammar 或查询` };
+      // 技术诊断串英文缺省（同 highlight：M21 剔除面，outline 消费点 catch 静默空）
+      if (!prepared) return { ok: false, error: `no grammar or queries available for language ${lang}` };
       if (!prepared.tags) return { ok: true, entries: [] };
 
       const parser = this.parser;
       parser.setLanguage(prepared.language);
       const tree = parser.parse(text);
-      if (!tree) return { ok: false, error: `语言 ${lang} 解析失败` };
+      if (!tree) return { ok: false, error: `parse failed for language ${lang}` };
       try {
         // matches 先投影为解耦形态（capture 仅取 name/node 三字段），再交纯函数配对；
         // 投影须在 tree.delete() 前（wasm 节点访问失效前取值）

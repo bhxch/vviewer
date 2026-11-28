@@ -321,7 +321,7 @@ describe.skipIf(!grammarAssetsReady)('大文件护栏（web-tree-sitter 病态�
       expect(elapsed).toBeLessThan(5000); // 快速失败而非挂起（无预算时 >40s）
       expect(r.ok).toBe(false); // 空区间 + 耗尽预算 → 显式失败
       if (r.ok) return;
-      expect(r.error).toContain('超时');
+      expect(r.error).toContain('timed out');
     } finally {
       engine.dispose();
     }
@@ -378,10 +378,11 @@ describe.skipIf(!grammarAssetsReady || !existsSync(path.join(grammarsDir, 'json.
           const noBase = await bare.highlight('{}', 'json');
           expect(noBase.ok).toBe(false);
           if (noBase.ok) return;
-          // 钉语义：对外 error 是通用「无可用 grammar」文案，wasm 定位细节走 BUG-06a
+          // 钉语义：对外 error 是通用「no grammar or queries available」英文缺省文案（M21
+          // 剔除面），wasm 定位细节走 BUG-06a
           // 的 prepare 失败 warn——钉 warn 携带目标文件名（Node 侧 fs ENOENT 消息必含
           // 'json.wasm'），证明失败源自 wasm 定位而非查询编译等无关环节
-          expect(noBase.error).toContain('无可用 grammar');
+          expect(noBase.error).toContain('no grammar or queries available');
           const prepFail = warn.mock.calls.find((c) => String(c[0]).includes('grammar/query preparation failed'));
           expect(String((prepFail?.[1] as Error | undefined)?.message)).toContain('json.wasm');
         } finally {

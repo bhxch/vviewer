@@ -26,7 +26,8 @@ export async function createHandler(engine: TreeSitterEngine): Promise<RequestHa
       return r.ok ? { id: req.id, ok: true, entries: r.entries } : { id: req.id, ok: false, error: r.error };
     }
     if ((req as { kind?: string }).kind !== undefined) {
-      return { id: req.id, ok: false, error: `未知请求 kind: ${(req as { kind: string }).kind}` };
+      // 技术诊断串英文缺省（M21 剔除面）：协议错误经 client reject，不进 DOM 错误面
+      return { id: req.id, ok: false, error: `unknown request kind: ${(req as { kind: string }).kind}` };
     }
     const r = await engine.highlight(
       req.text,

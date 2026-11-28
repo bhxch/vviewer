@@ -83,14 +83,16 @@ const protoHas = (ctor: unknown, method: string): boolean =>
  * UFB-04 实证）。
  */
 let pdfBuildDecision: boolean | null = null;
+// 探针名英文缺省（carry 裁决 2026-11-28）：唯一消费点是 evaluateModernSupport 的
+// console.debug 诊断留痕（纯内部，不上 DOM 面），与清单内其余英文探针名同口径。
 const MODERN_FEATURE_PROBES: Array<[string, () => boolean]> = [
-  ['迭代器 helper', () => protoHas((globalThis as AnyFn).Iterator, 'map')],
-  ['Set 方法', () => protoHas(Set, 'union')],
+  ['Iterator helpers', () => protoHas((globalThis as AnyFn).Iterator, 'map')],
+  ['Set methods', () => protoHas(Set, 'union')],
   ['Uint8Array base64/hex', () => staticHas(Uint8Array, 'fromBase64')],
   ['Map.getOrInsert', () => protoHas(Map, 'getOrInsert')],
   ['Promise.try', () => staticHas(Promise, 'try')],
   ['URL.parse', () => staticHas(URL, 'parse')],
-  ['JSON 源访问', () => staticHas(JSON, 'rawJSON')],
+  ['JSON source access', () => staticHas(JSON, 'rawJSON')],
   ['Math.sumPrecise', () => staticHas(Math, 'sumPrecise')]
 ];
 

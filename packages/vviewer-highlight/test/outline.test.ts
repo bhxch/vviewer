@@ -285,7 +285,7 @@ describe('createHandler outline 分派（engine 桩）', () => {
     const handler = await createHandler(engine as unknown as TreeSitterEngine);
     const res = (await handler({ kind: 'bogus', id: 5 } as never)) as OutlineResponse;
     expect(res.ok).toBe(false);
-    expect(res.error).toContain('未知');
+    expect(res.error).toContain('unknown request kind');
     expect(engine.highlight).not.toHaveBeenCalled();
     expect(engine.outline).not.toHaveBeenCalled();
   });

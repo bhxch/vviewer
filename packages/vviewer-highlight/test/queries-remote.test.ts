@@ -86,8 +86,8 @@ describe.skipIf(!grammarAssetsReady)('TreeSitterEngine（queriesBase fetch 版�
 /**
  * SUSP-06（doPrepare 顺序微优化）：同源 manifest 剥离条目时，highlight 该语言应在
  * resolveGrammarEntry 短路——零 /queries/** 请求（修前 expandQueryAsync 先行，
- * /queries/java/{highlights,injections}.scm 空打 ≥1），结果仍 ok:false（「语言 java
- * 无可用 grammar 或查询」）→ 调用方 hljs 兜底不变。剥离手法沿用 e2e GRF-01/SUSP-06
+ * /queries/java/{highlights,injections}.scm 空打 ≥1），结果仍 ok:false（「no grammar or queries
+ * available for language java」英文缺省）→ 调用方 hljs 兜底不变。剥离手法沿用 e2e GRF-01/SUSP-06
  * 同款：读真实清单后删条目，防硬编码漂移。
  */
 describe.skipIf(!grammarAssetsReady)('TreeSitterEngine（SUSP-06：manifest 剥离条目 → 条目判定前置零 query 请求）', () => {
@@ -128,7 +128,7 @@ describe.skipIf(!grammarAssetsReady)('TreeSitterEngine（SUSP-06：manifest 剥�
       const r = await engine.highlight('x', 'java');
       expect(r.ok).toBe(false);
       if (r.ok) return;
-      expect(r.error).toContain('语言 java 无可用 grammar 或查询');
+      expect(r.error).toContain('no grammar or queries available for language java');
       const javaHits = queryHits.filter((u) => u.includes('/queries/java/'));
       expect(
         javaHits,
