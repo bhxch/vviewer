@@ -68,7 +68,7 @@ describe('renderHex：工具条与跳转', () => {
     expect(toolbar).not.toBeNull();
     expect(dump.contains(toolbar)).toBe(false);
     const input = target.querySelector('.vv-hex-goto') as HTMLInputElement;
-    expect(input.placeholder).toBe('跳转 (0x10 或 16)');
+    expect(input.placeholder).toBe('Go to (0x10 or 16)');
     expect(target.querySelector('.vv-hex-toolbar-status')).not.toBeNull();
     inst.destroy();
     target.remove();
@@ -103,7 +103,7 @@ describe('renderHex：工具条与跳转', () => {
     const { inst, target, dump, input } = setup(MB);
     input.value = '0x99999999';
     pressEnter(input);
-    expect(target.querySelector('.vv-hex-toolbar-status')?.textContent).toBe('已跳至文件尾');
+    expect(target.querySelector('.vv-hex-toolbar-status')?.textContent).toBe('Jumped to end of file');
     const rows = [...dump.querySelectorAll('.vv-hex-row')];
     expect(rows.length).toBeGreaterThan(0);
     expect(rows[rows.length - 1]!.textContent!.startsWith('000ffff0')).toBe(true);
@@ -162,7 +162,7 @@ describe('renderHex：工具条与跳转', () => {
     const { inst, target, input } = setup(MB);
     input.value = '0x99999999';
     pressEnter(input);
-    expect(target.querySelector('.vv-hex-toolbar-status')?.textContent).toBe('已跳至文件尾');
+    expect(target.querySelector('.vv-hex-toolbar-status')?.textContent).toBe('Jumped to end of file');
     input.value = 'abc';
     pressEnter(input);
     expect(target.querySelector('.vv-hex-toolbar-status')?.textContent).toBe('');

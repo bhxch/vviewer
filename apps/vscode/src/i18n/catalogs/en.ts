@@ -227,5 +227,31 @@ export const en: EnMessages = {
   'errors.highlight.theme-empty': 'colors and tokenColors: at least one must be non-empty',
   'errors.highlight.icon-theme-not-object': 'Icon theme JSON must be an object',
   'errors.highlight.icon-theme-definitions-empty':
-    'iconDefinitions is empty after filtering (at least one definition with a single-character fontCharacter and a complete reference is required)'
+    'iconDefinitions is empty after filtering (at least one definition with a single-character fontCharacter and a complete reference is required)',
+
+  // hex —— hex 渲染面板 UI 文案（en 直译；键集/占位符与 zh 侧一致，扩展 i18n 机检锁；
+  // L1 族③ closure Task 9：包内英文缺省 + setHexUiTexts 单缝，扩展侧 assembleViewer
+  // 恒注入本目录值。en 值与包内缺省英文同文）——
+  'hex.toolbar.gotoPlaceholder': 'Go to (0x10 or 16)',
+  'hex.toolbar.gotoAria': 'Go to offset',
+  'hex.toolbar.searchPlaceholder': 'Search (hex or text)',
+  'hex.toolbar.searchAria': 'Search (hex bytes or text)',
+  'hex.toolbar.caseToggleAria': 'Match case (text search only)',
+  'hex.toolbar.prevHitAria': 'Previous match',
+  'hex.toolbar.nextHitAria': 'Next match',
+  'hex.toolbar.cancel': 'Cancel',
+  'hex.toolbar.windowReadFailed': 'Window read failed',
+  'hex.status.jumpedToEnd': 'Jumped to end of file',
+  'hex.status.noHits': 'No matches',
+  'hex.status.hitIndexed': '{index}/{total} hits',
+  'hex.status.hitTotal': '{total} hits',
+  'hex.status.truncatedSuffix': ' (truncated)',
+  'hex.status.searchReadFailed': 'Search data read failed',
+  'hex.status.evenDigitsRequired': 'Hex digit count must be even',
+  'hex.status.cancelled': 'Cancelled',
+  'hex.struct.summary': 'Structure',
+  'hex.struct.truncatedSuffix': ' (parse timed out, structure incomplete)',
+  'hex.struct.rootStatus': '{size} · {name}',
+  'hex.struct.unknownBinary': '{size} · Unknown binary',
+  'hex.struct.parseFailed': '{size} · Structure parse failed'
 };

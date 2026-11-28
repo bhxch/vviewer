@@ -12,6 +12,7 @@ import { messages as mounts } from './en/mounts';
 import { messages as git } from './en/git';
 import { messages as search } from './en/search';
 import { messages as notice } from './en/notice';
+import { messages as hex } from './en/hex';
 
 /** domain→pack 记录（聚合机检逐域面；与 zh 同构） */
 export const MESSAGE_PACKS = {
@@ -26,7 +27,8 @@ export const MESSAGE_PACKS = {
   mounts,
   git,
   search,
-  notice
+  notice,
+  hex
 } as const;
 
 export const messages = {
@@ -41,5 +43,6 @@ export const messages = {
   ...mounts,
   ...git,
   ...search,
-  ...notice
+  ...notice,
+  ...hex
 } as const;

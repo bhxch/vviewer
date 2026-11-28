@@ -16,6 +16,7 @@ import { messages as mounts } from './zh-CN/mounts';
 import { messages as git } from './zh-CN/git';
 import { messages as search } from './zh-CN/search';
 import { messages as notice } from './zh-CN/notice';
+import { messages as hex } from './zh-CN/hex';
 
 /** domain→pack 记录（聚合机检逐域面；键序即注册序，无运行时注入层——单 app 直读目录） */
 export const MESSAGE_PACKS = {
@@ -30,7 +31,8 @@ export const MESSAGE_PACKS = {
   mounts,
   git,
   search,
-  notice
+  notice,
+  hex
 } as const;
 
 export const messages = {
@@ -45,5 +47,6 @@ export const messages = {
   ...mounts,
   ...git,
   ...search,
-  ...notice
+  ...notice,
+  ...hex
 } as const;

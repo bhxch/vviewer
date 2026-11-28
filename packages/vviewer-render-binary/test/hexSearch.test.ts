@@ -163,7 +163,7 @@ describe('renderHex：搜索工具条', () => {
     const { inst, target, search, caseToggle, cancel, status } = setup();
     expect(search.className).toBe('vv-hex-search');
     expect(search.placeholder).toContain('hex');
-    expect(caseToggle.getAttribute('aria-label')).toContain('区分大小写');
+    expect(caseToggle.getAttribute('aria-label')).toContain('Match case');
     expect(target.querySelector('.vv-hex-search-prev')).not.toBeNull();
     expect(target.querySelector('.vv-hex-search-next')).not.toBeNull();
     expect(status.textContent).toBe('');
@@ -185,7 +185,7 @@ describe('renderHex：搜索工具条', () => {
     expect(req.data).not.toBe(BUF);
     expect(cancel.style.display).toBe(''); // 搜索中显示取消
     respondSearch(fakes[1]!, (fakes[1]!.requests[0] as { id: number }).id, [20, 200]);
-    expect(status.textContent).toBe('1/2 处命中'); // done 后自动定位首个命中
+    expect(status.textContent).toBe('1/2 hits'); // done 后自动定位首个命中
     expect(cancel.style.display).toBe('none');
     // 命中行（行 1：偏移 0x10）有高亮段；当前命中（首个）带 active 档
     const active = [...dump.querySelectorAll('.vv-hex-hit-active')];
@@ -205,7 +205,7 @@ describe('renderHex：搜索工具条', () => {
     pressEnter(search);
     await flush();
     expect(search.getAttribute('aria-invalid')).toBe('true');
-    expect(status.textContent).toBe('hex 位数须为偶数');
+    expect(status.textContent).toBe('Hex digit count must be even');
     expect(fakes).toHaveLength(1); // 搜索 worker 未创建
     inst.destroy();
     target.remove();
@@ -249,19 +249,19 @@ describe('renderHex：搜索工具条', () => {
     const searchFake = fakes[1]!;
     const id = (searchFake.requests[0] as { id: number }).id;
     respondSearch(searchFake, id, [20, 200]);
-    expect(status.textContent).toBe('1/2 处命中');
+    expect(status.textContent).toBe('1/2 hits');
     expect(dump.scrollTop).toBe(1 * 18); // 首个命中行 1 定位（jsdom 视口 0）
     pressEnter(search); // 输入未变 → 下一处
-    expect(status.textContent).toBe('2/2 处命中');
+    expect(status.textContent).toBe('2/2 hits');
     expect(dump.scrollTop).toBe(12 * 18); // 行 12
     const activeRow = [...dump.querySelectorAll('.vv-hex-row')].find((r) =>
       r.querySelector('.vv-hex-hit-active')
     );
     expect(activeRow!.textContent!.startsWith('000000c0')).toBe(true); // 200 ∈ 行 12（0xc0..0xcf）
     pressEnter(search, { shift: true }); // 上一处
-    expect(status.textContent).toBe('1/2 处命中');
+    expect(status.textContent).toBe('1/2 hits');
     pressEnter(search, { shift: true }); // 循环到末处
-    expect(status.textContent).toBe('2/2 处命中');
+    expect(status.textContent).toBe('2/2 hits');
     inst.destroy();
     target.remove();
   });
@@ -272,7 +272,7 @@ describe('renderHex：搜索工具条', () => {
     pressEnter(search);
     await waitForSearchRequest(fakes[1]!);
     respondSearch(fakes[1]!, (fakes[1]!.requests[0] as { id: number }).id, [20], { truncated: true });
-    expect(status.textContent).toBe('1/1 处命中（截断）');
+    expect(status.textContent).toBe('1/1 hits (truncated)');
     inst.destroy();
     target.remove();
   });
@@ -286,7 +286,7 @@ describe('renderHex：搜索工具条', () => {
     cancel.click();
     expect(fakes[1]!.requests.some((r) => (r as { kind?: string }).kind === 'search-cancel')).toBe(true);
     expect(cancel.style.display).toBe('none');
-    expect(status.textContent).toBe('已取消');
+    expect(status.textContent).toBe('Cancelled');
     fakes[1]!.worker.respond({
       id: (fakes[1]!.requests[0] as { id: number }).id,
       type: 'search-progress',
@@ -295,7 +295,7 @@ describe('renderHex：搜索工具条', () => {
       hits: 2,
       offsets: [20, 200]
     });
-    expect(status.textContent).toBe('已取消'); // 已取消的搜索不再更新 UI
+    expect(status.textContent).toBe('Cancelled'); // 已取消的搜索不再更新 UI
     inst.destroy();
     target.remove();
   });
@@ -328,7 +328,7 @@ describe('renderHex：搜索工具条', () => {
     fakes[1]!.worker.respond({ id: idB, type: 'search-progress', scanned: 128, total: 256, hits: 1, offsets: [190] });
     expect(status.textContent).toBe('128/256');
     fakes[1]!.worker.respond({ id: idB, type: 'search-done', truncated: false });
-    expect(status.textContent).toBe('1/1 处命中'); // done 后自动定位首个命中
+    expect(status.textContent).toBe('1/1 hits'); // done 后自动定位首个命中
     inst.destroy();
     target.remove();
   });
@@ -338,7 +338,7 @@ describe('renderHex：搜索工具条', () => {
     search.value = 'dead';
     pressEnter(search);
     await flush();
-    expect(status.textContent).toBe('1/2 处命中'); // done 后自动定位首个命中
+    expect(status.textContent).toBe('1/2 hits'); // done 后自动定位首个命中
     expect(dump.querySelectorAll('.vv-hex-hit-active').length).toBeGreaterThan(0);
     inst.destroy();
     target.remove();
@@ -422,7 +422,7 @@ describe('renderHex：窗口模式搜索（need/chunk 协议）', () => {
     // 测试扮演 worker：progress + done（命中 @222/@478，行 13/行 29）
     fakes[1]!.worker.respond({ id, type: 'search-progress', scanned: FULL.length, total: FULL.length, hits: 2, offsets: [222, 478] });
     fakes[1]!.worker.respond({ id, type: 'search-done', truncated: false });
-    expect(status.textContent).toBe('1/2 处命中'); // done 后自动定位首个命中
+    expect(status.textContent).toBe('1/2 hits'); // done 后自动定位首个命中
     expect(dump.querySelectorAll('.vv-hex-hit-active').length).toBeGreaterThan(0);
     inst.destroy();
     target.remove();
@@ -443,7 +443,7 @@ describe('renderHex：窗口模式搜索（need/chunk 协议）', () => {
     const id = (searchFake.requests[0] as { id: number }).id;
     searchFake.worker.respond({ id, type: 'search-need', start: 0, end: 4 });
     await flush();
-    expect(status.textContent).toBe('搜索数据读取失败');
+    expect(status.textContent).toBe('Search data read failed');
     expect(cancel.style.display).toBe('none'); // 忙碌已复位
     expect(searchFake.requests.some((r) => (r as { kind?: string }).kind === 'search-cancel')).toBe(true);
     inst.destroy();
@@ -464,7 +464,7 @@ describe('renderHex：窗口模式搜索（need/chunk 协议）', () => {
     search.value = 'deadbeef';
     pressEnter(search);
     await flush();
-    expect(status.textContent).toBe('搜索数据读取失败');
+    expect(status.textContent).toBe('Search data read failed');
     expect(cancel.style.display).toBe('none'); // 忙碌已复位
     inst.destroy();
     target.remove();
@@ -491,7 +491,7 @@ describe('renderHex：窗口模式搜索（need/chunk 协议）', () => {
     search.value = '0001';
     pressEnter(search);
     await flush();
-    expect(status.textContent).toBe('1/782 处命中'); // 扫描基于复用的全量完成（真实命中计数）
+    expect(status.textContent).toBe('1/782 hits'); // 扫描基于复用的全量完成（真实命中计数）
     expect(dump.querySelectorAll('.vv-hex-hit-active').length).toBeGreaterThan(0);
     expect(calls.length).toBe(readsBeforeSearch); // 搜索期零读（降级全量复用）
     expect(calls.some((c) => c.end === Number.MAX_SAFE_INTEGER)).toBe(false); // 全量回退读未发生

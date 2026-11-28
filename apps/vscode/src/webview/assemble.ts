@@ -58,7 +58,7 @@ import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { isMediaErrorCode } from '@bhxch/vviewer-render-media/errors';
 import { setLocalHlsUnsupportedText, setMediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
 import { preferModernBuild, setPdfWorkerUrlProvider } from '@bhxch/vviewer-render-doc';
-import { setHexWorkerUrlProvider } from '@bhxch/vviewer-render-binary';
+import { setHexUiTexts, setHexWorkerUrlProvider } from '@bhxch/vviewer-render-binary';
 import { allowRemoteOf, resolveDiagramMode, resolveDiagramRenderer } from './diagramGate';
 import { createMvpRegistry } from './renderers';
 import type { AssetUris, WebviewSettings } from '../host/protocol';
@@ -150,7 +150,7 @@ export function diagramOptionsOf(deps: AssembleDeps): DiagramRenderOptions {
   };
 }
 
-/** 装配 webview 渲染层（注册表 + 十一处 setter + dispatcher） */
+/** 装配 webview 渲染层（注册表 + 十二处 setter + dispatcher） */
 export function assembleViewer(deps: AssembleDeps): Assembled {
   // 渲染器安装序单源（webview/renderers.ts）——与 selector 生成脚本共用（认领面与
   // selector 同源，评审 important ③）
@@ -283,6 +283,38 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   // ⑪ hex 解析 worker URL（不注入即 404 异步失败 → 渲染挂死）
   const hexWorkerUrlProvider = () => deps.assets.binaryWorkerUrl;
   setHexWorkerUrlProvider(hexWorkerUrlProvider);
+
+  // ⑫ hex 面板 UI 文案（L1 族③，closure Task 9，hex 域）：hex 渲染面板的工具条
+  // placeholder/aria-label/按钮与搜索/跳转状态行、结构树状态行此前是包内中文字面量
+  // ——现改为「包内英文缺省 + setHexUiTexts 单缝」（22 键聚一份 HexUiTexts 记录，
+  // getter 读取时刻求值），扩展恒注入本目录值（两端各自目录——apps/web 与扩展不
+  // 共用；zh 值与被替换的字面量逐字节等价 → zh 渲染输出零变化）。带占位符骨架键
+  // 经 deps.text params 槽传参。缝归属：render-binary 与 core / render-text /
+  // markdown / render-media 是并列包，各有各的 setter，缝不共用。
+  setHexUiTexts({
+    gotoPlaceholder: () => deps.text('hex.toolbar.gotoPlaceholder'),
+    gotoAria: () => deps.text('hex.toolbar.gotoAria'),
+    searchPlaceholder: () => deps.text('hex.toolbar.searchPlaceholder'),
+    searchAria: () => deps.text('hex.toolbar.searchAria'),
+    caseToggleAria: () => deps.text('hex.toolbar.caseToggleAria'),
+    prevHitAria: () => deps.text('hex.toolbar.prevHitAria'),
+    nextHitAria: () => deps.text('hex.toolbar.nextHitAria'),
+    cancel: () => deps.text('hex.toolbar.cancel'),
+    windowReadFailed: () => deps.text('hex.toolbar.windowReadFailed'),
+    jumpedToEnd: () => deps.text('hex.status.jumpedToEnd'),
+    noHits: () => deps.text('hex.status.noHits'),
+    hitIndexed: (params) => deps.text('hex.status.hitIndexed', params),
+    hitTotal: (params) => deps.text('hex.status.hitTotal', params),
+    truncatedSuffix: () => deps.text('hex.status.truncatedSuffix'),
+    searchReadFailed: () => deps.text('hex.status.searchReadFailed'),
+    evenDigitsRequired: () => deps.text('hex.status.evenDigitsRequired'),
+    cancelled: () => deps.text('hex.status.cancelled'),
+    structSummary: () => deps.text('hex.struct.summary'),
+    structTruncatedSuffix: () => deps.text('hex.struct.truncatedSuffix'),
+    rootStatus: (params) => deps.text('hex.struct.rootStatus', params),
+    unknownBinary: (params) => deps.text('hex.struct.unknownBinary', params),
+    parseFailed: (params) => deps.text('hex.struct.parseFailed', params)
+  });
 
   return {
     registry,

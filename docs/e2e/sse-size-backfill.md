@@ -6,7 +6,7 @@
 >
 > 计划来源：`plan-e2e-strengthen` 工作流的 STR 域 focus 段（`.temp/e2e-workflow/plan-e2e-strengthen.dwf.ts` STR 条目）——四条零锚缺口与既有锚的落点见本文件 §4 与 §3.2。
 >
-> 源码锚点（只读核实）：`apps/web/src/lib/tabsModel.svelte.ts`（`refreshPaths` :429、`FULL_LIMIT_BYTES` :541、`backfillStreamingSizes` :566-603、提示钩子 :548-552）、`apps/web/src/lib/serverConnect.svelte.ts`（SSE 帧入口 :88、`showStatusNotice` 4s TTL、autoRefresh 过滤 :87）、`apps/web/src/lib/openFlow.svelte.ts`（提示钩子注入 :52）、`apps/web/src/lib/TabBarMenu.svelte`（手动刷新入口 :212）、`packages/vviewer-core/src/dispatch/dispatcher.ts`（`HEAD_SIZE` :63、`FULL_LIMIT` :64、`FULL_CHUNK` :66、size 未知分支 :399-406、探针读 :403、pumpFull :83-121）、`packages/vviewer-render-binary/src/hex.ts`（`formatSize` :78、size 未知全量回退读 :795-800、结构尾窗 :696、状态文案 :742/:750）、`packages/vviewer-core/src/tree/remote.ts`（`listChildren` :362-375 条目 size 仅在存在时携带、`read` :377-397 Range 透传）、`apps/web/src/lib/AppShell.svelte`（treeKey :715、`{#key treeKey}` :1271）。
+> 源码锚点（只读核实）：`apps/web/src/lib/tabsModel.svelte.ts`（`refreshPaths` :429、`FULL_LIMIT_BYTES` :541、`backfillStreamingSizes` :566-603、提示钩子 :548-552）、`apps/web/src/lib/serverConnect.svelte.ts`（SSE 帧入口 :88、`showStatusNotice` 4s TTL、autoRefresh 过滤 :87）、`apps/web/src/lib/openFlow.svelte.ts`（提示钩子注入 :52）、`apps/web/src/lib/TabBarMenu.svelte`（手动刷新入口 :212）、`packages/vviewer-core/src/dispatch/dispatcher.ts`（`HEAD_SIZE` :63、`FULL_LIMIT` :64、`FULL_CHUNK` :66、size 未知分支 :399-406、探针读 :403、pumpFull :83-121）、`packages/vviewer-render-binary/src/hex.ts`（`formatSize` :79、size 未知全量回退读 :932-938、结构尾窗 :711、状态文案 :757-765——L1 族③ Task 9 后经 `hexUiText` 缝求值，目录键 `hex.struct.*`）、`packages/vviewer-core/src/tree/remote.ts`（`listChildren` :362-375 条目 size 仅在存在时携带、`read` :377-397 Range 透传）、`apps/web/src/lib/AppShell.svelte`（treeKey :715、`{#key treeKey}` :1271）。
 
 ## 1. 目的与来源
 
@@ -122,7 +122,7 @@
 2. **「恰 1 条」计数前提（已知耦合）**：上述计数以「树重建后展开态复位、树只重列根目录」为前提（`TreeNodeRow.svelte:21` 局部 `$state` + `AppShell.svelte:715/1271` 的 `{#key treeKey}`）。若日后改为展开态持久化，该计数基线须同步重估（树会额外列一次 `path=sub`）。
 3. **失败门只按父目录精确路径布防**：若连根列举也 500，左栏树会写「加载失败」状态提示，污染 STR-BACKFILL-01 的缺席断言；因此 500 只对 `?path=sub` 生效。
 4. **状态条瞬时提示**：提示 TTL 4s（`showStatusNotice`），点检式断言会漏检。用例以 `MutationObserver` 录制 `.vv-statusbar` 的**历史文本**（`page.addInitScript` 注入，页面内数组），再用「历史中是否出现过」判定在场/缺席；所有**缺席**断言（「不含文件已变更」「不含加载失败」）先证状态条历史中**出现过**其它文本（如「二进制」渲染器标签），避免状态条整体缺席导致的恒真。
-5. **首屏收口信号**：`.vv-hex-status` 带上结构解析结果（`· 未知二进制`）意味着首屏结构尾窗读已完成（hex 结构解析在尾窗 `ensure` 之后落），变更前后分界标记取在该信号之后，避免把首屏尾窗读误计到「变更后」。**耦合面**：该文案出自 `hex.ts:750`（结构解析失败时为 `· 结构解析失败`），文案变更需同步该门。
+5. **首屏收口信号**：`.vv-hex-status` 带上结构解析结果（`· 未知二进制`）意味着首屏结构尾窗读已完成（hex 结构解析在尾窗 `ensure` 之后落），变更前后分界标记取在该信号之后，避免把首屏尾窗读误计到「变更后」。**耦合面**：该文案出自 `hex.ts:762`（键 `hex.struct.unknownBinary`；结构解析失败时为 `hex.ts:765` 的 `hex.struct.parseFailed` = `· 结构解析失败`），文案变更需同步该门。
 6. **探针读语义（`PROBE_RANGE = 'bytes=0-8191'`）**：dispatcher 每渲染轮恰发一次 head 探测读（`HEAD_SIZE`=8192，dispatcher.ts:63/:403）；≤1MB 且 size 已知时该轮走 pumpFull 单窗读（`bytes=0-65535`，dispatcher.ts:93-94）**不发**探针读 → 「探针读条数」= 「渲染轮数」，本域据此钉「恰一轮重渲染」（实现退化为双轮渲染时计数为 2 即红）。收尾复核而非中途快照，避免第二轮渲染晚到被判绿。
 7. **SSE 就绪门（两段）**：① 服务端挂连计数 > 0；② 注入一条**不命中任何已开 tab** 的 changed 帧（心跳），待其引发的树重建（根列举 `path=''`）出现——该请求只可能由浏览器侧消费帧后触发，故是「帧已送达并被处理」的浏览器侧证据（只靠①可能把帧注入在 EventSource 就绪前 → 帧静默丢失）。
 8. **读窗边界语义**：>1MB 面的结构尾窗为 65557 字节（`STRUCT_TAIL_BYTES`），故「变更后读窗不越陈旧边界」以 Range **终点**判定（探针 0-8191、尾窗块 30/31 等），而非以请求条数或响应体总量判定；STR-SHRINK-01 用「终点最大值恰为 2MB-1」同时钉住「不越新边界」与「确按新边界收口」。

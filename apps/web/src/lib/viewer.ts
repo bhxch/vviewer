@@ -38,7 +38,7 @@ import { pdfRenderer } from '@bhxch/vviewer-render-doc';
 import { docxRenderer } from '@bhxch/vviewer-render-doc/docx';
 import { xlsxRenderer } from '@bhxch/vviewer-render-doc/xlsx';
 import { pptxRenderer } from '@bhxch/vviewer-render-doc/pptx';
-import { hexRenderer } from '@bhxch/vviewer-render-binary';
+import { hexRenderer, setHexUiTexts } from '@bhxch/vviewer-render-binary';
 import { archiveRenderer } from '@bhxch/vviewer-render-archive';
 import { configureLibarchive } from '@bhxch/vviewer-render-archive/libarchiveStore';
 import { jsonlRenderer } from '@bhxch/vviewer-render-text/jsonl';
@@ -185,6 +185,40 @@ setMediaPlaybackFailedText((message) =>
   })
 );
 setLocalHlsUnsupportedText(() => t('errors.card.localHlsUnsupported'));
+
+// hex 面板 UI 文案注入（L1 族③，closure Task 9，hex 域）：hex 渲染面板的工具条
+// placeholder/aria-label/按钮与搜索/跳转状态行、结构树状态行此前是包内中文字面量
+// ——现改为「包内英文缺省 + setHexUiTexts 单缝」（22 键聚一份 HexUiTexts 记录，
+// 不搞逐键独立 setter），本块注入 zh/en 目录值（getter 形态 → 读取时刻现取当下
+// locale，locale 切换即生效）。zh 目录值与被替换的字面量逐字节等价 → zh locale
+// 渲染输出零变化（既有 e2e 中文锚不翻）。带占位符骨架键（hitIndexed/hitTotal/
+// rootStatus/unknownBinary/parseFailed）经 LooseT 传 params（动态键同款宽松签名；
+// 静态键仍走严格 t——键名拼错编译红）。缝归属：render-binary 与 core / render-text
+// / markdown / render-media 是并列包，各有各的 setter，缝不共用。
+setHexUiTexts({
+  gotoPlaceholder: () => t('hex.toolbar.gotoPlaceholder'),
+  gotoAria: () => t('hex.toolbar.gotoAria'),
+  searchPlaceholder: () => t('hex.toolbar.searchPlaceholder'),
+  searchAria: () => t('hex.toolbar.searchAria'),
+  caseToggleAria: () => t('hex.toolbar.caseToggleAria'),
+  prevHitAria: () => t('hex.toolbar.prevHitAria'),
+  nextHitAria: () => t('hex.toolbar.nextHitAria'),
+  cancel: () => t('hex.toolbar.cancel'),
+  windowReadFailed: () => t('hex.toolbar.windowReadFailed'),
+  jumpedToEnd: () => t('hex.status.jumpedToEnd'),
+  noHits: () => t('hex.status.noHits'),
+  hitIndexed: (params) => (t as LooseT)('hex.status.hitIndexed', params),
+  hitTotal: (params) => (t as LooseT)('hex.status.hitTotal', params),
+  truncatedSuffix: () => t('hex.status.truncatedSuffix'),
+  searchReadFailed: () => t('hex.status.searchReadFailed'),
+  evenDigitsRequired: () => t('hex.status.evenDigitsRequired'),
+  cancelled: () => t('hex.status.cancelled'),
+  structSummary: () => t('hex.struct.summary'),
+  structTruncatedSuffix: () => t('hex.struct.truncatedSuffix'),
+  rootStatus: (params) => (t as LooseT)('hex.struct.rootStatus', params),
+  unknownBinary: (params) => (t as LooseT)('hex.struct.unknownBinary', params),
+  parseFailed: (params) => (t as LooseT)('hex.struct.parseFailed', params)
+});
 
 /** 图表文件 server 分支的远端调用通道（DiagramFileRenderOpts.remoteCall 执行缝）：
  * md 管线同源的 computeRouter 描述缝（{url, headers}，与 setDiagramOptions 注入点

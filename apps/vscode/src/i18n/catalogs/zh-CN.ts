@@ -1,8 +1,8 @@
 // zh-CN.ts — 扩展 i18n 目录（中文侧）。spec H T2。
 //
 // key 纪律（沿 docs/design/frontend-conventions.md §3.1）：三段 `{域}.{模块}.{语义}`；
-// 域为扩展自有四域（shell / viewer / notice / errors）——**不复用 apps/web 的 12 域全集**
-// （扩展是独立运行时，无目录树/标签栏/设置中心等面对应域）。
+// 域为扩展自有域（shell / viewer / notice / errors + hex[L1 族③ Task 9]）——**不复用
+// apps/web 的 12 域全集**（扩展是独立运行时，无目录树/标签栏/设置中心等面对应域）。
 //
 // 占位符纪律：占位符 `{name}` 双侧同名；未提供的占位符保留原样（漏参可发现）。
 //
@@ -262,5 +262,35 @@ export const zhCN = {
   'errors.highlight.theme-empty': 'colors 与 tokenColors 至少其一非空',
   'errors.highlight.icon-theme-not-object': '图标主题 JSON 须为对象',
   'errors.highlight.icon-theme-definitions-empty':
-    'iconDefinitions 过滤后为空（须至少一个 fontCharacter 单字符且引用完整的定义）'
+    'iconDefinitions 过滤后为空（须至少一个 fontCharacter 单字符且引用完整的定义）',
+
+  // hex —— hex 渲染面板 UI 文案（hex.*：工具条输入控件 placeholder/aria-label/按钮 +
+  // 搜索/跳转状态行 + 结构树状态行。L1 族③ closure Task 9：包内英文缺省 +
+  // setHexUiTexts 单缝（22 键聚一份 HexUiTexts 记录，getter 读取时刻求值），扩展侧
+  // assembleViewer 恒注入本目录值。zh 值与被替换的包内中文字面量**逐字节等价**
+  // （frontend-conventions §3.2）→ zh 渲染输出零变化。带括号插值的拼串拆「骨架键 +
+  // 变量 params + 后缀键直拼」：hitIndexed/hitTotal + truncatedSuffix、
+  // rootStatus + structTruncatedSuffix——键与 apps/web hex 域同表两端镜像）——
+  'hex.toolbar.gotoPlaceholder': '跳转 (0x10 或 16)',
+  'hex.toolbar.gotoAria': '跳转到偏移',
+  'hex.toolbar.searchPlaceholder': '搜索 (hex 或文本)',
+  'hex.toolbar.searchAria': '搜索（hex 字节或文本）',
+  'hex.toolbar.caseToggleAria': '区分大小写（仅文本搜索）',
+  'hex.toolbar.prevHitAria': '上一处命中',
+  'hex.toolbar.nextHitAria': '下一处命中',
+  'hex.toolbar.cancel': '取消',
+  'hex.toolbar.windowReadFailed': '窗口读取失败',
+  'hex.status.jumpedToEnd': '已跳至文件尾',
+  'hex.status.noHits': '无命中',
+  'hex.status.hitIndexed': '{index}/{total} 处命中',
+  'hex.status.hitTotal': '{total} 处命中',
+  'hex.status.truncatedSuffix': '（截断）',
+  'hex.status.searchReadFailed': '搜索数据读取失败',
+  'hex.status.evenDigitsRequired': 'hex 位数须为偶数',
+  'hex.status.cancelled': '已取消',
+  'hex.struct.summary': '结构',
+  'hex.struct.truncatedSuffix': '（解析超时，结构不完整）',
+  'hex.struct.rootStatus': '{size} · {name}',
+  'hex.struct.unknownBinary': '{size} · 未知二进制',
+  'hex.struct.parseFailed': '{size} · 结构解析失败'
 } as const;

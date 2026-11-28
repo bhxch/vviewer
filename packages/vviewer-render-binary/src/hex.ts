@@ -195,8 +195,8 @@ export function renderHex(
     'border-bottom:1px solid var(--ui-border, rgba(128,128,128,.35));';
   const gotoInput = document.createElement('input');
   gotoInput.className = 'vv-hex-goto';
-  gotoInput.placeholder = '跳转 (0x10 或 16)';
-  gotoInput.setAttribute('aria-label', '跳转到偏移');
+  gotoInput.placeholder = hexUiText('gotoPlaceholder');
+  gotoInput.setAttribute('aria-label', hexUiText('gotoAria'));
   gotoInput.style.cssText = 'flex:0 1 auto; width:12em; min-width:0;';
   const toolbarStatus = document.createElement('span');
   toolbarStatus.className = 'vv-hex-toolbar-status';
@@ -204,13 +204,13 @@ export function renderHex(
   // 搜索簇（Task 2）
   const searchInput = document.createElement('input');
   searchInput.className = 'vv-hex-search';
-  searchInput.placeholder = '搜索 (hex 或文本)';
-  searchInput.setAttribute('aria-label', '搜索（hex 字节或文本）');
+  searchInput.placeholder = hexUiText('searchPlaceholder');
+  searchInput.setAttribute('aria-label', hexUiText('searchAria'));
   searchInput.style.cssText = 'flex:0 1 auto; width:12em; min-width:0;';
   const caseToggle = document.createElement('input');
   caseToggle.type = 'checkbox';
   caseToggle.className = 'vv-hex-search-case';
-  caseToggle.setAttribute('aria-label', '区分大小写（仅文本搜索）');
+  caseToggle.setAttribute('aria-label', hexUiText('caseToggleAria'));
   caseToggle.checked = true; // spec §Global Constraints：大小写开关默认敏感
 
   const btnCss = 'flex:none; font-size:12px; padding:1px 6px; cursor:pointer;';
@@ -218,13 +218,13 @@ export function renderHex(
   prevBtn.type = 'button';
   prevBtn.className = 'vv-hex-search-prev';
   prevBtn.textContent = '↑';
-  prevBtn.setAttribute('aria-label', '上一处命中');
+  prevBtn.setAttribute('aria-label', hexUiText('prevHitAria'));
   prevBtn.style.cssText = btnCss;
   const nextBtn = document.createElement('button');
   nextBtn.type = 'button';
   nextBtn.className = 'vv-hex-search-next';
   nextBtn.textContent = '↓';
-  nextBtn.setAttribute('aria-label', '下一处命中');
+  nextBtn.setAttribute('aria-label', hexUiText('nextHitAria'));
   nextBtn.style.cssText = btnCss;
   const searchStatus = document.createElement('span');
   searchStatus.className = 'vv-hex-search-status';
@@ -232,7 +232,7 @@ export function renderHex(
   const cancelBtn = document.createElement('button');
   cancelBtn.type = 'button';
   cancelBtn.className = 'vv-hex-search-cancel';
-  cancelBtn.textContent = '取消';
+  cancelBtn.textContent = hexUiText('cancel');
   cancelBtn.style.cssText = `${btnCss} display:none;`;
   toolbar.append(gotoInput, toolbarStatus, searchInput, caseToggle, prevBtn, nextBtn, searchStatus, cancelBtn);
   root.append(status, toolbar, body);
@@ -299,7 +299,7 @@ export function renderHex(
               if (root.isConnected) scroller.refresh(true);
               return;
             }
-            if (root.isConnected) toolbarStatus.textContent = '窗口读取失败';
+            if (root.isConnected) toolbarStatus.textContent = hexUiText('windowReadFailed');
           });
           return;
         }
@@ -400,7 +400,7 @@ export function renderHex(
       return;
     }
     const clamped = Math.min(parsed, totalSize - 1); // 超界 clamp 到最后一个字节
-    toolbarStatus.textContent = clamped < parsed ? '已跳至文件尾' : '';
+    toolbarStatus.textContent = clamped < parsed ? hexUiText('jumpedToEnd') : '';
     const row = Math.floor(clamped / HEX_ROW_BYTES);
     // scroller 无居中 API：目标行滚至视口中部（jsdom 等无布局环境 clientHeight=0
     // 退化为行顶对齐）。经 scroller.scrollTo 以虚拟坐标定位（BUG-55：总高超浏览器
@@ -452,11 +452,15 @@ export function renderHex(
     if (searchBusy) {
       searchStatus.textContent = `${progressScanned}/${progressTotal}`;
     } else if (n === 0) {
-      searchStatus.textContent = lastSearchedInput !== null ? '无命中' : '';
+      searchStatus.textContent = lastSearchedInput !== null ? hexUiText('noHits') : '';
     } else if (hitIndex >= 0) {
-      searchStatus.textContent = `${hitIndex + 1}/${n} 处命中${hitTruncated ? '（截断）' : ''}`;
+      // 骨架键 + 变量 params + 后缀键直拼：与原模板串逐字节等价（L1 族③拆分纪律）
+      searchStatus.textContent =
+        hexUiText('hitIndexed', { index: hitIndex + 1, total: n }) +
+        (hitTruncated ? hexUiText('truncatedSuffix') : '');
     } else {
-      searchStatus.textContent = `${n} 处命中${hitTruncated ? '（截断）' : ''}`;
+      searchStatus.textContent =
+        hexUiText('hitTotal', { total: n }) + (hitTruncated ? hexUiText('truncatedSuffix') : '');
     }
   }
 
@@ -493,7 +497,7 @@ export function renderHex(
       if (r.error !== undefined) {
         // 窗口模式供数失败（读失败/短读/超时）：复位忙碌 + 状态位提示，不落错误卡片
         setSearchBusy(false);
-        searchStatus.textContent = '搜索数据读取失败';
+        searchStatus.textContent = hexUiText('searchReadFailed');
         return;
       }
       hitOffsets = r.offsets;
@@ -549,7 +553,7 @@ export function renderHex(
       }).catch(() => {
         if (seq !== searchSeq) return; // 已被新搜索/取消取代：不覆盖新任务的状态位
         setSearchBusy(false);
-        searchStatus.textContent = '搜索数据读取失败';
+        searchStatus.textContent = hexUiText('searchReadFailed');
       });
     });
   }
@@ -559,7 +563,7 @@ export function renderHex(
     if (parsed === null || totalSize === 0) return; // 空输入/空文件不动作
     if (parsed.kind === 'invalid') {
       searchInput.setAttribute('aria-invalid', 'true');
-      searchStatus.textContent = 'hex 位数须为偶数';
+      searchStatus.textContent = hexUiText('evenDigitsRequired');
       return;
     }
     searchInput.removeAttribute('aria-invalid');
@@ -591,7 +595,7 @@ export function renderHex(
     const parsed = parseSearchInput(searchInput.value);
     if (parsed?.kind === 'invalid') {
       searchInput.setAttribute('aria-invalid', 'true');
-      searchStatus.textContent = 'hex 位数须为偶数';
+      searchStatus.textContent = hexUiText('evenDigitsRequired');
     } else {
       searchInput.removeAttribute('aria-invalid');
       if (!searchBusy) renderSearchStatus();
@@ -623,7 +627,7 @@ export function renderHex(
     hitRows.clear();
     hitNeedleLen = 0;
     scroller.refresh(true); // 重绘摘除残留高亮
-    searchStatus.textContent = '已取消';
+    searchStatus.textContent = hexUiText('cancelled');
   });
 
   // ---- 数据检查器（Task 3，spec §2.3）：cursor 点击/键盘定位 + 光标字节高亮 +
@@ -744,18 +748,21 @@ export function renderHex(
       }
       if (!root.isConnected) return;
       if (result.root) {
-        status.textContent = `${formatSize(totalSize)} · ${result.root.name}${result.truncated ? '（解析超时，结构不完整）' : ''}`;
+        // 骨架键（{size} · {name}）+ 截断后缀键直拼：与原模板串逐字节等价（L1 族③拆分纪律）
+        status.textContent =
+          hexUiText('rootStatus', { size: formatSize(totalSize), name: result.root.name }) +
+          (result.truncated ? hexUiText('structTruncatedSuffix') : '');
         const details = document.createElement('details');
         details.className = 'vv-hex-struct';
         const summary = document.createElement('summary');
-        summary.textContent = '结构';
+        summary.textContent = hexUiText('structSummary');
         details.append(summary, nodeToDetails(result.root, false));
         body.append(details);
       } else {
-        status.textContent = `${formatSize(totalSize)} · 未知二进制`;
+        status.textContent = hexUiText('unknownBinary', { size: formatSize(totalSize) });
       }
     } catch {
-      status.textContent = `${formatSize(totalSize)} · 结构解析失败`;
+      status.textContent = hexUiText('parseFailed', { size: formatSize(totalSize) });
     }
   })();
 
@@ -782,6 +789,106 @@ export function renderHex(
       refreshInspectorRows(); // 字节序变换后重解码（ViewerPane 轮询拾取新快照上行）
     }
   };
+}
+
+// ---------- hex 面板 UI 文案注入缝（L1 族③，closure Task 9：包内保持零 i18n 依赖） ----------
+//
+// 形态照 core dispatch/errorRenderer 错误卡文案族缝与 av.ts 媒体文案缝先例：包内
+// **英文缺省** + `setHexUiTexts(partial getter 对象 | null)` 单缝（22 键聚一份
+// HexUiTexts 记录，不搞 22 条独立 setter）+ 稳定访问函数 hexUiText；apps/web 与
+// apps/vscode **两端各注入各自目录值**（catalogs `hex.*` 键域，双端对称；包内英文
+// 只是独立消费方的缺省，对齐 frontend-conventions §5 边界⑥）。
+//
+// getter 为**读取时刻求值**纪律（42a50e7 label getter 同款）：注入函数体内取当下
+// locale 译文，locale 切换后对新渲染即时生效（每次 hexUiText 调用现取，不缓存）。
+// zh 目录值与被替换的中文字面量**逐字节等价**（§3.2）→ zh locale 渲染输出零变化，
+// 既有 e2e 中文锚不翻。带括号插值的拼串（「{index}/{total} 处命中（截断）」等）
+// 拆「骨架键 + 变量 params + 后缀键」：骨架进目录键（{占位符}）、变量经 params
+// 求值、括号后缀独立成键直拼——zh 值拼接结果与原模板串逐字节一致。
+
+/** hex 面板 UI 文案键（22 键：工具条 9 + 搜索/跳转状态行 8 + 结构树状态行 5）。 */
+export type HexUiKey =
+  | 'gotoPlaceholder'
+  | 'gotoAria'
+  | 'searchPlaceholder'
+  | 'searchAria'
+  | 'caseToggleAria'
+  | 'prevHitAria'
+  | 'nextHitAria'
+  | 'cancel'
+  | 'windowReadFailed'
+  | 'jumpedToEnd'
+  | 'noHits'
+  | 'hitIndexed'
+  | 'hitTotal'
+  | 'truncatedSuffix'
+  | 'searchReadFailed'
+  | 'evenDigitsRequired'
+  | 'cancelled'
+  | 'structSummary'
+  | 'structTruncatedSuffix'
+  | 'rootStatus'
+  | 'unknownBinary'
+  | 'parseFailed';
+
+/** 文案 getter：params 仅供带占位符骨架键（包内对无占位符键恒不传；`() => string`
+ * 无参 getter 亦可赋本签名——读取时刻求值纪律不变）。 */
+export type HexUiTextGetter = (params?: Record<string, string | number>) => string;
+
+/** 缺省英文文案表（包独立消费缺省；`{占位符}` 骨架经 hexUiText 内 interpolate 求值）。 */
+const HEX_UI_TEXTS_DEFAULT: Record<HexUiKey, HexUiTextGetter> = {
+  // —— 工具条（spec §2.1/§2.2）：跳转/搜索输入控件与按钮 ——
+  gotoPlaceholder: () => 'Go to (0x10 or 16)',
+  gotoAria: () => 'Go to offset',
+  searchPlaceholder: () => 'Search (hex or text)',
+  searchAria: () => 'Search (hex bytes or text)',
+  caseToggleAria: () => 'Match case (text search only)',
+  prevHitAria: () => 'Previous match',
+  nextHitAria: () => 'Next match',
+  cancel: () => 'Cancel',
+  windowReadFailed: () => 'Window read failed',
+  // —— 搜索/跳转状态行 ——
+  jumpedToEnd: () => 'Jumped to end of file',
+  noHits: () => 'No matches',
+  hitIndexed: () => '{index}/{total} hits',
+  hitTotal: () => '{total} hits',
+  truncatedSuffix: () => ' (truncated)',
+  searchReadFailed: () => 'Search data read failed',
+  evenDigitsRequired: () => 'Hex digit count must be even',
+  cancelled: () => 'Cancelled',
+  // —— 结构树状态行 ——
+  structSummary: () => 'Structure',
+  structTruncatedSuffix: () => ' (parse timed out, structure incomplete)',
+  rootStatus: () => '{size} · {name}',
+  unknownBinary: () => '{size} · Unknown binary',
+  parseFailed: () => '{size} · Structure parse failed'
+};
+
+let hexUiTextsOverride: Partial<Record<HexUiKey, HexUiTextGetter>> | null = null;
+
+/**
+ * 注入 hex 面板 UI 文案 getter 表（宿主装配时调用；传 null 解绑回缺省英文）。
+ * Partial 语义：只覆盖所列键，未列键回落缺省——供 locale 子集与测试选择性注入。
+ */
+export function setHexUiTexts(texts: Partial<Record<HexUiKey, HexUiTextGetter>> | null): void {
+  hexUiTextsOverride = texts;
+}
+
+/** 替换 `{placeholder}`（apps/web i18n core 的 interpolate 同构：未提供的占位符保留原样）。 */
+function interpolateUi(template: string, params?: Record<string, string | number>): string {
+  if (!params) return template;
+  return template.replaceAll(/\{(\w+)\}/g, (match, key: string) =>
+    key in params ? String(params[key]) : match
+  );
+}
+
+/**
+ * 当前生效文案（缺省表与注入表按键取用后统一过 interpolate：注入译文通常已在
+ * getter 内完成插值，二过无害——无非占位符残留）。供包内赋值点与单测直读。
+ */
+export function hexUiText(key: HexUiKey, params?: Record<string, string | number>): string {
+  const getter = hexUiTextsOverride?.[key] ?? HEX_UI_TEXTS_DEFAULT[key];
+  return interpolateUi(getter(params), params);
 }
 
 /**

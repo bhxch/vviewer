@@ -249,7 +249,7 @@ describe('renderHex：窗口模式（StreamCtx）', () => {
       expect(c.end - c.start + 1).toBeLessThanOrEqual(BLOCK);
     }
     await inst.structReady;
-    expect(target.querySelector('.vv-hex-status')?.textContent).toContain('未知二进制');
+    expect(target.querySelector('.vv-hex-status')?.textContent).toContain('Unknown binary');
     expect(target.querySelector('.vv-hex-status')?.textContent).toContain('195.3 KB'); // 200000B 状态行用 src.size
     inst.destroy();
     target.remove();
@@ -338,12 +338,12 @@ describe('renderHex：窗口模式（StreamCtx）', () => {
       throw new Error('io gone');
     }));
     await inst.structReady; // 结构树尾窗同样失败 → status「结构解析失败」（既有自兜底面）
-    expect(target.querySelector('.vv-hex-status')?.textContent).toContain('结构解析失败');
+    expect(target.querySelector('.vv-hex-status')?.textContent).toContain('Structure parse failed');
     dump.scrollTop = 2000 * 18;
     dump.dispatchEvent(new Event('scroll'));
     // 占位保留（无崩溃、无重试活面），失败提示在工具条状态位
     await vi.waitFor(() => {
-      expect(target.querySelector('.vv-hex-toolbar-status')?.textContent).toBe('窗口读取失败');
+      expect(target.querySelector('.vv-hex-toolbar-status')?.textContent).toBe('Window read failed');
     });
     const rows = [...dump.querySelectorAll('.vv-hex-row')];
     expect(rows.length).toBeGreaterThan(0);
@@ -363,7 +363,7 @@ describe('renderHex：窗口模式（StreamCtx）', () => {
     // 结构树尾窗块读先触发超返回 → adoptFull 切换全量底座：解析照常，不落「结构解析失败」
     await inst.structReady;
     expect(target.querySelector('.vv-hex-status')?.textContent).toContain('195.3 KB');
-    expect(target.querySelector('.vv-hex-status')?.textContent).not.toContain('结构解析失败');
+    expect(target.querySelector('.vv-hex-status')?.textContent).not.toContain('Structure parse failed');
     // 同步滚动（早于 read promise 落定）：远处窗口先占位、ensure 超返回后经窗口渲染
     // 路径 catch 切换全量并重渲——行输出与全量模式逐字节一致
     dump.scrollTop = 2000 * 18;
@@ -404,7 +404,7 @@ describe('renderHex：窗口模式（StreamCtx）', () => {
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     for (let i = 0; i < 4; i++) await Promise.resolve();
     await new Promise((r) => setTimeout(r, 0));
-    expect(status.textContent).toBe('1/1 处命中'); // 主线程兜底扫描（无 worker）照常出命中
+    expect(status.textContent).toBe('1/1 hits'); // 主线程兜底扫描（无 worker）照常出命中
     expect(target.querySelectorAll('.vv-hex-hit-active').length).toBeGreaterThan(0);
     expect(calls).toStrictEqual([]); // head 已是全量：搜索零额外读
     inst.destroy();

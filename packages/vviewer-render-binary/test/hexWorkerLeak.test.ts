@@ -53,7 +53,7 @@ describe('renderHex：ensureSearchClient worker 泄漏防护（终审 Minor 3）
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
     expect(fake.terminate).toHaveBeenCalled(); // import 失败路径终止 worker，不泄漏
-    expect(status.textContent).toBe('1/1 处命中'); // 兜底主线程 scanAll 照常收尾
+    expect(status.textContent).toBe('1/1 hits'); // 兜底主线程 scanAll 照常收尾
     inst.destroy();
     target.remove();
   });

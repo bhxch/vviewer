@@ -1,8 +1,9 @@
 // assemble.test.ts — webview 装配层契约（spec H T3 Step 2）。
 //
 // 覆盖面（计划 T3 Step 2 明列）：注册表安装序（code → markdown → …；`md` 归 markdown）、
-// **十一处 setter 逐一断言**（含 `setPdfWorkerUrlProvider` / `setHexWorkerUrlProvider`
-// 两条**必须接线**的缝：断言注入后取到 worker URL，**不接即 pdf 渲染死 / hex 挂死**）、
+// **十二处 setter 逐一断言**（含 `setPdfWorkerUrlProvider` / `setHexWorkerUrlProvider`
+// 两条**必须接线**的缝：断言注入后取到 worker URL，**不接即 pdf 渲染死 / hex 挂死**；
+// ⑫ setHexUiTexts 为 L1 族③ closure Task 9 新增）、
 // dispatcher 对单文件 source 选中预期渲染器。
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { errorMessageOf, GENERATED_EXTENSIONS } from '@bhxch/vviewer-core';
@@ -19,7 +20,7 @@ import {
 } from '@bhxch/vviewer-markdown';
 import { getExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { getPdfWorkerUrl } from '@bhxch/vviewer-render-doc';
-import { getHexWorkerUrl } from '@bhxch/vviewer-render-binary';
+import { getHexWorkerUrl, hexUiText, setHexUiTexts } from '@bhxch/vviewer-render-binary';
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
 import {
   degradedCardDetailText,
@@ -236,6 +237,18 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     const { seams } = assembleViewer(makeDeps());
     expect(getHexWorkerUrl()).toBe(seams.hexWorkerUrlProvider());
     expect(getHexWorkerUrl()).toBe(ASSETS.binaryWorkerUrl);
+  });
+
+  // ⑫ hex 面板 UI 文案缝（L1 族③ closure Task 9）：包内英文缺省 + setHexUiTexts 单缝，
+  // 扩展恒注入本目录值——断言「注入后取到目录值」（不接即扩展侧回落英文缺省）。
+  // 静态键 + 带占位符骨架键各抽一；hexUiText 为包级稳定访问面，模块级态用后即清。
+  it('⑫ setHexUiTexts（注入后取到扩展目录值）', () => {
+    assembleViewer(makeDeps());
+    expect(hexUiText('cancel')).toBe('t:hex.toolbar.cancel');
+    expect(hexUiText('structSummary')).toBe('t:hex.struct.summary');
+    expect(hexUiText('hitIndexed', { index: 1, total: 2 })).toBe('t:hex.status.hitIndexed');
+    setHexUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
+    expect(hexUiText('cancel')).toBe('Cancel');
   });
 });
 
