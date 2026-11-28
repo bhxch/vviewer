@@ -145,7 +145,7 @@ zh 目录值必须与被替换的字面量**逐字节等价**（含空白与全�
 | 全局 runes，不得关闭 | vite.config.ts compilerOptions + eslint svelteConfig | valid-compile error（legacy 即编译错）+ runesOptOut no-restricted-syntax + 自检样例 |
 | 编译器 a11y 警告硬门槛 | eslint.config.js | `svelte/valid-compile: 'error'` + lint-config a11y 必命中样例 |
 | 僵尸豁免指令禁令 | eslint.config.js | no-unused-svelte-ignore + svelte/comment-directive + reportUnusedDisableDirectives |
-| CJK 字面量禁令（四形态） | eslint.config.js 块 A（apps/web/src/lib） | no-restricted-syntax ×4 + stdin 虚拟路径自检 |
+| CJK 字面量禁令（四形态） | eslint.config.js 块 A（apps/web/src/lib）+ packages 块（`packages/*/src/**/*.{ts,svelte}`——2026-11-29 L2 批，commit e9e1114：`cjkLiteral`/`cjkTemplateElement` 同 selector，`\u` 转义合法；数据值豁免走行级 disable + 登记注释正道） | no-restricted-syntax ×4 + stdin 虚拟路径自检 + lint-selfcheck packages 面 fixture 双件（存量必命中 + 合法面不误伤） |
 | 禁裸 Intl/toLocale* | eslint.config.js 块 A/A2/B | no-restricted-syntax + format.ts 豁免双向探针 |
 | 禁直读 catalogs | eslint.config.js 块 A | no-restricted-imports + 门面导入对照断言 |
 | 目录聚合一致性（键数/首段/en 全覆盖/占位符） | catalogs.aggregate.test.ts | Vitest 四断言 |

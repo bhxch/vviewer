@@ -18,7 +18,18 @@ import { fileURLToPath } from 'node:url';
  *   不会遗留孤儿 server 占住端口（参照 serverHarness.stopServer 的教训）；
  * - 端口 4174 与既有 4173/8399/8449 错开；readiness 用免鉴权 /api/health
  *   （server/src/routes/health.rs），比根路径更能区分「vviewer 已就绪」与
- *   「残留进程占口」。
+ *   「残留进程占口」；
+ * - **beforeAll 30s 钩子超时与本地全语法集二进制的绕行法**（2026-11-29 登记，
+ *   实测谱系见 L1-L9 批 Task 20 报告）：本配置未设 `timeout` → project.timeout
+ *   走缺省 30s，而 Playwright 的 beforeAll 钩子槽位取的正是 project.timeout
+ *   （workerProcessEntry.js `_runAllHooksForSuite`，`timeSlot = { timeout:
+ *   project.timeout }`）——本地全语法集二进制启动 ~38s（30+ 语全量加载），任何
+ *   在 beforeAll 里等 server 实例的 spec（compute/mounts 等六个中招 spec）会整批
+ *   `"beforeAll" hook timeout of 30s exceeded` → 断言零执行、整文件 did not run。
+ *   CI 不受影响（17 语 partial 二进制启动快，30s 内就绪）。**本地绕行**：CLI
+ *   `pnpm test:e2e-server -- --timeout=120000`（抬升 project.timeout 即同抬钩子
+ *   槽位，T20 实证 94 passed 全绿）；不在配置里写死抬升，是为保住 CI「启动慢即
+ *   显性红」的快速失败语义。
  */
 const configDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(configDir, '../..');

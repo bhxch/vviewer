@@ -1,4 +1,4 @@
-# 源级错误常驻留痕域（树源行错误徽标 + 行内详情块 + 挂载行状态列常驻）— e2e 场景（TSE-01~05）
+# 源级错误常驻留痕域（树源行错误徽标 + 行内详情块 + 挂载行状态列常驻）— e2e 场景（TSE-01~07）
 
 ## 1. 目的与来源
 
@@ -59,6 +59,8 @@
 | TSE-03 | 同 TSE-01 装置（hook `navigator.clipboard.writeText` 记录落点） | 点徽标展开详情 → 点「复制详情」→ 等 1.5s+ → 把 `navigator.clipboard` 遮蔽为不可用 → 再点一次 | ① 复制钮文案 `复制详情` → `已复制`；② 复制内容 = 详情文案（含 `HTTP 500` 与源名）；③ 1.5s 后文案复原为 `复制详情`（反馈态不留常驻）；④ clipboard 不可用时文案变 `复制失败`（**不留假成功**） |
 | TSE-04 | 同 TSE-01 装置；随后把 mock 切 **200**（`S3_LIST_XML`） | 标签栏菜单 → 「刷新当前文件」 | ① 树重列成功（`a.txt` 行可见 + 清单请求计数 +1——**真重发，不是缓存假象**）；② 源行仍**恰一个**；③ 该源行内**零徽标**（留痕已清——源行在场 → 零计数不是「源行不在场」的恒空假象）；④ 全树 `.vv-tree-src-badge` 计数 0 |
 | TSE-05 | mock 清单恒 500；建直连挂载「失败桶」（**不**开进树） | 挂载行点「测试」→ 关面板（Esc）→ 重开面板（菜单「目录管理」） | ① 状态列 `data-state="error"`，徽标钮文案 `测试失败`；② 关面板再开后，状态列**仍是** `error` 态（**常驻判据**：持久化 vs 组件内存的分野）；③ 会话内回显面 `.vv-mm-probe` 已随面板关闭消失（零计数）——状态列仍在即证明常驻来自记录面落盘（`lastProbe`），不是组件内存；④ **状态徽标触控目标 ≥24px**（WCAG 2.2 AA 2.5.8 底线，设计系统 §6.4——`min-height: 24px` 升档的可验证锚；渲染盒 `boundingBox` 读高/宽） |
+| TSE-06（**L3 补入**，commit c1b2926） | mock 清单恒 500；建直连挂载并开进树；源行徽标展开详情块 | mock 切 200 → 点详情块「**重试**」钮 | ① 源真重列成功（`a.txt` 行可见 + 清单请求计数 +1——正向基线先立，防「树还没重建」的空白态恒真假象）；② 源行恰一个 + 该源行零徽标（留痕已清）；③ 全树 `.vv-tree-src-badge` 计数 0 + `.vv-error-card--inline` 计数 0（详情块随 `{#key}` 整树重建关闭）。**通道**：`retrySource → tabStore.refreshPaths(storeId, []) → storeRevisions 自增 → treeKey 变 → 整树重建 → 源加载 effect 重跑 → 成功 clearSourceError`——不扩 TreeStore 接口 |
+| TSE-07（**L8 补入**，commit 615e150+0215f0c，id 订正 b894dcb） | prefix 分流 mock（根 prefix=`''` 恒 200；`sub/` 随开关切 500/200——MMX-06 先例形态，本文件内自备）；建挂载开进树 | 展开子目录 `sub`（500）→ 点节点行徽标 → mock 转 200 → 重新展开 | ① 失败面只在子目录：源级徽标零计数（**node 留痕不上溢源级**——`nodeErrorOf` 与 `sourceErrorOf` 键域分野）；② 节点行徽标在场：字形 `!` + aria-label 含节点名 + `aria-expanded=false` 收起态（源级三通道同构）；③ `sub` 行 treeitem `aria-expanded=false`（BUG-24 展开回滚语义保留）；④ 失败后子树不渲染（`inner.txt` 不在场）；⑤ 状态栏一次性提示仍在（「目录 sub 加载失败」+ 「S3请求失败: HTTP 500」——「刚刚发生」面双写不互替）；⑥ 点徽标 → 行内详情块展开（含 HTTP 500 / boom / sub），详情块是**节点行 li 的子元素**（源级同构）；⑦ 徽标 `aria-controls` = 详情块 id；id 形态钉死：`vv-tree-node-detail-` 前缀 + 裸 `:` 恰 1 个（分隔符）+ 以 `:sub` 结尾（encodeURIComponent 产物段内无裸 `:`——`'-'` 分隔的 store/path 可碰撞形态由此钉死）；⑧ **零重试钮**（裁决钉明：重试 = 折叠后重新展开——children 保持 null，toggle 再入加载分支天然重触发；防未来误加重试钮绕过天然通道），actions 恰一个（复制详情）；⑨ mock 转 200 重新展开 → 子树可列 + 请求真重发 + 节点徽标与详情块归零（清除契约） |
 
 ### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
 
@@ -76,6 +78,8 @@
 | TSE-05 状态列 error 态常驻 | `lastProbe` 不落盘（重开面板回 `direct` 态 → 红）；`saveDirectMountProbe` 用旧快照 put 覆盖并发编辑（单测面）；成功探测不复位（复位语义丢失——本域以失败态为主判据，复位语义由 `mountsManager.test.ts` 单测承担） |
 | TSE-05 `.vv-mm-probe` 零计数（会话面已消失） | 把探测回显也落盘/跨面板复原（该断言红——常驻判据要求「状态列常驻」与「会话回显消失」成对，否则常驻判据失去分野意义） |
 | TSE-05 状态徽标触控目标 ≥24px（`boundingBox`） | 状态徽标高度回退到 ~22.4px（**此前只断言徽标文案，对高度完全不敏感——升档产品变更零断言承载**）；或徽标被外层样式压扁 |
+| TSE-06 重试钮真重发 + 留痕清（**L3**） | 重试钮改走缓存假象（请求计数不增断言红）；refreshPaths 通道断（树不重建，`a.txt` 不可见红）；成功后 `clearSourceError` 丢失（徽标零计数断言红）；`{#key}` 整树重建改局部重渲（详情块不复位——计数 0 断言红） |
+| TSE-07 节点级徽标/详情/清除契约（**L8**） | node 留痕上溢源级（源级徽标零计数断言红）；节点徽标字形/aria-label/aria-expanded 三通道任一退化（对应断言红）；详情块不挂节点行 li 下（父子断言红）；id 分隔符回退 `'-'` 可碰撞形态（裸 `:` 计数断言红）；误加重试钮（零重试钮断言红）；重新展开成功不清留痕（徽标归零断言红） |
 
 ## 3. 验收行为
 
@@ -127,15 +131,16 @@
 | 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`） |
 | 外网依赖 | **零**。直连源 endpoint `http://127.0.0.1:9161` 经 `page.route` mock（同域其余 URL 兜底 404） |
 | SW | 不屏蔽（与 `b-mounts-direct-stores.spec.ts` 同款环境——mock 走页面网络栈，SW 的运行时缓存路由不覆盖该 origin） |
-| 桌面跳过 | 无（5 场景在 chromium 与 mobile 双 project 同参执行） |
+| 桌面跳过 | 无（7 场景在 chromium 与 mobile 双 project 同参执行） |
 | 用例时限 | 五场景均 `test.setTimeout(60_000)`；落定轮询上限 20s（徽标出现 / 状态列 error 态 / 状态栏历史命中 / 树行可见） |
 
 ### 4.2 夹具与 mock 数据
 
 | 数据 | 规格 | 用于场景 |
 | --- | --- | --- |
-| S3 清单失败态 | 500 + CORS 头 + 体 `boom`（`access-control-allow-origin: *` + `allow-headers` 含 SigV4 头——页面 origin :4173 与 mock 端口跨域且带 authorization → 触发预检，OPTIONS 单独放行 200） | TSE-01~03、TSE-04（失败段）、TSE-05 |
-| S3 清单成功态 | 200 + `content-type: application/xml` + 体 `S3_LIST_XML`（1 文件 `a.txt` + 1 目录前缀 `sub/`） | TSE-04（恢复段） |
+| S3 清单失败态 | 500 + CORS 头 + 体 `boom`（`access-control-allow-origin: *` + `allow-headers` 含 SigV4 头——页面 origin :4173 与 mock 端口跨域且带 authorization → 触发预检，OPTIONS 单独放行 200） | TSE-01~03、TSE-04（失败段）、TSE-05、TSE-06（失败段）、TSE-07（`sub/` 段） |
+| S3 清单成功态 | 200 + `content-type: application/xml` + 体 `S3_LIST_XML`（1 文件 `a.txt` + 1 目录前缀 `sub/`） | TSE-04（恢复段）、TSE-06（恢复段）、TSE-07（根段） |
+| prefix 分流 mock（TSE-07 专属） | 同一 S3Mock 按 `prefix` 查询参数分流：根 `''` 恒 200、`sub/` 随 `subListFails` 开关切 500（`boom`）/ 200（`SUB_LIST_XML`，1 文件 `inner.txt`）——MMX-06 先例形态，本文件内自备（spec 互导禁令不破） | TSE-07 |
 | 直连挂载记录 | 后端 s3、label「失败桶」、endpoint `http://127.0.0.1:9161`、bucket `bkt`、username `AK`、secret `SK`、path-style 缺省（表单勾选态默认勾选 → `pathStyle` 缺省 true → 请求基址 `{endpoint}/{bucket}`） | 全部 |
 | 状态栏历史 | init script 装的 `MutationObserver` 采集 `.vv-statusbar` 文本变化（4s 一次性提示的可靠读法——`b-mounts-direct-stores.spec.ts:118-137` 同款装置） | TSE-01 |
 | 剪贴板落点 | 页内 hook `navigator.clipboard.writeText`（成功路径记录到 `window.__vvCopied`）；失败路径把 `navigator.clipboard` 以 getter 遮蔽为 `undefined` | TSE-03 |
@@ -148,11 +153,13 @@
    不用全局 `.vv-tree-src-badge` 计数做「零徽标」判据（多源场景下全局计数会被他源徽标污染）。
 3. **零计数断言必须先立正向基线**：TSE-04 的「徽标消失」在「源重列成功 + 源行在场」之后才做；
    TSE-05 的「`.vv-mm-probe` 零计数」以「状态列仍在」为前提成对断言。
-4. **不做「重试」按钮**：树 store 的 `listChildren` 无现成重试入口（core `TreeStore` 接口无 reload
-   语义），加它需扩 core 接口 → 遗留 L3（spec §12）。本域的恢复通道是既有的
-   「刷新当前文件」（`treeKey` 重建），不是产品新增的「重试」。
-5. **树节点级展开失败不在本域**：节点级失败（`TreeNodeRow.svelte` 的 `tree.node.loadFailed`）是
-   第二个触发点，本轮只做源级 → 遗留 L8（spec M17）。
+4. **「重试」按钮（**遗留 L3 → 已落，2026-11-29 commit c1b2926**）**：原登记「`listChildren` 无现成
+   重试入口、需扩 core 接口」被推翻——复用既有 `refreshPaths → treeKey → {#key}` 整树重建通道
+   （不扩 TreeStore 接口），源级详情块新增「重试」钮（TSE-06 钉契约）；恢复通道二选一：菜单
+   「刷新当前文件」（TSE-04）或详情块「重试」（TSE-06），同走 `treeKey` 重建。
+5. **树节点级展开失败（**遗留 L8 → 已落，2026-11-29 commit 615e150+0215f0c**）**：`TreeNodeRow`
+   侧徽标 + 行内详情 + axe 扫描态由 L8 批补齐，TSE-07 钉契约（sourceErrors 复合键
+   `${storeId}\u0000${path}` + `nodeErrorOf` helper，节点级与源级键域分野——留痕不上溢）。
 6. **详情块无 role**：`.vv-error-card--inline` 不带 role（纯文本 + 按钮）——不引入
    `aria-required-children` 风险；首次出现加 `aria-live="polite"`（读屏可达）。axe 零违规由
    A11Y 域的独立扫描态承担（Task 15），本域不重复 axe 断言。
