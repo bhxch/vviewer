@@ -114,9 +114,9 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   { file: 'apps/web/src/lib/AppShell.svelte', spec: '1407-1411', token: /KeyW/ },
   { file: 'apps/web/src/lib/WorkspaceTabsPanel.svelte', spec: '187', token: /vv-wspanel/ },
   // 错误卡（core）
-  { file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts', spec: '133-159', token: /buildErrorCard/ },
-  { file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts', spec: '162-173', token: /showErrorCard/ },
-  { file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts', spec: '192-206', token: /errorRenderer/ },
+  { file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts', spec: '136-162', token: /buildErrorCard/ },
+  { file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts', spec: '165-176', token: /showErrorCard/ },
+  { file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts', spec: '195-212', token: /errorRenderer/ },
   { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '278', token: /showErrorCard/ },
   { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '283', token: /errorCardRetryText/ },
   { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '289', token: /errorCardOpenAsText/ },
@@ -124,12 +124,12 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '295', token: /errorCardOpenAsHexText/ },
   { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '627', token: /showErrorCard/ },
   // 错误卡 i18n 注入
-  { file: 'apps/web/src/lib/viewer.ts', spec: '116-123', token: /setErrorCardTitleText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '118-125', token: /setErrorCardTitleText/ },
   { file: 'apps/web/src/lib/viewer.ts', spec: '107', token: /setRenderFailedText/ },
-  { file: 'apps/web/src/lib/viewer.ts', spec: '151-152', token: /setMarkdownDegradedCardTitleText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '153-154', token: /setMarkdownDegradedCardTitleText/ },
   {
     file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts',
-    spec: '26-131',
+    spec: '28-134',
     token: /ERROR_CARD_TITLE_DEFAULT/
   },
   // 错误卡文案目录

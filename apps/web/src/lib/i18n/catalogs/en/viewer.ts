@@ -41,6 +41,9 @@ export const messages = {
   'viewer.renderer.pptx': 'PowerPoint (text outline)',
   'viewer.renderer.hex': 'Binary',
   'viewer.renderer.archive': 'Archive',
+  // 10th key (L1 family ① extension B): errorRenderer registered label（in-package
+  // Chinese default '错误' byte-equal on the zh side）
+  'viewer.renderer.error': 'Error',
 
   // —— 打开方式候选面 ——
   'viewer.openwith.auto': 'Auto (by extension)',

@@ -21,7 +21,9 @@ export interface ErrorCardOptions {
 //
 // 范围（spec M1）：本族只收**错误卡内**的文案（标题 / meta 行片段 / 动作钮文案）。
 // **不含**渲染器注册 label（errorRenderer.label '错误'——进「打开方式」下拉与状态栏，
-// 非错误卡内文案）→ 遗留 L1「渲染器 label 族」。
+// 非错误卡内文案）→ 该 label 归「渲染器 label 族」，已键化（L1 族①扩展 B：app 侧
+// rendererLabels.ts BUILTIN_LABEL_KEYS 第 10 键 viewer.renderer.error，包内字面量
+// 保留为缺省）。
 
 const ERROR_CARD_TITLE_DEFAULT = (): string => 'Unable to preview this file';
 let errorCardTitleTextImpl: () => string = ERROR_CARD_TITLE_DEFAULT;
@@ -93,7 +95,8 @@ let errorCardOpenAsTextImpl: (label: string) => string = ERROR_CARD_OPEN_AS_DEFA
 
 /**
  * 错误卡动作钮「以 <渲染器 label> 打开」文案（label 传渲染器注册 label——**该 label
- * 属渲染器 label 族，遗留 L1**，本族只 i18n 化句式不 i18n 化 label 本体）。
+ * 属渲染器 label 族**，本族只 i18n 化句式不 i18n 化 label 本体；label 本体的键化在
+ * app 装配侧 rendererLabels.ts 完成——注册面包装 getter 派生，传入值即目录值）。
  */
 export function errorCardOpenAsText(label: string): string {
   return errorCardOpenAsTextImpl(label);
@@ -191,6 +194,9 @@ export function getHexFallbackRenderer(): Renderer | null {
 
 export const errorRenderer: Renderer = {
   id: 'error',
+  // label 包内中文缺省（L1 族①第 10 键登记）：app 侧经 rendererLabels.ts 目录键化派生
+  // 显示（zh 值逐字节等价，viewer.renderer.error），包独立消费保留本缺省；L2 门禁行级
+  // 豁免 Task 15 落。
   label: '错误',
   extensions: [],
   async render(buffer: Uint8Array, target: HTMLElement, source: FileSource, det: Detection): Promise<RenderedInstance> {

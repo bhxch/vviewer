@@ -8,6 +8,7 @@ import { codeRenderer } from '@bhxch/vviewer-render-text';
 import { htmlRenderer } from '@bhxch/vviewer-render-text/html';
 import { hexRenderer } from '@bhxch/vviewer-render-binary';
 import { markdownRenderer } from '@bhxch/vviewer-markdown';
+import { errorRenderer } from '@bhxch/vviewer-core';
 import { withLocalizedLabel } from './rendererLabels';
 import { setLocaleInternal } from './i18n/core';
 import { messages as zhViewer } from './i18n/catalogs/zh-CN/viewer';
@@ -39,6 +40,15 @@ describe('withLocalizedLabel（内置渲染器 label 的目录派生）', () => 
     expect(wrapped.label).toBe('HTML 预览');
     setLocaleInternal('en');
     expect(wrapped.label).toBe('HTML preview');
+  });
+
+  it('第 10 键（error，L1 族①扩展 B）：errorRenderer label 目录派生（zh 逐字节等价 + en 直译）', () => {
+    setLocaleInternal('zh-CN');
+    expect(withLocalizedLabel(errorRenderer).label).toBe(zhViewer['viewer.renderer.error']);
+    expect(withLocalizedLabel(errorRenderer).label).toBe('错误');
+    setLocaleInternal('en');
+    expect(withLocalizedLabel(errorRenderer).label).toBe(enViewer['viewer.renderer.error']);
+    expect(withLocalizedLabel(errorRenderer).label).toBe('Error');
   });
 
   it('未列入键表的渲染器原样返回（markdown label 本身即英文；身份不变）', () => {

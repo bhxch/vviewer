@@ -44,6 +44,9 @@ export const messages = {
   'viewer.renderer.pptx': 'PowerPoint（文本提纲）',
   'viewer.renderer.hex': '二进制',
   'viewer.renderer.archive': '压缩包',
+  // 第 10 键（L1 族①扩展 B）：errorRenderer 注册 label（core dispatch/errorRenderer.ts
+  // 包内中文缺省 '错误' 逐字节等价）
+  'viewer.renderer.error': '错误',
 
   // —— 打开方式候选面（viewer.openwith.*：状态栏浮层/MetaPanel 下拉/openWith.ts 首项）——
   'viewer.openwith.auto': '自动（按扩展名）',

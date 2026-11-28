@@ -32,7 +32,9 @@ const BUILTIN_LABEL_KEYS = {
   xlsx: 'viewer.renderer.xlsx',
   pptx: 'viewer.renderer.pptx',
   hex: 'viewer.renderer.hex',
-  archive: 'viewer.renderer.archive'
+  archive: 'viewer.renderer.archive',
+  // 第 10 键（L1 族①扩展 B）：errorRenderer 注册 label 键化——web 侧同键同表镜像
+  error: 'viewer.renderer.error'
 } as const satisfies Record<string, MessageKey>;
 
 /**

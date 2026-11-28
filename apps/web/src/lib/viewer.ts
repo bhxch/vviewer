@@ -112,7 +112,9 @@ setRenderFailedText(() => t('errors.renderFailed'));
 // 字面量逐字节等价 → zh locale 渲染输出零变化（既有 e2e 中文锚不翻）。选路失败
 // detail 的两条 seam 已废除（design 2026-11-28 Task 3/M23：产出只喂 throw）——
 // 该面改挂 dispatch 域码经 setCodedErrorText 有码缝求值（mountsSync.ts 装配段注入）。
-// 渲染器注册 label（errorRenderer.label '错误'）属渲染器 label 族（遗留 L1），不在此面。
+// 渲染器注册 label（errorRenderer.label '错误'）属渲染器 label 族，不在此面——
+// 已键化（L1 族①扩展 B：rendererLabels.ts BUILTIN_LABEL_KEYS 第 10 键
+// viewer.renderer.error，包内字面量保留为缺省）。
 setErrorCardTitleText(() => t('errors.card.title'));
 setErrorCardMetaNoExtText(() => t('errors.card.metaNoExt'));
 setErrorCardMetaExtText((ext) => t('errors.card.metaExt', { ext }));

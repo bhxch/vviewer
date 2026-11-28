@@ -33,6 +33,8 @@ export const zhCN = {
   'viewer.renderer.pptx': 'PowerPoint（文本提纲）',
   'viewer.renderer.hex': '二进制',
   'viewer.renderer.archive': '压缩包',
+  // 第 10 键（L1 族①扩展 B）：errorRenderer 注册 label（core 包内中文缺省逐字节等价）
+  'viewer.renderer.error': '错误',
 
   // notice —— 一次性反馈（顶部提示条）
   'notice.export.saved': '已导出到 {path}',

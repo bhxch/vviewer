@@ -31,7 +31,11 @@ const BUILTIN_LABEL_KEYS = {
   xlsx: 'viewer.renderer.xlsx',
   pptx: 'viewer.renderer.pptx',
   hex: 'viewer.renderer.hex',
-  archive: 'viewer.renderer.archive'
+  archive: 'viewer.renderer.archive',
+  // 第 10 键（L1 族①扩展 B，design 2026-11-28 Task 7 全量 e2e 复核裁决）：
+  // errorRenderer 注册 label '错误'（core dispatch/errorRenderer.ts，包内中文缺省）
+  // 键化——错误卡片场景的 label 同族同治。
+  error: 'viewer.renderer.error'
 } as const satisfies Record<string, MessageKey>;
 
 /**

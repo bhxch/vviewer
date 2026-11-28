@@ -30,6 +30,8 @@ export const en: EnMessages = {
   'viewer.renderer.pptx': 'PowerPoint (text outline)',
   'viewer.renderer.hex': 'Binary',
   'viewer.renderer.archive': 'Archive',
+  // 10th key (L1 family ① extension B): errorRenderer registered label（en 直译）
+  'viewer.renderer.error': 'Error',
 
   // notice
   'notice.export.saved': 'Exported to {path}',

@@ -1,15 +1,25 @@
 // errors.test.ts — L6 收官批 Task 6（design 2026-11-28 §5.1/M21/M40，plan Task 6）：
-// highlight 域码单源锚——本域仅 HighlightCanceledError 结构身份码一员（M21/M40
-// 枚举结论：client.ts 8 处 reject / core-parse.ts:220 / queries.ts:75,145 消费链
-// 终于 console + hljs 兜底，不进 DOM 错误面，英文缺省不上键；判据链钉
-// docs/e2e/code-highlight-degrade.md §7）。取消类保留类身份 + instanceof 锚。
+// highlight 域码单源锚——结构身份码 HighlightCanceledError 一员 + theme 校验族 6 码
+// （L1 Task 8/扩展 A，M21 族⑥：validateVscodeTheme/validateVscodeIconTheme 拒绝
+// reason 进 UI 错误清单上键；M21/M40 枚举结论：client.ts 8 处 reject /
+// core-parse.ts:220 / queries.ts:75,145 消费链终于 console + hljs 兜底，不进 DOM
+// 错误面，英文缺省不上键；判据链钉 docs/e2e/code-highlight-degrade.md §7）。
+// 取消类保留类身份 + instanceof 锚。
 import { describe, expect, it } from 'vitest';
 import { HighlightClient, HighlightCanceledError } from '../src/client';
 import { HIGHLIGHT_ERROR_CODES, isHighlightErrorCode } from '../src/errors';
 
 describe('highlight 码单源（src/errors.ts）', () => {
-  it('码清单 1 成员（HighlightCanceledError 结构身份码，不上键）', () => {
-    expect(HIGHLIGHT_ERROR_CODES).toEqual(['highlight.canceled']);
+  it('码清单 7 成员（HighlightCanceledError 结构身份码 + theme 校验族 6 码）', () => {
+    expect(HIGHLIGHT_ERROR_CODES).toEqual([
+      'highlight.canceled',
+      'highlight.theme-not-object',
+      'highlight.theme-name-required',
+      'highlight.theme-type-invalid',
+      'highlight.theme-empty',
+      'highlight.icon-theme-not-object',
+      'highlight.icon-theme-definitions-empty'
+    ]);
   });
 
   it('isHighlightErrorCode：清单成员命中 / 非成员与非串排除', () => {
