@@ -6,7 +6,7 @@
   import { showStatusNotice } from './openFlow.svelte';
 import { codedMessageOf } from './codedErrors';
   import { t } from './i18n/index.svelte';
-  import { sourceErrors, setSourceError, clearSourceError } from './sourceErrors.svelte';
+  import { clearSourceErrorsNotIn, clearSourceError, setSourceError, sourceErrorOf } from './sourceErrors.svelte';
   import { copyText } from './clipboard';
 
   let { sources, excludedPatterns = [], iconTree = false, onopen, onremove }: {
@@ -46,13 +46,12 @@ import { codedMessageOf } from './codedErrors';
   $effect(() => {
     const srcs = sources;
     let cancelled = false;
-    // 源被移除 → 清不在场的留痕（留痕域是陈旧徽标唯一的藏身处）。
-    // untrack：读留痕域的键不建立响应式依赖——否则「写留痕 → effect 重跑 → 再写
+    // 源被移除 → 清不在场的留痕（留痕域是陈旧徽标唯一的藏身处）。M31 复合键后
+    // 清理面按 storeId 前缀清：不在场源的源级+节点级留痕一并清（clearSourceErrorsNotIn）。
+    // untrack：遍历读留痕域的键不建立响应式依赖——否则「写留痕 → effect 重跑 → 再写
     // 留痕」成环（effect 依赖只有 sources，见 sourceErrors.svelte.ts 清除契约）
     const present = new Set(srcs.map((s) => s.store.id));
-    for (const storeId of untrack(() => Object.keys(sourceErrors))) {
-      if (!present.has(storeId)) clearSourceError(storeId);
-    }
+    untrack(() => clearSourceErrorsNotIn(present));
     Promise.all(
       srcs.map(async (src) => ({
         storeId: src.store.id,
@@ -93,13 +92,13 @@ import { codedMessageOf } from './codedErrors';
   function toggleDetail(storeId: string): void {
     const next = { ...detailOpen };
     if (next[storeId] !== undefined) delete next[storeId];
-    else next[storeId] = sourceErrors[storeId]?.at ?? Date.now();
+    else next[storeId] = sourceErrorOf(storeId)?.at ?? Date.now();
     detailOpen = next;
   }
 
   /** 该源的详情块此刻是否展开（留痕没了或换了新的一次失败 → 不展开） */
   function isDetailOpen(storeId: string): boolean {
-    const err = sourceErrors[storeId];
+    const err = sourceErrorOf(storeId);
     return err !== undefined && detailOpen[storeId] === err.at;
   }
 
@@ -112,7 +111,7 @@ import { codedMessageOf } from './codedErrors';
   /** 详情文案：复用既有目录键 tree.src.loadFailed（它是 i18n 键不是状态字段——
    *  不得当字段用；结构化诊断不在本轮，message 即拍平文案） */
   function detailText(storeId: string): string {
-    const err = sourceErrors[storeId];
+    const err = sourceErrorOf(storeId);
     if (!err) return '';
     return t('tree.src.loadFailed', { label: err.label, message: err.message });
   }
@@ -176,7 +175,7 @@ import { codedMessageOf } from './codedErrors';
         <FileIcon kind="folder" name={src.label} />
       {/if}
       <span class="vv-tree-src-label" title={src.label}>{src.label}</span>
-      {#if sourceErrors[src.storeId]}
+      {#if sourceErrorOf(src.storeId)}
         <!-- 源级错误徽标（常驻错误面 spec §7.3.3）：字形「!」+ 颜色双通道表达状态
              （不靠颜色区分，a11y 基线 A7）；徽标是 button → 键盘可达，
              aria-expanded/aria-controls 表达详情块展开态 -->
