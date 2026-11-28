@@ -279,5 +279,23 @@ export const messages = {
   'errors.md.kroki-server-no-svg': 'kroki server-side proxy failed: response has no svg',
   'errors.md.kroki-failed': 'kroki rendering failed ({lang})',
   'errors.md.kroki-official-failed': 'kroki and official server rendering failed ({lang})',
-  'errors.md.official-failed': 'Official server rendering failed ({lang})'
+  'errors.md.official-failed': 'Official server rendering failed ({lang})',
+
+  // —— highlight 域码目录（errors.highlight.*：vviewer-highlight theme-validation
+  //    6 Chinese reasons promoted to codes——design 2026-11-28 L1 Task 8/extension A，
+  //    M21 family ⑥. Code single source packages/vviewer-highlight/src/errors.ts
+  //    HIGHLIGHT_ERROR_CODES theme family; validation returns result objects rather
+  //    than throwing——reason=code + params carry the interpolation, consumed by the
+  //    two `if (!v.ok)` faces in vsixImport.ts via codedTextOf in codedErrors.ts;
+  //    en literal translations, placeholder sets match zh per key（machine-check ④）.
+  //    Structural identity code highlight.canceled stays unkeyed (cancellation is
+  //    silently dropped at every consumer; keying it would be dead weight——see the
+  //    in-package errors.ts header) ——
+  'errors.highlight.theme-not-object': 'Theme JSON must be an object',
+  'errors.highlight.theme-name-required': 'name is required and must be non-empty',
+  'errors.highlight.theme-type-invalid': 'type must be dark/light/hc-black/hc-light, got {type}',
+  'errors.highlight.theme-empty': 'colors and tokenColors: at least one must be non-empty',
+  'errors.highlight.icon-theme-not-object': 'Icon theme JSON must be an object',
+  'errors.highlight.icon-theme-definitions-empty':
+    'iconDefinitions is empty after filtering (at least one definition with a single-character fontCharacter and a complete reference is required)'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

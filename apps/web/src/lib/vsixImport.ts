@@ -10,6 +10,7 @@
  */
 import { validateVscodeIconTheme, validateVscodeTheme } from '@bhxch/vviewer-highlight';
 import { translate as t } from './i18n/core';
+import { codedTextOf } from './codedErrors';
 import { createZipStore } from '@bhxch/vviewer-render-archive/zipStore';
 import { MAX_FONT_BYTES } from './stores/fontsStore';
 import {
@@ -135,7 +136,9 @@ async function importThemeText(
   const candidate = hasName ? parsed.value : { ...rawObj, name: nameFallback };
   const v = validateVscodeTheme(candidate);
   if (!v.ok) {
-    errors.push(`${displayName}: ${v.reason}`);
+    // reason 码化（L1 族⑥）：highlight.theme-* 码经 codedTextOf 按 `errors.highlight.*`
+    // 键求值当下 locale 译文（此前包内中文 reason 裸串——en locale 混排）
+    errors.push(`${displayName}: ${codedTextOf(v.reason, v.params)}`);
     return;
   }
   const themeRec: ImportedTheme = {
@@ -262,7 +265,8 @@ async function importIconThemeText(
   const candidate = hasName ? parsed.value : { ...rawObj, name: nameFallback };
   const v = validateVscodeIconTheme(candidate);
   if (!v.ok) {
-    errors.push(`${displayName}: ${v.reason}`);
+    // reason 码化（L1 族⑥）：highlight.icon-theme-* 码经 codedTextOf 缝求值（同上）
+    errors.push(`${displayName}: ${codedTextOf(v.reason, v.params)}`);
     return;
   }
   const fonts: ImportedIconThemeFont[] = [];

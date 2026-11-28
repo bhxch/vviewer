@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import darkModern from '../assets/vscode/dark_modern.json';
 import lightModern from '../assets/vscode/light_modern.json';
 import { validateVscodeTheme, tokenColorsToThemeTable, colorsToUiVars, TEXTMATE_TO_CAPTURE } from '../src/vscode';
+import { isHighlightErrorCode } from '../src/errors';
 
 describe('validateVscodeTheme', () => {
   it('accepts dark_modern shape and normalizes hc to dark', () => {
@@ -61,6 +62,23 @@ describe('validateVscodeTheme', () => {
     expect(validateVscodeTheme({ type: 'dark' }).ok).toBe(false);
     expect(validateVscodeTheme({ name: 'x', type: 'dark' }).ok).toBe(false);
     expect(validateVscodeTheme(null).ok).toBe(false);
+  });
+  it('校验 reason 码化（L1 族⑥）：拒绝分支 reason = highlight.theme-* 码，插值走 params', () => {
+    expect(validateVscodeTheme(null)).toEqual({ ok: false, reason: 'highlight.theme-not-object' });
+    expect(validateVscodeTheme({ type: 'dark' })).toEqual({ ok: false, reason: 'highlight.theme-name-required' });
+    expect(
+      validateVscodeTheme({ name: 'x', type: 'bogus', colors: { 'editor.background': '#111111' } })
+    ).toEqual({ ok: false, reason: 'highlight.theme-type-invalid', params: { type: 'bogus' } });
+    expect(validateVscodeTheme({ name: 'x', type: 'dark' })).toEqual({ ok: false, reason: 'highlight.theme-empty' });
+    // 码身份：theme 族并入域清单（isHighlightErrorCode 覆盖 theme 族）
+    for (const code of [
+      'highlight.theme-not-object',
+      'highlight.theme-name-required',
+      'highlight.theme-type-invalid',
+      'highlight.theme-empty'
+    ]) {
+      expect(isHighlightErrorCode(code)).toBe(true);
+    }
   });
 });
 

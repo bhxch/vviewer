@@ -323,5 +323,20 @@ export const messages = {
   'errors.md.kroki-server-no-svg': 'kroki 服务端代发失败：响应缺 svg',
   'errors.md.kroki-failed': 'kroki 渲染失败（{lang}）',
   'errors.md.kroki-official-failed': 'kroki 与官方服务器渲染失败（{lang}）',
-  'errors.md.official-failed': '官方服务器渲染失败（{lang}）'
+  'errors.md.official-failed': '官方服务器渲染失败（{lang}）',
+
+  // —— highlight 域码目录（errors.highlight.*：vviewer-highlight 包主题校验 6 处中文
+  //    reason 码上行——design 2026-11-28 L1 Task 8/扩展 A，M21 族⑥。码单源
+  //    packages/vviewer-highlight/src/errors.ts HIGHLIGHT_ERROR_CODES theme 校验族；
+  //    校验结果对象非 throw——reason=码 + params 承载插值，消费面 vsixImport.ts 两处
+  //    `if (!v.ok)` 经 codedErrors.ts codedTextOf 求值。zh 值 = 包内被替换原中文串
+  //    逐字节等价，插值 → {param} 占位。结构身份码 highlight.canceled 不上键（取消
+  //    错误全消费点静默丢弃，上键即虚胖——见包内 errors.ts 头注）——
+  'errors.highlight.theme-not-object': '主题 JSON 须为对象',
+  'errors.highlight.theme-name-required': 'name 必填且非空',
+  'errors.highlight.theme-type-invalid': 'type 须为 dark/light/hc-black/hc-light，收到 {type}',
+  'errors.highlight.theme-empty': 'colors 与 tokenColors 至少其一非空',
+  'errors.highlight.icon-theme-not-object': '图标主题 JSON 须为对象',
+  'errors.highlight.icon-theme-definitions-empty':
+    'iconDefinitions 过滤后为空（须至少一个 fontCharacter 单字符且引用完整的定义）'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

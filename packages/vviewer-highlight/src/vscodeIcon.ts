@@ -9,6 +9,8 @@
  * > languageIds 反向表 > _file 回退的优先级匹配）。纯函数、无 IO、零依赖。
  */
 
+import { themeValidateFailure, type ThemeValidateFailure } from './errors';
+
 /**
  * 合法色值白名单——整份复制自 vscode.ts 的 COLOR_VALUE_RE（其刻意保持模块私有，
  * 不为共享而改既有导出面；正则为冻结形态白名单无漂移空间，改动时两处须同步，
@@ -322,16 +324,21 @@ function sanitizeIconTheme(raw: unknown): { theme: NormalizedIconTheme; definiti
  * validateVscodeTheme——坏定义/坏 src/悬空引用逐条剔除）。name 缺省不拒：官方
  * 图标主题 JSON 无 name 键（显示名在包元数据，Task 3 侧并入）。1MB 体积闸与
  * 解包在导入层（Task 3），此处只管形状。
+ *
+ * 拒绝分支 reason 码化（design 2026-11-28 L1 Task 8/扩展 A，M21 族⑥）：两码经
+ * themeValidateFailure 产出（码单源 errors.ts HIGHLIGHT_ERROR_CODES），消费面
+ * apps/web vsixImport.ts 按 `errors.highlight.*` 键求值译文——包内中文 reason
+ * 上行清零，en locale 不再混排。
  */
 export function validateVscodeIconTheme(
   raw: unknown,
-): { ok: true; theme: NormalizedIconTheme } | { ok: false; reason: string } {
+): { ok: true; theme: NormalizedIconTheme } | ThemeValidateFailure {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { ok: false, reason: '图标主题 JSON 须为对象' };
+    return themeValidateFailure('highlight.icon-theme-not-object');
   }
   const { theme, definitionCount } = sanitizeIconTheme(raw);
   if (definitionCount === 0) {
-    return { ok: false, reason: 'iconDefinitions 过滤后为空（须至少一个 fontCharacter 单字符且引用完整的定义）' };
+    return themeValidateFailure('highlight.icon-theme-definitions-empty');
   }
   return { ok: true, theme };
 }

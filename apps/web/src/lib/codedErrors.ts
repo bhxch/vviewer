@@ -26,3 +26,18 @@ export function codedMessageOf(err: unknown): string {
   }
   return errorMessageOf(err);
 }
+
+/**
+ * 有码结果 → 用户文案（design 2026-11-28 L1 Task 8/扩展 A，theme 校验 reason 族）：
+ * 非 Error 的码化失败结果（highlight validateVscodeTheme/validateVscodeIconTheme 的
+ * `{ ok: false, reason, params }`）求值 helper——codedMessageOf 同款 tLoose 缝
+ * （键 = `errors.${reason}` 派生）；键缺回落码本体（可发现，不静默空串）。
+ */
+export function codedTextOf(code: string, params?: Record<string, string | number>): string {
+  try {
+    return tLoose(`errors.${code}`, params);
+  } catch {
+    // 键缺：translate 未知 key 抛错 → 回落码本体
+    return code;
+  }
+}

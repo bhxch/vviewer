@@ -65,6 +65,13 @@ describe('validateVscodeIconTheme', () => {
     expect(validateVscodeIconTheme({ iconDefinitions: { bad: { fontCharacter: 'ab' } } }).ok).toBe(false);
   });
 
+  it('②′ 校验 reason 码化（L1 族⑥）：拒绝分支 reason = highlight.icon-theme-* 码', () => {
+    expect(validateVscodeIconTheme(null)).toEqual({ ok: false, reason: 'highlight.icon-theme-not-object' });
+    expect(
+      validateVscodeIconTheme({ iconDefinitions: { bad: { fontCharacter: 'ab' } } })
+    ).toEqual({ ok: false, reason: 'highlight.icon-theme-definitions-empty' });
+  });
+
   it('③ fontColor 非法色值剔该定义（COLOR_VALUE_RE 同口径），合法定义保留', () => {
     const t = ok(
       validateVscodeIconTheme({

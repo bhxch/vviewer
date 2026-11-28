@@ -215,5 +215,15 @@ export const en: EnMessages = {
   'errors.md.kroki-server-no-svg': 'kroki server-side proxy failed: response has no svg',
   'errors.md.kroki-failed': 'kroki rendering failed ({lang})',
   'errors.md.kroki-official-failed': 'kroki and official server rendering failed ({lang})',
-  'errors.md.official-failed': 'Official server rendering failed ({lang})'
+  'errors.md.official-failed': 'Official server rendering failed ({lang})',
+
+  // —— highlight 域码目录（en 直译；键集/占位符与 zh 侧一致，扩展 i18n 机检锁；
+  //    码单源 packages/vviewer-highlight/src/errors.ts theme 校验族）——
+  'errors.highlight.theme-not-object': 'Theme JSON must be an object',
+  'errors.highlight.theme-name-required': 'name is required and must be non-empty',
+  'errors.highlight.theme-type-invalid': 'type must be dark/light/hc-black/hc-light, got {type}',
+  'errors.highlight.theme-empty': 'colors and tokenColors: at least one must be non-empty',
+  'errors.highlight.icon-theme-not-object': 'Icon theme JSON must be an object',
+  'errors.highlight.icon-theme-definitions-empty':
+    'iconDefinitions is empty after filtering (at least one definition with a single-character fontCharacter and a complete reference is required)'
 };

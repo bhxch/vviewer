@@ -53,7 +53,14 @@ export {
   type VirtualQueries,
 } from './core-parse';
 export { HighlightClient, HighlightCanceledError } from './client';
-export { HIGHLIGHT_ERROR_CODES, isHighlightErrorCode, type HighlightErrorCode } from './errors';
+export {
+  HIGHLIGHT_ERROR_CODES,
+  isHighlightErrorCode,
+  themeValidateFailure,
+  type HighlightErrorCode,
+  type ThemeValidateErrorCode,
+  type ThemeValidateFailure
+} from './errors';
 export {
   colorsToUiVars,
   TEXTMATE_TO_CAPTURE,

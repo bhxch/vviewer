@@ -4,7 +4,7 @@
 // 注意：fake-indexeddb 的 'vviewer' 库在本文件内持久，故 v1 升版迁移用例
 // 必须最先声明执行（后续用例再开新版时不再触发 upgrade）。
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import {
   deleteTheme,
@@ -15,6 +15,7 @@ import {
   type ImportedTheme
 } from './stores/session';
 import { MAX_FONT_BYTES } from './stores/fontsStore';
+import { setLocaleInternal } from './i18n/core';
 import { importIconThemeFiles, importThemeFiles, listVsixThemes, MAX_THEME_JSON_BYTES } from './vsixImport';
 
 const NIGHT_OWL = JSON.stringify({
@@ -186,6 +187,30 @@ describe('importThemeFiles', () => {
     expect(errors.length).toBe(2);
     expect(errors[0]).toContain('bad.json');
     expect(errors[1]).toContain('readme.txt');
+  });
+
+  describe('校验拒绝 reason 码化译文缝（L1 族⑥）', () => {
+    afterEach(() => {
+      setLocaleInternal('zh-CN'); // 回落文件缺省 locale，不污染后续用例
+    });
+
+    it('zh 译文与包内被替换中文逐字节等价', async () => {
+      setLocaleInternal('zh-CN');
+      const badType = JSON.stringify({ name: 'BadType', type: 'bogus', colors: { 'editor.background': '#111111' } });
+      const { imported, errors } = await importThemeFiles([new File([badType], 'bad-type.json')]);
+      expect(imported).toEqual([]);
+      expect(errors.length).toBe(1);
+      expect(errors[0]).toBe('bad-type.json: type 须为 dark/light/hc-black/hc-light，收到 bogus');
+    });
+
+    it('en locale 下英文文案（此前裸中文串）', async () => {
+      setLocaleInternal('en');
+      const badType = JSON.stringify({ name: 'BadType', type: 'bogus', colors: { 'editor.background': '#111111' } });
+      const { imported, errors } = await importThemeFiles([new File([badType], 'bad-type.json')]);
+      expect(imported).toEqual([]);
+      expect(errors.length).toBe(1);
+      expect(errors[0]).toBe('bad-type.json: type must be dark/light/hc-black/hc-light, got bogus');
+    });
   });
 });
 

@@ -7,6 +7,7 @@
  * applyAppearance（Task 2）与导入管线（Task 3）复用。
  */
 import type { ThemeTable } from './theme';
+import { themeValidateFailure, type ThemeValidateFailure } from './errors';
 
 /** VSCode 主题 JSON 的宽松形态（导入文件不可信，字段均可缺省）。 */
 export interface VscodeThemeJson {
@@ -73,24 +74,29 @@ function sanitizeTokenColors(tokenColors: unknown): VscodeThemeJson['tokenColors
  * colors/tokenColors 至少其一「过滤后」非空——色值不在白名单的 colors 键逐键剔除、
  * foreground 不合法的 tokenColors 规则整条跳过（容错优先，坏值不炸整个主题），
  * 过滤后两手全空才拒绝。1MB 体积闸与解包在导入层（Task 3），此处只管形状。
+ *
+ * 拒绝分支 reason 码化（design 2026-11-28 L1 Task 8/扩展 A，M21 族⑥）：四码经
+ * themeValidateFailure 产出（码单源 errors.ts HIGHLIGHT_ERROR_CODES），消费面
+ * apps/web vsixImport.ts 按 `errors.highlight.*` 键求值译文——包内中文 reason 上行
+ * 清零，en locale 不再混排。
  */
 export function validateVscodeTheme(
   raw: unknown,
-): { ok: true; theme: VscodeThemeJson & { name: string; kind: 'dark' | 'light' } } | { ok: false; reason: string } {
+): { ok: true; theme: VscodeThemeJson & { name: string; kind: 'dark' | 'light' } } | ThemeValidateFailure {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { ok: false, reason: '主题 JSON 须为对象' };
+    return themeValidateFailure('highlight.theme-not-object');
   }
   const theme = raw as VscodeThemeJson;
   if (typeof theme.name !== 'string' || theme.name.trim() === '') {
-    return { ok: false, reason: 'name 必填且非空' };
+    return themeValidateFailure('highlight.theme-name-required');
   }
   if (theme.type !== undefined && !THEME_TYPES.has(theme.type)) {
-    return { ok: false, reason: `type 须为 dark/light/hc-black/hc-light，收到 ${String(theme.type)}` };
+    return themeValidateFailure('highlight.theme-type-invalid', { type: String(theme.type) });
   }
   const colors = sanitizeColors(theme.colors);
   const tokenColors = sanitizeTokenColors(theme.tokenColors);
   if (Object.keys(colors).length === 0 && (tokenColors ?? []).length === 0) {
-    return { ok: false, reason: 'colors 与 tokenColors 至少其一非空' };
+    return themeValidateFailure('highlight.theme-empty');
   }
   return { ok: true, theme: { ...theme, name: theme.name, kind: themeKind(theme), colors, tokenColors } };
 }
