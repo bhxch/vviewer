@@ -106,13 +106,13 @@
   }
 
   /**
-   * 详情块 id（徽标 aria-controls 指向它）：storeId + path 两段各自 encodeURIComponent
-   * 后以 '-' 拼接——递归组件内每实例恰一节点，path 在 store 内唯一 → id 唯一；编码
-   * 兼消毒：文件名可含空格等非法 id 字符，encodeURIComponent 全量转义（'-' 不在
-   * 产物字符集 → 拼接可逆不碰撞）。稳定标识符，非显示串（frontend-conventions §3.3）
+   * 详情块 id（徽标 aria-controls 指向它）：storeId + path 各段 encodeURIComponent 后以 ':' 拼接——encodeURIComponent 产物字符集（字母数字、-_.!~*'()、%XX 十六进制转义）中 ':' 必被编码为 %3A 而 '-' 恰好保留不编码（fix round 1 清偿：裸 '-' 拼接可碰撞——store `a` + path `b-c` ≡ store `a-b` + path `c`，同一棵树多本地目录源可共存）
+   * → 两段内均无裸 ':'，id 中裸 ':' 恰为分隔符一枚 → 按 ':' 切分、逐段 decodeURIComponent 可逆还原，拼接数学可逆不碰撞
+   * 递归组件每实例恰一节点、path 在 store 内唯一 → id 唯一
+   * 编码兼消毒：文件名可含空格等非法 id 字符。稳定标识符，非显示串（frontend-conventions §3.3）
    */
   function detailId(): string {
-    return `vv-tree-node-detail-${encodeURIComponent(store.id)}-${encodeURIComponent(node.path)}`;
+    return `vv-tree-node-detail-${encodeURIComponent(store.id)}:${encodeURIComponent(node.path)}`;
   }
 
   /** 详情文案：复用既有目录键 tree.node.loadFailed（状态栏提示与详情同源同键——

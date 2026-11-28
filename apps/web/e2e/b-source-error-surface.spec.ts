@@ -63,8 +63,10 @@ import { waitAppMounted } from './helpers';
  *   showStatusNotice 保留 :87 + setNodeError 常驻留痕 :91（L8 Task 18），expanded
  *   回滚保留 :92；成功路径 clearNodeError 清该节点留痕 :78（清除契约））、
  *   :174-199（节点行徽标 button `.vv-tree-node-badge` :174-184：字形「!」+
- *   aria-expanded/controls，id 由 storeId+path encodeURIComponent 派生——递归
- *   组件内唯一 + 文件名非法 id 字符消毒）+ 行内详情块 `.vv-error-card--inline`
+ *   aria-expanded/controls，id 由 storeId+path 各段 encodeURIComponent 后以 ':' 拼
+ *   接（':' 必编码 %3A 而 '-' 恰保留不编码——裸 '-' 分隔可碰撞，fix round 1 清偿；
+ *   ':' 分隔段内无裸 ':' → 裸 ':' 恰为分隔符一枚、切分可逆不碰撞；兼消毒文件名
+ *   非法 id 字符））+ 行内详情块 `.vv-error-card--inline`
  *   :185-199（li 子元素、aria-live=polite；actions 段仅「复制详情」——节点级
  *   重试 = 折叠后重新展开，天然重触发，不设独立重试钮））；
  * - apps/web/src/lib/MountsManager.svelte:378-384（行内「测试」→ probeRecord）、
@@ -655,11 +657,17 @@ test.describe('b-source-error-surface 源级/节点级错误留痕域', () => {
     // 详情块是节点行 li 的子元素（与源级「详情块是源行子元素」同构）
     const parentIsNodeLi = await detail.evaluate((el) => el.parentElement?.tagName === 'LI');
     expect(parentIsNodeLi).toBe(true);
-    // 徽标 aria-controls 指向详情块 id（id 由 storeId+path 派生——递归组件内唯一）
+    // 徽标 aria-controls 指向详情块 id；id 分段形态钉住（fix round 1）：':' 分隔——
+    // encodeURIComponent 产物段内无裸 ':'（':' 必编码 %3A）→ id 中裸 ':' 计数恰 1
+    // 即分隔符，path 段精确 = ':sub'；裸 '-' 分隔的可碰撞形态（store `a`+path `b-c`
+    // ≡ store `a-b`+path `c`）由此断言钉死不再回归
     const controls = await badge.getAttribute('aria-controls');
     const detailId = await detail.getAttribute('id');
     expect(controls).toBe(detailId);
-    expect(detailId).toContain('sub');
+    expect(detailId).not.toBeNull();
+    expect(detailId!.startsWith('vv-tree-node-detail-')).toBe(true);
+    expect((detailId!.match(/:/g) ?? []).length).toBe(1);
+    expect(detailId!.endsWith(':sub')).toBe(true);
     // 节点级**零重试钮**（裁决钉明：重试 = 折叠后重新展开——children 保持 null，
     // toggle 再入加载分支天然重触发 listChildren；防未来误加重试钮绕过天然通道）。
     // actions 段恰一个动作钮（复制详情——复用 tree.src.detail 系文案键）
