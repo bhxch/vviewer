@@ -207,5 +207,28 @@ export const messages = {
   'errors.compute.capture-index-out-of-range': '远程高亮响应捕获索引越界: {index}',
   'errors.search.invalid-regex': '无效正则表达式: {query}',
   'errors.search.http-failed': '服务器搜索失败: HTTP {status}',
-  'errors.search.no-stream': '服务器搜索响应无内容流'
+  'errors.search.no-stream': '服务器搜索响应无内容流',
+
+  // —— text 域码目录（errors.text.*：render-text 包 22 处中文 throw 码上行——design
+  //    2026-11-28 L6 Task 4/M23。码单源 packages/vviewer-render-text/src/errors.ts
+  //    TEXT_ERROR_CODES 15 码；求值缝 = core dispatch/errors.ts setCodedErrorText
+  //    （mountsSync.ts 注入 tLoose）。zh 值 = 包内被替换原中文串逐字节等价，插值 →
+  //    {param} 占位（同语义校验共码的模块前缀差异经 {label} params 承载，s3.http-failed
+  //    先例）。降级卡/图表失败卡上屏句式缝（errors.card.degraded*/diagram*）不在本批，
+  //    仍走各自 setter 缝）——
+  'errors.text.block-size-invalid': '{label}：blockSize 须为正整数，收到 {blockSize}',
+  'errors.text.max-blocks-invalid': '{label}：maxBlocks 须为正整数，收到 {maxBlocks}',
+  'errors.text.block-out-of-range': 'blockStream：块 {index} 超出全量底座（{size} 字节）',
+  'errors.text.block-not-ready': 'blockStream：块 {index} 未就绪（block(i) 前须先 ensureBlock(i)）',
+  'errors.text.block-short-read': 'blockStream：块 {index} 读取返回 {got} 字节，不足 {expected}（size 已知来源的短读违约）',
+  'errors.text.block-index-invalid': 'blockStream：块下标须为非负整数，收到 {index}',
+  'errors.text.block-beyond-end': 'blockStream：块 {index} 超出末块（size {size} 共 {blocks} 块）',
+  'errors.text.block-past-eof': 'blockStream：文件已在块 {lastBlock} 结束（短读确认），块 {index} 不存在',
+  'errors.text.code-max-line-bytes-invalid': 'createCodeIndex：maxLineBytes 须为正整数或 Infinity，收到 {maxLineBytes}',
+  'errors.text.jsonl-max-line-bytes-invalid': 'createJsonlIndex：maxLineBytes 须为正整数，收到 {maxLineBytes}',
+  'errors.text.index-state-invalid': '{label}：state 非本模块产物（缺内部扫描状态）',
+  'errors.text.diagram-server-no-svg': '服务端图表渲染失败：响应缺 svg',
+  'errors.text.diagram-kroki-no-svg': 'kroki 服务端代发失败：响应缺 svg',
+  'errors.text.diagram-empty-result': '图表引擎返回空结果',
+  'errors.text.diagram-type-unknown': 'diagramFile: 映射表类型 "{type}" 不在 diagram 注册表'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

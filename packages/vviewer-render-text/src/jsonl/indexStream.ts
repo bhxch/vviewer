@@ -20,6 +20,8 @@
  * UTF-8 多字节字符跨块无影响——字节扫描不解码，行边界（终结符）恒为单字节 ASCII。
  */
 
+import { textError } from '../errors';
+
 /** jsonlIndex 公共索引状态（Produces 契约）：offsets/lengths 平行数组按产出序 */
 export interface JsonlIndexState {
   /** 行起始字节偏移（相对文件头；行内容不含终结符） */
@@ -72,7 +74,7 @@ function commitLine(state: JsonlIndexState, scan: IndexScanState): void {
 
 export function createJsonlIndex(maxLineBytes: number): JsonlIndexState {
   if (!Number.isInteger(maxLineBytes) || maxLineBytes <= 0) {
-    throw new Error(`createJsonlIndex：maxLineBytes 须为正整数，收到 ${maxLineBytes}`);
+    throw textError('text.jsonl-max-line-bytes-invalid', { maxLineBytes });
   }
   const state: JsonlIndexState = {
     offsets: [],
@@ -93,7 +95,7 @@ export function createJsonlIndex(maxLineBytes: number): JsonlIndexState {
  */
 export function advanceJsonlIndex(state: JsonlIndexState, chunk: Uint8Array): void {
   const scan = internals.get(state);
-  if (scan === undefined) throw new Error('advanceJsonlIndex：state 非本模块产物（缺内部扫描状态）');
+  if (scan === undefined) throw textError('text.index-state-invalid', { label: 'advanceJsonlIndex' });
   for (let i = 0; i < chunk.length; i++) {
     const b = chunk[i]!;
     if (scan.prevCr) {
@@ -122,7 +124,7 @@ export function advanceJsonlIndex(state: JsonlIndexState, chunk: Uint8Array): vo
  */
 export function finishJsonlIndex(state: JsonlIndexState): void {
   const scan = internals.get(state);
-  if (scan === undefined) throw new Error('finishJsonlIndex：state 非本模块产物（缺内部扫描状态）');
+  if (scan === undefined) throw textError('text.index-state-invalid', { label: 'finishJsonlIndex' });
   commitLine(state, scan);
   state.atEnd = true;
 }

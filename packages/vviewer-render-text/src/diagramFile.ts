@@ -34,6 +34,8 @@ import { getDiagramOptions, type DiagramRenderOptions } from '@bhxch/vviewer-mar
 import { sanitizeDiagramFragment } from '@bhxch/vviewer-sanitize';
 import { renderCode, type RenderCodeHandle } from './code';
 import { decodeText } from './decodeText';
+import { textError } from './errors';
+import { errorMessageOf } from '@bhxch/vviewer-core';
 
 /**
  * Task 4/5 注入缝：server 模式单图渲染的远端调用通道。同源 computeRouter 缝、执行器
@@ -148,9 +150,16 @@ function resolveEffectiveMode(diagram: DiagramType, dOpts: DiagramRenderOptions 
   return 'source';
 }
 
-/** 降级/失败原因文本（Error message 优先，其余 String 化）。 */
+/**
+ * 降级/失败原因文本（design 2026-11-28 L6 M39 同款消费面升级）：有码错误经 core
+ * errorMessageOf 求值（生产面双端已注入 setCodedErrorText 缝 → `errors.text.*`
+ * 目录值；测试/独立消费面无缝回落 message = code）——否则码化后 err.message 直上屏
+ * 会裸显 code（zh 面文案漂移）。非码错误取 message 链与原实现同语义（Error 取
+ * message；普通对象取 message / JSON 序列化，较原 String() 的 [object Object] 更
+ * 可诊断，Task 2 树面 catch 升级同口径）。
+ */
 function reasonText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  return errorMessageOf(e);
 }
 
 /** server/kroki-server 响应形状守卫（md 管线同款：svg 必须为非空 string）。 */
@@ -389,7 +398,7 @@ async function renderDiagramFileBuffer(
       method: 'POST',
       body: { lang: diagram.id, source: text }
     });
-    if (!isSvgPayload(data)) throw new Error('服务端图表渲染失败：响应缺 svg');
+    if (!isSvgPayload(data)) throw textError('text.diagram-server-no-svg');
     return sanitizeDiagramFragment(doc, data.svg);
   }
 
@@ -399,7 +408,7 @@ async function renderDiagramFileBuffer(
       method: 'POST',
       body: { lang: diagram.krokiType, source: text }
     });
-    if (!isSvgPayload(data)) throw new Error('kroki 服务端代发失败：响应缺 svg');
+    if (!isSvgPayload(data)) throw textError('text.diagram-kroki-no-svg');
     return sanitizeDiagramFragment(doc, data.svg);
   }
 
@@ -410,7 +419,7 @@ async function renderDiagramFileBuffer(
       renderer: dOpts?.rendererOf?.(diagram.id),
       host: dOpts?.cdnEnginesHost
     });
-    if (!html) throw new Error('图表引擎返回空结果');
+    if (!html) throw textError('text.diagram-empty-result');
     return sanitizeDiagramFragment(doc, html);
   }
 
@@ -651,7 +660,7 @@ async function renderDiagramFileBuffer(
 export function createDiagramFileRenderers(opts: DiagramFileRenderOpts): Renderer[] {
   return Object.entries(DIAGRAM_FILE_EXTS).map(([type, extensions]) => {
     const diagram = resolveDiagramType(type);
-    if (!diagram) throw new Error(`diagramFile: 映射表类型 "${type}" 不在 diagram 注册表`);
+    if (!diagram) throw textError('text.diagram-type-unknown', { type });
     return {
       id: `diagram-${type}`,
       label: DIAGRAM_LABELS[diagram.id] ?? diagram.id,

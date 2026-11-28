@@ -27,6 +27,7 @@
 // 不回退），atEnd 由 nextBlock 推导、head 预置末块（可短）同作 EOF 证据（fix
 // round 1 F1 disjunct）、shortSeen 一经置位锁存——逐出与重拉均不翻转 EOF 事实。
 import type { StreamCtx } from '@bhxch/vviewer-core';
+import { textError } from './errors';
 
 /**
  * 流式尺寸防线（spec §4.3 防线换代）：流式渲染器索引/块表常驻内存的统一上限口径，
@@ -97,11 +98,11 @@ export function createBlockStream(
   opts?: BlockStreamOptions
 ): BlockStream {
   if (!Number.isInteger(blockSize) || blockSize <= 0) {
-    throw new Error(`blockStream：blockSize 须为正整数，收到 ${blockSize}`);
+    throw textError('text.block-size-invalid', { label: 'blockStream', blockSize });
   }
   const maxBlocks = opts?.maxBlocks;
   if (maxBlocks !== undefined && (!Number.isInteger(maxBlocks) || maxBlocks < 1)) {
-    throw new Error(`blockStream：maxBlocks 须为正整数，收到 ${maxBlocks}`);
+    throw textError('text.max-blocks-invalid', { label: 'blockStream', maxBlocks });
   }
   // 流式硬化 Task 2：构造期取消信号——透传给每次 ctx.read（fetchBlock 与 200-回退
   // 全量重取），abort reject 走 ctx.read 契约（AbortError）经既有失败清理路径原样上抛
@@ -153,12 +154,12 @@ export function createBlockStream(
     const full = fullData;
     if (full !== null) {
       if (i < 0 || i * blockSize >= full.length) {
-        throw new Error(`blockStream：块 ${i} 超出全量底座（${full.length} 字节）`);
+        throw textError('text.block-out-of-range', { index: i, size: full.length });
       }
       return full.subarray(i * blockSize, (i + 1) * blockSize);
     }
     const b = blocks.get(i);
-    if (b === undefined) throw new Error(`blockStream：块 ${i} 未就绪（block(i) 前须先 ensureBlock(i)）`);
+    if (b === undefined) throw textError('text.block-not-ready', { index: i });
     touch(i);
     return b;
   };
@@ -196,7 +197,7 @@ export function createBlockStream(
       if (chunk.length < cap) {
         // size 已知来源按 ByteRange 契约精确返回（EOF 已由端点钳制表达）：
         // 短读 = 读闭包违约（文件可能在读取中途收缩），宁败勿静默截断（hexSource 同口径）
-        throw new Error(`blockStream：块 ${i} 读取返回 ${chunk.length} 字节，不足 ${cap}（size 已知来源的短读违约）`);
+        throw textError('text.block-short-read', { index: i, got: chunk.length, expected: cap });
       }
     } else {
       // 单调确认（LRU 重拉安全）：重拉已确认区间时不得回退 confirmed——末次短读
@@ -238,15 +239,16 @@ export function createBlockStream(
 
   const ensureBlock = async (i: number): Promise<Uint8Array<ArrayBuffer>> => {
     if (!Number.isInteger(i) || i < 0) {
-      throw new Error(`blockStream：块下标须为非负整数，收到 ${i}`);
+      throw textError('text.block-index-invalid', { index: i });
     }
     if (fullData !== null) return block(i); // 全量底座：一切块已就绪，零 IO
-    if (i >= blockCount) {
-      throw new Error(`blockStream：块 ${i} 超出末块（size ${ctx.size} 共 ${blockCount} 块）`);
+    if (sizeKnown && i >= blockCount) {
+      // sizeKnown 别名窄化 ctx.size 为 number（!sizeKnown 时 blockCount=Infinity 本支不可达）
+      throw textError('text.block-beyond-end', { index: i, size: ctx.size, blocks: blockCount });
     }
     if (shortSeen && i >= nextBlock) {
       // EOF 已在既往探测中确认：nextBlock 之前的块仍在，之后不存在
-      throw new Error(`blockStream：文件已在块 ${nextBlock - 1} 结束（短读确认），块 ${i} 不存在`);
+      throw textError('text.block-past-eof', { lastBlock: nextBlock - 1, index: i });
     }
     // 按序推进（不跳读）：逐块 await——后一块的合法性依赖前一块未短读。
     // 原子性（fix round 1）：推进在 ensureOne 内与 fetch 成功绑定——read 失败
@@ -259,7 +261,7 @@ export function createBlockStream(
       await ensureOne(nextBlock);
       if (fullData !== null) return block(i); // 途中 200-回退：直接切全量切片
       if (shortSeen && nextBlock - 1 < i) {
-        throw new Error(`blockStream：文件已在块 ${nextBlock - 1} 结束（短读确认），块 ${i} 不存在`);
+        throw textError('text.block-past-eof', { lastBlock: nextBlock - 1, index: i });
       }
     }
     if (!blocks.has(i)) {
@@ -289,7 +291,7 @@ export function createBlockStream(
    */
   const prefetchThrough = async (lastBlock: number): Promise<void> => {
     if (!Number.isInteger(lastBlock) || lastBlock < 0) {
-      throw new Error(`blockStream：块下标须为非负整数，收到 ${lastBlock}`);
+      throw textError('text.block-index-invalid', { index: lastBlock });
     }
     if (fullData !== null) return; // 全量底座：一切块已就绪，零 IO
     if (!sizeKnown) {

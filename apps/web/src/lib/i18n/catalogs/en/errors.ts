@@ -179,5 +179,23 @@ export const messages = {
   'errors.compute.capture-index-out-of-range': 'Remote highlight response capture index out of range: {index}',
   'errors.search.invalid-regex': 'Invalid regular expression: {query}',
   'errors.search.http-failed': 'Server search failed: HTTP {status}',
-  'errors.search.no-stream': 'Server search response has no content stream'
+  'errors.search.no-stream': 'Server search response has no content stream',
+
+  // —— text 域码目录（errors.text.*：render-text 包 throw 链码上行——design
+  //    2026-11-28 L6 Task 4/M23；en 值由 zh 值直译，占位符与 zh 逐键相等）——
+  'errors.text.block-size-invalid': '{label}: blockSize must be a positive integer, got {blockSize}',
+  'errors.text.max-blocks-invalid': '{label}: maxBlocks must be a positive integer, got {maxBlocks}',
+  'errors.text.block-out-of-range': 'blockStream: block {index} exceeds the full base ({size} bytes)',
+  'errors.text.block-not-ready': 'blockStream: block {index} is not ready (call ensureBlock(i) before block(i))',
+  'errors.text.block-short-read': 'blockStream: block {index} read returned {got} bytes, short of {expected} (short-read violation from a size-known source)',
+  'errors.text.block-index-invalid': 'blockStream: block index must be a non-negative integer, got {index}',
+  'errors.text.block-beyond-end': 'blockStream: block {index} is beyond the last block (size {size}, {blocks} blocks in total)',
+  'errors.text.block-past-eof': 'blockStream: file already ended at block {lastBlock} (short read confirmed), block {index} does not exist',
+  'errors.text.code-max-line-bytes-invalid': 'createCodeIndex: maxLineBytes must be a positive integer or Infinity, got {maxLineBytes}',
+  'errors.text.jsonl-max-line-bytes-invalid': 'createJsonlIndex: maxLineBytes must be a positive integer, got {maxLineBytes}',
+  'errors.text.index-state-invalid': '{label}: state was not produced by this module (missing internal scan state)',
+  'errors.text.diagram-server-no-svg': 'Server-side diagram render failed: response has no svg',
+  'errors.text.diagram-kroki-no-svg': 'Kroki server-side relay failed: response has no svg',
+  'errors.text.diagram-empty-result': 'Diagram engine returned an empty result',
+  'errors.text.diagram-type-unknown': 'diagramFile: mapping type "{type}" is not in the diagram registry'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

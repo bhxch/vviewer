@@ -17,6 +17,8 @@
  * 时由取数方抛错/重拉，本模块不管驻留性（BlockStream has/ensureBlock 把关面）。
  */
 
+import { textError } from './errors';
+
 /** 块解码缓存条目：块文本 + 前缀解码游标（walkByte 恒为字符边界——只落行首/行尾） */
 export interface BlockTextEntry {
   text: string;
@@ -55,10 +57,10 @@ const LINE_DECODER = new TextDecoder('utf-8', { fatal: false });
 export function createTextWindow(opts: TextWindowOptions): TextWindow {
   const { blockSize, maxBlocks, blockAt } = opts;
   if (!Number.isInteger(blockSize) || blockSize <= 0) {
-    throw new Error(`textWindow：blockSize 须为正整数，收到 ${blockSize}`);
+    throw textError('text.block-size-invalid', { label: 'textWindow', blockSize });
   }
   if (!Number.isInteger(maxBlocks) || maxBlocks < 1) {
-    throw new Error(`textWindow：maxBlocks 须为正整数，收到 ${maxBlocks}`);
+    throw textError('text.max-blocks-invalid', { label: 'textWindow', maxBlocks });
   }
 
   // 块解码缓存：blockIndex → 块文本 + 前缀解码游标，LRU 上限 maxBlocks（jsonl

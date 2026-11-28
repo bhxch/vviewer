@@ -92,7 +92,7 @@ describe('createBlockStream', () => {
     expect(last).toEqual(data.slice(8, 10)); // 短于 blockSize → EOF
     expect(bs.atEnd()).toBe(true);
     expect(bs.confirmedBytes).toBe(10);
-    await expect(bs.ensureBlock(3)).rejects.toThrow(/块 3/); // 末块之后无块
+    await expect(bs.ensureBlock(3)).rejects.toThrow(/block-past-eof/); // 末块之后无块
   });
 
   it('④ 逐块顺序推进：ensureBlock(2) 前置拉 0/1；已确认块不再重拉', async () => {
@@ -179,7 +179,7 @@ describe('createBlockStream', () => {
     const calls: RangeCall[] = [];
     const data = ALPHA.slice(0, 6); // 6 字节：块 0=4B 满、块 1=2B 短读（EOF）
     const bs = createBlockStream(fakeCtx({ size: null, content: data, calls }), B);
-    await expect(bs.ensureBlock(3)).rejects.toThrow(/已在块 1 结束/); // 报错块号 = 实际末块 1
+    await expect(bs.ensureBlock(3)).rejects.toThrow(/block-past-eof/); // 报错块号 = 实际末块 1
     // 合法末块（刚确认的短块）可达：0..nextBlock-1 恒终态块，零 IO 直取
     expect(await bs.ensureBlock(1)).toEqual(data.slice(4, 6));
     expect(await bs.ensureBlock(0)).toEqual(data.slice(0, 4));
@@ -188,7 +188,7 @@ describe('createBlockStream', () => {
       { start: 4, end: 7 } // 无任何重拉
     ]);
     expect(bs.atEnd()).toBe(true);
-    await expect(bs.ensureBlock(2)).rejects.toThrow(/已在块 1 结束/); // 越界报错块号正确
+    await expect(bs.ensureBlock(2)).rejects.toThrow(/block-past-eof/); // 越界报错块号正确
   });
 
   it('⑩ 并发 ensureBlock 同块去重：单次 fetch、双调用方同字节 resolve（fix round 2）', async () => {
@@ -239,7 +239,7 @@ describe('createBlockStream', () => {
     await bs.ensureBlock(2); // 块 2 入表 → 超 2 逐出最旧（块 0）
     expect(bs.has(0)).toBe(false);
     expect(bs.has(2)).toBe(true);
-    expect(() => bs.block(0)).toThrow(/未就绪/); // 同步契约不变：被逐出块不可直取
+    expect(() => bs.block(0)).toThrow(/block-not-ready/); // 同步契约不变：被逐出块不可直取
     expect(await bs.ensureBlock(0)).toEqual(ALPHA.slice(0, 4)); // 重拉（hexSource 同语义）
     expect(calls).toStrictEqual([{ start: 8, end: 11 }, { start: 0, end: 3 }]);
     expect(bs.confirmedBytes).toBe(12); // size 未知来源：重拉不回退已确认字节
@@ -281,7 +281,7 @@ describe('createBlockStream', () => {
       { start: 4, end: 7 },
       { start: 0, end: 3 }
     ]);
-    await expect(bs.ensureBlock(2)).rejects.toThrow(/已在块 1 结束/); // EOF 越界面不变
+    await expect(bs.ensureBlock(2)).rejects.toThrow(/block-past-eof/); // EOF 越界面不变
   });
 
   it('⑮ degraded 全量底座：has 按文件范围判定（一切块视为驻留，LRU 不参与）', async () => {
@@ -296,9 +296,9 @@ describe('createBlockStream', () => {
 
   it('⑯ maxBlocks 须为正整数', () => {
     const ctx = fakeCtx({ size: 10, content: ALPHA });
-    expect(() => createBlockStream(ctx, B, { maxBlocks: 0 })).toThrow(/maxBlocks/);
-    expect(() => createBlockStream(ctx, B, { maxBlocks: 1.5 })).toThrow(/maxBlocks/);
-    expect(() => createBlockStream(ctx, B, { maxBlocks: -1 })).toThrow(/maxBlocks/);
+    expect(() => createBlockStream(ctx, B, { maxBlocks: 0 })).toThrow(/max-blocks-invalid/);
+    expect(() => createBlockStream(ctx, B, { maxBlocks: 1.5 })).toThrow(/max-blocks-invalid/);
+    expect(() => createBlockStream(ctx, B, { maxBlocks: -1 })).toThrow(/max-blocks-invalid/);
   });
 
   it('⑰ STREAM_MAX_BYTES = 512MB（流式尺寸防线常量，jsonl/code 统一裁决共享）', () => {
@@ -335,7 +335,7 @@ describe('createBlockStream', () => {
     // 对照⑨（size 未知：短读即 EOF 证据，越界报「已在块 N 结束」）——size 已知来源按
     // ByteRange 契约精确返回，短读只能解释为读闭包违约（文件中途收缩），恒抛错
     const bs = createBlockStream(fakeCtx({ size: 10, content: ALPHA.slice(0, 6), calls }), B);
-    await expect(bs.ensureBlock(2)).rejects.toThrow(/短读违约/); // 实际末块（数据 6B）之后的越界请求
+    await expect(bs.ensureBlock(2)).rejects.toThrow(/block-short-read/); // 实际末块（数据 6B）之后的越界请求
     expect(calls).toStrictEqual([{ start: 0, end: 3 }, { start: 4, end: 7 }]); // 按序推进至块 1 即违约
     expect(bs.atEnd()).toBe(false); // 违约 ≠ EOF 证据：不静默当作文件终点
   });
@@ -466,7 +466,7 @@ describe('createBlockStream', () => {
       { start: 4, end: 7 },
       { start: 8, end: 11 } // 块 2 短读确认 EOF 后停止（剩余块不存在即已就绪）
     ]);
-    await expect(bs2.ensureBlock(3)).rejects.toThrow(/已在块 2 结束/); // EOF 面不变
+    await expect(bs2.ensureBlock(3)).rejects.toThrow(/block-past-eof/); // EOF 面不变
     await bs2.prefetchThrough(9); // EOF 已确认：再预取零 IO
     expect(calls2.length).toBe(3);
   });
@@ -513,8 +513,8 @@ describe('createBlockStream', () => {
 
     // 非法下标按 ensureBlock 口径抛错（越 EOF 的合法下标才钳取容忍）
     const bs3 = createBlockStream(fakeCtx({ size: 16, content: ALPHA }), B);
-    await expect(bs3.prefetchThrough(-1)).rejects.toThrow(/非负整数/);
-    await expect(bs3.prefetchThrough(1.5)).rejects.toThrow(/非负整数/);
+    await expect(bs3.prefetchThrough(-1)).rejects.toThrow(/block-index-invalid/);
+    await expect(bs3.prefetchThrough(1.5)).rejects.toThrow(/block-index-invalid/);
   });
 
   // —— 流式硬化 Task 2：构造期 signal 透传 ctx.read——abort 在飞块读 ——

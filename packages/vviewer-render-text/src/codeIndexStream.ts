@@ -29,6 +29,8 @@
  * UTF-8 多字节字符跨块无影响——字节扫描不解码，行边界（终结符）恒为单字节 ASCII。
  */
 
+import { textError } from './errors';
+
 /** codeIndex 公共索引状态（Produces 契约）：与 JsonlIndexState 同型，offsets/
  * lengths 平行数组按产出序（行号 = 文本行号，含空行条目，无尾终结符虚行） */
 export interface CodeIndexState {
@@ -74,7 +76,7 @@ export function createCodeIndex(maxLineBytes: number): CodeIndexState {
     maxLineBytes !== Number.POSITIVE_INFINITY &&
     (!Number.isInteger(maxLineBytes) || maxLineBytes <= 0)
   ) {
-    throw new Error(`createCodeIndex：maxLineBytes 须为正整数或 Infinity，收到 ${maxLineBytes}`);
+    throw textError('text.code-max-line-bytes-invalid', { maxLineBytes });
   }
   const state: CodeIndexState = {
     offsets: [],
@@ -95,7 +97,7 @@ export function createCodeIndex(maxLineBytes: number): CodeIndexState {
  */
 export function advanceCodeIndex(state: CodeIndexState, chunk: Uint8Array): void {
   const scan = internals.get(state);
-  if (scan === undefined) throw new Error('advanceCodeIndex：state 非本模块产物（缺内部扫描状态）');
+  if (scan === undefined) throw textError('text.index-state-invalid', { label: 'advanceCodeIndex' });
   for (let i = 0; i < chunk.length; i++) {
     const b = chunk[i]!;
     if (scan.prevCr) {
@@ -124,7 +126,7 @@ export function advanceCodeIndex(state: CodeIndexState, chunk: Uint8Array): void
  */
 export function finishCodeIndex(state: CodeIndexState): void {
   const scan = internals.get(state);
-  if (scan === undefined) throw new Error('finishCodeIndex：state 非本模块产物（缺内部扫描状态）');
+  if (scan === undefined) throw textError('text.index-state-invalid', { label: 'finishCodeIndex' });
   if (state.atEnd) return;
   if (scan.lineLen > 0) commitLine(state, scan, state.loadedBytes);
   state.atEnd = true;

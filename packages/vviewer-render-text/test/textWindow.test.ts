@@ -83,8 +83,8 @@ describe('createTextWindow', () => {
 
   it('⑥ 参数校验：blockSize/maxBlocks 须为正整数', () => {
     const { blockAt } = fakeBlocks({});
-    expect(() => createTextWindow({ blockSize: 0, maxBlocks: 4, blockAt })).toThrow(/blockSize/);
-    expect(() => createTextWindow({ blockSize: B, maxBlocks: 0, blockAt })).toThrow(/maxBlocks/);
-    expect(() => createTextWindow({ blockSize: B, maxBlocks: 1.5, blockAt })).toThrow(/maxBlocks/);
+    expect(() => createTextWindow({ blockSize: 0, maxBlocks: 4, blockAt })).toThrow(/block-size-invalid/);
+    expect(() => createTextWindow({ blockSize: B, maxBlocks: 0, blockAt })).toThrow(/max-blocks-invalid/);
+    expect(() => createTextWindow({ blockSize: B, maxBlocks: 1.5, blockAt })).toThrow(/max-blocks-invalid/);
   });
 });
