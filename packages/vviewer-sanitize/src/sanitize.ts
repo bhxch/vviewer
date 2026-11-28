@@ -109,9 +109,34 @@ export function currentExternalImagePolicy(): ExternalImagePolicyConfig {
   return externalImagePolicyProvider?.() ?? { policy: 'blocked', allowlist: [] };
 }
 
+// ---------- 外域拦截 title 注入缝（L1 族③，closure Task 11：包内保持零 i18n 依赖） ----------
+//
+// 形态照错误卡文案族缝先例：包内**英文缺省** + `setBlockedExternalImageTitle(
+// getter | null)` 单缝 + 稳定访问函数 blockedExternalImageTitle；apps/web 与
+// apps/vscode 两端各注入各自目录值（catalogs `sanitize.blockedImageTitle` 键域，
+// 双端对称；包内英文只是独立消费方的缺省，对齐 frontend-conventions §5 边界⑥）。
+// getter 为**读取时刻求值**纪律——注入函数体内取当下 locale 译文，locale 切换后
+// 下一渲染即时生效。zh 目录值与被替换的中文字面量**逐字节等价**（§3.2）→ zh locale
+// 渲染输出零变化，既有 e2e 中文锚不翻（b-markdown-links-media「已拦截外部图片：
+// external.example.com」）。
+
+const BLOCKED_EXTERNAL_IMAGE_TITLE_DEFAULT = (host: string): string =>
+  `External image blocked: ${host}`;
+let blockedExternalImageTitleImpl: (host: string) => string = BLOCKED_EXTERNAL_IMAGE_TITLE_DEFAULT;
+
+/** 外域拦截 img 的 title 文案（{host} = 被拦域名，BUG-17/BUG-40 拦截面）。 */
+export function blockedExternalImageTitle(host: string): string {
+  return blockedExternalImageTitleImpl(host);
+}
+
+/** 注入外域拦截 title getter（传 null 恢复缺省英文）。 */
+export function setBlockedExternalImageTitle(getter: ((host: string) => string) | null): void {
+  blockedExternalImageTitleImpl = getter ?? BLOCKED_EXTERNAL_IMAGE_TITLE_DEFAULT;
+}
+
 function markBlockedExternal(el: Element, host: string): void {
   el.setAttribute('data-vv-blocked-external', '1');
-  el.setAttribute('title', `已拦截外部图片：${host}`);
+  el.setAttribute('title', blockedExternalImageTitle(host));
 }
 
 // ---------- BUG-40：五类等价加载向量的外域拦截 ----------

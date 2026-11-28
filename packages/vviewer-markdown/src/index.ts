@@ -102,9 +102,12 @@ export {
   type MarkdownRenderResult
 } from '@bhxch/vviewer-markdown-engine';
 export { parseFrontMatter, type FrontMatterResult } from '@bhxch/vviewer-markdown-engine';
-// 灯箱三导出转出口（@bhxch/vviewer-lightbox；runPipeline 亦 re-export 同组符号）
+// 灯箱导出转出口（@bhxch/vviewer-lightbox；runPipeline 亦 re-export 同组符号）。
+// setLightboxUiTexts 为 L1 族③ closure Task 11 的控制钮 aria 注入缝——apps/web 对
+// vviewer-lightbox 无直接依赖，宿主装配经本转出口注入（vscode 侧直引本包）。
 export {
   removeLightboxOverlay,
+  setLightboxUiTexts,
   LIGHTBOX_OVERLAY_ID,
   LIGHTBOX_OWNER_ATTR
 } from '@bhxch/vviewer-lightbox';

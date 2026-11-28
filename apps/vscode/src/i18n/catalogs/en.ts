@@ -296,5 +296,20 @@ export const en: EnMessages = {
   'text.code.scanPercent': 'Scanning {percent}%',
   'text.code.scanKb': 'Scanning · {kb} KB scanned',
   'text.code.scanHitsSuffix': ' ({hits} hits)',
-  'text.code.errorMetaName': 'Code'
+  'text.code.errorMetaName': 'Code',
+
+  // lightbox —— markdown 灯箱控制钮 aria-label（en 直译；键集/占位符与 zh 侧一致，
+  // 扩展 i18n 机检锁；L1 族③ closure Task 11：包内英文缺省 + setLightboxUiTexts
+  // 单缝，扩展侧 assembleViewer 恒注入本目录值。en 值与包内缺省英文同文）——
+  'lightbox.aria.prev': 'Previous image',
+  'lightbox.aria.next': 'Next image',
+  'lightbox.aria.zoomOut': 'Zoom out',
+  'lightbox.aria.zoomIn': 'Zoom in',
+  'lightbox.aria.reset': 'Reset view',
+  'lightbox.aria.close': 'Close',
+
+  // sanitize —— 外域拦截 img 的 title（en 直译；键集/占位符与 zh 侧一致；L1 族③
+  // closure Task 11：包内英文缺省 + setBlockedExternalImageTitle 单缝，扩展侧
+  // assembleViewer 恒注入本目录值。en 值与包内缺省英文同文）——
+  'sanitize.img.blockedTitle': 'External image blocked: {host}'
 };

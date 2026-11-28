@@ -73,6 +73,54 @@ export function navigate(state: { index: number; count: number }, delta: number)
   return { index: ((state.index + delta) % state.count + state.count) % state.count };
 }
 
+// ---------- 控制钮 aria-label 注入缝（L1 族③，closure Task 11：包内保持零 i18n 依赖） ----------
+//
+// 形态照 hexUiTexts / doc uiTexts 单缝先例（closure Task 9/10）：包内**英文缺省** +
+// `setLightboxUiTexts(partial getter 对象 | null)` 单缝（6 键聚一份 LightboxUiTexts
+// 记录）+ 稳定访问函数 lightboxUiText；apps/web 与 apps/vscode 两端各注入各自目录值
+// （catalogs `lightbox.*` 键域，双端对称；包内英文只是独立消费方的缺省，对齐
+// frontend-conventions §5 边界⑥）。getter 为**读取时刻求值**纪律——注入函数体内取
+// 当下 locale 译文，locale 切换后新开的 overlay 即时生效。zh 目录值与被替换的中文
+// 字面量**逐字节等价**（§3.2）→ zh locale 渲染输出零变化，既有 e2e 中文锚不翻。
+
+/** 灯箱控制钮 aria-label 键（6 键：导航 2 + 缩放 2 + 重置/关闭 2）。 */
+export type LightboxUiKey =
+  | 'prevAria'
+  | 'nextAria'
+  | 'zoomOutAria'
+  | 'zoomInAria'
+  | 'resetAria'
+  | 'closeAria';
+
+/** 文案 getter：本缝 6 键均无占位符（`() => string` 无参 getter 形态）。 */
+export type LightboxUiTextGetter = () => string;
+
+/** 缺省英文 aria 表（包独立消费缺省，非显示面契约）。 */
+const LIGHTBOX_UI_TEXTS_DEFAULT: Record<LightboxUiKey, LightboxUiTextGetter> = {
+  prevAria: () => 'Previous image',
+  nextAria: () => 'Next image',
+  zoomOutAria: () => 'Zoom out',
+  zoomInAria: () => 'Zoom in',
+  resetAria: () => 'Reset view',
+  closeAria: () => 'Close'
+};
+
+let lightboxUiTextsOverride: Partial<Record<LightboxUiKey, LightboxUiTextGetter>> | null = null;
+
+/**
+ * 注入灯箱控制钮 aria getter 表（宿主装配时调用；传 null 解绑回缺省英文）。
+ * Partial 语义：只覆盖所列键，未列键回落缺省——供 locale 子集与测试选择性注入。
+ */
+export function setLightboxUiTexts(texts: Partial<Record<LightboxUiKey, LightboxUiTextGetter>> | null): void {
+  lightboxUiTextsOverride = texts;
+}
+
+/** 当前生效 aria 文案（缺省表与注入表按键取用）。供包内赋值点与单测直读。 */
+export function lightboxUiText(key: LightboxUiKey): string {
+  const getter = lightboxUiTextsOverride?.[key] ?? LIGHTBOX_UI_TEXTS_DEFAULT[key];
+  return getter();
+}
+
 /** 画廊条目 → 收集时源元素：同 src 多图按元素身份定位用。收集即注册（点击时现场
  * 收集，引用恒新鲜）；条目为一次性对象，WeakMap 弱引用随条目回收，无泄漏面。 */
 const itemEls = new WeakMap<GalleryItem, Element>();
@@ -284,12 +332,12 @@ function buildOverlay(doc: Document, ctx: LightboxCtx): { overlay: HTMLElement; 
     b.addEventListener('click', onClick);
     return b;
   };
-  const prev = mkBtn('btnPrev', '‹', '上一张', () => go(-1));
-  const next = mkBtn('btnNext', '›', '下一张', () => go(1));
-  const zoomOut = mkBtn('btnZoomOut', '−', '缩小', () => centerZoom(1 / ZOOM_STEP));
-  const zoomIn = mkBtn('btnZoomIn', '+', '放大', () => centerZoom(ZOOM_STEP));
-  const reset = mkBtn('btnReset', '⟲', '重置视图', resetView);
-  const closeBtn = mkBtn('btnClose', '×', '关闭', () => removeLightboxOverlay(doc));
+  const prev = mkBtn('btnPrev', '‹', lightboxUiText('prevAria'), () => go(-1));
+  const next = mkBtn('btnNext', '›', lightboxUiText('nextAria'), () => go(1));
+  const zoomOut = mkBtn('btnZoomOut', '−', lightboxUiText('zoomOutAria'), () => centerZoom(1 / ZOOM_STEP));
+  const zoomIn = mkBtn('btnZoomIn', '+', lightboxUiText('zoomInAria'), () => centerZoom(ZOOM_STEP));
+  const reset = mkBtn('btnReset', '⟲', lightboxUiText('resetAria'), resetView);
+  const closeBtn = mkBtn('btnClose', '×', lightboxUiText('closeAria'), () => removeLightboxOverlay(doc));
   bar.append(prev, next, count, zoomOut, zoomIn, reset, closeBtn);
   overlay.append(stage, bar);
 

@@ -24,6 +24,7 @@ import {
   setDiagramOptions,
   setHighlightFence,
   setResolveRemoteBase,
+  setLightboxUiTexts,
   renderMarkdownBody
 } from '@bhxch/vviewer-markdown';
 // 围栏高亮桥（HighlightClient worker 单例 → 围栏 HTML）：实现留在 render-text
@@ -57,7 +58,7 @@ import {
   setErrorCardTitleText,
   errorMessageOf
 } from '@bhxch/vviewer-core';
-import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
+import { setBlockedExternalImageTitle, setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { translate as t } from './i18n/core';
 import { ensureHighlightClient, computeRouter } from './highlightClient';
 import { routeLargeFileHighlight } from './highlightRouter';
@@ -292,6 +293,30 @@ setJsonlUiTexts({
 setHtmlViewToggleLabel((id) => t(id === 'render' ? 'text.view.render' : 'text.view.source'));
 setDiagramViewToggleLabel((id) => t(id === 'render' ? 'text.view.render' : 'text.view.source'));
 setHtmlFrameTitle((name) => t('text.html.frameTitle', { name }));
+
+// 灯箱控制钮 aria 注入（L1 族③，closure Task 11，lightbox 域）：markdown 灯箱
+// prev/next/缩放/重置/关闭六钮的 aria-label 此前是包内中文字面量——现改为「包内
+// 英文缺省 + setLightboxUiTexts 单缝」（6 键聚一份记录，getter 读取时刻求值），
+// 本块注入 zh/en 目录值。zh 目录值与被替换的字面量逐字节等价 → zh locale 渲染输出
+// 零变化。缝归属：vviewer-lightbox 与 render-text / render-media 是并列包，缝不
+// 共用；web 侧经 @bhxch/vviewer-markdown 转出口注入（无直接依赖），vscode 侧直引。
+setLightboxUiTexts({
+  prevAria: () => t('lightbox.aria.prev'),
+  nextAria: () => t('lightbox.aria.next'),
+  zoomOutAria: () => t('lightbox.aria.zoomOut'),
+  zoomInAria: () => t('lightbox.aria.zoomIn'),
+  resetAria: () => t('lightbox.aria.reset'),
+  closeAria: () => t('lightbox.aria.close')
+});
+
+// 外域拦截 img title 注入（L1 族③，closure Task 11，sanitize 域）：BUG-17/BUG-40
+// 拦截面的 title 域名提示句式（「已拦截外部图片：{host}」）此前是包内中文字面量
+// ——现改为「包内英文缺省 + setBlockedExternalImageTitle 单缝」（getter 读取时刻
+// 求值），本块注入 zh/en 目录值。zh 目录值与被替换的字面量逐字节等价 → zh locale
+// 渲染输出零变化（既有 e2e 中文锚不翻：b-markdown-links-media）。缝归属：
+// vviewer-sanitize 与各渲染包是并列包，缝不共用（setExternalImagePolicyProvider
+// 档位 provider 缝同包既有先例）。
+setBlockedExternalImageTitle((host) => t('sanitize.img.blockedTitle', { host }));
 
 /** 图表文件 server 分支的远端调用通道（DiagramFileRenderOpts.remoteCall 执行缝）：
  * md 管线同源的 computeRouter 描述缝（{url, headers}，与 setDiagramOptions 注入点

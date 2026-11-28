@@ -9,7 +9,7 @@
 // code → markdown → html → image → av → pdf → hex → jsonl → generated 兜底。
 //
 // **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
-// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''⁺ markdown 图内错误卡求值缝 1（L6 Task 5）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝｜⑫ hex 面板 UI 文案（T9）｜⑬ pdf 面板 UI 文案（T10）｜⑭⑮ code 视图 + jsonl 卡 UI 文案与切钮稳定标识派生（T11）。
+// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''⁺ markdown 图内错误卡求值缝 1（L6 Task 5）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝｜⑫ hex 面板 UI 文案（T9）｜⑬ pdf 面板 UI 文案（T10）｜⑭⑮ code 视图 + jsonl 卡 UI 文案与切钮稳定标识派生（T11）｜⑯⑰ 灯箱 aria / 外域拦截 title（T11）。
 // 返回值里的 `seams` 暴露本层注入的函数，供单测逐条断言（getter 形态比对）。
 import {
   createDispatcher,
@@ -57,7 +57,8 @@ import {
   type RelativeLinkResolver,
   type ResolveRemoteBase
 } from '@bhxch/vviewer-markdown';
-import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
+import { setBlockedExternalImageTitle, setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
+import { setLightboxUiTexts } from '@bhxch/vviewer-lightbox';
 import { isMediaErrorCode } from '@bhxch/vviewer-render-media/errors';
 import { setLocalHlsUnsupportedText, setMediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
 import { preferModernBuild, setPdfUiTexts, setPdfWorkerUrlProvider } from '@bhxch/vviewer-render-doc';
@@ -372,6 +373,28 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   setHtmlViewToggleLabel((id) => deps.text(id === 'render' ? 'text.view.render' : 'text.view.source'));
   setDiagramViewToggleLabel((id) => deps.text(id === 'render' ? 'text.view.render' : 'text.view.source'));
   setHtmlFrameTitle((name) => deps.text('text.html.frameTitle', { name }));
+
+  // ⑯ 灯箱控制钮 aria（L1 族③，closure Task 11，lightbox 域）：markdown 灯箱六钮
+  // aria-label 此前是包内中文字面量——现改为「包内英文缺省 + setLightboxUiTexts
+  // 单缝」（getter 读取时刻求值），扩展恒注入本目录值（zh 值与被替换的字面量逐字节
+  // 等价 → zh 渲染输出零变化）。缝归属：vviewer-lightbox 与各渲染包是并列包，缝不
+  // 共用；扩展侧对 vviewer-lightbox 有直接依赖，直引注入（web 侧经 markdown 组合包
+  // 转出口）。
+  setLightboxUiTexts({
+    prevAria: () => deps.text('lightbox.aria.prev'),
+    nextAria: () => deps.text('lightbox.aria.next'),
+    zoomOutAria: () => deps.text('lightbox.aria.zoomOut'),
+    zoomInAria: () => deps.text('lightbox.aria.zoomIn'),
+    resetAria: () => deps.text('lightbox.aria.reset'),
+    closeAria: () => deps.text('lightbox.aria.close')
+  });
+
+  // ⑰ 外域拦截 img title（L1 族③，closure Task 11，sanitize 域）：BUG-17/BUG-40
+  // 拦截面的 title 域名提示句式此前是包内中文字面量——现改为「包内英文缺省 +
+  // setBlockedExternalImageTitle 单缝」（getter 读取时刻求值），扩展恒注入本目录
+  // 值（zh 值与被替换的字面量逐字节等价 → zh 渲染输出零变化）。缝归属：
+  // vviewer-sanitize 与各渲染包是并列包，缝不共用（⑧ 档位 provider 缝同包既有先例）。
+  setBlockedExternalImageTitle((host) => deps.text('sanitize.img.blockedTitle', { host }));
 
   return {
     registry,

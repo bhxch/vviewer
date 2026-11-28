@@ -344,5 +344,23 @@ export const zhCN = {
   'text.code.scanPercent': '扫描中 {percent}%',
   'text.code.scanKb': '扫描中 · 已扫描 {kb} KB',
   'text.code.scanHitsSuffix': '（已命中 {hits} 处）',
-  'text.code.errorMetaName': '代码'
+  'text.code.errorMetaName': '代码',
+
+  // lightbox —— markdown 灯箱控制钮 aria-label（lightbox.*：导航 2 + 缩放 2 +
+  // 重置/关闭 2。L1 族③ closure Task 11：包内英文缺省 + setLightboxUiTexts 单缝
+  // （6 键聚一份 LightboxUiTexts 记录，getter 读取时刻求值），扩展侧 assembleViewer
+  // 恒注入本目录值。zh 值与被替换的包内中文字面量**逐字节等价** → zh 渲染输出零
+  // 变化；键与 apps/web lightbox 域同表两端镜像）——
+  'lightbox.aria.prev': '上一张',
+  'lightbox.aria.next': '下一张',
+  'lightbox.aria.zoomOut': '缩小',
+  'lightbox.aria.zoomIn': '放大',
+  'lightbox.aria.reset': '重置视图',
+  'lightbox.aria.close': '关闭',
+
+  // sanitize —— 外域拦截 img 的 title 域名提示（sanitize.*：BUG-17/BUG-40 拦截面。
+  // L1 族③ closure Task 11：包内英文缺省 + setBlockedExternalImageTitle 单缝（getter
+  // 读取时刻求值），扩展侧 assembleViewer 恒注入本目录值。zh 值与被替换的包内中文
+  // 字面量**逐字节等价** → zh 渲染输出零变化；键与 apps/web sanitize 域同表两端镜像）——
+  'sanitize.img.blockedTitle': '已拦截外部图片：{host}'
 } as const;

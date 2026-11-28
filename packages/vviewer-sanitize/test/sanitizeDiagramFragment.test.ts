@@ -1,5 +1,14 @@
-import { describe, it, expect } from 'vitest';
-import { sanitizeDiagramFragment } from '../src/sanitize';
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
+import { sanitizeDiagramFragment, setBlockedExternalImageTitle } from '../src/sanitize';
+
+// zh 镜像注入（L1 族③ closure Task 11）：拦截 title 断言以 zh 目录值为锚（双端装配
+// 恒注入——apps/web catalogs zh-CN/sanitize.ts 同源手工镜像，改目录须同步此处）。
+beforeAll(() => {
+  setBlockedExternalImageTitle((host) => `已拦截外部图片：${host}`);
+});
+afterAll(() => {
+  setBlockedExternalImageTitle(null);
+});
 
 function docOf(html = ''): Document {
   return new DOMParser().parseFromString(html, 'text/html');

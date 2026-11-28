@@ -19,7 +19,8 @@ import {
   markdownDegradedCardDetailText,
   markdownDegradedCardTitleText
 } from '@bhxch/vviewer-markdown';
-import { getExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
+import { getExternalImagePolicyProvider, blockedExternalImageTitle, setBlockedExternalImageTitle } from '@bhxch/vviewer-sanitize';
+import { lightboxUiText, setLightboxUiTexts } from '@bhxch/vviewer-lightbox';
 import { getPdfWorkerUrl, pdfUiText, setPdfUiTexts } from '@bhxch/vviewer-render-doc';
 import { getHexWorkerUrl, hexUiText, setHexUiTexts } from '@bhxch/vviewer-render-binary';
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
@@ -303,6 +304,27 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     expect(htmlViewToggleLabel('render')).toBe('Render');
     expect(diagramViewToggleLabel('source')).toBe('Source');
     expect(htmlFrameTitle('a.html')).toBe('a.html render preview');
+  });
+
+  // ⑯ 灯箱控制钮 aria 缝（L1 族③ closure Task 11）：包内英文缺省 +
+  // setLightboxUiTexts 单缝，扩展恒注入本目录值——断言「注入后取到目录值」。
+  // 模块级态用后即清。
+  it('⑯ setLightboxUiTexts（注入后取到扩展目录值）', () => {
+    assembleViewer(makeDeps());
+    expect(lightboxUiText('prevAria')).toBe('t:lightbox.aria.prev');
+    expect(lightboxUiText('closeAria')).toBe('t:lightbox.aria.close');
+    setLightboxUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
+    expect(lightboxUiText('prevAria')).toBe('Previous image');
+  });
+
+  // ⑰ 外域拦截 img title 缝（L1 族③ closure Task 11）：包内英文缺省 +
+  // setBlockedExternalImageTitle 单缝，扩展恒注入本目录值——断言「注入后取到目录
+  // 值」。模块级态用后即清。
+  it('⑰ setBlockedExternalImageTitle（注入后取到扩展目录值）', () => {
+    assembleViewer(makeDeps());
+    expect(blockedExternalImageTitle('evil.example')).toBe('t:sanitize.img.blockedTitle');
+    setBlockedExternalImageTitle(null); // 模块级缝用后即清：缺省态不泄漏
+    expect(blockedExternalImageTitle('evil.example')).toBe('External image blocked: evil.example');
   });
 });
 

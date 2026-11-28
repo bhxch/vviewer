@@ -19,6 +19,8 @@ import { messages as notice } from './zh-CN/notice';
 import { messages as hex } from './zh-CN/hex';
 import { messages as doc } from './zh-CN/doc';
 import { messages as text } from './zh-CN/text';
+import { messages as lightbox } from './zh-CN/lightbox';
+import { messages as sanitize } from './zh-CN/sanitize';
 
 /** domain→pack 记录（聚合机检逐域面；键序即注册序，无运行时注入层——单 app 直读目录） */
 export const MESSAGE_PACKS = {
@@ -36,7 +38,9 @@ export const MESSAGE_PACKS = {
   notice,
   hex,
   doc,
-  text
+  text,
+  lightbox,
+  sanitize
 } as const;
 
 export const messages = {
@@ -54,5 +58,7 @@ export const messages = {
   ...notice,
   ...hex,
   ...doc,
-  ...text
+  ...text,
+  ...lightbox,
+  ...sanitize
 } as const;

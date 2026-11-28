@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, it, expect } from 'vitest';
 import DOMPurify from 'dompurify';
 import {
   ALLOWED_URI_REGEXP,
@@ -8,9 +8,21 @@ import {
   isExternalImageAllowlisted,
   isExternalMediaSrc,
   sanitizeHtml,
+  setBlockedExternalImageTitle,
   setExternalImagePolicyProvider,
   type ExternalImagePolicyConfig
 } from '../src/sanitize';
+
+// zh 镜像注入（L1 族③ closure Task 11）：本文件大量断言以 zh 目录值为锚（双端装配
+// 恒注入 zh locale 渲染值——apps/web/src/lib/i18n/catalogs/zh-CN/sanitize.ts 的
+// sanitize.blockedImageTitle 同源手工镜像，改目录须同步此处）。文件级注入一次，
+// afterAll 解绑（缝本体四态单测见 blockedImageTitle.test.ts）。
+beforeAll(() => {
+  setBlockedExternalImageTitle((host) => `已拦截外部图片：${host}`);
+});
+afterAll(() => {
+  setBlockedExternalImageTitle(null);
+});
 
 function docOf(html: string): Document {
   return new DOMParser().parseFromString(html, 'text/html');
