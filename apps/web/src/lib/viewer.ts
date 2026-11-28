@@ -1,10 +1,11 @@
 import { createRegistry, createDispatcher, GENERATED_EXTENSIONS, getRemoteBase, type Dispatcher, type Registry, type Renderer, type FileSource } from '@bhxch/vviewer-core';
-import { codeRenderer, attachHighlightRouter, setDegradedCardTitleText, setDegradedCardDetailText } from '@bhxch/vviewer-render-text';
+import { codeRenderer, attachHighlightRouter, setDegradedCardTitleText, setDegradedCardDetailText, setCodeUiTexts } from '@bhxch/vviewer-render-text';
 import {
   createDiagramFileRenderers,
   setDiagramFailureCardTitleText,
   setDiagramOversizeCardTitleText,
-  setDiagramOversizeCardDetailText
+  setDiagramOversizeCardDetailText,
+  setDiagramViewToggleLabel
 } from '@bhxch/vviewer-render-text/diagramFile';
 import { createForeignFileRenderers, NESTED_ATTACHMENT_STORE } from './foreignRenderers';
 import { withLocalizedLabel } from './rendererLabels';
@@ -30,7 +31,7 @@ import {
 // 注入——同一实例只走这一条路径，包内默认主线程高亮器不参与（不双轨化）。
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
 import { DEFAULT_KROKI_HOST, resolveDiagramType } from '@bhxch/vviewer-render-diagram';
-import { htmlRenderer } from '@bhxch/vviewer-render-text/html';
+import { htmlRenderer, setHtmlFrameTitle, setHtmlViewToggleLabel } from '@bhxch/vviewer-render-text/html';
 import { imageRenderer } from '@bhxch/vviewer-render-media';
 import { isMediaErrorCode } from '@bhxch/vviewer-render-media/errors';
 import { avRenderer, setLocalHlsUnsupportedText, setMediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
@@ -41,7 +42,7 @@ import { setPptxUiTexts, pptxRenderer } from '@bhxch/vviewer-render-doc/pptx';
 import { hexRenderer, setHexUiTexts } from '@bhxch/vviewer-render-binary';
 import { archiveRenderer } from '@bhxch/vviewer-render-archive';
 import { configureLibarchive } from '@bhxch/vviewer-render-archive/libarchiveStore';
-import { jsonlRenderer } from '@bhxch/vviewer-render-text/jsonl';
+import { jsonlRenderer, setJsonlUiTexts } from '@bhxch/vviewer-render-text/jsonl';
 import { downloadNestedAttachment, markForeignNestedDepth, FOREIGN_NESTED_DEPTH_LIMIT, type NestedDispatch } from '@bhxch/vviewer-render-foreign';
 import { browser } from '$app/env';
 import {
@@ -248,6 +249,49 @@ setPptxUiTexts({
   pageHeading: (params) => (t as LooseT)('doc.pptx.pageHeading', params),
   emptyPage: () => t('doc.pptx.emptyPage')
 });
+
+// render-text jsonl 卡与 code 视图 UI 文案注入（L1 族③，closure Task 11，text 域）：
+// jsonl 卡的状态条（行数口径/流式上限后缀/失败徽标/title）、卡片徽标与封顶截断条、
+// 展开钮，code 视图的超限提示条三条、搜索扫描进度条骨架与命中后缀、错误卡 meta
+// name 兜底词此前是包内中文字面量——现改为「包内英文缺省 + setJsonlUiTexts /
+// setCodeUiTexts 单缝」（getter 读取时刻求值），本块注入 zh/en 目录值。zh 目录值与
+// 被替换的字面量逐字节等价 → zh locale 渲染输出零变化（既有 e2e 中文锚不翻：
+// b-jsonl-degrade-chain「已加载 N 行/共 N 行」、b-code-scan-resilience「扫描中 N%
+// （已命中 M 处）」、b-io-streaming 流式上限横幅等）。带占位符骨架键经 LooseT 传
+// params；静态键仍走严格 t——键名拼错编译红。缝归属：render-text 与 render-binary
+// / render-doc 是并列包（缝各有各的 setter 不共用）；code 缝为包根 '.' 转出口，
+// jsonl 缝在 '@bhxch/vviewer-render-text/jsonl' 子路径。
+setCodeUiTexts({
+  plainNotice: (params) => (t as LooseT)('text.code.plainNotice', params),
+  lazyNotice: (params) => (t as LooseT)('text.code.lazyNotice', params),
+  streamLimitNotice: (params) => (t as LooseT)('text.code.streamLimitNotice', params),
+  scanPercent: (params) => (t as LooseT)('text.code.scanPercent', params),
+  scanKb: (params) => (t as LooseT)('text.code.scanKb', params),
+  scanHitsSuffix: (params) => (t as LooseT)('text.code.scanHitsSuffix', params),
+  errorMetaName: () => t('text.code.errorMetaName')
+});
+setJsonlUiTexts({
+  streamLimitSuffix: () => t('text.jsonl.streamLimitSuffix'),
+  statusTitle: () => t('text.jsonl.statusTitle'),
+  failedBadge: (params) => (t as LooseT)('text.jsonl.failedBadge', params),
+  badgeParseFailed: () => t('text.jsonl.badgeParseFailed'),
+  badgeLineTruncated: () => t('text.jsonl.badgeLineTruncated'),
+  badgeLineOversize: () => t('text.jsonl.badgeLineOversize'),
+  capNotice: (params) => (t as LooseT)('text.jsonl.capNotice', params),
+  expandAll: () => t('text.jsonl.expandAll'),
+  totalLines: (params) => (t as LooseT)('text.jsonl.totalLines', params),
+  loadedLines: (params) => (t as LooseT)('text.jsonl.loadedLines', params)
+});
+
+// 「渲染/源码」切钮显示词派生（L1 族③，closure Task 11，稳定标识范式）：html.ts 与
+// diagramFile.ts 的切钮缝只产出 'render' | 'source' 稳定标识（DegradedViewMode 先例
+// ——包内传中文标签会让 en locale 的切钮成为中英混排），显示词由本块经目录键
+// （text.view.render / text.view.source，两缝共用同表——同语义同词）按 locale 派生。
+// html 沙箱 iframe title（「{name} 渲染预览」）同面处理（模板 getter 单缝，{name}
+// 骨架目录值内插值）。
+setHtmlViewToggleLabel((id) => t(id === 'render' ? 'text.view.render' : 'text.view.source'));
+setDiagramViewToggleLabel((id) => t(id === 'render' ? 'text.view.render' : 'text.view.source'));
+setHtmlFrameTitle((name) => t('text.html.frameTitle', { name }));
 
 /** 图表文件 server 分支的远端调用通道（DiagramFileRenderOpts.remoteCall 执行缝）：
  * md 管线同源的 computeRouter 描述缝（{url, headers}，与 setDiagramOptions 注入点

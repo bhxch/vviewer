@@ -18,6 +18,7 @@ import { messages as search } from './zh-CN/search';
 import { messages as notice } from './zh-CN/notice';
 import { messages as hex } from './zh-CN/hex';
 import { messages as doc } from './zh-CN/doc';
+import { messages as text } from './zh-CN/text';
 
 /** domain→pack 记录（聚合机检逐域面；键序即注册序，无运行时注入层——单 app 直读目录） */
 export const MESSAGE_PACKS = {
@@ -34,7 +35,8 @@ export const MESSAGE_PACKS = {
   search,
   notice,
   hex,
-  doc
+  doc,
+  text
 } as const;
 
 export const messages = {
@@ -51,5 +53,6 @@ export const messages = {
   ...search,
   ...notice,
   ...hex,
-  ...doc
+  ...doc,
+  ...text
 } as const;

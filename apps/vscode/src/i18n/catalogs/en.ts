@@ -270,5 +270,31 @@ export const en: EnMessages = {
   'doc.xlsx.notePrefix': 'Content truncated: ',
   'doc.pptx.notice': 'Text outline view: slide text only, original layout not reproduced',
   'doc.pptx.pageHeading': 'Page {page}',
-  'doc.pptx.emptyPage': '(no text on this page)'
+  'doc.pptx.emptyPage': '(no text on this page)',
+
+  // text —— vviewer-render-text 包 jsonl/code/切钮 UI 文案（en 直译；键集/占位符与
+  // zh 侧一致，扩展 i18n 机检锁；L1 族③ closure Task 11：包内英文缺省 +
+  // setJsonlUiTexts / setCodeUiTexts 单缝与 setHtmlViewToggleLabel /
+  // setDiagramViewToggleLabel / setHtmlFrameTitle 稳定标识缝，扩展侧 assembleViewer
+  // 恒注入本目录值。en 值与包内缺省英文同文）——
+  'text.view.render': 'Render',
+  'text.view.source': 'Source',
+  'text.html.frameTitle': '{name} render preview',
+  'text.jsonl.streamLimitSuffix': ' · Streaming limit reached; consider opening as hex',
+  'text.jsonl.statusTitle': 'Failed lines are counted progressively while scrolling',
+  'text.jsonl.failedBadge': ' · {count} line(s) failed to parse',
+  'text.jsonl.badgeParseFailed': 'Parse failed',
+  'text.jsonl.badgeLineTruncated': 'Line too long, truncated (first 64KB)',
+  'text.jsonl.badgeLineOversize': 'Line too large (>1MB)',
+  'text.jsonl.capNotice': 'Display truncated ({count} lines)',
+  'text.jsonl.expandAll': 'Expand all',
+  'text.jsonl.totalLines': '{count} lines in total',
+  'text.jsonl.loadedLines': '{count} lines loaded',
+  'text.code.plainNotice': 'File exceeds {mb}MB, shown as plain text with virtual scrolling (no syntax highlighting)',
+  'text.code.lazyNotice': 'File exceeds {mb}MB, lazy highlighting for the visible region (parsed incrementally while scrolling; coloring follows shortly)',
+  'text.code.streamLimitNotice': 'File exceeds {mb}MB, streaming render limit reached (index stopped advancing); consider opening as hex',
+  'text.code.scanPercent': 'Scanning {percent}%',
+  'text.code.scanKb': 'Scanning · {kb} KB scanned',
+  'text.code.scanHitsSuffix': ' ({hits} hits)',
+  'text.code.errorMetaName': 'Code'
 };

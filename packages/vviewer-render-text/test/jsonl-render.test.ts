@@ -1,9 +1,49 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HighlightCanceledError, type HighlightInterval } from '@bhxch/vviewer-highlight';
 import type { Detection, FileSource, RenderedInstance, StreamCtx } from '@bhxch/vviewer-core';
 import { STREAM_MAX_BYTES } from '../src/blockStream';
 import { attachHighlightClient, type CodeFileMeta } from '../src/code';
-import { jsonlRenderer, jsonlWindowedInternals, renderJsonl, shouldDelegateToCode } from '../src/jsonl/index';
+import {
+  jsonlRenderer,
+  jsonlWindowedInternals,
+  renderJsonl,
+  setJsonlUiTexts,
+  shouldDelegateToCode,
+  type JsonlUiKey
+} from '../src/jsonl/index';
+
+// zh 镜像注入（L1 族③ closure Task 11）：本文件大量断言以 zh 目录值为锚（双端装配
+// 恒注入 zh locale 渲染值——apps/web/src/lib/i18n/catalogs/zh-CN/text.ts 的
+// text.jsonl.* 同源手工镜像，改目录须同步此处）。文件级注入一次，afterAll 解绑。
+beforeAll(() => {
+  const zh: Record<JsonlUiKey, string> = {
+    streamLimitSuffix: ' · 已达流式上限，建议以 hex 打开',
+    statusTitle: '失败行数随滚动解析渐进统计',
+    failedBadge: ' · {count} 行解析失败',
+    badgeParseFailed: '解析失败',
+    badgeLineTruncated: '行过长，已截断（前 64KB）',
+    badgeLineOversize: '行过大（>1MB）',
+    capNotice: '已截断显示（{count} 行）',
+    expandAll: '展开全部',
+    totalLines: '共 {count} 行',
+    loadedLines: '已加载 {count} 行'
+  };
+  setJsonlUiTexts({
+    streamLimitSuffix: () => zh.streamLimitSuffix,
+    statusTitle: () => zh.statusTitle,
+    failedBadge: (params) => zh.failedBadge.replaceAll('{count}', String(params?.count ?? '')),
+    badgeParseFailed: () => zh.badgeParseFailed,
+    badgeLineTruncated: () => zh.badgeLineTruncated,
+    badgeLineOversize: () => zh.badgeLineOversize,
+    capNotice: (params) => zh.capNotice.replaceAll('{count}', String(params?.count ?? '')),
+    expandAll: () => zh.expandAll,
+    totalLines: (params) => zh.totalLines.replaceAll('{count}', String(params?.count ?? '')),
+    loadedLines: (params) => zh.loadedLines.replaceAll('{count}', String(params?.count ?? ''))
+  });
+});
+afterAll(() => {
+  setJsonlUiTexts(null);
+});
 
 /** fake ctx 的请求区间记录（blockStream.test.ts 同款） */
 interface RangeCall {

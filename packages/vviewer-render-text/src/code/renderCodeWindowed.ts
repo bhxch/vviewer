@@ -47,6 +47,7 @@ import {
   getHighlightRouter,
   waitForAttachedClient
 } from './client';
+import { codeUiText } from './uiTexts';
 
 // ---------- 窗口流式模式（io-streaming 计划 3 Task 4，spec §4.3） ----------
 //
@@ -90,10 +91,6 @@ const CODE_PUMP_TICK_MS = 0;
 /** 后台索引泵：单飞闸被占（滚动续读/回看重拉/搜索扫描在飞）时的重评间隔（毫秒）
  * ——不取 0，防慢网 stall 期间 0ms 定时器空转刷频（fa41d40 进度自旋同病理） */
 const CODE_PUMP_WAIT_MS = 50;
-/** 流式上限提示条（spec §4.3 防线换代：非失败态，不复用错误卡片；建议 hex 与 jsonl
- * STREAM_LIMIT_NOTICE 同口径） */
-const CODE_STREAM_LIMIT_NOTICE =
-  `文件超过 ${STREAM_MAX_BYTES / 1024 / 1024}MB，已达流式渲染上限（索引停止推进），建议以 hex 打开`;
 
 /** internal：renderCode 的 ctx 分派入口（拆分前为 code.ts 模块内私有函数） */
 export function renderCodeWindowed(
@@ -147,13 +144,13 @@ export function renderCodeWindowed(
     target.insertBefore(noticeBar, pre);
   }
   if (limitReached) {
-    buildNotice(CODE_STREAM_LIMIT_NOTICE);
+    // 流式上限提示条（spec §4.3 防线换代：非失败态，不复用错误卡片；建议 hex 与
+    // jsonl streamLimitSuffix 同口径）
+    buildNotice(codeUiText('streamLimitNotice', { mb: STREAM_MAX_BYTES / 1024 / 1024 }));
   } else if (
     noticeEnabled && strategy === 'lazy' && ctx.size !== null && ctx.size > HLJS_MAX_BYTES
   ) {
-    buildNotice(
-      `文件超过 ${HLJS_MAX_BYTES / 1024 / 1024}MB，已按可视区懒高亮显示（滚动到即增量解析，稍候即着色）`
-    );
+    buildNotice(codeUiText('lazyNotice', { mb: HLJS_MAX_BYTES / 1024 / 1024 }));
   }
   if (noticeBar !== null) target.replaceChildren(noticeBar, pre);
   else target.replaceChildren(pre);
@@ -459,7 +456,7 @@ export function renderCodeWindowed(
         engine = 'plain';
         computeWhere = null;
         showErrorCard(target, err instanceof Error ? err.message : String(err), {
-          name: opts.ext ? `.${opts.ext}` : '代码'
+          name: opts.ext ? `.${opts.ext}` : codeUiText('errorMetaName')
         });
         return;
       }
@@ -635,7 +632,7 @@ export function renderCodeWindowed(
     ) {
       limitReached = true; // loadedBytes 不再增长（续读面与 maybeContinue 同步封闭）
       if (engine === 'pending') engine = 'plain'; // 非 pending 终值（不留「解析中」）
-      buildNotice(CODE_STREAM_LIMIT_NOTICE);
+      buildNotice(codeUiText('streamLimitNotice', { mb: STREAM_MAX_BYTES / 1024 / 1024 }));
       mountNotice();
       return;
     }
@@ -1032,9 +1029,9 @@ export function renderCodeWindowed(
     const bytes = (at >= 0 ? (index.offsets[at] ?? 0) + (index.lengths[at] ?? 0) : 0) + bomLen;
     const where =
       ctx.size !== null
-        ? `扫描中 ${Math.min(100, Math.floor((bytes * 100) / ctx.size))}%`
-        : `扫描中 · 已扫描 ${Math.floor(bytes / 1024)} KB`;
-    scanBar.textContent = `${where}（已命中 ${hits} 处）`;
+        ? codeUiText('scanPercent', { percent: Math.min(100, Math.floor((bytes * 100) / ctx.size)) })
+        : codeUiText('scanKb', { kb: Math.floor(bytes / 1024) });
+    scanBar.textContent = `${where}${codeUiText('scanHitsSuffix', { hits })}`;
   }
 
   /** 移除进度条（项 A 属主语义）：仅属主扫描才移除——被取消旧扫描的收场清理

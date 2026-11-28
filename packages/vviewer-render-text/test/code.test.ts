@@ -961,7 +961,9 @@ describe('renderCode 超限提示条（BUG-20）', () => {
     const card = host.querySelector('.vv-oversize-card');
     expect(card).not.toBeNull();
     expect(card?.textContent).toContain('20MB');
-    expect(card?.textContent).toContain('懒');
+    // L1 族③ closure Task 11：提示条文案改「包内英文缺省 + setCodeUiTexts 缝」——
+    // 本文件不注入（装配面 zh 注入由 e2e 中文锚覆盖），断言随缺省表走英文
+    expect(card?.textContent).toContain('lazy highlighting');
     expect(host.querySelector('.vv-code-pre')).not.toBeNull();
     expect(handle.getEngine()).toBe('pending'); // lazy：首 chunk 到达前置 pending
     handle.destroy();
@@ -3216,8 +3218,10 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     void handle.search('zzz-no-hit');
     await waitForHeavy(() => expect(release).not.toBeNull());
     const barText = host.querySelector('.vv-code-scan-progress')!.textContent!;
-    expect(barText).toMatch(/扫描中 \d+%/); // size 已知：百分比形态
-    expect(barText).toContain('已命中 0 处');
+    // L1 族③ closure Task 11：进度条文案改「包内英文缺省 + setCodeUiTexts 缝」——
+    // 本文件不注入（装配面 zh 注入由 e2e 中文锚覆盖），断言随缺省表走英文
+    expect(barText).toMatch(/Scanning \d+%/); // size 已知：百分比形态
+    expect(barText).toContain(' (0 hits)');
     handle.destroy();
     expect(host.querySelector('.vv-code-scan-progress')).toBeNull();
     // —— 完成态：闸已放行（gated 锁存），扫描全速至 EOF 后移除（search 完成制
@@ -3262,7 +3266,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const pB = handle.search('const'); // 换 query：新扫描 B 接管进度条（属主切换）
     // 文本随新扫描更新：块 0 行全含 const，命中数 > 0（旧查询无命中，形态可分辨）
     await waitForHeavy(() =>
-      expect(host.querySelector('.vv-code-scan-progress')!.textContent).toMatch(/已命中 [1-9]/)
+      expect(host.querySelector('.vv-code-scan-progress')!.textContent).toMatch(/\([1-9]\d* hits\)/)
     );
     release!(); // 放行：扫描 A 令牌已失效，取消收场（finally 清理路径）
     await pA; // 旧扫描以部分结果收场

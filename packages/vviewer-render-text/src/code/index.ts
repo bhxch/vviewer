@@ -33,6 +33,9 @@ export * from '@bhxch/vviewer-highlight/lines';
 export * from './client';
 export * from './renderCode';
 export * from './renderCodeWindowed';
+// code 视图 UI 文案缝（L1 族③，closure Task 11；实现单源 src/code/uiTexts.ts，
+// 全量/窗口两路径共用键集——装配注入面走包根 '.'）
+export * from './uiTexts';
 
 export type { HighlightInterval } from '@bhxch/vviewer-highlight';
 

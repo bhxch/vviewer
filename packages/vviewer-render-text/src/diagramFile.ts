@@ -230,6 +230,37 @@ export function setDiagramOversizeCardDetailText(getter: ((sizeMb: number) => st
   diagramOversizeCardDetailTextImpl = getter ?? DIAGRAM_OVERSIZE_CARD_DETAIL_DEFAULT;
 }
 
+// ---------- 切钮注入缝（L1 族③，closure Task 11：稳定标识范式） ----------
+//
+// 形态照 render-text 降级卡 detail 的 mode 稳定标识先例（code/index.ts
+// DegradedViewMode）：缝产出 **`'render' | 'source'` 稳定标识**、显示词由消费侧
+// （app 注入的 getter）按 locale 派生——包内零 i18n 依赖，且显示串不进包内 API。
+// 与 html.ts 的同语义切钮缝（setHtmlViewToggleLabel）形态对称但缝不共用（同包不同
+// 模块，消费点各自独立装配——diagramFailureCardTitleText 与 degradedCardTitleText
+// 分缝同口径）。包内英文缺省映射表供独立消费方回落。getter 为读取时刻求值纪律。
+
+/** 视图切换钮稳定标识：'render' = 渲染视图 / 'source' = 源码视图（非显示文案）。 */
+export type DiagramViewId = 'render' | 'source';
+
+/** 包内英文缺省的切钮显示词（app 未注入本地化标签时的回落词）。 */
+const DIAGRAM_VIEW_TOGGLE_LABEL_EN: Record<DiagramViewId, string> = {
+  render: 'Render',
+  source: 'Source'
+};
+
+let diagramViewToggleLabelImpl: (id: DiagramViewId) => string = (id) =>
+  DIAGRAM_VIEW_TOGGLE_LABEL_EN[id];
+
+/** 当前生效的切钮显示词（标识 → 显示词映射由注入 getter 负责）。 */
+export function diagramViewToggleLabel(id: DiagramViewId): string {
+  return diagramViewToggleLabelImpl(id);
+}
+
+/** 注入切钮显示词 getter（传 null 恢复缺省英文映射）。 */
+export function setDiagramViewToggleLabel(getter: ((id: DiagramViewId) => string) | null): void {
+  diagramViewToggleLabelImpl = getter ?? ((id) => DIAGRAM_VIEW_TOGGLE_LABEL_EN[id]);
+}
+
 /**
  * 失败提示卡（renderDegradedCode 卡结构同款：vv-error-* 类面由 app.css 供给）。
  * showStatusNotice 是 web 层助手（apps/web/src），渲染器包不可 import——按 html.ts
@@ -351,11 +382,11 @@ async function renderDiagramFileBuffer(
     renderedBtn = doc.createElement('button');
     renderedBtn.type = 'button';
     renderedBtn.className = 'vv-html-btn-rendered active';
-    renderedBtn.textContent = '渲染';
+    renderedBtn.textContent = diagramViewToggleLabel('render');
     sourceBtn = doc.createElement('button');
     sourceBtn.type = 'button';
     sourceBtn.className = 'vv-html-btn-source';
-    sourceBtn.textContent = '源码';
+    sourceBtn.textContent = diagramViewToggleLabel('source');
     toolbar.append(renderedBtn, sourceBtn);
     target.replaceChildren(toolbar, content);
   } else {

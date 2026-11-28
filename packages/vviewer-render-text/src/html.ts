@@ -21,6 +21,48 @@ import {
   type RenderCodeHandle
 } from './code';
 
+// ---------- 切钮 / iframe title 注入缝（L1 族③，closure Task 11：稳定标识范式） ----------
+//
+// 形态照 render-text 降级卡 detail 的 mode 稳定标识先例（code/index.ts
+// DegradedViewMode）：缝产出 **`'render' | 'source'` 稳定标识**、显示词由消费侧
+// （app 注入的 getter）按 locale 派生——包内零 i18n 依赖，且显示串不进包内 API
+// （非显示串禁入目录纪律：标识符稳定、显示串本地化）。包内英文缺省映射表供独立
+// 消费方回落。iframe title（「{name} 渲染预览」）同面处理：模板 getter 单缝，
+// {name} 骨架由包内插值。getter 为读取时刻求值纪律（hexUiTexts 同款）。
+
+/** 视图切换钮稳定标识：'render' = 渲染视图 / 'source' = 源码视图（非显示文案）。 */
+export type HtmlViewId = 'render' | 'source';
+
+/** 包内英文缺省的切钮显示词（app 未注入本地化标签时的回落词）。 */
+const HTML_VIEW_TOGGLE_LABEL_EN: Record<HtmlViewId, string> = {
+  render: 'Render',
+  source: 'Source'
+};
+
+let htmlViewToggleLabelImpl: (id: HtmlViewId) => string = (id) => HTML_VIEW_TOGGLE_LABEL_EN[id];
+
+/** 当前生效的切钮显示词（标识 → 显示词映射由注入 getter 负责）。 */
+export function htmlViewToggleLabel(id: HtmlViewId): string {
+  return htmlViewToggleLabelImpl(id);
+}
+
+/** 注入切钮显示词 getter（传 null 恢复缺省英文映射）。 */
+export function setHtmlViewToggleLabel(getter: ((id: HtmlViewId) => string) | null): void {
+  htmlViewToggleLabelImpl = getter ?? ((id) => HTML_VIEW_TOGGLE_LABEL_EN[id]);
+}
+
+let htmlFrameTitleImpl: (name: string) => string = (name) => `${name} render preview`;
+
+/** 当前生效的 iframe title（{name} = 文件名；骨架插值由注入 getter/缺省闭包完成）。 */
+export function htmlFrameTitle(name: string): string {
+  return htmlFrameTitleImpl(name);
+}
+
+/** 注入 iframe title getter（传 null 恢复缺省英文）。 */
+export function setHtmlFrameTitle(getter: ((name: string) => string) | null): void {
+  htmlFrameTitleImpl = getter ?? ((name) => `${name} render preview`);
+}
+
 /**
  * srcdoc 文档的 CSP 构造（spec D §6 落定 3 + 规划期实查 4：CSP 不联动则 auto/白名单
  * 在 html 沙箱被网络栈之前拦死，「体验一致」空转）：脚本面已被 sandbox 封死，CSP 管
@@ -159,11 +201,11 @@ export const htmlRenderer: Renderer = {
     const renderedBtn = document.createElement('button');
     renderedBtn.type = 'button';
     renderedBtn.className = 'vv-html-btn-rendered active';
-    renderedBtn.textContent = '渲染';
+    renderedBtn.textContent = htmlViewToggleLabel('render');
     const sourceBtn = document.createElement('button');
     sourceBtn.type = 'button';
     sourceBtn.className = 'vv-html-btn-source';
-    sourceBtn.textContent = '源码';
+    sourceBtn.textContent = htmlViewToggleLabel('source');
     toolbar.append(renderedBtn, sourceBtn);
     const content = document.createElement('div');
     content.className = 'vv-html-content';
@@ -184,7 +226,7 @@ export const htmlRenderer: Renderer = {
       frame.setAttribute('sandbox', 'allow-same-origin');
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.setAttribute('srcdoc', srcdoc);
-      frame.setAttribute('title', `${source.name} 渲染预览`);
+      frame.setAttribute('title', htmlFrameTitle(source.name));
       content.replaceChildren(frame);
     }
 

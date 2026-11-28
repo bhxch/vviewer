@@ -9,8 +9,9 @@ import { en } from '../src/i18n/catalogs/en';
 import { zhCN } from '../src/i18n/catalogs/zh-CN';
 
 /** 扩展自有域集（不复用 apps/web 的 12 域全集；hex=L1 族③ closure Task 9 新域、
- * doc=L1 族③ closure Task 10 新域——vviewer-render-doc 包 pdf/xlsx/pptx 三缝） */
-const EXTENSION_DOMAINS = ['shell', 'viewer', 'notice', 'errors', 'hex', 'doc'];
+ * doc=L1 族③ closure Task 10 新域——vviewer-render-doc 包 pdf/xlsx/pptx 三缝、
+ * text=L1 族③ closure Task 11 新域——vviewer-render-text 包 jsonl/code/切钮五缝） */
+const EXTENSION_DOMAINS = ['shell', 'viewer', 'notice', 'errors', 'hex', 'doc', 'text'];
 
 function placeholders(value: string): string[] {
   return [...value.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();

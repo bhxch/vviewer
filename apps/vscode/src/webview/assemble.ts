@@ -9,7 +9,7 @@
 // code → markdown → html → image → av → pdf → hex → jsonl → generated 兜底。
 //
 // **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
-// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''⁺ markdown 图内错误卡求值缝 1（L6 Task 5）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝。
+// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''⁺ markdown 图内错误卡求值缝 1（L6 Task 5）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝｜⑫ hex 面板 UI 文案（T9）｜⑬ pdf 面板 UI 文案（T10）｜⑭⑮ code 视图 + jsonl 卡 UI 文案与切钮稳定标识派生（T11）。
 // 返回值里的 `seams` 暴露本层注入的函数，供单测逐条断言（getter 形态比对）。
 import {
   createDispatcher,
@@ -28,12 +28,15 @@ import {
   type Registry
 } from '@bhxch/vviewer-core';
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
-import { setDegradedCardTitleText, setDegradedCardDetailText, type DegradedViewMode } from '@bhxch/vviewer-render-text';
+import { setDegradedCardTitleText, setDegradedCardDetailText, setCodeUiTexts, type DegradedViewMode } from '@bhxch/vviewer-render-text';
 import {
   setDiagramFailureCardTitleText,
   setDiagramOversizeCardTitleText,
-  setDiagramOversizeCardDetailText
+  setDiagramOversizeCardDetailText,
+  setDiagramViewToggleLabel
 } from '@bhxch/vviewer-render-text/diagramFile';
+import { setHtmlFrameTitle, setHtmlViewToggleLabel } from '@bhxch/vviewer-render-text/html';
+import { setJsonlUiTexts } from '@bhxch/vviewer-render-text/jsonl';
 import {
   renderMarkdownBody,
   setDiagramOptions,
@@ -331,6 +334,44 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
     fitAria: () => deps.text('doc.pdf.fitAria'),
     fitTitle: () => deps.text('doc.pdf.fitTitle')
   });
+
+  // ⑭ code 视图 + jsonl 卡 UI 文案（L1 族③，closure Task 11，text 域）：code 视图
+  // 超限提示条三条 / 搜索扫描进度条 / 错误卡 meta 兜底词与 jsonl 卡状态条 / 卡片
+  // 徽标 / 展开钮此前是包内中文字面量——现改为「包内英文缺省 + setCodeUiTexts /
+  // setJsonlUiTexts 单缝」（getter 读取时刻求值），扩展恒注入本目录值（zh 值与被
+  // 替换的字面量逐字节等价 → zh 渲染输出零变化）。带占位符骨架键经 deps.text
+  // params 槽传参。缝归属：render-text 与 render-binary / render-doc 是并列包，缝
+  // 不共用；code 缝经包根 '.' 转出口，jsonl 缝在子路径。
+  setCodeUiTexts({
+    plainNotice: (params) => deps.text('text.code.plainNotice', params),
+    lazyNotice: (params) => deps.text('text.code.lazyNotice', params),
+    streamLimitNotice: (params) => deps.text('text.code.streamLimitNotice', params),
+    scanPercent: (params) => deps.text('text.code.scanPercent', params),
+    scanKb: (params) => deps.text('text.code.scanKb', params),
+    scanHitsSuffix: (params) => deps.text('text.code.scanHitsSuffix', params),
+    errorMetaName: () => deps.text('text.code.errorMetaName')
+  });
+  setJsonlUiTexts({
+    streamLimitSuffix: () => deps.text('text.jsonl.streamLimitSuffix'),
+    statusTitle: () => deps.text('text.jsonl.statusTitle'),
+    failedBadge: (params) => deps.text('text.jsonl.failedBadge', params),
+    badgeParseFailed: () => deps.text('text.jsonl.badgeParseFailed'),
+    badgeLineTruncated: () => deps.text('text.jsonl.badgeLineTruncated'),
+    badgeLineOversize: () => deps.text('text.jsonl.badgeLineOversize'),
+    capNotice: (params) => deps.text('text.jsonl.capNotice', params),
+    expandAll: () => deps.text('text.jsonl.expandAll'),
+    totalLines: (params) => deps.text('text.jsonl.totalLines', params),
+    loadedLines: (params) => deps.text('text.jsonl.loadedLines', params)
+  });
+
+  // ⑮ 「渲染/源码」切钮显示词派生（L1 族③，closure Task 11，稳定标识范式）：html.ts
+  // 与 diagramFile.ts 的切钮缝只产出 'render' | 'source' 稳定标识（DegradedViewMode
+  // 先例——包内传中文标签会让 en locale 的切钮成为中英混排），显示词由本块经目录键
+  // （text.view.render / text.view.source，两缝共用同表）按 locale 派生。html 沙箱
+  // iframe title（「{name} 渲染预览」）同面处理。
+  setHtmlViewToggleLabel((id) => deps.text(id === 'render' ? 'text.view.render' : 'text.view.source'));
+  setDiagramViewToggleLabel((id) => deps.text(id === 'render' ? 'text.view.render' : 'text.view.source'));
+  setHtmlFrameTitle((name) => deps.text('text.html.frameTitle', { name }));
 
   return {
     registry,

@@ -25,13 +25,19 @@ import { getHexWorkerUrl, hexUiText, setHexUiTexts } from '@bhxch/vviewer-render
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
 import {
   degradedCardDetailText,
-  degradedCardTitleText
+  degradedCardTitleText,
+  codeUiText,
+  setCodeUiTexts
 } from '@bhxch/vviewer-render-text';
 import {
   diagramFailureCardTitleText,
   diagramOversizeCardDetailText,
-  diagramOversizeCardTitleText
+  diagramOversizeCardTitleText,
+  diagramViewToggleLabel,
+  setDiagramViewToggleLabel
 } from '@bhxch/vviewer-render-text/diagramFile';
+import { htmlFrameTitle, htmlViewToggleLabel, setHtmlFrameTitle, setHtmlViewToggleLabel } from '@bhxch/vviewer-render-text/html';
+import { jsonlUiText, setJsonlUiTexts } from '@bhxch/vviewer-render-text/jsonl';
 import { localHlsUnsupportedText, mediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
 import { assembleViewer, type AssembleDeps } from '../src/webview/assemble';
 import { createSingleFileSource } from '../src/webview/store';
@@ -263,6 +269,40 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     expect(pdfUiText('pageIndicator', { current: 1, total: 6 })).toBe('t:doc.pdf.pageIndicator');
     setPdfUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
     expect(pdfUiText('zoomIn')).toBe('Zoom in');
+  });
+
+  // ⑭ code 视图 + jsonl 卡 UI 文案缝（L1 族③ closure Task 11）：包内英文缺省 +
+  // setCodeUiTexts / setJsonlUiTexts 单缝，扩展恒注入本目录值——断言「注入后取到
+  // 目录值」。静态键 + 带占位符骨架键各抽一。模块级态用后即清。
+  it('⑭ setCodeUiTexts / setJsonlUiTexts（注入后取到扩展目录值）', () => {
+    assembleViewer(makeDeps());
+    expect(codeUiText('errorMetaName')).toBe('t:text.code.errorMetaName');
+    expect(codeUiText('scanPercent', { percent: 42 })).toBe('t:text.code.scanPercent');
+    expect(codeUiText('plainNotice', { mb: 200 })).toBe('t:text.code.plainNotice');
+    expect(jsonlUiText('expandAll')).toBe('t:text.jsonl.expandAll');
+    expect(jsonlUiText('totalLines', { count: 3 })).toBe('t:text.jsonl.totalLines');
+    setCodeUiTexts(null);
+    setJsonlUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
+    expect(codeUiText('errorMetaName')).toBe('Code');
+    expect(jsonlUiText('expandAll')).toBe('Expand all');
+  });
+
+  // ⑮ 切钮稳定标识派生（L1 族③ closure Task 11）：html / diagramFile 两缝只产出
+  // 'render' | 'source' 稳定标识，显示词经 text.view.render / text.view.source 目录
+  // 键派生——断言标识 → 目录值的映射与 null 解绑回缺省英文。
+  it('⑮ setHtmlViewToggleLabel / setDiagramViewToggleLabel / setHtmlFrameTitle（标识 → 目录值）', () => {
+    assembleViewer(makeDeps());
+    expect(htmlViewToggleLabel('render')).toBe('t:text.view.render');
+    expect(htmlViewToggleLabel('source')).toBe('t:text.view.source');
+    expect(diagramViewToggleLabel('render')).toBe('t:text.view.render');
+    expect(diagramViewToggleLabel('source')).toBe('t:text.view.source');
+    expect(htmlFrameTitle('a.html')).toBe('t:text.html.frameTitle');
+    setHtmlViewToggleLabel(null);
+    setDiagramViewToggleLabel(null);
+    setHtmlFrameTitle(null); // 模块级缝用后即清：缺省态不泄漏
+    expect(htmlViewToggleLabel('render')).toBe('Render');
+    expect(diagramViewToggleLabel('source')).toBe('Source');
+    expect(htmlFrameTitle('a.html')).toBe('a.html render preview');
   });
 });
 

@@ -14,6 +14,7 @@ import { messages as search } from './en/search';
 import { messages as notice } from './en/notice';
 import { messages as hex } from './en/hex';
 import { messages as doc } from './en/doc';
+import { messages as text } from './en/text';
 
 /** domain→pack 记录（聚合机检逐域面；与 zh 同构） */
 export const MESSAGE_PACKS = {
@@ -30,7 +31,8 @@ export const MESSAGE_PACKS = {
   search,
   notice,
   hex,
-  doc
+  doc,
+  text
 } as const;
 
 export const messages = {
@@ -47,5 +49,6 @@ export const messages = {
   ...search,
   ...notice,
   ...hex,
-  ...doc
+  ...doc,
+  ...text
 } as const;

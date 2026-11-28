@@ -107,6 +107,69 @@ import {
   type JsonlIndexState
 } from './indexStream';
 import { HeightModel, visibleRange } from './window';
+import { makeUiTexts, type UiTextGetter } from '../uiTexts';
+
+// ---------- jsonl 卡片 UI 文案注入缝（L1 族③，closure Task 11：包内保持零 i18n 依赖） ----------
+//
+// 形态照 doc 包 uiTexts.ts 先例（closure Task 10，与 hex 单缝同构）：包内**英文缺省**
+// + `setJsonlUiTexts(partial getter 对象 | null)` 单缝（10 键聚一份 JsonlUiTexts
+// 记录，不搞逐键独立 setter）+ 稳定访问函数 jsonlUiText；apps/web 与 apps/vscode
+// 两端各注入各自目录值（catalogs `text.jsonl.*` 键域，双端对称；包内英文只是独立
+// 消费方的缺省，对齐 frontend-conventions §5 边界⑥）。getter 为读取时刻求值纪律
+// （hexUiTexts 同款）。zh 目录值与被替换的中文字面量**逐字节等价**（§3.2）→ zh
+// locale 渲染输出零变化，既有 e2e 中文锚不翻。带括号插值的拼串拆「骨架键（{占位符}）
+// + 变量 params + 后缀键直拼」——zh 值拼接结果与原模板串逐字节一致。
+
+/** jsonl 卡片 UI 文案键（10 键：状态条 4 + 卡片徽标/截断条 4 + 展开钮/流式上限 2）。 */
+export type JsonlUiKey =
+  | 'streamLimitSuffix'
+  | 'statusTitle'
+  | 'failedBadge'
+  | 'badgeParseFailed'
+  | 'badgeLineTruncated'
+  | 'badgeLineOversize'
+  | 'capNotice'
+  | 'expandAll'
+  | 'totalLines'
+  | 'loadedLines';
+
+/** 文案 getter：params 仅供带占位符骨架键（包内对无占位符键恒不传；`() => string`
+ * 无参 getter 亦可赋本签名——读取时刻求值纪律不变）。 */
+export type JsonlUiTextGetter = UiTextGetter;
+
+/** 缺省英文文案表（包独立消费缺省；`{占位符}` 骨架经 jsonlUiText 内 interpolate 求值）。 */
+const JSONL_UI_TEXTS_DEFAULT: Record<JsonlUiKey, JsonlUiTextGetter> = {
+  // —— 状态条（尺寸防线追加语：非失败态，建议 hex 同 code 流式上限口径）——
+  streamLimitSuffix: () => ' · Streaming limit reached; consider opening as hex',
+  // 状态条 title（失败计数非首屏终值的口径说明）
+  statusTitle: () => 'Failed lines are counted progressively while scrolling',
+  // 失败徽标（状态条内追加段）
+  failedBadge: () => ' · {count} line(s) failed to parse',
+  // —— 卡片徽标 / 封顶截断条 ——
+  badgeParseFailed: () => 'Parse failed',
+  badgeLineTruncated: () => 'Line too long, truncated (first 64KB)',
+  badgeLineOversize: () => 'Line too large (>1MB)',
+  capNotice: () => 'Display truncated ({count} lines)',
+  // —— 折叠展开钮 ——
+  expandAll: () => 'Expand all',
+  // —— 状态条行数口径（全量恒 total；窗口「已加载 N 行」→ EOF 后「共 N 行」）——
+  totalLines: () => '{count} lines in total',
+  loadedLines: () => '{count} lines loaded'
+};
+
+const jsonlUi = makeUiTexts<JsonlUiKey>(JSONL_UI_TEXTS_DEFAULT);
+
+/**
+ * 当前生效文案（缺省表与注入表按键取用后统一过 interpolate）。供包内赋值点与
+ * 单测直读。
+ */
+export const jsonlUiText = jsonlUi.text;
+
+/**
+ * 注入 jsonl 卡片 UI 文案 getter 表（宿主装配时调用；传 null 解绑回缺省英文）。
+ * Partial 语义：只覆盖所列键，未列键回落缺省——供 locale 子集与测试选择性注入。
+ */
+export const setJsonlUiTexts = jsonlUi.set;
 
 /** 封顶卡片的 body 内滚动最大高度（px）：400 行 × 20px 全展开会顶爆窗口滚动
  * 定位（translateY 前缀和失效），封顶展开放卡片内滚动。CSS 缺位时的行为兜底。 */
@@ -132,8 +195,6 @@ const BLOCK_TEXT_CACHE_MAX = 8;
  * 16×256KB = 4MB 原始字节，滚动到底原始字节不再全量常驻。文本缓存 8 块热集之外留一倍
  * 余量；被逐出块经 lineAvailable 把关 + ensureBlock 重拉（hexSource 同语义）。 */
 const WINDOW_STREAM_MAX_BLOCKS = 16;
-/** 尺寸防线状态条追加语（非失败态：不复用错误卡片，B1 统一裁决口径） */
-const STREAM_LIMIT_NOTICE = ' · 已达流式上限，建议以 hex 打开';
 
 /** 窗口模式内部状态观测口（indexStream.ts internals 同款 WeakMap 模式）：
  * 实例 → 块解码缓存。生产代码不读；单测据此断言 LRU 上限。 */
@@ -202,7 +263,7 @@ function mountJsonlView(
   const status = document.createElement('div');
   status.className = 'vv-jsonl-status';
   status.setAttribute('aria-live', 'polite'); // 恒挂（失败计数 0→N 时读屏可感知）
-  status.title = '失败行数随滚动解析渐进统计'; // 失败计数非首屏终值，口径见 tooltip
+  status.title = jsonlUiText('statusTitle'); // 失败计数非首屏终值，口径见 tooltip
 
   // 解析缓存（惰性填充，不设上限，见模块头）与失败行计数（解析流式的代价：
   // 失败数随窗口解析渐进逼近全量，小文件首屏即终值）
@@ -213,7 +274,7 @@ function mountJsonlView(
     if (failedCount > 0) {
       const badge = document.createElement('span');
       badge.className = 'vv-jsonl-status-failed';
-      badge.textContent = ` · ${failedCount} 行解析失败`;
+      badge.textContent = jsonlUiText('failedBadge', { count: failedCount });
       status.replaceChildren(document.createTextNode(hooks.statusText()), badge);
     } else {
       status.textContent = hooks.statusText();
@@ -381,13 +442,13 @@ function mountJsonlView(
       card.classList.add('vv-jsonl-card-failed');
       card.title = st.reason;
       body.textContent = st.raw; // 巨行（>64KB）时 parse 层已截（truncated 标记）
-      card.append(makeBadge('解析失败'));
-      if (st.truncated) card.append(makeBadge('行过长，已截断（前 64KB）'));
+      card.append(makeBadge(jsonlUiText('badgeParseFailed')));
+      if (st.truncated) card.append(makeBadge(jsonlUiText('badgeLineTruncated')));
       return card;
     }
     if (st.kind === 'oversize') {
       body.textContent = st.raw; // 64KB 预览（parse 层已截）
-      card.append(makeBadge('行过大（>1MB）'));
+      card.append(makeBadge(jsonlUiText('badgeLineOversize')));
       return card;
     }
 
@@ -414,7 +475,9 @@ function mountJsonlView(
       // 恰边界（prettyLines=真实+1）不虚报）
       const cap = document.createElement('div');
       cap.className = 'vv-jsonl-cap';
-      cap.textContent = `已截断显示（${Math.min(JSONL_EXPAND_CAP_LINES, realLines.length)} 行）`;
+      cap.textContent = jsonlUiText('capNotice', {
+        count: Math.min(JSONL_EXPAND_CAP_LINES, realLines.length)
+      });
       card.append(cap);
       body.style.maxHeight = `${JSONL_CAPPED_BODY_MAX_HEIGHT}px`;
       body.style.overflowY = 'auto';
@@ -423,7 +486,7 @@ function mountJsonlView(
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'vv-jsonl-expand';
-      btn.textContent = '展开全部';
+      btn.textContent = jsonlUiText('expandAll');
       btn.addEventListener('click', () => {
         if (destroyed) return;
         expandedRows.add(i);
@@ -631,7 +694,7 @@ export async function renderJsonl(
   return mountJsonlView(target, det, {
     rowCount: () => totalRows,
     lineAt: (i) => lines[i] ?? '',
-    statusText: () => `共 ${totalRows} 行`,
+    statusText: () => jsonlUiText('totalLines', { count: totalRows }),
     streamDone: () => true,
     metaSize: () => buffer.length,
     metaLines: () => totalRows
@@ -916,8 +979,9 @@ async function renderJsonlWindowed(
     // 形态——预览 <1MB，若再过 parseJsonlLine 的 encode 阈值会被误判进 JSON.parse
     oversizedState: (i) => (index.oversized.has(i) ? { kind: 'oversize', raw: rawLine(i) } : null),
     statusText: () =>
-      (indexFinished ? `共 ${rows()} 行` : `已加载 ${rows()} 行`) +
-      (limitReached ? STREAM_LIMIT_NOTICE : ''),
+      (indexFinished
+        ? jsonlUiText('totalLines', { count: rows() })
+        : jsonlUiText('loadedLines', { count: rows() })) + (limitReached ? jsonlUiText('streamLimitSuffix') : ''),
     streamDone: () => indexFinished,
     afterUpdate: maybeContinue,
     // SUSP-03：可视窗口移动上报（降级锚行捕获源，见 viewFirst 注）

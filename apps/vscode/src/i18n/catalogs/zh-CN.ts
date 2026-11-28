@@ -2,7 +2,7 @@
 //
 // key 纪律（沿 docs/design/frontend-conventions.md §3.1）：三段 `{域}.{模块}.{语义}`；
 // 域为扩展自有域（shell / viewer / notice / errors + hex[L1 族③ Task 9] + doc[L1 族③
-// Task 10]）——**不复用
+// Task 10] + text[L1 族③ Task 11]）——**不复用
 // apps/web 的 12 域全集**（扩展是独立运行时，无目录树/标签栏/设置中心等面对应域）。
 //
 // 占位符纪律：占位符 `{name}` 双侧同名；未提供的占位符保留原样（漏参可发现）。
@@ -315,5 +315,34 @@ export const zhCN = {
   'doc.xlsx.notePrefix': '内容较长：',
   'doc.pptx.notice': '文本提纲视图：仅提取幻灯片文本，不还原原始版式',
   'doc.pptx.pageHeading': '第 {page} 页',
-  'doc.pptx.emptyPage': '（本页无文本）'
+  'doc.pptx.emptyPage': '（本页无文本）',
+
+  // text —— vviewer-render-text 包 jsonl 卡 / code 视图 / html·diagramFile 切钮的
+  // UI 文案（text.*：切钮显示词 2 + html iframe title 1 + jsonl 卡 10 + code 视图 7。
+  // L1 族③ closure Task 11：包内英文缺省 + setJsonlUiTexts / setCodeUiTexts 单缝与
+  // setHtmlViewToggleLabel / setDiagramViewToggleLabel / setHtmlFrameTitle 稳定标识缝
+  // （切钮只传 'render' / 'source' 稳定标识，显示词由本域 text.view.render/
+  // text.view.source 按 locale 派生——DegradedViewMode 先例），扩展侧 assembleViewer
+  // 恒注入本目录值。zh 值与被替换的包内中文字面量**逐字节等价**（frontend-conventions
+  // §3.2）→ zh 渲染输出零变化；键与 apps/web text 域同表两端镜像）——
+  'text.view.render': '渲染',
+  'text.view.source': '源码',
+  'text.html.frameTitle': '{name} 渲染预览',
+  'text.jsonl.streamLimitSuffix': ' · 已达流式上限，建议以 hex 打开',
+  'text.jsonl.statusTitle': '失败行数随滚动解析渐进统计',
+  'text.jsonl.failedBadge': ' · {count} 行解析失败',
+  'text.jsonl.badgeParseFailed': '解析失败',
+  'text.jsonl.badgeLineTruncated': '行过长，已截断（前 64KB）',
+  'text.jsonl.badgeLineOversize': '行过大（>1MB）',
+  'text.jsonl.capNotice': '已截断显示（{count} 行）',
+  'text.jsonl.expandAll': '展开全部',
+  'text.jsonl.totalLines': '共 {count} 行',
+  'text.jsonl.loadedLines': '已加载 {count} 行',
+  'text.code.plainNotice': '文件超过 {mb}MB，已按纯文本虚拟滚动显示（不做语法高亮）',
+  'text.code.lazyNotice': '文件超过 {mb}MB，已按可视区懒高亮显示（滚动到即增量解析，稍候即着色）',
+  'text.code.streamLimitNotice': '文件超过 {mb}MB，已达流式渲染上限（索引停止推进），建议以 hex 打开',
+  'text.code.scanPercent': '扫描中 {percent}%',
+  'text.code.scanKb': '扫描中 · 已扫描 {kb} KB',
+  'text.code.scanHitsSuffix': '（已命中 {hits} 处）',
+  'text.code.errorMetaName': '代码'
 } as const;

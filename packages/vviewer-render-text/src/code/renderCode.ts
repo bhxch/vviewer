@@ -59,6 +59,7 @@ import {
 } from './client';
 import { renderCodeWindowed } from './renderCodeWindowed';
 import { measureWrapColumns, WRAP_FALLBACK_COLS, wrappedRowHeight } from './wrap';
+import { codeUiText } from './uiTexts';
 
 export function renderCode(
   buffer: Uint8Array,
@@ -109,9 +110,9 @@ export function renderCode(
   const noticeEnabled = opts.oversizeNotice ?? opts.highlight !== false;
   let noticeText: string | null = null;
   if (noticeEnabled && strategy === 'plain' && buffer.byteLength > PLAIN_MAX_BYTES) {
-    noticeText = `文件超过 ${PLAIN_MAX_BYTES / 1024 / 1024}MB，已按纯文本虚拟滚动显示（不做语法高亮）`;
+    noticeText = codeUiText('plainNotice', { mb: PLAIN_MAX_BYTES / 1024 / 1024 });
   } else if (noticeEnabled && strategy === 'lazy' && buffer.byteLength > HLJS_MAX_BYTES) {
-    noticeText = `文件超过 ${HLJS_MAX_BYTES / 1024 / 1024}MB，已按可视区懒高亮显示（滚动到即增量解析，稍候即着色）`;
+    noticeText = codeUiText('lazyNotice', { mb: HLJS_MAX_BYTES / 1024 / 1024 });
   }
   if (noticeText !== null) {
     const bar = document.createElement('div');
@@ -371,7 +372,7 @@ export function renderCode(
         engine = 'plain';
         computeWhere = null;
         showErrorCard(target, err instanceof Error ? err.message : String(err), {
-          name: opts.ext ? `.${opts.ext}` : '代码'
+          name: opts.ext ? `.${opts.ext}` : codeUiText('errorMetaName')
         });
         return;
       }
@@ -560,7 +561,9 @@ export function renderCode(
           // detail 经 errorMessageOf 缝求值（T3 fix：显式 remote 失败携折叠帧码——
           // decode 域码按 `errors.compute.<code>` 取当下 locale 译文；无码错误回落
           // message 原逻辑，zh 渲染零变化）
-          showErrorCard(target, errorMessageOf(err), { name: opts.ext ? `.${opts.ext}` : '代码' });
+          showErrorCard(target, errorMessageOf(err), {
+            name: opts.ext ? `.${opts.ext}` : codeUiText('errorMetaName')
+          });
           return;
         }
         // spec E 修 2：清单外语言（本地无 grammar）+ 非 cancel 非 RemoteComputeError
