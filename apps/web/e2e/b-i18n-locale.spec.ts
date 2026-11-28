@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { openDirBytes, openFile, waitAppMounted } from './helpers';
+import { openDirBytes, openFile, openRightIfNarrow, waitAppMounted } from './helpers';
 import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 import { SETTINGS_GROUP_IDS } from './settings-groups';
 import { MENU_POP, openMenu } from './tabbar-menu';
+import { goodPng } from './png-fixture';
 
 /**
  * b-i18n-locale 语言与减少动效域（i18n 基建 spec，I18N- 域，b- 前缀）：
@@ -21,6 +24,22 @@ import { MENU_POP, openMenu } from './tabbar-menu';
  * - I18N-08 en locale 错误卡无汉字（本轮 i18n 化面 = 错误卡族的核心断言）
  * - I18N-09 en locale 降级卡无汉字（超大输入降级为源码视图，{mode} 显示词已键化）
  * - I18N-10 en locale 错误卡动作钮无汉字（动作钮上的渲染器 label 已键化）
+ * - I18N-11 en locale hex 面板无汉字（T9 setHexUiTexts 面：placeholder/aria/状态行——
+ *   显示面 innerText + 属性面 placeholder/aria-label/title 双扫描）
+ * - I18N-12 en locale pdf 工具条无汉字（T10 面：页码指示/缩放 aria/适配 title）
+ * - I18N-13 en locale office 面无汉字（T10 面：xlsx 截断条 + pptx notice；
+ *   数据表/幻灯片文本是样例数据值，白名单排除——同 MENU_WHITELIST 口径）
+ * - I18N-14 en locale render-text 面无汉字（T11 稳定标识面：jsonl 卡状态条/徽标 +
+ *   html/diagram 切钮 + html 沙箱 iframe title——iframe 内部的 sanitize 拦截 title
+ *   不在父页扫描面，frameLocator 显式正断）
+ * - I18N-15 en locale markdown 组件面无汉字（T12 PipelineUiTexts 面：copy 徽标 title/
+ *   图源切钮/外域媒体占位与放行 title/懒加载按钮与 aria/灯箱 aria + 导出 TOC 标题）
+ * - I18N-16 en locale av 面无汉字（本地 HLS 守卫卡有码译文 + 伪流 fatal 卡句式——
+ *   错误卡族；ArtPlayer notice 面在本环境不可达，av.test.ts 单测兜底，见用例注）
+ *
+ * I18N-11..16 的「无汉字」判据同 06/07/08：`\p{Han}` 负断言 helper（cjkLines 显示面
+ * + cjkAttrLines 属性面）复用不重写；每个新面先实开对应 UI 态（样例文件/页内构造
+ * 装置取自既有 spec 先例）确保断言不恒空。
  *
  * 每用例独立 context（Playwright 默认）→ localStorage 净空，I18N-01 默认态
  * 不受同文件前序用例污染；I18N-03/04 内部自建 en 前置（UI 管线复走，不依赖
@@ -105,6 +124,81 @@ async function cjkLines(
     );
   }
   return lines.filter((line) => HAN.test(line));
+}
+
+/**
+ * 扫容器**属性面**里的汉字（en locale 下 CJK 残留检测；I18N-11..16 新面扩展）。
+ *
+ * cjkLines 扫的是 `innerText` 显示面，而 hex 面板 placeholder/aria（T9）、pdf 工具条
+ * aria/title（T10）、html 沙箱 iframe title（T11）、md copy 徽标 title 与懒加载 aria
+ * （T12）这批本轮 i18n 化面**不上显示面**——placeholder/aria-label/title 属性值
+ * 只有读属性才可观测。本 helper 与 cjkLines 同判据（同 HAN 正则）、同白名单纪律
+ * （按元素选择器排除），只是扫描面从文本节点换成三属性。
+ *
+ * **防空断言（属性面非空）**：容器内一个三属性行都没有时抛错——属性面退化为空
+ * （容器没渲染 / 选择器失配）时「无汉字」恒真，必须变红。
+ *
+ * 注：属性值可含**数据值**（iframe title 的 {name}=文件名、懒加载 aria 的 {host}=
+ * 域名）——本 spec 各装置的文件名/域名均英文自造，数据值不构成汉字源。
+ */
+async function cjkAttrLines(container: Locator, label = '扫描面'): Promise<string[]> {
+  const attrs = await container.evaluate((node) => {
+    const out: string[] = [];
+    for (const el of Array.from((node as HTMLElement).querySelectorAll('[placeholder], [aria-label], [title]'))) {
+      for (const name of ['placeholder', 'aria-label', 'title'] as const) {
+        const value = el.getAttribute(name);
+        if (value !== null) out.push(`${el.tagName.toLowerCase()}[${name}]=${value}`);
+      }
+    }
+    return out;
+  });
+  if (attrs.length === 0) {
+    throw new Error(
+      `CJK 属性扫描面为空（${label}）：容器内没有任何 placeholder/aria-label/title 属性——` +
+        '「无汉字」在空属性面上恒真，须变红'
+    );
+  }
+  return attrs.filter((line) => HAN.test(line));
+}
+
+/**
+ * 样例读取（t-media.spec.ts 同款形态）：samples/m4 的 pdf/xlsx/pptx/bin 四件经
+ * readFileSync 进页内 File 注入——真实渲染器输入（pdf.js 解析真 PDF 结构、SheetJS
+ * 读真 xlsx zip），页内构造替代品不可行。
+ */
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const sampleOf = (name: string): Uint8Array => new Uint8Array(readFileSync(`${REPO_ROOT}/samples/m4/${name}`));
+
+/**
+ * 多文件一次注入（openDirBytes 的多文件变体，t-media openDir 同构）：一个用例扫
+ * 多个 UI 面时全部文件**单次**注入——__vvOpenDirImpl 是「选目录」通道（走真实
+ * openDirectoryViaInput），同用例二次调用会另起注入流，树行不按第二次调用刷新
+ * （实测 I18N-13/14 调绿轮）。路由按扩展名，type 仅作 File MIME 标注。
+ */
+async function openDirMany(
+  page: Page,
+  files: { name: string; type: string; bytes: Uint8Array }[]
+): Promise<void> {
+  await page.evaluate(
+    (list) => {
+      const fs = list.map(({ name, type, bytes }) => {
+        const f = new File([new Uint8Array(bytes)], name, { type });
+        Object.defineProperty(f, 'webkitRelativePath', { value: `i18n/${name}` });
+        return f;
+      });
+      return (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl(fs);
+    },
+    files.map((f) => ({ ...f, bytes: Array.from(f.bytes) }))
+  );
+}
+
+/**
+ * 外域媒体 mock（零出网；b-markdown-external-media 的 mockExternalMedia 简化形）：
+ * md 面装置的外域域名请求回空体——占位放行面只断元素与属性，不依赖响应内容；
+ * 阻断 SW（I18N-15 test.use）防 SW fetch 绕过 route 触发真实 DNS 解析。
+ */
+async function mockExternalHost(page: Page, host: string): Promise<void> {
+  await page.route(`**${host}/**`, (route) => route.fulfill({ status: 200, body: '' }));
 }
 
 /**
@@ -421,5 +515,345 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
       'Open as Word document (simplified view)'
     );
     expect(await cjkLines(card, [], '错误卡动作钮'), '错误卡动作钮含汉字').toEqual([]);
+  });
+
+  // ─────────────── 本轮 i18n 化 DOM 面（I18N-11..14，T9/T10/T11 面） ───────────────
+
+  /**
+   * office 内置渲染器偏好 seed（t-media.spec.ts seedCoreOfficeRenderers 同款）：
+   * docx/pptx/xlsx 内置默认已改 file-viewer 桥接还原——T10 的 .vv-xlsx/.vv-pptx
+   * DOM 面要显式把默认渲染器拨回 vviewer 自有实现才上屏。locale 由后续
+   * switchToEnglish 走 UI 管线落盘，两键互不覆盖（applySettings 只 patch locale 字段）。
+   */
+  async function seedOfficeDefaults(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'vviewer:settings',
+        JSON.stringify({ rendererDefaults: { docx: 'docx', pptx: 'pptx', xlsx: 'xlsx' } })
+      );
+    });
+  }
+
+  test('I18N-11 · en locale hex 面板无汉字（placeholder/aria/状态行——显示面+属性面双扫描）', async ({ page }) => {
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 装置：samples/m4/sample.bin（.bin → hex 渲染器；m4 BIN-01 同款路由）
+    await openDirBytes(page, 'i18n', 'sample.bin', sampleOf('sample.bin'));
+    await openFile(page, 'sample.bin');
+
+    const hex = page.locator('.vv-hex');
+    await expect(hex).toBeVisible({ timeout: 20_000 });
+    await expect(hex.locator('.vv-hex-status')).not.toBeEmpty();
+    // 正断言（防空断言）：工具条两输入框 placeholder 取 en 目录值（T9 setHexUiTexts
+    // 面——placeholder/aria 不上显示面，cjkLines 扫不到，须显式属性断言）
+    await expect(hex.locator('.vv-hex-goto')).toHaveAttribute('placeholder', 'Go to (0x10 or 16)');
+    await expect(hex.locator('.vv-hex-search')).toHaveAttribute('placeholder', 'Search (hex or text)');
+    expect(await cjkLines(hex, [], 'hex 面板'), 'hex 面板显示面含汉字').toEqual([]);
+    expect(await cjkAttrLines(hex, 'hex 面板'), 'hex 面板属性面含汉字').toEqual([]);
+  });
+
+  test('I18N-12 · en locale pdf 工具条无汉字（页码指示/缩放 aria/适配 title）', async ({ page }) => {
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 装置：samples/m4/sample.pdf（真 PDF 结构，pdf.js 解析；b-media-office-viewer 同源）
+    await openDirBytes(page, 'i18n', 'sample.pdf', sampleOf('sample.pdf'));
+    await openFile(page, 'sample.pdf');
+
+    const pdf = page.locator('.vv-pdf');
+    await expect(pdf.locator('.vv-pdf-toolbar')).toBeVisible({ timeout: 30_000 });
+    // 正断言（防空断言）：页码指示取 en 目录值（'Page {current} / {total}'）
+    await expect(pdf.locator('.vv-pdf-page-indicator')).toContainText('Page 1 / ');
+    expect(await cjkLines(pdf, [], 'pdf 面板'), 'pdf 面板显示面含汉字').toEqual([]);
+    expect(await cjkAttrLines(pdf, 'pdf 面板'), 'pdf 面板属性面含汉字').toEqual([]);
+  });
+
+  test('I18N-13 · en locale office 面无汉字（xlsx 截断条 + pptx notice；样例数据面白名单排除）', async ({ page }) => {
+    await seedOfficeDefaults(page);
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 两件样例**单次注入**（openDirMany——同用例二次注入通道不可用，见 helper 注）
+    await openDirMany(page, [
+      {
+        name: 'large.xlsx',
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        bytes: sampleOf('sample-large.xlsx')
+      },
+      {
+        name: 'sample.pptx',
+        type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        bytes: sampleOf('sample.pptx')
+      }
+    ]);
+
+    // xlsx（samples/m4/sample-large.xlsx：单 sheet A1:C250 > MAX_ROWS_PER_SHEET=200
+    // → 截断条必现；t-media MEDIA-09 同源基准）。白名单 = 数据表 + sheet 名页签——
+    // 样例单元格文本/页签名（'序号'/'项目 199' 等）是**数据值**（D8 审计口径：渲染
+    // 输入数据不随 locale 翻译，同 MENU_WHITELIST 的工作区名），不是 chrome 文案；
+    // 扫描面守住的是截断条（T10 i18n 化目标）与工具 chrome。
+    await openFile(page, 'large.xlsx');
+    const xlsx = page.locator('.vv-xlsx');
+    await expect(xlsx.locator('.vv-xlsx-truncated').first()).toContainText(
+      'rows total, showing first',
+      { timeout: 30_000 }
+    );
+    // 白名单细到**表体**（.vv-xlsx-sheet table）：截断条挂 sheet 内（buildSheetDom
+    // 的 frag 同体），摘整个 sheet 会连截断条一起摘掉 → 扫描面空；表体才是数据值
+    expect(await cjkLines(xlsx, ['.vv-xlsx-sheet table', '.vv-xlsx-tab'], 'xlsx 面板'), 'xlsx 面板含汉字').toEqual([]);
+
+    // pptx（samples/m4/sample.pptx：提纲卡幻灯片文本是样例数据值，slides 域排除；
+    // notice 是 T10 i18n 化目标，正断言防扫描面为空）
+    await openFile(page, 'sample.pptx');
+    const pptx = page.locator('.vv-pptx');
+    await expect(pptx.locator('.vv-pptx-notice')).toContainText('Text outline view', { timeout: 30_000 });
+    expect(await cjkLines(pptx, ['.vv-pptx-slides'], 'pptx 面板'), 'pptx 面板含汉字').toEqual([]);
+  });
+
+  test('I18N-14 · en locale render-text 面无汉字（jsonl 卡 + html/diagram 切钮 + 沙箱 iframe title）', async ({ page }) => {
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 三件文本载体**单次注入**（openDirMany；text 面一次到位后逐个 openFile）
+    const long = 'x'.repeat(70 * 1024);
+    const jsonlText = [
+      '{"id":1,"msg":"alpha"}',
+      '{"id":2,"msg":"beta"}',
+      `{"id":3,"msg":"${long}`, // 坏 JSON（缺闭合）→ failed + truncated
+      '{"id":4,"msg":"gamma"}',
+      `{"id":5,"arr":[${Array.from({ length: 50 }, (_, i) => i).join(',')}]}` // pretty>40 行 → 折叠
+    ].join('\n');
+    const htmlText =
+      '<!doctype html><html><body><h1>ok</h1><img src="https://media.example.com/pic.png"></body></html>';
+    const mermaidText = readFileSync(`${REPO_ROOT}/apps/web/e2e/fixtures/diagram-file/flow.mermaid`, 'utf-8');
+    await openDirMany(page, [
+      { name: 'events.jsonl', type: 'text/plain', bytes: new TextEncoder().encode(jsonlText) },
+      { name: 'page.html', type: 'text/plain', bytes: new TextEncoder().encode(htmlText) },
+      { name: 'flow.mermaid', type: 'text/plain', bytes: new TextEncoder().encode(mermaidText) }
+    ]);
+
+    // ① jsonl 卡：4 条短行 + 1 条坏 JSON 70KB 长行（parse 失败 + raw>64KB →
+    // 'Parse failed' + 'Line too long, truncated (first 64KB)' 双徽标）+ 1 条
+    // pretty>40 行的合法行（折叠 → 'Expand all' 钮）。T11 jsonlUiText 面：徽标/
+    // 状态条/展开钮三承载面全部非空（badge 挂 failed 卡、expand 挂折叠卡——
+    // 装置形态按 jsonl/parse.ts 阈值档位构造）。
+    await openFile(page, 'events.jsonl');
+    const jsonl = page.locator('.vv-jsonl');
+    await expect(jsonl).toBeVisible({ timeout: 20_000 });
+    // 正断言（防空断言）：状态条 totalLines、双徽标、展开钮取 en 目录值
+    await expect(jsonl.locator('.vv-jsonl-status')).toContainText('5 lines in total');
+    await expect(jsonl.locator('.vv-jsonl-badge').filter({ hasText: 'Parse failed' })).toHaveCount(1);
+    await expect(jsonl.locator('.vv-jsonl-badge').filter({ hasText: 'Line too long' })).toHaveCount(1);
+    await expect(jsonl.locator('.vv-jsonl-expand').first()).toHaveText('Expand all');
+    expect(await cjkLines(jsonl, [], 'jsonl 卡'), 'jsonl 卡含汉字').toEqual([]);
+    expect(await cjkAttrLines(jsonl, 'jsonl 卡'), 'jsonl 卡属性面含汉字').toEqual([]);
+
+    // ② html 切钮 + 沙箱 iframe title（T11 htmlUiText 面）；外域 img 触发 sanitize
+    // 拦截标记。iframe 内部文档不在父页扫描面（innerText 不跨 iframe）——拦截 img
+    // 的 title 用 frameLocator 显式正断。
+    await openFile(page, 'page.html');
+    const html = page.locator('.vv-html').filter({ has: page.locator('.vv-html-toolbar') });
+    await expect(html).toBeVisible({ timeout: 20_000 });
+    await expect(html.locator('.vv-html-btn-rendered')).toHaveText('Render');
+    await expect(html.locator('.vv-html-btn-source')).toHaveText('Source');
+    await expect(html.locator('iframe')).toHaveAttribute('title', 'page.html render preview');
+    expect(await cjkLines(html, [], 'html 视图'), 'html 视图含汉字').toEqual([]);
+    expect(await cjkAttrLines(html, 'html 视图'), 'html 视图属性面含汉字').toEqual([]);
+    await expect(page.frameLocator('.vv-html iframe').locator('img[data-vv-blocked-external]')).toHaveAttribute(
+      'title',
+      'External image blocked: media.example.com'
+    );
+
+    // ③ diagram 切钮（.mermaid → diagramFile 渲染器，切钮键表与 html.ts 共用；
+    // 本地 mermaid 引擎渲染零网络，b-diagram-file DIA-FILE-03 同款路由）。同页此刻
+    // 两个 .vv-html 在场（前段 html tab 未关），活跃 tab 容器经 :visible 定位。
+    await openFile(page, 'flow.mermaid');
+    const diagram = page.locator('.vv-html:visible');
+    await expect(diagram.locator('.vv-html-toolbar')).toBeVisible({ timeout: 30_000 });
+    await expect(diagram.locator('.vv-html-btn-source')).toHaveText('Source');
+    expect(await cjkLines(diagram, [], 'diagram 视图'), 'diagram 视图含汉字').toEqual([]);
+    // diagramFile 渲染器无属性承载面（图 SVG 内联，无 iframe/placeholder/aria——
+    // 切钮 i18n 落在按钮文本，上面 toHaveText 已断），不跑属性面（防空断言纪律：
+    // 空属性面跑 cjkAttrLines 会恒真）
+  });
+
+  // ─────── 本轮 i18n 化 DOM 面（I18N-15/16，T12 + 族③面） ───────
+  // SW 阻断：外域媒体 mock 经 page.route 放行面之外，PWA SW 的 fetch 会绕过
+  // route 触发真实 DNS 解析（b-markdown-external-media 同款口径），故本组
+  // serviceWorkers: 'block'。
+  test.describe('markdown/av 面', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('I18N-15 · en locale markdown 组件面无汉字（copy/切钮/外域媒体/懒加载/灯箱 aria/导出 TOC）', async ({ page }) => {
+      await mockExternalHost(page, 'media.example.com');
+      await waitAppMounted(page);
+      await switchToEnglish(page);
+
+      // 装置：md（代码块 + mermaid 图 + 相对链接像素图 + 外域 mp4 图片语法）与像素图
+      // 同目录注入（b-md-export openSampler 形态；外域 AV 链接写法取 MDX-04 先例）；
+      // clip2.md 是 auto 档载体（用例末尾切档后断 externalMediaTitle 面）
+      const md = [
+        '# I18N sampler',
+        '',
+        '```js',
+        'const alpha = 1;',
+        '```',
+        '',
+        '```mermaid',
+        'graph TD; A-->B;',
+        '```',
+        '',
+        '![pixel](sampler-pixel.png)',
+        '',
+        '![clip](https://media.example.com/clip.mp4)',
+        ''
+      ].join('\n');
+      await page.evaluate(
+        ({ text, png }) => {
+          const mk = (content: BlobPart, name: string, type: string): File => {
+            const f = new File([content], name, { type });
+            Object.defineProperty(f, 'webkitRelativePath', { value: `i18n/${name}` });
+            return f;
+          };
+          return (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl([
+            mk(text, 'sampler.md', 'text/markdown'),
+            mk('![clip](https://media.example.com/clip2.mp4)\n', 'clip2.md', 'text/markdown'),
+            mk(new Uint8Array(png), 'sampler-pixel.png', 'image/png')
+          ]);
+        },
+        { text: md, png: Array.from(goodPng(64, 32)) }
+      );
+      await openFile(page, 'sampler.md');
+
+      const mdRoot = page.locator('.vv-markdown');
+      await expect(mdRoot).toBeVisible({ timeout: 20_000 });
+      // 五步管线异步面落定（b-md-export openSampler 口径）
+      await expect(mdRoot.locator('.md-code-lang').first()).toBeAttached({ timeout: 20_000 });
+      await expect(mdRoot.locator('.md-diagram-view svg')).toBeVisible({ timeout: 30_000 });
+
+      // 正断言（防空断言，T12 PipelineUiTexts 面）：copy 徽标 title / 图源切钮 /
+      // AV 占位钮文本与懒加载 aria 取 en 目录值
+      await expect(mdRoot.locator('.md-code-lang').first()).toHaveAttribute('title', 'Click to copy code');
+      await expect(mdRoot.locator('.md-diagram-toggle')).toHaveText('Source');
+      const videoBtn = mdRoot.locator('button', { hasText: 'Load video' });
+      await expect(videoBtn).toHaveCount(1);
+      await expect(videoBtn).toHaveAttribute('aria-label', 'Load video: media.example.com');
+      expect(await cjkLines(mdRoot, [], 'markdown 组件'), 'markdown 组件含汉字').toEqual([]);
+      expect(await cjkAttrLines(mdRoot, 'markdown 组件'), 'markdown 组件属性面含汉字').toEqual([]);
+
+      // 放行面：点击 AV 占位钮 → video 元素替换（createExternalMediaElement 的
+      // title 继承语义：manual 档占位 img 的 sanitize 拦截提示随替换继承到 video）。
+      // externalMediaTitle（applyExternalMediaGuard 面）只在 src 在场路径打——manual
+      // 档 src 已迁 data 属性，该面在用例末尾 auto 档载体上断（见 setAutoPolicy 段）。
+      await videoBtn.click();
+      await expect(
+        mdRoot.locator('video[controls][preload="none"][src="https://media.example.com/clip.mp4"]')
+      ).toBeAttached({ timeout: 20_000 });
+      await expect(
+        mdRoot.locator('video[title="External image blocked: media.example.com"]')
+      ).toHaveCount(1);
+
+      // 灯箱 aria 面（族③面）：像素图点击 → 6 控制钮 aria 全英文 + 计数
+      // （gallery = img + mermaid 图 svg 两项——runLightbox 对 .md-diagram-view svg
+      // 同款接线，5-4 契约行为）
+      await mdRoot.locator('img[data-md-lightbox][src^="blob:"]').click();
+      const overlay = page.locator('#md-lightbox-overlay');
+      await expect(overlay).toBeVisible();
+      await expect(overlay.locator('.md-lightbox-count')).toHaveText('1/2');
+      expect(await overlay.locator('button[aria-label]').count()).toBeGreaterThanOrEqual(6);
+      await expect(overlay.locator('button[aria-label="Close"]')).toHaveCount(1);
+      expect(await cjkAttrLines(overlay, '灯箱'), '灯箱 aria 含汉字').toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(overlay).toHaveCount(0);
+
+      // 导出 TOC 标题（md.ui.tocTitle）：导出产物是下载 Blob 非 DOM——字符串级判据
+      // （md 数据全英文自造 → 整份导出 HTML 无汉字）；en 态导出钮/右栏切换文本
+      const rightOpened = await openRightIfNarrow(page);
+      // 右栏目录/属性互斥（有标题 md 默认目录视图）——切「属性」段导出钮才在场
+      // （b-md-export openExportArea 同款；切换器不在场时超时吞掉即 no-op）
+      await page
+        .locator('.vv-right-switch-btn', { hasText: 'Properties' })
+        .click({ timeout: 3_000 })
+        .catch(() => {});
+      const exportBtn = page.locator('.meta-export-btn', { hasText: 'Export HTML' });
+      await expect(exportBtn).toBeVisible({ timeout: 10_000 });
+      const [download] = await Promise.all([
+        page.waitForEvent('download', { timeout: 30_000 }),
+        exportBtn.click()
+      ]);
+      const exported = readFileSync(await download.path(), 'utf-8');
+      expect(exported).toContain('Table of contents');
+      // 扫描面口径 = 非 <style> 文本：导出 CSS（exportBaseCss）内注释是包内中文
+      // 固定注释——CSS 注释不渲染（非显示面，同 cjkLines 不扫 <style> 的口径）；
+      // 剥 style 后整份文档断无汉字（toc 标题/正文/壳全部在内）
+      const noStyle = exported.replace(/<style[\s\S]*?<\/style>/g, '');
+      expect(HAN.test(noStyle), '导出 HTML（剥 style）含汉字').toBe(false);
+      if (rightOpened) await page.locator('.vv-right-toggle').click();
+
+      // externalMediaTitle 面（applyExternalMediaGuard，src 在场路径）：切 auto 档
+      // （外链图片加载策略，设置中心 Markdown 组；组名 zh/en 同形）→ auto 档下外域
+      // .mp4 img 的 src 保留在场 → convertMediaElements 转 video + guard 打 en 模板
+      // title。sampler.md 的 manual 档占位/放行断言不受影响（此前已完成）。
+      await openSettings(page);
+      await gotoGroup(page, 'Markdown');
+      await page.getByLabel('External image loading policy').selectOption('auto');
+      await applySettings(page);
+      await closeSettings(page);
+      await openFile(page, 'clip2.md');
+      const autoMd = page.locator('.vv-markdown:visible');
+      await expect(autoMd).toBeVisible({ timeout: 20_000 });
+      await expect(
+        autoMd.locator('video[controls][preload="none"][src="https://media.example.com/clip2.mp4"]')
+      ).toBeAttached({ timeout: 20_000 });
+      await expect(
+        autoMd.locator('video[title="External media: media.example.com (click to play to start the request)"]')
+      ).toHaveCount(1);
+    });
+
+    test('I18N-16 · en locale av 面无汉字（本地 HLS 守卫卡 + 伪流 fatal 卡——错误卡族）', async ({ page }) => {
+      // 两载体**单次注入**（openDirMany）：
+      // ① 本地 .m3u8 → BUG-01 守卫直抛（HLS 仅支持 remote store 直连）→ dispatcher
+      //    级错误卡，有码 errors.media.local-hls-unsupported（av 域错误卡译文面）；
+      // ② 伪 .flv → mpegts loader 装配成功、容器探测失败 → 运行期 ERROR → onFatal
+      //    升级错误卡（av.fatal.mpegts 句式 'Stream playback error (...); playback
+      //    stopped'，族③缝）。
+      // ArtPlayer notice 面（streamLoaderFailedNoticeText，族③缝①）在本 e2e 环境
+      // **不可达**：触发条件是 loader 装配同步 throw（hls.js/mpegts.js 动态 import
+      // 失败或 MSE 不支持）——chromium 恒支持 MSE、依赖 bundle 内联；该句式由包内
+      // 单测 av.test.ts ①段机检兜底（登记：非 e2e 缺口）。
+      await waitAppMounted(page);
+      await switchToEnglish(page);
+      await openDirMany(page, [
+        {
+          name: 'stream.m3u8',
+          type: 'application/vnd.apple.mpegurl',
+          bytes: new TextEncoder().encode('#EXTM3U\n#EXT-X-VERSION:3\n')
+        },
+        {
+          name: 'broken.flv',
+          type: 'video/x-flv',
+          bytes: new Uint8Array([0x46, 0x4c, 0x56, 0x01, 0, 0, 0, 0])
+        }
+      ]);
+
+      // ① 本地 HLS 守卫卡（I18N-08 错误卡族扫描 + av 域码正断言防空）
+      await openFile(page, 'stream.m3u8');
+      const guardCard = page.locator('.vv-error-card:visible');
+      await expect(guardCard).toBeVisible({ timeout: 30_000 });
+      await expect(guardCard).toContainText('Playing local HLS (m3u8) files is not supported');
+      expect(await cjkLines(guardCard, [], '本地 HLS 守卫卡'), '本地 HLS 守卫卡含汉字').toEqual([]);
+
+      // ② 伪流 fatal 卡（同页前一 tab 错误卡随 tab 切换转 hidden，:visible 取本 tab）。
+      // 实测路径：伪 flv 容器未过 mpegts 探测即 video 元素 error 事件（BUG-54 面）
+      // → 统一错误卡，句式 'Unable to play this media: ... (MEDIA_ERR_SRC_NOT_SUPPORTED)'
+      // （en 目录值）——mpegts fatal 句式（av.fatal.mpegts）需真流媒体运行期错误，
+      // 单测兜底面见用例头注
+      await openFile(page, 'broken.flv');
+      const fatalCard = page.locator('.vv-error-card:visible');
+      await expect(fatalCard).toBeVisible({ timeout: 60_000 });
+      await expect(fatalCard).toContainText('MEDIA_ERR_SRC_NOT_SUPPORTED');
+      expect(await cjkLines(fatalCard, [], '伪流 fatal 卡'), '伪流 fatal 卡含汉字').toEqual([]);
+    });
   });
 });

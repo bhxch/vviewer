@@ -134,6 +134,20 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   },
   // 错误卡文案目录
   { file: 'apps/web/src/lib/i18n/catalogs/en/errors.ts', spec: '13-21', token: /errors\.card\.title/ },
+  // 本轮新扫描面（L1 族③④ UI 文案缝，I18N-11..16）——docs/e2e/i18n-locale.md §1.1
+  // 尾行同源（2026-11-28 L1 收官批 Task 14 扩面登记）
+  { file: 'packages/vviewer-render-binary/src/hex.ts', spec: '873', token: /setHexUiTexts/ },
+  { file: 'packages/vviewer-render-doc/src/pdf.ts', spec: '187', token: /setPdfUiTexts/ },
+  { file: 'packages/vviewer-render-doc/src/xlsx.ts', spec: '42', token: /setXlsxUiTexts/ },
+  { file: 'packages/vviewer-render-doc/src/pptx.ts', spec: '41', token: /setPptxUiTexts/ },
+  { file: 'packages/vviewer-render-text/src/jsonl/index.ts', spec: '172', token: /setJsonlUiTexts/ },
+  { file: 'packages/vviewer-render-text/src/code/uiTexts.ts', spec: '59', token: /setCodeUiTexts/ },
+  { file: 'packages/vviewer-render-text/src/html.ts', spec: '50', token: /setHtmlViewToggleLabel/ },
+  { file: 'packages/vviewer-render-text/src/html.ts', spec: '62', token: /setHtmlFrameTitle/ },
+  { file: 'packages/vviewer-render-text/src/diagramFile.ts', spec: '260', token: /setDiagramViewToggleLabel/ },
+  { file: 'packages/vviewer-markdown/src/pipeline.ts', spec: '153', token: /setMarkdownUiTexts/ },
+  { file: 'packages/vviewer-lightbox/src/lightbox.ts', spec: '114', token: /setLightboxUiTexts/ },
+  { file: 'packages/vviewer-sanitize/src/sanitize.ts', spec: '128', token: /blockedExternalImageTitle/ },
   {
     file: 'apps/web/src/lib/i18n/catalogs/en/errors.ts',
     spec: '66-78',
