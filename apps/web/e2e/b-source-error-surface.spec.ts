@@ -29,6 +29,9 @@ import { waitAppMounted } from './helpers';
  * - TSE-03 详情块「复制详情」钮 → 文案变「已复制」（1.5s 后复原）；clipboard API
  *   不可用时变「复制失败」（不留假成功）；
  * - TSE-04 失败 → 源恢复 → 徽标消失（清除策略的判据：effect 重跑成功即清留痕）；
+ * - TSE-06 详情块「重试」钮 → 徽标消失 + 树可列（L3 树源行重试：refreshPaths
+ *   通道的行内直达入口，与 TSE-04 菜单「刷新当前文件」同源不同入口——留痕
+ *   恢复动作就地可达，不必先摸到标签栏菜单）；
  * - TSE-05 挂载行状态列常驻：点「测试」失败 → 状态列 error 态 → **关闭面板再
  *   打开，状态列仍在**（持久化 vs 组件内存的分野）。
  *
@@ -45,7 +48,8 @@ import { waitAppMounted } from './helpers';
  *   clearSourceErrorsNotIn 按 storeId 前缀清）、:182-189（源行错误徽标 button：
  *   字形「!」+ aria-label「来源 {label} 加载失败，点击查看详情」+ aria-expanded/
  *   aria-controls）、:198-213（行内详情块 .vv-error-card--inline：源行的**子元素**、
- *   aria-live=polite、复制钮文案反馈 1.5s 复原）；
+ *   aria-live=polite、复制钮文案反馈 1.5s 复原）、:204-208 一带（L3 重试钮：
+ *   retrySource → tabStore.refreshPaths(storeId, [])——TSE-06 的行内恢复入口）；
  * - apps/web/src/lib/MountsManager.svelte:378-384（行内「测试」→ probeRecord）、
  *   :364-376（探测结果落盘 saveDirectMountProbe → reloadRecords）、
  *   :719-741（状态列 .vv-mm-state[data-state]；error 态渲染 .vv-mm-state-badge
@@ -58,7 +62,8 @@ import { waitAppMounted } from './helpers';
  *   排除规则）、:1567（{#key treeKey} 整树重建通道）、:1564-1566（树源加载失败
  *   → 状态栏一次性提示）；
  * - apps/web/src/lib/TabBarMenu.svelte:341-352（菜单「刷新当前文件」→ manualRefresh
- *   → tabStore.refreshPaths → storeRevisions 自增 → treeKey 变 → 树重建）；
+ *   → tabStore.refreshPaths → storeRevisions 自增 → treeKey 变 → 树重建；TSE-04
+ *   入口——TSE-06 的详情块重试钮直达同一 refreshPaths 通道，不经菜单）；
  * - apps/web/src/lib/clipboard.ts（copyText：可选链 writeText，失败返回 false）。
  *
  * 断言口径注：
@@ -452,7 +457,10 @@ test.describe('b-source-error-surface 源级错误留痕域', () => {
     await page.locator('.vv-tree-src-badge').click();
     const detail = page.locator('.vv-error-card--inline');
     await expect(detail).toBeVisible({ timeout: 20_000 });
-    const copyBtn = detail.locator('.vv-error-action');
+    // T17 起详情块 actions 段两钮（重试置首 + 复制）：copy 用位置锚 nth(1)——
+    // 文案反馈态（复制详情→已复制→复制详情）会变，文本过滤定位会失配（hasText
+    // 通道翻红），位置锚不受反馈态影响；重试钮恒 first 与核心错误卡同序
+    const copyBtn = detail.locator('.vv-error-action').nth(1);
     await expect(copyBtn).toHaveText('复制详情');
 
     // 成功路径：hook clipboard.writeText（不依赖浏览器权限授予状态）
@@ -504,6 +512,46 @@ test.describe('b-source-error-surface 源级错误留痕域', () => {
     // 留痕已清：该源行内零徽标（源行在场 → 零计数不是「源行不在场」的恒空假象）
     await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL)).toBe(0);
     await expect(page.locator('.vv-tree-src-badge')).toHaveCount(0);
+  });
+
+  test('TSE-06：详情块「重试」钮 → mock 转 200 → 点重试 → 徽标消失 + 树可列', async ({ page }) => {
+    test.setTimeout(60_000);
+    const mock: S3Mock = {
+      list: () => ({ status: 500, body: 'boom' }),
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+    await openMountInTree(page);
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL), { timeout: 20_000 }).toBe(1);
+
+    // 徽标展开详情块（移动端树收抽屉 → 先开抽屉再点击）
+    const drawer = await openDrawerIfNarrow(page);
+    await page.locator('.vv-tree-src-badge').click();
+    const detail = page.locator('.vv-error-card--inline');
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+
+    // 切成功态 → 点详情块「重试」（FileTree retrySource → tabStore.refreshPaths(storeId, [])
+    // → storeRevisions 自增 → treeKey 变 → {#key treeKey} 重建 FileTree → 源加载 effect
+    // 重跑 → 成功 → clearSourceError。[] = 整 store 刷新（TabBarMenu 目录 tab 同参先例），
+    // storeRevisions 自增才是 treeKey 通道，paths 只面 tab 重渲）
+    mock.list = () => ({ status: 200, body: S3_LIST_XML });
+    const before = mock.listUrls.length;
+    await detail.locator('.vv-error-action', { hasText: '重试' }).click();
+
+    // 正向基线先立：源真重列成功（不是「树还没重建」的空白态恒真假象）+ 树可列
+    await expectTreeRow(page, 'a.txt');
+    await expect.poll(() => mock.listUrls.length).toBe(before + 1);
+    await expect.poll(() => treeSourceCount(page, MOUNT_LABEL)).toBe(1);
+    // 徽标消失（留痕已清）+ 详情块随整树重建关闭（{#key} 重建 → detailOpen 局部态重置）
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL)).toBe(0);
+    await expect(page.locator('.vv-tree-src-badge')).toHaveCount(0);
+    await expect(page.locator('.vv-error-card--inline')).toHaveCount(0);
+    await closeDrawerIfOpened(page, drawer);
   });
 
   test('TSE-05：挂载行「测试」失败 → 状态列 error 态；关闭面板再打开，状态列仍在（常驻）', async ({

@@ -3,7 +3,7 @@
   import { untrack } from 'svelte';
   import TreeNodeRow from './TreeNodeRow.svelte';
   import FileIcon from './FileIcon.svelte';
-  import { showStatusNotice } from './openFlow.svelte';
+  import { showStatusNotice, tabStore } from './openFlow.svelte';
 import { codedMessageOf } from './codedErrors';
   import { t } from './i18n/index.svelte';
   import { clearSourceErrorsNotIn, clearSourceError, setSourceError, sourceErrorOf } from './sourceErrors.svelte';
@@ -146,6 +146,20 @@ import { codedMessageOf } from './codedErrors';
     };
   });
 
+  /** 源级重试（L3）：详情块行内直达的「刷新整个 store」通道——TabBarMenu「刷新当前
+   *  文件」manualRefresh 对目录 tab 的同参先例（paths=[]）：refreshPaths 对任何参数
+   *  都无条件自增 storeRevisions[storeId]（这才是 AppShell treeKey 的驱动项），paths
+   *  只面「哪些文件 tab 重渲」的子域，[] = 整 store 刷新（该源全部 tab 一并失效）。
+   *  后续链路零改动：treeKey 变 → {#key treeKey} 整树重建 → 顶部源加载 effect 重跑 →
+   *  成功即 clearSourceError（effect 内既有清除通道）；再失败 setSourceError 覆盖旧
+   *  留痕、at 换新——detailOpen 记的是**旧留痕时刻**，时刻对不上 → 详情不自动重开
+   *  （detailOpen 记时刻的既有语义：重试后详情收起，要看新留痕再点徽标）。不扩
+   *  TreeStore 接口：留痕域与刷新通道都在 web 层闭环（sourceErrors.svelte.ts 头注
+   *  「三条 effect 重跑通道」第 1 条即本路径） */
+  function retrySource(storeId: string): void {
+    tabStore.refreshPaths(storeId, []);
+  }
+
   /** 源级折叠（本 spec §2.1）：storeId → 是否折叠；局部 state 不持久化，
    *  {#key treeKey} 整树重建时随组件重建重置（TreeNodeRow 展开态同先例） */
   let collapsed = $state<Record<string, boolean>>({});
@@ -203,6 +217,14 @@ import { codedMessageOf } from './codedErrors';
         <div class="vv-error-card--inline" id={detailId(src.storeId)} aria-live="polite">
           <p class="vv-error-detail">{detailText(src.storeId)}</p>
           <div class="vv-error-actions">
+            <!-- 重试钮置首（L3）：核心错误卡 actions 段「重试恒 first」的既有排法
+                 （b-pdf-range/b-error-card-open-as 断言锚同序）；视觉段复用
+                 .vv-error-actions/.vv-error-action，文案走 tree.src.retry 目录键 -->
+            <button
+              type="button"
+              class="vv-error-action"
+              onclick={() => retrySource(src.storeId)}
+            >{t('tree.src.retry')}</button>
             <button
               type="button"
               class="vv-error-action"

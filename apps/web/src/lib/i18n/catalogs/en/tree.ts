@@ -15,6 +15,7 @@ export const messages = {
   'tree.src.detailCopy': 'Copy details',
   'tree.src.detailCopied': 'Copied',
   'tree.src.detailCopyFailed': 'Copy failed',
+  'tree.src.retry': 'Retry',
 
   // —— TreeNodeRow 递归行（tree.node.*）——
   'tree.node.loadFailed': 'Failed to load directory {name}: {message}'

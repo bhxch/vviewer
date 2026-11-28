@@ -20,6 +20,9 @@ export const messages = {
   'tree.src.detailCopy': '复制详情',
   'tree.src.detailCopied': '已复制',
   'tree.src.detailCopyFailed': '复制失败',
+  // 重试钮（L3 详情块 actions 段）：与核心错误卡「重试」同文案同动作，但归属
+  // tree 域（文案键落其组件所属域；域内自持键，不跨域共用——§3.1 先例口径）
+  'tree.src.retry': '重试',
 
   // —— TreeNodeRow 递归行（tree.node.*，BUG-24 状态栏提示通道）——
   'tree.node.loadFailed': '目录 {name} 加载失败：{message}'
