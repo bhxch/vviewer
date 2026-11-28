@@ -4,7 +4,7 @@
 // （断言两类终态均可观察）；kroki 只断言 img.src 形态（jsdom 不派发 img load/error）。
 // spec §8.3（Task 5）：server 模式与 krokiVia=server 代发——fetch 注入走 global
 // stub（vi.stubGlobal，highlightRouter.test.ts 同款），remoteCall 走注入缝桩。
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_KROKI_HOST } from '@bhxch/vviewer-render-diagram';
 import { runPipeline, markdownDiagramErrorText, setMarkdownDiagramErrorText, type PipelineCtx } from '../src/pipeline';
 
@@ -461,6 +461,27 @@ describe('diagrams 步：plantuml 官方服务器 fallback 档', () => {
     img.dispatchEvent(new Event('error'));
   };
   const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+  // L6 Task 6：kroki/official 错误卡缺省文案码化（md.kroki-failed / md.kroki-official-failed，
+  // params {lang}）——本 describe 注入 zh 译文桩（模拟宿主装配的 errorMessageOf 求值形态，
+  // 值与 catalogs errors.md.* 逐字节一致，字节等价由目录聚合机检 + 双端比对纪律承接），
+  // 错误卡中文锚语义不变；afterEach 复位（包独立消费回落 raw message=code）。
+  const MD_ERROR_TEXT_ZH: Record<string, string> = {
+    'md.kroki-failed': 'kroki 渲染失败（{lang}）',
+    'md.kroki-official-failed': 'kroki 与官方服务器渲染失败（{lang}）',
+    'md.official-failed': '官方服务器渲染失败（{lang}）'
+  };
+  beforeEach(() => {
+    setMarkdownDiagramErrorText((e) => {
+      const code = (e as { code?: unknown }).code;
+      const tpl = typeof code === 'string' ? MD_ERROR_TEXT_ZH[code] : undefined;
+      if (tpl === undefined) return e instanceof Error ? e.message : String(e);
+      return tpl.replace('{lang}', String((e as { params?: Record<string, string> }).params?.lang ?? ''));
+    });
+  });
+  afterEach(() => {
+    setMarkdownDiagramErrorText(null);
+  });
 
   it('krokiHost 默认 + plantuml：error 后 src 换官方服务器 URL，未落错误卡', async () => {
     const doc = docWithFence('plantuml', 'a -> b');

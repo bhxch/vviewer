@@ -217,7 +217,10 @@ export class TreeSitterEngine {
 
     let grammarTable = opts.grammars;
     if (!grammarTable) {
-      if (!opts.grammarsDir) throw new Error('需要 grammarsDir 或 grammars 选项');
+      // 配置断言英文缺省（M21 剔除面：工程配置错误属开发期面——apps/web/vscode/markdown
+      // 三条生产装配链均直传 grammars；即便触发，serveWorker init catch 经 console.error
+      // + 排队请求 postError → client reject → 渲染端 hljs 兜底，不进 DOM 错误面）
+      if (!opts.grammarsDir) throw new Error('TreeSitterEngine.create requires either grammarsDir or grammars option');
       grammarTable = await readManifest(opts.grammarsDir);
     }
     const assets: QueryAssets =

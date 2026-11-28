@@ -59,12 +59,25 @@ export const zhCN = {
   'errors.card.mdDegradedTitle': '文件过大，已降级显示',
   'errors.card.mdDegradedDetail':
     '文件超过 {size}MB，富文本渲染已跳过（避免长时间阻塞），已降级为纯文本视图。',
-  // 错误卡族 · render-media 域（图片解码失败文案 / 媒体播放失败 detail 句式；包内英文
-  // 缺省 + 注入缝，扩展侧恒注入本目录值；{message} = 运行期错误 message，属包内错误
-  // message 族，遗留 L1——本目录只 i18n 化句式不 i18n 化 message 本体）
-  'errors.card.mediaDecodeFailed': '图片解码失败：数据损坏或格式不支持',
+  // 错误卡族 · render-media 域（媒体播放失败 detail 句式 / 本地 m3u8 不可播放；包内英文
+  // 缺省 + 注入缝，扩展侧恒注入本目录值）。L6 Task 6（design 2026-11-28 M21 族⑤）：
+  // {message} 槽改载 media 域码或运行期非码 message（HLS/mpegts fatal，遗留 L1）——码
+  // 形态由装配 getter 以 isMediaErrorCode 分流缝内求值（errors.media.* 段）；
+  // mediaDecodeFailed/svgParseFailed 两键随 M23 seam 废除删除（改挂
+  // errors.media.decode-failed/svg-parse-failed）
   'errors.card.mediaPlaybackFailed': '无法播放此媒体：{message}',
-  'errors.card.svgParseFailed': 'SVG 解析失败',
+  // media 域码目录（errors.media.*：render-media 五档播放错误映射 + MSE 守卫 + image
+  // 双 seam 废除码上行——码单源 packages/vviewer-render-media/src/errors.ts；err-* 五码
+  // 形态照 MediaError DOM 常量语义；求值双通道 = core errorMessageOf / setMediaPlaybackFailedText
+  // 缝 {message} 槽装配 getter 分流；mse-unsupported 的 notice 句式属族③ Task 11，码与键先行对齐）
+  'errors.media.err-aborted': '播放被中止（MEDIA_ERR_ABORTED）',
+  'errors.media.err-network': '网络错误（MEDIA_ERR_NETWORK）',
+  'errors.media.err-decode': '解码失败：文件损坏或编码不支持（MEDIA_ERR_DECODE）',
+  'errors.media.err-src-unsupported': '媒体源不可达或格式不支持（MEDIA_ERR_SRC_NOT_SUPPORTED）',
+  'errors.media.err-unknown': '未知错误',
+  'errors.media.mse-unsupported': '当前浏览器不支持 MSE，无法播放 HLS 流',
+  'errors.media.decode-failed': '图片解码失败：数据损坏或格式不支持',
+  'errors.media.svg-parse-failed': 'SVG 解析失败',
   'errors.card.localHlsUnsupported':
     '本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件',
   'errors.link.openExternalFailed': '无法打开外部链接',
@@ -202,5 +215,21 @@ export const zhCN = {
   // —— foreign 域码目录（errors.foreign.*：render-foreign 包 bridge 1 处中文 throw
   //    码上行——design 2026-11-28 L6 Task 5/M21。码单源
   //    packages/vviewer-render-foreign/src/errors.ts——
-  'errors.foreign.render-args-incomplete': 'foreign render 参数不完整（buffer/target/source/det 必填）'
+  'errors.foreign.render-args-incomplete': 'foreign render 参数不完整（buffer/target/source/det 必填）',
+
+  // —— md 域码目录（errors.md.*：vviewer-markdown 包 pipeline 6 处降级链 throw +
+  //    kroki/official 错误卡缺省文案码上行——design 2026-11-28 L6 Task 6/M21。码单源
+  //    packages/vviewer-markdown/src/errors.ts；server/kroki-server 六码为降级链内部
+  //    控制流（Task 5 text.diagram-server-no-svg 先例照收，两串逐字节同文）；
+  //    kroki/official 三码经 markdownDiagramErrorText 缝（Task 5 设缝，上方注入
+  //    errorMessageOf）求值——图内错误卡 face 直达——
+  'errors.md.server-not-connected': '未连接服务器，无法服务端渲染图表',
+  'errors.md.server-http-failed': '服务端图表渲染失败: HTTP {status}',
+  'errors.md.server-no-svg': '服务端图表渲染失败：响应缺 svg',
+  'errors.md.kroki-server-not-connected': '未连接服务器，无法代发 kroki 渲染',
+  'errors.md.kroki-server-http-failed': 'kroki 服务端代发失败: HTTP {status}',
+  'errors.md.kroki-server-no-svg': 'kroki 服务端代发失败：响应缺 svg',
+  'errors.md.kroki-failed': 'kroki 渲染失败（{lang}）',
+  'errors.md.kroki-official-failed': 'kroki 与官方服务器渲染失败（{lang}）',
+  'errors.md.official-failed': '官方服务器渲染失败（{lang}）'
 } as const;

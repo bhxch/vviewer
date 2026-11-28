@@ -67,6 +67,7 @@ export {
   type PipelineStep,
   type PipelineUiTexts
 } from './pipeline';
+export { MD_ERROR_CODES, isMdError, mdError, type MdErrorCode } from './errors';
 export { enrichMarkdownDom } from './enrich';
 export {
   collectExportHtml,

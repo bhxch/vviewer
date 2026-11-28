@@ -7,7 +7,8 @@
   "types": "src/image.ts",
   "exports": {
     ".": "./src/image.ts",
-    "./av": "./src/av.ts"
+    "./av": "./src/av.ts",
+    "./errors": "./src/errors.ts"
   },
   "dependencies": {
     "@bhxch/vviewer-core": "workspace:*",

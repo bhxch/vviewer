@@ -238,11 +238,14 @@ describe('hlsFatalDecision：fatal 错误决策（重试上限，杜绝无限重
   });
 });
 
-describe('videoErrorMessage：HTMLMediaElement error code → 可读文案', () => {
-  it('截断 mp4 的 code=4 → 源不可达/格式不支持；未知 code 有兜底文案', () => {
-    expect(videoErrorMessage(4)).toContain('MEDIA_ERR_SRC_NOT_SUPPORTED');
-    expect(videoErrorMessage(3)).toContain('MEDIA_ERR_DECODE');
-    expect(videoErrorMessage(undefined)).toContain('未知');
+// L6 Task 6（design 2026-11-28 M21 族⑤）：五档映射改码——码形态照 MediaError DOM
+// 常量语义（media.err-*，码单源 src/errors.ts）；用户文案 = catalogs errors.media.*
+// （经 setMediaPlaybackFailedText 缝 {message} 槽求值），包内不再持显示文案。
+describe('videoErrorMessage：HTMLMediaElement error code → media 域码', () => {
+  it('截断 mp4 的 code=4 → err-src-unsupported；code=3 → err-decode；未知 code 有 err-unknown 兜底', () => {
+    expect(videoErrorMessage(4)).toBe('media.err-src-unsupported');
+    expect(videoErrorMessage(3)).toBe('media.err-decode');
+    expect(videoErrorMessage(undefined)).toBe('media.err-unknown');
   });
 });
 
@@ -320,7 +323,9 @@ describe('avRenderer', () => {
     const card = target.querySelector('.vv-error-card');
     expect(card, '解码失败应出错误卡片').not.toBeNull();
     expect(card!.querySelector('.vv-error-detail')!.textContent).toContain('Unable to play this media');
-    expect(card!.querySelector('.vv-error-detail')!.textContent).toContain('MEDIA_ERR_SRC_NOT_SUPPORTED');
+    // L6 Task 6 五档改码：detail 句式包 {message} 槽（未注入缝时为 raw code——
+    // code=4 → media.err-src-unsupported，译文由 catalogs errors.media.* 承接）
+    expect(card!.querySelector('.vv-error-detail')!.textContent).toContain('media.err-src-unsupported');
     expect([...card!.querySelectorAll('.vv-error-action')].map((b) => b.textContent)).toContain('Retry');
     // 首错收口：二次 error 不重弹（cardShown guard）——卡片仍恰一张
     el!.dispatchEvent(new Event('error'));
@@ -389,7 +394,7 @@ describe('avRenderer', () => {
     target.remove();
   });
 
-  it('BUG-54：video:error 同步点缓存 code——卡片文案命中映射表而非「未知错误」（时序不动）', async () => {
+  it('BUG-54：video:error 同步点缓存 code——卡片命中映射码 err-src-unsupported 而非 err-unknown 兜底（时序不动）', async () => {
     // 翻默认态（failConstruct 复位由本 describe beforeEach/afterEach 收口，M-4）
     artMock.state.failConstruct = false;
     const target = document.createElement('div');
@@ -402,8 +407,9 @@ describe('avRenderer', () => {
     art.emit('video:error', { target: { error: { code: 4 } } });
     art.emit('error', { target: { error: null } });
     const detail = target.querySelector('.vv-error-card .vv-error-detail')!.textContent!;
-    expect(detail).toContain('MEDIA_ERR_SRC_NOT_SUPPORTED');
-    expect(detail).not.toContain('未知错误');
+    // 五档改码：缓存命中 code=4 → err-src-unsupported；缓存失效时兜底 err-unknown
+    expect(detail).toContain('media.err-src-unsupported');
+    expect(detail).not.toContain('media.err-unknown');
     expect(urlRevoke).toHaveBeenCalledTimes(1); // release 摘播放器并回收 blob
     target.remove();
   });
@@ -474,16 +480,18 @@ describe('媒体播放失败文案族注入缝（包内英文缺省 + 复位语�
     const target = document.createElement('div');
     document.body.append(target);
 
-    // 缺省：包内英文（未注入时）；{message} 仍是包内映射文案（L1 遗留，不在本族）
+    // 缺省：包内英文（未注入时）；{message} 槽已改载 media 域码（L6 Task 6——
+    // videoErrorMessage 五档改码，code=4 → media.err-src-unsupported）
     const card = await renderErrorCard(target);
     expect(card.querySelector('.vv-error-detail')!.textContent).toContain('Unable to play this media: ');
-    expect(card.querySelector('.vv-error-detail')!.textContent).toContain('MEDIA_ERR_SRC_NOT_SUPPORTED');
+    expect(card.querySelector('.vv-error-detail')!.textContent).toContain('media.err-src-unsupported');
 
-    // 注入：目录值上屏（zh 目录值与被替换的中文字面量逐字节等价）
+    // 注入：句式上屏（zh 目录值与被替换的中文字面量逐字节等价——双端装配 getter
+    // 以 isMediaErrorCode 分流缝内求值码译文，本桩直验句式承接）
     setMediaPlaybackFailedText((message) => `无法播放此媒体：${message}`);
     const injected = await renderErrorCard(target);
     expect(injected.querySelector('.vv-error-detail')!.textContent).toContain('无法播放此媒体：');
-    expect(injected.querySelector('.vv-error-detail')!.textContent).toContain('MEDIA_ERR_SRC_NOT_SUPPORTED');
+    expect(injected.querySelector('.vv-error-detail')!.textContent).toContain('media.err-src-unsupported');
     target.remove();
   });
 });

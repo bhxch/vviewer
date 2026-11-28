@@ -31,7 +31,8 @@ import {
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
 import { DEFAULT_KROKI_HOST, resolveDiagramType } from '@bhxch/vviewer-render-diagram';
 import { htmlRenderer } from '@bhxch/vviewer-render-text/html';
-import { imageRenderer, setImageDecodeFailedText, setSvgParseFailedText } from '@bhxch/vviewer-render-media';
+import { imageRenderer } from '@bhxch/vviewer-render-media';
+import { isMediaErrorCode } from '@bhxch/vviewer-render-media/errors';
 import { avRenderer, setLocalHlsUnsupportedText, setMediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
 import { pdfRenderer } from '@bhxch/vviewer-render-doc';
 import { docxRenderer } from '@bhxch/vviewer-render-doc/docx';
@@ -157,19 +158,30 @@ setMarkdownDegradedCardDetailText((size) => t('errors.card.mdDegradedDetail', { 
 // 消费零变化）。缝归属：markdown 与 render-text 并列包，缝不共用（T4 reasonText 先例）。
 setMarkdownDiagramErrorText(errorMessageOf);
 
-// render-media 错误卡族文案注入（i18n Task 24 域 render-media，errors 域）：图片解码
-// 失败文案（throw 与超时兜底卡双点同源）、媒体播放失败 detail 的句式、SVG 解析失败与
-// 本地 m3u8 不可播放两处静态错误卡文案，此前是包内中文字面量——现改为「包内英文缺省 +
-// 注入缝」，本块注入 zh/en 目录值（getter 形态 → 构造时刻现取当下 locale）。zh 目录值
-// 与被替换的字面量逐字节等价 → zh locale 渲染输出零变化（既有 e2e 中文锚不翻）。
-// 运行期错误 message（videoErrorMessage 映射文案 / HLS fatal 文案）属包内错误 message
-// 族，遗留 L1，本族只 i18n 化句式不 i18n 化 message 本体。
+/** 动态键目录取值形态（mountsSync.ts 同款）：`errors.<code>` 派生键不经静态键字面量。 */
+type LooseT = (key: string, params?: Record<string, string | number>) => string;
+
+// render-media 错误卡族文案注入（i18n Task 24 域 render-media，errors 域）：媒体播放
+// 失败 detail 句式与本地 m3u8 不可播放两处静态错误卡文案此前是包内中文字面量——现为
+// 「包内英文缺省 + 注入缝」，本块注入 zh/en 目录值（getter 形态 → 构造时刻现取当下
+// locale）。zh 目录值与被替换的字面量逐字节等价 → zh locale 渲染输出零变化（既有 e2e
+// 中文锚不翻）。
+// L6 Task 6（design 2026-11-28 M21 族⑤）：{message} 槽改载 media 域码
+// （videoErrorMessage 五档映射的 media.err-*）——**缝签名不变、产出语义变**，getter
+// 以 isMediaErrorCode 分流：码形态缝内求值 `errors.<code>` 目录译文（errors.media.*，
+// mountsSync 的 setCodedErrorText 有码缝同通道）再进句式；非码 message（HLS/mpegts
+// fatal 文案，遗留 L1）原样进句式（行为零变化）。image 双 seam（setImageDecodeFailedText/
+// setSvgParseFailedText）随 M23 废除：解码/SVG 失败改挂 media.decode-failed/
+// svg-parse-failed 经 core errorMessageOf 求值（dispatcher 错误卡 / 超时兜底卡双点同源），
+// 装配行与 errors.card.mediaDecodeFailed/svgParseFailed 旧键同步清除。
 // 缝归属：render-media 与 core / render-text / markdown 是并列包，各有各的 setter，缝
 // 不共用。媒体错误卡的动作钮文案沿用 core 已有的错误卡族缝（与 dispatcher 级错误卡
 // 同源，不二次定义同义文案）。
-setImageDecodeFailedText(() => t('errors.card.mediaDecodeFailed'));
-setMediaPlaybackFailedText((message) => t('errors.card.mediaPlaybackFailed', { message }));
-setSvgParseFailedText(() => t('errors.card.svgParseFailed'));
+setMediaPlaybackFailedText((message) =>
+  t('errors.card.mediaPlaybackFailed', {
+    message: isMediaErrorCode(message) ? (t as LooseT)(`errors.${message}`) : message
+  })
+);
 setLocalHlsUnsupportedText(() => t('errors.card.localHlsUnsupported'));
 
 /** 图表文件 server 分支的远端调用通道（DiagramFileRenderOpts.remoteCall 执行缝）：

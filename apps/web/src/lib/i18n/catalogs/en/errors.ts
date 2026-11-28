@@ -46,16 +46,33 @@ export const messages = {
   'errors.card.mdDegradedDetail':
     'File exceeds {size}MB, rich text rendering was skipped (to avoid blocking), degraded to plain text view.',
 
-  // —— 错误卡族 · render-media 域（errors.card.media*：图片解码失败 / 媒体播放失败）——
+  // —— 错误卡族 · render-media 域（errors.card.mediaPlaybackFailed / localHlsUnsupported）——
   // 包内形态：@bhxch/vviewer-render-media 零 i18n 依赖，包内英文缺省 + 注入缝
   // （apps/web 装配时经 viewer.ts 注入 getter）——本域给出 en 侧渲染值（zh 侧逐字节
-  // 等价于被替换的中文字面量，见 zh-CN/errors.ts 同段注释）。{message} = 运行期错误
-  // message（包内错误 message 族，遗留 L1——本域只 i18n 化句式不 i18n 化 message 本体）。
-  'errors.card.mediaDecodeFailed': 'Image decoding failed: data is corrupted or the format is not supported',
+  // 等价于被替换的中文字面量，见 zh-CN/errors.ts 同段注释）。{message} 槽经 L6 Task 6
+  // 改载 media 域码或运行期非码 message（HLS/mpegts fatal，遗留 L1）：码形态由装配
+  // getter 以 isMediaErrorCode 分流缝内求值（见下方 errors.media.* 段）；
+  // mediaDecodeFailed/svgParseFailed 两键随 M23 seam 废除删除（改挂
+  // errors.media.decode-failed/svg-parse-failed）。
   'errors.card.mediaPlaybackFailed': 'Unable to play this media: {message}',
-  'errors.card.svgParseFailed': 'SVG parsing failed',
   'errors.card.localHlsUnsupported':
     'Playing local HLS (m3u8) files is not supported: open this file through a connected server',
+
+  // —— media 域码目录（errors.media.*：render-media 五档播放错误映射 + MSE 守卫 +
+  //    image 双 seam 废除码上行——design 2026-11-28 L6 Task 6/M21 族⑤。码单源
+  //    packages/vviewer-render-media/src/errors.ts；err-* 五码形态照 MediaError DOM
+  //    常量语义。求值双通道：① throw 链码经 core errorMessageOf（dispatcher 错误卡 /
+  //    image.ts 超时兜底卡）；② av.ts 五档码经 setMediaPlaybackFailedText 缝 {message}
+  //    槽由装配 getter 分流求值（viewer.ts/assemble.ts）；mse-unsupported 的 notice 句式
+  //    属族③（Task 11 接线），码与键先行对齐——
+  'errors.media.err-aborted': 'Playback aborted (MEDIA_ERR_ABORTED)',
+  'errors.media.err-network': 'Network error (MEDIA_ERR_NETWORK)',
+  'errors.media.err-decode': 'Decoding failed: file corrupted or encoding unsupported (MEDIA_ERR_DECODE)',
+  'errors.media.err-src-unsupported': 'Media source unreachable or format unsupported (MEDIA_ERR_SRC_NOT_SUPPORTED)',
+  'errors.media.err-unknown': 'Unknown error',
+  'errors.media.mse-unsupported': 'The current browser does not support MSE; HLS playback unavailable',
+  'errors.media.decode-failed': 'Image decoding failed: data is corrupted or the format is not supported',
+  'errors.media.svg-parse-failed': 'SVG parsing failed',
 
   // —— 高亮链（errors.highlight.*：computeResult 兜底 / highlightClient /
   //    highlightRouter 远程高亮错误）——
@@ -244,5 +261,23 @@ export const messages = {
 
   // —— foreign 域码目录（errors.foreign.*：render-foreign bridge throw-chain code；
   //    TypeError instance identity kept, code/params attached as fields ——
-  'errors.foreign.render-args-incomplete': 'foreign render arguments incomplete (buffer/target/source/det are required)'
+  'errors.foreign.render-args-incomplete': 'foreign render arguments incomplete (buffer/target/source/det are required)',
+
+  // —— md 域码目录（errors.md.*：vviewer-markdown pipeline 6 downgrade-chain throws +
+  //    kroki/official error-card default text codes——design 2026-11-28 L6 Task 6/M21.
+  //    Code single source packages/vviewer-markdown/src/errors.ts; the server/kroki-server
+  //    six codes are downgrade-chain internal control flow (messages swallowed by the
+  //    downgrade catches), following the Task 5 text.diagram-server-no-svg precedent
+  //    (domain-aligned with the render-text twin codes); kroki-failed/kroki-official-failed/
+  //    official-failed are resolved via the markdownDiagramErrorText seam (Task 5 seam,
+  //    errorMessageOf injected on both ends)——in-diagram failure card face direct——
+  'errors.md.server-not-connected': 'Not connected to a server; server-side diagram rendering unavailable',
+  'errors.md.server-http-failed': 'Server-side diagram rendering failed: HTTP {status}',
+  'errors.md.server-no-svg': 'Server-side diagram rendering failed: response has no svg',
+  'errors.md.kroki-server-not-connected': 'Not connected to a server; kroki server-side proxy rendering unavailable',
+  'errors.md.kroki-server-http-failed': 'kroki server-side proxy failed: HTTP {status}',
+  'errors.md.kroki-server-no-svg': 'kroki server-side proxy failed: response has no svg',
+  'errors.md.kroki-failed': 'kroki rendering failed ({lang})',
+  'errors.md.kroki-official-failed': 'kroki and official server rendering failed ({lang})',
+  'errors.md.official-failed': 'Official server rendering failed ({lang})'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

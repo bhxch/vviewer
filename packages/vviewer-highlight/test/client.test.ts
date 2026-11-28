@@ -149,11 +149,11 @@ describe('HighlightClient', () => {
       const { worker, client } = fake();
       worker.responder = () => {}; // 全部挂起（worker 静默）
       const p = client.highlight('a=1', 'bash');
-      const assertion = expect(p).rejects.toThrow('初始化超时');
+      const assertion = expect(p).rejects.toThrow('timed out');
       await vi.advanceTimersByTimeAsync(15_000);
       await assertion;
       // 短路：后续请求不进 worker、立即失败（普通 Error，非 Canceled）
-      await expect(client.highlight('b=2', 'bash')).rejects.toThrow('初始化超时');
+      await expect(client.highlight('b=2', 'bash')).rejects.toThrow('timed out');
       expect(worker.requests).toHaveLength(1);
       client.dispose();
     });
@@ -337,7 +337,7 @@ describe('init-progress 探针（vvWorkerDebug spike：打点通道，非存活�
     // 握手带 debug: true 键（探针开关上线）
     expect(worker.sent[0]).toStrictEqual({ kind: 'init', grammarsDir: '/x', debug: true });
     const p = client.highlight('a=1', 'bash');
-    const watchdog = expect(p).rejects.toThrow('初始化超时');
+    const watchdog = expect(p).rejects.toThrow('timed out');
     await vi.advanceTimersByTimeAsync(0); // 冲刷微任务：init 链挂起、四帧到达
     // 断言 1：create 各阶段回调 → onInitProgress 依序到达（wasm-fetch/parser-init/assets/ready）；
     // init 未完成 → 零 init-ok（query-loaded 透传与四帧同分流，语义由本锚覆盖不单列）

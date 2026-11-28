@@ -73,8 +73,8 @@ describe('grammar base 归一与布局契约', () => {
     expect(normalizeGrammarsBase('https://cdn.example.com/pkg@1/grammars')).toBe(
       'https://cdn.example.com/pkg@1/grammars/'
     );
-    expect(() => normalizeGrammarsBase('https://cdn.example.com/pkg@1/')).toThrow(/\/grammars\/ 结尾/);
-    expect(() => normalizeGrammarsBase('https://cdn.example.com/pkg@1/wasm/')).toThrow(/\/grammars\/ 结尾/);
+    expect(() => normalizeGrammarsBase('https://cdn.example.com/pkg@1/')).toThrow(/must end with \/grammars\//);
+    expect(() => normalizeGrammarsBase('https://cdn.example.com/pkg@1/wasm/')).toThrow(/must end with \/grammars\//);
   });
 
   it('parseMultiGrammarsBases：| 分隔 + trim + 逐基校验；无分隔符单值=单元素数组（单基兼容锚）；空串抛错', () => {
@@ -90,8 +90,8 @@ describe('grammar base 归一与布局契约', () => {
       'https://b.test/y/grammars/'
     ]);
     // 逐基校验：任一基非 /grammars/ 结尾即抛错（多基形态不放松单基契约）
-    expect(() => parseMultiGrammarsBases('https://a.test/x/grammars/|https://b.test/y/wasm/')).toThrow(/\/grammars\/ 结尾/);
-    expect(() => parseMultiGrammarsBases('')).toThrow(/多基解析为空/);
+    expect(() => parseMultiGrammarsBases('https://a.test/x/grammars/|https://b.test/y/wasm/')).toThrow(/must end with \/grammars\//);
+    expect(() => parseMultiGrammarsBases('')).toThrow(/resolved to an empty list/);
   });
 
   it('deriveQueriesBase：/grammars/ → /queries/（发布包根下兄弟目录，同版本同源；单基语义——多基 per-子包推导在 createEngine 经 resolver 完成）', () => {

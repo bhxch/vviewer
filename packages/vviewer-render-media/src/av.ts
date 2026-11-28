@@ -31,6 +31,7 @@ import type { ErrorCardAction } from '@bhxch/vviewer-core';
 import type { Option } from 'artplayer';
 import type Artplayer from 'artplayer';
 import type { Detection, Encoding, FileSource, RenderedInstance, Renderer } from '@bhxch/vviewer-core';
+import { mediaError } from './errors';
 
 /** 扩展名 → blob MIME（流媒体清单/原始流同样标注，供 blob 元数据可读） */
 // mov（QuickTime 容器，H.264 轨道主流浏览器可播）与 aac（ADTS 裸流）为浏览器
@@ -279,14 +280,23 @@ export function hlsFatalDecision(fatalCount: number, errorType: string): HlsFata
   return 'card';
 }
 
-/** HTMLMediaElement error code → 可读文案（截断 mp4 常见 code=4） */
+/**
+ * HTMLMediaElement error code → media 域码（截断 mp4 常见 code=4）。
+ *
+ * 五档映射改码（design 2026-11-28 L6 Task 6，M21 族⑤）：码形态照既有 MediaError DOM
+ * 常量语义（MEDIA_ERR_ABORTED=1 / NETWORK=2 / DECODE=3 / SRC_NOT_SUPPORTED=4，kebab
+ * 转写 + media. 前缀；default 档 err-unknown），码单源 src/errors.ts。返回码经
+ * showMediaError 进 setMediaPlaybackFailedText 缝的 {message} 槽——缝内求值译文
+ * （双端装配 isMediaErrorCode 分流，`errors.<code>` 键取当下 locale 译文），用户文案
+ * = catalogs `errors.media.*`（zh 与被替换的映射文案逐字节等价）。
+ */
 export function videoErrorMessage(code: number | null | undefined): string {
   switch (code) {
-    case 1: return '播放被中止（MEDIA_ERR_ABORTED）';
-    case 2: return '网络错误（MEDIA_ERR_NETWORK）';
-    case 3: return '解码失败：文件损坏或编码不支持（MEDIA_ERR_DECODE）';
-    case 4: return '媒体源不可达或格式不支持（MEDIA_ERR_SRC_NOT_SUPPORTED）';
-    default: return '未知错误';
+    case 1: return 'media.err-aborted';
+    case 2: return 'media.err-network';
+    case 3: return 'media.err-decode';
+    case 4: return 'media.err-src-unsupported';
+    default: return 'media.err-unknown';
   }
 }
 
@@ -298,10 +308,14 @@ export function videoErrorMessage(code: number | null | undefined): string {
 // §5 边界⑥）。zh 目录值与被替换的中文字面量**逐字节等价**（§3.2）→ zh locale 渲染
 // 输出零变化，既有 e2e 中文锚不翻。
 //
-// 范围（spec M1）：本族只收**错误卡内**的句式（detail 的前缀）。{message} 代入的是
-// 运行期错误 message（`videoErrorMessage(code)` 的映射文案 / HLS fatal 文案）——属
-// 包内错误 message 族，遗留 L1（与 core 的 remote/compute message 族、render-text 的
-// 图表失败原因 message 族同口径），本族只 i18n 化句式不 i18n 化 message 本体。
+// 范围（spec M1）与 {message} 槽语义（L6 Task 6 改写）：本族只收**错误卡内**的句式
+// （detail 的前缀）。{message} 槽现承载 **media 域码**（`videoErrorMessage(code)`
+// 五档映射的 media.err-*，码单源 src/errors.ts）或运行期非码 message（HLS/mpegts
+// fatal 文案，属包内错误 message 族，遗留 L1）——**缝签名不变、产出语义变**：双端
+// 装配 getter 以 isMediaErrorCode 分流，码形态缝内求值 `errors.<code>` 目录译文
+// （errors.media.*，zh 与原映射文案逐字节等价）再进句式；非码 message 原样进句式
+// （行为零变化）。包内英文缺省不解析码（独立消费方对码形态见 raw code——有码错误
+// 既定回落契约，不静默）。
 //
 // 缝归属：本包与 vviewer-core / vviewer-render-text / vviewer-markdown 是**并列包**，
 // 缝**不共用**（各有各的 setter）——见 spec §8.4「缝的分包归属」条。
@@ -347,7 +361,11 @@ async function makeHlsLoader(
   return async function (this: Artplayer, video, url) {
     try {
       const Hls = (await import('hls.js')).default;
-      if (!Hls.isSupported()) throw new Error('当前浏览器不支持 MSE，无法播放 HLS 流');
+      // MSE 能力守卫码化（design 2026-11-28 L6 Task 6，M21）：ArtPlayer notice 面
+      // （notifyLoaderFailure）承接——notice 句式「流播放器加载失败：」属族③ UI 文案
+      // （Task 11 处理），码先行落位（目录键 errors.media.mse-unsupported 两端先行
+      // 对齐）， transitional 期 notice 显示 raw code（有码回落契约，不静默）
+      if (!Hls.isSupported()) throw mediaError('media.mse-unsupported');
       const hls = new Hls({
         ...buildHlsConfig(direct.token),
         // 结构上兼容 hls.js 的 PlaylistLoaderConstructor（load/abort/destroy + 构造器），

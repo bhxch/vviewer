@@ -135,3 +135,16 @@
 5. **服务端对照排除法**：MEDIA-04/MEDIA-11 的缺陷均在前端层——curl 直打 `/api/file` 可证实服务端正常（HLS：m3u8 200/166B、seg0.ts 200/41360B、不存在分片 404；损坏文件：200 完整返回 + accept-ranges bytes）。复现时先做该对照，避免误判为服务端问题。
 6. **MEDIA-07 附带观察**：URL 表单相对路径问题「另记 low 观察」（§8.6 括注），报告无进一步细节，本文档仅如实记录、不展开。
 7. **交叉维度归属**：PDF 内搜索（FSEARCH-06）、移动 mp4/全屏（PWA-07）、起播时延（PWA-09）、markdown 媒体链接内联（MD-13）分属其他域场景文档，本域场景不重复覆盖（见第 1 节交叉注记）。
+
+## 5. L6 媒体域码目录（2026-11-28 Task 6，M21 族⑤）
+
+render-media 包错误结构化钉档（码单源 `packages/vviewer-render-media/src/errors.ts`，目录键 `errors.media.*` 双端 catalogs）：
+
+| 码 | 上行面 | 求值通道 |
+| --- | --- | --- |
+| `media.err-aborted / err-network / err-decode / err-src-unsupported / err-unknown`（videoErrorMessage 五档映射，形态照 MediaError DOM 常量语义） | av.ts 音/视频运行期 error → 内构统一错误卡 | **setMediaPlaybackFailedText 缝 {message} 槽**：缝签名不变、产出语义变——双端装配 getter（viewer.ts / assemble.ts）以 isMediaErrorCode 分流，码形态缝内求值 `errors.<code>` 目录译文再进句式（zh 锚「无法播放此媒体」/「MEDIA_ERR_SRC_NOT_SUPPORTED」不翻）；非码 message（HLS/mpegts fatal 文案，遗留 L1）原样进句式 |
+| `media.mse-unsupported`（makeHlsLoader MSE 能力守卫，原「当前浏览器不支持 MSE...」） | ArtPlayer notice（notifyLoaderFailure） | notice 句式「流播放器加载失败：」属族③ UI 文案（Task 11 接线）——码与目录键先行对齐，transitional 期 notice 显示 raw code（有码回落契约，不静默） |
+| `media.decode-failed`（image.ts 解码校验 throw + 超时兜底卡，双点同源 spec E16） | ① dispatcher 错误卡（throw 链）；② 渲染器内构兜底卡 | core errorMessageOf 有码缝（`errors.media.decode-failed`）；setImageDecodeFailedText seam 废除（M23） |
+| `media.svg-parse-failed`（image.ts sanitizeSvg throw） | dispatcher 错误卡 | 同上；setSvgParseFailedText seam 废除（产出只喂 throw，rg 调用点判据同 T2） |
+
+旧键 `errors.card.mediaDecodeFailed` / `errors.card.svgParseFailed` 随 seam 废除双端删除；`errors.card.mediaPlaybackFailed`（句式）与 `errors.card.localHlsUnsupported`（seam 保留面，不在本批废除清单）照旧。

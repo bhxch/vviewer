@@ -2,6 +2,7 @@ import {
   abortReadError,
   errorCardOpenAsHexText,
   errorCardRetryText,
+  errorMessageOf,
   getHexFallbackRenderer,
   showErrorCard,
   type Encoding,
@@ -9,55 +10,25 @@ import {
   type RenderedInstance,
   type Renderer
 } from '@bhxch/vviewer-core';
+import { mediaError } from './errors';
 
 /** 超时护栏（spec §4.2）：decode 挂死（异常大图/畸形编码）时按成功放行，迟到失败
  * 走渲染器内构兜底卡——不阻塞查看器主路径。 */
 const IMAGE_DECODE_TIMEOUT_MS = 10_000;
 
-// ---------- 图片解码失败文案族注入缝（i18n：包内保持零 i18n 依赖） ----------
+// ---------- 图片解码 / SVG 解析失败：seam 废除改码（design 2026-11-28 L6 Task 6，M23） ----------
 //
-// 形态照 vviewer-core dispatch/errorRenderer.ts 的错误卡文案族缝：包内**英文缺省**
-// + `setXxxText(getter | null)` setter 缝 + 稳定访问函数；apps/web 与 apps/vscode
-// **两端各注入各自目录值**（包内英文只是独立消费方的缺省，对齐 frontend-conventions
-// §5 边界⑥）。zh 目录值与被替换的中文字面量**逐字节等价**（§3.2）→ zh locale 渲染
-// 输出零变化，既有 e2e 中文锚不翻。
+// setImageDecodeFailedText / setSvgParseFailedText 两缝废除（T2 rg 调用点判据）：
+// svgParseFailedText 仅喂 sanitizeSvg throw（产出只进 throw 链 → 废）；imageDecodeFailedText
+// 喂解码校验 throw（dispatcher 错误卡）+ 超时兜底卡（渲染器内构 showErrorCard）两点
+// ——两点同源改由**码身份**承接：throw 挂 `media.decode-failed`（码单源 src/errors.ts），
+// 兜底卡以同一码经 core errorMessageOf 求值（有码缝——双端 mountsSync/assemble 已注
+// tLoose，`errors.media.decode-failed` 目录译文），两面上屏恒同句（spec E16 双点同源
+// 语义不变，I18N-08 断言面照常成立）。双端注入装配行与目录旧键
+// errors.card.mediaDecodeFailed/svgParseFailed 同步清除。
 //
-// **双点同源**（spec E16）：解码校验失败的 throw（本文件下方 `throw new Error(...)`，
-// message 经 dispatcher catch 原样上屏 → 错误卡 detail）与超时护栏的迟到兜底卡
-// 是**同一句话**——两处必须同源，故只留一个访问函数、两处共用（漏改任一处，
-// I18N-08 的「错误卡无 CJK」断言必红）。
-//
-// 缝归属：本包与 vviewer-core / vviewer-render-text / vviewer-markdown 是**并列包**，
-// 缝**不共用**（各有各的 setter）——见 spec §8.4「缝的分包归属」条。
-
-const IMAGE_DECODE_FAILED_TEXT_DEFAULT = (): string =>
-  'Image decoding failed: data is corrupted or the format is not supported';
-let imageDecodeFailedTextImpl: () => string = IMAGE_DECODE_FAILED_TEXT_DEFAULT;
-
-/** 图片解码失败文案（解码校验失败 → 错误卡 detail；throw 与兜底卡共用）。 */
-export function imageDecodeFailedText(): string {
-  return imageDecodeFailedTextImpl();
-}
-
-/** 注入图片解码失败文案 getter（传 null 恢复缺省）。 */
-export function setImageDecodeFailedText(getter: (() => string) | null): void {
-  imageDecodeFailedTextImpl = getter ?? IMAGE_DECODE_FAILED_TEXT_DEFAULT;
-}
-
-// 同族的第二处静态错误卡文案（SVG 消毒解析失败 → throw → dispatcher 错误卡 detail）：
-// 与解码失败文案同形态（包内英文缺省 + 注入缝），同族同处置。
-const SVG_PARSE_FAILED_TEXT_DEFAULT = (): string => 'SVG parsing failed';
-let svgParseFailedTextImpl: () => string = SVG_PARSE_FAILED_TEXT_DEFAULT;
-
-/** SVG 解析失败文案（sanitizeSvg throw → 错误卡 detail）。 */
-export function svgParseFailedText(): string {
-  return svgParseFailedTextImpl();
-}
-
-/** 注入 SVG 解析失败文案 getter（传 null 恢复缺省）。 */
-export function setSvgParseFailedText(getter: (() => string) | null): void {
-  svgParseFailedTextImpl = getter ?? SVG_PARSE_FAILED_TEXT_DEFAULT;
-}
+// **缝未装配面**（core 独立消费）：errorMessageOf 对有码错误回落 message = raw code，
+// 不静默——与全仓有码错误回落契约一致。
 
 type DecodeOutcome = { kind: 'ok' } | { kind: 'failed' } | { kind: 'timeout' } | { kind: 'aborted' };
 
@@ -103,7 +74,7 @@ export function sanitizeSvg(svgText: string): string {
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
   const svg = doc.documentElement;
   if (svg.nodeName === 'parsererror' || svg.getElementsByTagName('parsererror').length) {
-    throw new Error(svgParseFailedText());
+    throw mediaError('media.svg-parse-failed');
   }
   for (const el of [...svg.querySelectorAll('script, foreignObject')]) el.remove();
 
@@ -349,7 +320,9 @@ export const imageRenderer: Renderer = {
     }
     if (outcome.kind === 'failed') {
       URL.revokeObjectURL(url);
-      throw new Error(imageDecodeFailedText());
+      // 解码校验失败码化（M23 seam 废除）：dispatcher catch → errorMessageOf 有码求值
+      // （errors.media.decode-failed 目录译文，zh 与被替换 seam 注入串逐字节等价）
+      throw mediaError('media.decode-failed');
     }
     const lateGuard = outcome.kind === 'timeout';
     wrap.append(img);
@@ -409,7 +382,8 @@ export const imageRenderer: Renderer = {
         cardShown = true;
         detach();
         detachImage();
-        showErrorCard(target, imageDecodeFailedText(), source, { actions: buildActions() });
+        // 双点同源（spec E16）：与 throw 面同一码，经 errorMessageOf 求值同句上屏
+        showErrorCard(target, errorMessageOf(mediaError('media.decode-failed')), source, { actions: buildActions() });
       });
     }
     // BUG-04（SHELL-12 验收）：图片状态栏/属性面板至少含大小与编码——det.encoding

@@ -55,7 +55,7 @@ import {
   type ResolveRemoteBase
 } from '@bhxch/vviewer-markdown';
 import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
-import { setImageDecodeFailedText, setSvgParseFailedText } from '@bhxch/vviewer-render-media';
+import { isMediaErrorCode } from '@bhxch/vviewer-render-media/errors';
 import { setLocalHlsUnsupportedText, setMediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
 import { preferModernBuild, setPdfWorkerUrlProvider } from '@bhxch/vviewer-render-doc';
 import { setHexWorkerUrlProvider } from '@bhxch/vviewer-render-binary';
@@ -112,10 +112,9 @@ export interface InjectedSeams {
   /** 错误卡族 · markdown 域（超大输入降级为纯文本视图的提示卡标题 / detail） */
   markdownDegradedCardTitleText: () => string;
   markdownDegradedCardDetailText: (size: number) => string;
-  /** 错误卡族 · render-media 域（图片解码失败文案 / 媒体播放失败 detail 句式 / SVG 解析失败 / 本地 m3u8 不可播放） */
-  mediaDecodeFailedText: () => string;
+  /** 错误卡族 · render-media 域（媒体播放失败 detail 句式 / 本地 m3u8 不可播放；
+   *  L6 Task 6：{message} 槽承载 media 域码或运行期非码 message，getter 缝内分流求值） */
   mediaPlaybackFailedText: (message: string) => string;
-  svgParseFailedText: () => string;
   localHlsUnsupportedText: () => string;
   pdfWorkerUrlProvider: () => string;
   hexWorkerUrlProvider: () => string;
@@ -259,19 +258,21 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   // markdown 与 render-text 并列包，缝不共用（T4 reasonText 先例）。
   setMarkdownDiagramErrorText(errorMessageOf);
 
-  // ⑨'''' 错误卡族 · render-media 域（图片解码失败文案——throw 与超时兜底卡双点同源；
-  // 媒体播放失败 detail 句式；SVG 解析失败；本地 m3u8 不可播放）：包内英文缺省 + 注入
-  // 缝，扩展恒注入本目录值（两端各自目录——apps/web 与扩展不共用）。运行期错误 message
-  // （videoErrorMessage 映射文案 / HLS fatal 文案）属包内错误 message 族，遗留 L1，本族
-  // 只 i18n 化句式。
-  const mediaDecodeFailedText = () => deps.text('errors.card.mediaDecodeFailed');
+  // ⑨'''' 错误卡族 · render-media 域（媒体播放失败 detail 句式；本地 m3u8 不可播放）：
+  // 包内英文缺省 + 注入缝，扩展恒注入本目录值（两端各自目录——apps/web 与扩展不共用）。
+  // L6 Task 6（design 2026-11-28 M21 族⑤）：{message} 槽改载 media 域码（videoErrorMessage
+  // 五档映射的 media.err-*）——缝签名不变、产出语义变：isMediaErrorCode 分流，码形态
+  // 缝内求值 `errors.<code>` 目录译文（errors.media.*，上方 ⑨⁺ setCodedErrorText 有码
+  // 缝同一 deps.text 通道）再进句式；非码 message（HLS/mpegts fatal 文案，遗留 L1）原样
+  // 进句式（行为零变化）。image 双 seam（setImageDecodeFailedText/setSvgParseFailedText）
+  // 随 M23 废除：解码/SVG 失败改挂 media.decode-failed/svg-parse-failed 经 errorMessageOf
+  // 求值，装配行与 errors.card.mediaDecodeFailed/svgParseFailed 旧键同步清除。
   const mediaPlaybackFailedText = (message: string) =>
-    deps.text('errors.card.mediaPlaybackFailed', { message });
-  const svgParseFailedText = () => deps.text('errors.card.svgParseFailed');
+    deps.text('errors.card.mediaPlaybackFailed', {
+      message: isMediaErrorCode(message) ? deps.text(`errors.${message}` as MessageKey) : message
+    });
   const localHlsUnsupportedText = () => deps.text('errors.card.localHlsUnsupported');
-  setImageDecodeFailedText(mediaDecodeFailedText);
   setMediaPlaybackFailedText(mediaPlaybackFailedText);
-  setSvgParseFailedText(svgParseFailedText);
   setLocalHlsUnsupportedText(localHlsUnsupportedText);
 
   // ⑩ pdfjs worker URL（双分支按能力选支——选支在 webview 侧：worker 与主模块同构建）
@@ -311,9 +312,7 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
       diagramOversizeCardDetailText,
       markdownDegradedCardTitleText,
       markdownDegradedCardDetailText,
-      mediaDecodeFailedText,
       mediaPlaybackFailedText,
-      svgParseFailedText,
       localHlsUnsupportedText,
       pdfWorkerUrlProvider,
       hexWorkerUrlProvider

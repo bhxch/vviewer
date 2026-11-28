@@ -398,7 +398,7 @@ describe('HighlightClient.outline（独立 pending 面）', () => {
     worker.responder = (_req, reply) => reply({ ok: false, error: '查询超时' });
     await expect(client.outline('x', 'python')).rejects.toThrow('查询超时');
     worker.responder = (_req, reply) => reply({ ok: false });
-    await expect(client.outline('x', 'python')).rejects.toThrow('outline 失败');
+    await expect(client.outline('x', 'python')).rejects.toThrow('outline request failed');
     client.dispose();
   });
 

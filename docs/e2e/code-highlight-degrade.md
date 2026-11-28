@@ -244,3 +244,18 @@ grammar wasm 资产不入库、构建期生成：测试前必须先执行 `pnpm 
   （25MB：首屏纯文本 <1s、跳滚后 2s 内 chunk 着色、滚动期零长任务，桌面基准 only）。
 - 服务端 range 协议与大文件路由契约见 `server/README.md`「高亮 range 协议」与
   `docs/e2e/compute-global-search.md` BUG-10 路由语义更新。
+
+## 7. L6 错误码化与本域 worker 面枚举结论（2026-11-28 Task 6，M21/M40）
+
+highlight 包（vviewer-highlight）错误结构化的枚举结论钉档——**本域零目录键新增**：
+
+| throw / reject 位置 | 结论 | rg 消费链判据 |
+| --- | --- | --- |
+| `client.ts` 8 处 reject（highlight/outline 失败兜底、onerror/onmessageerror/看门狗超时三 failWorker 源、failWorker 包装、initFailed 短路 ×2） | **不进 DOM 错误面 → 英文缺省剔除，不上键**（现 `highlight request failed` / `outline request failed` / `worker error: ...` / `initialization timed out (...) - check whether ...` / `highlight worker failed: ...` / `highlight worker unavailable: ...`） | 全部消费点只有三类去向：① console（apps/web highlightClient.ts 创建期/失败上报 console.error；vscode highlight.ts 降级态 detail=技术诊断串，`apps/vscode highlight.ts:144` 先例「技术诊断串英文」）；② 渲染端 hljs 兜底（renderCode start/chunk/pump 三 catch 对普通 Error 静默降级，`computeResult.ts` 对本地失败抛普通 Error）；③ outline 消费点静默空（renderCode.ts:545）。无一路径进错误卡 detail |
+| `HighlightCanceledError`（原 message「highlight 请求已取消」） | **收编保留类 + 补码** `highlight.canceled`（`HIGHLIGHT_ERROR_CODES` 唯一成员，**不上键**——catalogs 无 errors.highlight.canceled） | 取消在全部消费点被身份识别后静默丢弃：render-text renderCode/renderCodeWindowed 以 name==='HighlightCanceled' 判定 tab 切换静默；markdown-highlight-worker fence 桥 instanceof 重抛交管线静默跳块；computeRouter 折叠面经 encodeCanceled 前缀重建（协议不变）。message 永不进 DOM |
+| `core-parse.ts` create 配置断言（原「需要 grammarsDir 或 grammars 选项」） | **不进 → 英文缺省**（现 `TreeSitterEngine.create requires either grammarsDir or grammars option`） | 工程配置错误（M21 启动期断言同口径）：apps/web/vscode/markdown 三条生产装配链均直传 grammars；即便触发，serveWorker init catch → console.error + 排队请求 postError → client reject → 渲染端 hljs 兜底 |
+| `queries.ts:75,145` 循环继承（同步/异步 expandQuery） | **不进 → 英文缺省，worker 帧不扩**（现 `circular inheritance in query assets`） | worker 执行面 throw 被 core-parse `prepare()` catch（doPrepare 外层）吞为 console.warn + null → highlight 返回**固定串** error（`语言 X 无可用 grammar...`，属 L1 收口面）——原 message 不跨 worker 帧、不进 DOM 错误面 |
+
+**worker.ts:39,119 错误帧裁决：维持 string 形态不扩帧**（gitWorker `code?/params?` 形态不引入）——worker 执行面经 rg 全量枚举后无「进 DOM 错误面」对象（循环继承被 prepare 边界吞并、配置断言属开发期面），扩帧无消费方；worker 帧透传的其余 message（Language.load/Query 编译第三方英文、core-parse 固定串）照旧。
+
+连带订正：apps/vscode `highlight.ts` 降级分类器判别锚随超时串英文化由 `reason.includes('超时')` 换为 `reason.includes('timed out')`（分类行为不变——init-timeout/worker-failed 两档判定语义保持）。

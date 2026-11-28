@@ -7,11 +7,24 @@ import type {
   OutlineResponse,
 } from './types';
 import type { InitMessage, InitProgressFrame, WorkerInit } from './worker';
+import type { HighlightErrorCode } from './errors';
 
-/** 取消的请求 reject 此错误（name 为 HighlightCanceled）。 */
+/**
+ * 取消的请求 reject 此错误（name 为 HighlightCanceled）。
+ *
+ * 收编（design 2026-11-28 L6 Task 6，T3 RemoteComputeError / T5 HexSourceRangeError
+ * 先例）：类定义、name 身份与全部 instanceof 消费保留（render-text renderCode/
+ * renderCodeWindowed 静默丢弃、markdown-highlight-worker fence 桥重抛交管线静默
+ * 跳块），补挂结构身份码 `highlight.canceled`（码单源 src/errors.ts）对齐新形态。
+ * **不上键**（catalogs 无 errors.highlight.canceled）：取消在全部消费点被身份识别后
+ * 静默丢弃，message 永不进 DOM——computeRouter 折叠面经 encodeCanceled 前缀重建，
+ * 该协议不变。
+ */
 export class HighlightCanceledError extends Error {
+  /** 结构身份码（不上键：取消面静默丢弃，无 DOM 消费方）。 */
+  readonly code: HighlightErrorCode = 'highlight.canceled';
   constructor() {
-    super('highlight 请求已取消');
+    super('highlight request canceled');
     this.name = 'HighlightCanceled';
   }
 }
@@ -78,7 +91,9 @@ export class HighlightClient {
           if (id === res.id) this.pendingByLang.delete(lang);
         }
         if (res.ok) p.resolve((res as HighlightResponse).intervals ?? []);
-        else p.reject(new Error(res.error ?? 'highlight 失败'));
+        // 无 error 帧的失败响应缺省英文（M21 剔除面：reject 只落渲染端 hljs 兜底，
+        // message 不进 DOM 错误面——判据链钉 docs/e2e/code-highlight-degrade.md §7）
+        else p.reject(new Error(res.error ?? 'highlight request failed'));
         return;
       }
       // outline 响应分流（同款去重表清理）
@@ -89,18 +104,22 @@ export class HighlightClient {
         if (id === res.id) this.pendingOutlineByLang.delete(lang);
       }
       if (res.ok) po.resolve((res as OutlineResponse).entries ?? []);
-      else po.reject(new Error(res.error ?? 'outline 失败'));
+      // 同上（M21 剔除面）：outline 消费点 catch 静默空（锦上添花，非错误面）
+      else po.reject(new Error(res.error ?? 'outline request failed'));
     };
     // worker 脚本 404/MIME 异常/运行期崩溃：onerror 触发后 worker 不会再回包，
     // 与看门狗同语义收敛到 failWorker（reject 在途 + 上报 + 短路后续请求）
     this.worker.onerror = (ev: ErrorEvent) => {
-      const detail = ev.message || '脚本加载失败';
-      const file = ev.filename ? `（${ev.filename}）` : '';
-      this.failWorker(`worker 错误：${detail}${file}`);
+      // 技术诊断串（英文缺省）：apps/web 走 console.error、vscode 走降级态 detail
+      // （技术诊断非目录文案——apps/vscode highlight.ts 同口径），reject 在途只落
+      // 渲染端 hljs 兜底，message 不进 DOM 错误面（M21 剔除面）
+      const detail = ev.message || 'script load failed';
+      const file = ev.filename ? ` (${ev.filename})` : '';
+      this.failWorker(`worker error: ${detail}${file}`);
     };
     // 消息无法反序列化：协议已坏，同样按致命失败处理
     this.worker.onmessageerror = () => {
-      this.failWorker('worker 消息反序列化失败（onmessageerror）');
+      this.failWorker('worker message deserialization failed (onmessageerror)');
     };
     // 握手：首条 init 消息携带引擎配置（serveWorker 排队等待 init 后才处理请求）。
     // debug 开启时附探针开关且仅此时该键上线——缺省握手与既有协议逐字节一致。
@@ -117,8 +136,11 @@ export class HighlightClient {
     this.initTimer = setTimeout(() => {
       this.initTimer = null;
       if (this.workerAlive || this.disposed) return;
+      // 英文缺省（技术诊断串，M21 剔除面）。「timed out」字样是 apps/vscode
+      // 降级分类器的判别锚（highlight.ts：reason.includes('timed out') →
+      // 'init-timeout'）——措辞变更须同步该判定（Task 6 已同步）。
       this.failWorker(
-        `初始化超时（${INIT_TIMEOUT_MS / 1000}s 无响应）·排查 worker chunk 是否 404/MIME 异常`
+        `initialization timed out (${INIT_TIMEOUT_MS / 1000}s with no response) - check whether the worker chunk is 404 or served with an invalid MIME type`
       );
     }, INIT_TIMEOUT_MS);
     // Node/vitest 下不因看门狗计时器吊住进程退出
@@ -163,7 +185,7 @@ export class HighlightClient {
       clearTimeout(this.initTimer);
       this.initTimer = null;
     }
-    const err = new Error(`highlight worker 失败：${reason}`);
+    const err = new Error(`highlight worker failed: ${reason}`);
     for (const [, p] of [...this.pending]) p.reject(err);
     this.pending.clear();
     this.pendingByLang.clear();
@@ -179,8 +201,9 @@ export class HighlightClient {
    */
   highlight(text: string, lang: string, ctx?: HighlightContext): Promise<HighlightInterval[]> {
     if (this.disposed) return Promise.reject(new HighlightCanceledError());
+    // 短路 reject 英文缺省（M21 剔除面：渲染端接 hljs 兜底，message 不进 DOM 错误面）
     if (this.initFailed) {
-      return Promise.reject(new Error(`highlight worker 不可用：${this.initFailureReason}`));
+      return Promise.reject(new Error(`highlight worker unavailable: ${this.initFailureReason}`));
     }
     const prevId = this.pendingByLang.get(lang);
     if (prevId !== undefined) this.cancel(prevId);
@@ -234,8 +257,9 @@ export class HighlightClient {
    */
   outline(text: string, lang: string): Promise<OutlineEntry[]> {
     if (this.disposed) return Promise.reject(new HighlightCanceledError());
+    // 同 highlight（M21 剔除面）：outline 消费点 catch 静默空
     if (this.initFailed) {
-      return Promise.reject(new Error(`highlight worker 不可用：${this.initFailureReason}`));
+      return Promise.reject(new Error(`highlight worker unavailable: ${this.initFailureReason}`));
     }
     const prevId = this.pendingOutlineByLang.get(lang);
     if (prevId !== undefined) this.cancelOutlineById(prevId);

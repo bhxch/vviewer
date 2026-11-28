@@ -99,3 +99,15 @@ DSV-08..10 与 DM-11/12 同离线稳定（全 route mock）；DSV-09 的自建 k
 
 - **graphviz hpcc 渲染器真网 e2e（T6 申报候选）——已落地（P3 后续批次）**：viz-js 默认档已有本地出图面（b-md-diagrams/b-cdn-diagram-engines CDN-03），hpcc 档真渲染（@hpcc-js/wasm-graphviz CDN 加载→Graphviz.load→layout）按 DSV-06 模式（settings 预设 `renderers.graphviz='hpcc'` + skipIf offline）由 `b-cdn-diagram-engines.spec.ts` **CDN-04** 收口（因果锚：renderers 设置 + @hpcc-js/wasm-graphviz CDN 请求在案排除 viz-js 默认档巧合出图），场景记档见 `docs/e2e/cdn-diagram-engines.md` §2。
 - **d2 默认 kroki 档**：defaultMode=kroki 的 img 直发面与 plantuml 同构（DSV-03b 已锚 kroki img 通道），不重复加。
+
+## 7. md 域码目录与本域消费面（L6 Task 6，2026-11-28，M21）
+
+vviewer-markdown 包错误结构化在本域的落点钉档（码单源 `packages/vviewer-markdown/src/errors.ts`，目录键 `errors.md.*` 双端 catalogs）：
+
+| 码 | 上行面 | 求值通道 |
+| --- | --- | --- |
+| `md.server-not-connected` / `md.server-http-failed` / `md.server-no-svg`（renderServerDiagram 三 throw） | **降级链内部控制流**：server 分支 catch 改写 mode 重走 local/kroki，消息被吞不进 DOM——照 Task 5 `text.diagram-server-no-svg` 先例码化 + 上键（`md.server-no-svg` 与 render-text 双生码逐字节同文） | 无消费面（公共面不可观测）；目录键照落，与码单源对齐 |
+| `md.kroki-server-not-connected` / `md.kroki-server-http-failed` / `md.kroki-server-no-svg`（renderKrokiViaServer 三 throw） | 同上：appendKrokiImg catch 回落 client img 直发 | 同上 |
+| `md.kroki-failed` / `md.kroki-official-failed` / `md.official-failed`（resolveUiTexts 缺省文案函数产码，params {lang}） | **图内错误卡 face 直达**：kroki img error / official 两跳全败的 md-diagram-error 卡 | markdownDiagramErrorText 缝（Task 5 设缝，双端装配注入 core errorMessageOf）按 `errors.md.*` 求值；缝未注入（包独立消费）回落 raw message=code |
+
+本域 e2e 锚（`b-md-diagrams-deep.spec.ts` dd-01「kroki 与官方服务器渲染失败（plantuml）」）**不翻**：zh 目录值与被替换的原缺省文案逐字节等价。highlightDefault.ts 三处 grammar 资产校验 throw 属 highlight 域剔除面（英文缺省不上键，判据见 `docs/e2e/code-highlight-degrade.md` §7）。

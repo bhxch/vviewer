@@ -19,6 +19,7 @@
 
 import { resolveDiagramType, createKrokiUrl, createPlantumlUrl, DEFAULT_KROKI_HOST, type DiagramMode, type DiagramType, renderDiagramEngine } from '@bhxch/vviewer-render-diagram';
 import { sanitizeDiagramFragment } from '@bhxch/vviewer-sanitize';
+import { mdError } from './errors';
 
 export interface PipelineCtx {
   /**
@@ -88,13 +89,24 @@ export const DEFAULT_UI_TEXTS: Required<Pick<PipelineUiTexts, 'copyTitle' | 'cop
   sourceLabel: '源码'
 };
 
-/** 合并出全量文案：注入项覆盖缺省，未注入项用缺省（错误卡模板缺省=原硬编码文案）。 */
+/**
+ * 合并出全量文案：注入项覆盖缺省，未注入项用缺省。
+ *
+ * krokiErrorText/officialErrorText 缺省码化（design 2026-11-28 L6 Task 6，M21——
+ * 两函数是图内错误卡文案函数、face 直达 DOM）：缺省产 md 域码（码单源 src/errors.ts，
+ * params {lang}）后交 markdownDiagramErrorText 缝求值——宿主（apps/web viewer.ts /
+ * vscode assemble.ts）注入 core errorMessageOf，按 `errors.md.*` 目录键取当下 locale
+ * 译文（zh 与被替换的中文串逐字节等价）；缝未注入（包独立消费）回落 raw message
+ * = code（有码错误既定回落契约，不静默）。宿主经 ctx.ui 注入自有函数时照旧覆盖。
+ */
 export function resolveUiTexts(ctx: PipelineCtx): Required<PipelineUiTexts> {
   return {
     ...DEFAULT_UI_TEXTS,
     krokiErrorText: (lang, officialTried) =>
-      officialTried ? `kroki 与官方服务器渲染失败（${lang}）` : `kroki 渲染失败（${lang}）`,
-    officialErrorText: (lang) => `官方服务器渲染失败（${lang}）`,
+      officialTried
+        ? markdownDiagramErrorText(mdError('md.kroki-official-failed', { lang }))
+        : markdownDiagramErrorText(mdError('md.kroki-failed', { lang })),
+    officialErrorText: (lang) => markdownDiagramErrorText(mdError('md.official-failed', { lang })),
     ...ctx.ui
   };
 }
@@ -253,15 +265,18 @@ function effectiveModeOf(type: DiagramType, ctx: PipelineCtx): DiagramMode {
  */
 async function renderServerDiagram(lang: string, source: string, ctx: PipelineCtx, doc: Document): Promise<string> {
   const call = ctx.diagram?.remoteCall?.('/api/compute/diagram');
-  if (!call) throw new Error('未连接服务器，无法服务端渲染图表');
+  // 以下三 throw 为降级链内部控制流码（server 分支 catch 改写 mode 重走 local/kroki，
+  // 消息被吞）——照 Task 5 diagram-server-no-svg 先例码化 + 上键（域对齐 render-text
+  // 双生码 text.diagram-server-no-svg，判据链钉 docs/e2e/diagram-server-kroki.md §7）
+  if (!call) throw mdError('md.server-not-connected');
   const res = await fetch(call.url, {
     method: 'POST',
     headers: { ...call.headers, 'content-type': 'application/json' },
     body: JSON.stringify({ lang, source })
   });
-  if (!res.ok) throw new Error(`服务端图表渲染失败: HTTP ${res.status}`);
+  if (!res.ok) throw mdError('md.server-http-failed', { status: res.status });
   const data = (await res.json()) as { svg?: unknown };
-  if (typeof data.svg !== 'string' || data.svg === '') throw new Error('服务端图表渲染失败：响应缺 svg');
+  if (typeof data.svg !== 'string' || data.svg === '') throw mdError('md.server-no-svg');
   return sanitizeDiagramFragment(doc, data.svg);
 }
 
@@ -273,15 +288,17 @@ async function renderServerDiagram(lang: string, source: string, ctx: PipelineCt
  */
 async function renderKrokiViaServer(krokiType: string, source: string, ctx: PipelineCtx, doc: Document): Promise<string> {
   const call = ctx.diagram?.remoteCall?.('/api/kroki');
-  if (!call) throw new Error('未连接服务器，无法代发 kroki 渲染');
+  // 降级链内部控制流码（appendKrokiImg catch 回落 client img 直发，消息被吞）——
+  // 先例与判据同 renderServerDiagram 段注
+  if (!call) throw mdError('md.kroki-server-not-connected');
   const res = await fetch(call.url, {
     method: 'POST',
     headers: { ...call.headers, 'content-type': 'application/json' },
     body: JSON.stringify({ lang: krokiType, source })
   });
-  if (!res.ok) throw new Error(`kroki 服务端代发失败: HTTP ${res.status}`);
+  if (!res.ok) throw mdError('md.kroki-server-http-failed', { status: res.status });
   const data = (await res.json()) as { svg?: unknown };
-  if (typeof data.svg !== 'string' || data.svg === '') throw new Error('kroki 服务端代发失败：响应缺 svg');
+  if (typeof data.svg !== 'string' || data.svg === '') throw mdError('md.kroki-server-no-svg');
   return sanitizeDiagramFragment(doc, data.svg);
 }
 

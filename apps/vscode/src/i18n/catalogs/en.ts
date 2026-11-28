@@ -58,12 +58,20 @@ export const en: EnMessages = {
   'errors.card.mdDegradedTitle': 'File is too large, degraded display',
   'errors.card.mdDegradedDetail':
     'File exceeds {size}MB, rich text rendering was skipped (to avoid blocking), degraded to plain text view.',
-  // 错误卡族 · render-media 域（图片解码失败文案 / 媒体播放失败 detail 句式；包内英文
-  // 缺省 + 注入缝，扩展侧恒注入本目录值；{message} = 运行期错误 message，属包内错误
-  // message 族，遗留 L1——本目录只 i18n 化句式不 i18n 化 message 本体）
-  'errors.card.mediaDecodeFailed': 'Image decoding failed: data is corrupted or the format is not supported',
+  // 错误卡族 · render-media 域（媒体播放失败 detail 句式 / 本地 m3u8 不可播放；包内英文
+  // 缺省 + 注入缝，扩展侧恒注入本目录值）。L6 Task 6：{message} 槽改载 media 域码或运行
+  // 期非码 message——码形态由装配 getter 分流缝内求值（errors.media.* 段）；
+  // mediaDecodeFailed/svgParseFailed 两键随 M23 seam 废除删除
   'errors.card.mediaPlaybackFailed': 'Unable to play this media: {message}',
-  'errors.card.svgParseFailed': 'SVG parsing failed',
+  // media 域码目录（en 直译；键集/占位符与 zh 侧一致，扩展 i18n 机检锁）
+  'errors.media.err-aborted': 'Playback aborted (MEDIA_ERR_ABORTED)',
+  'errors.media.err-network': 'Network error (MEDIA_ERR_NETWORK)',
+  'errors.media.err-decode': 'Decoding failed: file corrupted or encoding unsupported (MEDIA_ERR_DECODE)',
+  'errors.media.err-src-unsupported': 'Media source unreachable or format unsupported (MEDIA_ERR_SRC_NOT_SUPPORTED)',
+  'errors.media.err-unknown': 'Unknown error',
+  'errors.media.mse-unsupported': 'The current browser does not support MSE; HLS playback unavailable',
+  'errors.media.decode-failed': 'Image decoding failed: data is corrupted or the format is not supported',
+  'errors.media.svg-parse-failed': 'SVG parsing failed',
   'errors.card.localHlsUnsupported':
     'Playing local HLS (m3u8) files is not supported: open this file through a connected server',
   'errors.link.openExternalFailed': 'Failed to open the external link',
@@ -185,5 +193,16 @@ export const en: EnMessages = {
   'errors.doc.docx-not-ooxml': 'Not a valid docx (Word) file: the OOXML (ZIP) signature is missing; it may be a legacy Office format or the file is corrupt',
 
   // —— foreign 域码目录（errors.foreign.*：render-foreign bridge throw-chain code ——
-  'errors.foreign.render-args-incomplete': 'foreign render arguments incomplete (buffer/target/source/det are required)'
+  'errors.foreign.render-args-incomplete': 'foreign render arguments incomplete (buffer/target/source/det are required)',
+
+  // —— md 域码目录（en 直译；键集/占位符与 zh 侧一致，扩展 i18n 机检锁）——
+  'errors.md.server-not-connected': 'Not connected to a server; server-side diagram rendering unavailable',
+  'errors.md.server-http-failed': 'Server-side diagram rendering failed: HTTP {status}',
+  'errors.md.server-no-svg': 'Server-side diagram rendering failed: response has no svg',
+  'errors.md.kroki-server-not-connected': 'Not connected to a server; kroki server-side proxy rendering unavailable',
+  'errors.md.kroki-server-http-failed': 'kroki server-side proxy failed: HTTP {status}',
+  'errors.md.kroki-server-no-svg': 'kroki server-side proxy failed: response has no svg',
+  'errors.md.kroki-failed': 'kroki rendering failed ({lang})',
+  'errors.md.kroki-official-failed': 'kroki and official server rendering failed ({lang})',
+  'errors.md.official-failed': 'Official server rendering failed ({lang})'
 };

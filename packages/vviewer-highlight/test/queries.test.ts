@@ -43,12 +43,12 @@ describe('expandQuery（查询继承展开器）', () => {
     expect(expandQuery(assets, 'c')).toEqual({ highlights: 'PH\nCH', injections: 'PI\nCI', tags: '' });
   });
 
-  it('环继承抛 Error("循环继承")', () => {
+  it('环继承抛 Error（英文缺省：M21/M40 剔除面，prepare catch 吞为 console.warn 不跨帧）', () => {
     const assets: QueryAssets = new Map([
       ['a', { highlights: '; inherits: b\nA' }],
       ['b', { highlights: '; inherits: a\nB' }],
     ]);
-    expect(() => expandQuery(assets, 'a')).toThrowError('循环继承');
+    expect(() => expandQuery(assets, 'a')).toThrowError('circular inheritance in query assets');
   });
 
   it('缺父目录记 console.warn 并跳过，子内容仍返回', () => {
@@ -100,12 +100,12 @@ describe('expandQueryAsync（fetch 版查询来源）', () => {
     expect(out).toEqual({ highlights: 'E\nTS', injections: 'EI\nTI', tags: '' });
   });
 
-  it('环继承抛 Error("循环继承")', async () => {
+  it('环继承抛 Error（英文缺省，判据同同步版）', async () => {
     const assets: QueryAssets = new Map([
       ['a', { highlights: '; inherits: b\nA' }],
       ['b', { highlights: '; inherits: a\nB' }],
     ]);
-    await expect(expandQueryAsync(asyncSource(assets), 'a')).rejects.toThrowError('循环继承');
+    await expect(expandQueryAsync(asyncSource(assets), 'a')).rejects.toThrowError('circular inheritance in query assets');
   });
 
   it('缺父记 warn 并跳过；语言无查询文件返回 null', async () => {

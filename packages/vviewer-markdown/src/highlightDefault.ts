@@ -88,8 +88,14 @@ export interface DefaultHighlighterOptions {
  */
 export function normalizeGrammarsBase(baseUrl: string): string {
   const withSlash = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  // 资产配置校验英文缺省（design 2026-11-28 L6 Task 6，M21 剔除面）：消费链终于
+  // createEngine catch → console.warn → 围栏降级 hljs，不进 DOM 错误面且无缝可达
+  // （判据链钉 docs/e2e/code-highlight-degrade.md §7）。「must end with /grammars/」
+  // 为 highlightDefault.test.ts 契约断言锚。
   if (!withSlash.endsWith('/grammars/')) {
-    throw new Error(`grammars baseUrl 必须以 /grammars/ 结尾（manifest 与 wasm 同目录的发布布局契约）: ${baseUrl}`);
+    throw new Error(
+      `grammars baseUrl must end with /grammars/ (publish layout contract: manifest and wasm share the directory): ${baseUrl}`,
+    );
   }
   return withSlash;
 }
@@ -114,7 +120,10 @@ export function parseMultiGrammarsBases(value: string): string[] {
     .map((s) => s.trim())
     .filter((s) => s !== '')
     .map(normalizeGrammarsBase);
-  if (bases.length === 0) throw new Error(`grammars base 多基解析为空（至少一个以 /grammars/ 结尾的 base）: ${value}`);
+  // 英文缺省判据同 normalizeGrammarsBase（M21 剔除面）
+  if (bases.length === 0) {
+    throw new Error(`grammars multi-base parsing resolved to an empty list (at least one base ending with /grammars/ is required): ${value}`);
+  }
   return bases;
 }
 
@@ -184,8 +193,9 @@ async function createEngine(options: DefaultHighlighterOptions): Promise<TreeSit
       }
     }
     if (Object.keys(table).length === 0) {
+      // 英文缺省（M21 剔除面）：ensureEngine catch → console.warn → hljs 兜底，同上判据
       throw new Error(
-        `grammar manifest 加载失败：全部 ${bases.length} 个子包层不可用（${bases.map((b) => `${b}manifest.json`).join(', ')}）`,
+        `grammar manifest load failed: all ${bases.length} sub-package layers unavailable (${bases.map((b) => `${b}manifest.json`).join(', ')})`,
       );
     }
   }

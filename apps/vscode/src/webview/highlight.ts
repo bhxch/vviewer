@@ -177,11 +177,12 @@ export async function startHighlightRuntime(options: StartHighlightOptions): Pro
     },
     (reason: string) => {
       // worker 致命失败（脚本加载失败 / 消息反序列化失败 / 初始化看门狗超时 15s）
-      // 区分看门狗超时与其它致命失败：包内 client.ts 的超时原因串以「超时」开头
-      // （中文原文用 \u 转义形态保留——D8 审计纪律：非翻译数据值不入目录）。
+      // 区分看门狗超时与其它致命失败：包内 client.ts 的超时原因串以「timed out」
+      // 为判别锚（design 2026-11-28 L6 Task 6：包内技术诊断串改英文缺省——原中文
+      // 「超时」判据同步换锚，分类行为不变）。
       // 耦合说明：包内措辞若变更，本判定退化为 'worker-failed'——**降级结论不变**
       // （两者均落 hljs + 顶部提示条可见），仅提示语的分类标签变。
-      const code: DegradationCode = reason.includes('\u8d85\u65f6') ? 'init-timeout' : 'worker-failed';
+      const code: DegradationCode = reason.includes('timed out') ? 'init-timeout' : 'worker-failed';
       const state: EngineState = { engine: 'hljs', degraded: true, code, detail: reason };
       options.onDegraded?.(state);
     }

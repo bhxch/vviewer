@@ -60,7 +60,7 @@ function parseHeader(source: string | undefined): ParsedHeader {
 
 /**
  * 递归展开语言的查询继承（父在前子在后，按 '\n' 拼接为一份文本；不去重）。
- * - 环检测：继承链上重复访问抛 `Error('循环继承')`
+ * - 环检测：继承链上重复访问抛 `Error('circular inheritance in query assets')`
  * - 缺父目录：console.warn 并跳过该父支
  * - 语言不在 assets 中返回 null
  */
@@ -72,7 +72,10 @@ export function expandQuery(assets: Map<string, QueryFile>, lang: string): Expan
     if (cached) return cached;
     const file = assets.get(name);
     if (!file) return { highlights: '', injections: '', tags: '' };
-    if (onPath.has(name)) throw new Error('循环继承');
+    // 环检测英文缺省（M21/M40 剔除面，worker 执行面）：throw 被 prepare() catch
+    // （core-parse.ts）吞为 console.warn + null → highlight 返回固定串 error——
+    // 原 message 不跨 worker 帧、不进 DOM 错误面（判据链钉 docs/e2e/code-highlight-degrade.md §7）
+    if (onPath.has(name)) throw new Error('circular inheritance in query assets');
 
     const path = new Set(onPath);
     path.add(name);
@@ -125,7 +128,8 @@ export type AsyncQuerySource = (lang: string) => Promise<QueryFile | null>;
 
 /**
  * expandQuery 的异步版：以 AsyncQuerySource 按需加载（Worker 端 fetch `/queries/{lang}/*.scm`）。
- * 语义与同步版一致：父前子后、环检测抛 `Error('循环继承')`、缺父 warn 跳过、语言无查询返回 null。
+ * 语义与同步版一致：父前子后、环检测抛 `Error('circular inheritance in query assets')`、
+ * 缺父 warn 跳过、语言无查询返回 null。
  * 文件加载经 fileCache 去重（父目录存在性检查与递归展开共享同一 promise，不重复请求）。
  */
 export async function expandQueryAsync(get: AsyncQuerySource, lang: string): Promise<ExpandedQuery | null> {
@@ -141,8 +145,9 @@ export async function expandQueryAsync(get: AsyncQuerySource, lang: string): Pro
   };
 
   const resolve = (name: string, onPath: ReadonlySet<string>): Promise<ExpandedQuery> => {
-    // 环检测在进缓存前同步判断（onPath 只含已确认存在查询文件的目录）
-    if (onPath.has(name)) throw new Error('循环继承');
+    // 环检测在进缓存前同步判断（onPath 只含已确认存在查询文件的目录）；
+    // 英文缺省判据同同步版（M21/M40 剔除面，worker 执行面）
+    if (onPath.has(name)) throw new Error('circular inheritance in query assets');
     const cached = cache.get(name);
     if (cached) return cached;
     const path = new Set(onPath);
