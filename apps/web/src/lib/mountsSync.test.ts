@@ -1099,7 +1099,10 @@ describe('git 直连记录与凭据库（spec I）', () => {
     resetMountRecordCacheForTests();
   });
 
-  /** gitcred 凭据条目构造（id = `gitcred:<host>:<owner>`，owner '*'=通配）。 */
+  /** gitcred 凭据条目构造（id = `gitcred:<host>:<owner>`，owner '*'=通配）。缺省 id
+   *  为 L5 前**旧形态**（原文键）——读链 gitCredentialTokenByKey 是 credentialKey
+   *  精确键查库、不经匹配面归一，旧形态 id:key 对仍命中（directConfigOf 锚钉死该
+   *  不变性）；匹配面用例须显式给 L5 归一形态 id。 */
   function credOf(overrides: Partial<GitCredentialRecord> = {}): GitCredentialRecord {
     return {
       id: 'gitcred:github.com:alice',
@@ -1146,19 +1149,30 @@ describe('git 直连记录与凭据库（spec I）', () => {
     };
   }
 
-  it('resolveGitCredential 三态：精确 owner → 通配 * → 未命中 undefined（owner 空串仅通配可命中——数字 id 项目）', async () => {
-    await saveMount(credOf());
-    expect(resolveGitCredential('github.com', 'alice')).toBe('github.com:alice');
+  it('resolveGitCredential 三态：精确 owner → 通配 * → 未命中 undefined（owner 空串仅通配可命中——数字 id 项目）；host 双侧 normalizeGitHost 归一（L5 匹配面归一——异形态同键命中，老形态原文键失配即作废）', async () => {
+    // 落库键为 L5 归一形态（组④保存面经 normalizeGitHost 落盘的产物）
+    await saveMount(credOf({ id: 'gitcred:https://github.com:alice', host: 'github.com' }));
+    expect(resolveGitCredential('github.com', 'alice')).toBe('https://github.com:alice');
+    expect(resolveGitCredential('https://github.com/', 'alice')).toBe('https://github.com:alice'); // 异形态查询归一同键
     expect(resolveGitCredential('github.com', 'bob')).toBeUndefined();
-    await saveMount(credOf({ id: 'gitcred:github.com:*', owner: '*', token: 'TW' }));
-    expect(resolveGitCredential('github.com', 'bob')).toBe('github.com:*');
-    expect(resolveGitCredential('github.com', 'alice')).toBe('github.com:alice'); // 精确优先于通配
+    await saveMount(credOf({ id: 'gitcred:https://github.com:*', host: 'github.com', owner: '*', token: 'TW' }));
+    expect(resolveGitCredential('github.com', 'bob')).toBe('https://github.com:*');
+    expect(resolveGitCredential('github.com', 'alice')).toBe('https://github.com:alice'); // 精确优先于通配
     expect(resolveGitCredential('other.example.com', 'alice')).toBeUndefined(); // host 不相交
     expect(resolveGitCredential('gitlab.example.com', '')).toBeUndefined(); // owner 空串无精确面
     await saveMount(
-      credOf({ id: 'gitcred:gitlab.example.com:*', host: 'gitlab.example.com', owner: '*', token: 'TG' })
+      credOf({ id: 'gitcred:https://gitlab.example.com:*', host: 'gitlab.example.com', owner: '*', token: 'TG' })
     );
-    expect(resolveGitCredential('gitlab.example.com', '')).toBe('gitlab.example.com:*');
+    expect(resolveGitCredential('gitlab.example.com', '')).toBe('https://gitlab.example.com:*');
+    // 老形态（原文键）条目失配即作废：id 'gitcred:gitlab.test:grp' 与归一查询键
+    // 'gitcred:https://gitlab.test:grp' 不相交 → 匿名（无迁移无兼容读——用户拍板）
+    await saveMount(credOf({ id: 'gitcred:gitlab.test:grp', host: 'gitlab.test', owner: 'grp', token: 'TL' }));
+    expect(resolveGitCredential('gitlab.test', 'grp')).toBeUndefined();
+    expect(resolveGitCredential('https://gitlab.test/', 'grp')).toBeUndefined();
+    // 同主机以归一形态落库后即命中（两形态查询同键）
+    await saveMount(credOf({ id: 'gitcred:https://gitlab.test:grp', host: 'gitlab.test', owner: 'grp', token: 'TN' }));
+    expect(resolveGitCredential('gitlab.test', 'grp')).toBe('https://gitlab.test:grp');
+    expect(resolveGitCredential('https://gitlab.test/', 'grp')).toBe('https://gitlab.test:grp');
   });
 
   it('gitCredentialTokenByKey：credentialKey → 库条目 token；未命中 undefined（重建降级匿名）', async () => {

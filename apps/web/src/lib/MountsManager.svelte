@@ -19,6 +19,7 @@
   // 纯逻辑（校验/装配/探测/记录构造）在 mountsManager.ts，本组件只做交互编排。
   import { onMount } from 'svelte';
   import { t } from './i18n/index.svelte';
+  import { normalizeGitHost } from '@bhxch/vviewer-core';
   import {
     deleteMount,
     listMounts,
@@ -548,13 +549,16 @@
   let credIssues = $state<Partial<Record<'host' | 'owner' | 'token', string>> | null>(null);
   let credFormError = $state('');
   /** 同键覆盖判定（评审 minor）：host+owner 命中既有条目 → 本次保存为**更新**而非新增
-   * （saveMount put(rec, rec.id) 键覆盖语义）——标题据此外显，用户从文案上可区分。 */
+   * （saveMount put(rec, rec.id) 键覆盖语义）——标题据此外显，用户从文案上可区分。
+   * host 段与落库键同一 normalizeGitHost 归一口径（L5：'gitlab.test' 与
+   * 'https://gitlab.test/' 同键命中既有条目）。 */
   let credOverwrite = $derived(
     credDraft.host.trim() !== '' &&
       credDraft.owner.trim() !== '' &&
       records.some(
         (r): r is GitCredentialRecord =>
-          r.kind === 'gitcred' && r.id === `gitcred:${credDraft.host.trim()}:${credDraft.owner.trim()}`
+          r.kind === 'gitcred' &&
+          r.id === `gitcred:${normalizeGitHost(credDraft.host)}:${credDraft.owner.trim()}`
       )
   );
 
@@ -573,7 +577,9 @@
 
   /** 组④新增/重提（host/owner/token 必填——提示复用既有 mounts.form.required，不
    * 另立键；note 可空）。保存走 saveMount 漏斗——recordCache 镜像即时生效（轮换
-   * 凭据=改库条目即生效，spec §7-2）。 */
+   * 凭据=改库条目即生效，spec §7-2）。落库键（id 与 credentialKey 的 host 段）经
+   * normalizeGitHost 归一（L5 匹配面归一——同一主机的不同写法收敛为同一条目）；
+   * rec.host 保留表单原文（仅展示面）。 */
   async function submitCredForm(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     const issues: Partial<Record<'host' | 'owner' | 'token', string>> = {};
@@ -585,12 +591,13 @@
     try {
       const host = credDraft.host.trim();
       const owner = credDraft.owner.trim();
+      const hostKey = normalizeGitHost(host); // 落库键归一形态（id/credentialKey host 段——L5）
       const existing = records.find(
-        (r): r is GitCredentialRecord => r.kind === 'gitcred' && r.id === `gitcred:${host}:${owner}`
+        (r): r is GitCredentialRecord => r.kind === 'gitcred' && r.id === `gitcred:${hostKey}:${owner}`
       );
-      const credKey = `${host}:${owner}`;
+      const credKey = `${hostKey}:${owner}`;
       await saveMount({
-        id: `gitcred:${host}:${owner}`,
+        id: `gitcred:${hostKey}:${owner}`,
         kind: 'gitcred',
         host,
         owner,
@@ -603,8 +610,8 @@
       // 存活实例仍持**旧** token（token 在建实例时解析一次，openDirectMount 复用存活
       // 实例）→ 释放实例（关闭持有 tab），下次「打开」新建即持新凭据。此前该面缺失：
       // 轮换后旧 token 持续到重存该挂载/刷新页面，且 UI 无任何提示（评审 minor）。
-      // 凭据键形态 `<host>:<owner>`（组④条目键；通配条目为 `<host>:*`——两形态各自命中
-      // 引用它的直连记录）。
+      // 凭据键形态 `<归一host>:<owner>`（组④条目键；通配条目为 `<归一host>:*`——两
+      // 形态各自命中引用它的直连记录）。
       for (const rec of records) {
         if (rec.kind === 'direct' && rec.credentialKey === credKey) {
           releaseDirectMountStore(rec.id);
@@ -624,14 +631,16 @@
    * 建实例时解析一次、openDirectMount 复用存活实例——不释放则同会话再打开仍带
    * 旧 token，刷新才真降级；释放后持有 tab 按既有语义关闭，状态栏既有 notice
    * 告知去向，下次「打开」新建实例即查库未命中 = 匿名）。凭据键形态
-   * `<host>:<owner>`（组④条目键；通配条目为 `<host>:*`——两形态各自命中引用
-   * 它的直连记录）。 */
+   * `<归一host>:<owner>`（组④条目键，host 段 normalizeGitHost 归一——L5；通配条目
+   * 为 `<归一host>:*`——两形态各自命中引用它的直连记录）。 */
   async function removeCredential(row: { key: string; host: string; owner: string }): Promise<void> {
     if (!window.confirm(t('mounts.cred.deleteConfirm', { host: row.host, owner: row.owner }))) {
       return;
     }
     await deleteMount(row.key);
-    const credKey = `${row.host}:${row.owner}`;
+    // 释放匹配键用归一 host（L5：direct 记录的 credentialKey host 段为归一形态；
+    // row.host 是展示面原文，须经同一 normalizeGitHost 才与 credentialKey 相交）
+    const credKey = `${normalizeGitHost(row.host)}:${row.owner}`;
     for (const rec of records) {
       if (rec.kind === 'direct' && rec.credentialKey === credKey) {
         releaseDirectMountStore(rec.id);

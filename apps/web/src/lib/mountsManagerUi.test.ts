@@ -185,8 +185,9 @@ describe('组④ Git 凭据区块 + git 表单扩支（spec I Task 3）', () => 
     expect(src).toMatch(/\{#each credRows as row \(row\.key\)\}/);
   });
 
-  it('重提同键覆盖=编辑（评审 ③）：id=gitcred:<host>:<owner> 构造 + saveMount 漏斗（recordCache 镜像即时生效——轮换即改库条目）+ 无独立编辑钮；删除走 confirm 轻量确认（评审 minor ④——表 2 新增成员）', () => {
-    expect(src).toMatch(/id: `gitcred:\$\{host\}:\$\{owner\}`/);
+  it('重提同键覆盖=编辑（评审 ③）：id=gitcred:<归一host>:<owner> 构造（hostKey=normalizeGitHost(host)——L5 落库键归一）+ saveMount 漏斗（recordCache 镜像即时生效——轮换即改库条目）+ 无独立编辑钮；删除走 confirm 轻量确认（评审 minor ④——表 2 新增成员）', () => {
+    expect(src).toMatch(/const hostKey = normalizeGitHost\(host\)/);
+    expect(src).toMatch(/id: `gitcred:\$\{hostKey\}:\$\{owner\}`/);
     expect(src).toMatch(/saveMount\(\{\s*id: `gitcred:/);
     // 同键重提沿用既有 createdAt（put 键覆盖=更新语义）
     expect(src).toMatch(/kind: 'gitcred',[\s\S]*?createdAt: existing\?\.createdAt \?\? Date\.now\(\)/);
@@ -234,7 +235,9 @@ describe('组④ Git 凭据区块 + git 表单扩支（spec I Task 3）', () => 
     expect(zhMounts['mounts.form.gitProxyBlock']).toBe('GitHub/GitLab 挂载仅支持浏览器直连');
     expect(zhMounts['mounts.form.gitTokenHint']).toContain('60 次/小时');
     expect(zhMounts['mounts.form.gitTokenHint']).toContain('凭据库');
-    expect(zhMounts['mounts.form.gitTokenHint']).toContain('逐字一致'); // 评审 minor ⑤：host 形态一致性提示
+    // L5 匹配面归一（2026-11-29 翻转原「逐字一致」口径）：host 归一匹配提示 + 老条目作废指引
+    expect(zhMounts['mounts.form.gitTokenHint']).toContain('归一形态匹配');
+    expect(zhMounts['mounts.form.gitTokenHint']).toContain('不再命中');
     expect(zhMounts['mounts.form.refHint']).toContain('重新解析指向最新 commit');
     expect(zhMounts['mounts.cred.add']).toBe('＋ 添加凭据');
     expect(zhMounts['mounts.cred.empty']).toBe('暂无 Git 凭据。');
@@ -256,7 +259,7 @@ describe('MountsManager 组④凭据轮换即生效（评审 minor：轮换不�
     // 修复口径与直连挂载保存同款（终审 I-3 先例：保存后释放实例，关闭去向由状态栏
     // 既有 notice 告知——不新增提示通道）
     expect(src).toMatch(
-      /const credKey = `\$\{host\}:\$\{owner\}`;/
+      /const credKey = `\$\{hostKey\}:\$\{owner\}`;/
     );
     expect(src).toMatch(
       /rec\.kind === 'direct' && rec\.credentialKey === credKey[\s\S]{0,120}releaseDirectMountStore\(rec\.id\)/

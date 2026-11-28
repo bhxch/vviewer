@@ -5,8 +5,9 @@ import { waitAppMounted } from './helpers';
 
 /**
  * b-git-direct-stores Git 远端直连 store 与凭据库（域「Git 远端直连 store 与凭据库」，
- * slug=git-direct-stores；计划 docs/superpowers/plans/2026-11-19-e2e-strengthening.md
- * §3.1，31 场景 GITX-01..31 + 复核补入 11 场景 GITX-32..42 = 42 场景 / 46 test）。
+ * slug=git-direct-stores；计划 docs/superpowers/plans/2026-11-28-l1-l9-closure Task 21
+ * （L5 匹配面归一），31 场景 GITX-01..31 + 复核补入 11 场景 GITX-32..42 + L5 归一批
+ * 2 场景 GITX-43..44 = 44 场景 / 48 test）。
  *
  * 编号段说明：既有 b-git-panel.spec.ts 占 GIT-01..12（本地 Git 面板）、
  * b-git-remote-mounts.spec.ts 占 GIT-01..06（含 04b，Git 直连）——GIT- 段双域并存，
@@ -55,7 +56,12 @@ import { waitAppMounted } from './helpers';
  * - GITX-39 raw URL 的逐段 encodeURIComponent（文件名含空格 / #）
  * - GITX-40 Git 挂载 prefix 变更 → storeId 变更 → 旧记录清理（面板不出现双行）
  * - GITX-41 组④凭据表单的「更新既有凭据」标题（同 host+owner 命中既有条目）
- * - GITX-42 GitHub 凭据库主机的逐字匹配规则（非 github.com 写法恒匿名）
+ * - GITX-42 GitHub 凭据库主机归一匹配（'https://github.com' 条目与挂载侧 'github.com'
+ *   同键命中——L5 翻转原「逐字匹配恒匿名」口径，2026-11-29）
+ * - GITX-43 GitLab 双表单落库（'gitlab.test' 与 'https://gitlab.test/'）→ 归一同键
+ *   同一凭据条目，两形态挂载均命中
+ * - GITX-44 老形态（原文键）凭据条目失配即作废——新挂载匿名、条目不迁移（L5 无迁移
+ *   无兼容读，用户拍板）
  *
  * 来源 spec/plan：docs/superpowers/plans/2026-11-19-e2e-strengthening.md §3.1
  * （GITX- 段 31 场景 + mock 纪律）；既有直连域脚本 apps/web/e2e/b-git-remote-mounts.spec.ts
@@ -70,8 +76,9 @@ import { waitAppMounted } from './helpers';
  * - 探测面：:1034 probeGithubDirect（ref 解析 + drill + 单次 recursive 采样，**不做 BFS**）/
  *   :1051 probeGitlabDirect（项目 id → commit id → tree 首页采样）
  * - 错误面：:426 ensureGitOk（限速优先 → 401 → 404 共用 notFound → 其余 + 采样体 ≤512）
- * - 装配面：apps/web/src/lib/mountsSync.ts:71-90（12 个文案注入缝）/ :423 resolveGitCredential
- *   （精确 owner → 通配 '*' → 匿名）/ :454 gitTokenOf；apps/web/src/lib/mountsManager.ts
+ * - 装配面：apps/web/src/lib/mountsSync.ts:71-90（12 个文案注入缝）/ :408 resolveGitCredential
+ *   （精确 owner → 通配 '*' → 匿名；host 双侧 normalizeGitHost 归一——L5 匹配面归一）/
+ *   :439 gitTokenOf；apps/web/src/lib/mountsManager.ts
  *   :215 namespace 派生（数字 id 项目 → ''）/ :446-458 recordHasCredential（credentialKey
  *   只作候选——实时查凭据库命中才显示「凭据已存」）/ :652 formatProbeResult；
  *   apps/web/src/lib/MountsManager.svelte:483-520 submitCredForm（重提同键覆盖即轮换 +
@@ -2476,13 +2483,20 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
     await page.locator('#vv-mm-cred-owner').fill('bob');
     await expect(page.locator('.vv-mm-form h3')).toHaveText('＋ 添加凭据');
 
-    // ③ host 改成未命中的值 → 同样回落
+    // ③ host 改成同主机的另一写法（尾斜杠——归一后同键）→ 标题仍为「更新既有凭据」
+    //   （L5 匹配面归一：credOverwrite 与落库键同一 normalizeGitHost 口径）
     await page.locator('#vv-mm-cred-owner').fill('alice');
-    await page.locator('#vv-mm-cred-host').fill('https://github.com');
+    await page.locator('#vv-mm-cred-host').fill('github.com/');
+    await expect(page.locator('.vv-mm-form h3')).toHaveText('更新既有凭据（同 host+owner 覆盖）');
+
+    // ④ host 改成真正异主机 → 回落「＋ 添加凭据」
+    await page.locator('#vv-mm-cred-host').fill('gitlab.example.com');
     await expect(page.locator('.vv-mm-form h3')).toHaveText('＋ 添加凭据');
   });
 
-  test('GITX-42：GitHub 凭据库主机的逐字匹配规则（非 github.com 写法恒匿名）', async ({ page }) => {
+  test('GITX-42：GitHub 凭据库主机归一匹配（\'https://github.com\' 条目与挂载侧 \'github.com\' 同键命中——L5 翻转逐字匹配）', async ({
+    page
+  }) => {
     test.setTimeout(60_000);
     const rawCalls: MockCall[] = [];
     await mockGithub(page, {
@@ -2491,26 +2505,137 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
         truncated: false,
         tree: [{ path: 'a.txt', type: 'blob', sha: 'blob1111', size: 9 }]
       },
-      files: { 'a.txt': 'verbatim host body\n' }
+      files: { 'a.txt': 'normalized host body\n' }
     });
     await installStatusProbe(page);
     await waitAppMounted(page);
 
     await openMountsPanel(page);
-    // 凭据条目 host 写成 'https://github.com'（挂载侧恒按 'github.com' 匹配——逐字比对不归一）
+    // 凭据条目 host 写成 'https://github.com'——落库键经 normalizeGitHost 归一为
+    // 'https://github.com:alice'，与挂载侧 resolveGitCredential('github.com') 归一后同键
+    //（L5 匹配面归一——翻转原「逐字比对不归一恒匿名」口径，2026-11-29 用户拍板）
     await addCredential(page, { host: 'https://github.com', owner: 'alice', token: 'T1' });
     await page.getByRole('button', { name: '＋ 新增挂载' }).click();
-    await fillGithubForm(page, { label: 'verbatim mount', owner: 'alice', repo: 'repo', ref: 'main' });
+    await fillGithubForm(page, { label: 'normalized mount', owner: 'alice', repo: 'repo', ref: 'main' });
     await saveMountForm(page);
-    // 记录面无 credentialKey → 行徽标不在场
-    await expect(mountRow(page, 'verbatim mount')).toBeVisible();
-    await expect(mountRow(page, 'verbatim mount').getByText('凭据已存')).toHaveCount(0);
+    // 归一命中 → 记录面 credentialKey 在场 → 行徽标在场
+    await expect(mountRow(page, 'normalized mount')).toBeVisible();
+    await expect(mountRow(page, 'normalized mount').getByText('凭据已存')).toBeVisible();
 
-    await openMountRow(page, 'verbatim mount');
+    await openMountRow(page, 'normalized mount');
     await clickTreeRow(page, 'a.txt');
-    await expect(page.locator('.vv-code-pre')).toContainText('verbatim host body', { timeout: 20_000 });
-    // 未命中 = 匿名（无 authorization 头）
+    await expect(page.locator('.vv-code-pre')).toContainText('normalized host body', { timeout: 20_000 });
+    // 命中 → 读请求带 Bearer T1
     expect(rawCalls.length).toBe(1);
-    expect(rawCalls[0]?.auth).toBe('');
+    expect(rawCalls[0]?.auth).toBe('Bearer T1');
+  });
+
+  test('GITX-43：GitLab 双表单落库（\'gitlab.test\' 与 \'https://gitlab.test/\'）→ 归一同键同一凭据，两形态挂载均命中', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    const apiCalls: MockCall[] = [];
+    await mockGitlab(page, {
+      host: 'https://gitlab.test',
+      apiCalls,
+      treePages: () => [{ id: 'fid1', name: 'a.txt', type: 'blob', path: 'a.txt' }],
+      files: { 'a.txt': 'gl dual-form body\n' }
+    });
+    await installStatusProbe(page);
+    await waitAppMounted(page);
+
+    await openMountsPanel(page);
+    // ① 条目以无 scheme 形态落库 → 行 host 列显示原文 'gitlab.test:grp'（展示面原文，
+    //    落库键 id 已归一 'gitcred:https://gitlab.test:grp'）
+    await page.getByRole('button', { name: '＋ 添加凭据' }).click();
+    await page.locator('#vv-mm-cred-host').fill('gitlab.test');
+    await page.locator('#vv-mm-cred-owner').fill('grp');
+    await page.locator('#vv-mm-cred-token').fill('T1');
+    await page.locator('.vv-mm-form').getByRole('button', { name: '保存凭据' }).click();
+    await expect(credRow(page, 'gitlab.test:grp')).toBeVisible();
+
+    // ② 同 host 以带 scheme + 尾斜杠形态重提 → 归一后同键 →「更新既有凭据」标题 + 不增行
+    await page.getByRole('button', { name: '＋ 添加凭据' }).click();
+    await page.locator('#vv-mm-cred-host').fill('https://gitlab.test/');
+    await page.locator('#vv-mm-cred-owner').fill('grp');
+    await expect(page.locator('.vv-mm-form h3')).toHaveText('更新既有凭据（同 host+owner 覆盖）');
+    await page.locator('#vv-mm-cred-token').fill('T2');
+    await page.locator('.vv-mm-form').getByRole('button', { name: '保存凭据' }).click();
+    await expect(page.locator('section[aria-label="Git 凭据"] .vv-mm-item')).toHaveCount(1);
+
+    // ③ 挂载表单以另一形态（无 scheme）建挂载（token 留空走凭据库）→ 归一命中同一条目
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillGitlabForm(page, {
+      label: 'gl dual-form',
+      host: 'gitlab.test',
+      project: 'grp/rp',
+      ref: 'main'
+    });
+    await saveMountForm(page);
+    await expect(mountRow(page, 'gl dual-form').getByText('凭据已存')).toBeVisible();
+
+    // ④ 打开读文件 → 命中的是重提后的 T2（同一条目——双表单落库收敛为一凭据）
+    await openMountRow(page, 'gl dual-form');
+    await seeTreeRow(page, 'a.txt');
+    expect(apiCalls.length).toBe(2); // projects + tree（精确计数非恒真）
+    await clickTreeRow(page, 'a.txt');
+    await expect(page.locator('.vv-code-pre')).toContainText('gl dual-form body', { timeout: 20_000 });
+    const reads = gitlabReadCalls(apiCalls);
+    expect(new Set(reads.map((c) => c.url)).size).toBe(1); // 读只落在目标文件上
+    expect(reads.length).toBeGreaterThanOrEqual(2); // head 探测 + 全量补拉两段读
+    expect(apiCalls.every((c) => c.auth === 'T2')).toBe(true); // 全部带重提后的 PRIVATE-TOKEN
+  });
+
+  test('GITX-44：老形态（原文键）凭据条目失配即作废——新挂载匿名、条目不迁移（L5 无迁移无兼容读）', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    const apiCalls: MockCall[] = [];
+    await mockGitlab(page, {
+      host: 'https://gitlab.test',
+      apiCalls,
+      treePages: () => [{ id: 'fid1', name: 'a.txt', type: 'blob', path: 'a.txt' }],
+      files: { 'a.txt': 'gl legacy body\n' }
+    });
+    await installStatusProbe(page);
+    await waitAppMounted(page);
+    // L5 前的老形态条目：id/键为表单原文 'gitlab.test'（无 scheme——旧「原文 trim 落库」
+    // 口径的产物），IndexedDB 直写、不经任何迁移（seed 须在导航完成后——IDB 上下文限制）
+    await seedMountRecord(page, {
+      id: 'gitcred:gitlab.test:grp',
+      kind: 'gitcred',
+      host: 'gitlab.test',
+      owner: 'grp',
+      token: 'T1',
+      createdAt: 1
+    });
+
+    await openMountsPanel(page); // listMounts 漏斗 → recordCache 镜像载入老条目
+    // 新挂载（host 表单原文同为 'gitlab.test'）→ 匹配面按 normalizeGitHost 归一查
+    // 'gitcred:https://gitlab.test:grp' → 老形态键不在场 → 失配即作废 = 匿名双缺省
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillGitlabForm(page, {
+      label: 'gl legacy',
+      host: 'gitlab.test',
+      project: 'grp/rp',
+      ref: 'main'
+    });
+    await saveMountForm(page);
+    // 存在性锚先行：挂载行必须在场，徽标缺席才只可能由「凭据已存不在场」造成
+    await expect(mountRow(page, 'gl legacy')).toBeVisible();
+    await expect(mountRow(page, 'gl legacy').getByText('凭据已存')).toHaveCount(0);
+
+    await openMountRow(page, 'gl legacy');
+    await seeTreeRow(page, 'a.txt');
+    expect(apiCalls.length).toBe(2); // projects + tree（精确计数非恒真）
+    await clickTreeRow(page, 'a.txt');
+    await expect(page.locator('.vv-code-pre')).toContainText('gl legacy body', { timeout: 20_000 });
+    expect(apiCalls.every((c) => c.auth === '')).toBe(true); // 失配作废 = 匿名（无 PRIVATE-TOKEN）
+
+    // 无迁移：老条目仍按原 id 原形态在库（不作键改写，也不生成归一键副本）
+    const recs = await readMountRecords(page);
+    const legacy = recs.find((r) => r.kind === 'gitcred');
+    expect(legacy).toMatchObject({ id: 'gitcred:gitlab.test:grp', host: 'gitlab.test', token: 'T1' });
+    expect(recs.filter((r) => r.kind === 'gitcred')).toHaveLength(1);
   });
 });

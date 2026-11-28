@@ -919,10 +919,10 @@ describe('git 表单与凭据库（spec I Task 3）', () => {
     expect(draftToDirectRecord(d, { ...rec, createdAt: 42 }).createdAt).toBe(42);
   });
 
-  it('credentialKey 精确命中存储：token 留空 + 库条目精确 owner → rec.credentialKey=键、无 secret；显式 token 不写 key', async () => {
-    await saveMount(credOf());
+  it('credentialKey 精确命中存储：token 留空 + 库条目精确 owner → rec.credentialKey=键（L5 归一形态）、无 secret；显式 token 不写 key', async () => {
+    await saveMount(credOf({ id: 'gitcred:https://github.com:octo', host: 'github.com' })); // 落库键归一形态
     const rec = draftToDirectRecord(ghDraftOf()); // token 留空
-    expect(rec.credentialKey).toBe('github.com:octo');
+    expect(rec.credentialKey).toBe('https://github.com:octo');
     expect(rec.secret).toBeUndefined();
     // 显式 token 优先——不建库引用
     const rec2 = draftToDirectRecord(ghDraftOf({ secret: 'TX' }));
@@ -930,10 +930,10 @@ describe('git 表单与凭据库（spec I Task 3）', () => {
     expect(rec2.secret).toBe('TX');
   });
 
-  it('credentialKey 通配命中：库条目 owner=* → 精确未命中时回落通配键；库空 = 匿名双缺省（credentialKey/secret 都不入记录）', async () => {
-    await saveMount(credOf({ id: 'gitcred:github.com:*', owner: '*', token: 'TW' }));
+  it('credentialKey 通配命中：库条目 owner=* → 精确未命中时回落通配键（L5 归一形态）；库空 = 匿名双缺省（credentialKey/secret 都不入记录）', async () => {
+    await saveMount(credOf({ id: 'gitcred:https://github.com:*', host: 'github.com', owner: '*', token: 'TW' }));
     const rec = draftToDirectRecord(ghDraftOf({ owner: 'other', repo: 'repo2' })); // 精确未命中
-    expect(rec.credentialKey).toBe('github.com:*');
+    expect(rec.credentialKey).toBe('https://github.com:*');
     expect(rec.secret).toBeUndefined();
     // 库空（条目已删）：匿名双缺省
     resetMountRecordCacheForTests();
@@ -959,8 +959,9 @@ describe('git 表单与凭据库（spec I Task 3）', () => {
     const recKey = draftToDirectRecord(glDraftOf({ endpoint: 'https://gitlab.example.com', secret: '' }));
     expect(recKey.credentialKey).toBe('https://gitlab.example.com:grp');
     expect(recKey.host).toBe('https://gitlab.example.com'); // 原文（本次输入无尾斜杠）
-    // host 形态不一致（条目无 scheme / 表单带 scheme）→ miss → 匿名双缺省
-    //（Task 2 口径：匹配面不预归一——Errata ⑨ 归一单源钉 storeId/工厂 hash 输入）
+    // host 形态不一致（条目为 L5 前老形态原文键 / 表单带 scheme）→ miss → 匿名双缺省
+    //（L5 匹配面归一——归一查询键 'gitcred:https://gitlab.example.com:grp' 与老形态
+    // 原文键不相交，失配即作废；无迁移无兼容读，用户拍板）
     resetMountRecordCacheForTests();
     await saveMount(
       credOf({ id: 'gitcred:gitlab.example.com:grp', host: 'gitlab.example.com', owner: 'grp' })

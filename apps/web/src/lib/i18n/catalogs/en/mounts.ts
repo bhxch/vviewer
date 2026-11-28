@@ -196,7 +196,7 @@ export const messages = {
   'mounts.form.ref': 'ref (branch/tag/commit)',
   'mounts.form.gitToken': 'Access token (PAT, optional)',
   'mounts.form.gitTokenHint':
-    "Leave empty to match the credential store by owner (exact → wildcard → anonymous); a filled-in token is stored with this mount. For GitLab, the credential entry's host must match this form's host verbatim (scheme and trailing slash included); for GitHub, the credential entry's host must be exactly github.com (any other spelling never matches and falls back to anonymous). Anonymous GitHub access is rate-limited to 60 requests/hour, and Test connection also consumes quota.",
+    "Leave empty to match the credential store by owner (exact → wildcard → anonymous); a filled-in token is stored with this mount. Credential hosts match after normalization: a missing scheme becomes https:// and trailing slashes are stripped, so different spellings of the same host hit the same entry (entries stored verbatim before L5 no longer match — add the same host again to restore). Anonymous GitHub access is rate-limited to 60 requests/hour, and Test connection also consumes quota.",
   'mounts.form.refHint':
     'Branch-type refs are re-resolved to the latest commit on every session open/restore; this is expected behavior.',
   'mounts.form.gitProxyBlock': 'GitHub/GitLab mounts only support browser-direct connections',

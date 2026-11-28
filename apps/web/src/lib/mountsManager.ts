@@ -174,7 +174,9 @@ export function mountFormIssues(d: MountFormDraft): Partial<Record<keyof MountFo
  * pathStyle 仅在 false 时写入（缺省 true）。createdAt 沿用既有记录（编辑不改入库序）。
  * git 分支的凭据解析（spec §7-2）：token 填写 → 存 secret 不建库条目；token 留空 →
  * resolveGitCredential(host, owner) 命中存 credentialKey、未命中 = 匿名（两字段都
- * 缺省）。
+ * 缺省）。credentialKey 为 normalizeGitHost **归一形态**（L5 匹配面归一——匹配在
+ * resolveGitCredential 内双侧归一，本面原文 host 直传即可；无迁移无兼容读，L5 前
+ * 原文键老条目失配即作废）。
  * - github：id = githubDirectStoreId(owner/repo/ref/prefix)（hash 不含凭据）；endpoint
  *   为展示面派生 `https://github.com/{owner}/{repo}`（Errata ⑦——不参与 hash）；
  *   host 恒 'github.com'（平台域名固定——凭据库匹配键）。
@@ -182,7 +184,7 @@ export function mountFormIssues(d: MountFormDraft): Partial<Record<keyof MountFo
  *   进 endpoint/host 两字段，id 闭环由 core gitlabDirectStoreId hash 输入内归一单源
  *   保证；s3/dav 的 :136 尾斜杠剥除先例在此不适用——剥尾斜杠属 core 归一职责）；
  *   endpoint = host 原值（Errata ⑦）；credentialKey 匹配用 namespace = 项目路径剥
- *   末段（数字 id 项目 → '' 仅通配可命中）。
+ *   末段（数字 id 项目 → '' 仅通配可命中；命中存键的 host 段为归一形态——L5）。
  *
  * **探测留痕随编辑保留（同 id 时）**：常驻错误面 spec §7.3.4 的复位语义是「后续
  * 一次**成功**探测」——编辑挂载（改名/换凭据，同 id）**不是**复位路径，若此处

@@ -20,7 +20,8 @@ import { gitError } from './errors';
  * storeId：`githubdirect:<hash8>` / `gitlabdirect:<hash8>`——hash 输入=挂载目标
  * 身份，不含 token/credentialKey/label（轮换不换 id——快照恢复红线，单测硬断言；
  * s3DirectStoreId 同口径 directS3.ts:506-509）。gitlab host 归一（trim→无 scheme
- * 补 https→剥尾 /）单源钉在 gitlabHostNormalize（Errata ⑨）：storeId 与工厂/probe
+ * 补 https→剥尾 /）单源钉在 normalizeGitHost（Errata ⑨；L5 泛化导出——凭据匹配面
+ * 与落库键同权归一）：storeId 与工厂/probe
  * 同函数消费——「draftToDirectRecord 存原文 host」与「store.id 按归一后 host」恒
  * 同 id（storeId 即记录 id 机制 → AppShell 恢复链 directById 查表不 miss）。
  * 分层：store 实现居 core、凭据经参数传入、零 IndexedDB/i18n 依赖（错误面码上行：
@@ -55,7 +56,7 @@ export interface GithubDirectConfig {
 /** GitLab 直连配置（spec §3.1）。 */
 export interface GitlabDirectConfig {
   /** 实例基址（缺省 `https://gitlab.com`；自建域如 `https://gitlab.example.com`；
-   *  尾 '/' 容忍、无 scheme 补 https——gitlabHostNormalize 单源归一，Errata ⑨）。 */
+   *  尾 '/' 容忍、无 scheme 补 https——normalizeGitHost 单源归一，Errata ⑨）。 */
   host: string;
   /** 数字 id 或 `group/sub/repo` 全路径（构建期 URI 编码进 /projects/{id} 定位）。 */
   project: string;
@@ -102,14 +103,19 @@ const GITHUB_MAX_BFS_REQUESTS = 1000;
 // ---------- 归一与 storeId ----------
 
 /**
- * gitlab host 归一（Errata ⑨ 单源，模块内私有）：trim → 无 scheme 补 `https://`
- * → 剥尾 '/'。gitlab host 属「无 scheme 补 https、尾 / 容忍」的宽容输入（与 s3
- * endpoint 必填 scheme 不同权）；gitlabDirectStoreId 与 createGitlabDirectStore/
- * probeGitlabDirect 同函数消费——三形态输入（`gitlab.example.com` /
- * `https://gitlab.example.com` / `https://gitlab.example.com/`）恒同 id、恒同
- * 请求基址（「storeId 即记录 id」恢复链查表不 miss）。
+ * git host 归一（Errata ⑨ 单源；原名 gitlabHostNormalize，L5 泛化改名导出——
+ * 2026-11-29 用户拍板翻转 d1「匹配面维持现状」裁决）：trim → 无 scheme 补
+ * `https://` → 剥尾 '/'。gitlab host 属「无 scheme 补 https、尾 / 容忍」的宽容
+ * 输入（与 s3 endpoint 必填 scheme 不同权）；gitlabDirectStoreId 与
+ * createGitlabDirectStore/probeGitlabDirect 同函数消费——三形态输入
+ *（`gitlab.example.com` / `https://gitlab.example.com` /
+ * `https://gitlab.example.com/`）恒同 id、恒同请求基址（「storeId 即记录 id」
+ * 恢复链查表不 miss）。L5 起归一全链同权：apps/web mountsSync 的凭据匹配面
+ *（resolveGitCredential 输入 host）与落库键（gitcred 条目 id /
+ * DirectMountRecord.credentialKey）同函数归一——老形态原文键失配即作废
+ *（无迁移无兼容读，用户拍板）。
  */
-function gitlabHostNormalize(host: string): string {
+export function normalizeGitHost(host: string): string {
   const trimmed = host.trim();
   const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)
     ? trimmed
@@ -138,7 +144,7 @@ export function githubDirectStoreId(
 
 /**
  * 直连 storeId：`gitlabdirect:<hash8(config)>`——身份 = host（**归一后**，
- * gitlabHostNormalize 在 hash 输入内单源完成——Errata ⑨）/project/ref/prefix，
+ * normalizeGitHost 在 hash 输入内单源完成——Errata ⑨）/project/ref/prefix，
  * 不含 token/credentialKey/label（红线同上）。
  */
 export function gitlabDirectStoreId(
@@ -146,7 +152,7 @@ export function gitlabDirectStoreId(
 ): string {
   const identity = [
     'gitlab',
-    gitlabHostNormalize(cfg.host),
+    normalizeGitHost(cfg.host),
     cfg.project.trim(),
     cfg.ref.trim(),
     normalizeMountPrefix(cfg.prefix)
@@ -650,7 +656,7 @@ export function createGithubDirectStore(cfg: GithubDirectConfig): DirectStore {
 }
 
 export function createGitlabDirectStore(cfg: GitlabDirectConfig): DirectStore {
-  const host = gitlabHostNormalize(cfg.host);
+  const host = normalizeGitHost(cfg.host);
   const project = cfg.project.trim();
   const ref = cfg.ref.trim();
   const mountPrefix = normalizeMountPrefix(cfg.prefix);
@@ -798,7 +804,7 @@ export async function probeGithubDirect(cfg: GithubDirectConfig): Promise<GitPro
  *（per_page=100 不翻页）→ 首页 blob 计数。
  */
 export async function probeGitlabDirect(cfg: GitlabDirectConfig): Promise<GitProbeResult> {
-  const host = gitlabHostNormalize(cfg.host);
+  const host = normalizeGitHost(cfg.host);
   const project = cfg.project.trim();
   const ref = cfg.ref.trim();
   const mountPrefix = normalizeMountPrefix(cfg.prefix);

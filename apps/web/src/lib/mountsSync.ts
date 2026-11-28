@@ -20,6 +20,7 @@
  */
 import { db, MOUNTS } from './stores/session';
 import {
+  normalizeGitHost,
   parseRemoteStoreId,
   setCodedErrorText,
   type DavDirectConfig,
@@ -159,10 +160,12 @@ export interface DirectMountRecord {
  * token IndexedDB 明文存储（既有 spec §4 拍板沿袭；credentialWarning 双处警示）。
  */
 export interface GitCredentialRecord {
-  /** `gitcred:<host>:<owner>`——host+owner 复合键即天然去重键（重提同键覆盖=更新）。 */
+  /** `gitcred:<host>:<owner>`——host+owner 复合键即天然去重键（重提同键覆盖=更新）；
+   *  host 段为 normalizeGitHost **归一形态**（L5 落库键统一——组④保存面经该函数落盘）。 */
   id: string;
   kind: 'gitcred';
-  /** 实例 host（组④表单原文落盘——匹配面 resolveGitCredential 同原文 trim 比对）。 */
+  /** 实例 host（组④表单**原文**落盘，仅展示面）；匹配面/落库键用 id 的归一形态
+   *  （resolveGitCredential 对输入与记录 id 双侧 normalizeGitHost 同键比对——L5）。 */
   host: string;
   /** owner/namespace；'*' = 通配条目（匹配该 host 全部 owner）。 */
   owner: string;
@@ -402,11 +405,19 @@ export function resetMountRecordCacheForTests(): void {
  * 未命中 undefined**（未命中=匿名，挂载记录两字段都缺省）。owner 空串（gitlab
  * 数字 id 项目）无精确面——仅通配可命中。查询走 recordCache 同步镜像（list/save/
  * delete 三漏斗维护——mountsManager draftToDirectRecord 表单面同步消费）。
- * host 按原文 trim 比对（组④条目与 mount 表单 host 输入形态一致性由用户保证；
- * Errata ⑨ 的 scheme/尾斜杠归一只钉 storeId/工厂 hash 输入，凭据匹配面不预归一）。
+ * host **双侧归一后比对**（L5 匹配面归一，2026-11-29 用户拍板翻转 d1「维持现状」
+ * 裁决——Errata ⑨ 订正说明）：输入侧与落库侧（gitcred 条目 id /
+ * DirectMountRecord.credentialKey 均为 normalizeGitHost 归一形态）同一函数同权
+ * 归一——「归一全链同权」，同一主机的 `gitlab.test` / `https://gitlab.test/` 两
+ * 写法命中同一条目。无迁移无兼容读：L5 前按原文 trim 落库的老形态键与归一键
+ * 不相交 → 失配即作废（新挂载匿名；老条目不迁移不键改写，重新添加即恢复）。
+ * 读链 gitTokenOf → gitCredentialTokenByKey 为 credentialKey 精确键查库、不经本
+ * 匹配面——既有记录面 credentialKey 引用不受影响（mountsSync.test directConfigOf
+ * 锚钉死）。空 host（记录损坏防御）→ undefined 匿名。
  */
 export function resolveGitCredential(host: string, owner: string): string | undefined {
-  const h = host.trim();
+  if (host.trim() === '') return undefined;
+  const h = normalizeGitHost(host);
   const o = owner.trim();
   if (o !== '') {
     const exact = recordCache.get(`gitcred:${h}:${o}`);
@@ -420,7 +431,8 @@ export function resolveGitCredential(host: string, owner: string): string | unde
  * 按凭据库条目键取 token（spec I §7-2 重建查库通道）：directConfigOf 内消费
  *（credentialKey 引用 → token 现值）——**轮换凭据=改库条目即生效**（saveMount
  * 重提同键覆盖后镜像即时刷新）。key 形态 `'<host>:<owner>'`（resolveGitCredential
- * 返回值 / 组④条目键）；未命中（条目已删）返回 undefined = 匿名降级（不抛错——
+ * 返回值 / 组④条目键；L5 起两者 host 段均为 normalizeGitHost 归一形态——本读链为
+ * credentialKey **精确键**查库，不经匹配面归一，既有记录面引用不受影响）；未命中（条目已删）返回 undefined = 匿名降级（不抛错——
  * 重建安全，401/限速文案在使用面可见）。查询走 recordCache 同步镜像——
  * createDirectMountStore 同步签名维持（AppShell 恢复链/openFlow 打开链零 async
  * 改动；冷启动极快点击窗口退化为匿名，Errata ③ 知情接受）。

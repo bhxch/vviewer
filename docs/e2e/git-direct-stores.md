@@ -1,4 +1,4 @@
-# Git 远端直连 store 与凭据库域（GITX-01~42）
+# Git 远端直连 store 与凭据库域（GITX-01~44）
 
 ## 1. 目的与来源
 
@@ -40,7 +40,9 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   GitLab namespace 精确命中、GitHub submodule 条目跳过（递归清单 + BFS 两路径）、
   prefix + 截断 → BFS 的 mountPrefix 回补组合面、raw URL 逐段 encodeURIComponent、
   Git 侧 prefix 变更 → storeId 变更 → 旧记录清理、组④「更新既有凭据」标题、
-  GitHub 凭据库主机逐字匹配规则）。
+  GitHub 凭据库主机归一匹配），以及 **L5 匹配面归一批两面**（GITX-43~44，2026-11-29：
+  GitLab 双表单落库归一同键同一凭据、老形态原文键失配即作废——用户拍板翻转 d1
+  「维持现状」，无迁移无兼容读）。
 
 ### 1.1 链路源码锚
 
@@ -52,9 +54,9 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GitHub 探测面 | `directGit.ts:1034-1045`（`probeGithubDirect`：ref 解析 → drill → **单次** recursive 采样，**不做 BFS**）、`:568`（`githubResolveRef`）、`:582-587`（commits 缺 sha → 形态异常文案） |
 | GitLab 清单层 | `directGit.ts:934-974`（`loadManifest`：per_page=100 顺序拉；Link rel=next follow、Link 不可读退化 page 参数；`seenEntries >= 20000` 抛截断文案）、`:548`（`parseLinkNext`）、`:501`（`gitlabTreeUrl`：prefix 非空加 `path=`）、`:956-963`（条目 path 两形态归一 + mountPrefix 回补） |
 | GitLab 读取面 | `directGit.ts:997-1013`（`read`：`files/{encodeURIComponent(全路径)}/raw?ref=`，`/` → `%2F`）、`:536-539`（项目响应缺数字 id → 形态异常文案）、`:1064-1068`（commits 缺 id → 形态异常文案）、`:947-950`（tree 非数组 → 形态异常文案） |
-| 错误族与文案缝 | `directGit.ts:426-445`（`ensureGitOk`：限速优先（429 / 403 且 `x-ratelimit-remaining===0`）→ 401 → 404 共用 notFound → 其余 + 体采样 ≤512）、`:613-615`（`githubNotFoundText`）、`:360-366`（`gitlabHostNormalize`：trim → 补 https → 剥尾 `/`）、`:392-403`（`gitlabDirectStoreId`：hash 输入内归一） |
+| 错误族与文案缝 | `directGit.ts:426-445`（`ensureGitOk`：限速优先（429 / 403 且 `x-ratelimit-remaining===0`）→ 401 → 404 共用 notFound → 其余 + 体采样 ≤512）、`:613-615`（`githubNotFoundText`）、`:104-124`（`normalizeGitHost`：trim → 补 https → 剥尾 `/`；原名 `gitlabHostNormalize`，L5 泛化导出——凭据匹配面与落库键同权归一）、`:137-148`（`gitlabDirectStoreId`：hash 输入内归一） |
 | 截断文案缝 | `directGit.ts:300-348`（四个注入缝：`githubDirTruncatedText` / `githubBfsLimitText` / `gitlabTruncatedText` / `gitNotFoundHintText`），常量 `:88`（`GITLAB_MAX_ENTRIES=20_000`）、`:86`（`GITLAB_PER_PAGE=100`）、`:90`（`GITHUB_MAX_BFS_REQUESTS=1000`） |
-| 装配面（凭据） | `apps/web/src/lib/mountsSync.ts:71-90`（12 个文案注入缝 → 目录 zh 值）、`:423-432`（`resolveGitCredential`：精确 owner → 通配 `*` → 未命中匿名）、`:443-458`（`gitCredentialTokenByKey` / `gitTokenOf`：显式 secret 优先 → 库条目 → 匿名） |
+| 装配面（凭据） | `apps/web/src/lib/mountsSync.ts:71-90`（12 个文案注入缝 → 目录 zh 值）、`:415-435`（`resolveGitCredential`：精确 owner → 通配 `*` → 未命中匿名；host 双侧 normalizeGitHost 归一——L5 匹配面归一，老形态原文键失配即作废）、`:447-462`（`gitCredentialTokenByKey` / `gitTokenOf`：显式 secret 优先 → 库条目 → 匿名；**精确键查库不经匹配面**） |
 | 装配面（表单/记录） | `apps/web/src/lib/mountsManager.ts:185-234`（`draftToDirectRecord`：github `resolveGitCredential('github.com', owner)`；gitlab `namespace = 项目路径剥末段`（数字 id 项目 → `''`））、`:295-346`（`draftFromRecord`：git 字段回填、PAT 不回填）、`:446-458`（`recordHasCredential`：`secret` 非空恒在；git direct 的 `credentialKey` 只作候选——**实时查凭据库**命中才在，D-8）、`:469-505`（`assembleMountRows` 行装配，`:489` 取 `recordHasCredential`）、`:652-659`（`formatProbeResult`：`okGit` + `probe.truncated` 注记） |
 | 装配面（生命周期） | `apps/web/src/lib/MountsManager.svelte:483-520`（`submitCredForm`：重提同键覆盖 → 遍历记录 `releaseDirectMountStore`）、`:526-547`（`removeCredential`：删除条目 → **释放引用该凭据的存活实例**（D-8：`:540-545` 遍历 `credentialKey` 命中的直连记录 `releaseDirectMountStore`））、`:298-312`（direct 分支保存 → 释放实例）、`:667-676`（mode select 禁用 + `gitProxyBlock` 提示）、`apps/web/src/lib/openFlow.svelte.ts:289-291`（`openDirectMount`：存活实例复用）、`:302-309`（`releaseDirectMountStore`：关闭持有 tab + 状态栏提示）、`apps/web/src/lib/tabsModel.svelte.ts`（`unregisterStore`：无持有者才摘除） |
 | 呈现面 | `apps/web/src/lib/FileTree.svelte:31-57`（源级 `listChildren` 失败 → 状态栏一次性提示 + 该源空列表）、`apps/web/src/lib/TreeNodeRow.svelte:47-66`（子目录展开失败 → 状态栏 + 展开态回滚）、`packages/vviewer-core/src/dispatch/dispatcher.ts:615` + `dispatch/errorRenderer.ts:41`（读失败 → `.vv-error-card` / `.vv-error-detail`）、`apps/web/src/lib/serverConnect.svelte.ts:56`（`showStatusNotice` 默认 4s 自动消失） |
@@ -65,7 +67,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 场景编号与 spec 内 test 一一对应（test 标题形如 `GITX-01：<中文说明>`；子情形写成
 `GITX-28/A`、`GITX-28/B`、`GITX-30/A`、`GITX-30/B`、`GITX-34/A`、`GITX-34/B`、
 `GITX-37/A`、`GITX-37/B`）——一个场景编号可含多个 test 子情形；本域共
-**42 个场景编号 / 46 个 test**。
+**44 个场景编号 / 48 个 test**。
 
 | 编号 | 前置 | 步骤 | 期望 |
 | --- | --- | --- | --- |
@@ -113,8 +115,10 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GITX-38 | prefix=`docs`；drill 后子树清单被截断 → BFS 分层 | 建挂载 → 打开 → 读文件 | BFS 收集的 blob 路径**带 mountPrefix 回补**：树面是挂载相对（`guide.md`，`docs` 层不出现）、raw 面是仓库相对（`/<commit sha>/docs/guide.md`）——BFS 路径的回补（`:682`）与递归路径的回补（`:706`）是两段代码，本条把两者组合压到 |
 | GITX-39 | GitHub 清单含文件名 `a b#c.txt`（空格 + `#`） | 建挂载 → 打开 → 点该文件 | raw URL 含 `/a%20b%23c.txt`（**逐段 encodeURIComponent**——`#` 不进 fragment、空格不破 URL 语义）；内容正确渲染；raw 请求恰 1 次 |
 | GITX-40 | GitHub 挂载 prefix='' → 保存 → 「编辑」改 prefix=`docs` → 保存 | 面板读行数 + 直读 IndexedDB `mounts` store | 面板**只余一行**（不是旧配置行 + 新配置行）；记录面：direct 记录恰 1 条、其 id == 新 id（prefix 进 hash）、**旧 id 缺席**（`MountsManager.svelte:300-303` 的 `deleteMount(old.id)` 清理链） |
-| GITX-41 | 组④加 `github.com:alice`；点「＋ 添加凭据」填同 host+owner | 读组④表单标题 | 命中既有条目 → 表单标题为 `更新既有凭据（同 host+owner 覆盖）`；owner 或 host 改成未命中值 → 标题回落 `＋ 添加凭据`（`credOverwrite` 派生是覆盖语义唯一可见的区分面） |
-| GITX-42 | 组④加 **host=`https://github.com`** 的 `alice` 条目；挂载 owner=alice（挂载侧恒按 `github.com` 匹配） | 建挂载 → 打开 → 读文件 | 凭据库主机**逐字比对不归一** → 未命中 = 匿名：读请求**无 authorization 头**；行**不显示**「凭据已存」（存在性锚先行）；若哪天把 GitHub 主机也做成 core 那样的归一，本条立即翻红 |
+| GITX-41 | 组④加 `github.com:alice`；点「＋ 添加凭据」填同 host+owner | 读组④表单标题 | 命中既有条目 → 表单标题为 `更新既有凭据（同 host+owner 覆盖）`；host 改同主机另一写法（`github.com/` 尾斜杠——归一后同键）标题仍为 `更新既有凭据`；host 改成真正异主机（`gitlab.example.com`）或 owner 改成未命中值 → 标题回落 `＋ 添加凭据`（`credOverwrite` 派生与落库键同一 normalizeGitHost 口径——L5） |
+| GITX-42 | 组④加 **host=`https://github.com`** 的 `alice` 条目；挂载 owner=alice（挂载侧恒按 `github.com` 匹配） | 建挂载 → 打开 → 读文件 | 凭据库主机**归一匹配**（L5 翻转原「逐字比对不归一恒匿名」口径，2026-11-29 用户拍板）：条目落库键归一为 `https://github.com:alice`，与挂载侧 `github.com` 归一后**同键命中** → 读请求带 `Bearer T1`；行显示「凭据已存」 |
+| GITX-43 | 组④先以 host=`gitlab.test`（无 scheme）加 `grp` 条目=T1，再以 host=`https://gitlab.test/`（带 scheme + 尾斜杠）重提同 owner=T2；挂载 host=`gitlab.test`、项目=`grp/rp`（token 留空） | 读组④行数与覆盖标题 → 建挂载 → 打开 → 读文件 | 重提时标题为 `更新既有凭据`（归一后同键命中既有条目）；组④**恒 1 行**（双表单落库收敛为同一条目）；挂载行显示「凭据已存」（归一命中）；读请求带 `PRIVATE-TOKEN: T2`（命中的是**重提后**的同一条目） |
+| GITX-44 | IndexedDB 直写 L5 前老形态条目（id=`gitcred:gitlab.test:grp` 原文键、host=`gitlab.test`、token=T1）；挂载 host=`gitlab.test`、项目=`grp/rp`（token 留空） | 建挂载 → 打开 → 读文件 → 直读 `mounts` store | 老形态原文键与归一查询键（`gitcred:https://gitlab.test:grp`）不相交 → **失配即作废**：挂载行**不显示**「凭据已存」（存在性锚先行）、读请求**无** `PRIVATE-TOKEN`（匿名）；**无迁移**：老条目仍按原 id 原形态在库（键不改写、不生成归一键副本，gitcred 记录恰 1 条） |
 
 ## 3. 验收行为
 
@@ -194,11 +198,21 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   - **Git 侧配置变更的记录清理（40）**：prefix 变更 → storeId 变更 → 旧记录必须被删
     （`MountsManager.svelte:300-303`）。判据落在**面板行数 + IndexedDB 记录面**
     （旧 id 缺席、新 id 在场、direct 记录恰 1 条），与 MMX-06 的 S3 侧同款。
-  - **组④覆盖语义标题（41）**：`credOverwrite` 派生（同 host+owner 命中既有条目）→
-    表单标题在「＋ 添加凭据」与「更新既有凭据（同 host+owner 覆盖）」之间切换。
-  - **GitHub 凭据库主机逐字匹配（42）**：凭据匹配面只 trim 不归一——条目 host 写成
-    `https://github.com` 时**恒不命中**（挂载侧恒按 `github.com` 匹配），读请求匿名、
-    行无「凭据已存」。若哪天把 GitHub 主机也做成 core 那样的归一，本条立即翻红。
+  - **组④覆盖语义标题（41）**：`credOverwrite` 派生（同 host+owner 命中既有条目，
+    host 段与落库键同一 normalizeGitHost 归一口径——L5）→ 表单标题在
+    「＋ 添加凭据」与「更新既有凭据（同 host+owner 覆盖）」之间切换。
+  - **GitHub 凭据库主机归一匹配（42）**：L5 匹配面归一（2026-11-29 用户拍板翻转 d1
+    「维持现状」）——条目落库键与查询键双侧 normalizeGitHost 同权归一，条目 host
+    写成 `https://github.com` 与挂载侧 `github.com` **同键命中**（本条是原「逐字
+    匹配恒匿名」钉现状轮次的**断言方向翻转**，该轮原文已在 GITX-42 行内预告）。
+  - **GitLab 双表单落库归一同键（43）**：判据两层——组④行数恒 1（同键覆盖）+ 读
+    请求带**重提后**的 token（T2，证明命中的是同一条目而非两条并存）。
+  - **老形态失配作废（44）**：判据三层——徽标不在场（存在性锚先行）、读请求无
+    PRIVATE-TOKEN（匿名）、IndexedDB 直读老条目仍按原 id 原形态在库（**无迁移**
+    ——不改写老键、不生成归一键副本）。读链 `gitTokenOf → gitCredentialTokenByKey`
+    是 credentialKey 精确键查库、**不经匹配面归一**——已携老形态 credentialKey 的
+    既有记录在老条目仍在库时照常取到 token（mountsSync.test directConfigOf 锚钉死），
+    本条只钉「新挂载匹配面」的失配语义。
 
 ### 3.2 已知口径与边界（现状记录，非缺陷）
 
