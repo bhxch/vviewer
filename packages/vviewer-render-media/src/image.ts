@@ -286,6 +286,9 @@ function attachZoom(container: HTMLElement, img: HTMLImageElement): () => void {
 
 export const imageRenderer: Renderer = {
   id: 'image',
+  // label 包内中文缺省（L1 族①登记）：app 侧经 rendererLabels.ts 目录键化派生显示
+  // （zh 值逐字节等价，viewer.renderer.image），包独立消费保留本缺省；L2 门禁行级豁免
+  // Task 15 落。
   label: '图片',
   extensions: ['png', 'jpeg', 'jpg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'svg'],
   // 第 5 参 ctx 不读（非 streaming 渲染器）；第 6 参 opts.signal 审计 R1 I-1：

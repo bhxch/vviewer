@@ -810,6 +810,9 @@ export function getHexWorkerUrl(): string | null {
 
 export const hexRenderer: Renderer = {
   id: 'hex',
+  // label 包内中文缺省（L1 族①登记）：app 侧经 rendererLabels.ts 目录键化派生显示
+  // （zh 值逐字节等价，viewer.renderer.hex），包独立消费保留本缺省；L2 门禁行级豁免
+  // Task 15 落。
   label: '二进制',
   // 'wasm' 已自本清单移除（计划 4 Task 2，spec §6.3 序 12：wasm 模块结构/导出解析归
   // renderer-data 桥接——foreign-data 组；同 commit 转移。hex 保留 open-as 兜底——

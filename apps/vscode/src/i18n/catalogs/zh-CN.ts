@@ -19,6 +19,20 @@ export const zhCN = {
 
   // viewer —— 文档渲染面
   'viewer.document.tooLarge': '文件超过 {limit}，建议改用 VSCode 原生编辑器打开',
+  // —— registry label（viewer.renderer.*，内置渲染器，id 即键尾；web 侧
+  //    BUILTIN_LABEL_KEYS 的扩展侧同表，L1 族①。包内中文字面量经目录键化——
+  //    webview/rendererLabels.ts 的 get label() getter 派生，zh 值与包内字面量
+  //    **逐字节等价**（frontend-conventions §3.2）→ zh 渲染输出零变化；MVP 渲染器
+  //    集未装的 docx/xlsx/pptx/archive 键保留同表——机制单源两端镜像）——
+  'viewer.renderer.code': '代码/文本',
+  'viewer.renderer.html': 'HTML 预览',
+  'viewer.renderer.image': '图片',
+  'viewer.renderer.av': '音视频',
+  'viewer.renderer.docx': 'Word 文档（简化视图）',
+  'viewer.renderer.xlsx': 'Excel 表格（简化视图）',
+  'viewer.renderer.pptx': 'PowerPoint（文本提纲）',
+  'viewer.renderer.hex': '二进制',
+  'viewer.renderer.archive': '压缩包',
 
   // notice —— 一次性反馈（顶部提示条）
   'notice.export.saved': '已导出到 {path}',

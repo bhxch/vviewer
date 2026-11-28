@@ -19,6 +19,17 @@ export const en: EnMessages = {
 
   // viewer
   'viewer.document.tooLarge': 'File exceeds {limit}; open it with the native VSCode editor instead',
+  // —— registry label（内置渲染器；web 侧 BUILTIN_LABEL_KEYS 的扩展侧同表，L1 族①；
+  //    en 直译——此前 en 下渲染出中文，错误卡 open-as 动作钮中英混排）——
+  'viewer.renderer.code': 'Code / Text',
+  'viewer.renderer.html': 'HTML preview',
+  'viewer.renderer.image': 'Image',
+  'viewer.renderer.av': 'Audio / Video',
+  'viewer.renderer.docx': 'Word document (simplified view)',
+  'viewer.renderer.xlsx': 'Excel spreadsheet (simplified view)',
+  'viewer.renderer.pptx': 'PowerPoint (text outline)',
+  'viewer.renderer.hex': 'Binary',
+  'viewer.renderer.archive': 'Archive',
 
   // notice
   'notice.export.saved': 'Exported to {path}',

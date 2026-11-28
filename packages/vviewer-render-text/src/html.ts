@@ -108,6 +108,9 @@ type HtmlView = 'rendered' | 'source';
 
 export const htmlRenderer: Renderer = {
   id: 'html',
+  // label 包内中文缺省（L1 族①登记）：app 侧经 rendererLabels.ts 目录键化派生显示
+  // （zh 值逐字节等价，viewer.renderer.html），包独立消费保留本缺省；L2 门禁行级豁免
+  // Task 15 落。
   label: 'HTML 预览',
   extensions: ['html', 'htm'],
   async render(buffer: Uint8Array, target: HTMLElement, source: FileSource, det: Detection, _ctx?: StreamCtx, opts?: RenderOptions) {

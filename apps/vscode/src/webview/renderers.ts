@@ -26,6 +26,7 @@ import { imageRenderer } from '@bhxch/vviewer-render-media';
 import { avRenderer } from '@bhxch/vviewer-render-media/av';
 import { pdfRenderer } from '@bhxch/vviewer-render-doc';
 import { hexRenderer } from '@bhxch/vviewer-render-binary';
+import { withLocalizedLabel } from './rendererLabels';
 
 /** MVP 渲染器集（安装序即数组序）——archive / foreign / Office 三族不装（裁量 3） */
 export const MVP_RENDERERS: readonly Renderer[] = [
@@ -41,7 +42,11 @@ export const MVP_RENDERERS: readonly Renderer[] = [
 
 /** 在给定注册表上安装 MVP 渲染器 + generated 兜底（装配层与 selector 生成共用） */
 export function installMvpRenderers(registry: Registry): void {
-  for (const renderer of MVP_RENDERERS) registry.install(renderer);
+  // label 目录键化包装（L1 族①，web 侧 viewer.ts install 包装点同款）：内置渲染器
+  // label 经 webview/rendererLabels.ts 的 get label() getter 从目录派生（读取时刻
+  // 求值），en locale 下错误卡 open-as 动作钮不再中英混排；未命中键表的渲染器
+  // 原样透传。
+  for (const renderer of MVP_RENDERERS) registry.install(withLocalizedLabel(renderer));
   registry.installFallbackExtensions('code', GENERATED_EXTENSIONS);
 }
 
