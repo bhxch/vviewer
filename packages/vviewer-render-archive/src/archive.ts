@@ -120,6 +120,7 @@ export const archiveRenderer: Renderer = {
   // label 包内中文缺省（L1 族①登记）：app 侧经 rendererLabels.ts 目录键化派生显示
   // （zh 值逐字节等价，viewer.renderer.archive），包独立消费保留本缺省；L2 门禁行级豁免
   // Task 15 落。
+  // eslint-disable-next-line no-restricted-syntax -- L2 门禁豁免（族① label 缺省，登记见上）
   label: '压缩包',
   // 绑定清单单一事实源 ARCHIVE_BINDINGS（zipStore 导出且冻结，ARCHIVE_EXTS 嵌套展开门
   // 同源派生；剔除 zst/tzst/zipx 理由见其注释）。展开拷贝：Renderer.extensions 为可变

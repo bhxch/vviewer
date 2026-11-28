@@ -290,6 +290,31 @@ describe('eslint 机检样例（规则自身被机检）', () => {
     expect(exitCode).toBe(1);
   }, LINT_TIMEOUT);
 
+  // ---------- packages 面 CJK 门禁（L2，Task 15）----------
+  // L2 块挂 packages 各包 src 子树，fixtures 目录不在其内（实测：fixtures 路径直扫
+  // 不落块——合法样例的行级豁免指令在直扫下报 unused directive，命中样例零报）。
+  // 故与 lib 三纪律同口径，经 lintStdin 以 packages 虚拟路径驱动——「块挂上了」与
+  // 「内容命中了」同时被验。
+
+  it('packages 必命中（stdin→packages 路径）：CJK 字面量与模板静态段被 L2 块拦下', () => {
+    const { exitCode, messages } = lintStdin('sample.packages.ts', 'packages/vviewer-core/src/sample.packages.ts');
+    const errors = messages.filter((m) => m.severity === 2);
+    const hit = (marker: string): boolean =>
+      errors.some((m) => m.ruleId === 'no-restricted-syntax' && m.message.includes(marker));
+    expect(hit('字符串字面量含 CJK'), 'packages 面字面量臂未命中').toBe(true);
+    expect(hit('模板串静态段含 CJK'), 'packages 面模板臂未命中').toBe(true);
+    expect(exitCode, 'eslint 应以 lint error 收场').toBe(1);
+  }, LINT_TIMEOUT);
+
+  it('packages 合法面（stdin→packages 路径）：\\u 转义数据值与行级豁免零误报', () => {
+    const { exitCode, messages } = lintStdin(
+      'sample.packages-clean.ts',
+      'packages/vviewer-core/src/sample.packages-clean.ts'
+    );
+    expect(messages, 'packages 合法面被误报').toEqual([]);
+    expect(exitCode).toBe(0);
+  }, LINT_TIMEOUT);
+
   // ---------- spec 互导禁令（Task 38）----------
   // e2e 块挂的 no-restricted-imports 守卫：spec 之间不得互相 import（spec 顶层即注册用例，
   // 跨 spec import 会重复注册并污染报告）；共享 helper（非 .spec 后缀）合法。

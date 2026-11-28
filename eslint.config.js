@@ -334,5 +334,23 @@ export default defineConfig(
         }
       ]
     }
+  },
+  // 块 D：packages 面 CJK 字面量门禁（L2，Task 15 落地）——依赖 L1（T8-T14 DOM 面
+  // i18n 化）/L6（码化）终态：包内用户可见文案已键化（目录键 + 宿主注入缝）或码化，
+  // 非翻译数据值用 \u 转义形态（D8 审计，raw 无 CJK 字符不拦），族① label 包内缺省
+  // 10 处按 T8 登记注释 + 行级 disable 豁免（terminal 态登记面，见各渲染器）。
+  // 此后包内任何新中文文案直写即红——包是独立消费面（apps/vscode 直依赖），无目录
+  // 注入缝的文案会以中文漏到非 zh 宿主，门禁逼其走注入缝或英文化。
+  // ignores：*.test.ts（与块 A/C 同口径：用例描述与断言中文是既定形态，目录值双锁
+  // 断言亦直写中文）。覆盖展开纪律：runesOptOut 照常展开（packages 勘察证实纯 ts
+  // 无 .svelte，选择器无匹配——纪律形状保持，与块 C 同理）。自检样例经
+  // lintStdin 以 packages 虚拟路径驱动（fixtures 目录不在本块 files 内，lint-config
+  // 测试「packages 必命中/合法面」两例承接）。
+  {
+    files: ['packages/*/src/**/*.{ts,svelte}'],
+    ignores: ['packages/*/src/**/*.test.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', runesOptOut, cjkLiteral, cjkTemplateElement]
+    }
   }
 );

@@ -197,6 +197,7 @@ export const errorRenderer: Renderer = {
   // label 包内中文缺省（L1 族①第 10 键登记）：app 侧经 rendererLabels.ts 目录键化派生
   // 显示（zh 值逐字节等价，viewer.renderer.error），包独立消费保留本缺省；L2 门禁行级
   // 豁免 Task 15 落。
+  // eslint-disable-next-line no-restricted-syntax -- L2 门禁豁免（族① label 缺省，登记见上）
   label: '错误',
   extensions: [],
   async render(buffer: Uint8Array, target: HTMLElement, source: FileSource, det: Detection): Promise<RenderedInstance> {
