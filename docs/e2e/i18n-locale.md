@@ -1,14 +1,14 @@
-# i18n 语言与 chrome 面域（语言切换管线 + en locale 无汉字扫描）— e2e 场景（I18N-01~16）
+# i18n 语言与 chrome 面域（语言切换管线 + en locale 无汉字扫描）— e2e 场景（I18N-01~17）
 
 ## 1. 目的与来源
 
 本域钉 **i18n 的「行为面」**：locale 切换管线（默认态 → 切 en → 持久化 → 切回），
 以及 **en locale 下 chrome 容器不得残留中文**（I18N-06/07/08）。后者是 2026-11-20/21
 e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en locale 错误卡的中文 → 包内中文提 i18n」）。
-2026-11-28 L1 收官批补：**I18N-11~16**——T9–T12 + 族③④键化的渲染器 DOM 面
+2026-11-28 L1 收官批补：**I18N-11~17**——T9–T12 + 族③④键化的渲染器 DOM 面
 （hex / pdf / xlsx·pptx / jsonl / html·diagram 切钮 / markdown 组件 / 灯箱 / sanitize
-拦截 title / av 错误卡）纳入 en locale 无汉字扫描（显示面 + 属性面双扫描），见 §3.1
-「L1-b 收口」。
+拦截 title / av 错误卡 / code 视图超限提示条）纳入 en locale 无汉字扫描（显示面 +
+属性面双扫描），见 §3.1「L1-b 收口」。
 
 - 来源 spec/plan：spec
   `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.4
@@ -48,13 +48,13 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 | 「打开方式」组的渲染器 label | `apps/web/src/lib/settings/RenderersSection.svelte:33-34`（`t('settings.renderers.builtinOption', { label: f.owner.label })` + `{a.label}`）；label 现由目录派生：`apps/web/src/lib/rendererLabels.ts`（内置渲染器 → `get label()` getter 读 `viewer.renderer.*`）+ `apps/web/src/lib/foreignRenderers.ts`（foreign 组 → 既有 `FOREIGN_LABEL_KEYS`）；包内 label 字面量（`packages/vviewer-render-text/src/code/index.ts` 的 `'代码/文本'`、`packages/vviewer-render-doc/src/docx.ts` 的 `'Word 文档（简化视图）'` 等）保留为**包独立消费的缺省** |
 | 降级卡的视图标签 {mode} | 包内只传稳定标识：`packages/vviewer-render-text/src/code/index.ts`（`DegradedViewMode = 'source' \| 'plainText'`）+ `packages/vviewer-render-text/src/html.ts`（`mode: 'source'`）；显示词派生：`apps/web/src/lib/degradedViewLabels.ts`（→ `errors.card.viewSource` / `errors.card.viewPlainText`），注入点 `apps/web/src/lib/viewer.ts`（`setDegradedCardDetailText`） |
 | en 目录里的中文专名 | `apps/web/src/lib/i18n/catalogs/en/settings.ts:192`（`settings.language.zhCN` = `简体中文`）、`:248`（`settings.fonts.preset.microsoftYaHei` = `微软雅黑 Microsoft YaHei`）、`:251`（`settings.fonts.preset.sourceHanSans` = `思源黑体 Source Han Sans`）；`apps/web/src/lib/fontPresets.ts:77`（`霞鹜文楷 LXGW WenKai`） |
-| 本轮新扫描面（L1 族③④ UI 文案缝，I18N-11..16） | hex：`packages/vviewer-render-binary/src/hex.ts:873`（`setHexUiTexts`）；pdf/xlsx/pptx：`packages/vviewer-render-doc/src/pdf.ts:187`（`setPdfUiTexts`）/ `packages/vviewer-render-doc/src/xlsx.ts:42`（`setXlsxUiTexts`）/ `packages/vviewer-render-doc/src/pptx.ts:41`（`setPptxUiTexts`）；jsonl/code/切钮：`packages/vviewer-render-text/src/jsonl/index.ts:172`（`setJsonlUiTexts`）/ `packages/vviewer-render-text/src/code/uiTexts.ts:59`（`setCodeUiTexts`）/ `packages/vviewer-render-text/src/html.ts:50`（`setHtmlViewToggleLabel`）+ `:62`（`setHtmlFrameTitle`）/ `packages/vviewer-render-text/src/diagramFile.ts:260`（`setDiagramViewToggleLabel`）；markdown（copy/切钮/外域媒体/懒加载/导出 TOC）：`packages/vviewer-markdown/src/pipeline.ts:153`（`setMarkdownUiTexts`）；灯箱 aria：`packages/vviewer-lightbox/src/lightbox.ts:114`（`setLightboxUiTexts`）；外域拦截 title：`packages/vviewer-sanitize/src/sanitize.ts:128`（`blockedExternalImageTitle`）；av 面码化见「错误卡文案目录」行的 `errors.media.*` 域段 |
+| 本轮新扫描面（L1 族③④ UI 文案缝，I18N-11..17） | hex：`packages/vviewer-render-binary/src/hex.ts:873`（`setHexUiTexts`）；pdf/xlsx/pptx：`packages/vviewer-render-doc/src/pdf.ts:187`（`setPdfUiTexts`）/ `packages/vviewer-render-doc/src/xlsx.ts:42`（`setXlsxUiTexts`）/ `packages/vviewer-render-doc/src/pptx.ts:41`（`setPptxUiTexts`）；jsonl/切钮：`packages/vviewer-render-text/src/jsonl/index.ts:172`（`setJsonlUiTexts`）/ `packages/vviewer-render-text/src/html.ts:50`（`setHtmlViewToggleLabel`）+ `:62`（`setHtmlFrameTitle`）/ `packages/vviewer-render-text/src/diagramFile.ts:260`（`setDiagramViewToggleLabel`）；code 超限提示条（I18N-17）：`packages/vviewer-render-text/src/code/uiTexts.ts:59`（`setCodeUiTexts`，七键单缝）+ 消费点 `packages/vviewer-render-text/src/code/renderCodeWindowed.ts:149/153`（streamLimit/lazy 两分支）+ `packages/vviewer-render-text/src/code/renderCode.ts:112-115`（全量路径 plain/lazy 分支）；markdown（copy/切钮/外域媒体/懒加载/导出 TOC）：`packages/vviewer-markdown/src/pipeline.ts:153`（`setMarkdownUiTexts`）；灯箱 aria：`packages/vviewer-lightbox/src/lightbox.ts:114`（`setLightboxUiTexts`）；外域拦截 title：`packages/vviewer-sanitize/src/sanitize.ts:128`（`blockedExternalImageTitle`）；av 面码化见「错误卡文案目录」行的 `errors.media.*` 域段；code 七键中 e2e 未扫的四键豁免登记见 §2.2 |
 
 ## 2. 场景清单
 
 公共环境：default 套件（vite preview :4173）；断言面 = 设置中心节 DOM / 融合菜单浮层 DOM /
 tab 管理面板 DOM / 错误卡 DOM / hex·pdf·xlsx·pptx·jsonl·html·diagram·markdown·灯箱渲染器
-DOM（I18N-11..15，本域 L1 收官批扩面）+ av 错误卡（I18N-16）；**零外网**（失败渲染载体为
+DOM（I18N-11..15）+ code 超限提示条（I18N-17）+ av 错误卡（I18N-16）——本域 L1 收官批扩面；**零外网**（失败渲染载体为
 页内构造的字节；I18N-15 外域域名走 route mock 回空体、I18N-10 断外网）。
 
 | 编号 | 前置 | 步骤 | 期望 |
@@ -75,6 +75,7 @@ DOM（I18N-11..15，本域 L1 收官批扩面）+ av 错误卡（I18N-16）；**
 | I18N-14 | 切 en | 单次注入三件文本载体并依次打开：① jsonl（4 短行 + 坏 JSON 70KB 长行 + pretty>40 行合法行）② `.html`（含外域 img）③ `flow.mermaid` 夹具 | ① jsonl：状态条含 `5 lines in total`、`Parse failed` 与 `Line too long` 双徽标各 1、`Expand all` 钮，显示面 + 属性面（status title）零汉字；② html：切钮 `Render`/`Source` 逐字节、iframe title = `page.html render preview`、显示面 + 属性面零汉字；③ frameLocator 显式正断拦截 img title = `External image blocked: media.example.com`（srcdoc 内部不在父页扫描面）；④ diagram：切钮同键表逐字节、显示面零汉字（该渲染器无属性承载面，不跑属性面） |
 | I18N-15 | 切 en + **SW 阻断**（`serviceWorkers: 'block'`，防 SW fetch 绕过 route 真实 DNS）+ 外域域名 route mock | md 载体（代码块 + mermaid 图 + 相对链接像素图 + 外域 mp4 图片语法）+ 像素图同目录注入；末尾切 auto 档（设置中心 Markdown 组）开 `clip2.md` | ① copy 徽标 title = `Click to copy code`、切钮 `Source`、AV 占位钮 `Load video` + aria `Load video: media.example.com`（en 目录值）；② 显示面 + 属性面零汉字；③ 放行后 video title 继承占位拦截提示 `External image blocked: media.example.com`（title 继承语义）；④ 灯箱：count = `1/2`（img + mermaid svg 入列，5-4 契约）、6 个控制钮 aria 全英文、属性面零汉字；⑤ 导出 HTML 含 `Table of contents` 且剥 `<style>` 后全文零汉字（导出 CSS 注释是包内固定中文、非显示面）；⑥ auto 档载体 video title = `External media: media.example.com (click to play to start the request)`（applyExternalMediaGuard 面，src 在场路径） |
 | I18N-16 | 切 en（不断外网：artplayer/hls.js 是 npm 依赖 bundle 内联） | 单次注入并依次打开伪 `.m3u8` 与伪 `.flv` | ① 本地 HLS 守卫卡（BUG-01 直抛 `media.local-hls-unsupported`）含 `Playing local HLS (m3u8) files is not supported`，卡片整面零汉字；② 伪 flv → video error 面（BUG-54）错误卡含 `MEDIA_ERR_SRC_NOT_SUPPORTED`，整面零汉字。ArtPlayer notice 面（族③缝①）在本环境不可达（触发条件 = loader 装配同步 throw：chromium 恒支持 MSE、依赖内联）——av.test.ts 单测兜底，见 §2.2 |
+| I18N-17 | 切 en（用例级 120s 预算：21MB 页内构造 + 窗口首屏） | 页内构造 21MB `.js`（>HLJS_MAX_BYTES=20MB、≤PLAIN_MAX_BYTES=200MB → strategy='lazy'；I18N-09 openBigText 同款行结构化语料，t-hl HL-07 同形态） | ① `.vv-code-oversize-card` 可见（横幅常驻非一次性 toast）；② title 取 en 目录值 `text.code.lazyNotice`（含 `20MB`（{mb} 代入）与 `lazy highlighting`）；③ 横幅整面零汉字。setCodeUiTexts 七键中其余四键豁免登记见 §2.2 |
 
 ### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
 
@@ -98,6 +99,7 @@ I18N-01~05 的翻红路径见各用例断言本身（值 / 属性 / 文案三类
 | I18N-14 jsonl 徽标/切钮/iframe title | T11 缝回退中文 → 徽标文本、切钮文本、iframe title 属性任一含汉字 → 红；装置阈值档位破坏（长行 <64KB / pretty ≤40 行）→ 对应正断言超时 → 红 |
 | I18N-15 markdown 六面 | T12 缝回退中文 → copy title/切钮/占位钮/aria/灯箱 aria/导出 TOC 标题任一含汉字或失配 → 红；导出产物出现非 CSS 注释的中文（漏翻 `md.ui.*`）→ 剥 style 后 HAN 命中 → 红 |
 | I18N-16 av 错误卡族 | av 域码译文回退中文（`errors.media.*` 注入缺失）→ 守卫卡/伪流卡含汉字 → 红 |
+| I18N-17 code 超限提示条 | T11 缝回退包内中文缺省 / 目录键漏注入（`text.code.lazyNotice`）→ 横幅 title 含汉字或不含 `lazy highlighting` → 红；横幅承载元素挪位/改类名（`.vv-code-oversize-card`）→ 扫描面空 → `cjkLines()` 抛错 → 红；触发档位破坏（>20MB 不再出横幅）→ toContainText 前置超时 → 红 |
 | I18N-11..15 属性面非空前置（防空断言） | 容器内一个 placeholder/aria-label/title 属性都没有 → `cjkAttrLines()` 抛错 → 用例红（属性面退化为空的恒真防护）；无属性承载面的容器（diagram 视图）不跑属性面（跑即恒真） |
 
 **翻红路径实测**（2026-11-21，本机注入探针跑 `.temp/i18n-probe/probe3.spec.ts`，不入库）：
@@ -116,17 +118,29 @@ I18N-01~05 的翻红路径见各用例断言本身（值 / 属性 / 文案三类
 
 （基线态各注入点均为零命中 → 断言非恒真，且白名单**不是**"全排除"式的空断言。）
 
-### 2.2 e2e 不可达面登记（I18N-16）
+### 2.2 e2e 不可达面登记（I18N-16 av 面 + I18N-17 code 缝豁免键）
 
-ArtPlayer notice 面（族③缝① `streamLoaderFailedNoticeText`，loader 装配失败 →
-`art.notice.show`）在 e2e 环境**不可达**：触发条件是 loader 装配路径**同步 throw**——
-hls.js / mpegts.js 动态 import 失败（依赖 bundle 内联，恒可加载）或 MSE 不支持
+**av 面（I18N-16）**：ArtPlayer notice 面（族③缝① `streamLoaderFailedNoticeText`，loader
+装配失败 → `art.notice.show`）在 e2e 环境**不可达**：触发条件是 loader 装配路径**同步
+throw**——hls.js / mpegts.js 动态 import 失败（依赖 bundle 内联，恒可加载）或 MSE 不支持
 （chromium 恒支持）。运行期清单/分片加载失败走 `Hls.Events.ERROR` → `hlsFatalDecision`
 （notice 不参与），本地 `.m3u8` 则在播放器装配前被 BUG-01 守卫直抛（dispatcher 错误卡，
 I18N-16 ①）。该句式由包内单测 `packages/vviewer-render-media/test/av.test.ts` ①段机检
 兜底——非 e2e 缺口，登记防「扫描面缺口被误读为已覆盖」。同理，伪 `.flv` 的实测失败面是
 video 元素 error 事件（BUG-54 统一错误卡）而非 mpegts 运行期 fatal 句式
 （`av.fatal.mpegts`，需真流媒体运行期错误）——后者同由 av.test.ts 兜底。
+
+**code 缝豁免键（I18N-17，`setCodeUiTexts` 七键中 e2e 未扫的四键）**：
+
+| 键 | 触发条件 | 豁免理由 | 兜底 |
+| --- | --- | --- | --- |
+| `plainNotice` | renderCode **全量路径** >PLAIN_MAX_BYTES=200MB | 非 ctx 全量路径 e2e 不可达（t-hl HL-07 同结论：本地 store 走窗口面，>20MB 即 lazy；resolveStrategy 档位由单测锁） | `code.test.ts`（档位）+ `uiTexts.test.ts`（缝级） |
+| `streamLimitNotice` | >STREAM_MAX_BYTES=512MB | 页内构造 512MB 内存不可行（I18N-09/17 的 21MB 构造量级已是实测上限）；且该键在 e2e 可观测前提（512MB 文件）本身超出 e2e 环境承载 | `uiTexts.test.ts`（缝级） |
+| `scanPercent` / `scanKb` / `scanHitsSuffix` | 搜索后台扫描进度条（in-file-search 扫描期） | **转瞬态**（扫描完成即撤，静态扫描面抓不住稳定呈现窗口；命中后缀还需构造命中集） | `uiTexts.test.ts`（缝级） |
+| `errorMetaName` | code 渲染**显式 remote chunk 失败**路径（`renderCode.ts:375/:565`、`renderCodeWindowed.ts:459/:635` 的 showErrorCard meta 行）且 `opts.ext` 缺省 | 双条件叠加：需 remote store + chunk 显式失败注入（fake server 断流装置）+ 无扩展名 code 文件路由，本地渲染无失败面 | `uiTexts.test.ts:130`（缺省英文回读）+ zh 注入镜像 |
+
+（`uiTexts.test.ts` 是缝级机检：zh getter 注入 + 缺省英文回读逐键断言——键面回退包内
+中文缺省时 e2e 扫描面抓不到的键，由该层兜「值正确性」，e2e 层豁免只豁「可达性」。）
 
 ## 3. 验收行为
 
@@ -154,7 +168,7 @@ av / docx / xlsx / pptx / hex / archive）→ `viewer.renderer.*`；foreign 20 �
 稳定标识缝）/ markdown 组件（T12 `setMarkdownUiTexts`：copy 徽标、图源切钮、外域媒体
 title、懒加载占位、导出 TOC 标题）/ 灯箱控制钮 aria / sanitize 外域拦截 title / av
 notice·fatal 句式——包内缺省改**英文** + 双端（apps/web / apps/vscode）注入 zh/en 目录值
-（zh 值与被替换中文字面量逐字节等价，zh 渲染零变化）。**故 I18N-11..15 的扫描面就是这批
+（zh 值与被替换中文字面量逐字节等价，zh 渲染零变化）。**故 I18N-11..15 与 I18N-17 的扫描面就是这批
 键化的 DOM 暴露面**（显示面 `cjkLines` + 属性面 `cjkAttrLines` 双扫描）。
 
 **故 I18N-06/07/08/09/10 的断言必须限定在「已 i18n 化的面」**：错误卡族已 i18n 化（core /

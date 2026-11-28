@@ -36,8 +36,11 @@ import { goodPng } from './png-fixture';
  *   图源切钮/外域媒体占位与放行 title/懒加载按钮与 aria/灯箱 aria + 导出 TOC 标题）
  * - I18N-16 en locale av 面无汉字（本地 HLS 守卫卡有码译文 + 伪流 fatal 卡句式——
  *   错误卡族；ArtPlayer notice 面在本环境不可达，av.test.ts 单测兜底，见用例注）
+ * - I18N-17 en locale code 视图超限提示条无汉字（lazyNotice——setCodeUiTexts 面的
+ *   可达键；plainNotice/streamLimitNotice/扫描进度三键/errorMetaName 豁免登记见域
+ *   文档 §2.2 与用例注）
  *
- * I18N-11..16 的「无汉字」判据同 06/07/08：`\p{Han}` 负断言 helper（cjkLines 显示面
+ * I18N-11..17 的「无汉字」判据同 06/07/08：`\p{Han}` 负断言 helper（cjkLines 显示面
  * + cjkAttrLines 属性面）复用不重写；每个新面先实开对应 UI 态（样例文件/页内构造
  * 装置取自既有 spec 先例）确保断言不恒空。
  *
@@ -127,7 +130,7 @@ async function cjkLines(
 }
 
 /**
- * 扫容器**属性面**里的汉字（en locale 下 CJK 残留检测；I18N-11..16 新面扩展）。
+ * 扫容器**属性面**里的汉字（en locale 下 CJK 残留检测；I18N-11..17 新面扩展）。
  *
  * cjkLines 扫的是 `innerText` 显示面，而 hex 面板 placeholder/aria（T9）、pdf 工具条
  * aria/title（T10）、html 沙箱 iframe title（T11）、md copy 徽标 title 与懒加载 aria
@@ -268,24 +271,30 @@ function makeBrokenSvgBytes(): Uint8Array {
 }
 
 /**
- * 页内构造超大 .html（>MARKUP_MAX_BYTES=20MB）→ html 渲染器降级为源码视图 +
- * 降级卡（I18N-09 载体）。
+ * 页内构造超大文本文件（21MB，> 各渲染器 20MB 档阈值）：
+ * - .html（>MARKUP_MAX_BYTES=20MB）→ html 渲染器降级为源码视图 + 降级卡（I18N-09
+ *   载体）；
+ * - .js（>HLJS_MAX_BYTES=20MB、≤PLAIN_MAX_BYTES=200MB → strategy='lazy'）→ code
+ *   渲染器窗口面 + 懒高亮超限提示条（I18N-17 载体，t-hl HL-07 同款形态）。
  *
  * 页内构造而非经 evaluate 传字节：20MB 的数组序列化过桥极慢（openDirBytes 的
  * `Array.from(bytes)` 路径）。内容按行结构化（每 40 字节一行）——降级源码面走
  * code 渲染器的懒高亮路径，单行长文本对该路径不友好（既有 degrade e2e 同用行
  * 结构化语料）。
  */
-async function openBigHtml(page: Page, name: string): Promise<void> {
-  await page.evaluate((n) => {
-    const size = 21 * 1024 * 1024; // > MARKUP_MAX_BYTES（20MB）
-    const bytes = new Uint8Array(size);
-    for (let i = 0; i < size; i += 40) bytes.fill(0x61, i, Math.min(i + 39, size));
-    for (let i = 39; i < size; i += 40) bytes[i] = 0x0a;
-    const f = new File([bytes], n, { type: 'text/html' });
-    Object.defineProperty(f, 'webkitRelativePath', { value: `i18n/${n}` });
-    return (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl([f]);
-  }, name);
+async function openBigText(page: Page, name: string, mime: string): Promise<void> {
+  await page.evaluate(
+    ({ n, m }) => {
+      const size = 21 * 1024 * 1024; // > MARKUP_MAX_BYTES / HLJS_MAX_BYTES（均 20MB）
+      const bytes = new Uint8Array(size);
+      for (let i = 0; i < size; i += 40) bytes.fill(0x61, i, Math.min(i + 39, size));
+      for (let i = 39; i < size; i += 40) bytes[i] = 0x0a;
+      const f = new File([bytes], n, { type: m });
+      Object.defineProperty(f, 'webkitRelativePath', { value: `i18n/${n}` });
+      return (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl([f]);
+    },
+    { n: name, m: mime }
+  );
 }
 
 test.describe('b-i18n-locale 语言与减少动效', () => {
@@ -477,7 +486,7 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     // 超大 .html（>MARKUP_MAX_BYTES=20MB）→ html 渲染器跳过净化管线、降级为源码
     // 视图 + 降级卡。降级卡 detail 句式里的 {mode} = 降级视图标签——包内只传稳定
     // 标识（'source'），显示词按 locale 派生（此前 en 下混排成「源码」）。
-    await openBigHtml(page, 'big.html');
+    await openBigText(page, 'big.html', 'text/html');
     await openFile(page, 'big.html');
 
     const card = page.locator('.vv-error-card.vv-oversize-card');
@@ -854,6 +863,31 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
       await expect(fatalCard).toBeVisible({ timeout: 60_000 });
       await expect(fatalCard).toContainText('MEDIA_ERR_SRC_NOT_SUPPORTED');
       expect(await cjkLines(fatalCard, [], '伪流 fatal 卡'), '伪流 fatal 卡含汉字').toEqual([]);
+    });
+
+    test('I18N-17 · en locale code 视图超限提示条无汉字（lazyNotice——setCodeUiTexts 面）', async ({ page }) => {
+      // setCodeUiTexts 七键的可达性切分（域文档 §2.2 同口径）：lazyNotice 可达扫本
+      // 用例；plainNotice（renderCode 全量路径 >200MB——非 ctx 全量路径 e2e 不可达，
+      // t-hl HL-07 同结论）/ streamLimitNotice（>STREAM_MAX_BYTES=512MB，页内构造
+      // 内存不可行）/ scanPercent·scanKb·scanHitsSuffix（搜索后台扫描期转瞬态）/
+      // errorMetaName（仅 remote chunk 显式失败 + ext 缺省双条件，本地渲染无失败面）
+      // 均登记豁免，缝级由 uiTexts.test.ts 单测机检兜底。
+      test.setTimeout(120_000);
+      await waitAppMounted(page);
+      await switchToEnglish(page);
+
+      // 21MB .js（>HLJS_MAX_BYTES=20MB、≤PLAIN_MAX_BYTES=200MB → strategy='lazy'）
+      // → code 渲染器窗口面 + 懒高亮超限提示条（openBigText 与 I18N-09 big.html
+      // 同款行结构化语料；t-hl HL-07 同形态——横幅常驻非一次性 toast）
+      await openBigText(page, 'big.js', 'text/javascript');
+      await openFile(page, 'big.js');
+
+      const notice = page.locator('.vv-code-oversize-card');
+      await expect(notice).toBeVisible({ timeout: 90_000 });
+      // 正断言（防空断言）：title 取 en 目录值（text.code.lazyNotice，{mb} 代入 20）
+      await expect(notice.locator('.vv-error-title')).toContainText('20MB');
+      await expect(notice.locator('.vv-error-title')).toContainText('lazy highlighting');
+      expect(await cjkLines(notice, [], 'code 超限提示条'), 'code 超限提示条含汉字').toEqual([]);
     });
   });
 });
