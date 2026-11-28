@@ -9,7 +9,8 @@
 
 - **树源行错误徽标 + 行内详情块**（`FileTree.svelte`）：来源级清单加载失败 → 源行留徽标，
   点开得行内详情块（原始错误文案 + 可复制详情）。留痕载体是 `apps/web/src/lib/sourceErrors.svelte.ts`
-  状态域（按 `storeId` 记键；`$state` 属性级写 + `delete` 清键）。
+  状态域（M31 复合键改造：按 `${storeId}\u0000${path}` 复合键记键，源级 path 空串——节点级
+  载体 Task 18 接线；`$state` 属性级写 + `delete` 清键）。
 - **挂载行状态列**（`MountsManager.svelte`）：直连挂载最近一次「测试」探测失败的**持久化**留痕
   （记录面 `DirectMountRecord.lastProbe`）。面板关闭再打开仍在——这是「持久化 vs 组件内存」的分野。
 
@@ -34,12 +35,12 @@
 
 | 面 | 锚 |
 | --- | --- |
-| 留痕状态域 | `apps/web/src/lib/sourceErrors.svelte.ts:61`（`sourceErrors = $state<Record<string, SourceError>>({})`）、`:67-69`（`setSourceError`：属性级写）、`:75-77`（`clearSourceError`：`delete` 清键——徽标以「键是否存在」为判据，留空壳会让徽标常驻） |
-| 源加载 effect（留痕的写与清） | `apps/web/src/lib/FileTree.svelte:45-86`：`:63-64` 成功 → `clearSourceError(store.id)`；`:67-78` 失败 → `showStatusNotice(t('tree.src.loadFailed', …))` + `setSourceError(store.id, label, message)`；`:50-54` 源被移除 → 清不在场的留痕；`:83-85` cleanup 置 `cancelled`（竞态提前返回**不得**写留痕） |
-| 源行错误徽标 | `FileTree.svelte:175-187`：`<button class="vv-tree-src-badge">` + 内层 `<span aria-hidden="true">!</span>`（**字形通道**，状态不靠颜色单独区分，a11y 基线 A7）+ `aria-label={t('tree.src.badgeFailedAria', { label })}`（**可读名称通道**，A6）+ `aria-expanded` / `aria-controls` |
-| 行内详情块 | `FileTree.svelte:195-210`：`.vv-error-card--inline` 作**源行的子元素**（不打断 `.vv-tree-src + .vv-tree-group` 邻接）、`aria-live="polite"`、无 role（不引入 `aria-required-children` 风险）；`:88-100` 展开态记**留痕时刻**（布尔态会留陈旧 true）；`:104-106` `detailId(storeId)`；`:108-114` 详情文案复用 i18n 键 `tree.src.loadFailed` |
-| 复制详情 | `FileTree.svelte:116-137`（文案走 `t()`：复制/已复制/复制失败；1.5s 复原，连点重置计时）+ `apps/web/src/lib/clipboard.ts:13-22`（`copyText`：`navigator.clipboard?.writeText` 可选链；API 不存在或 reject → 返回 `false`，**不做 execCommand 兜底**） |
-| 徽标样式 | `FileTree.svelte:225-238`（`.vv-tree-src` 加 `flex-wrap: wrap`——否则详情块被压在同一行内，「行内展开」不成立，spec M18）、`:245-271`（徽标：danger 边框/文字 + 字形；钮盒 24px 触控档 WCAG 2.2 AA 2.5.8，视觉环 16px 由 `::before` 承担）、`:276-287`（`.vv-error-card--inline`：`flex: 0 0 100%` + `align-self: flex-start`） |
+| 留痕状态域 | `apps/web/src/lib/sourceErrors.svelte.ts:92`（`sourceErrors = $state<Record<string, SourceError>>({})`；M31 起键 = `${storeId}\u0000${path}` 复合键）、`:99-101`（`setSourceError`：属性级写）、`:107-109`（`clearSourceError`：`delete` 清键——徽标以「键是否存在」为判据，留空壳会让徽标常驻）、`:125-132`（`sourceErrorOf` / `nodeErrorOf` 读判据）、`:140-144`（`clearSourceErrorsNotIn`：源移除按 storeId 前缀清源级+节点级） |
+| 源加载 effect（留痕的写与清） | `apps/web/src/lib/FileTree.svelte:45-89`：`:63-64` 成功 → `clearSourceError(store.id)`；`:67-80` 失败 → `showStatusNotice(t('tree.src.loadFailed', …))` + `setSourceError(store.id, label, message)`；`:49-54` 源被移除 → `untrack(() => clearSourceErrorsNotIn(present))` 清不在场留痕；`:86-88` cleanup 置 `cancelled`（竞态提前返回**不得**写留痕） |
+| 源行错误徽标 | `FileTree.svelte:182-189`：`<button class="vv-tree-src-badge">` + 内层 `<span aria-hidden="true">!</span>`（**字形通道**，状态不靠颜色单独区分，a11y 基线 A7）+ `aria-label={t('tree.src.badgeFailedAria', { label })}`（**可读名称通道**，A6）+ `aria-expanded` / `aria-controls` |
+| 行内详情块 | `FileTree.svelte:198-213`：`.vv-error-card--inline` 作**源行的子元素**（不打断 `.vv-tree-src + .vv-tree-group` 邻接）、`aria-live="polite"`（`:203`）、无 role（不引入 `aria-required-children` 风险）；`:91-98` 展开态记**留痕时刻**（布尔态会留陈旧 true）；`:106-109` `detailId(storeId)`；`:112-118` 详情文案复用 i18n 键 `tree.src.loadFailed` |
+| 复制详情 | `FileTree.svelte:120-141`（文案走 `t()`：复制/已复制/复制失败；1.5s 复原，连点重置计时）+ `apps/web/src/lib/clipboard.ts:13-22`（`copyText`：`navigator.clipboard?.writeText` 可选链；API 不存在或 reject → 返回 `false`，**不做 execCommand 兜底**） |
+| 徽标样式 | `FileTree.svelte:228-241`（`.vv-tree-src` 加 `flex-wrap: wrap`——否则详情块被压在同一行内，「行内展开」不成立，spec M18）、`:248-274`（徽标：danger 边框/文字 + 字形；钮盒 24px 触控档 WCAG 2.2 AA 2.5.8，视觉环 16px 由 `::before` 承担）、`:279-290`（`.vv-error-card--inline`：`flex: 0 0 100%` + `align-self: flex-start`） |
 | 挂载行状态列 | `apps/web/src/lib/MountsManager.svelte:719-741`：`.vv-mm-state[data-state={row.state.code}]`；error 态渲染 `.vv-mm-state-badge`（「测试失败」+ `aria-label` 含挂载名，展开触发钮）；`:762-778` 挂载行内详情块（同一 `.vv-error-card--inline`，落在 `.vv-mm-item` 内） |
 | 探测与落盘 | `MountsManager.svelte:378-384`（`testRow` → `probeRecord`）、`:364-376`（`persistRowProbe` → `saveDirectMountProbe` → `reloadRecords`）；`apps/web/src/lib/mountsSync.ts:197`（`lastProbe?: { ok, message, at }`）、`:392-399`（`saveDirectMountProbe`：**先读后写**合并 `lastProbe` 再 put，不覆盖并发编辑） |
 | 状态派生与复位 | `apps/web/src/lib/mountsManager.ts:514-518`：`lastProbe?.ok === false` → `{ code: 'error', message }`，否则 `{ code: 'direct' }`（**一次成功探测即复位**）；旧记录无 `lastProbe` = 从未探测（不默认当成功） |
@@ -94,7 +95,7 @@
   **不依赖浏览器的剪贴板权限授予状态**（headless Chromium 的权限授予行为不稳定 → 用例会假红）。
   「1.5s 后复原」用 `toHaveText('复制详情', { timeout: 10_000 })` 的重试等待表达，不写死 sleep。
 - **TSE-04（清除策略的判据）**：**源自身 500→200 不会让加载 effect 重跑**（该 effect 的依赖只有
-  `sources` 与 `excludedPatterns`——`FileTree.svelte:46` 取 `sources`、`excluded()` 读
+  `sources` 与 `excludedPatterns`——`FileTree.svelte:47` 取 `sources`、`excluded()` 读
   `excludedPatterns`）→ 恢复通道必须走 `treeKey` 重建：**标签栏菜单「刷新当前文件」**
   （`TabBarMenu.svelte:349` → `manualRefresh` → `tabStore.refreshPaths` → `storeRevisions[storeId]++`
   → `treeKey` 变 → `{#key treeKey}` 重建 FileTree → effect 重跑 → 成功 → `clearSourceError`）。

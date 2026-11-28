@@ -38,11 +38,13 @@ import { waitAppMounted } from './helpers';
  *
  * 链路源码锚：
  * - apps/web/src/lib/sourceErrors.svelte.ts（状态域：setSourceError / clearSourceError
- *   按 storeId 记留痕；$state 属性级写，delete 清键）；
- * - apps/web/src/lib/FileTree.svelte:45-86（源加载 effect：成功 → clearSourceError；
- *   失败 → showStatusNotice + setSourceError）、:175-187（源行错误徽标 button：
+ *   按 `${storeId}\u0000${path}` 复合键记留痕（M31），源级 path 空串；$state 属性级写，
+ *   delete 清键；sourceErrorOf/nodeErrorOf 读判据）；
+ * - apps/web/src/lib/FileTree.svelte:45-89（源加载 effect：成功 → clearSourceError；
+ *   失败 → showStatusNotice + setSourceError；:49-54 源移除 → untrack +
+ *   clearSourceErrorsNotIn 按 storeId 前缀清）、:182-189（源行错误徽标 button：
  *   字形「!」+ aria-label「来源 {label} 加载失败，点击查看详情」+ aria-expanded/
- *   aria-controls）、:195-210（行内详情块 .vv-error-card--inline：源行的**子元素**、
+ *   aria-controls）、:198-213（行内详情块 .vv-error-card--inline：源行的**子元素**、
  *   aria-live=polite、复制钮文案反馈 1.5s 复原）；
  * - apps/web/src/lib/MountsManager.svelte:378-384（行内「测试」→ probeRecord）、
  *   :364-376（探测结果落盘 saveDirectMountProbe → reloadRecords）、
