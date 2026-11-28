@@ -667,7 +667,7 @@ async function renderDiagramFileBuffer(
       if (destroyed || view !== 'rendered' || diagram.id !== 'mermaid') return;
       if (!content.querySelector('svg')) return; // kroki img / 渲染链在飞：无可重画对象
       void renderMermaidInto(content, text, opts?.mermaidTheme ?? currentTheme).then((ok) => {
-        if (!ok) console.warn('[diagram-file] mermaid 主题重渲失败，保留旧图');
+        if (!ok) console.warn('[diagram-file] mermaid theme re-render failed, keeping previous diagram');
       });
     },
     // 文件内搜索（html 渲染器同款）：源码视图复用 code 实现；渲染视图返回空结果

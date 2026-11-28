@@ -126,7 +126,7 @@ export function normalizeLibarchiveError(err: unknown): unknown {
       // wasm 对垃圾输入可能直接 RuntimeError 崩溃，统一按格式错误呈现（遗留 T8）：
       // 呈现归一，但原始 message 打 console.warn 留排查线索（wasm 报错信息常含
       // 具体格式/内存地址，折叠后无处可查；console 归 T13）
-      console.warn('[libarchive] 归一为格式错误前的原始 message:', m);
+      console.warn('[libarchive] original message before format-error normalization:', m);
       return archiveError('archive.format-unrecognized');
     }
     return err;

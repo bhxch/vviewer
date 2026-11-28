@@ -295,7 +295,7 @@ async function runDiagrams(root: Document, ctx: PipelineCtx): Promise<void> {
     try {
       await renderDiagramBlock(code as HTMLElement, type, ctx);
     } catch (e) {
-      console.warn('diagram 块渲染失败（不中断后续块）', e);
+      console.warn('diagram block render failed (subsequent blocks continue)', e);
     }
   }
 }

@@ -447,7 +447,7 @@ describe('diagrams 步：runDiagrams per-block 兜底（M2）', () => {
     // 后续块（math local katex）照常出图
     expect(doc.querySelectorAll('.md-diagram-view')[1]!.innerHTML).toContain('katex');
     expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(String(warnSpy.mock.calls[0]![0])).toContain('diagram 块渲染失败');
+    expect(String(warnSpy.mock.calls[0]![0])).toContain('diagram block render failed');
   });
 });
 
@@ -623,6 +623,6 @@ describe('diagrams 步：官方服务器显式档（official）', () => {
     // 无带 src 死 img（setAttribute 未达）
     expect(doc.querySelector('.md-diagram-view img[src]')).toBeNull();
     expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(String(warnSpy.mock.calls[0]![0])).toContain('diagram 块渲染失败');
+    expect(String(warnSpy.mock.calls[0]![0])).toContain('diagram block render failed');
   });
 });

@@ -90,14 +90,14 @@ export function expandQuery(assets: Map<string, QueryFile>, lang: string): Expan
     const tagsParts: ExpandedQuery[] = [];
     for (const parent of parents) {
       if (!assets.has(parent)) {
-        console.warn(`[highlight] 缺少父查询目录: ${parent}（被 ${name} 继承，已跳过）`);
+        console.warn(`[highlight] missing parent query dir: ${parent} (inherited by ${name}, skipped)`);
         continue;
       }
       parts.push(resolve(parent, path));
     }
     for (const parent of tagsHeader.parents) {
       if (!assets.has(parent)) {
-        console.warn(`[highlight] 缺少父查询目录: ${parent}（被 ${name} 的 tags 继承，已跳过）`);
+        console.warn(`[highlight] missing parent query dir: ${parent} (inherited by ${name}'s tags, skipped)`);
         continue;
       }
       tagsParts.push(resolve(parent, path));
@@ -166,14 +166,14 @@ export async function expandQueryAsync(get: AsyncQuerySource, lang: string): Pro
       const tagsParts: ExpandedQuery[] = [];
       for (const parent of parents) {
         if (!(await loadFile(parent))) {
-          console.warn(`[highlight] 缺少父查询目录: ${parent}（被 ${name} 继承，已跳过）`);
+          console.warn(`[highlight] missing parent query dir: ${parent} (inherited by ${name}, skipped)`);
           continue;
         }
         parts.push(await resolve(parent, path));
       }
       for (const parent of tagsHeader.parents) {
         if (!(await loadFile(parent))) {
-          console.warn(`[highlight] 缺少父查询目录: ${parent}（被 ${name} 的 tags 继承，已跳过）`);
+          console.warn(`[highlight] missing parent query dir: ${parent} (inherited by ${name}'s tags, skipped)`);
           continue;
         }
         tagsParts.push(await resolve(parent, path));

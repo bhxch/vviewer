@@ -674,7 +674,7 @@ async function renderMarkdownInto(
         // 失败保留旧图（含错误态）原样=静默保留为设计形态（renderMermaidInto 内部
         // 吞错只回布尔，无 err 对象可带），warn 仅留诊断线索、非用户可见文案（台账 5-8）
         if (!ok) {
-          console.warn('[md] mermaid 主题重渲失败，保留旧图');
+          console.warn('[md] mermaid theme re-render failed, keeping previous diagram');
           return;
         }
         // 治愈：上次 local 失败态残留的错误类随旧内容一并清掉——themeClassPrefix

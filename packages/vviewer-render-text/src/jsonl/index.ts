@@ -376,7 +376,7 @@ function mountJsonlView(
     if (pretty.length > JSONL_HIGHLIGHT_MAX_CHARS) {
       if (!highlightSkippedRows.has(i)) {
         highlightSkippedRows.add(i);
-        console.debug('[jsonl] pretty 超过高亮输入上限（>1M 字符），本卡保持纯文本', i);
+        console.debug('[jsonl] pretty exceeds highlight input limit (>1M chars), this card stays plain text', i);
       }
       return;
     }
@@ -398,7 +398,7 @@ function mountJsonlView(
         // 也不抛未处理 rejection（卡片级高亮是增强，不该以报错形态打扰），
         // 但 debug 留痕便于诊断
         if (destroyed || err instanceof HighlightCanceledError) return;
-        console.debug('[jsonl] 卡片高亮失败，本卡保持纯文本', err);
+        console.debug('[jsonl] card highlight failed, this card stays plain text', err);
       }
     );
     inFlight.add(p);
@@ -907,7 +907,7 @@ async function renderJsonlWindowed(
           if (isAbortError(err)) { pulling = false; return; } // 取消（AbortError 身份）：静默，闩不动、不回填待办；pulling 复位（code.ts 同款；判定收紧见 code.ts isAbortError 注）
           for (const b of targets) pendingReload.add(b); // 未完成块回待办（占位卡维持）
           reloadFailed = true;
-          console.debug('[jsonl] 回看重拉失败，已停机（滚动后重试）', err);
+          console.debug('[jsonl] re-pull after rewind failed, halted (retry on scroll)', err);
           pulling = false;
           return; // 失败停机不 refresh（下次用户动作再试，续读失败同口径——防活锁）
         }
@@ -926,7 +926,7 @@ async function renderJsonlWindowed(
       } catch (err) {
         if (isAbortError(err)) { pulling = false; return; } // 取消（AbortError 身份）：静默，闩不动；pulling 复位（code.ts 同款；判定收紧见 code.ts isAbortError 注）
         continueFailed = true; // 停机：杜绝「失败→refresh 重评→仍近尾部→再失败」活锁
-        console.debug('[jsonl] 流式续读失败，已停机（滚动后重试）', err);
+        console.debug('[jsonl] streaming continuation read failed, halted (retry on scroll)', err);
       }
       pulling = false;
       if (api.destroyed()) return;

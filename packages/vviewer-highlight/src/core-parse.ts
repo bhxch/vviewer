@@ -345,7 +345,7 @@ export class TreeSitterEngine {
       if (!this.hasLanguage(subLang)) {
         if (!this.warnedInjections.has(subLang)) {
           this.warnedInjections.add(subLang);
-          console.warn(`[highlight] 注入语言 ${subLang} 不可用，已跳过（语言 ${subLang} 无可用 grammar 或查询）`);
+          console.warn(`[highlight] injection language ${subLang} unavailable, skipped (no grammar or query for ${subLang})`);
         }
         continue;
       }
@@ -397,7 +397,7 @@ export class TreeSitterEngine {
         // BUG-06a 可观测：单 grammar 加载/查询编译失败显性化——此前静默吞为 null，
         // 该语言永远回退 hljs 且零痕迹（worker 脚本级失败另有 onerror 通道，此处
         // 补的是 per-language 通道）。返回 null 语义不变：该语言回退兜底。
-        console.warn(`[highlight] 语言 ${lang} 的 grammar/查询准备失败，已回退兜底:`, e);
+        console.warn(`[highlight] grammar/query preparation failed for language ${lang}, falling back:`, e);
         return null;
       });
       this.prepared.set(lang, p);

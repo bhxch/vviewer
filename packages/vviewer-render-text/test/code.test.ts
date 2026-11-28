@@ -3507,7 +3507,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     await waitForHeavy(() => expect(sawSignal!.aborted).toBe(true), { timeout: 2_000 });
     await new Promise((r) => setTimeout(r, 20)); // abort reject 落地：泵 catch 静默路径执行完
     // 断言 2：泵 catch 静默——不打印「后台索引泵拉块失败」（abort ≠ 读失败）
-    expect(debugSpy).not.toHaveBeenCalledWith(expect.stringContaining('后台索引泵拉块失败'), expect.anything());
+    expect(debugSpy).not.toHaveBeenCalledWith(expect.stringContaining('background index pump chunk fetch failed'), expect.anything());
     debugSpy.mockRestore();
   }, 30_000);
 
@@ -3529,7 +3529,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     const host = newHost();
     const inst = renderCode(content.slice(0, 8192), host, { ctx, ext: 'js', highlight: false });
     await waitForHeavy(
-      () => expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining('后台索引泵拉块失败'), expect.anything()),
+      () => expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining('background index pump chunk fetch failed'), expect.anything()),
       { timeout: 2_000 }
     );
     debugSpy.mockRestore();
@@ -3571,7 +3571,7 @@ describe('renderCode 窗口流式模式（ctx + UTF-8）', () => {
     await waitForHeavy(() => expect(sawSignal!.aborted).toBe(true), { timeout: 2_000 });
     // 收紧断言：catch 时 signal 已 aborted 且 err 非 AbortError → 不静默（旧实现误吞）
     await waitForHeavy(
-      () => expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining('后台索引泵拉块失败'), expect.anything()),
+      () => expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining('background index pump chunk fetch failed'), expect.anything()),
       { timeout: 2_000 }
     );
     debugSpy.mockRestore();

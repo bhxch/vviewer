@@ -419,7 +419,7 @@ export function renderCodeWindowed(
       // 高亮失败兜底（ledger H9，low）：unhandled rejection 噪音消除，该块停留
       // plain（与 hljs 缺席同形态）；不续泵——失败块留在 wantedChunks，下次滚动
       // scheduleChunks 自然重试（避免恒失败源的当前轮紧循环）；取消同此静默
-      console.debug('[code] pumpChunk 高亮失败（该块停留 plain）', err);
+      console.debug('[code] pumpChunk highlight failed (block stays plain)', err);
       return;
     } finally {
       chunkBusy = false;
@@ -470,7 +470,7 @@ export function renderCodeWindowed(
         // 位置永远正确），debug 留痕便于服务端升级排查。
         const maxEnd = res.intervals.reduce((m, iv) => Math.max(m, iv.end), 0);
         if (res.baseLine !== startLine || maxEnd > chunkText.length) {
-          console.debug('[code] 窗口模式收到 wholeFile 高亮应答（旧服务端），本 chunk 落行级 hljs 兜底', startLine);
+          console.debug('[code] wholeFile highlight response received in windowed mode (legacy server), this chunk falls back to per-line hljs', startLine);
           await hljsChunk(startLine, lineCount, subLines);
           return;
         }
@@ -659,7 +659,7 @@ export function renderCodeWindowed(
       // 静默，「已停在前缀」未落地日志；首拉期降级经 start 的 await 原始 promise，
       // 拒绝照常上抛走 whenReady 渲染期读失败面，不经此处）
       p.catch((err: unknown) => {
-        console.debug('[vviewer] 窗口降级读取失败，已停在前缀', err);
+        console.debug('[vviewer] windowed degraded read failed, stopped at prefix', err);
       });
       return;
     }
@@ -691,7 +691,7 @@ export function renderCodeWindowed(
           if (isAbortError(err)) { pulling = false; return; } // 取消（AbortError 身份）：静默，闩不动、不回填待办；pulling 复位（spec §3.4）
           for (const b of targets) pendingReload.add(b); // 未完成块回待办（占位行维持）
           reloadFailed = true;
-          console.debug('[code] 回看重拉失败，已停机（滚动后重试）', err);
+          console.debug('[code] re-pull after rewind failed, halted (retry on scroll)', err);
           pulling = false;
           return; // 失败停机不 refresh（下次用户动作再试，续读失败同口径——防活锁）
         }
@@ -710,7 +710,7 @@ export function renderCodeWindowed(
       } catch (err) {
         if (isAbortError(err)) { pulling = false; return; } // 取消（AbortError 身份）：静默，闩不动；pulling 复位（catch 后的复位语句位不经此路径，spec §3.4）
         continueFailed = true; // 停机：杜绝「失败→refresh 重评→仍近尾部→再失败」活锁
-        console.debug('[code] 流式续读失败，已停机（滚动后重试）', err);
+        console.debug('[code] streaming continuation read failed, halted (retry on scroll)', err);
       }
       pulling = false;
       if (destroyed) return;
@@ -775,7 +775,7 @@ export function renderCodeWindowed(
       } catch (err) {
         if (isAbortError(err)) { pulling = false; return; } // 取消（AbortError 身份）：静默，闩不动；pulling 复位（catch 后的复位语句位不经此路径，spec §3.4）
         continueFailed = true; // 与滚动续读同口径：停机闩防活锁，用户滚动动作解除
-        console.debug('[code] 后台索引泵拉块失败，已停机（滚动后重试）', err);
+        console.debug('[code] background index pump chunk fetch failed, halted (retry on scroll)', err);
       }
       pulling = false;
       if (destroyed) return;
@@ -871,7 +871,7 @@ export function renderCodeWindowed(
           if (!bs.has(b)) await bs.ensureBlock(b);
         }
       } catch (err) {
-        console.debug('[code] 搜索跳转补块失败（占位行兜底，滚动后重试）', err);
+        console.debug('[code] search-jump chunk fill failed (placeholder lines as fallback, retry on scroll)', err);
       }
       if (destroyed) return;
       jumpToLine(line);
@@ -941,7 +941,7 @@ export function renderCodeWindowed(
       } catch (err) {
         failedBlocks.add(b);
         onBlockFailed(b);
-        console.debug('[code] 搜索扫描补块失败（该块行以空串参与扫描）', err);
+        console.debug('[code] search-scan chunk fill failed (its lines join scanning as empty strings)', err);
         return null;
       }
     }
@@ -1172,7 +1172,7 @@ export function renderCodeWindowed(
           if (isAbortError(err)) return acc; // 取消（AbortError 身份）：静默，闩不动（spec §3.4；pulling 由下方 finally 复位）
           continueFailed = true; // 与滚动续读同口径：停机闩，用户滚动动作解除
           lastScanComplete = false; // 同键重搜即用户动作：解除闩后续扫（见 search）
-          console.debug('[code] 搜索扫描续读失败，已停机（返回已得部分结果）', err);
+          console.debug('[code] search-scan continuation read failed, halted (returning partial results so far)', err);
           return acc;
         } finally {
           pulling = false;
@@ -1320,7 +1320,7 @@ export function renderCodeWindowed(
           // 项 E（W2-1）：异常收场非全文完成——不回写则残留 true（上次全文完成的
           // 旗标跨换键不重置），后续同键搜索会以部分结果短路
           lastScanComplete = false;
-          console.debug('[code] 后台全文扫描异常（返回已得部分结果）', err);
+          console.debug('[code] background full-text scan error (returning partial results so far)', err);
           return lastAcc;
         }
       );
@@ -1370,9 +1370,9 @@ export function renderCodeWindowed(
             // 用户滚动动作重启，闩上会把取消当失败冻结续读
             if (!isAbortError(err)) {
               continueFailed = true; // 与滚动续读同口径：停机闩，用户滚动动作解除
-              console.debug('[code] revealLine 续读失败（跳转静默兜底，滚动后重试）', err);
+              console.debug('[code] revealLine continuation read failed (jump silently degrades, retry on scroll)', err);
             } else {
-              console.debug('[code] revealLine 续读被取消（destroy）', err);
+              console.debug('[code] revealLine continuation read cancelled (destroy)', err);
             }
           } finally {
             pulling = false;

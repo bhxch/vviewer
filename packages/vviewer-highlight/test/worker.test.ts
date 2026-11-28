@@ -97,8 +97,9 @@ describe('serveWorker init 失败路径', () => {
       await new Promise((r) => setTimeout(r, 20));
       expect(errors).toHaveLength(1);
       const line = errors[0]!.join(' ');
-      expect(line).toContain('tree-sitter worker init 失败');
-      expect(line).toContain('404/MIME');
+      expect(line).toContain('tree-sitter worker init failed');
+      expect(line).toContain('404');
+      expect(line).toContain('MIME');
     } finally {
       spy.mockRestore();
     }

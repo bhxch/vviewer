@@ -105,7 +105,7 @@ function evaluateModernSupport(): boolean {
     try {
       if (!probe()) return false;
     } catch {
-      console.debug(`[pdf] 特性探针异常（按缺失处理）：${name}`);
+      console.debug(`[pdf] feature probe failed (treated as missing): ${name}`);
       return false;
     }
   }

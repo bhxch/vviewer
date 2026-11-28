@@ -137,7 +137,7 @@ export function createDefaultHighlightFence(options: DefaultHighlighterOptions =
   let enginePromise: Promise<TreeSitterEngine | null> | null = null;
   const ensureEngine = (): Promise<TreeSitterEngine | null> => {
     enginePromise ??= createEngine(options).catch((e: unknown) => {
-      console.warn('[markdown] 默认 tree-sitter 高亮器初始化失败，围栏高亮降级 hljs：', e);
+      console.warn('[markdown] default tree-sitter highlighter init failed, fenced-code highlighting degrades to hljs:', e);
       return null;
     });
     return enginePromise;
@@ -176,14 +176,14 @@ async function createEngine(options: DefaultHighlighterOptions): Promise<TreeSit
         const res = await fetch(`${layerBase}manifest.json`);
         // SPA-fallback 防御（core-parse remoteQueryLoader 同款）：200 text/html 兜底视为缺失
         if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) {
-          console.warn(`[markdown] grammar manifest HTTP ${res.status}，跳过该子包层: ${layerBase}manifest.json`);
+          console.warn(`[markdown] grammar manifest HTTP ${res.status}, skipping this subpackage layer: ${layerBase}manifest.json`);
           continue;
         }
         const json = (await res.json()) as { grammars?: GrammarTable };
         layerTable = json.grammars ?? null;
-        if (!layerTable) console.warn(`[markdown] grammar manifest 缺 grammars 字段，跳过该子包层: ${layerBase}manifest.json`);
+        if (!layerTable) console.warn(`[markdown] grammar manifest missing "grammars" field, skipping this subpackage layer: ${layerBase}manifest.json`);
       } catch (e) {
-        console.warn(`[markdown] grammar manifest 加载失败，跳过该子包层: ${layerBase}manifest.json`, e);
+        console.warn(`[markdown] grammar manifest failed to load, skipping this subpackage layer: ${layerBase}manifest.json`, e);
       }
       if (!layerTable) continue;
       for (const [lang, entry] of Object.entries(layerTable)) {

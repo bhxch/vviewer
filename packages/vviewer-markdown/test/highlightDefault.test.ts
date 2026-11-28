@@ -273,7 +273,7 @@ describe('createEngine 拆包子包多基（spec C Task 2：合并/跳层/单基
     await fence('x', 'langA');
     const opts = createSpy.mock.calls[0]![0] as EngineOptions;
     expect(opts.grammars).toEqual({ langA: { file: 'a.wasm', aliases: [], base: P1 } });
-    const layerWarns = warnSpy.mock.calls.filter((c) => String(c[0]).includes('跳过该子包层'));
+    const layerWarns = warnSpy.mock.calls.filter((c) => String(c[0]).includes('skipping this subpackage layer'));
     expect(layerWarns).toHaveLength(1);
     expect(String(layerWarns[0]![0])).toContain(`${P2}manifest.json`);
   });

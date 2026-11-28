@@ -236,7 +236,7 @@ function openAsAction(
         .catch((err: unknown) => {
           // 取消不属「重入失败」（错误身份与字节映射 Task 2）：不留 error 级痕
           if (classifyDispatchError(err) === 'abort') return;
-          console.error('[vviewer] open-as 重入失败', err);
+          console.error('[vviewer] open-as reentrancy failed', err);
         });
     }
   };
