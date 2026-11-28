@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TreeStore, TreeNode } from '@bhxch/vviewer-core';
+import { treeError } from '@bhxch/vviewer-core';
 import { excludedName, fileNameOf, filterFiles, listFilesRecursively } from './quickOpen';
 // i18n 目录（Task 5 域 B 抽取）：onWarn 告警文案迁入目录，锚改指新形态（translate
 // + key）+ 目录 zh 模板逐字节等价断言（e2e 中文锚零回归的保证面）
@@ -118,7 +119,12 @@ describe('listFilesRecursively 单目录容错（BUG-27）', () => {
       id: 'store:bug27',
       displayName: () => 'bug27',
       listChildren: async (path: string) => {
-        if (path === 'locked') throw new Error('服务器请求失败: HTTP 403: path escapes root');
+        // T2 码化后真实形态：remote.ts:234-236 同款码上行（message 兜底 = code 裸码），
+        // 译文由 quickOpen catch 经 codedMessageOf 缝求值（errors.tree.remote-http-failed
+        // zh 值 `服务器请求失败: HTTP {status}{detail}` → 与 e2e BUG-27 锚字节等价）
+        if (path === 'locked') {
+          throw treeError('tree.remote-http-failed', { status: 403, detail: ': path escapes root' });
+        }
         if (path === '') return [dir('locked'), file('a.txt'), dir('sub')];
         if (path === 'sub') return [file('sub/inner.md')];
         return [];

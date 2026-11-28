@@ -1,4 +1,5 @@
 import type { TreeStore } from '@bhxch/vviewer-core';
+import { codedMessageOf } from './codedErrors';
 import { translate as t } from './i18n/core';
 
 /**
@@ -49,7 +50,11 @@ export async function listFilesRecursively(
       try {
         children = await src.store.listChildren(dirPath);
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        // T2 码化漏接清偿：message 经 codedMessageOf 缝求值——TreeError 上行裸码
+        // message 兜底（= code），直取会在告警面裸显 code；有码走 errors.tree.*
+        // 目录译文（与 FileTree/TreeNodeRow catch 同款，先例 codedErrors.ts 注），
+        // 非码错误回落 message 链零回归
+        const message = codedMessageOf(err);
         opts?.onWarn?.(t('quickopen.warn.listFailed', { path: dirPath === '' ? src.label : dirPath, message }));
         return; // 跳过失败子树，兄弟层与其余来源继续
       }
