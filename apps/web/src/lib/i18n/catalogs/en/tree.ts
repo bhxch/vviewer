@@ -18,5 +18,8 @@ export const messages = {
   'tree.src.retry': 'Retry',
 
   // —— TreeNodeRow 递归行（tree.node.*）——
-  'tree.node.loadFailed': 'Failed to load directory {name}: {message}'
+  'tree.node.loadFailed': 'Failed to load directory {name}: {message}',
+  // 节点级错误徽标（L8 Task 18，源级 tree.src.badgeFailedAria 对称键）；详情块
+  // 复制钮复用 tree.src.detail 系键（同值同动作跨组件复用同键先例）
+  'tree.node.badgeFailedAria': 'Failed to load directory {name}, click for details'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

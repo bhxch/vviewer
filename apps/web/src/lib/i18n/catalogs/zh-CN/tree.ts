@@ -25,5 +25,10 @@ export const messages = {
   'tree.src.retry': '重试',
 
   // —— TreeNodeRow 递归行（tree.node.*，BUG-24 状态栏提示通道）——
-  'tree.node.loadFailed': '目录 {name} 加载失败：{message}'
+  'tree.node.loadFailed': '目录 {name} 加载失败：{message}',
+  // 节点级错误徽标（L8 Task 18，源级 tree.src.badgeFailedAria 对称键）：徽标可见
+  // 内容是字面量「!」（aria-hidden）不随 locale 变 → 不走目录；aria-label 走目录
+  //（含节点名，读屏可达）。详情块复制钮复用 tree.src.detail 系键（同值同动作
+  // 跨组件复用同键，frontend-conventions §3.1 先例口径），不另立对称键
+  'tree.node.badgeFailedAria': '目录 {name} 加载失败，点击查看详情'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

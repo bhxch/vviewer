@@ -7,11 +7,12 @@
  *   （FileTree.svelte）。此前树源加载失败只有一次性状态栏提示（FileTree.svelte 的
  *   showStatusNotice），4s 后即逝——红线 I「绝不静默截断」没有常驻承载
  *   （spec §2.1 目标 2）。
- * · **节点级**（path 以 / 开头）：单节点加载失败留痕——载体就绪，树节点行徽标
- *   消费面由 Task 18 接线（本任务只改存储与 helper，不改 TreeNodeRow）。
+ * · **节点级**（path 恒非空 = TreeNode.path 原形）：单节点加载失败留痕——TreeNodeRow
+ *   树节点行徽标 + 行内详情块消费（L8 Task 18 接线）。
  *
  * 键形态（M31）：`${storeId}\u0000${path}`——\u0000（NUL）分隔符防歧义：源级 path
- * 恒为空串、节点 path 以 / 开头恒非空，且 storeId（运行时生成标识符）与文件路径都
+ * 恒为空串、节点 path 恒非空（core 各 store 的 TreeNode.path 同形：相对 store 根、
+ * '/' 分隔，根子节点即裸名），且 storeId（运行时生成标识符）与文件路径都
  * 不可能含 NUL → 拼接唯一可逆，源级与节点级永不碰撞。改造前键 = 裸 storeId，
  * 节点级留痕无处安放——同源「源级失败」与「节点失败」会互相覆盖。
  *
@@ -26,7 +27,9 @@
  * · **「effect 重跑」是清除的唯一入口**。源的 $effect（FileTree.svelte）每次重跑：
  *   成功 → clearSourceError(storeId)；失败 → setSourceError(storeId, label, message)。
  *   $effect 的 cleanup 若因竞态提前返回，**不得**写 error（只有真正 reject 才写）。
- *   节点级同理（Task 18 接线：节点加载成功 clearNodeError / 失败 setNodeError）。
+ *   节点级同理（L8 Task 18 已接线：TreeNodeRow 子目录 list 成功 clearNodeError /
+ *   失败 setNodeError；节点行 catch 无竞态守卫必要——toggle 用户触发、留痕域为
+ *   模块级 $state，卸载后写入亦安全）。
  * · 源被移除（roots 变化）→ FileTree 源 effect 经 clearSourceErrorsNotIn(在场集) 按
  *   storeId 前缀清：该源的全部留痕（源级 + 节点级）同清，不区分键的 path 段。
  * · 本模块**不带定时器、不做自动过期**：留痕要么被下一次 effect 重跑的成功清除，
@@ -73,7 +76,7 @@ function storeIdOfKey(key: string): string {
 export interface SourceError {
   /** 来源 store 实例 id（TreeStore.id）——复合键的前段 */
   storeId: string;
-  /** 失败节点路径：源级恒为空串；节点级以 / 开头（TreeNode.path 同形） */
+  /** 失败节点路径：源级恒为空串；节点级 = TreeNode.path 原形（相对 store 根，恒非空） */
   path: string;
   /** 行显示名（源级 = 来源显示名；节点级 = 节点行 label）——详情文案与徽标
    *  aria-label 的取值 */
@@ -109,8 +112,8 @@ export function clearSourceError(storeId: string): void {
 }
 
 /**
- * 记一次节点级失败（Task 18 消费：TreeNodeRow 加载 reject 时留痕；覆盖同节点旧
- * 留痕，at 取本次事件时刻）。path 以 / 开头（TreeNode.path 原形，非空）。
+ * 记一次节点级失败（TreeNodeRow 加载 reject 时留痕——L8 Task 18 接线；覆盖同节点
+ * 旧留痕，at 取本次事件时刻）。path = TreeNode.path 原形（相对 store 根，恒非空）。
  */
 export function setNodeError(storeId: string, path: string, label: string, message: string): void {
   sourceErrors[errorKey(storeId, path)] = { storeId, path, label, message, at: Date.now() };

@@ -20,7 +20,9 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * 设置中心「语言与辅助功能」组（Task 6 补扫，域 C 抽取的 aria 复核面）/
  * 设置中心「网络资源」组（spec C Task 5 新节态，A11Y-09 同法）/
  * QuickOpen / 目录管理 / 全局搜索 / TabBarMenu 融合菜单展开 /
- * 文件树 + 展开的错误详情（A11Y-12：源级错误常驻面——徽标 + 行内详情块）。
+ * 文件树 + 展开的错误详情（A11Y-12：源级错误常驻面——徽标 + 行内详情块）/
+ * 文件树 + 节点级展开失败详情（A11Y-13：L8 节点级常驻面——徽标 + 行内详情块，
+ * 2026-11-29 Task 18 同法增态）。
  * 双 project（桌面 + mobile 375×667）各跑一遍：抽屉/触屏形态若引出额外违规，
  * 按 D9 真修；确属移动形态固有且桌面已覆盖的，允许用例级 test.skip 限定
  * project 并注明理由（用例级取舍，不是规则豁免）。
@@ -83,6 +85,16 @@ const MOCK_PORT = 9162;
 /** 直连挂载的显示名（树源行 label / 徽标 aria-label 的取值）。 */
 const MOUNT_LABEL = 'axe 失败桶';
 
+/** A11Y-13 直连挂载的显示名（节点级用例独立标签——不与 A11Y-12 源级标签互串）。 */
+const NODE_MOUNT_LABEL = 'axe 节点桶';
+
+/** 根目录 ListObjectsV2 响应（1 文件 + 1 子目录；delimiter=/ 语义）。 */
+const S3_LIST_XML =
+  '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
+  '<Contents><Key>a.txt</Key><Size>19</Size></Contents>' +
+  '<CommonPrefixes><Prefix>sub/</Prefix></CommonPrefixes>' +
+  '</ListBucketResult>';
+
 /** S3 mock：清单请求恒 500（源级加载失败 → 树源行错误徽标 + 行内详情块）；
  *  预检 OPTIONS 单独放行。失败装置与源级错误留痕域同源（spec §7.4「失败装置
  *  不新造」），但**本文件内独立副本**——spec 之间不得互相 import。 */
@@ -102,6 +114,37 @@ async function mockS3List500(page: Page): Promise<void> {
   );
 }
 
+/** S3 mock：根 list 恒 200 + 子目录（prefix=sub/）list 恒 500（A11Y-13 节点级
+ *  失败装置——prefix 分流，b-mounts-direct-stores.spec.ts MMX-06:844 先例的
+ *  本文件内独立副本）。 */
+async function mockS3RootOkSubFail(page: Page): Promise<void> {
+  await page.route(
+    (url) => url.port === String(MOCK_PORT),
+    (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') {
+        return void route.fulfill({ status: 200, headers: CORS_HEADERS, body: '' });
+      }
+      if (req.url().includes('list-type=2')) {
+        const prefix = new URL(req.url()).searchParams.get('prefix') ?? '';
+        if (prefix === 'sub/') {
+          return void route.fulfill({
+            status: 500,
+            headers: { ...CORS_HEADERS, 'content-type': 'application/xml' },
+            body: 'boom'
+          });
+        }
+        return void route.fulfill({
+          status: 200,
+          headers: { ...CORS_HEADERS, 'content-type': 'application/xml' },
+          body: S3_LIST_XML
+        });
+      }
+      return void route.fulfill({ status: 200, headers: CORS_HEADERS, body: '' });
+    }
+  );
+}
+
 /** 目录管理面板打开（融合菜单 → 目录管理）。 */
 async function openMountsPanel(page: Page): Promise<void> {
   await openMenu(page);
@@ -109,25 +152,25 @@ async function openMountsPanel(page: Page): Promise<void> {
   await expect(page.locator('.vv-mounts-manager')).toBeVisible();
 }
 
-/** 建一条清单恒 500 的直连 S3 挂载（源级失败的失败装置）。 */
-async function createFailingMount(page: Page): Promise<void> {
+/** 建一条直连 S3 挂载（label 可参——A11Y-12 源级 / A11Y-13 节点级各用其名）。 */
+async function createFailingMount(page: Page, label = MOUNT_LABEL): Promise<void> {
   await openMountsPanel(page);
   await page.getByRole('button', { name: '＋ 新增挂载' }).click();
   await page.locator('#vv-mm-backend').selectOption('s3');
-  await page.locator('#vv-mm-label').fill(MOUNT_LABEL);
+  await page.locator('#vv-mm-label').fill(label);
   await page.locator('#vv-mm-endpoint').fill(`http://127.0.0.1:${MOCK_PORT}`);
   await page.locator('#vv-mm-bucket').fill('bkt');
   await page.locator('#vv-mm-username').fill('AK');
   await page.locator('#vv-mm-secret').fill('SK');
   await page.locator('.vv-mm-form').getByRole('button', { name: '保存' }).click();
   await expect(page.locator('.vv-mm-form')).toHaveCount(0);
-  await expect(page.locator('.vv-mm-item', { hasText: MOUNT_LABEL })).toBeVisible();
+  await expect(page.locator('.vv-mm-item', { hasText: label })).toBeVisible();
 }
 
 /** 把直连挂载「打开」进文件树（→ 树源行出现；清单请求走 mock → 失败 → 徽标）。 */
-async function openMountInTree(page: Page): Promise<void> {
+async function openMountInTree(page: Page, label = MOUNT_LABEL): Promise<void> {
   await page
-    .locator('.vv-mm-item', { hasText: MOUNT_LABEL })
+    .locator('.vv-mm-item', { hasText: label })
     .getByRole('button', { name: '打开', exact: true })
     .click();
   await page.keyboard.press('Escape');
@@ -143,6 +186,25 @@ async function badgeCountInSource(page: Page, label: string): Promise<number> {
     if (src === undefined) return -1;
     return src.querySelectorAll('.vv-tree-src-badge').length;
   }, label);
+}
+
+/** 文件树行定位（.vv-tree-name 精确名——A11Y-13 装置；b-source-error-surface
+ *  同名装置的本文件内独立副本）。 */
+function treeRow(page: Page, name: string) {
+  const exact = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  return page.locator('.vv-tree-row').filter({ has: page.locator('.vv-tree-name', { hasText: exact }) });
+}
+
+/** 该树行行内的节点错误徽标数（页内取数；-1 = 行不在场——同上防恒真口径）。 */
+async function nodeBadgeCountInRow(page: Page, name: string): Promise<number> {
+  return page.evaluate((lbl) => {
+    const rows = Array.from(document.querySelectorAll('.vv-tree-row'));
+    const row = rows.find((r) =>
+      Array.from(r.querySelectorAll('.vv-tree-name')).some((n) => (n.textContent ?? '').trim() === lbl)
+    );
+    if (row === undefined) return -1;
+    return row.parentElement?.querySelectorAll('.vv-tree-node-badge').length ?? 0;
+  }, name);
 }
 
 test.describe('b-a11y-axe 全页可达性扫描（wcag2a+wcag21a 零违规）', () => {
@@ -276,6 +338,41 @@ test.describe('b-a11y-axe 全页可达性扫描（wcag2a+wcag21a 零违规）', 
     await expect(badge).toHaveAttribute('aria-label', new RegExp(MOUNT_LABEL));
     await expect(badge).toHaveAttribute('aria-expanded', 'true');
     // 双 project 同面：抽屉关回（桌面本就无抽屉）→ 扫描面 = 文件树 + 展开的详情块
+    await closeDrawerIfOpened(page, drawer);
+
+    await expectNoAxeViolations(page);
+  });
+
+  test('A11Y-13 文件树 + 节点级展开失败详情（L8 节点级常驻错误面）', async ({ page }) => {
+    test.setTimeout(60_000);
+    // 失败装置（不新造）：直连 S3 根可列 + 子目录（prefix=sub/）恒 500 → 节点行
+    // 错误徽标 → 点开行内详情块（扫描态：文件树 + 节点行徽标 + 展开的详情块）
+    await mockS3RootOkSubFail(page);
+    await waitAppMounted(page);
+
+    await createFailingMount(page, NODE_MOUNT_LABEL);
+    await openMountInTree(page, NODE_MOUNT_LABEL);
+
+    // 正向基线先立：根清单成功（sub 行在——排除「树未列出」的恒真假象）
+    const drawer0 = await openDrawerIfNarrow(page);
+    await expect(treeRow(page, 'sub')).toBeVisible({ timeout: 20_000 });
+    await closeDrawerIfOpened(page, drawer0);
+
+    // 展开子目录 → 500 → 节点行徽标在场
+    const drawer = await openDrawerIfNarrow(page);
+    await treeRow(page, 'sub').click();
+    await expect.poll(() => nodeBadgeCountInRow(page, 'sub'), { timeout: 20_000 }).toBe(1);
+
+    // 点徽标 → 行内详情块展开（详情在扫描面内：可见 + 含原始错误文案）
+    const badge = page.locator('.vv-tree-node-badge');
+    await badge.click();
+    const detail = page.locator('.vv-error-card--inline');
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    await expect(detail).toContainText('HTTP 500');
+    // 徽标可读名称（aria-label 走 t()，a11y 基线 A6）+ 展开态关系（aria-expanded）
+    await expect(badge).toHaveAttribute('aria-label', new RegExp('sub'));
+    await expect(badge).toHaveAttribute('aria-expanded', 'true');
+    // 双 project 同面：抽屉关回 → 扫描面 = 文件树 + 节点徽标 + 展开的详情块
     await closeDrawerIfOpened(page, drawer);
 
     await expectNoAxeViolations(page);

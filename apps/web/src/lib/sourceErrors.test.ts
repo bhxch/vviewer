@@ -47,7 +47,7 @@ describe('复合键读写', () => {
     expect(Object.keys(mod.sourceErrors)).toHaveLength(2);
   });
 
-  it('path 以 / 开头恒非空 → 节点键永不退化成源键', () => {
+  it('path 恒非空（TreeNode.path 原形，根子节点即裸名）→ 节点键永不退化成源键', () => {
     mod.setNodeError('s1', '/x', 'x', 'm');
     expect(Object.keys(mod.sourceErrors)).toEqual(['s1\u0000/x']);
     expect(mod.sourceErrorOf('s1')).toBeUndefined();

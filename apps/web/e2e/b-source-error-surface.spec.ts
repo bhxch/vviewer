@@ -4,15 +4,18 @@ import { openMenu } from './tabbar-menu';
 import { waitAppMounted } from './helpers';
 
 /**
- * b-source-error-surface 源级错误留痕域（常驻错误面 TSE-01~05）。
+ * b-source-error-surface 源级/节点级错误留痕域（常驻错误面 TSE-01~07）。
  *
  * 域定位：红线 I「绝不静默截断」的**常驻承载**面。此前源级失败只有状态栏 4s
  * 一次性提示（serverConnect.svelte.ts 的 showStatusNotice），提示一过即静默——
- * 用户事后无从判断「这个来源的清单是不是半份的」。本域钉两个常驻面：
+ * 用户事后无从判断「这个来源的清单是不是半份的」。本域钉三个常驻面：
  * ①**树源行错误徽标 + 行内详情块**（FileTree.svelte；来源级清单加载失败留痕，
  *    状态域 apps/web/src/lib/sourceErrors.svelte.ts）；
  * ②**挂载行状态列**（MountsManager.svelte；直连挂载最近一次「测试」探测结果的
- *    持久化留痕，记录面 mountsSync.ts 的 lastProbe 字段）。
+ *    持久化留痕，记录面 mountsSync.ts 的 lastProbe 字段）；
+ * ③**树节点行错误徽标 + 行内详情块**（TreeNodeRow.svelte；子目录展开失败留痕——
+ *    同一状态域的 node 域 helper，L8 Task 18 接线：catch 双写 showStatusNotice +
+ *    setNodeError，展开成功 clearNodeError 清留痕）。
  *
  * 来源 spec/plan：spec
  * `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md`
@@ -33,11 +36,17 @@ import { waitAppMounted } from './helpers';
  *   通道的行内直达入口，与 TSE-04 菜单「刷新当前文件」同源不同入口——留痕
  *   恢复动作就地可达，不必先摸到标签栏菜单）；
  * - TSE-05 挂载行状态列常驻：点「测试」失败 → 状态列 error 态 → **关闭面板再
- *   打开，状态列仍在**（持久化 vs 组件内存的分野）。
+ *   打开，状态列仍在**（持久化 vs 组件内存的分野）；
+ * - TSE-07 节点级展开失败常驻面（L8 Task 18）：根可列 → 展开子目录 mock 500 →
+ *   节点行徽标 + 行内详情 + 状态栏 notice（双写两面）→ mock 转 200 → 重新展开
+ *   → 徽标消失（展开成功清留痕）；节点级**零重试钮**断言钉明（重试 = 折叠后
+ *   重新展开——children 保持 null，toggle 再入加载分支天然重触发）。
  *
  * 失败装置（不新造）：复用 `b-mounts-direct-stores.spec.ts` 的 MMX-01 S3-500 mock
  * 形态（**本文件内独立副本——spec 之间不得互相 import**）：让某个直连源的清单
  * 请求返回 500 → 树源行徽标出现。端口取 9161（与既有 e2e mock 端口不撞）。
+ * TSE-07 另备 **prefix 分流**形态（MMX-06:844 先例——list 请求按 `prefix` 查询参数
+ * 分流）：根 list 恒 200、`sub/` list 先 500 后可切 200，本文件内自备。
  *
  * 链路源码锚：
  * - apps/web/src/lib/sourceErrors.svelte.ts（状态域：setSourceError / clearSourceError
@@ -50,6 +59,14 @@ import { waitAppMounted } from './helpers';
  *   aria-controls）、:198-213（行内详情块 .vv-error-card--inline：源行的**子元素**、
  *   aria-live=polite、复制钮文案反馈 1.5s 复原）、:204-208 一带（L3 重试钮：
  *   retrySource → tabStore.refreshPaths(storeId, [])——TSE-06 的行内恢复入口）；
+ * - apps/web/src/lib/TreeNodeRow.svelte:66-93（toggle：catch 双写 :86-92——
+ *   showStatusNotice 保留 :87 + setNodeError 常驻留痕 :91（L8 Task 18），expanded
+ *   回滚保留 :92；成功路径 clearNodeError 清该节点留痕 :78（清除契约））、
+ *   :174-199（节点行徽标 button `.vv-tree-node-badge` :174-184：字形「!」+
+ *   aria-expanded/controls，id 由 storeId+path encodeURIComponent 派生——递归
+ *   组件内唯一 + 文件名非法 id 字符消毒）+ 行内详情块 `.vv-error-card--inline`
+ *   :185-199（li 子元素、aria-live=polite；actions 段仅「复制详情」——节点级
+ *   重试 = 折叠后重新展开，天然重触发，不设独立重试钮））；
  * - apps/web/src/lib/MountsManager.svelte:378-384（行内「测试」→ probeRecord）、
  *   :364-376（探测结果落盘 saveDirectMountProbe → reloadRecords）、
  *   :719-741（状态列 .vv-mm-state[data-state]；error 态渲染 .vv-mm-state-badge
@@ -94,6 +111,13 @@ const S3_LIST_XML =
   '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
   '<Contents><Key>a.txt</Key><Size>19</Size></Contents>' +
   '<CommonPrefixes><Prefix>sub/</Prefix></CommonPrefixes>' +
+  '</ListBucketResult>';
+
+/** 子目录 sub 的 ListObjectsV2 响应（prefix=sub/ 的 list 回包——1 文件，供
+ *  TSE-07 展开成功后的子树可列正向基线）。 */
+const SUB_LIST_XML =
+  '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
+  '<Contents><Key>sub/inner.txt</Key><Size>19</Size></Contents>' +
   '</ListBucketResult>';
 
 /** S3 mock 端口（与仓内既有 e2e mock 端口不撞）。 */
@@ -301,6 +325,19 @@ async function expectTreeRow(page: Page, name: string): Promise<void> {
   await closeDrawerIfOpened(page, drawer);
 }
 
+/** 该树行（.vv-tree-name 精确名）行内的节点错误徽标数（页内取数——移动端树收抽屉
+ *  可见性口径不适用；-1 = 行不在场，与「行在、零徽标」（0）区分防零计数恒真）。 */
+async function nodeBadgeCountInRow(page: Page, name: string): Promise<number> {
+  return page.evaluate((lbl) => {
+    const rows = Array.from(document.querySelectorAll('.vv-tree-row'));
+    const row = rows.find((r) =>
+      Array.from(r.querySelectorAll('.vv-tree-name')).some((n) => (n.textContent ?? '').trim() === lbl)
+    );
+    if (row === undefined) return -1;
+    return row.parentElement?.querySelectorAll('.vv-tree-node-badge').length ?? 0;
+  }, name);
+}
+
 // ---------- 剪贴板装置 ----------
 
 /** hook 剪贴板写入（实例属性遮蔽原型方法；无 clipboard 环境则整体替换）——
@@ -341,7 +378,7 @@ function copiedTexts(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __vvCopied?: string[] }).__vvCopied ?? []);
 }
 
-test.describe('b-source-error-surface 源级错误留痕域', () => {
+test.describe('b-source-error-surface 源级/节点级错误留痕域', () => {
   test('TSE-01：源清单失败 → 树源行出现错误徽标（字形 + aria-label），状态栏一次性提示仍在', async ({
     page
   }) => {
@@ -552,6 +589,98 @@ test.describe('b-source-error-surface 源级错误留痕域', () => {
     await expect(page.locator('.vv-tree-src-badge')).toHaveCount(0);
     await expect(page.locator('.vv-error-card--inline')).toHaveCount(0);
     await closeDrawerIfOpened(page, drawer);
+  });
+
+  test('TSE-07：根可列 → 展开子目录 mock 500 → 节点行徽标 + 行内详情 + notice → 转 200 重新展开 → 徽标消失（L8 节点级常驻面）', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    // prefix 分流装置（MMX-06:844 先例）：list 请求按 prefix 查询参数分流——
+    // 根（prefix=''）恒 200；sub/（prefix='sub/'）随 subListFails 切 500/200。
+    // 装置形态与既有 S3Mock 同构（本文件内自备，spec 互导禁令不破）
+    let subListFails = true;
+    const mock: S3Mock = {
+      list: (_n, url) => {
+        const prefix = new URL(url).searchParams.get('prefix') ?? '';
+        if (prefix === 'sub/') {
+          return subListFails ? { status: 500, body: 'boom' } : { status: 200, body: SUB_LIST_XML };
+        }
+        return { status: 200, body: S3_LIST_XML };
+      },
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await installStatusRecorder(page);
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+    await openMountInTree(page);
+
+    // 正向基线先立：根清单成功（源行在、根条目可列、源级零徽标——失败面只在子目录，
+    // 源级徽标零计数是「node 留痕不上溢源级」的判据面）
+    await expectTreeRow(page, 'a.txt');
+    await expectTreeRow(page, 'sub');
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL)).toBe(0);
+
+    // 展开子目录 sub → list（prefix=sub/）500 → 节点级双写
+    const drawer = await openDrawerIfNarrow(page);
+    await treeRow(page, 'sub').click();
+    // 节点行徽标在场（行内恰一个；-1 哨兵防「行不在场」零计数恒真假象）
+    await expect.poll(() => nodeBadgeCountInRow(page, 'sub'), { timeout: 20_000 }).toBe(1);
+    const badge = page.locator('.vv-tree-node-badge');
+    // 字形 + 可读名称（含节点名）+ 收起态（详情默认折叠——源级徽标同款三通道）
+    await expect(badge).toHaveText('!', { timeout: 20_000 });
+    await expect(badge).toHaveAttribute('aria-label', new RegExp('sub'));
+    await expect(badge).toHaveAttribute('aria-expanded', 'false');
+    // expanded 回滚保留（BUG-24 既有语义）：sub 行 treeitem aria-expanded=false
+    const liExpanded = await treeRow(page, 'sub').evaluate((el) => el.closest('li')?.getAttribute('aria-expanded'));
+    expect(liExpanded).toBe('false');
+    // 失败后子树不渲染（inner.txt 不在场）
+    expect(await nodeBadgeCountInRow(page, 'inner.txt')).toBe(-1);
+
+    // 双写之「刚刚发生」面：状态栏一次性提示经录制器读历史（4s 即逝通道）
+    await expectStatusSeen(page, '目录 sub 加载失败');
+    await expectStatusSeen(page, 'S3请求失败: HTTP 500');
+
+    // 点徽标 → 行内详情块展开（消费 nodeErrorOf 留痕——源级同构形态）
+    await badge.click();
+    const detail = page.locator('.vv-error-card--inline');
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    await expect(badge).toHaveAttribute('aria-expanded', 'true');
+    await expect(detail).toContainText('HTTP 500');
+    await expect(detail).toContainText('boom');
+    await expect(detail).toContainText('sub');
+    // 详情块是节点行 li 的子元素（与源级「详情块是源行子元素」同构）
+    const parentIsNodeLi = await detail.evaluate((el) => el.parentElement?.tagName === 'LI');
+    expect(parentIsNodeLi).toBe(true);
+    // 徽标 aria-controls 指向详情块 id（id 由 storeId+path 派生——递归组件内唯一）
+    const controls = await badge.getAttribute('aria-controls');
+    const detailId = await detail.getAttribute('id');
+    expect(controls).toBe(detailId);
+    expect(detailId).toContain('sub');
+    // 节点级**零重试钮**（裁决钉明：重试 = 折叠后重新展开——children 保持 null，
+    // toggle 再入加载分支天然重触发 listChildren；防未来误加重试钮绕过天然通道）。
+    // actions 段恰一个动作钮（复制详情——复用 tree.src.detail 系文案键）
+    await expect(detail.locator('.vv-error-action', { hasText: '重试' })).toHaveCount(0);
+    await expect(detail.locator('.vv-error-action')).toHaveCount(1);
+    await closeDrawerIfOpened(page, drawer);
+
+    // mock 转 200 → 重新展开：展开成功清留痕（清除契约）→ 徽标消失 + 子树可列
+    subListFails = false;
+    const subUrls = () => mock.listUrls.filter((u) => new URL(u).searchParams.get('prefix') === 'sub/').length;
+    const before = subUrls();
+    const drawer2 = await openDrawerIfNarrow(page);
+    await treeRow(page, 'sub').click();
+    // 正向基线先立：子树真重列成功（不是缓存/空白态假象）+ 请求真的重发
+    await expectTreeRow(page, 'inner.txt');
+    await expect.poll(subUrls).toBe(before + 1);
+    // 留痕已清：节点行零徽标 + 详情块随留痕清除消失（键判据，同源级 TSE-04 语义）
+    await expect.poll(() => nodeBadgeCountInRow(page, 'sub')).toBe(0);
+    await expect(page.locator('.vv-tree-node-badge')).toHaveCount(0);
+    await expect(page.locator('.vv-error-card--inline')).toHaveCount(0);
+    await closeDrawerIfOpened(page, drawer2);
   });
 
   test('TSE-05：挂载行「测试」失败 → 状态列 error 态；关闭面板再打开，状态列仍在（常驻）', async ({
