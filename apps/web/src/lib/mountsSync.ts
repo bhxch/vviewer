@@ -21,33 +21,7 @@
 import { db, MOUNTS } from './stores/session';
 import {
   parseRemoteStoreId,
-  setS3WebCryptoMissingText,
-  setS3CorsFailureText,
-  setS3VirtualHostIpText,
-  setS3VirtualHostInvalidText,
-  setS3TruncatedText,
-  setS3PaginationLimitText,
-  setDirectTimeoutText,
-  setHttpFailedText,
-  setDavHttpFailedText,
-  setDavCorsFailureText,
-  setDavAuthHintText,
-  setGithubHttpFailedText,
-  setGitlabHttpFailedText,
-  setGithubAuthHintText,
-  setGitlabAuthHintText,
-  setGitNotFoundHintText,
-  setGithubRateLimitText,
-  setGitlabRateLimitText,
-  setGithubCorsFailureText,
-  setGitlabCorsFailureText,
-  setGithubDirTruncatedText,
-  setGithubBfsLimitText,
-  setGitlabTruncatedText,
-  setGitlabProjectIdMissingText,
-  setGithubCommitShaMissingText,
-  setGitlabTreeNotArrayText,
-  setGitlabCommitIdMissingText,
+  setCodedErrorText,
   type DavDirectConfig,
   type GitlabDirectConfig,
   type GithubDirectConfig,
@@ -56,53 +30,24 @@ import {
 import { translate as t } from './i18n/core';
 import type { WorkspaceSource } from './workspaceStore';
 
-// 直连错误特征化文案注入缝（i18n Task 8，Task 7 setRenderFailedText 先例）：
-// core 包保持零 i18n 依赖（依赖方向 apps/web → core 不反转），本模块是 direct
-// 记录/直连工厂在 apps/web 的启动加载面（openFlow/serverConnect/管理页共同依赖），
-// 在此一次性注入目录 getter——错误抛出时刻现取当下 locale（事件时刻取值，错误串
-// 为一次性产物无回写面）。apps/web 恒注入故直连面恒走目录 zh 值=原值逐字节；
-// core 独立消费回落包内英文缺省（非显示面契约，Task 7 同口径）。S3/DAV 的 HTTP
-// 非 2xx 文案拆独立缝（评审 I-1：zh 串「WebDAV 请求失败」词间空格不经 label 拼合）。
-setS3WebCryptoMissingText(() => t('mounts.err.s3WebCrypto'));
-setS3CorsFailureText(() => t('mounts.err.s3Cors'));
-// virtual-host 寻址遇 IP 型 endpoint 的寻址配置错误（D-6）——独立缝不复用 s3Cors：
-// 该错误的请求从未发出（bucketBase 构造 URL 阶段即抛），说成「CORS 未配置」是误导
-setS3VirtualHostIpText((endpoint, bucket) => t('mounts.err.s3VirtualHostIp', { endpoint, bucket }));
-// virtual-host 寻址构造出的 URL 非法（其余「非 IP 但拼不出合法主机名」的形态：
-// 越界数字段 / 十六进制段 / 尾点 / 末段为数字的主机名）——同样不是 CORS 问题
-// （请求从未发出），独立缝不复用 s3Cors
-setS3VirtualHostInvalidText((endpoint, bucket) => t('mounts.err.s3VirtualHostInvalid', { endpoint, bucket }));
-// S3 清单截断两形态（D-7）：页数超限与服务端「称截断却不下发续传 token」统一
-// 抛明确错误（红线「绝不静默截断」）——截断面恒走目录，英文硬编码退场
-setS3TruncatedText(() => t('mounts.err.s3Truncated'));
-setS3PaginationLimitText((max) => t('mounts.err.s3PaginationLimit', { max }));
-setDirectTimeoutText((url) => t('mounts.err.directTimeout', { url }));
-setHttpFailedText((label, status, detail) => t('mounts.err.httpFailed', { label, status, detail }));
-setDavHttpFailedText((status, detail) => t('mounts.err.davHttpFailed', { status, detail }));
-setDavCorsFailureText(() => t('mounts.err.davCors'));
-setDavAuthHintText(() => t('mounts.err.davAuth'));
-// git 直连错误特征化注入缝（spec I Task 2：9 setter 追加——directGit.ts 同款消费
-// 语义；404 hint 双平台共用单键 mounts.err.gitNotFound）
-setGithubHttpFailedText((status, detail) => t('mounts.err.githubHttpFailed', { status, detail }));
-setGitlabHttpFailedText((status, detail) => t('mounts.err.gitlabHttpFailed', { status, detail }));
-setGithubAuthHintText(() => t('mounts.err.githubAuth'));
-setGitlabAuthHintText(() => t('mounts.err.gitlabAuth'));
-setGitNotFoundHintText(() => t('mounts.err.gitNotFound'));
-setGithubRateLimitText(() => t('mounts.err.githubRateLimit'));
-setGitlabRateLimitText(() => t('mounts.err.gitlabRateLimit'));
-setGithubCorsFailureText(() => t('mounts.err.githubCors'));
-setGitlabCorsFailureText(() => t('mounts.err.gitlabCors'));
-// git 截断/超限特征化（评审 ⑥ minor：常量升缝的装配面补齐——上一评审批遗漏，
-// zh 主 locale 由原中文硬编码退化为 en 缺省的回归在此收敛）
-setGithubDirTruncatedText(() => t('mounts.err.githubDirTruncated'));
-setGithubBfsLimitText(() => t('mounts.err.githubBfsLimit'));
-setGitlabTruncatedText(() => t('mounts.err.gitlabTruncated'));
-// git 响应形态异常（spec E 评审 minor：包内 4 处中文硬编码 → en 缺省 + 注入缝——
-// 与上组错误特征化文案同款：apps/web 恒注入故直连面恒走目录值，en locale 不再见中文）
-setGitlabProjectIdMissingText((project) => t('mounts.err.gitlabProjectIdMissing', { project }));
-setGithubCommitShaMissingText((ref) => t('mounts.err.githubCommitShaMissing', { ref }));
-setGitlabTreeNotArrayText(() => t('mounts.err.gitlabTreeNotArray'));
-setGitlabCommitIdMissingText((ref) => t('mounts.err.gitlabCommitIdMissing', { ref }));
+// 有码错误译文求值缝（design 2026-11-28 T2/M22——Task 7 setRenderFailedText 先例）：
+// tree 族错误码上行后（码单源 core tree/errors.ts 的 GIT/S3/DAV/TREE_ERROR_CODES），
+// core 的 errorMessageOf（错误卡/DispatchReadError）与本端不经该链的 catch 面
+// （codedMessageOf）经本缝取当下 locale 目录值——键 `errors.<code>` 派生（catalogs
+// errors 域），params 与 core 缝同款 string | number。本模块是挂载/直连面的启动加载
+// 面，在此一次性注入；传 null 恢复未装配缺省（core 独立消费回落 message=code）。
+// 键缺（translate 对未知 key 抛错）→ 返回 undefined，消费方回落 message——与
+// codedErrors.ts 同款契约（码域清单与目录键的对齐由目录聚合机检 + tree/errors.ts
+// 单源纪律承接）。
+type LooseT = (key: string, params?: Record<string, string | number>) => string;
+const tLoose = t as unknown as LooseT;
+setCodedErrorText((code, params) => {
+  try {
+    return tLoose(`errors.${code}`, params);
+  } catch {
+    return undefined; // 键缺：回落 message（无缝重复求值无害）
+  }
+});
 
 /**
  * 代理挂载记录（brief 接口 schema + 实施扩展，扩展面记录任务报告）：

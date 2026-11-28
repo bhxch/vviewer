@@ -132,5 +132,55 @@ export const messages = {
   'errors.fonts.badUrl': '非法字体地址：{url}',
   'errors.fonts.httpsOnly': '仅支持 https 字体地址（混合内容防线）',
   'errors.fonts.downloadFailed': '字体下载失败（字体源需开启 CORS）：{message}',
-  'errors.fonts.recordMissing': '字体记录不存在：{id}'
+  'errors.fonts.recordMissing': '字体记录不存在：{id}',
+
+  // —— tree 族直连/树域码目录（errors.git.* / errors.s3.* / errors.dav.* /
+  //    errors.tree.*：core tree 族 throw 链码上行——design 2026-11-28 T2/M21-M23。
+  //    码单源 packages/vviewer-core/src/tree/errors.ts 四清单；求值缝 =
+  //    dispatch/errors.ts setCodedErrorText（mountsSync.ts 注入 tLoose）。键 =
+  //    `errors.<code>` 派生；git/s3/dav 域值=原 mounts.err.* 注入缝 zh 串逐字节
+  //    等价（e2e TSE/GITX 锚不翻），tree 域值=原 core 中文硬编码逐字节等价。
+  //    git 401/404 与 dav 401 提示段内嵌进模板（原 seam 拼装面随缝废除），detail
+  //    只装语言中立的采样体段）——
+  'errors.git.rate-limited-github': 'GitHub API 限速：额度已用尽（匿名 60 次/小时，配置访问令牌 PAT 后 5000 次/小时），请配置令牌后重试',
+  'errors.git.rate-limited-gitlab': 'GitLab 请求限速：请稍后重试或配置访问令牌',
+  'errors.git.auth-failed-github': 'GitHub 请求失败: HTTP {status}（认证失败：令牌无效或无权访问该资源）',
+  'errors.git.auth-failed-gitlab': 'GitLab 请求失败: HTTP {status}（认证失败：令牌无效或无权访问该资源）',
+  'errors.git.not-found-github': 'GitHub 请求失败: HTTP {status}（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）',
+  'errors.git.not-found-gitlab': 'GitLab 请求失败: HTTP {status}（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）',
+  'errors.git.http-failed-github': 'GitHub 请求失败: HTTP {status}{detail}',
+  'errors.git.http-failed-gitlab': 'GitLab 请求失败: HTTP {status}{detail}',
+  'errors.git.github-cors-failure': 'GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）',
+  'errors.git.gitlab-cors-failure': 'GitLab 直连失败：实例 CORS 未配置或网络不可达（自建实例需管理员放行本站来源与 GET 方法）',
+  'errors.git.github-dir-truncated': 'GitHub 树清单不完整：tree API 目录级 truncated（清单截断，无法继续拉取）',
+  'errors.git.github-bfs-limit': 'GitHub 树清单不完整：BFS 逐目录请求超过 1000 次上限（清单截断，无法继续拉取）',
+  'errors.git.gitlab-truncated': 'GitLab 树清单超过 20000 条目上限（清单截断，无法继续拉取）',
+  'errors.git.gitlab-project-id-missing': 'GitLab 项目响应缺少数字 id（project={project}）',
+  'errors.git.github-commit-sha-missing': 'GitHub commits API 响应缺少 sha（ref={ref}）',
+  'errors.git.gitlab-tree-not-array': 'GitLab tree API 响应非数组',
+  'errors.git.gitlab-commit-id-missing': 'GitLab commits API 响应缺少 id（ref={ref}）',
+
+  'errors.s3.webcrypto-missing': 'WebCrypto 不可用：S3 直连签名需要 HTTPS 或 localhost 环境',
+  'errors.s3.cors-failure': 'S3 直连失败：bucket CORS 未配置或网络不可达',
+  'errors.s3.virtual-host-ip': 'S3 虚拟主机寻址不支持 IP 型 endpoint：{endpoint}（桶 {bucket}）——请改用路径式寻址',
+  'errors.s3.virtual-host-invalid': 'S3 虚拟主机寻址配置错误：{endpoint}（桶 {bucket}）——桶名拼接后的地址不合法，请改用路径式寻址',
+  'errors.s3.truncated': 'S3 列表被截断：服务端未下发续传令牌，清单不完整（已中止拉取）',
+  'errors.s3.pagination-limit': 'S3 列表分页超过上限（{max} 页）',
+  'errors.s3.direct-timeout': '直连请求超时（30s）: {url}',
+  'errors.s3.http-failed': '{label}请求失败: HTTP {status}{detail}',
+
+  'errors.dav.http-failed': 'WebDAV 请求失败: HTTP {status}{detail}',
+  'errors.dav.auth-failed': 'WebDAV 请求失败: HTTP {status}（认证失败：检查用户名/密码）{detail}',
+  'errors.dav.cors-failure': 'WebDAV 直连失败：服务器 CORS 未配置或网络不可达',
+
+  'errors.tree.remote-timeout': '服务器请求超时（30s）: {base}{apiPath}',
+  'errors.tree.remote-http-failed': '服务器请求失败: HTTP {status}{detail}',
+  'errors.tree.remote-http-failed-path-hint': '服务器请求失败: HTTP {status}{detail}（服务地址带有路径后缀，请确认未把 API 端点误粘贴为地址）',
+  'errors.tree.unknown-path': '未知路径: {path}',
+  'errors.tree.http-fetch-failed': 'HTTP {status} 获取 {url} 失败',
+  'errors.tree.html-fallback': 'HTTP 200 返回 text/html：疑似目录或 404 页面（{url}）',
+  'errors.tree.parent-not-dir': '路径 {path} 中 {seg} 的父级不是目录',
+  'errors.tree.path-not-found': '路径不存在: {path}',
+  'errors.tree.not-directory': '{path} 不是目录',
+  'errors.tree.not-file': '{path} 不是文件'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

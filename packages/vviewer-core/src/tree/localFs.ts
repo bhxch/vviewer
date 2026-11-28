@@ -1,6 +1,7 @@
 import type { TreeStore, TreeNode, ByteRange } from '../types';
 import { naturalCompare } from './localFiles';
 import { abortReadError } from '../dispatch/errors';
+import { treeError } from './errors';
 
 type AnyHandle = FileSystemHandle & {
   kind: 'file' | 'directory';
@@ -32,9 +33,9 @@ export function createLocalFsStore(handle: FileSystemDirectoryHandle): TreeStore
     let cur: AnyHandle = handle as unknown as AnyHandle;
     if (path === '') return cur;
     for (const seg of path.split('/')) {
-      if (cur.kind !== 'directory') throw new Error(`路径 ${path} 中 ${seg} 的父级不是目录`);
+      if (cur.kind !== 'directory') throw treeError('tree.parent-not-dir', { path, seg });
       const next = await findValue(cur, seg);
-      if (!next) throw new Error(`路径不存在: ${path}`);
+      if (!next) throw treeError('tree.path-not-found', { path });
       cur = next;
     }
     return cur;
@@ -44,7 +45,7 @@ export function createLocalFsStore(handle: FileSystemDirectoryHandle): TreeStore
     displayName: () => handle.name,
     async listChildren(path) {
       const dir = await resolve(path);
-      if (dir.kind !== 'directory') throw new Error(`${path} 不是目录`);
+      if (dir.kind !== 'directory') throw treeError('tree.not-directory', { path });
       const out: TreeNode[] = [];
       for await (const h of (dir as unknown as FileSystemDirectoryHandle).values()) {
         if (h.kind === 'file') {
@@ -63,7 +64,7 @@ export function createLocalFsStore(handle: FileSystemDirectoryHandle): TreeStore
       // localFiles/singleFile——isAbortError 同源判定（name 判别）恒静默不误吞读失败
       if (opts?.signal?.aborted) throw abortReadError();
       const h = await resolve(path);
-      if (h.kind !== 'file' || !h.getFile) throw new Error(`${path} 不是文件`);
+      if (h.kind !== 'file' || !h.getFile) throw treeError('tree.not-file', { path });
       const file = await h.getFile();
       if (opts?.range) {
         const { start, end } = opts.range as ByteRange;

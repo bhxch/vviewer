@@ -1,5 +1,19 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { errorMessageOf, setCodedErrorText } from './errors';
+import {
+  DAV_ERROR_CODES,
+  GIT_ERROR_CODES,
+  S3_ERROR_CODES,
+  TREE_ERROR_CODES,
+  davError,
+  gitError,
+  isDavError,
+  isGitError,
+  isS3Error,
+  isTreeError,
+  s3Error,
+  treeError
+} from '../tree/errors';
 
 /** 有码 Error 构造（design 2026-11-28 §5.1 codedError 形态；message 兜底=code）。 */
 function codedError(code: string, params?: Record<string, string | number>): Error {
@@ -53,5 +67,45 @@ describe('errorMessageOf 有码求值缝（setCodedErrorText）', () => {
     expect(
       errorMessageOf({ name: 'PptxDiagnosticError', code: 'PPTX_NO_RENDERABLE_SLIDES', message: '解析失败' })
     ).toBe('解析失败');
+  });
+});
+
+describe('tree 族码域清单（T2：design 2026-11-28 M21/M22 抽查）', () => {
+  it('gitError 构造挂 code/params（message 兜底 = code），isGitError 收窄与 code 存在', () => {
+    const e = gitError('git.http-failed-github', { status: 500, detail: ' boom' });
+    expect(e).toBeInstanceOf(Error);
+    expect(e.message).toBe('git.http-failed-github');
+    expect((e as { code?: unknown }).code).toBe('git.http-failed-github');
+    expect((e as { params?: unknown }).params).toEqual({ status: 500, detail: ' boom' });
+    expect(GIT_ERROR_CODES).toContain('git.http-failed-github');
+    expect(isGitError(e)).toBe(true);
+    if (isGitError(e)) {
+      expect(e.code).toBe('git.http-failed-github');
+      expect(e.params?.status).toBe(500);
+    }
+    // 域不相交：s3 码不收窄进 git
+    expect(isGitError(new Error('plain'))).toBe(false);
+    expect(isGitError(s3Error('s3.cors-failure'))).toBe(false);
+  });
+
+  it('四域清单与守卫两两不相交（git/s3/dav/tree）', () => {
+    expect(S3_ERROR_CODES).toContain('s3.http-failed');
+    expect(DAV_ERROR_CODES).toContain('dav.http-failed');
+    expect(TREE_ERROR_CODES).toContain('tree.unknown-path');
+    expect(isS3Error(s3Error('s3.http-failed', { label: 'S3', status: 500, detail: '' }))).toBe(true);
+    expect(isDavError(davError('dav.http-failed', { status: 500, detail: '' }))).toBe(true);
+    expect(isTreeError(treeError('tree.unknown-path', { path: 'a.bin' }))).toBe(true);
+    expect(isS3Error(treeError('tree.unknown-path', { path: 'a.bin' }))).toBe(false);
+    expect(isDavError(s3Error('s3.http-failed', { label: 'S3', status: 500, detail: '' }))).toBe(false);
+    expect(isTreeError(gitError('git.rate-limited-github'))).toBe(false);
+    const all = [...GIT_ERROR_CODES, ...S3_ERROR_CODES, ...DAV_ERROR_CODES, ...TREE_ERROR_CODES];
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('有码错误经 errorMessageOf 缝求值（码域抽查：git.http-failed-github 挂码经缝）', () => {
+    setCodedErrorText((code, params) => `译文:${code}:${params?.status ?? ''}`);
+    expect(
+      errorMessageOf(gitError('git.http-failed-github', { status: 404, detail: '' }))
+    ).toBe('译文:git.http-failed-github:404');
   });
 });

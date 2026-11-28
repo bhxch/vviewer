@@ -58,24 +58,24 @@ import { waitAppMounted } from './helpers';
  *   virtual-host + IP 型 endpoint 在此**提前抛错**——D-6，请求从未发出）、
  *   :732-741（objectKey / listPrefixOf：挂载前缀回补）、:752（`const url = ${bucketBase()}?${query}`）、
  *   :761-803（listChildren 分页聚合 + 越层防御）、:766-768（pages > MAX_LIST_PAGES →
- *   s3PaginationLimitText 抛错）、:771/：774/：787（越层防御三分支）、
+ *   s3.pagination-limit 码抛错——T2 码上行）、:771/：774/：787（越层防御三分支）、
  *   :790-797（截断但无续传 token → **抛明确错误**：D-7 起不再静默 break）、
  *   :818-823（Range 被无视 → 切窗交付）、
  *   :824-836（206 窗不符 → 重取全量切窗）、:559-562（normalizeMountPrefix）、
  *   :603-621（isIpAuthority：IP 型 endpoint 判定——IPv4/IPv6 形态）、
- *   :105-123（setS3VirtualHostIpText 注入缝 + 包内英文缺省）、
- *   :125-162（setS3TruncatedText / setS3PaginationLimitText 两条截断缝 + 包内英文缺省）；
+ *   （vhost IP 型 / 截断两形态 T2 起码上行——s3.virtual-host-ip / s3.truncated /
+ *   s3.pagination-limit 码单源 tree/errors.ts，注入缝已废除）；
  * - packages/vviewer-core/src/tree/directDav.ts:149-158（collectionUrl / resourceUrl）、
- *   :161-171（ensureDavOk：401 附认证提示）、:201（目录双信号：collection 或尾斜杠）、
+ *   :161-171（ensureDavOk：401 → dav.auth-failed 码——T2 码上行）、:201（目录双信号：collection 或尾斜杠）、
  *   :70-72（畸形 XML → 静默空数组）；
  * - apps/web/src/lib/FileTree.svelte:31-57（源级加载失败 → 状态栏一次性提示，失败源
  *   空列表不拖垮其他源）；
  * - apps/web/src/lib/ViewerPane.svelte:1076 → apps/web/src/lib/git/gitProbe.ts:60/68-70
  *   （渲染完成后对一切来源读一次 '.git/HEAD' 探 git 仓库——对象 GET 断言须排除它）；
  * - apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11（'来源 {label} 加载失败：{message}'）、
- *   zh-CN/mounts.ts:189-192（httpFailed / davHttpFailed / davCors / davAuth 四族错误文案）、
- *   :184-185（s3VirtualHostIp：virtual-host + IP 型 endpoint 的寻址配置错误文案）、
- *   :186-187（s3Truncated / s3PaginationLimit：S3 清单截断两形态的错误文案）。
+ *   zh-CN/errors.ts（T2 起：errors.s3.* / errors.dav.* / errors.git.* / errors.tree.*
+ *   码目录——httpFailed/davHttpFailed/davCors/davAuth/s3VirtualHostIp/s3Truncated/
+ *   s3PaginationLimit 等文案已自 mounts.err.* 迁入码键）。
  *
  * 装置复用声明：drawer.ts（openDrawerIfNarrow / closeDrawerIfOpened）、tabbar-menu.ts
  * （openMenu）、helpers.ts（waitAppMounted）——跨 spec 装置只此三处；mock 副本（S3

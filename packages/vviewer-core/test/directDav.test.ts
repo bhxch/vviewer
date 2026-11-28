@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
 import { createDavDirectStore, davDirectStoreId, parseMultistatus } from '../src/tree/directDav';
+import { isDavError } from '../src/tree/errors';
 import { contentRangeMatches } from '../src/tree/directS3';
 
 // jsdom 环境的 crypto 可能缺 subtle（node webcrypto 兜底；与 directS3.test.ts
@@ -184,19 +185,19 @@ describe('createDavDirectStore', () => {
     expect(contentRangeMatches(null, 1, 3)).toBeNull();
   });
 
-  it('PROPFIND 401：抛含 401 与认证提示的 Error（包内缺省值断言为英文——apps/web 恒注入 zh 目录值，i18n Task 8 注入缝双面契约）', async () => {
+  it('PROPFIND 401：dav.auth-failed 码 + params 承载状态与采样体（T2 码上行；zh 逐字节形态由 apps/web 注入缝求值 + e2e GITX 锚锁）', async () => {
     vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => xmlResponse('<error/>', 401)));
-    // 包内英文缺省全串钉死（评审 I-1 伴随：zh 逐字节形态由 apps/web mountsManager.test.ts 注入链锁）
-    await expect(testStore().listChildren('')).rejects.toThrow(
-      'WebDAV request failed: HTTP 401 (authentication failed: check username/password) <error/>'
-    );
+    const err: unknown = await testStore().listChildren('').then(() => null, (e: unknown) => e);
+    expect(isDavError(err) && err.code).toBe('dav.auth-failed');
+    expect(isDavError(err) && err.params).toEqual({ status: 401, detail: ' <error/>' });
   });
 
-  it('CORS TypeError 特征化：网络层失败报 CORS 未配置或网络不可达（包内缺省值断言为英文——apps/web 恒注入 zh 目录值，i18n Task 8 注入缝双面契约）', async () => {
+  it('CORS TypeError 特征化：网络层失败报 dav.cors-failure 码（T2 码上行；文案 = catalogs errors.dav.cors-failure 经缝求值）', async () => {
     vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => {
       throw new TypeError('Failed to fetch');
     }));
-    await expect(testStore().read('a.txt')).rejects.toThrow(/CORS not configured or network unreachable/);
+    const err: unknown = await testStore().read('a.txt').then(() => null, (e: unknown) => e);
+    expect(isDavError(err) && err.code).toBe('dav.cors-failure');
   });
 
   it('watch 恒不支持：立即通知 onError，listener 不触发，解绑函数可安全调用', () => {

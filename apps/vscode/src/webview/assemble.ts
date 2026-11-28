@@ -9,10 +9,11 @@
 // code → markdown → html → image → av → pdf → hex → jsonl → generated 兜底。
 //
 // **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
-// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 10）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝。
+// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 10）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝。
 // 返回值里的 `seams` 暴露本层注入的函数，供单测逐条断言（getter 形态比对）。
 import {
   createDispatcher,
+  setCodedErrorText,
   setRenderFailedText,
   setErrorCardMetaBinaryText,
   setErrorCardMetaExtText,
@@ -193,6 +194,12 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   // ⑨ 错误卡空文案兜底（包内缺省英文；扩展恒注入目录值）
   const renderFailedText = () => deps.text('errors.render.failed');
   setRenderFailedText(renderFailedText);
+
+  // ⑨⁺ 有码错误译文求值缝（design 2026-11-28 T2/M22）：tree 族错误码上行后（码单源
+  // core tree/errors.ts），core errorMessageOf（错误卡 / DispatchReadError）经本缝取
+  // 当下 locale 目录值——键 `errors.<code>` 派生（扩展 catalogs errors 域，与 apps/web
+  // 同键）。未知 key 回落 key 本身（translate 既有契约：可发现，不静默）。
+  setCodedErrorText((code, params) => deps.text(`errors.${code}` as MessageKey, params));
 
   // ⑨' 错误卡族文案（core 错误卡标题 / meta 行片段 / 动作钮 / 选路失败 detail）：
   // 包内英文缺省 + 注入缝，扩展恒注入本目录值（两端各自目录——apps/web 与扩展不共用）

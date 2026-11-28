@@ -4,6 +4,7 @@
   import TreeNodeRow from './TreeNodeRow.svelte';
   import FileIcon from './FileIcon.svelte';
   import { showStatusNotice } from './openFlow.svelte';
+import { codedMessageOf } from './codedErrors';
   import { t } from './i18n/index.svelte';
   import { sourceErrors, setSourceError, clearSourceError } from './sourceErrors.svelte';
   import { copyText } from './clipboard';
@@ -67,8 +68,11 @@
           .catch((err: unknown) => {
             // SUSP-07：根级加载失败不再静默——复用 BUG-24 状态栏提示通道
             //（TreeNodeRow 子目录展开失败同款），失败隔离语义保留（本源空列表
-            // 不拖垮其他源）；轻量异常走状态栏一次性提示而非错误卡片
-            const message = err instanceof Error ? err.message : String(err);
+            // 不拖垮其他源）；轻量异常走状态栏一次性提示而非错误卡片。
+            // M39（design 2026-11-28）：core 树域 throw 码上行后 message 槽存
+            // **求值后译文**（codedMessageOf：有码走 errors.<code> 目录值，键缺/
+            // 无码回落原 message 提取链）——zh 渲染零变化，TSE 中文锚不翻
+            const message = codedMessageOf(err);
             showStatusNotice(t('tree.src.loadFailed', { label: src.label, message }));
             // 常驻留痕（红线 I「绝不静默截断」的常驻承载）：状态栏提示是「刚刚发生」
             // 的即时反馈，4s 后即逝；留痕 + 徽标 + 行内详情块才是「错误仍在」的证据

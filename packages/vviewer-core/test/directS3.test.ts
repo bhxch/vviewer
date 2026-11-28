@@ -12,15 +12,22 @@ import {
   parseListV2,
   rawFetch,
   s3DirectStoreId,
-  s3PaginationLimitText,
-  s3VirtualHostInvalidText,
-  setS3PaginationLimitText,
-  setS3TruncatedText,
-  setS3VirtualHostInvalidText,
-  setS3VirtualHostIpText,
   signS3Get,
   type S3Credentials
 } from '../src/tree/directS3';
+import { isS3Error, s3Error, type S3ErrorCode } from '../src/tree/errors';
+
+/** rejects 取域码 helper（T2：s3 域错误身份 = 域码而非注入文案）。 */
+async function rejectS3Code(p: Promise<unknown>): Promise<S3ErrorCode> {
+  const err: unknown = await p.then(
+    () => {
+      throw new Error('expected rejection');
+    },
+    (e: unknown) => e
+  );
+  if (!isS3Error(err)) throw new Error(`not an s3 coded error: ${String(err)}`);
+  return err.code;
+}
 
 // jsdom 环境的 crypto 可能缺 subtle（node webcrypto 兜底；生产浏览器恒有）
 beforeEach(() => {
@@ -274,14 +281,12 @@ describe('createS3DirectStore', () => {
       )
     );
     vi.stubGlobal('fetch', fetchMock);
-    await expect(testStore().listChildren('')).rejects.toThrow(
-      /S3 listing truncated: server reported more results but provided no continuation token/
-    );
+    expect(await rejectS3Code(testStore().listChildren(''))).toBe('s3.truncated');
     // 只发过首页请求（不翻页——无 token 可续），且不返回半份条目
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('注入缝 setS3TruncatedText：抛出的文案取注入值（传 null 回落包内英文缺省）', async () => {
+  it('清单截断 → s3.truncated 域码（T2 码上行：注入缝废除，文案=目录值经缝求值）', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
       xmlResponse(
         '<ListBucketResult><IsTruncated>true</IsTruncated>' +
@@ -290,16 +295,10 @@ describe('createS3DirectStore', () => {
       )
     );
     vi.stubGlobal('fetch', fetchMock);
-    setS3TruncatedText(() => '注入的截断文案');
-    try {
-      await expect(testStore().listChildren('')).rejects.toThrow('注入的截断文案');
-    } finally {
-      setS3TruncatedText(null);
-    }
-    await expect(testStore().listChildren('')).rejects.toThrow(/S3 listing truncated/);
+    expect(await rejectS3Code(testStore().listChildren(''))).toBe('s3.truncated');
   });
 
-  it('分页页数超限：第 1001 页发请求前即抛明确错误（包内英文缺省文案）', async () => {
+  it('分页页数超限：第 1001 页发请求前即抛 s3.pagination-limit 域码', async () => {
     // MAX_LIST_PAGES=1000 的安全阀：页数超限与「无续传 token」形态统一（都抛错）
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
       xmlResponse(
@@ -309,21 +308,11 @@ describe('createS3DirectStore', () => {
       )
     );
     vi.stubGlobal('fetch', fetchMock);
-    await expect(testStore().listChildren('')).rejects.toThrow(
-      's3 list: pagination exceeded 1000 pages'
-    );
+    const err: unknown = await testStore().listChildren('').then(() => null, (e: unknown) => e);
+    expect(isS3Error(err) && err.code).toBe('s3.pagination-limit');
+    expect(isS3Error(err) && err.params?.max).toBe(1000);
     // 恰 1000 次列表请求（第 1001 页在发请求前即抛）
     expect(fetchMock).toHaveBeenCalledTimes(1000);
-  });
-
-  it('注入缝 setS3PaginationLimitText：文案 getter 取注入值（传 null 回落包内英文缺省）', () => {
-    setS3PaginationLimitText((max) => `注入的分页上限文案 ${max}`);
-    try {
-      expect(s3PaginationLimitText(1000)).toBe('注入的分页上限文案 1000');
-    } finally {
-      setS3PaginationLimitText(null);
-    }
-    expect(s3PaginationLimitText(1000)).toBe('s3 list: pagination exceeded 1000 pages');
   });
 
   it('listChildren 子目录路径拼入 list prefix；virtual-host 形态（pathStyle: false）', async () => {
@@ -362,9 +351,9 @@ describe('createS3DirectStore', () => {
       label: 'vhost-ip',
       pathStyle: false
     });
-    await expect(store.listChildren('dir/sub')).rejects.toThrow(
-      /virtual-host addressing is not supported for IP endpoints: http:\/\/127\.0\.0\.1:9000 \(bucket bkt\)/
-    );
+    const err: unknown = await store.listChildren('dir/sub').then(() => null, (e: unknown) => e);
+    expect(isS3Error(err) && err.code).toBe('s3.virtual-host-ip');
+    expect(isS3Error(err) && err.params).toEqual({ endpoint: 'http://127.0.0.1:9000', bucket: 'bkt' });
     // 请求从未发出（不是「发出后失败」）
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -380,32 +369,8 @@ describe('createS3DirectStore', () => {
       label: 'vhost-ip',
       pathStyle: false
     });
-    await expect(store.read('a.txt')).rejects.toThrow(/virtual-host addressing is not supported for IP endpoints/);
+    expect(await rejectS3Code(store.read('a.txt'))).toBe('s3.virtual-host-ip');
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('注入缝 setS3VirtualHostIpText：抛出的文案取注入值（传 null 回落包内英文缺省）', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      xmlResponse('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>')
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    const store = createS3DirectStore({
-      endpoint: 'http://127.0.0.1:9000',
-      bucket: 'bkt',
-      accessKeyId: AK,
-      secretAccessKey: SK,
-      label: 'vhost-ip',
-      pathStyle: false
-    });
-    setS3VirtualHostIpText((endpoint, bucket) => `注入文案 ${endpoint} ${bucket}`);
-    try {
-      await expect(store.listChildren('')).rejects.toThrow('注入文案 http://127.0.0.1:9000 bkt');
-    } finally {
-      setS3VirtualHostIpText(null);
-    }
-    await expect(store.listChildren('')).rejects.toThrow(
-      /S3 virtual-host addressing is not supported for IP endpoints/
-    );
   });
 
   // D-6 补强：寻址守卫的判据从「authority 是不是 IP 字面量」换成「构造出的
@@ -433,9 +398,8 @@ describe('createS3DirectStore', () => {
         label: 'vhost-invalid',
         pathStyle: false
       });
-      await expect(store.listChildren(''), endpoint).rejects.toThrow(
-        /S3 virtual-host addressing is misconfigured/
-      );
+      const err: unknown = await store.listChildren('').then(() => null, (e: unknown) => e);
+      expect(isS3Error(err) && err.code, endpoint).toBe('s3.virtual-host-invalid');
       // 请求从未发出（不是「发出后失败」——更不是 CORS 问题）
       expect(fetchMock, endpoint).not.toHaveBeenCalled();
     }
@@ -457,33 +421,6 @@ describe('createS3DirectStore', () => {
     await store.listChildren('');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]![0]).toBe('http://bkt.s3.example.test:9000?list-type=2&delimiter=%2F&prefix=');
-  });
-
-  it('注入缝 setS3VirtualHostInvalidText：抛出的文案取注入值（传 null 回落包内英文缺省）', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      xmlResponse('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>')
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    const store = createS3DirectStore({
-      endpoint: 'http://s3.internal.1:9000',
-      bucket: 'bkt',
-      accessKeyId: AK,
-      secretAccessKey: SK,
-      label: 'vhost-invalid',
-      pathStyle: false
-    });
-    setS3VirtualHostInvalidText((endpoint, bucket) => `注入文案 ${endpoint} ${bucket}`);
-    try {
-      await expect(store.listChildren('')).rejects.toThrow('注入文案 http://s3.internal.1:9000 bkt');
-    } finally {
-      setS3VirtualHostInvalidText(null);
-    }
-    await expect(store.listChildren('')).rejects.toThrow(
-      /S3 virtual-host addressing is misconfigured/
-    );
-    expect(s3VirtualHostInvalidText('http://s3.internal.1:9000', 'bkt')).toMatch(
-      /bucket-qualified URL is invalid/
-    );
   });
 
   it('read 全量：GET 对象 URL，字节原样交付，无 Range 头；初始 rangeCapable=true', async () => {
@@ -560,23 +497,25 @@ describe('createS3DirectStore', () => {
     expect(store.rangeCapable).toBe(true);
   });
 
-  it('非 2xx：抛含状态码与错误体片段的 Error', async () => {
+  it('非 2xx：s3.http-failed 域码 + params 承载状态与错误体片段', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
         xmlResponse('<?xml version="1.0"?><Error><Code>NoSuchKey</Code></Error>', 404)
       )
     );
-    await expect(testStore().read('nope.txt')).rejects.toThrow(/HTTP 404.*NoSuchKey/s);
+    const err: unknown = await testStore().read('nope.txt').then(() => null, (e: unknown) => e);
+    expect(isS3Error(err) && err.code).toBe('s3.http-failed');
+    expect(isS3Error(err) && err.params?.label).toBe('S3');
+    expect(isS3Error(err) && err.params?.status).toBe(404);
+    expect(isS3Error(err) && err.params?.detail).toBe(' <?xml version="1.0"?><Error><Code>NoSuchKey</Code></Error>');
   });
 
-  it('CORS TypeError 特征化：网络层失败报「bucket CORS 未配置或网络不可达」（包内缺省值断言为英文——apps/web 恒注入 zh 目录值，i18n Task 8 注入缝双面契约）', async () => {
+  it('CORS TypeError 特征化：网络层失败报 s3.cors-failure 域码（T2 码上行）', async () => {
     vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => {
       throw new TypeError('Failed to fetch');
     }));
-    await expect(testStore().read('a.txt')).rejects.toThrow(
-      'S3 direct mount failed: bucket CORS not configured or network unreachable'
-    );
+    expect(await rejectS3Code(testStore().read('a.txt'))).toBe('s3.cors-failure');
   });
 
   it('watch 恒不支持：立即通知 onError，listener 不触发，解绑函数可安全调用', async () => {
@@ -606,7 +545,7 @@ describe('rawFetch 双信号合并（终审 M-1：AbortSignal.any 存在性守�
           return xmlResponse('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>');
         })
       );
-      await rawFetch('http://127.0.0.1:9000/bkt?list-type=2', { signal: caller.signal }, 'cors');
+      await rawFetch('http://127.0.0.1:9000/bkt?list-type=2', { signal: caller.signal }, s3Error('s3.cors-failure'));
       expect(seen).toBeDefined();
       expect(seen).not.toBe(caller.signal); // 与超时信号合并（非单源直通）
       expect(seen!.aborted).toBe(true); // 桥接传播：源 abort 即 merged abort
@@ -627,7 +566,7 @@ describe('rawFetch 双信号合并（终审 M-1：AbortSignal.any 存在性守�
         return xmlResponse('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>');
       })
     );
-    await rawFetch('http://127.0.0.1:9000/bkt?list-type=2', { signal: caller.signal }, 'cors');
+    await rawFetch('http://127.0.0.1:9000/bkt?list-type=2', { signal: caller.signal }, s3Error('s3.cors-failure'));
     expect(seen).toBeDefined();
     expect(seen!.aborted).toBe(true);
   });

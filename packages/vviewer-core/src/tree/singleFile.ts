@@ -1,5 +1,6 @@
 import type { TreeStore, TreeNode } from '../types';
 import { abortReadError } from '../dispatch/errors';
+import { treeError } from './errors';
 
 export function createSingleFileStore(file: File): TreeStore {
   return {
@@ -10,7 +11,7 @@ export function createSingleFileStore(file: File): TreeStore {
     },
     async read(path, opts) {
       if (opts?.signal?.aborted) throw abortReadError();
-      if (path !== file.name) throw new Error(`未知路径: ${path}`);
+      if (path !== file.name) throw treeError('tree.unknown-path', { path });
       return new Uint8Array(await file.arrayBuffer());
     }
   };
@@ -27,18 +28,18 @@ export function createUrlStore(url: string): TreeStore {
       return [{ name, path: name, kind: 'file' }];
     },
     async read(path, opts) {
-      if (path !== name) throw new Error(`未知路径: ${path}`);
+      if (path !== name) throw treeError('tree.unknown-path', { path });
       if (opts?.signal?.aborted) throw abortReadError();
       // 缓存键不含 signal：取消后重试走新 fetch（取消的尝试不留缓存）
       bytes ??= fetch(url, { signal: opts?.signal }).then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status} 获取 ${url} 失败`);
+        if (!res.ok) throw treeError('tree.http-fetch-failed', { status: res.status, url });
         // BUG-29：伺服层对未命中路径（含真实数据文件裸路径）常以 200 + text/html
         // 返回 SPA index.html fallback，此前被当文件内容静默渲染（1610B/36 行伪渲染，
         // 无任何错误提示）。content-type 为 text/html 且文件名非 .html/.htm（有意
         // 预览 HTML 源码的场景放行）即拒绝，走读取失败错误卡片（提示疑似目录/404 页面）。
         const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
         if (type === 'text/html' && !/\.(html?|xhtml)$/i.test(name)) {
-          throw new Error(`HTTP 200 返回 text/html：疑似目录或 404 页面（${url}）`);
+          throw treeError('tree.html-fallback', { url });
         }
         return new Uint8Array(await res.arrayBuffer());
       });

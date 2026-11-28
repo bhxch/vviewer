@@ -29,21 +29,18 @@ import {
 } from './mountsManager';
 // i18n 目录（Task 8 域 E）：zh 值逐字节双锁（S5——运行时值断言保留 + 目录锁）
 import { messages as zhMounts } from './i18n/catalogs/zh-CN/mounts';
-// 注入缝访问函数（评审 I-1 测试锁）：本文件 import 链经 mountsSync 顶层注入目录
-// getter，core 访问函数在测试进程内恒返回 zh 目录值——锁直连错误文案的 zh 渲染形态
+// 有码错误求值（T2 码上行测试锁）：本文件 import 链经 mountsSync 顶层注入
+// setCodedErrorText 缝，core errorMessageOf 在测试进程内对有码错误恒返回 zh 目录值
+// ——锁直连错误文案的 zh 渲染形态（码单源 tree/errors.ts，键 errors.<code> 派生）
 import {
   githubDirectStoreId,
   gitlabDirectStoreId,
-  githubDirTruncatedText,
-  githubBfsLimitText,
-  gitlabTruncatedText,
-  gitlabProjectIdMissingText,
-  githubCommitShaMissingText,
-  gitlabTreeNotArrayText,
-  gitlabCommitIdMissingText,
-  httpFailedText,
-  davHttpFailedText
+  davError,
+  errorMessageOf,
+  gitError,
+  s3Error
 } from '@bhxch/vviewer-core';
+import { messages as zhErrors } from './i18n/catalogs/zh-CN/errors';
 import {
   deleteMount,
   resetMountRecordCacheForTests,
@@ -617,21 +614,31 @@ describe('mounts 域目录字节锁（Task 8 S5 双锁）', () => {
     expect(zhMounts['mounts.local.sessionDetail']).toBe('会话来源（文件内容不持久，刷新后需重新打开）');
   });
 
-  it('直连 HTTP 非 2xx 文案注入链 zh 渲染逐字节锁（评审 I-1：S3 无空格/DAV 词间含空格——独立缝两侧逐字节）', () => {
+  it('直连 HTTP 非 2xx 有码错误经缝 zh 渲染逐字节锁（T2：S3 无空格/DAV 词间含空格——独立键两侧逐字节）', () => {
     // S3 面：ensureOk label='S3'，zh 模板无词间空格（与基线 `S3请求失败` 逐字节）
-    expect(httpFailedText('S3', 403, '')).toBe('S3请求失败: HTTP 403');
-    expect(httpFailedText('S3', 404, ' <Error><Code>NoSuchKey</Code></Error>')).toBe(
-      'S3请求失败: HTTP 404 <Error><Code>NoSuchKey</Code></Error>'
+    expect(errorMessageOf(s3Error('s3.http-failed', { label: 'S3', status: 403, detail: '' }))).toBe(
+      'S3请求失败: HTTP 403'
     );
-    // DAV 面：独立键带词间空格（与基线 `WebDAV 请求失败` 逐字节——评审 I-1 修复锁，
-    // 原 {label} 共用模板渲染「WebDAV请求失败」丢空格为违约束形态）
-    expect(davHttpFailedText(401, '（认证失败：检查用户名/密码）')).toBe(
+    expect(
+      errorMessageOf(
+        s3Error('s3.http-failed', {
+          label: 'S3',
+          status: 404,
+          detail: ' <Error><Code>NoSuchKey</Code></Error>'
+        })
+      )
+    ).toBe('S3请求失败: HTTP 404 <Error><Code>NoSuchKey</Code></Error>');
+    // DAV 面：401 单列 dav.auth-failed 键（提示段内嵌模板——T2 seam 废除后拼装进目录值），
+    // detail 只装采样体段（与基线 `WebDAV 请求失败` 逐字节——评审 I-1 修复锁延续）
+    expect(errorMessageOf(davError('dav.auth-failed', { status: 401, detail: '' }))).toBe(
       'WebDAV 请求失败: HTTP 401（认证失败：检查用户名/密码）'
     );
-    expect(davHttpFailedText(404, ' <error/>')).toBe('WebDAV 请求失败: HTTP 404 <error/>');
-    // 目录键面双锁（占位符形态 + core 缺省英文注释见 directS3.ts 缝注）
-    expect(zhMounts['mounts.err.httpFailed']).toBe('{label}请求失败: HTTP {status}{detail}');
-    expect(zhMounts['mounts.err.davHttpFailed']).toBe('WebDAV 请求失败: HTTP {status}{detail}');
+    expect(errorMessageOf(davError('dav.http-failed', { status: 404, detail: ' <error/>' }))).toBe(
+      'WebDAV 请求失败: HTTP 404 <error/>'
+    );
+    // 目录键面双锁（占位符形态；errors 域新键，与 core 码单源对齐由码清单纪律承接）
+    expect(zhErrors['errors.s3.http-failed']).toBe('{label}请求失败: HTTP {status}{detail}');
+    expect(zhErrors['errors.dav.http-failed']).toBe('WebDAV 请求失败: HTTP {status}{detail}');
   });
 });
 
@@ -867,17 +874,29 @@ describe('git 表单与凭据库（spec I Task 3）', () => {
     expect(mountFormIssues({ ...s3, bucket: '' }).bucket).toBe('必填');
   });
 
-  it('git 截断三缝经 mountsSync 注入链恒 zh 目录值（评审修复批回归锚——装配面零注入时 app 内退化为 en 缺省，本锚使该形态必红）', () => {
-    expect(githubDirTruncatedText()).toBe('GitHub 树清单不完整：tree API 目录级 truncated（清单截断，无法继续拉取）');
-    expect(githubBfsLimitText()).toBe('GitHub 树清单不完整：BFS 逐目录请求超过 1000 次上限（清单截断，无法继续拉取）');
-    expect(gitlabTruncatedText()).toBe('GitLab 树清单超过 20000 条目上限（清单截断，无法继续拉取）');
+  it('git 截断三码经 mountsSync 注入缝恒 zh 目录值（评审修复批回归锚形态延续——装配面零注入时 errorMessageOf 回落 message=code，本锚使该形态必红）', () => {
+    expect(errorMessageOf(gitError('git.github-dir-truncated'))).toBe(
+      'GitHub 树清单不完整：tree API 目录级 truncated（清单截断，无法继续拉取）'
+    );
+    expect(errorMessageOf(gitError('git.github-bfs-limit'))).toBe(
+      'GitHub 树清单不完整：BFS 逐目录请求超过 1000 次上限（清单截断，无法继续拉取）'
+    );
+    expect(errorMessageOf(gitError('git.gitlab-truncated'))).toBe(
+      'GitLab 树清单超过 20000 条目上限（清单截断，无法继续拉取）'
+    );
   });
 
-  it('git 响应形态异常四缝经 mountsSync 注入链恒 zh 目录值（评审 minor：包内 4 处中文硬编码 → en 缺省 + 注入缝；zh 值与被替换的字面量逐字节等价）', () => {
-    expect(gitlabProjectIdMissingText('group/repo')).toBe('GitLab 项目响应缺少数字 id（project=group/repo）');
-    expect(githubCommitShaMissingText('main')).toBe('GitHub commits API 响应缺少 sha（ref=main）');
-    expect(gitlabTreeNotArrayText()).toBe('GitLab tree API 响应非数组');
-    expect(gitlabCommitIdMissingText('main')).toBe('GitLab commits API 响应缺少 id（ref=main）');
+  it('git 响应形态异常四码经 mountsSync 注入缝恒 zh 目录值（评审 minor 形态延续：动态段走 params；zh 值与被替换的字面量逐字节等价）', () => {
+    expect(errorMessageOf(gitError('git.gitlab-project-id-missing', { project: 'group/repo' }))).toBe(
+      'GitLab 项目响应缺少数字 id（project=group/repo）'
+    );
+    expect(errorMessageOf(gitError('git.github-commit-sha-missing', { ref: 'main' }))).toBe(
+      'GitHub commits API 响应缺少 sha（ref=main）'
+    );
+    expect(errorMessageOf(gitError('git.gitlab-tree-not-array'))).toBe('GitLab tree API 响应非数组');
+    expect(errorMessageOf(gitError('git.gitlab-commit-id-missing', { ref: 'main' }))).toBe(
+      'GitLab commits API 响应缺少 id（ref=main）'
+    );
   });
 
   // ---- draftToDirectRecord git 两分支 ----

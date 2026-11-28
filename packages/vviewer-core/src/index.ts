@@ -10,6 +10,7 @@ export * from './registry/generated-extensions';
 export * from './dispatch/dispatcher';
 export * from './dispatch/errors';
 export * from './dispatch/errorRenderer';
+export * from './tree/errors';
 export * from './tree/singleFile';
 export * from './tree/localFs';
 export * from './tree/localFiles';

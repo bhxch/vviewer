@@ -2,6 +2,7 @@ import type { ByteRange, TreeNode } from '../types';
 import { hash8 } from './singleFile';
 import { naturalCompare } from './localFiles';
 import { normalizeMountPrefix, rawFetch, type DirectStore } from './directS3';
+import { gitError } from './errors';
 
 /**
  * directGit.ts — GitHub/GitLab 浏览器直连只读 TreeStore 双工厂（spec I，plan Task 1）。
@@ -22,8 +23,9 @@ import { normalizeMountPrefix, rawFetch, type DirectStore } from './directS3';
  * 补 https→剥尾 /）单源钉在 gitlabHostNormalize（Errata ⑨）：storeId 与工厂/probe
  * 同函数消费——「draftToDirectRecord 存原文 host」与「store.id 按归一后 host」恒
  * 同 id（storeId 即记录 id 机制 → AppShell 恢复链 directById 查表不 miss）。
- * 分层：store 实现居 core、凭据经参数传入、零 IndexedDB/i18n 依赖（错误文案注入缝
- * setter 模式镜像 directS3.ts:74-166——apps/web 装配注入，缺省英文供包内独立消费）；
+ * 分层：store 实现居 core、凭据经参数传入、零 IndexedDB/i18n 依赖（错误面码上行：
+ * gitError 域码单源 tree/errors.ts，文案经 setCodedErrorText 缝取 catalogs
+ * errors.git.*——T2 seam 废除后 throw 点直挂码）；
  * 持久化在 apps/web mountsSync（DirectMountRecord + GitCredentialRecord）。
  * 直连只读：listChildren/read；watch 恒不支持（立即 onError 降级通知，directS3
  * 同款）；rangeCapable 恒 false（raw 域 Range 上游契约不保证——spec §6 裁量落定
@@ -89,263 +91,13 @@ const GITLAB_MAX_ENTRIES = 20_000;
 /** GitHub truncated BFS 分层的目录请求上限（plan Review Focus 6 数值裁量落定）。 */
 const GITHUB_MAX_BFS_REQUESTS = 1000;
 
-// ---------- 错误特征化文案注入缝（12 setter——directS3.ts:74-166 模式逐条镜像：
-// 9 缝=评审基线 + 3 缝=截断/超限文案常量升缝（评审 ⑥ minor，装配面 mountsSync
-// 12 行 t() 注入——apps/web 恒注入故直连错误面恒走目录 zh 值）：
-// 本包保持零 i18n 依赖（依赖方向 apps/web → core 不反转），apps/web 装配时
-//（mountsSync.ts）注入目录 getter——错误抛出时刻现取当下 locale。缺省英文供包内
-// 独立消费。可变态私有、经稳定访问函数导出，避免可变导出面。 ----------
-
-let githubHttpFailedTextImpl: (status: number, detail: string) => string = (status, detail) =>
-  `GitHub request failed: HTTP ${status}${detail}`;
-
-/** GitHub HTTP 非 2xx 错误文案（detail 为调用方拼好的附加段——认证提示/notFound
- *  提示/采样体；注入缝消费面同上）。 */
-export function githubHttpFailedText(status: number, detail: string): string {
-  return githubHttpFailedTextImpl(status, detail);
-}
-
-/** 注入 GitHub HTTP 非 2xx 错误文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGithubHttpFailedText(
-  getter: ((status: number, detail: string) => string) | null
-): void {
-  githubHttpFailedTextImpl =
-    getter ?? ((status, detail) => `GitHub request failed: HTTP ${status}${detail}`);
-}
-
-// ---------- 响应形态异常文案（spec E 评审 minor：4 处中文硬编码 → en 缺省 + 注入缝）——
-// 与既有错误特征化文案缝同款：包内缺省英文（包零 i18n 依赖），apps/web 装配点注入
-// 目录 getter（错误抛出时刻取当下 locale）。此前 4 条为中文硬编码字面量——en locale
-// 用户在这些错误路径见中文，且与 directS3/directDav 家族零 CJK 字面量先例不一致。
-
-let gitlabProjectIdMissingTextImpl: (project: string) => string = (project) =>
-  `GitLab project response missing numeric id (project=${project})`;
-
-/** GitLab 项目响应缺数字 id 文案（注入缝消费面同上）。 */
-export function gitlabProjectIdMissingText(project: string): string {
-  return gitlabProjectIdMissingTextImpl(project);
-}
-
-/** 注入 GitLab 项目响应缺数字 id 文案 getter（传 null 恢复缺省）。 */
-export function setGitlabProjectIdMissingText(
-  getter: ((project: string) => string) | null
-): void {
-  gitlabProjectIdMissingTextImpl =
-    getter ?? ((project) => `GitLab project response missing numeric id (project=${project})`);
-}
-
-let githubCommitShaMissingTextImpl: (ref: string) => string = (ref) =>
-  `GitHub commits API response missing sha (ref=${ref})`;
-
-/** GitHub commits API 响应缺 sha 文案（注入缝消费面同上）。 */
-export function githubCommitShaMissingText(ref: string): string {
-  return githubCommitShaMissingTextImpl(ref);
-}
-
-/** 注入 GitHub commits API 响应缺 sha 文案 getter（传 null 恢复缺省）。 */
-export function setGithubCommitShaMissingText(getter: ((ref: string) => string) | null): void {
-  githubCommitShaMissingTextImpl =
-    getter ?? ((ref) => `GitHub commits API response missing sha (ref=${ref})`);
-}
-
-let gitlabTreeNotArrayTextImpl: () => string = () =>
-  'GitLab tree API response is not an array';
-
-/** GitLab tree API 响应非数组文案（注入缝消费面同上）。 */
-export function gitlabTreeNotArrayText(): string {
-  return gitlabTreeNotArrayTextImpl();
-}
-
-/** 注入 GitLab tree API 响应非数组文案 getter（传 null 恢复缺省）。 */
-export function setGitlabTreeNotArrayText(getter: (() => string) | null): void {
-  gitlabTreeNotArrayTextImpl =
-    getter ?? (() => 'GitLab tree API response is not an array');
-}
-
-let gitlabCommitIdMissingTextImpl: (ref: string) => string = (ref) =>
-  `GitLab commits API response missing id (ref=${ref})`;
-
-/** GitLab commits API 响应缺 id 文案（注入缝消费面同上）。 */
-export function gitlabCommitIdMissingText(ref: string): string {
-  return gitlabCommitIdMissingTextImpl(ref);
-}
-
-/** 注入 GitLab commits API 响应缺 id 文案 getter（传 null 恢复缺省）。 */
-export function setGitlabCommitIdMissingText(getter: ((ref: string) => string) | null): void {
-  gitlabCommitIdMissingTextImpl =
-    getter ?? ((ref) => `GitLab commits API response missing id (ref=${ref})`);
-}
-
-let gitlabHttpFailedTextImpl: (status: number, detail: string) => string = (status, detail) =>
-  `GitLab request failed: HTTP ${status}${detail}`;
-
-/** GitLab HTTP 非 2xx 错误文案（独立缝——davHttpFailedText 同理由：与 GitHub 拆
- *  键避免 zh 串词间空格进 label 拼合；detail 为调用方拼好的附加段）。 */
-export function gitlabHttpFailedText(status: number, detail: string): string {
-  return gitlabHttpFailedTextImpl(status, detail);
-}
-
-/** 注入 GitLab HTTP 非 2xx 错误文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGitlabHttpFailedText(
-  getter: ((status: number, detail: string) => string) | null
-): void {
-  gitlabHttpFailedTextImpl =
-    getter ?? ((status, detail) => `GitLab request failed: HTTP ${status}${detail}`);
-}
-
-let githubAuthHintTextImpl: () => string = () =>
-  ' (authentication failed: check token validity and access scope)';
-
-/** GitHub 401 认证提示文案（注入缝消费面同上）。 */
-export function githubAuthHintText(): string {
-  return githubAuthHintTextImpl();
-}
-
-/** 注入 GitHub 401 认证提示文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGithubAuthHintText(getter: (() => string) | null): void {
-  githubAuthHintTextImpl =
-    getter ?? (() => ' (authentication failed: check token validity and access scope)');
-}
-
-let gitlabAuthHintTextImpl: () => string = () =>
-  ' (authentication failed: check token validity and access scope)';
-
-/** GitLab 401 认证提示文案（注入缝消费面同上）。 */
-export function gitlabAuthHintText(): string {
-  return gitlabAuthHintTextImpl();
-}
-
-/** 注入 GitLab 401 认证提示文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGitlabAuthHintText(getter: (() => string) | null): void {
-  gitlabAuthHintTextImpl =
-    getter ?? (() => ' (authentication failed: check token validity and access scope)');
-}
-
-let gitNotFoundHintTextImpl: () => string = () =>
-  ' (repo, ref or path not found: check owner/repo/ref/prefix)';
-
-/** 404 共用提示文案（双平台共用单缝——mounts.err.gitNotFound 单键注入）。 */
-export function gitNotFoundHintText(): string {
-  return gitNotFoundHintTextImpl();
-}
-
-/** 注入 404 共用提示文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGitNotFoundHintText(getter: (() => string) | null): void {
-  gitNotFoundHintTextImpl =
-    getter ?? (() => ' (repo, ref or path not found: check owner/repo/ref/prefix)');
-}
-
-let githubRateLimitTextImpl: () => string = () =>
-  'GitHub API rate limit exceeded: quota used up (anonymous 60 req/h; 5000 req/h with a PAT), configure a token and retry';
-
-/** GitHub 限速特征化文案（429 / 403+x-ratelimit-remaining:0；匿名限速不提供
- *  无限速保护——spec 反目标，提示即可）。 */
-export function githubRateLimitText(): string {
-  return githubRateLimitTextImpl();
-}
-
-/** 注入 GitHub 限速文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGithubRateLimitText(getter: (() => string) | null): void {
-  githubRateLimitTextImpl =
-    getter ??
-    (() =>
-      'GitHub API rate limit exceeded: quota used up (anonymous 60 req/h; 5000 req/h with a PAT), configure a token and retry');
-}
-
-let gitlabRateLimitTextImpl: () => string = () =>
-  'GitLab request rate limited: retry later or configure a token';
-
-/** GitLab 限速特征化文案（429 / 403 限速形态；多 token 轮询反目标——提示换 token）。 */
-export function gitlabRateLimitText(): string {
-  return gitlabRateLimitTextImpl();
-}
-
-/** 注入 GitLab 限速文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGitlabRateLimitText(getter: (() => string) | null): void {
-  gitlabRateLimitTextImpl =
-    getter ?? (() => 'GitLab request rate limited: retry later or configure a token');
-}
-
-let githubCorsFailureTextImpl: () => string = () =>
-  'GitHub direct mount failed: network unreachable (api.github.com always supports CORS)';
-
-/** GitHub CORS/网络层失败特征化文案（rawFetch TypeError 注入面）。 */
-export function githubCorsFailureText(): string {
-  return githubCorsFailureTextImpl();
-}
-
-/** 注入 GitHub CORS 文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGithubCorsFailureText(getter: (() => string) | null): void {
-  githubCorsFailureTextImpl =
-    getter ??
-    (() => 'GitHub direct mount failed: network unreachable (api.github.com always supports CORS)');
-}
-
-let gitlabCorsFailureTextImpl: () => string = () =>
-  'GitLab direct mount failed: instance CORS not configured or network unreachable (self-hosted instance requires the admin to allow this origin and the GET method)';
-
-/** GitLab CORS/网络层失败特征化文案（自建实例需管理员放行——不提示代理通道）。 */
-export function gitlabCorsFailureText(): string {
-  return gitlabCorsFailureTextImpl();
-}
-
-/** 注入 GitLab CORS 文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGitlabCorsFailureText(getter: (() => string) | null): void {
-  gitlabCorsFailureTextImpl =
-    getter ??
-    (() =>
-      'GitLab direct mount failed: instance CORS not configured or network unreachable (self-hosted instance requires the admin to allow this origin and the GET method)');
-}
-
-let githubDirTruncatedTextImpl: () => string = () =>
-  'GitHub tree listing incomplete: directory-level truncated (listing cut off, cannot continue)';
-
-/** GitHub 目录级 truncated 特征化文案（评审 minor ⑥ 修复：常量升注入缝——双语面
- *  与同模块 9 缝对齐；FileTree SUSP-07 状态栏呈现；corpus「绝不静默截断」纪律——
- *  下钻中间树与 BFS 目录级同语义，目录名动态段剥离统一双调用点形态）。 */
-export function githubDirTruncatedText(): string {
-  return githubDirTruncatedTextImpl();
-}
-
-/** 注入 GitHub 目录级 truncated 文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGithubDirTruncatedText(getter: (() => string) | null): void {
-  githubDirTruncatedTextImpl =
-    getter ??
-    (() =>
-      'GitHub tree listing incomplete: directory-level truncated (listing cut off, cannot continue)');
-}
-
-let githubBfsLimitTextImpl: () => string = () =>
-  `GitHub tree listing incomplete: BFS directory requests exceeded ${GITHUB_MAX_BFS_REQUESTS} (listing cut off, cannot continue)`;
-
-/** GitHub BFS 请求超限特征化文案（评审 minor ⑥ 修复：常量升注入缝）。 */
-export function githubBfsLimitText(): string {
-  return githubBfsLimitTextImpl();
-}
-
-/** 注入 GitHub BFS 超限文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGithubBfsLimitText(getter: (() => string) | null): void {
-  githubBfsLimitTextImpl =
-    getter ??
-    (() =>
-      `GitHub tree listing incomplete: BFS directory requests exceeded ${GITHUB_MAX_BFS_REQUESTS} (listing cut off, cannot continue)`);
-}
-
-let gitlabTruncatedTextImpl: () => string = () =>
-  `GitLab tree listing exceeds ${GITLAB_MAX_ENTRIES} entries (listing cut off, cannot continue)`;
-
-/** GitLab 树清单条目超限特征化文案（评审 minor ⑥ 修复：常量升注入缝）。 */
-export function gitlabTruncatedText(): string {
-  return gitlabTruncatedTextImpl();
-}
-
-/** 注入 GitLab 超限文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setGitlabTruncatedText(getter: (() => string) | null): void {
-  gitlabTruncatedTextImpl =
-    getter ??
-    (() =>
-      `GitLab tree listing exceeds ${GITLAB_MAX_ENTRIES} entries (listing cut off, cannot continue)`);
-}
+// ---------- 错误码（design 2026-11-28 T2/M21-M23）----------
+// 本文件错误面全部码上行：throw 点经 tree/errors.ts 的 gitError() 挂域码（GIT_ERROR_CODES
+// 单源），用户文案 = 双端 catalogs errors.git.* 键值经 setCodedErrorText 注入缝求值
+//（M22；apps/web mountsSync 装配注入）。原 16 条 setXxxText 文案注入缝（9 评审基线 +
+// 3 截断/超限升缝 + 4 响应形态异常缝）产出只喂 throw 链（rg 全仓调用点判定），按
+// M23 废除——setter、装配行（mountsSync.ts）与旧目录键（mounts.err.*）同步清理，
+// 消除 setter 与 code 双通道并存的漂移源。缺省 message = code（无缝路径降级可见）。
 
 // ---------- 归一与 storeId ----------
 
@@ -420,8 +172,9 @@ async function errorSnippet(res: Response): Promise<string> {
 
 /**
  * git API 非 2xx 特征化判定（directS3 ensureOk 语义 + git 错误族）：限速优先
- *（429，或 403 且 x-ratelimit-remaining===0——GitHub 匿名 60/h 形态）→ 401 →
- * authHint → 404 → 共用 notFoundHint → 其余 httpFailed + 采样体 ≤512 字符。
+ *（429，或 403 且 x-ratelimit-remaining===0——GitHub 匿名 60/h 形态）→ 401 认证
+ * 码 → 404 共用 notFound 码 → 其余 httpFailed 码 + 采样体 ≤512 字符（码域见
+ * tree/errors.ts，文案 = catalogs errors.git.* 经缝求值）。
  */
 async function ensureGitOk(res: Response, platform: 'github' | 'gitlab'): Promise<void> {
   if (res.status >= 200 && res.status < 300) return;
@@ -429,19 +182,23 @@ async function ensureGitOk(res: Response, platform: 'github' | 'gitlab'): Promis
     res.status === 429 ||
     (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0');
   if (rateLimited) {
-    throw new Error(platform === 'github' ? githubRateLimitText() : gitlabRateLimitText());
+    throw gitError(platform === 'github' ? 'git.rate-limited-github' : 'git.rate-limited-gitlab');
   }
-  const failed = platform === 'github' ? githubHttpFailedText : gitlabHttpFailedText;
   if (res.status === 401) {
-    throw new Error(
-      failed(res.status, platform === 'github' ? githubAuthHintText() : gitlabAuthHintText())
-    );
+    throw gitError(platform === 'github' ? 'git.auth-failed-github' : 'git.auth-failed-gitlab', {
+      status: res.status
+    });
   }
   if (res.status === 404) {
-    throw new Error(failed(res.status, gitNotFoundHintText()));
+    throw gitError(platform === 'github' ? 'git.not-found-github' : 'git.not-found-gitlab', {
+      status: res.status
+    });
   }
   const snippet = await errorSnippet(res);
-  throw new Error(failed(res.status, snippet !== '' ? ` ${snippet}` : ''));
+  throw gitError(platform === 'github' ? 'git.http-failed-github' : 'git.http-failed-gitlab', {
+    status: res.status,
+    detail: snippet !== '' ? ` ${snippet}` : ''
+  });
 }
 
 /** GitHub 请求头：PAT 走 Bearer（raw 域同样接受）/ 匿名空（spec §3.1）。 */
@@ -530,12 +287,12 @@ async function gitlabResolveProjectId(
   const res = await rawFetch(
     `${host}/api/v4/projects/${encodeURIComponent(project)}`,
     { headers: gitlabHeaders(token), signal },
-    gitlabCorsFailureText()
+    gitError('git.gitlab-cors-failure')
   );
   await ensureGitOk(res, 'gitlab');
   const data = (await res.json()) as GitlabProjectResponse;
   if (typeof data.id !== 'number') {
-    throw new Error(gitlabProjectIdMissingText(project));
+    throw gitError('git.gitlab-project-id-missing', { project });
   }
   return data.id;
 }
@@ -576,18 +333,18 @@ async function githubResolveRef(
   const res = await rawFetch(
     `${GITHUB_API}/repos/${owner}/${repo}/commits/${ref}`,
     { headers: githubHeaders(token), signal },
-    githubCorsFailureText()
+    gitError('git.github-cors-failure')
   );
   await ensureGitOk(res, 'github');
   const data = (await res.json()) as GithubCommitResponse;
   const sha = typeof data.sha === 'string' ? data.sha : '';
   if (sha === '') {
-    throw new Error(githubCommitShaMissingText(ref));
+    throw gitError('git.github-commit-sha-missing', { ref });
   }
   return sha;
 }
 
-/** GitHub git/trees 请求（recursive 可选；cors 特征化走 githubCorsFailureText）。 */
+/** GitHub git/trees 请求（recursive 可选；cors 特征化走 git.github-cors-failure 码）。 */
 async function githubFetchTree(
   owner: string,
   repo: string,
@@ -602,16 +359,10 @@ async function githubFetchTree(
   const res = await rawFetch(
     url,
     { headers: githubHeaders(token), signal },
-    githubCorsFailureText()
+    gitError('git.github-cors-failure')
   );
   await ensureGitOk(res, 'github');
   return (await res.json()) as GithubTreeResponse;
-}
-
-/** GitHub 404 合成文案（下钻段缺失/非 tree/清单无该 path——语义 404 与真实
- *  HTTP 404 同串，单缝注入）。 */
-function githubNotFoundText(): string {
-  return githubHttpFailedText(404, gitNotFoundHintText());
 }
 
 /**
@@ -633,11 +384,11 @@ async function githubDrillSubtree(
   for (const seg of mountPrefix.replace(/\/+$/, '').split('/')) {
     const t = await githubFetchTree(owner, repo, sha, false, token, signal);
     if (t.truncated === true) {
-      throw new Error(githubDirTruncatedText());
+      throw gitError('git.github-dir-truncated');
     }
     const entry = (t.tree ?? []).find((e) => e.path === seg);
     if (entry === undefined || entry.type !== 'tree' || typeof entry.sha !== 'string') {
-      throw new Error(githubNotFoundText());
+      throw gitError('git.not-found-github', { status: 404 });
     }
     sha = entry.sha;
   }
@@ -665,13 +416,11 @@ async function githubBfsCollect(
     const { sha, dir } = queue.shift() as { sha: string; dir: string };
     requests += 1;
     if (requests > GITHUB_MAX_BFS_REQUESTS) {
-      throw new Error(githubBfsLimitText());
+      throw gitError('git.github-bfs-limit');
     }
     const t = await githubFetchTree(owner, repo, sha, false, token, signal);
     if (t.truncated === true) {
-      throw new Error(
-        githubDirTruncatedText()
-      );
+      throw gitError('git.github-dir-truncated');
     }
     for (const e of t.tree ?? []) {
       if (typeof e.path !== 'string') continue;
@@ -847,7 +596,7 @@ export function createGithubDirectStore(cfg: GithubDirectConfig): DirectStore {
       const repoPath = `${mountPrefix}${rel}`;
       const entry = currentManifest.find((e) => e.path === repoPath);
       if (entry === undefined) {
-        throw new Error(githubNotFoundText());
+        throw gitError('git.not-found-github', { status: 404 });
       }
       // raw 优先：ref 槽取解析后 sha（清单/内容同代际，Errata ④）；path 逐段
       // encodeURIComponent（corpus fetchRaw :177 同款——'#'/空格不改 URL 语义）
@@ -858,7 +607,7 @@ export function createGithubDirectStore(cfg: GithubDirectConfig): DirectStore {
       const res = await rawFetch(
         rawUrl,
         { headers: githubHeaders(token), signal: readOpts?.signal },
-        githubCorsFailureText()
+        gitError('git.github-cors-failure')
       );
       // raw 响应判定：限速优先（429 / 403+remaining:0——限速下兜底无意义）→
       // 401/403/404 全走 blobs 兜底 → 其余 ensureGitOk。404 进兜底（评审 important
@@ -871,7 +620,7 @@ export function createGithubDirectStore(cfg: GithubDirectConfig): DirectStore {
         res.status === 429 ||
         (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0')
       ) {
-        throw new Error(githubRateLimitText());
+        throw gitError('git.rate-limited-github');
       }
       if (res.status === 401 || res.status === 403 || res.status === 404) {
         // 兜底 git/blobs（Bearer 标准契约；blob sha 清单在手零额外寻址）：
@@ -879,7 +628,7 @@ export function createGithubDirectStore(cfg: GithubDirectConfig): DirectStore {
         const bres = await rawFetch(
           `${GITHUB_API}/repos/${owner}/${repo}/git/blobs/${entry.sha}`,
           { headers: githubHeaders(token), signal: readOpts?.signal },
-          githubCorsFailureText()
+          gitError('git.github-cors-failure')
         );
         await ensureGitOk(bres, 'github');
         const data = (await bres.json()) as { content?: unknown };
@@ -941,12 +690,12 @@ export function createGitlabDirectStore(cfg: GitlabDirectConfig): DirectStore {
       const res = await rawFetch(
         url,
         { headers: gitlabHeaders(token), signal },
-        gitlabCorsFailureText()
+        gitError('git.gitlab-cors-failure')
       );
       await ensureGitOk(res, 'gitlab');
       const batch = (await res.json()) as GitlabTreeItem[];
       if (!Array.isArray(batch)) {
-        throw new Error(gitlabTreeNotArrayText());
+        throw gitError('git.gitlab-tree-not-array');
       }
       for (const e of batch) {
         // 上限按**条目总数**计（blob + tree）——评审 minor：此前只计 blob，tree 条目
@@ -966,7 +715,7 @@ export function createGitlabDirectStore(cfg: GitlabDirectConfig): DirectStore {
       const hasMore = next !== null || batch.length === GITLAB_PER_PAGE;
       if (!hasMore) break;
       if (seenEntries >= GITLAB_MAX_ENTRIES) {
-        throw new Error(gitlabTruncatedText());
+        throw gitError('git.gitlab-truncated');
       }
       url = next ?? gitlabTreeUrl(host, pid, ref, mountPrefix, page + 1);
     }
@@ -1007,7 +756,7 @@ export function createGitlabDirectStore(cfg: GitlabDirectConfig): DirectStore {
       const res = await rawFetch(
         url,
         { headers: gitlabHeaders(token), signal: readOpts?.signal },
-        gitlabCorsFailureText()
+        gitError('git.gitlab-cors-failure')
       );
       await ensureGitOk(res, 'gitlab');
       return new Uint8Array(await res.arrayBuffer());
@@ -1058,18 +807,18 @@ export async function probeGitlabDirect(cfg: GitlabDirectConfig): Promise<GitPro
   const commitRes = await rawFetch(
     `${host}/api/v4/projects/${pid}/repository/commits/${encodeURIComponent(ref)}`,
     { headers: gitlabHeaders(token) },
-    gitlabCorsFailureText()
+    gitError('git.gitlab-cors-failure')
   );
   await ensureGitOk(commitRes, 'gitlab');
   const commitData = (await commitRes.json()) as GitlabCommitResponse;
   const sha = typeof commitData.id === 'string' ? commitData.id : '';
   if (sha === '') {
-    throw new Error(gitlabCommitIdMissingText(ref));
+    throw gitError('git.gitlab-commit-id-missing', { ref });
   }
   const treeRes = await rawFetch(
     gitlabTreeUrl(host, pid, ref, mountPrefix),
     { headers: gitlabHeaders(token) },
-    gitlabCorsFailureText()
+    gitError('git.gitlab-cors-failure')
   );
   await ensureGitOk(treeRes, 'gitlab');
   const items = (await treeRes.json()) as GitlabTreeItem[];

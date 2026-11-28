@@ -1,6 +1,7 @@
 import type { ByteRange, TreeStore, TreeNode } from '../types';
 import { anySignal } from './signals';
 import { hash8 } from './singleFile';
+import { davError, s3Error } from './errors';
 import { naturalCompare } from './localFiles';
 
 /**
@@ -70,188 +71,14 @@ const ERROR_BODY_SNIPPET = 512;
 /** 请求超时（RemoteStore.request 30s 同款对齐）。 */
 const REQUEST_TIMEOUT_MS = 30_000;
 
-// ---------- 错误特征化文案注入缝（i18n Task 8，dispatch/errors.ts
-// setRenderFailedText 先例）：本包保持零 i18n 依赖（依赖方向 apps/web → core
-// 不反转），apps/web 装配时（mountsSync.ts）注入目录 getter——错误抛出时刻现取
-// 当下 locale。缺省英文供包内独立消费（无人注入面；apps/web 恒注入故直连错误
-// 面恒走目录 zh 值=原值逐字节）。可变态私有、经稳定访问函数导出（directDav
-// 同消费），避免可变导出面。 ----------
-
-let webCryptoMissingText: () => string = () =>
-  'WebCrypto unavailable: S3 direct signing requires HTTPS or a localhost environment';
-
-/** WebCrypto 缺失文案（apps/web 恒注入故恒走目录；包独立消费回落英文缺省）。 */
-export function s3WebCryptoMissingText(): string {
-  return webCryptoMissingText();
-}
-
-/** 注入 WebCrypto 缺失文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setS3WebCryptoMissingText(getter: (() => string) | null): void {
-  webCryptoMissingText = getter ?? (() => 'WebCrypto unavailable: S3 direct signing requires HTTPS or a localhost environment');
-}
-
-let s3CorsFailureTextImpl: () => string = () =>
-  'S3 direct mount failed: bucket CORS not configured or network unreachable';
-
-/** S3 CORS 特征化文案（注入缝消费面同上）。 */
-export function s3CorsFailureText(): string {
-  return s3CorsFailureTextImpl();
-}
-
-/** 注入 S3 CORS 特征化文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setS3CorsFailureText(getter: (() => string) | null): void {
-  s3CorsFailureTextImpl = getter ?? (() => 'S3 direct mount failed: bucket CORS not configured or network unreachable');
-}
-
-const S3_VIRTUAL_HOST_IP_DEFAULT = (endpoint: string, bucket: string): string =>
-  `S3 virtual-host addressing is not supported for IP endpoints: ${endpoint} (bucket ${bucket}) — use path-style addressing`;
-
-let s3VirtualHostIpTextImpl: (endpoint: string, bucket: string) => string = S3_VIRTUAL_HOST_IP_DEFAULT;
-
-/**
- * S3 virtual-host 寻址遇 IP 型 endpoint 的错误文案（注入缝消费面同上）。
- * 与 s3CorsFailureText **语义不同**：本错误是寻址配置错误（请求从未发出，
- * bucketBase 构造 URL 阶段即抛），CORS 文案说的是「CORS 未配置 / 网络不可达」
- * ——复用会把「endpoint 形态不支持」误报成「CORS 没配」（本缺陷要消除的误导）。
- */
-export function s3VirtualHostIpText(endpoint: string, bucket: string): string {
-  return s3VirtualHostIpTextImpl(endpoint, bucket);
-}
-
-/** 注入 S3 virtual-host IP 型 endpoint 错误文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setS3VirtualHostIpText(getter: ((endpoint: string, bucket: string) => string) | null): void {
-  s3VirtualHostIpTextImpl = getter ?? S3_VIRTUAL_HOST_IP_DEFAULT;
-}
-
-const S3_VIRTUAL_HOST_INVALID_DEFAULT = (endpoint: string, bucket: string): string =>
-  `S3 virtual-host addressing is misconfigured: ${endpoint} (bucket ${bucket}) — the bucket-qualified URL is invalid; use path-style addressing`;
-
-let s3VirtualHostInvalidTextImpl: (endpoint: string, bucket: string) => string = S3_VIRTUAL_HOST_INVALID_DEFAULT;
-
-/**
- * S3 virtual-host 寻址构造出的 URL 非法的错误文案（注入缝消费面同上）。
- * 与 s3VirtualHostIpText 分家：后者是「endpoint 本身是 IP 字面量」这一形态的
- * 专属诊断；本文案覆盖其余「`{bucket}.{authority}` 拼不出合法 URL」的形态
- * （越界数字段 `999.1.1.1` / 十六进制段 `0x7f.0.0.1` / 尾点 `127.0.0.1.` /
- * 末段为数字的主机名 `s3.internal.1` 等——URL 解析器判非法主机名 → fetch 入口
- * 抛 TypeError → 被 rawFetch 的 catch 特征化成「CORS 未配置」泛化文案）。
- * 与 s3CorsFailureText 同样**语义不同**：请求从未发出，与 CORS 无关。
- */
-export function s3VirtualHostInvalidText(endpoint: string, bucket: string): string {
-  return s3VirtualHostInvalidTextImpl(endpoint, bucket);
-}
-
-/** 注入 S3 virtual-host 主机名非法错误文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setS3VirtualHostInvalidText(getter: ((endpoint: string, bucket: string) => string) | null): void {
-  s3VirtualHostInvalidTextImpl = getter ?? S3_VIRTUAL_HOST_INVALID_DEFAULT;
-}
-
-const S3_TRUNCATED_DEFAULT = (): string =>
-  'S3 listing truncated: server reported more results but provided no continuation token (listing incomplete, cannot continue)';
-
-let s3TruncatedTextImpl: () => string = S3_TRUNCATED_DEFAULT;
-
-/**
- * S3 清单截断（服务端 `IsTruncated=true` 却未下发续传 token）文案。
- *
- * 语义：**清单不完整且无法继续**（红线「绝不静默截断」）——此前的静默 `break`
- * 只给半份清单，用户无从分辨「目录就这么多」与「服务端没给完」。与
- * s3PaginationLimitText（页数超限）**形态统一**：两者都抛明确错误、整份清单丢弃。
- */
-export function s3TruncatedText(): string {
-  return s3TruncatedTextImpl();
-}
-
-/** 注入 S3 清单截断文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setS3TruncatedText(getter: (() => string) | null): void {
-  s3TruncatedTextImpl = getter ?? S3_TRUNCATED_DEFAULT;
-}
-
-const S3_PAGINATION_LIMIT_DEFAULT = (max: number): string => `s3 list: pagination exceeded ${max} pages`;
-
-let s3PaginationLimitTextImpl: (max: number) => string = S3_PAGINATION_LIMIT_DEFAULT;
-
-/**
- * S3 列表分页页数超限文案（`max` = 页数上限常量）。此前是模块内硬编码英文
- * （`directS3.ts` 唯一未缝化的目标类错误）——升缝后 apps/web 恒注入目录值，
- * 包独立消费回落英文缺省。
- */
-export function s3PaginationLimitText(max: number): string {
-  return s3PaginationLimitTextImpl(max);
-}
-
-/** 注入 S3 分页页数超限文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setS3PaginationLimitText(getter: ((max: number) => string) | null): void {
-  s3PaginationLimitTextImpl = getter ?? S3_PAGINATION_LIMIT_DEFAULT;
-}
-
-let directTimeoutTextImpl: (url: string) => string = (url) => `Direct request timed out (30s): ${url}`;
-
-/** 直连超时文案（注入缝消费面同上）。 */
-export function directTimeoutText(url: string): string {
-  return directTimeoutTextImpl(url);
-}
-
-/** 注入直连超时文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setDirectTimeoutText(getter: ((url: string) => string) | null): void {
-  directTimeoutTextImpl = getter ?? ((url) => `Direct request timed out (30s): ${url}`);
-}
-
-let httpFailedTextImpl: (label: string, status: number, detail: string) => string = (label, status, detail) =>
-  `${label} request failed: HTTP ${status}${detail}`;
-
-/** HTTP 非 2xx 错误文案（S3 面，label 传 'S3'；detail 为调用方拼好的附加段——
- * 采样体；注入缝消费面同上）。 */
-export function httpFailedText(label: string, status: number, detail: string): string {
-  return httpFailedTextImpl(label, status, detail);
-}
-
-/** 注入 HTTP 非 2xx 错误文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setHttpFailedText(getter: ((label: string, status: number, detail: string) => string) | null): void {
-  httpFailedTextImpl =
-    getter ?? ((label, status, detail) => `${label} request failed: HTTP ${status}${detail}`);
-}
-
-let davHttpFailedTextImpl: (status: number, detail: string) => string = (status, detail) =>
-  `WebDAV request failed: HTTP ${status}${detail}`;
-
-/** WebDAV HTTP 非 2xx 错误文案（独立缝——i18n 评审 I-1：原与 S3 共用 {label}
- * 模板会把 zh 串「WebDAV 请求失败」的词间空格丢进 label 拼合，尾随空格 label 又
- * 使 en 模板渲染双空格；S3/DAV 拆独立键两侧均逐字节。detail 为调用方拼好的
- * 附加段——认证提示/采样体）。 */
-export function davHttpFailedText(status: number, detail: string): string {
-  return davHttpFailedTextImpl(status, detail);
-}
-
-/** 注入 WebDAV HTTP 非 2xx 错误文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setDavHttpFailedText(getter: ((status: number, detail: string) => string) | null): void {
-  davHttpFailedTextImpl = getter ?? ((status, detail) => `WebDAV request failed: HTTP ${status}${detail}`);
-}
-
-let davCorsFailureTextImpl: () => string = () =>
-  'WebDAV direct mount failed: server CORS not configured or network unreachable';
-
-/** WebDAV CORS 特征化文案（注入缝消费面同上）。 */
-export function davCorsFailureText(): string {
-  return davCorsFailureTextImpl();
-}
-
-/** 注入 WebDAV CORS 特征化文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setDavCorsFailureText(getter: (() => string) | null): void {
-  davCorsFailureTextImpl = getter ?? (() => 'WebDAV direct mount failed: server CORS not configured or network unreachable');
-}
-
-let davAuthHintTextImpl: () => string = () => ' (authentication failed: check username/password)';
-
-/** WebDAV 401 认证提示文案（注入缝消费面同上）。 */
-export function davAuthHintText(): string {
-  return davAuthHintTextImpl();
-}
-
-/** 注入 WebDAV 401 认证提示文案 getter（apps/web 装配点消费；传 null 恢复缺省）。 */
-export function setDavAuthHintText(getter: (() => string) | null): void {
-  davAuthHintTextImpl = getter ?? (() => ' (authentication failed: check username/password)');
-}
+// ---------- 错误码（design 2026-11-28 T2/M21-M23）----------
+// 本文件（含 directDav 同消费）错误面全部码上行：throw 点经 tree/errors.ts 的
+// s3Error()/davError() 挂域码（S3_ERROR_CODES / DAV_ERROR_CODES 单源），用户文案 =
+// 双端 catalogs errors.s3.* / errors.dav.* 键值经 setCodedErrorText 注入缝求值
+// （M22；apps/web mountsSync 装配注入）。原 11 条 setXxxText 文案注入缝（S3 8 + dav
+// 3，directDav 经本文件导出面消费）产出只喂 throw 链（rg 全仓调用点判定），按 M23
+// 废除——setter、装配行（mountsSync.ts）与旧目录键（mounts.err.*）同步清理。缺省
+// message = code（无缝路径降级可见）。
 
 // ---------- WebCrypto 原语（懒取 globalThis.crypto：测试可注入，http 非
 // 安全上下文浏览器无 subtle 时报错面收敛在签名入口） ----------
@@ -259,7 +86,7 @@ export function setDavAuthHintText(getter: (() => string) | null): void {
 function subtle(): SubtleCrypto {
   const s = globalThis.crypto?.subtle;
   if (!s) {
-    throw new Error(s3WebCryptoMissingText());
+    throw s3Error('s3.webcrypto-missing');
   }
   return s;
 }
@@ -675,18 +502,20 @@ async function signedFetch(
     region: opts.region,
     extraHeaders: opts.extraHeaders
   });
-  return rawFetch(url, { headers, signal: opts.signal }, s3CorsFailureText());
+  return rawFetch(url, { headers, signal: opts.signal }, s3Error('s3.cors-failure'));
 }
 
 /**
  * raw fetch 包装：30s 超时与调用方 signal 合并（RemoteStore.request 同款形态）；
- * fetch 网络层 TypeError（CORS 拦截/不可达特征）特征化为直连错误；超时与
+ * fetch 网络层 TypeError（CORS 拦截/不可达特征）特征化为直连错误——错误由调用方
+ * 以码构造传入（s3/git/dav 各自域码，T2 起码上行）；超时统一 s3.direct-timeout 码
+ *（s3/dav/git 直连族共享传输面，码落 directS3 传输模块所属 s3 域）；超时与
  * AbortError（取消）原样透传。
  */
 export async function rawFetch(
   url: string,
   init: { headers?: Record<string, string>; method?: string; body?: string; signal?: AbortSignal },
-  corsMessage: string
+  corsError: Error
 ): Promise<Response> {
   const timeoutSignal =
     typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined;
@@ -698,10 +527,10 @@ export async function rawFetch(
     return await fetch(url, { ...init, signal: merged });
   } catch (err) {
     if (err instanceof Error && err.name === 'TimeoutError') {
-      throw new Error(directTimeoutText(url), { cause: err });
+      throw s3Error('s3.direct-timeout', { url }, err);
     }
     if (err instanceof TypeError) {
-      throw new Error(corsMessage, { cause: err });
+      throw Object.assign(corsError, { cause: err });
     }
     throw err;
   }
@@ -716,7 +545,7 @@ async function ensureOk(res: Response, label: string): Promise<void> {
   } catch {
     // 错误体不可读：只用状态码
   }
-  throw new Error(httpFailedText(label, res.status, snippet !== '' ? ` ${snippet}` : ''));
+  throw s3Error('s3.http-failed', { label, status: res.status, detail: snippet !== '' ? ` ${snippet}` : '' });
 }
 
 /**
@@ -772,12 +601,12 @@ export function createS3DirectStore(cfg: S3DirectConfig, opts?: S3DirectOptions)
   function bucketBase(): string {
     if (pathStyle) return `${endpoint}/${bucket}`;
     if (isIpAuthority(endpoint)) {
-      throw new Error(s3VirtualHostIpText(endpoint, bucket));
+      throw s3Error('s3.virtual-host-ip', { endpoint, bucket });
     }
     const [scheme, authority] = splitSchemeAuthority(endpoint);
     const vhost = `${scheme}://${bucket}.${authority}`;
     if (!isValidVhostUrl(vhost)) {
-      throw new Error(s3VirtualHostInvalidText(endpoint, bucket));
+      throw s3Error('s3.virtual-host-invalid', { endpoint, bucket });
     }
     return vhost;
   }
@@ -818,7 +647,7 @@ export function createS3DirectStore(cfg: S3DirectConfig, opts?: S3DirectOptions)
       let token: string | undefined;
       for (let pages = 1; ; pages++) {
         if (pages > MAX_LIST_PAGES) {
-          throw new Error(s3PaginationLimitText(MAX_LIST_PAGES));
+          throw s3Error('s3.pagination-limit', { max: MAX_LIST_PAGES });
         }
         const page = await listPage(prefix, token);
         for (const f of page.files) {
@@ -847,7 +676,7 @@ export function createS3DirectStore(cfg: S3DirectConfig, opts?: S3DirectOptions)
         } else {
           // 截断但无续传 token（病态服务端形态）：**抛明确错误**，不静默半份清单
           // （红线「绝不静默截断」）——与页数超限形态统一：整份清单丢弃、报错。
-          throw new Error(s3TruncatedText());
+          throw s3Error('s3.truncated');
         }
       }
       // 呈现序与 RemoteStore（服务端排序）一致：目录优先 + 自然序

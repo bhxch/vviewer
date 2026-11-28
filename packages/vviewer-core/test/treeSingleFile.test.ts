@@ -1,6 +1,19 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createSingleFileStore } from '../src/tree/singleFile';
 import { createUrlStore } from '../src/tree/singleFile';
+import { isTreeError, type TreeErrorCode } from '../src/tree/errors';
+
+/** rejects 取域码 helper（T2：树域错误身份 = 域码）。 */
+async function rejectTreeCode(p: Promise<unknown>): Promise<TreeErrorCode> {
+  const err: unknown = await p.then(
+    () => {
+      throw new Error('expected rejection');
+    },
+    (e: unknown) => e
+  );
+  if (!isTreeError(err)) throw new Error(`not a tree coded error: ${String(err)}`);
+  return err.code;
+}
 
 describe('createSingleFileStore', () => {
   it('reads file bytes and lists single root node', async () => {
@@ -16,9 +29,11 @@ describe('createSingleFileStore', () => {
     expect(await store.read('a.bin')).toEqual(new Uint8Array([1, 2, 3]));
   });
 
-  it('rejects unknown path', async () => {
+  it('rejects unknown path（T2 码上行：tree.unknown-path + params.path）', async () => {
     const store = createSingleFileStore(new File([new Uint8Array([1])], 'a.bin'));
-    await expect(store.read('b.bin')).rejects.toThrow('未知路径: b.bin');
+    const err: unknown = await store.read('b.bin').then(() => null, (e: unknown) => e);
+    expect(isTreeError(err) && err.code).toBe('tree.unknown-path');
+    expect(isTreeError(err) && err.params?.path).toBe('b.bin');
   });
 
   it('signal 预先 aborted → 入口立即 reject（取消统一 DOMException AbortError）', async () => {
@@ -72,7 +87,9 @@ describe('createUrlStore', () => {
       }))
     );
     const store = createUrlStore('https://example.com/missing.txt');
-    await expect(store.read('missing.txt')).rejects.toThrow('HTTP 404');
+    const err: unknown = await store.read('missing.txt').then(() => null, (e: unknown) => e);
+    expect(isTreeError(err) && err.code).toBe('tree.http-fetch-failed');
+    expect(isTreeError(err) && err.params?.status).toBe(404);
   });
 
   it('rejects 200 text/html fallback for non-html name (BUG-29)', async () => {
@@ -86,9 +103,9 @@ describe('createUrlStore', () => {
     }));
     vi.stubGlobal('fetch', fetchMock);
     const store = createUrlStore('https://example.com/samples/m1/hello.js');
-    await expect(store.read('hello.js')).rejects.toThrow('疑似目录或 404 页面');
+    expect(await rejectTreeCode(store.read('hello.js'))).toBe('tree.html-fallback');
     // 失败尝试不留缓存：同 store 后续重试仍重新 fetch
-    await expect(store.read('hello.js')).rejects.toThrow('疑似目录或 404 页面');
+    expect(await rejectTreeCode(store.read('hello.js'))).toBe('tree.html-fallback');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

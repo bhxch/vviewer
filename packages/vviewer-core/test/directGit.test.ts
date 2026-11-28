@@ -7,41 +7,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createGithubDirectStore,
   createGitlabDirectStore,
-  githubAuthHintText,
-  githubBfsLimitText,
-  githubCorsFailureText,
   githubDirectStoreId,
-  githubDirTruncatedText,
-  githubHttpFailedText,
-  githubRateLimitText,
-  gitlabAuthHintText,
-  gitlabCorsFailureText,
   gitlabDirectStoreId,
-  gitlabHttpFailedText,
-  gitlabRateLimitText,
-  gitlabTruncatedText,
-  gitNotFoundHintText,
   probeGithubDirect,
   probeGitlabDirect,
-  setGithubAuthHintText,
-  setGithubBfsLimitText,
-  setGithubCorsFailureText,
-  setGithubDirTruncatedText,
-  setGithubHttpFailedText,
-  setGithubRateLimitText,
-  setGitlabAuthHintText,
-  setGitlabCorsFailureText,
-  setGitlabHttpFailedText,
-  setGitlabRateLimitText,
-  setGitlabTruncatedText,
-  setGitlabProjectIdMissingText,
-  setGithubCommitShaMissingText,
-  setGitlabTreeNotArrayText,
-  setGitlabCommitIdMissingText,
-  setGitNotFoundHintText,
   type GitlabDirectConfig,
   type GithubDirectConfig
 } from '../src/tree/directGit';
+import { isGitError, type GitErrorCode } from '../src/tree/errors';
+
+/** rejects 取域码 helper（T2：seam 废除后错误身份 = 域码而非注入文案）。
+ *  非 git 有码 Error 即断言失败（码上行纪律：树直连错误面全部挂码）。 */
+async function rejectsCode(p: Promise<unknown>): Promise<GitErrorCode> {
+  const err: unknown = await p.then(
+    () => {
+      throw new Error('expected rejection');
+    },
+    (e: unknown) => e
+  );
+  if (!isGitError(err)) throw new Error(`not a git coded error: ${String(err)}`);
+  return err.code;
+}
 
 // ---------- 响应桩（directS3.test.ts 先例形态） ----------
 
@@ -88,29 +74,9 @@ function calledUrls(fn: ReturnType<typeof vi.fn>): string[] {
   return fn.mock.calls.map((c) => String(c[0]));
 }
 
-// ---------- 缝恢复 + fetch 解 stub（用例间隔离） ----------
-
-const ALL_SETTERS = [
-  setGithubHttpFailedText,
-  setGitlabHttpFailedText,
-  setGithubAuthHintText,
-  setGitlabAuthHintText,
-  setGitNotFoundHintText,
-  setGithubRateLimitText,
-  setGitlabRateLimitText,
-  setGithubCorsFailureText,
-  setGitlabCorsFailureText,
-  setGithubDirTruncatedText,
-  setGithubBfsLimitText,
-  setGitlabTruncatedText,
-  setGitlabProjectIdMissingText,
-  setGithubCommitShaMissingText,
-  setGitlabTreeNotArrayText,
-  setGitlabCommitIdMissingText
-];
+// ---------- fetch 解 stub（用例间隔离；T2 起 seam 状态面已废除，无注入残留可清） ----------
 
 afterEach(() => {
-  for (const s of ALL_SETTERS) s(null);
   vi.unstubAllGlobals();
 });
 
@@ -180,68 +146,6 @@ describe('storeId（hash 输入不含凭据——快照恢复红线，Review Foc
     expect(githubDirectStoreId(GH)).not.toBe(githubDirectStoreId({ ...GH, ref: 'dev' }));
     expect(gitlabDirectStoreId(GL)).not.toBe(gitlabDirectStoreId({ ...GL, project: 'grp/other' }));
     expect(gitlabDirectStoreId(GL)).not.toBe(gitlabDirectStoreId({ ...GL, host: 'other.example.com' }));
-  });
-});
-
-describe('错误特征化注入缝（9 setter——directS3.ts:74-166 模式镜像）', () => {
-  it('githubHttpFailedText / gitlabHttpFailedText：缺省英文 + 注入 + 恢复缺省', () => {
-    expect(githubHttpFailedText(404, ' x')).toBe('GitHub request failed: HTTP 404 x');
-    expect(gitlabHttpFailedText(500, '')).toBe('GitLab request failed: HTTP 500');
-    setGithubHttpFailedText((status, detail) => `GH[${status}]${detail}`);
-    setGitlabHttpFailedText((status, detail) => `GL[${status}]${detail}`);
-    expect(githubHttpFailedText(500, '!')).toBe('GH[500]!');
-    expect(gitlabHttpFailedText(401, '!')).toBe('GL[401]!');
-    setGithubHttpFailedText(null);
-    setGitlabHttpFailedText(null);
-    expect(githubHttpFailedText(500, '!')).toBe('GitHub request failed: HTTP 500!');
-    expect(gitlabHttpFailedText(401, '')).toBe('GitLab request failed: HTTP 401');
-  });
-
-  it('githubAuthHintText / gitlabAuthHintText / gitNotFoundHintText：三缝独立注入恢复', () => {
-    expect(githubAuthHintText()).not.toBe('H1');
-    setGithubAuthHintText(() => 'H1');
-    setGitlabAuthHintText(() => 'H2');
-    setGitNotFoundHintText(() => 'H3');
-    expect(githubAuthHintText()).toBe('H1');
-    expect(gitlabAuthHintText()).toBe('H2');
-    expect(gitNotFoundHintText()).toBe('H3');
-    setGithubAuthHintText(null);
-    expect(githubAuthHintText()).not.toBe('H1');
-  });
-
-  it('限速双缝 + CORS 双缝：注入消费 + 恢复缺省', () => {
-    setGithubRateLimitText(() => 'GHRL');
-    setGitlabRateLimitText(() => 'GLRL');
-    setGithubCorsFailureText(() => 'GHCORS');
-    setGitlabCorsFailureText(() => 'GLCORS');
-    expect(githubRateLimitText()).toBe('GHRL');
-    expect(gitlabRateLimitText()).toBe('GLRL');
-    expect(githubCorsFailureText()).toBe('GHCORS');
-    expect(gitlabCorsFailureText()).toBe('GLCORS');
-    setGithubRateLimitText(null);
-    setGitlabCorsFailureText(null);
-    expect(githubRateLimitText()).not.toBe('GHRL');
-    expect(gitlabCorsFailureText()).not.toBe('GLCORS');
-    expect(gitlabRateLimitText()).toBe('GLRL'); // 未恢复的缝保持注入
-  });
-
-  it('截断三缝（评审 minor ⑥：常量升注入缝——en 缺省/注入/恢复缺省）', () => {
-    setGithubDirTruncatedText(() => 'GHDTRUNC');
-    setGithubBfsLimitText(() => 'GHBLIMIT');
-    setGitlabTruncatedText(() => 'GLTRUNC');
-    expect(githubDirTruncatedText()).toBe('GHDTRUNC');
-    expect(githubBfsLimitText()).toBe('GHBLIMIT');
-    expect(gitlabTruncatedText()).toBe('GLTRUNC');
-    setGithubDirTruncatedText(null);
-    setGithubBfsLimitText(null);
-    setGitlabTruncatedText(null);
-    expect(githubDirTruncatedText()).not.toBe('GHDTRUNC');
-    expect(githubBfsLimitText()).not.toBe('GHBLIMIT');
-    expect(gitlabTruncatedText()).not.toBe('GLTRUNC');
-    // 缺省英文含稳定判定片段（既有行为断言 /truncated/、/1000/、/20000/ 的锚基）
-    expect(githubDirTruncatedText()).toContain('truncated');
-    expect(githubBfsLimitText()).toContain('1000');
-    expect(gitlabTruncatedText()).toContain('20000');
   });
 });
 
@@ -389,8 +293,7 @@ describe('GitHub 清单链（ref 解析/recursive 清单/切片）', () => {
     expect(urls.filter((u) => u === `https://api.github.com/repos/octo/repo/git/trees/${GH_T_DOCS}`).length).toBe(1);
   });
 
-  it('目录级 truncated → throw 特征化文案（绝不静默截断）', async () => {
-    setGithubRateLimitText(() => 'GHRL');
+  it('目录级 truncated → throw 域码（绝不静默截断）', async () => {
     installFetch((url) => {
       if (url.includes('/commits/main')) return jsonResponse({ sha: GH_SHA });
       if (url.includes('?recursive=1')) {
@@ -399,10 +302,10 @@ describe('GitHub 清单链（ref 解析/recursive 清单/切片）', () => {
       return jsonResponse({ sha: 'x', truncated: true, tree: [] });
     });
     const store = githubStore();
-    await expect(store.listChildren('')).rejects.toThrow(/truncated/);
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.github-dir-truncated');
   });
 
-  it('BFS 请求超 1000 上限 → throw 超限文案（Review Focus 6）', async () => {
+  it('BFS 请求超 1000 上限 → throw 超限域码（Review Focus 6）', async () => {
     let depth = 0;
     installFetch((url) => {
       if (url.includes('/commits/main')) return jsonResponse({ sha: GH_SHA });
@@ -417,7 +320,7 @@ describe('GitHub 清单链（ref 解析/recursive 清单/切片）', () => {
       });
     });
     const store = githubStore();
-    await expect(store.listChildren('')).rejects.toThrow(/1000/);
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.github-bfs-limit');
   });
 });
 
@@ -490,7 +393,7 @@ describe('GitHub prefix 下钻（清单层：逐段取子树 sha——plan Task 
       return jsonResponse({ message: 'miss' }, 404);
     });
     const store = githubStore({ prefix: 'docs' });
-    await expect(store.listChildren('')).rejects.toThrow(/not found|HTTP 404/i);
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.not-found-github');
   });
 
   it('段非 tree（同名 blob）→ throw notFound（段类型不符即停）', async () => {
@@ -508,7 +411,7 @@ describe('GitHub prefix 下钻（清单层：逐段取子树 sha——plan Task 
       return jsonResponse({ message: 'miss' }, 404);
     });
     const store = githubStore({ prefix: 'docs' });
-    await expect(store.listChildren('')).rejects.toThrow(/not found|HTTP 404/i);
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.not-found-github');
   });
 
   it('下钻后路径回补：清单切片为挂载相对（剥 prefix），read 请求回补仓库相对路径（prefix + rel）', async () => {
@@ -622,26 +525,29 @@ describe('GitHub 内容通道（read 五态——验收锚 ⑥）', () => {
     expect(new TextDecoder().decode(r.bytes)).toBe('via blobs after raw 404');
   });
 
-  it('raw 404 → blobs 兜底也 404 → notFound 文案（双通道俱 404 收敛共用 404 缝）', async () => {
-    setGitNotFoundHintText(() => '（NF）');
-    await expect(
-      readWith(() => jsonResponse({ message: 'Not Found' }, 404), 'docs/guide.md')
-    ).rejects.toThrow(/HTTP 404（NF）/);
+  it('raw 404 → blobs 兜底也 404 → notFound 域码（双通道俱 404 收敛共用 404 码）', async () => {
+    expect(
+      await rejectsCode(readWith(() => jsonResponse({ message: 'Not Found' }, 404), 'docs/guide.md'))
+    ).toBe('git.not-found-github');
   });
 
-  it('raw 429 / raw 403+x-ratelimit-remaining:0 → 限速文案（限速优先于兜底）', async () => {
-    setGithubRateLimitText(() => 'GHRL');
-    await expect(
-      readWith(
-        (url) => (url.startsWith(RAW_BASE) ? jsonResponse({ message: 'rate limited' }, 429) : jsonResponse({ message: 'miss' }, 404)),
-        'docs/guide.md'
+  it('raw 429 / raw 403+x-ratelimit-remaining:0 → 限速域码（限速优先于兜底）', async () => {
+    expect(
+      await rejectsCode(
+        readWith(
+          (url) => (url.startsWith(RAW_BASE) ? jsonResponse({ message: 'rate limited' }, 429) : jsonResponse({ message: 'miss' }, 404)),
+          'docs/guide.md'
+        )
       )
-    ).rejects.toThrow('GHRL');
+    ).toBe('git.rate-limited-github');
     const r = await readWith(
       (url) => (url.startsWith(RAW_BASE) ? jsonResponse({ message: 'forbidden' }, 403, { 'x-ratelimit-remaining': '0' }) : jsonResponse({ message: 'miss' }, 404)),
       'docs/guide.md'
-    ).catch((e: Error) => e.message);
-    expect(r).toBe('GHRL');
+    ).then(
+      () => null,
+      (e: unknown) => e
+    );
+    expect(isGitError(r) && r.code).toBe('git.rate-limited-github');
   });
 
   it('raw 403 非限速形态 → 仍走 blobs 兜底（401/403 同兜底面）', async () => {
@@ -659,17 +565,15 @@ describe('GitHub 内容通道（read 五态——验收锚 ⑥）', () => {
     expect(new TextDecoder().decode(r.bytes)).toBe('via blobs after 403');
   });
 
-  it('fetch TypeError → CORS 特征化文案（rawFetch 注入缝消费）', async () => {
-    setGithubCorsFailureText(() => 'GHCORS');
+  it('fetch TypeError → CORS 特征化域码（rawFetch 码上行通道）', async () => {
     installFetch(() => {
       throw new TypeError('Failed to fetch');
     });
     const store = createGithubDirectStore({ owner: 'octo', repo: 'repo', ref: 'main', label: '样例仓' });
-    await expect(store.listChildren('')).rejects.toThrow('GHCORS');
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.github-cors-failure');
   });
 
-  it('清单无该 path → notFound 文案且零 raw 请求（快照一致性：内容只服务清单代际）', async () => {
-    setGitNotFoundHintText(() => '（NF）');
+  it('清单无该 path → notFound 域码且零 raw 请求（快照一致性：内容只服务清单代际）', async () => {
     let rawCalls = 0;
     const fn = installFetch((url) => {
       if (url === 'https://api.github.com/repos/octo/repo/commits/main') {
@@ -681,7 +585,7 @@ describe('GitHub 内容通道（read 五态——验收锚 ⑥）', () => {
     });
     const store = createGithubDirectStore({ owner: 'octo', repo: 'repo', ref: 'main', label: '样例仓' });
     await store.listChildren('');
-    await expect(store.read('missing.md')).rejects.toThrow(/（NF）/);
+    expect(await rejectsCode(store.read('missing.md'))).toBe('git.not-found-github');
     expect(rawCalls).toBe(0);
     expect(calledUrls(fn).some((u) => u.startsWith('https://raw.githubusercontent.com/'))).toBe(false);
   });
@@ -728,43 +632,26 @@ describe('GitLab 全链（清单分页/内容/错误族——验收锚 ⑦）', 
     });
   }
 
-  it('响应形态异常文案：包内缺省英文（en locale 不见中文——评审 minor：4 处中文硬编码退化为注入缝 + en 缺省）', async () => {
-    // ① GitLab 项目响应缺数字 id
+  it('响应形态异常 → 域码 + params 承载动态段（T2 码上行：原英文缺省/注入缝双双退场）', async () => {
+    // ① GitLab 项目响应缺数字 id（params.project 承载原插值段）
     installFetch((url) => {
       if (url === GL_PROJECT_URL) return jsonResponse({ id: 'not-a-number' });
       return jsonResponse({ message: 'miss' }, 404);
     });
-    await expect(gitlabStore().listChildren('')).rejects.toThrow(
-      'GitLab project response missing numeric id (project=group/repo)'
+    expect(await rejectsCode(gitlabStore().listChildren(''))).toBe('git.gitlab-project-id-missing');
+    // params 动态段锚（原注入断言 ZH-PROJECT(group/repo) 的 project 段承载）
+    const err: unknown = await gitlabStore().listChildren('').then(
+      () => null,
+      (e: unknown) => e
     );
-    // ② GitLab tree 响应非数组
+    expect(isGitError(err) && err.params?.project).toBe('group/repo');
+    // ② GitLab tree 响应非数组（无动态段）
     installFetch((url) => {
       if (url === GL_PROJECT_URL) return jsonResponse({ id: GL_PID });
       if (url.startsWith(GL_TREE_BASE)) return jsonResponse({ nope: true });
       return jsonResponse({ message: 'miss' }, 404);
     });
-    await expect(gitlabStore().listChildren('')).rejects.toThrow(
-      'GitLab tree API response is not an array'
-    );
-  });
-
-  it('响应形态异常文案：注入缝覆盖（apps/web 装配点注入目录 getter——setter 形态与既有 9 缝同款）', async () => {
-    setGitlabProjectIdMissingText((project) => `ZH-PROJECT(${project})`);
-    setGitlabTreeNotArrayText(() => 'ZH-TREE');
-    installFetch((url) => {
-      if (url === GL_PROJECT_URL) return jsonResponse({ id: 'not-a-number' });
-      return jsonResponse({ message: 'miss' }, 404);
-    });
-    await expect(gitlabStore().listChildren('')).rejects.toThrow('ZH-PROJECT(group/repo)');
-    installFetch((url) => {
-      if (url === GL_PROJECT_URL) return jsonResponse({ id: GL_PID });
-      if (url.startsWith(GL_TREE_BASE)) return jsonResponse({ nope: true });
-      return jsonResponse({ message: 'miss' }, 404);
-    });
-    await expect(gitlabStore().listChildren('')).rejects.toThrow('ZH-TREE');
-    // 恢复缺省（避免污染后续用例）
-    setGitlabProjectIdMissingText(null);
-    setGitlabTreeNotArrayText(null);
+    expect(await rejectsCode(gitlabStore().listChildren(''))).toBe('git.gitlab-tree-not-array');
   });
 
   it('项目解析一次缓存：两次根 listChildren 恰 1 次 /projects 请求 + tree 重拉 2 次（验收锚 ⑦）', async () => {
@@ -878,7 +765,7 @@ describe('GitLab 全链（清单分页/内容/错误族——验收锚 ⑦）', 
       return jsonResponse({ message: 'miss' }, 404);
     });
     const store = gitlabStore();
-    await expect(store.listChildren('')).rejects.toThrow(/20000/);
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.gitlab-truncated');
   });
 
   it('上限按条目总数计（blob + tree 同计——评审 minor：此前只计 blob，tree 条目被 skip 不计 → 实际拉取条目数可远超 2 万）', async () => {
@@ -899,7 +786,7 @@ describe('GitLab 全链（清单分页/内容/错误族——验收锚 ⑦）', 
       return jsonResponse({ message: 'miss' }, 404);
     });
     const store = gitlabStore();
-    await expect(store.listChildren('')).rejects.toThrow(/20000/);
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.gitlab-truncated');
     expect(pageN).toBe(200); // 200 页 × 100 条 = 2 万条目（半数 tree）→ 同样在 2 万处截断
   });
 
@@ -913,7 +800,7 @@ describe('GitLab 全链（清单分页/内容/错误族——验收锚 ⑦）', 
       return jsonResponse({ message: 'miss' }, 404);
     });
     const store = gitlabStore();
-    await expect(store.listChildren('')).rejects.toThrow(/20000/);
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.gitlab-truncated');
     expect(pageN).toBe(200); // 第 201 页未发（gate 即停）
   });
 
@@ -965,10 +852,7 @@ describe('GitLab 全链（清单分页/内容/错误族——验收锚 ⑦）', 
     expect(rawUrl).not.toContain('docs/api/x.md');
   });
 
-  it('错误族：401 → authHint / 404 → notFound / 429 → 限速（ensureGitOk 特征化）', async () => {
-    setGitlabAuthHintText(() => '（GLAUTH）');
-    setGitNotFoundHintText(() => '（NF）');
-    setGitlabRateLimitText(() => 'GLRL');
+  it('错误族：401 → 认证码 / 404 → notFound 码 / 429 → 限速码（ensureGitOk 特征化）', async () => {
     const statusMap: { mode?: number; headers?: Record<string, string> } = {};
     installProjectMock((url) => {
       if (url.startsWith(GL_TREE_BASE)) {
@@ -978,26 +862,25 @@ describe('GitLab 全链（清单分页/内容/错误族——验收锚 ⑦）', 
     });
     const store = gitlabStore();
     statusMap.mode = 401;
-    await expect(store.listChildren('')).rejects.toThrow(/HTTP 401（GLAUTH）/);
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.auth-failed-gitlab');
     statusMap.mode = 404;
-    await expect(store.listChildren('')).rejects.toThrow(/HTTP 404（NF）/);
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.not-found-gitlab');
     statusMap.mode = 429;
-    await expect(store.listChildren('')).rejects.toThrow('GLRL');
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.rate-limited-gitlab');
     statusMap.mode = 403;
     statusMap.headers = { 'x-ratelimit-remaining': '0' };
-    await expect(store.listChildren('')).rejects.toThrow('GLRL');
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.rate-limited-gitlab');
     statusMap.mode = 403;
     statusMap.headers = {};
-    await expect(store.listChildren('')).rejects.toThrow(/HTTP 403/);
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.http-failed-gitlab');
   });
 
-  it('fetch TypeError → GitLab CORS 特征化文案（自建实例放行提示）', async () => {
-    setGitlabCorsFailureText(() => 'GLCORS');
+  it('fetch TypeError → GitLab CORS 特征化域码（自建实例放行提示进目录值）', async () => {
     installFetch(() => {
       throw new TypeError('Failed to fetch');
     });
     const store = gitlabStore();
-    await expect(store.listChildren('')).rejects.toThrow('GLCORS');
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.gitlab-cors-failure');
   });
 });
 

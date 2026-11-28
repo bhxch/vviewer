@@ -2,6 +2,7 @@
   import type { TreeStore, TreeNode } from '@bhxch/vviewer-core';
   import { matchIconTheme } from '@bhxch/vviewer-highlight';
   import { showStatusNotice } from './openFlow.svelte';
+import { codedMessageOf } from './codedErrors';
   import Self from './TreeNodeRow.svelte';
   import FileIcon from './FileIcon.svelte';
   import { iconThemeState } from './iconTheme.svelte';
@@ -58,7 +59,9 @@
         console.error(`[vviewer] tree: failed to load directory ${node.path}`, err);
         // BUG-24：断网/服务器异常下展开未加载目录此前静默失败——复用既有状态栏
         // 一次性提示通道（与文件打开失败的错误卡片对照），保留 expanded 回滚
-        const message = err instanceof Error ? err.message : String(err);
+        // M39（design 2026-11-28）：message 槽存求值后译文（codedMessageOf——
+        // 有码走 errors.<code> 目录值，键缺/无码回落原提取链；zh 渲染零变化）
+        const message = codedMessageOf(err);
         showStatusNotice(t('tree.node.loadFailed', { name: node.name, message }));
         expanded = false; // 加载失败回滚展开态，避免出现空子树
       }

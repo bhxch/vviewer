@@ -9,11 +9,9 @@ import {
   parseTimestamp,
   percentDecode,
   rawFetch,
-  davCorsFailureText,
-  davAuthHintText,
-  davHttpFailedText,
   type DirectStore
 } from './directS3';
+import { davError } from './errors';
 
 /**
  * directDav.ts — WebDAV 直连 TreeStore（目录挂载 spec §4 阶段三，plan Task 1）。
@@ -157,7 +155,7 @@ export function createDavDirectStore(cfg: DavDirectConfig): DirectStore {
     return p === '' ? `${endpoint}/` : `${endpoint}/${encodeKeyPath(p)}`;
   }
 
-  /** 非 2xx → Error（401 附认证失败语义；服务端 ensure_status 同款口径）。 */
+  /** 非 2xx → 有码 Error（401 → dav.auth-failed；服务端 ensure_status 同款口径）。 */
   async function ensureDavOk(res: Response): Promise<void> {
     if (res.status >= 200 && res.status < 300) return;
     let snippet = '';
@@ -166,8 +164,12 @@ export function createDavDirectStore(cfg: DavDirectConfig): DirectStore {
     } catch {
       // 错误体不可读：只用状态码
     }
-    const auth = res.status === 401 ? davAuthHintText() : '';
-    throw new Error(davHttpFailedText(res.status, `${auth}${snippet !== '' ? ` ${snippet}` : ''}`));
+    // 401 单列 dav.auth-failed 码（zh 值内嵌认证提示文案——seam 废除后拼装进目录值，
+    // 与 http-failed 分键同由：detail 只装语言中立的采样体段）
+    throw davError(
+      res.status === 401 ? 'dav.auth-failed' : 'dav.http-failed',
+      { status: res.status, detail: snippet !== '' ? ` ${snippet}` : '' }
+    );
   }
 
   async function request(
@@ -177,7 +179,7 @@ export function createDavDirectStore(cfg: DavDirectConfig): DirectStore {
     body: string | undefined,
     signal?: AbortSignal
   ): Promise<Response> {
-    return rawFetch(url, { method, headers: { ...headers, authorization }, body, signal }, davCorsFailureText());
+    return rawFetch(url, { method, headers: { ...headers, authorization }, body, signal }, davError('dav.cors-failure'));
   }
 
   return {

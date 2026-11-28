@@ -1,5 +1,6 @@
 import type { TreeStore, TreeNode } from '../types';
 import { abortReadError } from '../dispatch/errors';
+import { treeError } from './errors';
 
 /** 自然排序：数字段按数值比较 */
 export function naturalCompare(a: string, b: string): number {
@@ -60,7 +61,7 @@ export function createLocalFilesStore(files: FileList | File[], label: string): 
       const f = (byDir.get(path.split('/').slice(0, -1).join('/') ?? '') ?? []).find(
         (x) => x.webkitRelativePath.split('/').slice(1).join('/') === path
       );
-      if (!f) throw new Error(`未知路径: ${path}`);
+      if (!f) throw treeError('tree.unknown-path', { path });
       // range 分支（spec §2.3）：end 含语义 → File.slice(start, end + 1)
       const r = opts?.range;
       const blob = r ? f.slice(r.start, r.end + 1) : f;

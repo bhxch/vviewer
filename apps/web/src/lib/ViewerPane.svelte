@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { RenderedInstance, TocEntry, ComputeWhere } from '@bhxch/vviewer-core';
-  import { getRemoteBase, showErrorCard, extractExtension, type ReadProgressEvent } from '@bhxch/vviewer-core';
+  import { getRemoteBase, showErrorCard, errorMessageOf, extractExtension, type ReadProgressEvent } from '@bhxch/vviewer-core';
   import { isAbortError, TREE_SITTER_MAX_BYTES } from '@bhxch/vviewer-render-text';
   import type { CodeEngine, CodeFileMeta, EngineNote } from '@bhxch/vviewer-render-text';
   import type { OutlineEntry } from '@bhxch/vviewer-highlight';
@@ -1123,7 +1123,11 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
         // no-op 实例分支同裁决；cancelled 面已覆盖 cleanup 先于 reject 的形态，
         // 此处补「abort 错误 + 未 cancelled」的显式静默面）
         if (cancelled || !host || isAbortError(err)) return;
-        const message = err instanceof Error ? err.message : String(err);
+        // T2/M22（design 2026-11-28）：读取失败卡片经翻译缝求值——store.read 抛出的
+        // 有码错误（tree 族码上行）在 head/probe 读窗口（dispatch try 外，不经
+        // DispatchReadError 包装）直达本 catch，err.message 裸显 code；errorMessageOf
+        // 有码走 errors.<code> 目录值、无码回落原提取链（zh 渲染零变化）
+        const message = errorMessageOf(err);
         live = showErrorCard(host, message, current.source);
         instance = live;
         // 失败态标记（评审 I-1）：lastRendererId 'error' = 错误卡片 tab 的既有标记

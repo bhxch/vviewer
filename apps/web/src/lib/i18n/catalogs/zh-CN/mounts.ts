@@ -188,46 +188,6 @@ export const messages = {
   'mounts.remote.treeTimeout': '服务器请求超时（30s）: {base}/api/tree',
   'mounts.remote.treeFailed': '服务器请求失败: HTTP {status}{detail}',
   'mounts.remote.treeJson': 'tree 响应不是有效 JSON',
-
-  // —— 直连错误特征化（core directS3/directDav 注入缝消费；core 缺省英文，
-  //   apps/web 恒注入故直连面恒走本目录——Task 7 setRenderFailedText 先例）——
-  'mounts.err.s3WebCrypto': 'WebCrypto 不可用：S3 直连签名需要 HTTPS 或 localhost 环境',
-  'mounts.err.s3Cors': 'S3 直连失败：bucket CORS 未配置或网络不可达',
-  'mounts.err.s3VirtualHostIp':
-    'S3 虚拟主机寻址不支持 IP 型 endpoint：{endpoint}（桶 {bucket}）——请改用路径式寻址',
-  'mounts.err.s3VirtualHostInvalid':
-    'S3 虚拟主机寻址配置错误：{endpoint}（桶 {bucket}）——桶名拼接后的地址不合法，请改用路径式寻址',
-  'mounts.err.s3Truncated': 'S3 列表被截断：服务端未下发续传令牌，清单不完整（已中止拉取）',
-  'mounts.err.s3PaginationLimit': 'S3 列表分页超过上限（{max} 页）',
-  'mounts.err.directTimeout': '直连请求超时（30s）: {url}',
-  'mounts.err.httpFailed': '{label}请求失败: HTTP {status}{detail}',
-  'mounts.err.davHttpFailed': 'WebDAV 请求失败: HTTP {status}{detail}',
-  'mounts.err.davCors': 'WebDAV 直连失败：服务器 CORS 未配置或网络不可达',
-  'mounts.err.davAuth': '（认证失败：检查用户名/密码）',
-
-  // —— git 直连错误特征化（core directGit 注入缝 9 setter 消费——spec I Task 2；
-  //   404 hint 双平台共用单键；zh 定稿=计划 Task 1 Interfaces 文案）——
-  'mounts.err.githubHttpFailed': 'GitHub 请求失败: HTTP {status}{detail}',
-  'mounts.err.gitlabHttpFailed': 'GitLab 请求失败: HTTP {status}{detail}',
-  'mounts.err.githubAuth': '（认证失败：令牌无效或无权访问该资源）',
-  'mounts.err.gitlabAuth': '（认证失败：令牌无效或无权访问该资源）',
-  'mounts.err.gitNotFound': '（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）',
-  'mounts.err.githubRateLimit':
-    'GitHub API 限速：额度已用尽（匿名 60 次/小时，配置访问令牌 PAT 后 5000 次/小时），请配置令牌后重试',
-  'mounts.err.gitlabRateLimit': 'GitLab 请求限速：请稍后重试或配置访问令牌',
-  'mounts.err.githubCors': 'GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）',
-  'mounts.err.gitlabCors':
-    'GitLab 直连失败：实例 CORS 未配置或网络不可达（自建实例需管理员放行本站来源与 GET 方法）',
-  'mounts.err.githubDirTruncated': 'GitHub 树清单不完整：tree API 目录级 truncated（清单截断，无法继续拉取）',
-  'mounts.err.githubBfsLimit': 'GitHub 树清单不完整：BFS 逐目录请求超过 1000 次上限（清单截断，无法继续拉取）',
-  'mounts.err.gitlabTruncated': 'GitLab 树清单超过 20000 条目上限（清单截断，无法继续拉取）',
-  // —— git 响应形态异常（spec E 评审 minor：4 处包内中文硬编码 → 注入缝 + 目录值；
-  //   zh 值与被替换的字面量逐字节等价，frontend-conventions §3.2）——
-  'mounts.err.gitlabProjectIdMissing': 'GitLab 项目响应缺少数字 id（project={project}）',
-  'mounts.err.githubCommitShaMissing': 'GitHub commits API 响应缺少 sha（ref={ref}）',
-  'mounts.err.gitlabTreeNotArray': 'GitLab tree API 响应非数组',
-  'mounts.err.gitlabCommitIdMissing': 'GitLab commits API 响应缺少 id（ref={ref}）',
-
   // —— git 测试连接回显（probeWith git 分派——spec I Task 2 评审 ① 前移收编；
   //   sha 回显 8 位、truncated 为 GitHub 大仓首响应采样注记 Errata ⑩）——
   'mounts.probe.okGit': '连接成功：{entries} 个文件，ref {sha}，延迟 {ms} ms',

@@ -23,6 +23,7 @@ import {
   type S3DirectConfig
 } from '@bhxch/vviewer-core';
 import { translate as t } from './i18n/core';
+import { codedMessageOf } from './codedErrors';
 import {
   directConfigOf,
   displayEndpoint,
@@ -655,7 +656,10 @@ async function probeWith(
     const entries = await store.listChildren('');
     return { ok: true, entries: entries.length, ms: Date.now() - started };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    // 有码错误（T2 树直连码上行）经 codedMessageOf 求 `errors.<code>` 目录值——
+    // 测试连接回显（formatProbeResult）与记录面 lastProbe 留痕存的是求值后译文，
+    // 非有码错误回落原 message 提取链（零回归）
+    return { ok: false, error: codedMessageOf(err) };
   }
 }
 

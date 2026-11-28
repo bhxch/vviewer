@@ -7,6 +7,19 @@ import {
   SESSION_LAST_SERVER_KEY,
   type LastServerRecord
 } from '../src/tree/remote';
+import { isTreeError, type TreeErrorCode } from '../src/tree/errors';
+
+/** rejects 取域码 helper（T2：树域错误身份 = 域码）。 */
+async function rejectTreeCode(p: Promise<unknown>): Promise<TreeErrorCode> {
+  const err: unknown = await p.then(
+    () => {
+      throw new Error('expected rejection');
+    },
+    (e: unknown) => e
+  );
+  if (!isTreeError(err)) throw new Error(`not a tree coded error: ${String(err)}`);
+  return err.code;
+}
 
 /** fetch 响应桩（tree 响应）：仅含 store 用到的 ok/status/json/headers.get */
 function treeResponse(
@@ -100,10 +113,13 @@ describe('createRemoteStore', () => {
     );
   });
 
-  it.each([401, 403, 404])('throws with status code on HTTP %d', async (status) => {
+  it.each([401, 403, 404])('throws with status code on HTTP %d（T2 码上行：tree.remote-http-failed + params.status）', async (status) => {
     vi.stubGlobal('fetch', vi.fn(async () => treeResponse({ error: 'nope' }, status)));
     const store = createRemoteStore('http://127.0.0.1:8321', 'tok', 'srv');
-    await expect(store.listChildren('x')).rejects.toThrow(`HTTP ${status}`);
+    const err: unknown = await store.listChildren('x').then(() => null, (e: unknown) => e);
+    expect(isTreeError(err)).toBe(true);
+    expect(isTreeError(err) && err.code).toBe('tree.remote-http-failed');
+    expect(isTreeError(err) && err.params?.status).toBe(status);
   });
 
   it('read GETs /api/file, returns bytes, and stores X-VV meta', async () => {
@@ -161,7 +177,9 @@ describe('createRemoteStore', () => {
       }))
     );
     const store = createRemoteStore('http://127.0.0.1:8321', null, 'err-srv');
-    await expect(store.read('missing.txt')).rejects.toThrow('HTTP 404');
+    const err: unknown = await store.read('missing.txt').then(() => null, (e: unknown) => e);
+    expect(isTreeError(err) && err.code).toBe('tree.remote-http-failed');
+    expect(isTreeError(err) && err.params).toEqual({ status: 404, detail: ': path not found' });
   });
 
   it('read 带 range：透传 Range 头（bytes=start-end），206 返回区间字节', async () => {
@@ -394,24 +412,26 @@ describe('RemoteStore 资源生命周期与错误提示（终审批次 B）', ()
     store.close();
   });
 
-  it('request 30s 超时：TimeoutError 转译为有界失败的中文错误', async () => {
+  it('request 30s 超时：TimeoutError 转译为有界失败的域码（cause 保留底层失败）', async () => {
     const timeoutErr = new Error('The operation was aborted due to timeout');
     timeoutErr.name = 'TimeoutError';
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw timeoutErr;
     }));
     const store = createRemoteStore('http://127.0.0.1:8321', null, 'slow-srv');
-    await expect(store.read('a.txt')).rejects.toThrow('服务器请求超时（30s）');
+    const err: unknown = await store.read('a.txt').then(() => null, (e: unknown) => e);
+    expect(isTreeError(err) && err.code).toBe('tree.remote-timeout');
+    expect(isTreeError(err) && (err as { cause?: unknown }).cause).toBe(timeoutErr);
   });
 
-  it('base 带非根 path 时 HTTP 失败附加误粘贴提示', async () => {
+  it('base 带非根 path 时 HTTP 失败走误粘贴提示档码（path-hint 分码）', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => treeResponse({ error: 'nope' }, 404)));
     const store = createRemoteStore('http://127.0.0.1:8321/proxy', null, 'path-srv');
-    await expect(store.listChildren('')).rejects.toThrow('误粘贴');
-    // 无 path 的 base 不带提示
+    expect(await rejectTreeCode(store.listChildren(''))).toBe('tree.remote-http-failed-path-hint');
+    // 无 path 的 base 不带提示（基础档码）
     vi.stubGlobal('fetch', vi.fn(async () => treeResponse({ error: 'nope' }, 404)));
     const plain = createRemoteStore('http://127.0.0.1:8321', null, 'plain-srv');
-    await expect(plain.listChildren('')).rejects.toThrow(/HTTP 404(?!.*误粘贴)/);
+    expect(await rejectTreeCode(plain.listChildren(''))).toBe('tree.remote-http-failed');
   });
 });
 

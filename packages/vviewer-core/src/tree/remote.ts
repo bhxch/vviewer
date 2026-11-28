@@ -2,6 +2,7 @@ import type { ByteRange, Encoding, TreeStore, TreeNode } from '../types';
 import { ENCODING_VALUES } from '../types';
 import { anySignal } from './signals';
 import { hash8 } from './singleFile';
+import { treeError } from './errors';
 
 /**
  * 服务端检测元数据（/api/file 响应的 X-VV-Lang / X-VV-Encoding 头）。
@@ -215,7 +216,7 @@ export function createRemoteStore(
       res = await fetch(`${base}${apiPath}?${query}`, { headers, signal: merged });
     } catch (err) {
       if (err instanceof Error && err.name === 'TimeoutError') {
-        throw new Error(`服务器请求超时（30s）: ${base}${apiPath}`, { cause: err });
+        throw treeError('tree.remote-timeout', { base, apiPath }, err);
       }
       throw err;
     }
@@ -227,8 +228,13 @@ export function createRemoteStore(
       } catch {
         // 非 JSON 错误体：只用状态码
       }
-      const pathHint = baseHasPath ? '（服务地址带有路径后缀，请确认未把 API 端点误粘贴为地址）' : '';
-      throw new Error(`服务器请求失败: HTTP ${res.status}${detail}${pathHint}`);
+      // 误粘贴提示档单列码（tree.remote-http-failed-path-hint）：原 pathHint 为
+      // 中文硬编码，L1 面 core 不持显示文案——提示语内嵌目录值，detail 只装
+      // 语言中立的错误体段
+      throw treeError(
+        baseHasPath ? 'tree.remote-http-failed-path-hint' : 'tree.remote-http-failed',
+        { status: res.status, detail }
+      );
     }
     return res;
   }
