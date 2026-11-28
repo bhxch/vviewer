@@ -128,7 +128,7 @@ interface WarnProbe {
   spa: string[];
   /** 全部跳层 warn（文案含 "skipping this asset layer" 尾巴——Task 10 日志英文化，观测口径跟进） */
   layerSkip: string[];
-  /** per-language 准备失败 warn（文案含「grammar/查询准备失败」） */
+  /** per-language 准备失败 warn(文案含 "grammar/query preparation failed"——2026-11-29 L1 族⑦ 2e52a26 英文化同步,同 layerSkip 观测口径) */
   langPrepFail: string[];
   pageErrors: string[];
 }
@@ -140,7 +140,7 @@ function attachWarnProbe(page: Page): WarnProbe {
     const text = msg.text();
     if (text.includes('non-JSON asset response')) probe.spa.push(text);
     if (text.includes('skipping this asset layer')) probe.layerSkip.push(text);
-    if (text.includes('grammar/查询准备失败')) probe.langPrepFail.push(text);
+    if (text.includes('grammar/query preparation failed')) probe.langPrepFail.push(text);
   });
   page.on('pageerror', (err) => probe.pageErrors.push(String(err)));
   return probe;

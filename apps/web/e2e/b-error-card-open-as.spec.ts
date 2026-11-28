@@ -414,7 +414,8 @@ test('OWX-04：远端「以 hex 打开」重入读失败 → .catch 保留卡片
   page.on('pageerror', (e) => pageErrors.push(e));
   let reentryLogged = false;
   page.on('console', (msg) => {
-    if (msg.type() === 'error' && msg.text().includes('open-as 重入失败')) reentryLogged = true;
+    // 2026-11-29 L1 族⑦(2e52a26)console 英文化同步:旧判据「open-as 重入失败」→ 现行英文缺省
+    if (msg.type() === 'error' && msg.text().includes('open-as reentrancy failed')) reentryLogged = true;
   });
   try {
     await waitAppMounted(page);
