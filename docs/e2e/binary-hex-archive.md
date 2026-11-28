@@ -106,3 +106,18 @@
 ---
 
 *本文档由报告 `docs/report/e2e/e2e-test-report-2026-10-08.md` 第 4 节矩阵、第 5 节 BUG-12/13/16、第 8.7 节逐点明细转写；所有期望判据、实测症状与证据文件名均转录自该报告，未补充报告之外的行为。*
+
+---
+
+## 5. 备注：M40 worker 面枚举结论（L6 Task 5，2026-11-28）
+
+brief/plan M40 要求对「worker 执行面 throw」以 rg 消费链判「进 DOM 错误面」逐条枚举：进的按 gitWorker `code?/params?` 显式帧形态扩帧纳入本轮，不进的英文缺省剔除并钉域文档。本域（binary.worker + libarchive worker 面）逐条结论如下——**全部不扩帧**：
+
+| worker 面 throw 位置 | 结论 | rg 消费链判据 |
+| --- | --- | --- |
+| `binary.worker.ts` handleRequest 单发任务类型守卫（原 `binary.worker 不支持的单发任务类型: ...`） | **不进 DOM 错误面 → 英文缺省剔除**（现 `binary.worker does not support one-shot task kind: ...`） | ① 生产不可达：serveBinaryWorker 对 BinaryRequest 的 search/search-cancel 先行拦截，handleRequest 生产唯一入参为 parse-struct，该分支是穷尽性守卫的开发期协议违约断言；② 即便违约触发：ErrorResponse.error 经 client.ts:107 `p.reject(new Error(res.error))` → hex.ts structReady 链尾 catch 吞 message 上屏固定兜底串「结构解析失败」（固定串属 L1 部件文案域）——message 不进 DOM |
+| `binary.worker.ts` onWindowChunk search-chunk 错位/空块回灌守卫（原 `search-chunk 协议违约: ...`） | **不进 DOM 错误面 → 英文缺省剔除**（现 `search-chunk protocol violation: ...`） | ① 生产不可达：client.ts supplyChunk 已做区间钳制与 start 一致性保障（short-read 钳制 / rangeless 单 chunk 供给），错位回灌仅协议违约形态；② 即便触发：client.ts onmessage 对搜索任务 ErrorResponse 不透传 error（`s.onDone?.({ truncated, offsets })` 无 error 字段）——message 在 client 边界即被丢弃，永不进 DOM |
+| libarchive worker 面（libarchive.js 第三方库在其 worker/worker_threads 内的 throw） | **无我方 throw，无需扩帧**；主线程转写点随本轮码化 | rg 全仓：本包我方代码 throw 全在主线程（zipStore.ts / libarchiveStore.ts store 构造与 read 面）；第三方 libarchive.js 在 worker 内抛英文 message，经结构化克隆/comlink 上行后由主线程 `normalizeLibarchiveError`（libarchiveStore.ts:110，加密/已关闭/格式三档）与 `withTimeout` 错误工厂（超时四档）统一转写挂 `archive.*` 码——worker 通道错误帧本就携完整 message，转码在主线程缝完成 |
+| hex 结构树 worker 面（binary.worker parseStruct catch-all `error: e.message`） | **无码化对象** | rg 实测 struct.ts 无中文 throw（结构解析纯函数）——错误帧透传的 message 全为英文/第三方内容 |
+
+另：hex.ts:145（renderHex size 未知 ctx 断言）经消费链判定**进 DOM 错误面**（hexRenderer.render reject → dispatcher generic → 错误卡，errorMessageOf 有码求值可达），已挂 `binary.render-ctx-size-unknown` 上键；hexSource 短读 / structReady 尾窗 / client 供数超时与短读四处 message 被消费点吞为固定串，按 M21 剔除英文缺省不上键。完整判据链与逐包清单见 `.superpowers/sdd/2026-11-28-l1-l9-closure/task-5-report.md`。

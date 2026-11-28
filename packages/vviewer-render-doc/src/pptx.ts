@@ -8,6 +8,7 @@
 // .pptx 的内置默认是 file-viewer 桥接的演示文稿渲染器（foreign-presentation，逐页
 // 还原幻灯片）；本提纲渲染器以 altExtensions 作为候选，可经「打开方式」改用。
 import type { Detection, FileSource, RenderedInstance, Renderer } from '@bhxch/vviewer-core';
+import { docError } from './errors';
 import { sniffOoxml } from './ooxml';
 import { extractSlideLines } from './pptxText';
 
@@ -30,7 +31,9 @@ export const pptxRenderer: Renderer = {
       .filter((e): e is { path: string; m: RegExpExecArray } => e.m !== null)
       .sort((a, b) => Number(a.m[1]) - Number(b.m[1]));
     if (slides.length === 0) {
-      throw new Error('不是有效的 pptx（PowerPoint）文件：缺少 ppt/slides 幻灯片部件');
+      // L6 Task 5 码化：render throw → dispatcher 错误卡（errorMessageOf 有码求值），
+      // zh 译文 = catalogs errors.doc.pptx-invalid（原中文串逐字节等价）
+      throw docError('doc.pptx-invalid');
     }
 
     const root = document.createElement('div');

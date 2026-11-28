@@ -152,5 +152,55 @@ export const zhCN = {
   'errors.text.diagram-server-no-svg': '服务端图表渲染失败：响应缺 svg',
   'errors.text.diagram-kroki-no-svg': 'kroki 服务端代发失败：响应缺 svg',
   'errors.text.diagram-empty-result': '图表引擎返回空结果',
-  'errors.text.diagram-type-unknown': 'diagramFile: 映射表类型 "{type}" 不在 diagram 注册表'
+  'errors.text.diagram-type-unknown': 'diagramFile: 映射表类型 "{type}" 不在 diagram 注册表',
+
+  // —— archive 域码目录（errors.archive.*：render-archive 包 zipStore/libarchiveStore
+  //    主线程 throw 链码上行——design 2026-11-28 L6 Task 5/M21。码单源
+  //    packages/vviewer-render-archive/src/errors.ts 17 码；键 = `errors.<code>` 派生，
+  //    与 apps/web 同键同值。zh 值 = 包内被替换原中文串逐字节等价，插值 → {param}
+  //    占位；zip/归档两 oversize 文案主题词不同分两码——
+  'errors.archive.entry-encrypted': '加密不支持预览：该条目已加密',
+  'errors.archive.zip-central-directory-missing': '无法定位 zip 中心目录',
+  'errors.archive.zip64-encrypted-unsupported': 'ZIP64 格式的加密 zip 暂不支持',
+  'errors.archive.zip-central-directory-corrupt': 'zip 中心目录损坏',
+  'errors.archive.zip-oversize': 'zip 超过 200MB 上限（当前 {mb}MB），不进行内存解析',
+  'errors.archive.archive-oversize': '归档超过 200MB 上限（当前 {mb}MB），不进行内存解析',
+  'errors.archive.dir-entry-unreadable': '目录条目无法读取: {path}',
+  'errors.archive.nesting-depth-exceeded': '嵌套层数超限：递归预览最多 {max} 层',
+  'errors.archive.path-not-found': '未知路径: {path}',
+  'errors.archive.store-closed': '压缩包已关闭，无法再读取条目',
+  'errors.archive.format-unrecognized': '无法识别的压缩包格式（支持 zip/tar/tar.gz/tgz/tbz2/xz/7z/rar）',
+  'errors.archive.format-unrecognized-or-empty': '无法识别的压缩包格式（支持 zip/tar/tar.gz/tgz/tbz2/xz/7z/rar）或归档为空',
+  'errors.archive.whole-encrypted': '该压缩包已加密，无法预览（请先解密解压）',
+  'errors.archive.open-timeout': '打开压缩包超时（{sec}s）：libarchive worker 初始化失败或格式解析卡死',
+  'errors.archive.encrypt-check-timeout': '加密检测超时',
+  'errors.archive.list-timeout': '条目列举超时',
+  'errors.archive.extract-timeout': '条目解压超时: {path}',
+
+  // —— binary 域码目录（errors.binary.*：render-binary 包主线程 throw 链码上行——
+  //    design 2026-11-28 L6 Task 5/M21。码单源 packages/vviewer-render-binary/src/errors.ts；
+  //    worker 面协议违约断言按 M21 剔除不上键（M40 枚举见 docs/e2e/binary-hex-archive.md）；
+  //    binary.range-less-response 结构身份码不上键——
+  'errors.binary.render-ctx-size-unknown': 'renderHex 不接受 size 未知的 ctx：size 未知来源应由 hexRenderer 先做全量回退读',
+  'errors.binary.client-disposed': 'binary client 已释放',
+
+  // —— diagram 域码目录（errors.diagram.*：render-diagram 包 4 处中文 throw 码上行——
+  //    design 2026-11-28 L6 Task 5/M21。码单源 packages/vviewer-render-diagram/src/errors.ts；
+  //    md 围栏域 katex 失败卡经 setMarkdownDiagramErrorText 缝注入 errorMessageOf 求值——
+  'errors.diagram.mermaid-load-failed': 'mermaid 加载失败',
+  'errors.diagram.katex-load-failed': 'katex 加载失败',
+  'errors.diagram.vega-render-failed': 'vega 渲染失败',
+  'errors.diagram.wavedrom-render-failed': 'wavedrom 渲染失败',
+
+  // —— doc 域码目录（errors.doc.*：render-doc 包 pdf/pptx/ooxml 3 处中文 throw 码
+  //    上行——design 2026-11-28 L6 Task 5/M21。码单源 packages/vviewer-render-doc/src/errors.ts；
+  //    docx 签名面整串单键（原 {kind} 插值仅 docx 单调用方）——
+  'errors.doc.pdf-read-window-failed': '读取窗段失败',
+  'errors.doc.pptx-invalid': '不是有效的 pptx（PowerPoint）文件：缺少 ppt/slides 幻灯片部件',
+  'errors.doc.docx-not-ooxml': '不是有效的 docx（Word）文件：缺少 OOXML（ZIP）签名，可能是旧版 Office 格式或文件已损坏',
+
+  // —— foreign 域码目录（errors.foreign.*：render-foreign 包 bridge 1 处中文 throw
+  //    码上行——design 2026-11-28 L6 Task 5/M21。码单源
+  //    packages/vviewer-render-foreign/src/errors.ts——
+  'errors.foreign.render-args-incomplete': 'foreign render 参数不完整（buffer/target/source/det 必填）'
 } as const;

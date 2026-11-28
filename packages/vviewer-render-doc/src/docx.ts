@@ -35,7 +35,7 @@ export const docxRenderer: Renderer = {
   altExtensions: ['docx'],
   sniff: sniffOoxml,
   async render(buffer: Uint8Array, target: HTMLElement, _source: FileSource, _det: Detection) {
-    assertZipSignature(buffer, 'docx（Word）');
+    assertZipSignature(buffer, 'doc.docx-not-ooxml');
     const mod = await import('mammoth');
     const mammoth = ((mod as { default?: MammothModule }).default ?? mod) as MammothModule;
     const result = await mammoth.convertToHtml(toMammothInput(buffer));

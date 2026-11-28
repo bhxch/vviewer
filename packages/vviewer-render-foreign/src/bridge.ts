@@ -5,6 +5,7 @@
 // 装配注入回调（depth 限 3，超限落下载）。foreign 库本体依赖留在装配层
 // （apps/web），本包零 file-viewer 依赖。
 import type { FileSource, RenderedInstance, Renderer, TreeStore } from '@bhxch/vviewer-core';
+import { FOREIGN_ERROR_CODES } from './errors';
 
 /**
  * 嵌套渲染回调（计划 3 由宿主侧装配注入 mount args）：foreign 渲染器把内部子文件
@@ -156,7 +157,14 @@ export function wrapFileViewerRenderer(spec: {
     streaming: false,
     async render(buffer, target, source, det, _ctx, opts): Promise<RenderedInstance> {
       if (!(buffer instanceof Uint8Array) || !target || !source || !det) {
-        throw new TypeError('foreign render 参数不完整（buffer/target/source/det 必填）');
+        // L6 Task 5 码化：TypeError 实例身份保留（bridge.test instanceof 锚 + 调用违约
+        // 语义），码/params 字段补挂（HexSourceRangeError 收编同款「保留类 + 补挂」
+        // 形态）；message 兜底 = code（批内统一形态——render throw → dispatcher 错误卡
+        // 经 errorMessageOf 有码求值，zh 译文 = catalogs
+        // errors.foreign.render-args-incomplete，与原中文串逐字节等价）
+        const e = new TypeError(FOREIGN_ERROR_CODES[0]);
+        (e as { code?: string }).code = FOREIGN_ERROR_CODES[0];
+        throw e;
       }
       // signal 贯穿（审计 R1 I-1 同参异构面）：dispatch 第 6 参透传；缺省独立新
       // signal（直调/测试形态）。深度读回以 target 为键（装配层

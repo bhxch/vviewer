@@ -23,6 +23,7 @@ import { decodeAt, INSPECTOR_WINDOW_BYTES, type InspectorRow, type InspectorSnap
 import type { BinaryClient, SearchDoneInfo, SearchProgressInfo } from './client';
 import { scanAll } from './searchScan';
 import { createHexSource, HexSourceRangeError, type HexSource } from './hexSource';
+import { binaryError } from './errors';
 import { STRUCT_TAIL_BYTES, type ParseResult, type StructNode } from './struct';
 
 /** hex 行高缺省值（px）：字号 12px × 1.5 行距——保留为 opts.lineMetrics 缺省回落值
@@ -139,10 +140,12 @@ export function renderHex(
   setLittle(v: boolean): void;
 } {
   // size 未知的 ctx 属调用违约：hexRenderer 已先做全量回退读；renderHex 若直接以
-  // 8KB head 静默续渲即截断活面——宁抛不截
+  // 8KB head 静默续渲即截断活面——宁抛不截。有码错误（L6 Task 5）：hexRenderer.render
+  // reject → dispatcher generic → 错误卡（errorMessageOf 有码求值，zh 译文 =
+  // catalogs errors.binary.render-ctx-size-unknown 与原中文串逐字节等价）
   const ctxSize = ctx?.size ?? null;
   if (ctx !== undefined && ctxSize === null) {
-    throw new Error('renderHex 不接受 size 未知的 ctx：size 未知来源应由 hexRenderer 先做全量回退读');
+    throw binaryError('binary.render-ctx-size-unknown');
   }
   // 窗口模式判定（窗口模式不变量：ctx.head 即 dispatch 的 base/probe，与 buffer
   // 形参同一字节——headOnly 时为 8KB 探测块，≤1MB 全量策略/非 rangeCapable 时为
@@ -705,7 +708,9 @@ export function renderHex(
       const tailSlice = (): Uint8Array => {
         if (src !== null) {
           const t = src.slice(totalSize - tailLen, totalSize);
-          if (t === null) throw new Error('结构尾窗块不可得');
+          // M21 剔除面（L6 Task 5）：本 throw 被 structReady 链尾 catch 吞为固定兜底
+          // 串「结构解析失败」（message 不上 DOM）——英文缺省，不上键
+          if (t === null) throw new Error('structure tail window blocks unavailable');
           return t.slice();
         }
         return buffer.slice(buffer.length - tailLen);

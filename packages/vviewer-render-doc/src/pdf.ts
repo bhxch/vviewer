@@ -12,6 +12,7 @@
 // PDFDataRangeTransport（requestRange → ctx.read 窗段）渐进加载，回退矩阵见 render 入口注释。
 import { isAbortError } from '@bhxch/vviewer-core';
 import type { Detection, FileSource, RenderedInstance, Renderer, StreamCtx } from '@bhxch/vviewer-core';
+import { docError } from './errors';
 import type {
   PDFDataRangeTransport,
   PDFDocumentLoadingTask,
@@ -394,7 +395,16 @@ export const pdfRenderer: Renderer = {
               onReadFailure: (err) => {
                 if (!docOpened) {
                   m1ReadFailed = true;
-                  rejectFirstReadFailure(err instanceof Error ? err : new Error(String(err ?? '读取窗段失败')));
+                  // 非 Error 载荷的 nullish 防御分支转挂 doc 域码（L6 Task 5）：zh 译文 =
+                  // catalogs errors.doc.pdf-read-window-failed（与原中文串逐字节等价）；
+                  // m1ReadFailed 重抛路径（下方 catch）对有码错误直抛保真
+                  rejectFirstReadFailure(
+                    err instanceof Error
+                      ? err
+                      : err != null
+                        ? new Error(String(err))
+                        : docError('doc.pdf-read-window-failed')
+                  );
                   // destroy 为尽力清理（中段调用会挂起在 setup await 上，promise 永不
                   // 落定——竞速门已先行收口，此处只护资源回收路径）；worker 由下方
                   // catch 显式终止（destroy 挂起期间其内部 terminate 不可达）
@@ -433,6 +443,12 @@ export const pdfRenderer: Renderer = {
         // 形态复现 M1 错误路径验证 terminate 到达性。字段消失时本行 `?.` 静默 no-op
         // 不炸——但泄漏面回归，须以 b-pdf-range 错误路径重试锚复核。
         (loadingTask as unknown as { _worker?: { destroy(): void } })._worker?.destroy();
+        // 有码错误直抛保真（L6 Task 5）：onReadFailure nullish 防御分支的 doc 域码经
+        // 读失败门到此——重建 Error 会剥 code 使错误卡裸显 code（M39 接缝求值失效），
+        // 故有码面绕过重建（有码错误 name='Error' 不属 abort 身份，分类语义不变）
+        if (typeof (e as { code?: unknown }).code === 'string' && (e as { code?: unknown }).code !== '') {
+          throw e;
+        }
         // cause 只留诊断链，不回流 abort 身份：isAbortError / classifyDispatchError 只看
         // 顶层 name，不沿 cause 回溯
         throw new Error(e instanceof Error ? e.message : String(e), { cause: e });

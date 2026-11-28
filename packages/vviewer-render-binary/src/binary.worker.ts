@@ -116,10 +116,14 @@ export type BinaryWorkerMessage = BinaryResponse | SearchResponse;
 /** 请求处理器（Worker 与测试共用；search 为流式任务，走 serveBinaryWorker） */
 export function handleRequest(req: BinaryRequest): BinaryResponse {
   if (req.kind !== 'parse-struct') {
+    // M40 剔除面（L6 Task 5，英文缺省不上键）：穷尽性守卫的开发期协议违约断言——
+    // serveBinaryWorker 对 BinaryRequest 的 search/search-cancel 先行拦截，本函数
+    // 生产唯一入参为 parse-struct，分支不可达；即便触发，错误帧经 client.parseStruct
+    // reject → hex structReady catch 吞为固定兜底串，message 不进 DOM
     return {
       id: 'id' in req ? req.id : 0,
       ok: false,
-      error: `binary.worker 不支持的单发任务类型: ${req.kind}`
+      error: `binary.worker does not support one-shot task kind: ${req.kind}`
     };
   }
   try {
@@ -238,11 +242,15 @@ export function serveBinaryWorker(ctx: WorkerCtx, opts: ServeBinaryWorkerOptions
    * 累计命中收尾，同 worker 崩溃语义） */
   const onWindowChunk = (s: WindowSearchState, msg: SearchChunkRequest): void => {
     if (msg.start !== s.nextStart || msg.bytes.length === 0) {
+      // M40 剔除面（L6 Task 5，英文缺省不上键）：协议违约断言——client 侧 supplyChunk
+      // 已做钳制与 start 一致性保障（client.ts），正常流不可达；且消费点 client.ts
+      // 对搜索任务的 ErrorResponse 不透传 error（onDone 无 error 收尾），message
+      // 永不进 DOM
       winSearch = null;
       ctx.postMessage({
         id: s.id,
         ok: false,
-        error: `search-chunk 协议违约: start ${msg.start}（期望 ${s.nextStart}）、${msg.bytes.length} 字节`
+        error: `search-chunk protocol violation: start ${msg.start} (expected ${s.nextStart}), ${msg.bytes.length} bytes`
       });
       return;
     }

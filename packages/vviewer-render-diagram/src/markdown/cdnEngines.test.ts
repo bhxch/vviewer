@@ -142,7 +142,7 @@ describe('CDN 引擎直测（mock loader）', () => {
 
   it('vega：容器无 svg 时抛错（错误卡片兜底）', async () => {
     __setCdnLoaderForTest(async () => ({ default: async () => {} }));
-    await expect(renderVegaCdn('{}')).rejects.toThrow('vega 渲染失败');
+    await expect(renderVegaCdn('{}')).rejects.toThrow('diagram.vega-render-failed');
   });
 
   it('负结果不缓存：连续两次失败各走一次 loader（可重试）', async () => {
@@ -236,7 +236,7 @@ describe('spec §10 四新引擎直测（mock loader）', () => {
       onml: { stringify: () => '<div></div>' }
     }));
     await expect(renderWavedromCdn('{signal:')).rejects.toThrow(); // JSON.parse 失败
-    await expect(renderWavedromCdn('{}')).rejects.toThrow('wavedrom 渲染失败'); // div 树守卫
+    await expect(renderWavedromCdn('{}')).rejects.toThrow('diagram.wavedrom-render-failed'); // div 树守卫
   });
 
   it('bytefield：精确版本 URL + default(source, {embedded:true}) 产物', async () => {

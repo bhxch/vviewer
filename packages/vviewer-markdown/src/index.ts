@@ -61,6 +61,8 @@ export {
   getPipelineSteps,
   resolveUiTexts,
   DEFAULT_UI_TEXTS,
+  markdownDiagramErrorText,
+  setMarkdownDiagramErrorText,
   type PipelineCtx,
   type PipelineStep,
   type PipelineUiTexts

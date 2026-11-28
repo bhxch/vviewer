@@ -9,7 +9,7 @@
 // code → markdown → html → image → av → pdf → hex → jsonl → generated 兜底。
 //
 // **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
-// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝。
+// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''⁺ markdown 图内错误卡求值缝 1（L6 Task 5）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝。
 // 返回值里的 `seams` 暴露本层注入的函数，供单测逐条断言（getter 形态比对）。
 import {
   createDispatcher,
@@ -23,6 +23,7 @@ import {
   setErrorCardOpenAsText,
   setErrorCardRetryText,
   setErrorCardTitleText,
+  errorMessageOf,
   type Dispatcher,
   type Registry
 } from '@bhxch/vviewer-core';
@@ -41,6 +42,7 @@ import {
   setMarkdownImageResolver,
   setMarkdownDegradedCardTitleText,
   setMarkdownDegradedCardDetailText,
+  setMarkdownDiagramErrorText,
   setRelativeLinkOpener,
   setRelativeLinkResolver,
   setResolveRemoteBase,
@@ -249,6 +251,13 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
     deps.text('errors.card.mdDegradedDetail', { size });
   setMarkdownDegradedCardTitleText(markdownDegradedCardTitleText);
   setMarkdownDegradedCardDetailText(markdownDegradedCardDetailText);
+
+  // ⑨'''⁺ markdown 图内错误卡失败原因求值缝（design 2026-11-28 L6 Task 5）：图表引擎
+  // 错误码化后（render-diagram errors.diagram.*），pipeline 消费点经本缝求值——注入
+  // core errorMessageOf（code → catalogs errors.diagram.* 译文，上方 ⑨⁺
+  // setCodedErrorText 有码缝同一 deps.text 通道），缺省回落 raw message。缝归属：
+  // markdown 与 render-text 并列包，缝不共用（T4 reasonText 先例）。
+  setMarkdownDiagramErrorText(errorMessageOf);
 
   // ⑨'''' 错误卡族 · render-media 域（图片解码失败文案——throw 与超时兜底卡双点同源；
   // 媒体播放失败 detail 句式；SVG 解析失败；本地 m3u8 不可播放）：包内英文缺省 + 注入

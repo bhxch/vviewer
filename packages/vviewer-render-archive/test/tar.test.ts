@@ -153,8 +153,8 @@ describe('createLibarchiveStore（tar，libarchive.js 真实解析）', () => {
   it('read 目录条目/未知路径抛错', async () => {
     const store = await createLibarchiveStore(makeTar());
     try {
-      await expect(store.read('nested')).rejects.toThrow('目录');
-      await expect(store.read('no/such.txt')).rejects.toThrow('未知路径');
+      await expect(store.read('nested')).rejects.toThrow('archive.dir-entry-unreadable');
+      await expect(store.read('no/such.txt')).rejects.toThrow('archive.path-not-found');
     } finally {
       closeQuietly(store);
     }
@@ -204,7 +204,7 @@ describe('createLibarchiveStore（tar，libarchive.js 真实解析）', () => {
     const store = await createLibarchiveStore(outer, 'zip:zip:zip');
     try {
       await expect(store.read('plain.txt')).resolves.toBeInstanceOf(Uint8Array);
-      await expect(store.read('too-deep.tar')).rejects.toThrow('嵌套层数超限');
+      await expect(store.read('too-deep.tar')).rejects.toThrow('archive.nesting-depth-exceeded');
     } finally {
       closeQuietly(store);
     }
@@ -212,12 +212,12 @@ describe('createLibarchiveStore（tar，libarchive.js 真实解析）', () => {
 
   it('非归档字节流（垃圾数据）抛中文格式错误', async () => {
     const junk = new TextEncoder().encode('this is definitely not an archive at all');
-    await expect(createLibarchiveStore(junk)).rejects.toThrow('无法识别');
+    await expect(createLibarchiveStore(junk)).rejects.toThrow('archive.format-unrecognized');
   });
 
   it('超 200MB 输入直接拒绝', async () => {
     const fake = { length: 201 * 1024 * 1024 } as Uint8Array;
-    await expect(createLibarchiveStore(fake)).rejects.toThrow('200MB');
+    await expect(createLibarchiveStore(fake)).rejects.toThrow('archive.archive-oversize');
   });
 });
 
@@ -232,12 +232,12 @@ describe('archiveChainOf（zip + libarchive 混合链）', () => {
 });
 
 describe('normalizeLibarchiveError', () => {
-  it('加密/格式错误转换为中文提示，其他透传', () => {
+  it('加密/格式错误转挂 archive 域码，其他透传', () => {
     const enc = normalizeLibarchiveError(new Error('Encrypted data is unsupported'));
     expect(enc).toBeInstanceOf(Error);
-    expect((enc as Error).message).toContain('加密');
+    expect((enc as { code?: unknown }).code).toBe('archive.entry-encrypted');
     const fmt = normalizeLibarchiveError(new Error('Unrecognized archive format'));
-    expect((fmt as Error).message).toContain('无法识别');
+    expect((fmt as { code?: unknown }).code).toBe('archive.format-unrecognized');
     const passthrough = new Error('boom');
     expect(normalizeLibarchiveError(passthrough)).toBe(passthrough);
     expect(normalizeLibarchiveError('str')).toBe('str');
@@ -295,7 +295,7 @@ describe('archiveRenderer tar 分支（magic 分派 + 事件解耦）', () => {
       expect(new TextDecoder().decode(await store.read('hello.txt'))).toBe('hello vviewer');
       // 显式 close 后 read 报已关闭
       (store as { close?: () => void }).close?.();
-      await expect(store.read('hello.txt')).rejects.toThrow('已关闭');
+      await expect(store.read('hello.txt')).rejects.toThrow('archive.store-closed');
     } finally {
       window.removeEventListener(ARCHIVE_OPEN_EVENT, onOpen);
       target.remove();

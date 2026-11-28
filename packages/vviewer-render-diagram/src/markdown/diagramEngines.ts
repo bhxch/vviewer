@@ -4,15 +4,20 @@
 // MermaidTheme（spec 2026-10-23 §9.2 Task 7）：五值为 mermaid 原生主题枚举
 //（initialize { theme } 直透）；settings.diagrams.mermaidTheme 的 'auto'（跟随
 // 亮暗）在 app 侧解析为本联合，render-text 侧只见具体值。
+import { diagramError } from '../errors';
+
 export const MERMAID_THEMES = ['default', 'dark', 'neutral', 'forest', 'base'] as const;
 export type MermaidTheme = (typeof MERMAID_THEMES)[number];
 
 let mermaidSeq = 0;
 
-/** mermaid 单入口（全仓唯一 import('mermaid') 点）：失败抛错由分发层降级。 */
+/** mermaid 单入口（全仓唯一 import('mermaid') 点）：失败抛错由分发层降级。
+ * L6 Task 5 码化：md 围栏域经 kroki 回退链吸收（内部控制流，Task 4
+ * diagram-server-no-svg 先例）、文件域经 diagramFile reasonText 缝求值（T4 已接缝）
+ * ——zh 译文 = catalogs `errors.diagram.mermaid-load-failed`（原中文串逐字节等价）。 */
 async function renderMermaid(source: string, theme: MermaidTheme): Promise<string> {
   const mermaid = await import('mermaid').then((m) => m.default).catch(() => null);
-  if (!mermaid) throw new Error('mermaid 加载失败');
+  if (!mermaid) throw diagramError('diagram.mermaid-load-failed');
   mermaid.initialize({ startOnLoad: false, theme });
   const { svg } = await mermaid.render(`md-mermaid-${(mermaidSeq += 1)}`, source);
   return svg;
@@ -36,7 +41,9 @@ async function renderNomnoml(source: string): Promise<string> {
 
 async function renderMathFence(source: string): Promise<string> {
   const katex = (await import('katex').catch(() => null))?.default;
-  if (!katex) throw new Error('katex 加载失败');
+  // math 无 krokiType：加载失败直上 md 围栏图内失败卡（pipeline
+  // markdownDiagramErrorText 缝求值，宿主注入 errorMessageOf）——L6 Task 5 码化
+  if (!katex) throw diagramError('diagram.katex-load-failed');
   return katex.renderToString(source, { displayMode: true, throwOnError: true });
 }
 

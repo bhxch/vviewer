@@ -2,6 +2,11 @@
 // 版本钉死与 spec §10 勘定版本对齐（2026-10-23 实测）；
 // 加载/渲染失败抛错由 pipeline local 分支错误卡片兜底，负结果不缓存（可重试）。
 // 注意：URL 必须运行时模板字符串构造，配 @vite-ignore 防 Vite 静态分析打包。
+// L6 Task 5 码化：产物守卫 throw 挂 diagram 域码（md 围栏域经 kroki 回退链吸收——
+// 内部控制流，Task 4 diagram-server-no-svg 先例；zh 译文 = catalogs
+// errors.diagram.*，翻译在 core 缝按当下 locale 求值）。
+import { diagramError } from '../errors';
+
 const CDN_DEFAULT = 'https://cdn.jsdelivr.net/npm';
 
 /**
@@ -75,7 +80,7 @@ export async function renderVegaCdn(source: string, host?: CdnEnginesHost): Prom
   const el = document.createElement('div');
   await mod.default(el, JSON.parse(source), { renderer: 'svg', actions: false });
   const svg = el.querySelector('svg');
-  if (!svg) throw new Error('vega 渲染失败');
+  if (!svg) throw diagramError('diagram.vega-render-failed');
   return svg.outerHTML;
 }
 
@@ -116,7 +121,7 @@ export async function renderWavedromCdn(source: string, host?: CdnEnginesHost): 
     onml: { stringify: (tree: unknown[]) => string };
   };
   const tree = mod.renderAny((wavedromSeq += 1), JSON.parse(source), mod.waveSkin);
-  if (tree[0] !== 'svg') throw new Error('wavedrom 渲染失败');
+  if (tree[0] !== 'svg') throw diagramError('diagram.wavedrom-render-failed');
   return mod.onml.stringify(tree);
 }
 

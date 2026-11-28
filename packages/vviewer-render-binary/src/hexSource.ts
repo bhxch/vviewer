@@ -15,13 +15,26 @@ const LRU_MAX_BLOCKS = 8;
  * Range-less 服务器专属错误（终审 F3）：块读取返回字节超出请求区间长度 =
  * 服务器忽略 Range 回 200 全量。携带全量响应字节——调用方（hex.ts）捕获后以
  * replaceWithFull 切换全量模式，而非把文件头 clamp 进错位块静默上屏。
+ *
+ * L6 Task 5 收编（Task 3 RemoteComputeError 先例）：类定义与 instanceof 消费保留，
+ * 构造体内补挂 code/params——`binary.range-less-response` 为结构身份码**不上键**
+ * （消费面是 adoptFull 全量切换内部控制流，message 不上 DOM，同
+ * dispatch.read-failed / compute.remote-failed 裁决）；message 英文化（M21：message
+ * 产出位 Han 清零；原中文串仅诊断可见面，不上用户面）。
  */
 export class HexSourceRangeError extends Error {
+  /** 结构身份码（不上键：adoptFull 内部消费，上键无消费面）。 */
+  readonly code = 'binary.range-less-response';
+  /** 动态段（got=全量字节数、requested=块标称长度）——诊断/未来帧面用。 */
+  readonly params: { got: number; requested: number };
   /** Range-less 响应的完整文件字节（任意区间请求的 200 响应体均为整文件） */
   readonly full: Uint8Array<ArrayBuffer>;
   constructor(full: Uint8Array<ArrayBuffer>, requested: number) {
-    super(`hexSource：块读取返回 ${full.length} 字节，超出请求区间长度 ${requested}（服务器疑似忽略 Range）`);
+    super(
+      `hexSource: block read returned ${full.length} bytes, exceeding requested range length ${requested} (server likely ignored Range)`
+    );
     this.name = 'HexSourceRangeError';
+    this.params = { got: full.length, requested };
     this.full = full;
   }
 }
@@ -114,8 +127,11 @@ export function createHexSource(
       const chunk = await read({ start: index * HEX_SOURCE_BLOCK_BYTES, end: index * HEX_SOURCE_BLOCK_BYTES + cap - 1 });
       if (chunk.length < cap) {
         // 短读 = 读闭包违约（正常来源按 ByteRange 精确返回，EOF 已由端点钳制）：
-        // 宁可失败重试也不静默截断（截断渲染正是本任务要消除的活面）
-        throw new Error(`hexSource：块 ${index} 读取返回 ${chunk.length} 字节，不足 ${cap}`);
+        // 宁可失败重试也不静默截断（截断渲染正是本任务要消除的活面）。
+        // M21 剔除面（L6 Task 5）：本 throw 的 message 被 ensure 消费点吞为固定兜底串
+        //（structReady 尾窗 catch / 窗口读取失败状态位 / 检查器静默留空），不上 DOM
+        // ——英文缺省，不上键（对比 text.block-short-read：textWindow 消费面上屏故上键）
+        throw new Error(`hexSource: block ${index} read returned ${chunk.length} bytes, short of ${cap}`);
       }
       if (chunk.length > cap) {
         // 超返回（终审 F3）= 服务器忽略 Range 回 200 全量：subarray clamp 会把

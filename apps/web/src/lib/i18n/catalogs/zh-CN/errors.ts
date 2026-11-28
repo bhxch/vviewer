@@ -230,5 +230,65 @@ export const messages = {
   'errors.text.diagram-server-no-svg': '服务端图表渲染失败：响应缺 svg',
   'errors.text.diagram-kroki-no-svg': 'kroki 服务端代发失败：响应缺 svg',
   'errors.text.diagram-empty-result': '图表引擎返回空结果',
-  'errors.text.diagram-type-unknown': 'diagramFile: 映射表类型 "{type}" 不在 diagram 注册表'
+  'errors.text.diagram-type-unknown': 'diagramFile: 映射表类型 "{type}" 不在 diagram 注册表',
+
+  // —— archive 域码目录（errors.archive.*：render-archive 包 zipStore/libarchiveStore
+  //    主线程 throw 链码上行——design 2026-11-28 L6 Task 5/M21。码单源
+  //    packages/vviewer-render-archive/src/errors.ts 17 码；libarchive worker 面无我方
+  //    throw（第三方 libarchive.js 英文 message 经主线程 normalizeLibarchiveError 转写
+  //    挂码，M40 枚举结论见 docs/e2e/binary-hex-archive.md）。zh 值 = 包内被替换原
+  //    中文串逐字节等价，插值 → {param} 占位；zip/归档两 oversize 文案主题词不同分
+  //    两码（中文主题词不作 params 防 en 泄汉字）——
+  'errors.archive.entry-encrypted': '加密不支持预览：该条目已加密',
+  'errors.archive.zip-central-directory-missing': '无法定位 zip 中心目录',
+  'errors.archive.zip64-encrypted-unsupported': 'ZIP64 格式的加密 zip 暂不支持',
+  'errors.archive.zip-central-directory-corrupt': 'zip 中心目录损坏',
+  'errors.archive.zip-oversize': 'zip 超过 200MB 上限（当前 {mb}MB），不进行内存解析',
+  'errors.archive.archive-oversize': '归档超过 200MB 上限（当前 {mb}MB），不进行内存解析',
+  'errors.archive.dir-entry-unreadable': '目录条目无法读取: {path}',
+  'errors.archive.nesting-depth-exceeded': '嵌套层数超限：递归预览最多 {max} 层',
+  'errors.archive.path-not-found': '未知路径: {path}',
+  'errors.archive.store-closed': '压缩包已关闭，无法再读取条目',
+  'errors.archive.format-unrecognized': '无法识别的压缩包格式（支持 zip/tar/tar.gz/tgz/tbz2/xz/7z/rar）',
+  'errors.archive.format-unrecognized-or-empty': '无法识别的压缩包格式（支持 zip/tar/tar.gz/tgz/tbz2/xz/7z/rar）或归档为空',
+  'errors.archive.whole-encrypted': '该压缩包已加密，无法预览（请先解密解压）',
+  'errors.archive.open-timeout': '打开压缩包超时（{sec}s）：libarchive worker 初始化失败或格式解析卡死',
+  'errors.archive.encrypt-check-timeout': '加密检测超时',
+  'errors.archive.list-timeout': '条目列举超时',
+  'errors.archive.extract-timeout': '条目解压超时: {path}',
+
+  // —— binary 域码目录（errors.binary.*：render-binary 包主线程 throw 链码上行——
+  //    design 2026-11-28 L6 Task 5/M21。码单源 packages/vviewer-render-binary/src/errors.ts；
+  //    worker 面两处协议违约断言经 rg 消费链判定不进 DOM 错误面，按 M21 剔除英文缺省
+  //    不上键（M40 枚举判据链见 docs/e2e/binary-hex-archive.md）；HexSourceRangeError
+  //    的 binary.range-less-response 为结构身份码不上键（adoptFull 内部消费，
+  //    dispatch.read-failed 同款裁决）——
+  'errors.binary.render-ctx-size-unknown': 'renderHex 不接受 size 未知的 ctx：size 未知来源应由 hexRenderer 先做全量回退读',
+  'errors.binary.client-disposed': 'binary client 已释放',
+
+  // —— diagram 域码目录（errors.diagram.*：render-diagram 包 4 处中文 throw 码上行——
+  //    design 2026-11-28 L6 Task 5/M21。码单源 packages/vviewer-render-diagram/src/errors.ts；
+  //    mermaid/vega/wavedrom 三码在 md 围栏域被 kroki 回退链吸收（降级链内部控制流，
+  //    Task 4 diagram-server-no-svg 先例照收）；math 无 krokiType，katex 加载失败直上
+  //    图内失败卡——消费点 vviewer-markdown pipeline 经 setMarkdownDiagramErrorText 缝
+  //    注入 errorMessageOf 求值（双端装配 viewer.ts/assemble.ts）。文件域 diagramFile
+  //    reasonText 缝 Task 4 已在——
+  'errors.diagram.mermaid-load-failed': 'mermaid 加载失败',
+  'errors.diagram.katex-load-failed': 'katex 加载失败',
+  'errors.diagram.vega-render-failed': 'vega 渲染失败',
+  'errors.diagram.wavedrom-render-failed': 'wavedrom 渲染失败',
+
+  // —— doc 域码目录（errors.doc.*：render-doc 包 pdf/pptx/ooxml 3 处中文 throw 码
+  //    上行——design 2026-11-28 L6 Task 5/M21。码单源 packages/vviewer-render-doc/src/errors.ts；
+  //    docx 签名面原 {kind} 插值仅 docx 单调用方，中文主题词不作 params 故整串单键
+  //    （Task 10 拼接形态裁决同款）——
+  'errors.doc.pdf-read-window-failed': '读取窗段失败',
+  'errors.doc.pptx-invalid': '不是有效的 pptx（PowerPoint）文件：缺少 ppt/slides 幻灯片部件',
+  'errors.doc.docx-not-ooxml': '不是有效的 docx（Word）文件：缺少 OOXML（ZIP）签名，可能是旧版 Office 格式或文件已损坏',
+
+  // —— foreign 域码目录（errors.foreign.*：render-foreign 包 bridge 1 处中文 throw
+  //    码上行——design 2026-11-28 L6 Task 5/M21。码单源
+  //    packages/vviewer-render-foreign/src/errors.ts；TypeError 实例身份保留（bridge.test
+  //    instanceof 锚），码/params 字段补挂——
+  'errors.foreign.render-args-incomplete': 'foreign render 参数不完整（buffer/target/source/det 必填）'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

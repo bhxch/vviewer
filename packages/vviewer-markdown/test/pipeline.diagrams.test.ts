@@ -6,7 +6,7 @@
 // stub（vi.stubGlobal，highlightRouter.test.ts 同款），remoteCall 走注入缝桩。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_KROKI_HOST } from '@bhxch/vviewer-render-diagram';
-import { runPipeline, type PipelineCtx } from '../src/pipeline';
+import { runPipeline, markdownDiagramErrorText, setMarkdownDiagramErrorText, type PipelineCtx } from '../src/pipeline';
 
 function docWithFence(lang: string, body: string): Document {
   const doc = document.implementation.createHTMLDocument('');
@@ -150,6 +150,31 @@ describe('diagrams 步：注册表分发', () => {
     expect(doc.querySelector('.md-diagram-source code')!.textContent).toBe('\\notacommand');
     expect(doc.querySelector('.md-diagram-toggle')).not.toBeNull();
     expect(doc.querySelector('.md-diagram-view img')).toBeNull(); // 无 krokiType 不降级 img
+  });
+
+  it('math 围栏失败卡有码求值缝（L6 Task 5）：setMarkdownDiagramErrorText 注入后按缝求值，null 恢复缺省 raw message', async () => {
+    // 有码错误（render-diagram errors.diagram.*）经注入缝求值——宿主注入
+    // errorMessageOf 的模拟形态（code → 译文）；无码错误（katex ParseError）缝内
+    // 回落 raw message，行为与改造前零变化
+    setMarkdownDiagramErrorText((e) => {
+      const code = (e as { code?: unknown }).code;
+      return typeof code === 'string' ? `译文:${code}` : String((e as Error).message);
+    });
+    const doc = docWithFence('math', '\\notacommand'); // katex ParseError：无码 → raw message
+    await runPipeline(doc, {
+      ...baseCtx,
+      diagram: { krokiHost: 'https://k', mermaidTheme: 'default', modeOf: () => 'local' }
+    });
+    expect(doc.querySelector('.md-diagram-error')!.textContent).toContain('KaTeX parse error');
+    // 有码错误：直接驱动缝函数（renderDiagramBlock 内 catch 只捕获引擎错误——此处
+    // 锚缝求值语义本身，码化 throw 的端到端锚在 render-diagram errors.test.ts；
+    // 有码形态以鸭子 code 字段构造——缝契约只看 code，与 render-diagram errors.ts
+    // 的产物同形，避免跨包深路径 import）
+    const coded = Object.assign(new Error('diagram.katex-load-failed'), { code: 'diagram.katex-load-failed' });
+    expect(markdownDiagramErrorText(coded)).toBe('译文:diagram.katex-load-failed');
+    setMarkdownDiagramErrorText(null); // 恢复缺省：raw message
+    expect(markdownDiagramErrorText(new Error('raw message'))).toBe('raw message');
+    expect(markdownDiagramErrorText(coded)).toBe('diagram.katex-load-failed');
   });
 
   it('math 围栏 local：katex display HTML', async () => {

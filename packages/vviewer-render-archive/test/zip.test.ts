@@ -53,8 +53,8 @@ describe('createZipStore', () => {
 
   it('read 目录条目/未知路径抛错', async () => {
     const store = await createZipStore(await makeZip());
-    await expect(store.read('nested')).rejects.toThrow('目录');
-    await expect(store.read('no/such.txt')).rejects.toThrow('未知路径');
+    await expect(store.read('nested')).rejects.toThrow('archive.dir-entry-unreadable');
+    await expect(store.read('no/such.txt')).rejects.toThrow('archive.path-not-found');
   });
 
   it('displayName 与 id：顶层为 zip:<名字>', async () => {
@@ -87,20 +87,20 @@ describe('createZipStore', () => {
     inner.file('nested.zip', await nested.generateAsync({ type: 'uint8array' }));
     const store = await createZipStore(await inner.generateAsync({ type: 'uint8array' }), 'zip:zip:zip');
     await expect(store.read('plain.txt')).resolves.toBeInstanceOf(Uint8Array);
-    await expect(store.read('nested.zip')).rejects.toThrow('嵌套层数超限');
+    await expect(store.read('nested.zip')).rejects.toThrow('archive.nesting-depth-exceeded');
   });
 
   it('超 200MB 输入直接拒绝', async () => {
     const fake = { length: 201 * 1024 * 1024 } as Uint8Array;
-    await expect(createZipStore(fake)).rejects.toThrow('200MB');
+    await expect(createZipStore(fake)).rejects.toThrow('archive.zip-oversize');
   });
 });
 
 describe('normalizeZipError', () => {
-  it('加密条目错误转换为中文提示（含 BIN-08 断言子串「加密不支持预览」）', () => {
+  it('加密条目错误转挂 archive.entry-encrypted（BIN-08 断言子串「加密不支持预览」在 zh 目录值）', () => {
     const converted = normalizeZipError(new Error('Encrypted ZIP: file is encrypted with unsupported algorithm'));
     expect(converted).toBeInstanceOf(Error);
-    expect((converted as Error).message).toBe('加密不支持预览：该条目已加密');
+    expect((converted as { code?: unknown }).code).toBe('archive.entry-encrypted');
   });
 
   it('其他错误原样透传', () => {
@@ -189,16 +189,16 @@ describe('parseZipCentralDirectory（BUG-12 中心目录自解析）', () => {
     expect(dir.encryptedPaths.size).toBe(0);
   });
 
-  it('EOCD 缺失抛「无法定位 zip 中心目录」；ZIP64 哨兵抛「ZIP64 暂不支持」', () => {
+  it('EOCD 缺失抛 archive.zip-central-directory-missing；ZIP64 哨兵抛 archive.zip64-encrypted-unsupported', () => {
     expect(() => parseZipCentralDirectory(new TextEncoder().encode('not a zip at all...........'))).toThrow(
-      '无法定位 zip 中心目录'
+      'archive.zip-central-directory-missing'
     );
     // 手工构造 EOCD（cdOffset=0xFFFFFFFF 哨兵）
     const eocd = new Uint8Array(22);
     eocd.set([0x50, 0x4b, 0x05, 0x06], 0);
     eocd.set([0xff, 0xff], 16); // cdOffset 低 16 位
     eocd.set([0xff, 0xff], 18);
-    expect(() => parseZipCentralDirectory(eocd)).toThrow('ZIP64');
+    expect(() => parseZipCentralDirectory(eocd)).toThrow('archive.zip64-encrypted-unsupported');
   });
 
   /** 手工最小 zip（1 个 CDH + EOCD）：name 以 latin1 直射字节写入，flags 可编程。
@@ -252,14 +252,14 @@ describe('createZipStore 混合加密包（BUG-12：不整包拒绝，明文可�
     expect(secret[0]).toMatchObject({ name: 'locked.txt', kind: 'file', encrypted: true });
   });
 
-  it('明文条目经 libarchive 兜底读取返回原始内容；加密条目 read 抛「加密不支持预览」', async () => {
+  it('明文条目经 libarchive 兜底读取返回原始内容；加密条目 read 抛 archive.entry-encrypted', async () => {
     const store = await createZipStore(
       await makeMixedZip({ 'plain/open.txt': 'open content', 'secret/locked.txt': 'locked' }, ['secret/locked.txt'])
     );
     const open = await store.read('plain/open.txt');
     expect(new TextDecoder().decode(open)).toBe('open content');
-    await expect(store.read('secret/locked.txt')).rejects.toThrow('加密不支持预览：该条目已加密');
-    await expect(store.read('nope.txt')).rejects.toThrow('未知路径');
+    await expect(store.read('secret/locked.txt')).rejects.toThrow('archive.entry-encrypted');
+    await expect(store.read('nope.txt')).rejects.toThrow('archive.path-not-found');
   });
 
   it('全加密包：整包不拒绝、树完整、条目全部标记并拒绝读取', async () => {
@@ -269,7 +269,7 @@ describe('createZipStore 混合加密包（BUG-12：不整包拒绝，明文可�
     const kids = await store.listChildren('');
     expect(kids).toHaveLength(2);
     expect(kids.every((n: TreeNode) => n.encrypted === true)).toBe(true);
-    await expect(store.read('a.txt')).rejects.toThrow('加密不支持预览');
+    await expect(store.read('a.txt')).rejects.toThrow('archive.entry-encrypted');
   });
 
   it('id 与嵌套链同构（zip:zip:…），depth 届满对内嵌归档条目同样拒展', async () => {
@@ -284,8 +284,8 @@ describe('createZipStore 混合加密包（BUG-12：不整包拒绝，明文可�
     const store = await createZipStore(mixed, 'zip:zip:zip');
     expect(store.id).toMatch(/^zip:zip:zip:zip:/);
     await expect(store.read('plain.txt')).resolves.toBeInstanceOf(Uint8Array);
-    await expect(store.read('too-deep.zip')).rejects.toThrow('嵌套层数超限');
-    await expect(store.read('secret/locked.txt')).rejects.toThrow('加密不支持预览');
+    await expect(store.read('too-deep.zip')).rejects.toThrow('archive.nesting-depth-exceeded');
+    await expect(store.read('secret/locked.txt')).rejects.toThrow('archive.entry-encrypted');
     // worker 资源：混合包 store 有 close（接线语义与 libarchive store 一致）
     store.close?.();
   });
@@ -402,7 +402,7 @@ describe('archiveRenderer：真实递归路径（depth 由 source.storeId 接线
     const d3 = await renderAndClick(l3Bytes, d2.store.id, 'too-deep.zip');
     expect(d3.store.id).toMatch(/^zip:zip:zip:zip:/);
     await expect(d3.store.read('plain.txt')).resolves.toBeInstanceOf(Uint8Array);
-    await expect(d3.store.read('too-deep.zip')).rejects.toThrow('嵌套层数超限');
+    await expect(d3.store.read('too-deep.zip')).rejects.toThrow('archive.nesting-depth-exceeded');
   });
 
   // io-streaming 计划 2 Task 4：条目 size 随 vv-open-entry 透传（openFlow addTab →

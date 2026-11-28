@@ -196,9 +196,25 @@ async function runDiagrams(root: Document, ctx: PipelineCtx): Promise<void> {
  * packages/vviewer-render-text/src/diagramFile.ts 的 reasonText 同款形态：
  * 图内错误卡只带失败原因（不回落源码块），见 spec 2026-11-20 §9.3（DM-13 /
  * DIA-CHAIN-01：md 围栏域 math 失败终态补原因文案 + 错误卡视觉）。
+ *
+ * 有码求值缝（design 2026-11-28 L6 Task 5，M39/T4 reasonText 先例应用）：图表引擎
+ * 错误码化后（render-diagram src/errors.ts，math 无 krokiType 的 katex 失败直上
+ * 图内错误卡），本消费点经缝求值——宿主（apps/web viewer.ts / vscode assemble.ts）
+ * 注入 core errorMessageOf（code → catalogs `errors.diagram.*` 译文）；本包不依赖
+ * core（依赖方向不反转，markdownRenderer 模块缝同款形态），缺省回落 raw message
+ * （包独立消费/未注入面行为零变化，与文件域「缝未装配回落 message」契约一致）。
  */
-function reasonText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+const DIAGRAM_ERROR_TEXT_DEFAULT = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+let markdownDiagramErrorTextImpl: (e: unknown) => string = DIAGRAM_ERROR_TEXT_DEFAULT;
+
+/** 图内错误卡失败原因求值（有码错误经宿主注入缝译码，缺省 raw message）。 */
+export function markdownDiagramErrorText(e: unknown): string {
+  return markdownDiagramErrorTextImpl(e);
+}
+
+/** 注入图内错误卡失败原因求值函数（宿主装配时传 core errorMessageOf；传 null 恢复缺省）。 */
+export function setMarkdownDiagramErrorText(fn: ((e: unknown) => string) | null): void {
+  markdownDiagramErrorTextImpl = fn ?? DIAGRAM_ERROR_TEXT_DEFAULT;
 }
 
 /**
@@ -587,12 +603,13 @@ async function renderDiagramBlock(code: HTMLElement, type: DiagramType, ctx: Pip
     if (type.krokiType) {
       await appendKrokiImg();
     } else {
-      // 无 krokiType（math）：终态错误卡——带失败原因（reasonText(e) 形态，对齐
-      // 文件域 showSourceFallback(reason)），不回落源码块（终态曾只有源码原文，
-      // CSS 观感近似源码块、用户看不到为何失败——spec 2026-11-20 §9.3 处置）。
+      // 无 krokiType（math）：终态错误卡——带失败原因（markdownDiagramErrorText(e)
+      // 形态，对齐文件域 showSourceFallback(reason)），不回落源码块（终态曾只有源码
+      // 原文，CSS 观感近似源码块、用户看不到为何失败——spec 2026-11-20 §9.3 处置）。
       // 原文仍在源码面板，经 toggle 手动切换查看（错误卡与源码两态不同时展开）。
+      // 有码错误（diagram.* 码化，Task 5）经缝求值译文，缺省回落 raw message。
       view.classList.add(cls(ctx, 'diagramError'));
-      view.textContent = reasonText(e);
+      view.textContent = markdownDiagramErrorText(e);
     }
   }
   if (type.id === 'mermaid') view.setAttribute('data-mermaid', source); // 重渲染锚（成功/失败态都在）

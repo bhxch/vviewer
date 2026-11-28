@@ -132,10 +132,10 @@ describe('docxRenderer', () => {
     expect(target.querySelector('.vv-docx')).toBeNull();
   });
 
-  it('非 ZIP 输入早失败并给出中文错误（错误卡语义）', async () => {
+  it('非 ZIP 输入早失败并给出有码错误（错误卡语义）', async () => {
     const garbage = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3]); // "%PDF-"
     await expect(docxRenderer.render(garbage, document.createElement('div'), source, det))
-      .rejects.toThrow(/ZIP/);
+      .rejects.toThrow('doc.docx-not-ooxml');
   });
 
   it('sniff 永不改派（SDD 裁决：部件缺失由 render 报错卡）', async () => {
@@ -289,7 +289,7 @@ describe('pptxRenderer（降级：文本提纲）', () => {
     expect(cards[1]?.querySelector('.vv-pptx-empty')?.textContent).toContain('无文本');
   });
 
-  it('无幻灯片部件时抛中文错误', async () => {
+  it('无幻灯片部件时抛有码错误（doc.pptx-invalid）', async () => {
     const buf = await buildMinimalPptx({ 'docProps/core.xml': xmlDecl('<cp:coreProperties/>') });
     await expect(pptxRenderer.render(buf, document.createElement('div'), source, det))
       .rejects.toThrow(/pptx|幻灯片/);

@@ -53,7 +53,7 @@ describe('BinaryClient', () => {
     const client = new BinaryClient(worker as unknown as Worker);
     const p = client.parseStruct(new Uint8Array(4));
     client.dispose();
-    await expect(p).rejects.toThrow('binary client 已释放');
+    await expect(p).rejects.toThrow('binary.client-disposed');
     expect(worker.terminate).toHaveBeenCalled();
   });
 });
@@ -262,7 +262,7 @@ describe('BinaryClient.search 窗口模式（need/chunk 握手）', () => {
     await flushMicro();
     expect(requests.filter((r) => 'type' in r && r.type === 'search-chunk')).toHaveLength(0); // 未回灌 chunk
     expect(requests[1]).toEqual({ id: 1, kind: 'search-cancel' }); // abort 发 cancel
-    expect(errMsg).toContain('短读');
+    expect(errMsg).toContain('short read');
     client.dispose();
   });
 
@@ -281,7 +281,7 @@ describe('BinaryClient.search 窗口模式（need/chunk 握手）', () => {
     worker.respond({ id: 1, type: 'search-need', start: 0, end: 4 });
     await new Promise((r) => setTimeout(r, 25));
     expect(requests[1]).toEqual({ id: 1, kind: 'search-cancel' });
-    expect(errMsg).toContain('超时');
+    expect(errMsg).toContain('timed out');
     client.dispose();
   });
 

@@ -71,12 +71,16 @@ describe('wrapFileViewerRenderer', () => {
     const el = document.createElement('div');
     const source = sourceWithStore('a/b.xlsx', {});
     const det = { ext: 'xlsx' } as Detection;
-    await expect(
-      r.render(new Uint8Array(8), undefined as unknown as HTMLElement, source, det)
-    ).rejects.toThrow(TypeError);
-    await expect(
-      r.render(undefined as unknown as Uint8Array, el, source, det)
-    ).rejects.toThrow(TypeError);
+    const e1 = await r.render(new Uint8Array(8), undefined as unknown as HTMLElement, source, det).catch(
+      (e: unknown) => e
+    );
+    const e2 = await r.render(undefined as unknown as Uint8Array, el, source, det).catch(
+      (e: unknown) => e
+    );
+    expect(e1).toBeInstanceOf(TypeError); // TypeError 身份保留（L6 Task 5 码/params 字段补挂）
+    expect(e2).toBeInstanceOf(TypeError);
+    expect((e1 as { code?: unknown }).code).toBe('foreign.render-args-incomplete');
+    expect((e2 as { code?: unknown }).code).toBe('foreign.render-args-incomplete');
   });
 });
 

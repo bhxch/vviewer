@@ -12,6 +12,7 @@
 // 「该条目已加密，无法解密预览」；中心目录解析失败（ZIP64/损坏）回退原错误卡片。
 import type { TreeStore, TreeNode } from '@bhxch/vviewer-core';
 import { naturalCompare } from '@bhxch/vviewer-core';
+import { archiveError } from './errors';
 
 /** 递归预览允许的最大嵌套层数（顶层 depth=0；depth ≥3 的 store 内不能再展开压缩包） */
 export const MAX_ARCHIVE_DEPTH = 3;
@@ -51,11 +52,14 @@ export function isArchiveEntry(path: string): boolean {
   return ARCHIVE_EXTS.has(ext);
 }
 
-/** jszip read 错误 → 用户可读值（加密条目转换中文 Error，其余透传）。
- * 文案含「加密不支持预览」段（与 BIN-08 e2e 断言子串口径一致） */
+/** jszip read 错误 → 用户可读值（加密条目转挂 archive 域码——zh 面译文 =
+ * catalogs `errors.archive.entry-encrypted`（与原中文串逐字节等价，含 BIN-08 e2e
+ * 断言子串「加密不支持预览」段），其余透传）。
+ * L6 Task 5：原「转换中文 Error」改「转换有码 Error」——翻译在 core setCodedErrorText
+ * 缝按当下 locale 求值，本包零 i18n 依赖。 */
 export function normalizeZipError(err: unknown): unknown {
   if (err instanceof Error) {
-    if (/encrypt/i.test(err.message)) return new Error('加密不支持预览：该条目已加密');
+    if (/encrypt/i.test(err.message)) return archiveError('archive.entry-encrypted');
     return err;
   }
   return err;
@@ -173,25 +177,25 @@ function findEocdOffset(b: Uint8Array): number | null {
  */
 export function parseZipCentralDirectory(buffer: Uint8Array): ZipDirectory {
   const eocd = findEocdOffset(buffer);
-  if (eocd === null) throw new Error('无法定位 zip 中心目录');
+  if (eocd === null) throw archiveError('archive.zip-central-directory-missing');
   const total = readU16(buffer, eocd + 10);
   const cdOffset = readU32(buffer, eocd + 16);
   if (total === 0xffff || cdOffset === 0xffffffff) {
-    throw new Error('ZIP64 格式的加密 zip 暂不支持');
+    throw archiveError('archive.zip64-encrypted-unsupported');
   }
   const sizes = new Map<string, number>();
   const encryptedPaths = new Set<string>();
   let off = cdOffset;
   for (let i = 0; i < total; i++) {
     if (off + 46 > buffer.length || readU32(buffer, off) !== 0x02014b50) {
-      throw new Error('zip 中心目录损坏');
+      throw archiveError('archive.zip-central-directory-corrupt');
     }
     const flags = readU16(buffer, off + 8);
     const uncompSize = readU32(buffer, off + 24);
     const nameLen = readU16(buffer, off + 28);
     const extraLen = readU16(buffer, off + 30);
     const commentLen = readU16(buffer, off + 32);
-    if (uncompSize === 0xffffffff) throw new Error('ZIP64 格式的加密 zip 暂不支持');
+    if (uncompSize === 0xffffffff) throw archiveError('archive.zip64-encrypted-unsupported');
     const name = decodeEntryName(buffer.subarray(off + 46, off + 46 + nameLen), flags);
     const isDir = name.endsWith('/');
     const rawPath = isDir ? name.replace(/\/+$/, '') : name;
@@ -239,7 +243,7 @@ export async function createZipStore(
   name?: string
 ): Promise<TreeStore> {
   if (buffer.length > MAX_ZIP_INPUT_BYTES) {
-    throw new Error(`zip 超过 200MB 上限（当前 ${(buffer.length / (1024 * 1024)).toFixed(0)}MB），不进行内存解析`);
+    throw archiveError('archive.zip-oversize', { mb: (buffer.length / (1024 * 1024)).toFixed(0) });
   }
   const mod = await import('jszip');
   const JSZip = ((mod as { default?: ZipConstructor }).default ?? mod) as ZipConstructor;
@@ -271,13 +275,13 @@ export async function createZipStore(
     },
     async read(path) {
       const depth = parentChain ? parentChain.split(':').length : 0;
-      if (sizes.get(path) === -1) throw new Error(`目录条目无法读取: ${path}`);
+      if (sizes.get(path) === -1) throw archiveError('archive.dir-entry-unreadable', { path });
       // 深度限制只拦"再展开内嵌压缩包"：depth 届满的 store 里普通条目照常可读
       if (depth >= MAX_ARCHIVE_DEPTH && isArchiveEntry(path)) {
-        throw new Error(`嵌套层数超限：递归预览最多 ${MAX_ARCHIVE_DEPTH} 层`);
+        throw archiveError('archive.nesting-depth-exceeded', { max: MAX_ARCHIVE_DEPTH });
       }
       const entry = zip.file(path);
-      if (!entry) throw new Error(`未知路径: ${path}`);
+      if (!entry) throw archiveError('archive.path-not-found', { path });
       try {
         return await entry.async('uint8array');
       } catch (err) {
@@ -323,12 +327,12 @@ async function createEncryptedZipStore(
       return listTreeChildren(dir.sizes, path, dir.encryptedPaths);
     },
     async read(path) {
-      if (dir.sizes.get(path) === -1) throw new Error(`目录条目无法读取: ${path}`);
+      if (dir.sizes.get(path) === -1) throw archiveError('archive.dir-entry-unreadable', { path });
       // 深度限制语义与普通 zip store 一致：仅拦再展开内嵌压缩包
       if (depth >= MAX_ARCHIVE_DEPTH && isArchiveEntry(path)) {
-        throw new Error(`嵌套层数超限：递归预览最多 ${MAX_ARCHIVE_DEPTH} 层`);
+        throw archiveError('archive.nesting-depth-exceeded', { max: MAX_ARCHIVE_DEPTH });
       }
-      if (dir.encryptedPaths.has(path)) throw new Error('加密不支持预览：该条目已加密');
+      if (dir.encryptedPaths.has(path)) throw archiveError('archive.entry-encrypted');
       return libStore.read(path);
     },
     close() {

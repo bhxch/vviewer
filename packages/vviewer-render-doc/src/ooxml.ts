@@ -4,18 +4,22 @@
 // 部件名预检不可靠——SDD Task 5 裁决：sniff 永不改派，部件缺失/伪 OOXML（改名的
 // 旧格式或损坏文件）由 render 侧解析库自然报错，经 core dispatcher 落为错误卡。
 import type { Detection } from '@bhxch/vviewer-core';
+import { docError, type DocErrorCode } from './errors';
 
 /**
- * render 侧早失败（docx/pptx 专用）：head 缺 ZIP 签名时抛可读的中文错误，
- * 替代解析库的英文堆栈（错误卡正文）。xlsx 不做此检查：旧版 .xls 是 OLE/BIFF，
- * SheetJS 可直接解析。
+ * render 侧早失败（docx/pptx 专用）：head 缺 ZIP 签名时抛有码错误，替代解析库的
+ * 英文堆栈（错误卡正文）。L6 Task 5 码化：第二参由显示串改**码参**——原 `{kind}`
+ * 插值的实参含中文主题词（'docx（Word）'），作 params 会在 en 面泄汉字，且现仅
+ * docx 单调用方（ooxml.ts:18 供 docx.ts:38 一处），整串单键
+ * （errors.doc.docx-not-ooxml，zh 与原串逐字节等价；Task 10 拼接形态裁决同款）。
+ * xlsx 不做此检查：旧版 .xls 是 OLE/BIFF，SheetJS 可直接解析。
  */
-export function assertZipSignature(buffer: Uint8Array, kind: string): void {
+export function assertZipSignature(buffer: Uint8Array, code: Extract<DocErrorCode, 'doc.docx-not-ooxml'>): void {
   const isZip = buffer.length >= 4
     && buffer[0] === 0x50 && buffer[1] === 0x4b
     && buffer[2] === 0x03 && buffer[3] === 0x04;
   if (!isZip) {
-    throw new Error(`不是有效的 ${kind} 文件：缺少 OOXML（ZIP）签名，可能是旧版 Office 格式或文件已损坏`);
+    throw docError(code);
   }
 }
 

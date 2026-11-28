@@ -17,6 +17,7 @@ import {
   setMarkdownImageResolver,
   setMarkdownDegradedCardTitleText,
   setMarkdownDegradedCardDetailText,
+  setMarkdownDiagramErrorText,
   setRelativeLinkResolver,
   setRelativeLinkOpener,
   setDiagramOptions,
@@ -51,7 +52,8 @@ import {
   setErrorCardOpenAsPlainText,
   setErrorCardOpenAsText,
   setErrorCardRetryText,
-  setErrorCardTitleText
+  setErrorCardTitleText,
+  errorMessageOf
 } from '@bhxch/vviewer-core';
 import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { translate as t } from './i18n/core';
@@ -147,6 +149,13 @@ setDiagramOversizeCardDetailText((size) => t('errors.card.diagramOversizeDetail'
 // （故键名与 render-text 的 degraded* 区分）。
 setMarkdownDegradedCardTitleText(() => t('errors.card.mdDegradedTitle'));
 setMarkdownDegradedCardDetailText((size) => t('errors.card.mdDegradedDetail', { size }));
+
+// markdown 图内错误卡失败原因求值缝（design 2026-11-28 L6 Task 5）：图表引擎错误码化
+// 后（render-diagram errors.diagram.*，math 无 krokiType 的 katex 失败直上图内错误卡），
+// pipeline 消费点经本缝求值——注入 core errorMessageOf（code → catalogs errors.diagram.*
+// 译文，mountsSync 的 setCodedErrorText 有码缝同通道），缺省回落 raw message（包独立
+// 消费零变化）。缝归属：markdown 与 render-text 并列包，缝不共用（T4 reasonText 先例）。
+setMarkdownDiagramErrorText(errorMessageOf);
 
 // render-media 错误卡族文案注入（i18n Task 24 域 render-media，errors 域）：图片解码
 // 失败文案（throw 与超时兜底卡双点同源）、媒体播放失败 detail 的句式、SVG 解析失败与

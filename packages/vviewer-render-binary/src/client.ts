@@ -17,6 +17,7 @@ import type {
   SearchWindowRequest
 } from './binary.worker';
 import type { ParseResult } from './struct';
+import { binaryError } from './errors';
 
 interface Pending {
   resolve: (r: ParseResult) => void;
@@ -145,14 +146,17 @@ export class BinaryClient {
     const want = need.end - need.start;
     s.needTimer = setTimeout(() => {
       s.needTimer = null;
-      this.abortWindowSearch(s, `search-need 供数超时（${s.needTimeoutMs}ms）`);
+      // M21 剔除面（L6 Task 5，英文缺省不上键）：供数失败 error 串经 SearchDoneInfo
+      // 上行后被 hex onDone 消费点丢弃（固定状态位「搜索数据读取失败」）——message
+      // 不进 DOM，码化需 SearchDoneInfo 扩帧而零显示收益
+      this.abortWindowSearch(s, `search-need supply timed out (${s.needTimeoutMs}ms)`);
     }, s.needTimeoutMs);
     void s.read({ start: need.start, end: need.end - 1 }).then(
       (bytes) => {
         if (this.activeSearch !== s) return; // 供给期间已被取代/取消/释放
         this.clearNeedTimer(s);
         if (bytes.length < want) {
-          this.abortWindowSearch(s, `search-chunk 短读：请求 ${want} 字节，实得 ${bytes.length}`);
+          this.abortWindowSearch(s, `search-chunk short read: requested ${want} bytes, got ${bytes.length}`);
           return;
         }
         // 超返回恰为整文件（终审 F3）= 服务器忽略 Range 回 200 全量：clamp 会以
@@ -253,7 +257,10 @@ export class BinaryClient {
     this.worker.terminate();
     if (this.activeSearch !== null) this.clearNeedTimer(this.activeSearch);
     this.activeSearch = null;
-    const err = new Error('binary client 已释放');
+    // 有码错误（L6 Task 5）：Error 对象路径挂码（reject 面保留 code/params 身份）——
+    // 生产面由 hex structReady catch 吞为固定兜底串，zh 译文 = catalogs
+    // errors.binary.client-disposed（与原中文串逐字节等价）备缝求值
+    const err = binaryError('binary.client-disposed');
     for (const p of this.pending.values()) p.reject(err);
     this.pending.clear();
   }

@@ -8,6 +8,7 @@
 // worker 存活，故 store 暴露可选 close()；T7 已接线——从未点开条目的 store 随 archive
 // 实例 destroy 关闭，点开过条目的 store 由 openFlow 在最后一个持有 tab 关闭时关闭。
 import type { TreeStore } from '@bhxch/vviewer-core';
+import { archiveError, isArchiveError } from './errors';
 import {
   MAX_ARCHIVE_DEPTH,
   MAX_ZIP_INPUT_BYTES,
@@ -76,9 +77,11 @@ async function makeArchiveFile(buffer: Uint8Array, name: string): Promise<File> 
   return new File([part], name);
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+/** 超时拒收错误工厂（L6 Task 5 码化：message 参数改错误工厂——超时拒收直接构造
+ * 有码 Error，不再走「message 拼串后转写」的二跳） */
+function withTimeout<T>(p: Promise<T>, ms: number, makeError: () => Error): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), ms);
+    const timer = setTimeout(() => reject(makeError()), ms);
     p.then(
       (v) => {
         clearTimeout(timer);
@@ -105,13 +108,16 @@ export interface LibarchiveStoreOptions {
   allowEncryptedEntries?: boolean;
 }
 
-/** libarchive 错误 → 用户可读值（加密/格式/已关闭/ wasm 崩溃转中文，其余透传）。
- * 加密文案含「加密不支持预览」段（与 zipStore 及 BIN-08 e2e 断言子串口径一致） */
+/** libarchive 错误 → 用户可读值（加密/格式/已关闭/ wasm 崩溃转挂 archive 域码，其余
+ * 透传）。文案含「加密不支持预览」段（与 zipStore 及 BIN-08 e2e 断言子串口径一致）。
+ * L6 Task 5 码化：转换产物改有码 Error（zh 译文 = catalogs `errors.archive.*`，翻译
+ * 在 core 缝按当下 locale 求值）；本包自产有码错误先行透传（嵌套转发面防二跳转换）。 */
 export function normalizeLibarchiveError(err: unknown): unknown {
+  if (isArchiveError(err)) return err;
   if (err instanceof Error) {
     const m = err.message;
-    if (/encrypt/i.test(m)) return new Error('加密不支持预览：该条目已加密');
-    if (/already closed/i.test(m)) return new Error('压缩包已关闭，无法再读取条目');
+    if (/encrypt/i.test(m)) return archiveError('archive.entry-encrypted');
+    if (/already closed/i.test(m)) return archiveError('archive.store-closed');
     if (
       /unrecognized|unknown format|format not|corrupt|invalid/i.test(m) ||
       err.name === 'RuntimeError' ||
@@ -119,9 +125,9 @@ export function normalizeLibarchiveError(err: unknown): unknown {
     ) {
       // wasm 对垃圾输入可能直接 RuntimeError 崩溃，统一按格式错误呈现（遗留 T8）：
       // 呈现归一，但原始 message 打 console.warn 留排查线索（wasm 报错信息常含
-      // 具体格式/内存地址，折叠后无处可查）
+      // 具体格式/内存地址，折叠后无处可查；console 归 T13）
       console.warn('[libarchive] 归一为格式错误前的原始 message:', m);
-      return new Error('无法识别的压缩包格式（支持 zip/tar/tar.gz/tgz/tbz2/xz/7z/rar）');
+      return archiveError('archive.format-unrecognized');
     }
     return err;
   }
@@ -163,28 +169,30 @@ export async function createLibarchiveStore(
   opts?: LibarchiveStoreOptions
 ): Promise<TreeStore & { close?(): void }> {
   if (buffer.length > MAX_ZIP_INPUT_BYTES) {
-    throw new Error(`归档超过 200MB 上限（当前 ${(buffer.length / (1024 * 1024)).toFixed(0)}MB），不进行内存解析`);
+    throw archiveError('archive.archive-oversize', { mb: (buffer.length / (1024 * 1024)).toFixed(0) });
   }
   const mod = await loadArchiveModule();
   const file = await makeArchiveFile(buffer, name ?? 'archive.bin');
   let reader: ArchiveReaderLike;
   try {
-    reader = (await withTimeout(
-      mod.Archive.open(file),
-      OPEN_TIMEOUT_MS,
-      `打开压缩包超时（${OPEN_TIMEOUT_MS / 1000}s）：libarchive worker 初始化失败或格式解析卡死`
+    reader = (await withTimeout(mod.Archive.open(file), OPEN_TIMEOUT_MS, () =>
+      archiveError('archive.open-timeout', { sec: OPEN_TIMEOUT_MS / 1000 })
     )) as unknown as ArchiveReaderLike;
   } catch (err) {
     throw normalizeLibarchiveError(err);
   }
 
   try {
-    const encrypted = await withTimeout(reader.hasEncryptedData(), LIST_TIMEOUT_MS, '加密检测超时');
+    const encrypted = await withTimeout(
+      reader.hasEncryptedData(),
+      LIST_TIMEOUT_MS,
+      () => archiveError('archive.encrypt-check-timeout')
+    );
     // 整包拒绝仅默认路径维持（7z/rar 加密等）；zip 混合包经 allowEncryptedEntries 放宽：
     // 加密条目的逐条标记与 read 拦截由 zipStore 的中心目录解析负责（BUG-12）
     if (encrypted === true && !opts?.allowEncryptedEntries) {
       void reader.close();
-      throw new Error('该压缩包已加密，无法预览（请先解密解压）');
+      throw archiveError('archive.whole-encrypted');
     }
 
     // 全量条目快照：路径 → 大小（文件记原始大小；目录为 -1 哨兵）+ 懒提取句柄。
@@ -198,7 +206,11 @@ export async function createLibarchiveStore(
     // 不越出归档根），使条目树不出现穿越段名（与 jszip 读侧消解后的形态一致）。
     // CompressedFile 句柄原样保留——其 extract() 按原始 pathname 定位条目，解出的
     // 仍是该条目自身的字节（规范化只改「树内路径」，不改条目内容）。
-    const content = (await withTimeout(reader.getFilesObject(), LIST_TIMEOUT_MS, '条目列举超时')) as object;
+    const content = (await withTimeout(
+      reader.getFilesObject(),
+      LIST_TIMEOUT_MS,
+      () => archiveError('archive.list-timeout')
+    )) as object;
     const sizes = new Map<string, number>();
     const handles = new Map<string, CompressedFileLike>();
     const walk = (node: object, rawPrefix: string): void => {
@@ -222,7 +234,7 @@ export async function createLibarchiveStore(
     // 统一按"无法识别"拒绝，避免渲染一棵无解释的空树
     if (sizes.size === 0) {
       void reader.close();
-      throw new Error('无法识别的压缩包格式（支持 zip/tar/tar.gz/tgz/tbz2/xz/7z/rar）或归档为空');
+      throw archiveError('archive.format-unrecognized-or-empty');
     }
 
     const depth = parentChain ? parentChain.split(':').length : 0;
@@ -236,18 +248,16 @@ export async function createLibarchiveStore(
         return listTreeChildren(sizes, path);
       },
       async read(path) {
-        if (sizes.get(path) === -1) throw new Error(`目录条目无法读取: ${path}`);
+        if (sizes.get(path) === -1) throw archiveError('archive.dir-entry-unreadable', { path });
         // 深度限制只拦"再展开内嵌压缩包"：depth 届满的 store 里普通条目照常可读
         if (depth >= MAX_ARCHIVE_DEPTH && isArchiveEntry(path)) {
-          throw new Error(`嵌套层数超限：递归预览最多 ${MAX_ARCHIVE_DEPTH} 层`);
+          throw archiveError('archive.nesting-depth-exceeded', { max: MAX_ARCHIVE_DEPTH });
         }
         const entry = handles.get(path);
-        if (!entry) throw new Error(`未知路径: ${path}`);
+        if (!entry) throw archiveError('archive.path-not-found', { path });
         try {
-          const extracted = await withTimeout(
-            entry.extract(),
-            LIST_TIMEOUT_MS,
-            `条目解压超时: ${path}`
+          const extracted = await withTimeout(entry.extract(), LIST_TIMEOUT_MS, () =>
+            archiveError('archive.extract-timeout', { path })
           );
           return new Uint8Array(await extracted.arrayBuffer());
         } catch (err) {
@@ -262,6 +272,10 @@ export async function createLibarchiveStore(
     };
   } catch (err) {
     void reader.close();
-    throw err instanceof Error && /加密|无法识别|超时/.test(err.message) ? err : normalizeLibarchiveError(err);
+    // 已是本包有码错误（whole-encrypted/格式/超时/深度/路径等自产面 + normalize 转写
+    // 产物）→ 原样上行（防二跳转换）；其余第三方错误再归一。原判据为 message 中文
+    // 关键词正则（/加密|无法识别|超时/）——码化后 message 兜底 = code，正则失配，
+    // 改码身份判定（行为严格等价：原正则命中的恰为本包自产/转写产物）。
+    throw isArchiveError(err) ? err : normalizeLibarchiveError(err);
   }
 }

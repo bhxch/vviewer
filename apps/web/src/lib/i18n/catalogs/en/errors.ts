@@ -197,5 +197,52 @@ export const messages = {
   'errors.text.diagram-server-no-svg': 'Server-side diagram render failed: response has no svg',
   'errors.text.diagram-kroki-no-svg': 'Kroki server-side relay failed: response has no svg',
   'errors.text.diagram-empty-result': 'Diagram engine returned an empty result',
-  'errors.text.diagram-type-unknown': 'diagramFile: mapping type "{type}" is not in the diagram registry'
+  'errors.text.diagram-type-unknown': 'diagramFile: mapping type "{type}" is not in the diagram registry',
+
+  // —— archive 域码目录（errors.archive.*：render-archive zipStore/libarchiveStore
+  //    throw-chain codes — design 2026-11-28 L6 Task 5/M21；en translated from zh,
+  //    placeholders per key equal to zh（聚合机检④）——
+  'errors.archive.entry-encrypted': 'Encryption not supported for preview: this entry is encrypted',
+  'errors.archive.zip-central-directory-missing': 'Unable to locate the zip central directory',
+  'errors.archive.zip64-encrypted-unsupported': 'ZIP64-format encrypted zip is not supported yet',
+  'errors.archive.zip-central-directory-corrupt': 'zip central directory is corrupt',
+  'errors.archive.zip-oversize': 'zip exceeds the 200MB limit ({mb}MB), not parsing in memory',
+  'errors.archive.archive-oversize': 'Archive exceeds the 200MB limit ({mb}MB), not parsing in memory',
+  'errors.archive.dir-entry-unreadable': 'Directory entries cannot be read: {path}',
+  'errors.archive.nesting-depth-exceeded': 'Nesting depth exceeded: recursive preview supports at most {max} levels',
+  'errors.archive.path-not-found': 'Unknown path: {path}',
+  'errors.archive.store-closed': 'The archive has been closed; entries can no longer be read',
+  'errors.archive.format-unrecognized': 'Unrecognized archive format (supported: zip/tar/tar.gz/tgz/tbz2/xz/7z/rar)',
+  'errors.archive.format-unrecognized-or-empty': 'Unrecognized archive format (supported: zip/tar/tar.gz/tgz/tbz2/xz/7z/rar) or the archive is empty',
+  'errors.archive.whole-encrypted': 'This archive is encrypted and cannot be previewed (decrypt and extract it first)',
+  'errors.archive.open-timeout': 'Opening the archive timed out ({sec}s): the libarchive worker failed to initialize or format parsing is stuck',
+  'errors.archive.encrypt-check-timeout': 'Encryption detection timed out',
+  'errors.archive.list-timeout': 'Entry listing timed out',
+  'errors.archive.extract-timeout': 'Entry extraction timed out: {path}',
+
+  // —— binary 域码目录（errors.binary.*：render-binary main-thread throw-chain codes；
+  //    worker-face protocol-violation asserts excluded per M21 (M40 enumeration, see
+  //    docs/e2e/binary-hex-archive.md)；binary.range-less-response structural code not
+  //    keyed ——
+  'errors.binary.render-ctx-size-unknown': 'renderHex does not accept a ctx with unknown size: size-unknown sources should fall back to a full read in hexRenderer first',
+  'errors.binary.client-disposed': 'binary client disposed',
+
+  // —— diagram 域码目录（errors.diagram.*：render-diagram throw-chain codes；the katex
+  //    code surfaces on the in-diagram failure card via the setMarkdownDiagramErrorText
+  //    seam injecting errorMessageOf ——
+  'errors.diagram.mermaid-load-failed': 'Failed to load mermaid',
+  'errors.diagram.katex-load-failed': 'Failed to load katex',
+  'errors.diagram.vega-render-failed': 'vega render failed',
+  'errors.diagram.wavedrom-render-failed': 'wavedrom render failed',
+
+  // —— doc 域码目录（errors.doc.*：render-doc pdf/pptx/ooxml throw-chain codes；
+  //    the docx signature message folds its single-caller kind into one full-sentence
+  //    key（Task 10 full-sentence ruling）——
+  'errors.doc.pdf-read-window-failed': 'Failed to read window segment',
+  'errors.doc.pptx-invalid': 'Not a valid pptx (PowerPoint) file: the ppt/slides slide part is missing',
+  'errors.doc.docx-not-ooxml': 'Not a valid docx (Word) file: the OOXML (ZIP) signature is missing; it may be a legacy Office format or the file is corrupt',
+
+  // —— foreign 域码目录（errors.foreign.*：render-foreign bridge throw-chain code；
+  //    TypeError instance identity kept, code/params attached as fields ——
+  'errors.foreign.render-args-incomplete': 'foreign render arguments incomplete (buffer/target/source/det are required)'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;
