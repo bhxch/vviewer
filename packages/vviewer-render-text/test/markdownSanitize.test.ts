@@ -1,15 +1,20 @@
 import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import { sanitizeHtml, setBlockedExternalImageTitle } from '@bhxch/vviewer-sanitize';
 import { enrichMarkdownDom } from '../src/markdown/enrich';
+import { setMarkdownUiTexts } from '@bhxch/vviewer-markdown';
 import { renderMarkdownToHtml } from '@bhxch/vviewer-markdown-engine';
 
 // zh 镜像注入（L1 族③ closure Task 11）：外域拦截 title 断言以 zh 目录值为锚（双端
 // 装配恒注入——apps/web catalogs zh-CN/sanitize.ts 同源手工镜像，改目录须同步此处）。
+// L1 族④ closure Task 12：wikilink 降级 title 改挂 markdownUiText 缝（包内英文缺省）
+// ——本文件级注入 zh 镜像保持中文断言锚（apps/web catalogs zh-CN/md.ts 同源手工镜像）。
 beforeAll(() => {
   setBlockedExternalImageTitle((host) => `已拦截外部图片：${host}`);
+  setMarkdownUiTexts(() => ({ wikilinkUnsupportedTitle: '跨文件 wikilink 不支持' }));
 });
 afterAll(() => {
   setBlockedExternalImageTitle(null);
+  setMarkdownUiTexts(null);
 });
 
 function docOf(html: string): Document {

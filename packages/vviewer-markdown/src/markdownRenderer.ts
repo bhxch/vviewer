@@ -550,7 +550,7 @@ interface RenderRunOptions {
   highlightFence: HighlightFence;
   /** 图表分发选项（undefined=注册表 defaultMode） */
   diagram?: DiagramRenderOptions;
-  /** 管线 UI 文案（undefined=中文缺省） */
+  /** 管线 UI 文案（undefined=包内英文缺省 + setMarkdownUiTexts 模块缝态） */
   ui?: PipelineUiTexts;
   /** 管线生成元素的类名前缀 */
   themeClassPrefix?: string;
@@ -961,7 +961,7 @@ export interface MarkdownViewOptions {
    * 缺省 'default'、modeOf 缺省按注册表 defaultMode）；完全不传=注册表语义。
    */
   diagram?: Partial<DiagramRenderOptions>;
-  /** 管线 UI 文案（复制徽标/图源切换钮/错误卡；缺省中文 DEFAULT_UI_TEXTS）。 */
+  /** 管线 UI 文案（复制徽标/图源切换钮/错误卡；缺省英文 DEFAULT_UI_TEXTS + 模块缝）。 */
   ui?: PipelineUiTexts;
   /** 管线生成元素的类名前缀（主题作用域样式用）。 */
   themeClassPrefix?: string;

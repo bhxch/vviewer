@@ -1,5 +1,8 @@
 // enrich.ts — 净化后 DOM 的展示性增强：callout 卡片与音视频媒体占位。
 import { hostOf, isExternalMediaSrc } from '@bhxch/vviewer-sanitize';
+// UI 文案经包内缝取词（markdownUiText，L1 族④ closure Task 12：包内英文缺省 +
+// setMarkdownUiTexts 模块缝，宿主注入目录值——无 ctx 通道的管线外消费点同款）。
+import { markdownUiText } from './pipeline';
 // 移植自 markpad src/lib/utils/markdown.ts 的 processMarkdownHtml（callout 块引用
 // pass 与 img/a 媒体替换 pass），剥离 Tauri invoke/convertFileSrc、fold 状态、
 // sourcepos 携带与 YouTube 替换（不在 vviewer M3 契约内）。
@@ -26,7 +29,7 @@ function applyExternalMediaGuard(media: Element, url: string): void {
   if (!isExternalMediaSrc(url)) return;
   media.setAttribute('preload', 'none');
   media.removeAttribute('autoplay');
-  media.setAttribute('title', `外域媒体：${hostOf(url)}（点击播放才发起请求）`);
+  media.setAttribute('title', markdownUiText('externalMediaTitle', { host: hostOf(url) }));
 }
 
 // ASCII 空白才算空（与 markpad 一致：U+00A0 是作者有意输入，不当作空）。
@@ -249,7 +252,7 @@ function buildWikilink(root: Document, embed: boolean, content: string, raw: str
   const span = root.createElement('span');
   span.className = 'md-wikilink-dead';
   span.setAttribute('data-wikilink-path', (content.split('|')[0] ?? '').trim()); // spec D §3.2：路径元数据恒写（渲染出口 wikilink 升级消费；纯属性零行为变化）
-  span.setAttribute('title', '跨文件 wikilink 不支持');
+  span.setAttribute('title', markdownUiText('wikilinkUnsupportedTitle'));
   span.textContent = raw;
   return span;
 }
@@ -378,7 +381,8 @@ function createExternalMediaElement(root: Document, img: Element, src: string, i
  * 承接逐张放行。按钮文案按目标扩展名区分（§6 落定 2：enrich 的 img→video/audio
  * 转换在 manual 档不发生——src 已迁 data 属性，convertMediaElements 对无 src img
  * 天然跳过；.mp4/.webm/.ogg→「加载视频」，.mp3/.wav/.flac/.m4a→「加载音频」，
- * 其余→「加载图片」；文案为包内中文常量，与 DEFAULT_UI_TEXTS 缺省中文同源形态）。
+ * 其余→「加载图片」；文案为缝取词（markdownUiText，包内英文缺省 + 模块缝注入，
+ * 与 DEFAULT_UI_TEXTS 同源形态——L1 族④ closure Task 12）。
  * 点击按扩展名创建 video/audio 元素替换占位，img 分支回填进原 img。幂等：已处理的
  * 挂 data-md-ext-media 代币防二次命中（runCopyCode 代币先例形态）；同 src 已在会话
  * 免确认集时跳过交互直接放行——AV 扩展名换元素替换（与点击路径同口径，评审 I3），
@@ -403,15 +407,20 @@ function buildExternalMediaPlaceholders(root: Document): void {
       }
       continue;
     }
-    // §6 落定 2：按钮文案按扩展名——加载视频/加载音频/加载图片（包内中文常量）
-    const label = isVideo ? '加载视频' : isAudio ? '加载音频' : '加载图片';
+    // §6 落定 2：按钮文案按扩展名分流（markdownUiText 缝取词——加载视频/加载音频/
+    // 加载图片目录值）；aria 骨架键 {label}：{host} 同缝 params 传参
+    const label = isVideo
+      ? markdownUiText('lazyVideo')
+      : isAudio
+        ? markdownUiText('lazyAudio')
+        : markdownUiText('lazyImage');
     const wrap = root.createElement('span');
     wrap.className = 'md-ext-media';
     const btn = root.createElement('button');
     btn.type = 'button';
     btn.className = 'md-ext-media-load';
     btn.textContent = label;
-    btn.setAttribute('aria-label', `${label}：${hostOf(src)}`);
+    btn.setAttribute('aria-label', markdownUiText('lazyLoadAria', { label, host: hostOf(src) }));
     const title = img.getAttribute('title');
     if (title) wrap.setAttribute('title', title); // wrapper 继承 img 的域名 title（悬停提示）
     img.parentNode!.insertBefore(wrap, img);

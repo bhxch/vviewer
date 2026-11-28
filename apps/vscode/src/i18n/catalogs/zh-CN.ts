@@ -378,5 +378,25 @@ export const zhCN = {
   'av.notice.loaderFailed': '流播放器加载失败：{message}',
   'av.fatal.hls': 'HLS 流错误：{details}',
   'av.fatal.hlsUnknown': 'HLS 流错误：未知错误',
-  'av.fatal.mpegts': '流播放错误（{errorType}），播放已终止'
+  'av.fatal.mpegts': '流播放错误（{errorType}），播放已终止',
+  // md —— markdown 包管线 UI 文案（md.ui.*：复制徽标 4 + 图源切换钮 2 + 外域媒体
+  // title 1 + wikilink 降级 title 1 + 懒加载占位按钮 3 + 懒加载 aria 骨架 1 + 导出
+  // TOC 标题 1。L1 族④ closure Task 12：包内英文缺省（DEFAULT_UI_TEXTS + 模板键
+  // 缺省）+ setMarkdownUiTexts 单缝（getter 读取时刻求值），扩展侧 assembleViewer
+  // 恒注入本目录值；enrich/export 管线外消费点经 markdownUiText 同通道取词。zh 值
+  // 与被替换的包内中文字面量**逐字节等价** → zh 渲染输出零变化；键与 apps/web md
+  // 域同表两端镜像）——
+  'md.ui.copyTitle': '点击复制代码',
+  'md.ui.copyLabel': '复制',
+  'md.ui.copiedLabel': '已复制',
+  'md.ui.copyFailedLabel': '复制失败',
+  'md.ui.diagramLabel': '图',
+  'md.ui.sourceLabel': '源码',
+  'md.ui.externalMediaTitle': '外域媒体：{host}（点击播放才发起请求）',
+  'md.ui.wikilinkUnsupportedTitle': '跨文件 wikilink 不支持',
+  'md.ui.lazyVideo': '加载视频',
+  'md.ui.lazyAudio': '加载音频',
+  'md.ui.lazyImage': '加载图片',
+  'md.ui.lazyLoadAria': '{label}：{host}',
+  'md.ui.tocTitle': '目录'
 } as const;

@@ -6,7 +6,7 @@
 // stub（vi.stubGlobal，highlightRouter.test.ts 同款），remoteCall 走注入缝桩。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_KROKI_HOST } from '@bhxch/vviewer-render-diagram';
-import { runPipeline, markdownDiagramErrorText, setMarkdownDiagramErrorText, type PipelineCtx } from '../src/pipeline';
+import { runPipeline, markdownDiagramErrorText, setMarkdownDiagramErrorText, setMarkdownUiTexts, type PipelineCtx } from '../src/pipeline';
 
 function docWithFence(lang: string, body: string): Document {
   const doc = document.implementation.createHTMLDocument('');
@@ -466,6 +466,9 @@ describe('diagrams 步：plantuml 官方服务器 fallback 档', () => {
   // params {lang}）——本 describe 注入 zh 译文桩（模拟宿主装配的 errorMessageOf 求值形态，
   // 值与 catalogs errors.md.* 逐字节一致，字节等价由目录聚合机检 + 双端比对纪律承接），
   // 错误卡中文锚语义不变；afterEach 复位（包独立消费回落 raw message=code）。
+  // L1 族④ closure Task 12：切换钮「图」词随 DEFAULT_UI_TEXTS 英文化改挂
+  // setMarkdownUiTexts 缝——同 describe 注入 zh 镜像（= catalogs md.ui.* 逐字节等价），
+  // afterEach 一并复位。
   const MD_ERROR_TEXT_ZH: Record<string, string> = {
     'md.kroki-failed': 'kroki 渲染失败（{lang}）',
     'md.kroki-official-failed': 'kroki 与官方服务器渲染失败（{lang}）',
@@ -478,9 +481,11 @@ describe('diagrams 步：plantuml 官方服务器 fallback 档', () => {
       if (tpl === undefined) return e instanceof Error ? e.message : String(e);
       return tpl.replace('{lang}', String((e as { params?: Record<string, string> }).params?.lang ?? ''));
     });
+    setMarkdownUiTexts(() => ({ diagramLabel: '图', sourceLabel: '源码' }));
   });
   afterEach(() => {
     setMarkdownDiagramErrorText(null);
+    setMarkdownUiTexts(null);
   });
 
   it('krokiHost 默认 + plantuml：error 后 src 换官方服务器 URL，未落错误卡', async () => {

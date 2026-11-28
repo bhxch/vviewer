@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // mermaid 引擎包边界 mock：jsdom 无法真实渲染（依赖视觉度量）。mermaid 迁出为
 // @bhxch/vviewer-render-diagram 后 render-text 依赖图无 mermaid 说明符（shamefully-hoist
@@ -12,6 +12,9 @@ vi.mock('@bhxch/vviewer-render-diagram', async (importOriginal) => {
 });
 
 import { runPipeline, getPipelineSteps, runSteps, type PipelineCtx } from '../src/markdown/pipeline';
+// L1 族④ closure Task 12：copyCode 徽标文案改挂 markdownUiText 缝（包内英文缺省）
+// ——本文件级注入 zh 镜像保持中文断言锚（apps/web catalogs zh-CN/md.ts 同源手工镜像）。
+import { setMarkdownUiTexts } from '@bhxch/vviewer-markdown';
 import { renderMarkdownToHtml } from '@bhxch/vviewer-markdown-engine';
 import { renderMarkdownBody } from '../src/markdown/markdownRenderer';
 import { sanitizeHtml } from '@bhxch/vviewer-sanitize';
@@ -37,10 +40,19 @@ async function renderDoc(md: string): Promise<Document> {
 
 beforeEach(() => {
   mermaidMocks.render.mockReset();
+  setMarkdownUiTexts(() => ({
+    copyTitle: '点击复制代码',
+    copyLabel: '复制',
+    copiedLabel: '已复制',
+    copyFailedLabel: '复制失败'
+  }));
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
     configurable: true,
   });
+});
+afterEach(() => {
+  setMarkdownUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
 });
 
 describe('管线步骤装配', () => {

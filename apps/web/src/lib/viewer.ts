@@ -19,6 +19,7 @@ import {
   setMarkdownDegradedCardTitleText,
   setMarkdownDegradedCardDetailText,
   setMarkdownDiagramErrorText,
+  setMarkdownUiTexts,
   setRelativeLinkResolver,
   setRelativeLinkOpener,
   setDiagramOptions,
@@ -167,6 +168,32 @@ setMarkdownDegradedCardDetailText((size) => t('errors.card.mdDegradedDetail', { 
 // 译文，mountsSync 的 setCodedErrorText 有码缝同通道），缺省回落 raw message（包独立
 // 消费零变化）。缝归属：markdown 与 render-text 并列包，缝不共用（T4 reasonText 先例）。
 setMarkdownDiagramErrorText(errorMessageOf);
+
+// markdown 管线 UI 文案注入（L1 族④，closure Task 12，md 域）：复制徽标四词/图源
+// 切换钮两词/enrich 外域媒体 title 与 wikilink 降级 title/懒加载占位按钮三词与
+// aria/导出 TOC 标题此前是包内中文缺省（DEFAULT_UI_TEXTS 等）——现改为「包内英文
+// 缺省 + setMarkdownUiTexts 单缝」（getter 读取时刻求值，enrich/export 管线外消费
+// 点经 markdownUiText 同通道），本块注入 zh/en 目录值。zh 目录值与被替换的字面量
+// 逐字节等价 → zh locale 渲染输出零变化（既有 e2e 中文锚「图」「源码」「加载视频」
+// 等不翻）。带占位符骨架键（externalMediaTitle/lazyLoadAria）经 LooseT 传 params
+// （动态键同款宽松签名；静态键仍走严格 t——键名拼错编译红）。管线期 ctx.ui 仍为
+// 实例级覆盖（本缝 < ctx.ui）。缝归属：markdown 与 render-text / render-media 是
+// 并列包，各有各的 setter，缝不共用。
+setMarkdownUiTexts(() => ({
+  copyTitle: t('md.ui.copyTitle'),
+  copyLabel: t('md.ui.copyLabel'),
+  copiedLabel: t('md.ui.copiedLabel'),
+  copyFailedLabel: t('md.ui.copyFailedLabel'),
+  diagramLabel: t('md.ui.diagramLabel'),
+  sourceLabel: t('md.ui.sourceLabel'),
+  externalMediaTitle: (params) => (t as LooseT)('md.ui.externalMediaTitle', params),
+  wikilinkUnsupportedTitle: t('md.ui.wikilinkUnsupportedTitle'),
+  lazyVideo: t('md.ui.lazyVideo'),
+  lazyAudio: t('md.ui.lazyAudio'),
+  lazyImage: t('md.ui.lazyImage'),
+  lazyLoadAria: (params) => (t as LooseT)('md.ui.lazyLoadAria', params),
+  tocTitle: t('md.ui.tocTitle')
+}));
 
 /** 动态键目录取值形态（mountsSync.ts 同款）：`errors.<code>` 派生键不经静态键字面量。 */
 type LooseT = (key: string, params?: Record<string, string | number>) => string;

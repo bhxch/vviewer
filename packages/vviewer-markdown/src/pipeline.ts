@@ -15,7 +15,8 @@
 //   重库一律懒加载；katex/highlight.js 同样动态 import。
 // - 每步独立 try/catch：单步失败不阻塞后续步骤。
 // （自 render-text/src/markdown/pipeline.ts 迁入；UI 文案（复制徽标/图源切换/
-//   错误卡）参数化为 PipelineUiTexts，缺省值=原中文文案。）
+//   错误卡）参数化为 PipelineUiTexts，缺省英文（L1 族④ closure Task 12：原中文
+//   缺省改英文，zh 由宿主经 setMarkdownUiTexts 模块缝 / ctx.ui 注入）。）
 
 import { resolveDiagramType, createKrokiUrl, createPlantumlUrl, DEFAULT_KROKI_HOST, type DiagramMode, type DiagramType, renderDiagramEngine } from '@bhxch/vviewer-render-diagram';
 import { sanitizeDiagramFragment } from '@bhxch/vviewer-sanitize';
@@ -52,13 +53,16 @@ export interface PipelineCtx {
    * 宿主侧按自身配置解析，管线不感知存储实现。
    */
   diagram?: import('./markdownRenderer').DiagramRenderOptions;
-  /** UI 文案（复制徽标/图源切换钮/错误卡等；缺省用中文默认值 DEFAULT_UI_TEXTS）。 */
+  /** UI 文案（复制徽标/图源切换钮/错误卡等；缺省用英文默认值 DEFAULT_UI_TEXTS，
+   * 宿主经 setMarkdownUiTexts 模块缝 / ctx.ui 注入目录值）。 */
   ui?: PipelineUiTexts;
 }
 
 /**
- * 管线产出的用户可见文案（复制徽标/图源切换/图表错误卡）：全部可选，缺省=
- * 原中文文案。错误卡为模板函数（错误文案内嵌语言 id）。
+ * 管线产出的用户可见文案（复制徽标/图源切换/图表错误卡/enrich 外域媒体与懒加载
+ * 占位/导出 TOC 标题）：全部可选，缺省=英文直译（L1 族④ closure Task 12 前原为
+ * 中文缺省）。错误卡为模板函数（错误文案内嵌语言 id）；外域媒体 title 与懒加载
+ * aria 为模板 getter（{host} 等槽渲染期才可知，params 传参）。
  */
 export interface PipelineUiTexts {
   /** 复制徽标 title（悬停提示） */
@@ -73,24 +77,117 @@ export interface PipelineUiTexts {
   diagramLabel?: string;
   /** 图表 wrapper「源码」切换钮词（图态显示） */
   sourceLabel?: string;
+  /** 外域媒体 title（{host} 槽：域名渲染期才可知，getter params 传参） */
+  externalMediaTitle?: (params: { host: string }) => string;
+  /** 跨文件 wikilink 降级 span 的 title（不可点原文悬停提示） */
+  wikilinkUnsupportedTitle?: string;
+  /** manual 档外链占位按钮文案：视频扩展名（.mp4/.webm/.ogg） */
+  lazyVideo?: string;
+  /** manual 档外链占位按钮文案：音频扩展名（.mp3/.wav/.flac/.m4a） */
+  lazyAudio?: string;
+  /** manual 档外链占位按钮文案：其余（图片） */
+  lazyImage?: string;
+  /** 占位按钮 aria-label（{label}/{host} 槽：文案按扩展名分流 + 域名） */
+  lazyLoadAria?: (params: { label: string; host: string }) => string;
+  /** 导出静态 TOC 标题（.vv-export-toc-title） */
+  tocTitle?: string;
   /** kroki img 失败错误卡文案（officialTried=已试过官方服务器 fallback 档的两跳形态） */
   krokiErrorText?: (lang: string, officialTried: boolean) => string;
   /** 官方服务器显式档失败错误卡文案 */
   officialErrorText?: (lang: string) => string;
 }
 
-/** UI 文案缺省值（=迁移前 render-text 管线的硬编码中文文案，零漂移）。 */
-export const DEFAULT_UI_TEXTS: Required<Pick<PipelineUiTexts, 'copyTitle' | 'copyLabel' | 'copiedLabel' | 'copyFailedLabel' | 'diagramLabel' | 'sourceLabel'>> = {
-  copyTitle: '点击复制代码',
-  copyLabel: '复制',
-  copiedLabel: '已复制',
-  copyFailedLabel: '复制失败',
-  diagramLabel: '图',
-  sourceLabel: '源码'
+/**
+ * UI 文案缺省值（静态键 11 枚；en 直译。L1 族④ closure Task 12 前为迁移自
+ * render-text 管线的硬编码中文，改英文缺省——apps 恒注入目录值，zh 渲染输出
+ * 零变化；包独立消费拿英文非显示面契约，同 hex/pdf/jsonl 缝先例）。
+ */
+export const DEFAULT_UI_TEXTS: Required<
+  Pick<
+    PipelineUiTexts,
+    | 'copyTitle'
+    | 'copyLabel'
+    | 'copiedLabel'
+    | 'copyFailedLabel'
+    | 'diagramLabel'
+    | 'sourceLabel'
+    | 'wikilinkUnsupportedTitle'
+    | 'lazyVideo'
+    | 'lazyAudio'
+    | 'lazyImage'
+    | 'tocTitle'
+  >
+> = {
+  copyTitle: 'Click to copy code',
+  copyLabel: 'Copy',
+  copiedLabel: 'Copied',
+  copyFailedLabel: 'Copy failed',
+  diagramLabel: 'Diagram',
+  sourceLabel: 'Source',
+  wikilinkUnsupportedTitle: 'Cross-file wikilinks are not supported',
+  lazyVideo: 'Load video',
+  lazyAudio: 'Load audio',
+  lazyImage: 'Load image',
+  tocTitle: 'Table of contents'
 };
 
+/** 模板键缺省值（{host} 等槽渲染期才可知，getter 形态；en 直译同上）。 */
+const DEFAULT_TEMPLATE_TEXTS: Required<Pick<PipelineUiTexts, 'externalMediaTitle' | 'lazyLoadAria'>> = {
+  externalMediaTitle: ({ host }) => `External media: ${host} (click to play to start the request)`,
+  lazyLoadAria: ({ label, host }) => `${label}: ${host}`
+};
+
+// ---------- 模块缝（宿主目录值注入；enrich/export 管线外消费点同通道取词） ----------
+
+/** 模块缝注入形态（Partial 记录：只覆盖所列键，未列键回落缺省；null 解绑）。 */
+export type MarkdownUiTextsGetter = () => Partial<PipelineUiTexts>;
+
+let markdownUiTextsImpl: MarkdownUiTextsGetter | null = null;
+
 /**
- * 合并出全量文案：注入项覆盖缺省，未注入项用缺省。
+ * 注入管线 UI 文案目录 getter（宿主装配时传；传 null 恢复缺省）。getter 读取时刻
+ * 求值——resolveUiTexts / markdownUiText 每次调用现取当下 locale（locale 切换即
+ * 生效），与 hex/jsonl 等族③缝同款纪律。管线期 ctx.ui 仍为实例级覆盖（优先级：
+ * 缺省 < 本缝 < ctx.ui）；enrich/export 无 ctx 通道，只走本缝。
+ */
+export function setMarkdownUiTexts(fn: MarkdownUiTextsGetter | null): void {
+  markdownUiTextsImpl = fn;
+}
+
+/** 展示键并集（静态 11 + 模板 2；不含 kroki/official 错误卡函数键——该两键只在
+ * resolveUiTexts 兜缺省，不属 enrich/export 消费面）。 */
+export type MarkdownStaticUiKey = keyof typeof DEFAULT_UI_TEXTS;
+export type MarkdownTemplateUiKey = keyof typeof DEFAULT_TEMPLATE_TEXTS;
+type MarkdownDisplayUiTexts = Required<Pick<PipelineUiTexts, MarkdownStaticUiKey | MarkdownTemplateUiKey>>;
+
+/**
+ * 包内合并态（缺省 + 模块缝注入；ctx.ui 实例级覆盖只在管线期进 resolveUiTexts）。
+ * 断言收敛：注入记录与展示键集同域（kroki/official 函数键经注入覆盖时随对象携带
+ * 但不属本类型面），Partial spread 的可选键毒化（TS spread 语义：尾部 Partial 使
+ * 各键并入 undefined）不成立——缺省表已提供全部展示键实值。
+ */
+function mergedUiTexts(): MarkdownDisplayUiTexts {
+  return {
+    ...DEFAULT_UI_TEXTS,
+    ...DEFAULT_TEMPLATE_TEXTS,
+    ...(markdownUiTextsImpl?.() ?? {})
+  } as MarkdownDisplayUiTexts;
+}
+
+/**
+ * 管线外消费点（enrich/export）取词：静态键直取，模板键 params 槽传参。单通道
+ * 形态（hexUiText 先例）——调用时刻现取当下 locale。
+ */
+export function markdownUiText(
+  key: MarkdownStaticUiKey | MarkdownTemplateUiKey,
+  params?: Record<string, string>
+): string {
+  const value = mergedUiTexts()[key] as string | ((p: Record<string, string>) => string);
+  return typeof value === 'function' ? value(params ?? {}) : value;
+}
+
+/**
+ * 合并出全量文案：注入项覆盖缺省，未注入项用缺省（优先级：缺省 < 模块缝 < ctx.ui）。
  *
  * krokiErrorText/officialErrorText 缺省码化（design 2026-11-28 L6 Task 6，M21——
  * 两函数是图内错误卡文案函数、face 直达 DOM）：缺省产 md 域码（码单源 src/errors.ts，
@@ -101,7 +198,7 @@ export const DEFAULT_UI_TEXTS: Required<Pick<PipelineUiTexts, 'copyTitle' | 'cop
  */
 export function resolveUiTexts(ctx: PipelineCtx): Required<PipelineUiTexts> {
   return {
-    ...DEFAULT_UI_TEXTS,
+    ...mergedUiTexts(),
     krokiErrorText: (lang, officialTried) =>
       officialTried
         ? markdownDiagramErrorText(mdError('md.kroki-official-failed', { lang }))

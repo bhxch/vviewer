@@ -12,8 +12,9 @@ import { zhCN } from '../src/i18n/catalogs/zh-CN';
  * doc=L1 族③ closure Task 10 新域——vviewer-render-doc 包 pdf/xlsx/pptx 三缝、
  * text=L1 族③ closure Task 11 新域——vviewer-render-text 包 jsonl/code/切钮五缝、
  * lightbox/sanitize=Task 11 新域——灯箱 aria 缝与外域拦截 title 缝、av=Task 11 新域
- * ——ArtPlayer notice / fatal 句式三缝） */
-const EXTENSION_DOMAINS = ['shell', 'viewer', 'notice', 'errors', 'hex', 'doc', 'text', 'lightbox', 'sanitize', 'av'];
+ * ——ArtPlayer notice / fatal 句式三缝、md=closure Task 12 新域——markdown 包管线
+ * UI 文案 setMarkdownUiTexts 单缝） */
+const EXTENSION_DOMAINS = ['shell', 'viewer', 'notice', 'errors', 'hex', 'doc', 'text', 'lightbox', 'sanitize', 'av', 'md'];
 
 function placeholders(value: string): string[] {
   return [...value.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();

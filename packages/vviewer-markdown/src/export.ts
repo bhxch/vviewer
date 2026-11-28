@@ -19,6 +19,9 @@ import {
   ALERT_CSS,
   WIKILINK_CSS
 } from './css';
+// UI 文案经包内缝取词（markdownUiText，L1 族④ closure Task 12：包内英文缺省 +
+// setMarkdownUiTexts 模块缝，宿主注入目录值——enrich 同款管线外消费点）。
+import { markdownUiText } from './pipeline';
 
 // ---------- 基础排版样式（导出触发壳消费） ----------
 
@@ -201,7 +204,7 @@ function buildTocNav(root: Document): Element | null {
   nav.className = 'vv-export-toc';
   const title = root.createElement('div');
   title.className = 'vv-export-toc-title';
-  title.textContent = '目录';
+  title.textContent = markdownUiText('tocTitle');
   const list = root.createElement('ul');
   for (const h of headings) {
     const li = root.createElement('li');

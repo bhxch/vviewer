@@ -22,6 +22,7 @@ import { messages as text } from './zh-CN/text';
 import { messages as lightbox } from './zh-CN/lightbox';
 import { messages as sanitize } from './zh-CN/sanitize';
 import { messages as av } from './zh-CN/av';
+import { messages as md } from './zh-CN/md';
 
 /** domain→pack 记录（聚合机检逐域面；键序即注册序，无运行时注入层——单 app 直读目录） */
 export const MESSAGE_PACKS = {
@@ -42,7 +43,8 @@ export const MESSAGE_PACKS = {
   text,
   lightbox,
   sanitize,
-  av
+  av,
+  md
 } as const;
 
 export const messages = {
@@ -63,5 +65,6 @@ export const messages = {
   ...text,
   ...lightbox,
   ...sanitize,
-  ...av
+  ...av,
+  ...md
 } as const;

@@ -9,7 +9,7 @@
 // code → markdown → html → image → av → pdf → hex → jsonl → generated 兜底。
 //
 // **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
-// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''⁺ markdown 图内错误卡求值缝 1（L6 Task 5）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝｜⑫ hex 面板 UI 文案（T9）｜⑬ pdf 面板 UI 文案（T10）｜⑭⑮ code 视图 + jsonl 卡 UI 文案与切钮稳定标识派生（T11）｜⑯⑰ 灯箱 aria / 外域拦截 title（T11）。
+// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''⁺ markdown 图内错误卡求值缝 1（L6 Task 5）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝｜⑫ hex 面板 UI 文案（T9）｜⑬ pdf 面板 UI 文案（T10）｜⑭⑮ code 视图 + jsonl 卡 UI 文案与切钮稳定标识派生（T11）｜⑯⑰ 灯箱 aria / 外域拦截 title（T11）｜⑱ markdown 管线 UI 文案（T12）。
 // 返回值里的 `seams` 暴露本层注入的函数，供单测逐条断言（getter 形态比对）。
 import {
   createDispatcher,
@@ -46,6 +46,7 @@ import {
   setMarkdownDegradedCardTitleText,
   setMarkdownDegradedCardDetailText,
   setMarkdownDiagramErrorText,
+  setMarkdownUiTexts,
   setRelativeLinkOpener,
   setRelativeLinkResolver,
   setResolveRemoteBase,
@@ -417,6 +418,30 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   // 值（zh 值与被替换的字面量逐字节等价 → zh 渲染输出零变化）。缝归属：
   // vviewer-sanitize 与各渲染包是并列包，缝不共用（⑧ 档位 provider 缝同包既有先例）。
   setBlockedExternalImageTitle((host) => deps.text('sanitize.img.blockedTitle', { host }));
+
+  // ⑱ markdown 管线 UI 文案（L1 族④，closure Task 12，md 域）：复制徽标四词/图源
+  // 切换钮两词/enrich 外域媒体 title 与 wikilink 降级 title/懒加载占位按钮三词与
+  // aria/导出 TOC 标题此前是包内中文缺省（DEFAULT_UI_TEXTS 等）——现改为「包内英文
+  // 缺省 + setMarkdownUiTexts 单缝」（getter 读取时刻求值，enrich/export 管线外消费
+  // 点经 markdownUiText 同通道），扩展恒注入本目录值（zh 值与被替换的字面量逐字节
+  // 等价 → zh 渲染输出零变化）。带占位符骨架键（externalMediaTitle/lazyLoadAria）
+  // 经 deps.text params 槽传参。缝归属：markdown 与 render-text / render-media 是
+  // 并列包，缝不共用；管线期 ctx.ui 仍为实例级覆盖（本缝 < ctx.ui）。
+  setMarkdownUiTexts(() => ({
+    copyTitle: deps.text('md.ui.copyTitle'),
+    copyLabel: deps.text('md.ui.copyLabel'),
+    copiedLabel: deps.text('md.ui.copiedLabel'),
+    copyFailedLabel: deps.text('md.ui.copyFailedLabel'),
+    diagramLabel: deps.text('md.ui.diagramLabel'),
+    sourceLabel: deps.text('md.ui.sourceLabel'),
+    externalMediaTitle: (params) => deps.text('md.ui.externalMediaTitle', params),
+    wikilinkUnsupportedTitle: deps.text('md.ui.wikilinkUnsupportedTitle'),
+    lazyVideo: deps.text('md.ui.lazyVideo'),
+    lazyAudio: deps.text('md.ui.lazyAudio'),
+    lazyImage: deps.text('md.ui.lazyImage'),
+    lazyLoadAria: (params) => deps.text('md.ui.lazyLoadAria', params),
+    tocTitle: deps.text('md.ui.tocTitle')
+  }));
 
   return {
     registry,

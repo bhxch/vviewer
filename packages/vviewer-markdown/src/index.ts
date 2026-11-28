@@ -63,6 +63,14 @@ export {
   DEFAULT_UI_TEXTS,
   markdownDiagramErrorText,
   setMarkdownDiagramErrorText,
+  // 管线 UI 文案缝（L1 族④ closure Task 12：包内英文缺省 + setMarkdownUiTexts
+  // 模块缝 + markdownUiText 取词——enrich/export 管线外消费点同通道；ctx.ui 仍为
+  // 实例级覆盖。宿主装配经本缝注入 md.ui.* 目录值）
+  setMarkdownUiTexts,
+  markdownUiText,
+  type MarkdownUiTextsGetter,
+  type MarkdownStaticUiKey,
+  type MarkdownTemplateUiKey,
   type PipelineCtx,
   type PipelineStep,
   type PipelineUiTexts

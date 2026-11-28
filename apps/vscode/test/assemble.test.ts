@@ -4,7 +4,7 @@
 // **十二处 setter 逐一断言**（含 `setPdfWorkerUrlProvider` / `setHexWorkerUrlProvider`
 // 两条**必须接线**的缝：断言注入后取到 worker URL，**不接即 pdf 渲染死 / hex 挂死**；
 // ⑫ setHexUiTexts 为 L1 族③ closure Task 9 新增、⑬ setPdfUiTexts 为 L1 族③
-// closure Task 10 新增）、
+// closure Task 10 新增、⑱ setMarkdownUiTexts 为 L1 族④ closure Task 12 新增）、
 // dispatcher 对单文件 source 选中预期渲染器。
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { errorMessageOf, GENERATED_EXTENSIONS } from '@bhxch/vviewer-core';
@@ -17,7 +17,9 @@ import {
   getRelativeLinkResolver,
   getResolveRemoteBase,
   markdownDegradedCardDetailText,
-  markdownDegradedCardTitleText
+  markdownDegradedCardTitleText,
+  markdownUiText,
+  setMarkdownUiTexts
 } from '@bhxch/vviewer-markdown';
 import { getExternalImagePolicyProvider, blockedExternalImageTitle, setBlockedExternalImageTitle } from '@bhxch/vviewer-sanitize';
 import { lightboxUiText, setLightboxUiTexts } from '@bhxch/vviewer-lightbox';
@@ -356,6 +358,27 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     expect(blockedExternalImageTitle('evil.example')).toBe('t:sanitize.img.blockedTitle');
     setBlockedExternalImageTitle(null); // 模块级缝用后即清：缺省态不泄漏
     expect(blockedExternalImageTitle('evil.example')).toBe('External image blocked: evil.example');
+  });
+
+  // ⑱ markdown 管线 UI 文案缝（L1 族④ closure Task 12）：包内英文缺省 +
+  // setMarkdownUiTexts 单缝，扩展恒注入本目录值——断言「注入后取到目录值」（静态
+  // 键 + 带占位符模板键各抽一；markdownUiText 为包级稳定访问面，enrich/export 消费
+  // 点同通道）。模块级态用后即清：缺省态不泄漏。
+  it('⑱ setMarkdownUiTexts（注入后取到扩展目录值）', () => {
+    assembleViewer(makeDeps());
+    expect(markdownUiText('diagramLabel')).toBe('t:md.ui.diagramLabel');
+    expect(markdownUiText('copyTitle')).toBe('t:md.ui.copyTitle');
+    expect(markdownUiText('externalMediaTitle', { host: 'e.example' })).toBe(
+      't:md.ui.externalMediaTitle'
+    );
+    expect(markdownUiText('lazyLoadAria', { label: 'x', host: 'e.example' })).toBe(
+      't:md.ui.lazyLoadAria'
+    );
+    setMarkdownUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
+    expect(markdownUiText('diagramLabel')).toBe('Diagram');
+    expect(markdownUiText('externalMediaTitle', { host: 'e.example' })).toBe(
+      'External media: e.example (click to play to start the request)'
+    );
   });
 });
 

@@ -2,9 +2,15 @@
 // jsdom 直测 enrichMarkdownDom：输入=手工构造含 sanitize data-vv-external-src 标记的
 // img 的 doc（sanitize 分流面在 vviewer-sanitize 包三档矩阵已测，本文件只测 enrich
 // 的占位构建/按钮文案三分支/点击回填/AV 替换/会话免确认/幂等代币/无标记不构建）。
-import { beforeEach, describe, expect, it } from 'vitest';
+//
+// L1 族④ closure Task 12：占位按钮/aria/外域媒体 title/wikilink 降级 title 改挂
+// markdownUiText 缝（包内英文缺省）——本文件注入 zh 镜像保持中文断言锚（zh 值与
+// catalogs md.ui.* 逐字节一致，字节等价由目录聚合机检 + 双端比对纪律承接）；
+// afterEach 复位（包独立消费回落英文缺省，四态面在 uiTexts.test.ts）。
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EXT_MEDIA_CSS, MARKDOWN_CSS } from '../src/css';
 import { enrichMarkdownDom, __resetExternalMediaSessionForTest } from '../src/enrich';
+import { setMarkdownUiTexts } from '../src/pipeline';
 
 function docOf(html: string): Document {
   const doc = document.implementation.createHTMLDocument('');
@@ -13,6 +19,21 @@ function docOf(html: string): Document {
 }
 
 const EXT = 'https://external.example.com/pic.png';
+
+// zh 镜像（= catalogs md.ui.* 目录值逐字节等价；改目录须同步本表）
+beforeEach(() => {
+  setMarkdownUiTexts(() => ({
+    externalMediaTitle: ({ host }) => `外域媒体：${host}（点击播放才发起请求）`,
+    wikilinkUnsupportedTitle: '跨文件 wikilink 不支持',
+    lazyVideo: '加载视频',
+    lazyAudio: '加载音频',
+    lazyImage: '加载图片',
+    lazyLoadAria: ({ label, host }) => `${label}：${host}`
+  }));
+});
+afterEach(() => {
+  setMarkdownUiTexts(null);
+});
 
 describe('enrichMarkdownDom——manual 档外链媒体占位构建（spec D §3.1）', () => {
   beforeEach(() => {

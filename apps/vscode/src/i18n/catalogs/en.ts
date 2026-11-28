@@ -321,5 +321,23 @@ export const en: EnMessages = {
   'av.notice.loaderFailed': 'Stream player failed to load: {message}',
   'av.fatal.hls': 'HLS stream error: {details}',
   'av.fatal.hlsUnknown': 'HLS stream error: unknown error',
-  'av.fatal.mpegts': 'Stream playback error ({errorType}); playback stopped'
+  'av.fatal.mpegts': 'Stream playback error ({errorType}); playback stopped',
+  // md —— markdown pipeline UI texts (en literal translation; key set / placeholders
+  // mirror the zh side, locked by the extension i18n machine checks; L1 族④ closure
+  // Task 12: package-internal English defaults + setMarkdownUiTexts single seam,
+  // assembleViewer always injects catalog values. en values match the package
+  // defaults verbatim) —
+  'md.ui.copyTitle': 'Click to copy code',
+  'md.ui.copyLabel': 'Copy',
+  'md.ui.copiedLabel': 'Copied',
+  'md.ui.copyFailedLabel': 'Copy failed',
+  'md.ui.diagramLabel': 'Diagram',
+  'md.ui.sourceLabel': 'Source',
+  'md.ui.externalMediaTitle': 'External media: {host} (click to play to start the request)',
+  'md.ui.wikilinkUnsupportedTitle': 'Cross-file wikilinks are not supported',
+  'md.ui.lazyVideo': 'Load video',
+  'md.ui.lazyAudio': 'Load audio',
+  'md.ui.lazyImage': 'Load image',
+  'md.ui.lazyLoadAria': '{label}: {host}',
+  'md.ui.tocTitle': 'Table of contents'
 };
