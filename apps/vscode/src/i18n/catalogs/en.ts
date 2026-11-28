@@ -85,7 +85,9 @@ export const en: EnMessages = {
   'errors.media.mse-unsupported': 'The current browser does not support MSE; HLS playback unavailable',
   'errors.media.decode-failed': 'Image decoding failed: data is corrupted or the format is not supported',
   'errors.media.svg-parse-failed': 'SVG parsing failed',
-  'errors.card.localHlsUnsupported':
+  // Local HLS guard (closure Task 11 T6 carry: static seam abolished in favor of a
+  // code — resolved via errorMessageOf; en value matches the abolished seam's text)
+  'errors.media.local-hls-unsupported':
     'Playing local HLS (m3u8) files is not supported: open this file through a connected server',
   'errors.link.openExternalFailed': 'Failed to open the external link',
   'errors.common.unknown': 'An unknown error occurred',
@@ -311,5 +313,13 @@ export const en: EnMessages = {
   // sanitize —— 外域拦截 img 的 title（en 直译；键集/占位符与 zh 侧一致；L1 族③
   // closure Task 11：包内英文缺省 + setBlockedExternalImageTitle 单缝，扩展侧
   // assembleViewer 恒注入本目录值。en 值与包内缺省英文同文）——
-  'sanitize.img.blockedTitle': 'External image blocked: {host}'
+  'sanitize.img.blockedTitle': 'External image blocked: {host}',
+
+  // av —— render-media ArtPlayer notice / fatal 句式（en 直译；键集/占位符与 zh 侧
+  // 一致，扩展 i18n 机检锁；L1 族③ closure Task 11：包内英文缺省 + 三缝，扩展侧
+  // assembleViewer 恒注入本目录值。en 值与包内缺省英文同文）——
+  'av.notice.loaderFailed': 'Stream player failed to load: {message}',
+  'av.fatal.hls': 'HLS stream error: {details}',
+  'av.fatal.hlsUnknown': 'HLS stream error: unknown error',
+  'av.fatal.mpegts': 'Stream playback error ({errorType}); playback stopped'
 };

@@ -46,7 +46,7 @@ export const messages = {
   'errors.card.mdDegradedDetail':
     'File exceeds {size}MB, rich text rendering was skipped (to avoid blocking), degraded to plain text view.',
 
-  // —— 错误卡族 · render-media 域（errors.card.mediaPlaybackFailed / localHlsUnsupported）——
+  // —— 错误卡族 · render-media 域（errors.card.mediaPlaybackFailed）——
   // 包内形态：@bhxch/vviewer-render-media 零 i18n 依赖，包内英文缺省 + 注入缝
   // （apps/web 装配时经 viewer.ts 注入 getter）——本域给出 en 侧渲染值（zh 侧逐字节
   // 等价于被替换的中文字面量，见 zh-CN/errors.ts 同段注释）。{message} 槽经 L6 Task 6
@@ -55,8 +55,6 @@ export const messages = {
   // mediaDecodeFailed/svgParseFailed 两键随 M23 seam 废除删除（改挂
   // errors.media.decode-failed/svg-parse-failed）。
   'errors.card.mediaPlaybackFailed': 'Unable to play this media: {message}',
-  'errors.card.localHlsUnsupported':
-    'Playing local HLS (m3u8) files is not supported: open this file through a connected server',
 
   // —— media 域码目录（errors.media.*：render-media 五档播放错误映射 + MSE 守卫 +
   //    image 双 seam 废除码上行——design 2026-11-28 L6 Task 6/M21 族⑤。码单源
@@ -71,6 +69,11 @@ export const messages = {
   'errors.media.err-src-unsupported': 'Media source unreachable or format unsupported (MEDIA_ERR_SRC_NOT_SUPPORTED)',
   'errors.media.err-unknown': 'Unknown error',
   'errors.media.mse-unsupported': 'The current browser does not support MSE; HLS playback unavailable',
+  // Local HLS guard (closure Task 11 T6 carry: the errors.card.localHlsUnsupported
+  // static seam is abolished in favor of a code — av.ts throws on local m3u8, resolved
+  // via errorMessageOf; en translated from the abolished seam's injected value)
+  'errors.media.local-hls-unsupported':
+    'Playing local HLS (m3u8) files is not supported: open this file through a connected server',
   'errors.media.decode-failed': 'Image decoding failed: data is corrupted or the format is not supported',
   'errors.media.svg-parse-failed': 'SVG parsing failed',
 

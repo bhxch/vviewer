@@ -12,18 +12,23 @@ import {
   buildArtConfig,
   buildHlsConfig,
   hlsFatalDecision,
+  hlsFatalText,
   manifestPathOf,
   mediaMimeOf,
   mediaPlaybackFailedText,
-  localHlsUnsupportedText,
-  setLocalHlsUnsupportedText,
+  mpegtsFatalText,
   playerKindOf,
   resolveHlsDirect,
   rewriteHlsManifest,
+  setHlsFatalText,
   setMediaPlaybackFailedText,
+  setMpegtsFatalText,
+  setStreamLoaderFailedNoticeText,
+  streamLoaderFailedNoticeText,
   streamProtocolOf,
   videoErrorMessage
 } from '../src/av';
+import { isMediaError } from '../src/errors';
 import type { FileSource } from '@bhxch/vviewer-core';
 
 // artplayer mock 可控双态：failConstruct=true（默认，T7 构造失败路径用）| false（BUG-54
@@ -355,12 +360,13 @@ describe('avRenderer', () => {
     target.remove();
   });
 
-  it('本地 store 的 m3u8 明确报错（不再静默挂起；错误卡片由 dispatcher catch 呈现）', async () => {
+  it('本地 store 的 m3u8 明确报错（不再静默挂起；改挂 media.local-hls-unsupported 有码错误——译文经 dispatcher errorMessageOf 呈现）', async () => {
     const target = document.createElement('div');
     document.body.append(target);
+    // closure Task 11 T6 carry：throw 携码（message 兜底 = code），不持中文字面量
     await expect(
       avRenderer.render(new Uint8Array(16), target, fakeSource('local.m3u8'), { ext: 'm3u8' } as never)
-    ).rejects.toThrow('HLS');
+    ).rejects.toThrow('media.local-hls-unsupported');
     expect(target.querySelector('.vv-av')).toBeNull(); // 未挂载播放器
     target.remove();
   });
@@ -496,43 +502,76 @@ describe('媒体播放失败文案族注入缝（包内英文缺省 + 复位语�
   });
 });
 
-// ---------- 本地 m3u8 不可播放文案族注入缝（同族第二处静态错误卡文案） ----------
-describe('本地 m3u8 不可播放文案族注入缝（包内英文缺省 + 复位语义）', () => {
+// ---------- ArtPlayer notice / fatal 文案族注入缝（L1 族③ closure Task 11 + T6 carry） ----------
+//
+// 四缝（同族并列、形态一致：包内英文缺省 + setter/getter，null 解绑回缺省）：
+// ① streamLoaderFailedNoticeText——loader 装配失败 → ArtPlayer notice 的句式
+//    （「流播放器加载失败：{message}」）；{message} 槽承载 raw message 或 media 域码
+//    （mse-unsupported 守卫 throw）——码形态的译文求值在双端装配 getter 分流
+//    （isMediaErrorCode → errors.<code> 目录值），包内缺省不解析码（raw code 见句，
+//    有码回落契约不静默）；
+// ② hlsFatalText——HLS 运行期 fatal 升级错误卡的 {message} 槽句式（details 为
+//    hls.js data.details，nullish 时包内传 null → 目录「未知错误」档）；
+// ③ mpegtsFatalText——mpegts 运行期 ERROR 升级错误卡的 {message} 槽句式；
+// ④ setLocalHlsUnsupportedText 废除（T6 评审裁定 M23：唯一消费是 render throw，M23
+//    判据应废）——本地 m3u8 throw 改挂 media.local-hls-unsupported 有码错误，译文
+//    经 core errorMessageOf（dispatcher 错误卡）→ catalogs errors.media.local-hls-
+//    unsupported（zh 与被废除缝的注入值逐字节等价）。
+describe('ArtPlayer notice / fatal 文案族注入缝（包内英文缺省 + null 解绑）', () => {
   afterEach(() => {
-    setLocalHlsUnsupportedText(null);
+    setStreamLoaderFailedNoticeText(null);
+    setHlsFatalText(null);
+    setMpegtsFatalText(null);
   });
 
-  it('缺省为包内英文（独立消费方拿英文；apps/web 与 apps/vscode 恒注入目录值）', () => {
-    expect(localHlsUnsupportedText()).toBe(
-      'Playing local HLS (m3u8) files is not supported: open this file through a connected server'
+  it('notice 句式：缺省英文；注入 zh 后逐字节等价；null 解绑', () => {
+    expect(streamLoaderFailedNoticeText('boom')).toBe('Stream player failed to load: boom');
+    // 码形态包内缺省不解析码（raw code 直进句式——有码回落契约）
+    expect(streamLoaderFailedNoticeText('media.mse-unsupported')).toBe(
+      'Stream player failed to load: media.mse-unsupported'
     );
+    setStreamLoaderFailedNoticeText((message) => `流播放器加载失败：${message}`);
+    expect(streamLoaderFailedNoticeText('boom')).toBe('流播放器加载失败：boom');
+    setStreamLoaderFailedNoticeText(null);
+    expect(streamLoaderFailedNoticeText('boom')).toBe('Stream player failed to load: boom');
   });
 
-  it('注入 getter 后取注入值；传 null 恢复英文缺省', () => {
-    setLocalHlsUnsupportedText(() => '本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件');
-    expect(localHlsUnsupportedText()).toBe(
-      '本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件'
-    );
-
-    setLocalHlsUnsupportedText(null);
-    expect(localHlsUnsupportedText()).toContain('Playing local HLS (m3u8) files is not supported');
+  it('HLS fatal 句式：details 有值/null 两档缺省英文；注入 zh 后逐字节等价；null 解绑', () => {
+    expect(hlsFatalText('bufferStalledError')).toBe('HLS stream error: bufferStalledError');
+    expect(hlsFatalText(null)).toBe('HLS stream error: unknown error');
+    setHlsFatalText((details) => (details === null ? 'HLS 流错误：未知错误' : `HLS 流错误：${details}`));
+    expect(hlsFatalText('bufferStalledError')).toBe('HLS 流错误：bufferStalledError');
+    expect(hlsFatalText(null)).toBe('HLS 流错误：未知错误');
+    setHlsFatalText(null);
+    expect(hlsFatalText('otherError')).toBe('HLS stream error: otherError');
   });
 
-  it('本地 m3u8 → render throw 注入值（错误卡 detail 的文案来源）', async () => {
+  it('mpegts fatal 句式：缺省英文；注入 zh 后逐字节等价；null 解绑', () => {
+    expect(mpegtsFatalText('NetworkError')).toBe('Stream playback error (NetworkError); playback stopped');
+    setMpegtsFatalText((errorType) => `流播放错误（${errorType}），播放已终止`);
+    expect(mpegtsFatalText('NetworkError')).toBe('流播放错误（NetworkError），播放已终止');
+    setMpegtsFatalText(null);
+    expect(mpegtsFatalText('OtherError')).toBe('Stream playback error (OtherError); playback stopped');
+  });
+
+  it('本地 m3u8 → render throw 改挂 media.local-hls-unsupported 有码错误（废除缝后的译文通道 = errorMessageOf）', async () => {
     const target = document.createElement('div');
     document.body.append(target);
     const source: FileSource = {
       storeId: 'localfiles:samples', storeLabel: 'samples', path: 'a.m3u8', name: 'a.m3u8',
       store: { id: 'x', displayName: () => 'x', listChildren: async () => [], read: async () => new Uint8Array() }
     };
-    await expect(
-      avRenderer.render(new Uint8Array(8), target, source, { ext: 'm3u8' } as never)
-    ).rejects.toThrow('Playing local HLS (m3u8) files is not supported');
-
-    setLocalHlsUnsupportedText(() => '本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件');
-    await expect(
-      avRenderer.render(new Uint8Array(8), target, source, { ext: 'm3u8' } as never)
-    ).rejects.toThrow('本地文件的 HLS（m3u8）暂不支持播放');
+    const err = await avRenderer
+      .render(new Uint8Array(8), target, source, { ext: 'm3u8' } as never)
+      .then(
+        () => null,
+        (e: unknown) => e
+      );
+    expect(err).toBeInstanceOf(Error);
+    // 码身份：message 兜底 = code（core errorMessageOf 消费——目录键 errors.media.
+    // local-hls-unsupported，zh 值与被废除缝的注入值逐字节等价）
+    expect((err as Error).message).toBe('media.local-hls-unsupported');
+    expect(isMediaError(err)).toBe(true);
     target.remove();
   });
 });

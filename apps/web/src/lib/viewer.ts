@@ -35,7 +35,13 @@ import { DEFAULT_KROKI_HOST, resolveDiagramType } from '@bhxch/vviewer-render-di
 import { htmlRenderer, setHtmlFrameTitle, setHtmlViewToggleLabel } from '@bhxch/vviewer-render-text/html';
 import { imageRenderer } from '@bhxch/vviewer-render-media';
 import { isMediaErrorCode } from '@bhxch/vviewer-render-media/errors';
-import { avRenderer, setLocalHlsUnsupportedText, setMediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
+import {
+  avRenderer,
+  setHlsFatalText,
+  setMediaPlaybackFailedText,
+  setMpegtsFatalText,
+  setStreamLoaderFailedNoticeText
+} from '@bhxch/vviewer-render-media/av';
 import { pdfRenderer, setPdfUiTexts } from '@bhxch/vviewer-render-doc';
 import { docxRenderer } from '@bhxch/vviewer-render-doc/docx';
 import { setXlsxUiTexts, xlsxRenderer } from '@bhxch/vviewer-render-doc/xlsx';
@@ -174,7 +180,7 @@ type LooseT = (key: string, params?: Record<string, string | number>) => string;
 // （videoErrorMessage 五档映射的 media.err-*）——**缝签名不变、产出语义变**，getter
 // 以 isMediaErrorCode 分流：码形态缝内求值 `errors.<code>` 目录译文（errors.media.*，
 // mountsSync 的 setCodedErrorText 有码缝同通道）再进句式；非码 message（HLS/mpegts
-// fatal 文案，遗留 L1）原样进句式（行为零变化）。image 双 seam（setImageDecodeFailedText/
+// fatal 文案——族③化见下方三缝，closure Task 11）原样进句式（行为零变化）。image 双 seam（setImageDecodeFailedText/
 // setSvgParseFailedText）随 M23 废除：解码/SVG 失败改挂 media.decode-failed/
 // svg-parse-failed 经 core errorMessageOf 求值（dispatcher 错误卡 / 超时兜底卡双点同源），
 // 装配行与 errors.card.mediaDecodeFailed/svgParseFailed 旧键同步清除。
@@ -186,7 +192,28 @@ setMediaPlaybackFailedText((message) =>
     message: isMediaErrorCode(message) ? (t as LooseT)(`errors.${message}`) : message
   })
 );
-setLocalHlsUnsupportedText(() => t('errors.card.localHlsUnsupported'));
+
+// ArtPlayer notice / fatal 句式注入（L1 族③，closure Task 11，av 域 + T6 carry）：
+// ArtPlayer notice 的「流播放器加载失败：」与 HLS/mpegts 运行期 fatal 升级错误卡的
+// 两句 {message} 槽文案此前是包内中文字面量——现改为「包内英文缺省 + 注入缝」
+// （getter 读取时刻求值），本块注入 zh/en 目录值。zh 目录值与被替换的字面量逐字节
+// 等价 → zh locale 渲染输出零变化。
+// T6 遗留接线（notice 码形态）：loader 装配失败的 {message} 槽承载 media 域码
+// （media.mse-unsupported 守卫 throw，码先行落位）——getter 以 isMediaErrorCode
+// 分流，码形态缝内求值 `errors.<code>` 目录译文（errors.media.*，与上方
+// mediaPlaybackFailed 同一通道）再进句式；非码 message 原样进句式（行为零变化）。
+// 本地 m3u8 不可播放的静态缝（setLocalHlsUnsupportedText）随 T6 评审裁定 M23 废除
+// （唯一消费是 render throw）：throw 点改挂 media.local-hls-unsupported 有码错误，
+// 译文经 core errorMessageOf（dispatch 错误卡 → errors.media.local-hls-unsupported，
+// zh 与被废除缝的注入值逐字节等价）——本块不再装配该缝。
+// 缝归属：render-media 与 core / render-text / markdown 是并列包，缝不共用。
+setStreamLoaderFailedNoticeText((message) =>
+  t('av.notice.loaderFailed', {
+    message: isMediaErrorCode(message) ? (t as LooseT)(`errors.${message}`) : message
+  })
+);
+setHlsFatalText((details) => (details === null ? t('av.fatal.hlsUnknown') : t('av.fatal.hls', { details })));
+setMpegtsFatalText((errorType) => t('av.fatal.mpegts', { errorType }));
 
 // hex 面板 UI 文案注入（L1 族③，closure Task 9，hex 域）：hex 渲染面板的工具条
 // placeholder/aria-label/按钮与搜索/跳转状态行、结构树状态行此前是包内中文字面量

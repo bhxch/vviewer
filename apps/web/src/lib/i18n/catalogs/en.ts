@@ -17,6 +17,7 @@ import { messages as doc } from './en/doc';
 import { messages as text } from './en/text';
 import { messages as lightbox } from './en/lightbox';
 import { messages as sanitize } from './en/sanitize';
+import { messages as av } from './en/av';
 
 /** domain→pack 记录（聚合机检逐域面；与 zh 同构） */
 export const MESSAGE_PACKS = {
@@ -36,7 +37,8 @@ export const MESSAGE_PACKS = {
   doc,
   text,
   lightbox,
-  sanitize
+  sanitize,
+  av
 } as const;
 
 export const messages = {
@@ -56,5 +58,6 @@ export const messages = {
   ...doc,
   ...text,
   ...lightbox,
-  ...sanitize
+  ...sanitize,
+  ...av
 } as const;

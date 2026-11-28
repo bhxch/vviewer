@@ -124,9 +124,9 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '295', token: /errorCardOpenAsHexText/ },
   { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '627', token: /showErrorCard/ },
   // 错误卡 i18n 注入
-  { file: 'apps/web/src/lib/viewer.ts', spec: '118-125', token: /setErrorCardTitleText/ },
-  { file: 'apps/web/src/lib/viewer.ts', spec: '107', token: /setRenderFailedText/ },
-  { file: 'apps/web/src/lib/viewer.ts', spec: '153-154', token: /setMarkdownDegradedCardTitleText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '126-133', token: /setErrorCardTitleText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '115', token: /setRenderFailedText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '161-162', token: /setMarkdownDegradedCardTitleText/ },
   {
     file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts',
     spec: '28-134',
@@ -136,7 +136,7 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   { file: 'apps/web/src/lib/i18n/catalogs/en/errors.ts', spec: '13-21', token: /errors\.card\.title/ },
   {
     file: 'apps/web/src/lib/i18n/catalogs/en/errors.ts',
-    spec: '68-75',
+    spec: '66-78',
     token: /errors\.media\.err-aborted/
   },
   // 「打开方式」组的渲染器 label

@@ -39,7 +39,15 @@ import {
 } from '@bhxch/vviewer-render-text/diagramFile';
 import { htmlFrameTitle, htmlViewToggleLabel, setHtmlFrameTitle, setHtmlViewToggleLabel } from '@bhxch/vviewer-render-text/html';
 import { jsonlUiText, setJsonlUiTexts } from '@bhxch/vviewer-render-text/jsonl';
-import { localHlsUnsupportedText, mediaPlaybackFailedText } from '@bhxch/vviewer-render-media/av';
+import {
+  hlsFatalText,
+  mediaPlaybackFailedText,
+  mpegtsFatalText,
+  setHlsFatalText,
+  setMpegtsFatalText,
+  setStreamLoaderFailedNoticeText,
+  streamLoaderFailedNoticeText
+} from '@bhxch/vviewer-render-media/av';
 import { assembleViewer, type AssembleDeps } from '../src/webview/assemble';
 import { createSingleFileSource } from '../src/webview/store';
 import { DEFAULT_WEBVIEW_SETTINGS, type AssetUris } from '../src/host/protocol';
@@ -231,8 +239,31 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     const { seams } = assembleViewer(makeDeps());
     expect(mediaPlaybackFailedText('boom')).toBe(seams.mediaPlaybackFailedText('boom'));
     expect(seams.mediaPlaybackFailedText('boom')).toBe('t:errors.card.mediaPlaybackFailed');
-    expect(localHlsUnsupportedText()).toBe(seams.localHlsUnsupportedText());
-    expect(seams.localHlsUnsupportedText()).toBe('t:errors.card.localHlsUnsupported');
+  });
+
+  // ⑨4⁺ ArtPlayer notice / fatal 句式缝（L1 族③ closure Task 11，av 域 + T6 carry）：
+  // 包内英文缺省 + 三缝，扩展恒注入本目录值——断言「注入后取到目录值」（notice 码
+  // 形态经 isMediaErrorCode 分流求 errors.<code> 译文）。模块级态用后即清。
+  it('⑨4⁺ setStreamLoaderFailedNoticeText / setHlsFatalText / setMpegtsFatalText（注入后取到扩展目录值）', () => {
+    // text 桩带 params 展开：区分 notice {message} 槽的「码 → errors.<code> 译文」
+    // 分流与「非码原样」直通（isMediaErrorCode 分流面，mediaPlaybackFailed 同通道）
+    const textOf = (key: string, params?: Record<string, string | number>): string =>
+      `t:${key}` + (params ? `{${Object.entries(params).map(([k, v]) => `${k}=${v}`).join(',')}}` : '');
+    assembleViewer(makeDeps({ text: textOf }));
+    expect(streamLoaderFailedNoticeText('boom')).toBe('t:av.notice.loaderFailed{message=boom}');
+    // 码形态：isMediaErrorCode 分流 → errors.<code> 目录键求值结果进 {message} 槽
+    expect(streamLoaderFailedNoticeText('media.mse-unsupported')).toBe(
+      't:av.notice.loaderFailed{message=t:errors.media.mse-unsupported}'
+    );
+    expect(hlsFatalText('bufferStalledError')).toBe('t:av.fatal.hls{details=bufferStalledError}');
+    expect(hlsFatalText(null)).toBe('t:av.fatal.hlsUnknown');
+    expect(mpegtsFatalText('NetworkError')).toBe('t:av.fatal.mpegts{errorType=NetworkError}');
+    setStreamLoaderFailedNoticeText(null);
+    setHlsFatalText(null);
+    setMpegtsFatalText(null); // 模块级缝用后即清：缺省态不泄漏
+    expect(streamLoaderFailedNoticeText('boom')).toBe('Stream player failed to load: boom');
+    expect(hlsFatalText(null)).toBe('HLS stream error: unknown error');
+    expect(mpegtsFatalText('NetworkError')).toBe('Stream playback error (NetworkError); playback stopped');
   });
 
   it('⑩ setPdfWorkerUrlProvider（注入后取到 worker URL——不接即 pdf 渲染死）', () => {

@@ -91,11 +91,13 @@ type ArtLoader = (this: Artplayer, video: HTMLVideoElement, url: string) => unkn
 /** 流运行期 fatal 错误升级回调：实现方转统一错误卡片（BUG-01/14） */
 type StreamFatalHandler = (message: string) => void;
 
-/** loader 失败 → ArtPlayer 顶部 notice 提示（用户可见，不黑屏）；notice 不可用时静默 */
+/** loader 失败 → ArtPlayer 顶部 notice 提示（用户可见，不黑屏）；notice 不可用时静默。
+ * 句式经族③缝（streamLoaderFailedNoticeText）；{message} 槽承载 raw message 或 media
+ * 域码（mse-unsupported 守卫 throw）——码形态译文由双端装配 getter 分流求值。 */
 function notifyLoaderFailure(art: Artplayer, err: unknown): void {
   const message = err instanceof Error ? err.message : String(err);
   try {
-    art.notice.show = `流播放器加载失败：${message}`;
+    art.notice.show = streamLoaderFailedNoticeText(message);
   } catch {
     // 容器已卸载等极端场景下 notice 不存在，放弃提示即可
   }
@@ -311,7 +313,8 @@ export function videoErrorMessage(code: number | null | undefined): string {
 // 范围（spec M1）与 {message} 槽语义（L6 Task 6 改写）：本族只收**错误卡内**的句式
 // （detail 的前缀）。{message} 槽现承载 **media 域码**（`videoErrorMessage(code)`
 // 五档映射的 media.err-*，码单源 src/errors.ts）或运行期非码 message（HLS/mpegts
-// fatal 文案，属包内错误 message 族，遗留 L1）——**缝签名不变、产出语义变**：双端
+// fatal 文案，属包内错误 message 族——族③化见下方三缝，closure Task 11）——**缝签名
+// 不变、产出语义变**：双端
 // 装配 getter 以 isMediaErrorCode 分流，码形态缝内求值 `errors.<code>` 目录译文
 // （errors.media.*，zh 与原映射文案逐字节等价）再进句式；非码 message 原样进句式
 // （行为零变化）。包内英文缺省不解析码（独立消费方对码形态见 raw code——有码错误
@@ -334,20 +337,61 @@ export function setMediaPlaybackFailedText(getter: ((message: string) => string)
   mediaPlaybackFailedTextImpl = getter ?? MEDIA_PLAYBACK_FAILED_TEXT_DEFAULT;
 }
 
-// 同族的第二处静态错误卡文案（本地 m3u8 不可播放 → throw → dispatcher 错误卡 detail）：
-// 与媒体播放失败文案同形态（包内英文缺省 + 注入缝），同族同处置。
-const LOCAL_HLS_UNSUPPORTED_TEXT_DEFAULT = (): string =>
-  'Playing local HLS (m3u8) files is not supported: open this file through a connected server';
-let localHlsUnsupportedTextImpl: () => string = LOCAL_HLS_UNSUPPORTED_TEXT_DEFAULT;
+// 同族的族③三缝（closure Task 11 + T6 carry，ArtPlayer notice / fatal 面文案）：
+// 形态同上（包内英文缺省 + 注入缝 + null 解绑），句式 zh 值与被替换的中文字面量
+// 逐字节等价。
+// ① streamLoaderFailedNoticeText——loader 装配失败 → ArtPlayer notice（notifyLoaderFailure）。
+//    {message} 槽承载 raw message 或 media 域码（mse-unsupported 守卫 throw，T6 码先行）：
+//    码形态的译文求值在双端装配 getter 分流（isMediaErrorCode → errors.<code> 目录值，
+//    media.mse-unsupported 两端先行对齐），包内缺省不解析码（raw code 见句——有码回落
+//    契约，不静默）。
+// ② hlsFatalText——HLS 运行期 fatal（onFatal）升级错误卡的 {message} 槽句式；details
+//    = hls.js data.details，nullish 时包内传 null → 注入 getter/缺省走「未知错误」档。
+// ③ mpegtsFatalText——mpegts 运行期 ERROR（onFatal）升级错误卡的 {message} 槽句式。
+// 本地 m3u8 不可播放的第四处（原 LOCAL_HLS_UNSUPPORTED 静态缝）随 M23 废除：唯一
+// 消费是 render throw，改挂 media.local-hls-unsupported 有码错误（throw 点码化），
+// 译文经 core errorMessageOf → catalogs errors.media.local-hls-unsupported（zh 与被
+// 废除缝的注入值逐字节等价），装配行与 errors.card.localHlsUnsupported 旧键同步清除。
+const STREAM_LOADER_FAILED_NOTICE_DEFAULT = (message: string): string =>
+  `Stream player failed to load: ${message}`;
+let streamLoaderFailedNoticeTextImpl: (message: string) => string = STREAM_LOADER_FAILED_NOTICE_DEFAULT;
 
-/** 本地 m3u8 不可播放文案（av render throw → 错误卡 detail）。 */
-export function localHlsUnsupportedText(): string {
-  return localHlsUnsupportedTextImpl();
+/** 流播放器加载失败 notice 文案（notifyLoaderFailure 通道；{message} 语义见上注）。 */
+export function streamLoaderFailedNoticeText(message: string): string {
+  return streamLoaderFailedNoticeTextImpl(message);
 }
 
-/** 注入本地 m3u8 不可播放文案 getter（传 null 恢复缺省）。 */
-export function setLocalHlsUnsupportedText(getter: (() => string) | null): void {
-  localHlsUnsupportedTextImpl = getter ?? LOCAL_HLS_UNSUPPORTED_TEXT_DEFAULT;
+/** 注入 notice 句式 getter（传 null 恢复缺省）。 */
+export function setStreamLoaderFailedNoticeText(getter: ((message: string) => string) | null): void {
+  streamLoaderFailedNoticeTextImpl = getter ?? STREAM_LOADER_FAILED_NOTICE_DEFAULT;
+}
+
+const HLS_FATAL_TEXT_DEFAULT = (details: string | null): string =>
+  details === null ? 'HLS stream error: unknown error' : `HLS stream error: ${details}`;
+let hlsFatalTextImpl: (details: string | null) => string = HLS_FATAL_TEXT_DEFAULT;
+
+/** HLS 运行期 fatal 文案（onFatal → 错误卡 {message} 槽；details nullish = 未知错误档）。 */
+export function hlsFatalText(details: string | null): string {
+  return hlsFatalTextImpl(details);
+}
+
+/** 注入 HLS fatal 句式 getter（传 null 恢复缺省）。 */
+export function setHlsFatalText(getter: ((details: string | null) => string) | null): void {
+  hlsFatalTextImpl = getter ?? HLS_FATAL_TEXT_DEFAULT;
+}
+
+const MPEGTS_FATAL_TEXT_DEFAULT = (errorType: string): string =>
+  `Stream playback error (${errorType}); playback stopped`;
+let mpegtsFatalTextImpl: (errorType: string) => string = MPEGTS_FATAL_TEXT_DEFAULT;
+
+/** mpegts 运行期 fatal 文案（onFatal → 错误卡 {message} 槽）。 */
+export function mpegtsFatalText(errorType: string): string {
+  return mpegtsFatalTextImpl(errorType);
+}
+
+/** 注入 mpegts fatal 句式 getter（传 null 恢复缺省）。 */
+export function setMpegtsFatalText(getter: ((errorType: string) => string) | null): void {
+  mpegtsFatalTextImpl = getter ?? MPEGTS_FATAL_TEXT_DEFAULT;
 }
 
 /** hls.js loader：仅在 .m3u8 时动态 import（可选依赖不进主包）；装配失败 notice 提示并吞异常，
@@ -362,9 +406,10 @@ async function makeHlsLoader(
     try {
       const Hls = (await import('hls.js')).default;
       // MSE 能力守卫码化（design 2026-11-28 L6 Task 6，M21）：ArtPlayer notice 面
-      // （notifyLoaderFailure）承接——notice 句式「流播放器加载失败：」属族③ UI 文案
-      // （Task 11 处理），码先行落位（目录键 errors.media.mse-unsupported 两端先行
-      // 对齐）， transitional 期 notice 显示 raw code（有码回落契约，不静默）
+      // （notifyLoaderFailure）承接——notice 句式经族③缝 streamLoaderFailedNoticeText
+      // （Task 11），码形态译文由双端装配 getter 以 isMediaErrorCode 分流求译文
+      // （errors.media.mse-unsupported 两端对齐）；包独立消费缺省见 raw code（有码
+      // 回落契约，不静默）
       if (!Hls.isSupported()) throw mediaError('media.mse-unsupported');
       const hls = new Hls({
         ...buildHlsConfig(direct.token),
@@ -385,7 +430,9 @@ async function makeHlsLoader(
           hls.recoverMediaError();
           return;
         }
-        onFatal(`HLS 流错误：${String(data.details ?? '未知错误')}`);
+        // fatal 文案经族③缝（closure Task 11）：details nullish → null（注入 getter/
+        // 缺省走「未知错误」档——zh 值与被替换字面量逐字节等价）
+        onFatal(hlsFatalText(typeof data.details === 'string' ? data.details : null));
       });
       hls.loadSource(url);
       hls.attachMedia(video);
@@ -404,7 +451,8 @@ async function makeMpegtsLoader(ext: string, cleanups: Cleanup[], onFatal: Strea
       const mpegts = (await import('mpegts.js')).default;
       const player = mpegts.createPlayer({ type: ext === 'flv' ? 'flv' : 'mpegts', url, isLive: false });
       player.on(mpegts.Events.ERROR, (errorType: unknown) => {
-        onFatal(`流播放错误（${String(errorType)}），播放已终止`);
+        // fatal 文案经族③缝（closure Task 11）
+        onFatal(mpegtsFatalText(String(errorType)));
       });
       player.attachMediaElement(video);
       player.load();
@@ -441,7 +489,10 @@ export const avRenderer: Renderer = {
     // 消除「静默挂起」（错误卡片由 dispatcher catch 统一呈现）
     const hlsDirect = det.ext === 'm3u8' ? resolveHlsDirect(source) : null;
     if (det.ext === 'm3u8' && !hlsDirect) {
-      throw new Error(localHlsUnsupportedText());
+      // 本地 m3u8 明确报错（BUG-01 静默挂起的消除面）：T6 评审裁定 M23 废除静态文案
+      // 缝（原 setLocalHlsUnsupportedText）——改挂有码错误，译文经 core
+      // errorMessageOf（dispatcher 错误卡）→ errors.media.local-hls-unsupported
+      throw mediaError('media.local-hls-unsupported');
     }
 
     // ---------- BUG-14：运行期错误 → 统一错误卡片（重试/降级查看） ----------

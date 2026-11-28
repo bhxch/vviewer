@@ -32,7 +32,7 @@ function expectCoded(err: unknown, code: MediaErrorCode, params?: Record<string,
 // ---------- 码单源身份 ----------
 
 describe('media 码单源（src/errors.ts）', () => {
-  it('码清单 8 成员（五档映射 + MSE 守卫 + 图片解码 + SVG 解析）', () => {
+  it('码清单 9 成员（五档映射 + MSE 守卫 + 本地 HLS 守卫 + 图片解码 + SVG 解析）', () => {
     expect(MEDIA_ERROR_CODES).toEqual([
       'media.err-aborted',
       'media.err-network',
@@ -40,6 +40,7 @@ describe('media 码单源（src/errors.ts）', () => {
       'media.err-src-unsupported',
       'media.err-unknown',
       'media.mse-unsupported',
+      'media.local-hls-unsupported',
       'media.decode-failed',
       'media.svg-parse-failed'
     ]);

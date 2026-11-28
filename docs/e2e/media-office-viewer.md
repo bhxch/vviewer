@@ -142,9 +142,10 @@ render-media 包错误结构化钉档（码单源 `packages/vviewer-render-media
 
 | 码 | 上行面 | 求值通道 |
 | --- | --- | --- |
-| `media.err-aborted / err-network / err-decode / err-src-unsupported / err-unknown`（videoErrorMessage 五档映射，形态照 MediaError DOM 常量语义） | av.ts 音/视频运行期 error → 内构统一错误卡 | **setMediaPlaybackFailedText 缝 {message} 槽**：缝签名不变、产出语义变——双端装配 getter（viewer.ts / assemble.ts）以 isMediaErrorCode 分流，码形态缝内求值 `errors.<code>` 目录译文再进句式（zh 锚「无法播放此媒体」/「MEDIA_ERR_SRC_NOT_SUPPORTED」不翻）；非码 message（HLS/mpegts fatal 文案，遗留 L1）原样进句式 |
-| `media.mse-unsupported`（makeHlsLoader MSE 能力守卫，原「当前浏览器不支持 MSE...」） | ArtPlayer notice（notifyLoaderFailure） | notice 句式「流播放器加载失败：」属族③ UI 文案（Task 11 接线）——码与目录键先行对齐，transitional 期 notice 显示 raw code（有码回落契约，不静默） |
+| `media.err-aborted / err-network / err-decode / err-src-unsupported / err-unknown`（videoErrorMessage 五档映射，形态照 MediaError DOM 常量语义） | av.ts 音/视频运行期 error → 内构统一错误卡 | **setMediaPlaybackFailedText 缝 {message} 槽**：缝签名不变、产出语义变——双端装配 getter（viewer.ts / assemble.ts）以 isMediaErrorCode 分流，码形态缝内求值 `errors.<code>` 目录译文再进句式（zh 锚「无法播放此媒体」/「MEDIA_ERR_SRC_NOT_SUPPORTED」不翻）；非码 message（HLS/mpegts fatal 句式已族③缝化，closure Task 11——`av.fatal.hls` / `av.fatal.hlsUnknown` / `av.fatal.mpegts`）原样进句式 |
+| `media.mse-unsupported`（makeHlsLoader MSE 能力守卫，原「当前浏览器不支持 MSE...」） | ArtPlayer notice（notifyLoaderFailure） | notice 句式已族③缝化（closure Task 11：`setStreamLoaderFailedNoticeText`，目录键 `av.notice.loaderFailed`）——装配 getter 以 isMediaErrorCode 分流，码形态缝内求 `errors.media.mse-unsupported` 译文再进句式（不再显示 raw code） |
 | `media.decode-failed`（image.ts 解码校验 throw + 超时兜底卡，双点同源 spec E16） | ① dispatcher 错误卡（throw 链）；② 渲染器内构兜底卡 | core errorMessageOf 有码缝（`errors.media.decode-failed`）；setImageDecodeFailedText seam 废除（M23） |
+| `media.local-hls-unsupported`（av.ts render 本地 m3u8 throw，closure Task 11 T6 carry） | dispatcher 错误卡 | core errorMessageOf 有码缝（`errors.media.local-hls-unsupported`，zh 与被废除缝注入值逐字节等价）；setLocalHlsUnsupportedText seam 废除（M23 裁定：唯一消费是 throw） |
 | `media.svg-parse-failed`（image.ts sanitizeSvg throw） | dispatcher 错误卡 | 同上；setSvgParseFailedText seam 废除（产出只喂 throw，rg 调用点判据同 T2） |
 
-旧键 `errors.card.mediaDecodeFailed` / `errors.card.svgParseFailed` 随 seam 废除双端删除；`errors.card.mediaPlaybackFailed`（句式）与 `errors.card.localHlsUnsupported`（seam 保留面，不在本批废除清单）照旧。
+旧键 `errors.card.mediaDecodeFailed` / `errors.card.svgParseFailed`（M23 批）与 `errors.card.localHlsUnsupported`（closure Task 11 T6 carry：缝废除改码，键改挂 `errors.media.local-hls-unsupported`）随 seam 废除双端删除；`errors.card.mediaPlaybackFailed`（句式）照旧。

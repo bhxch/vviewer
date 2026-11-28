@@ -78,7 +78,8 @@ export const zhCN = {
     '文件超过 {size}MB，富文本渲染已跳过（避免长时间阻塞），已降级为纯文本视图。',
   // 错误卡族 · render-media 域（媒体播放失败 detail 句式 / 本地 m3u8 不可播放；包内英文
   // 缺省 + 注入缝，扩展侧恒注入本目录值）。L6 Task 6（design 2026-11-28 M21 族⑤）：
-  // {message} 槽改载 media 域码或运行期非码 message（HLS/mpegts fatal，遗留 L1）——码
+  // {message} 槽改载 media 域码或运行期非码 message（HLS/mpegts fatal 句式已族③缝化，
+  // closure Task 11）——码
   // 形态由装配 getter 以 isMediaErrorCode 分流缝内求值（errors.media.* 段）；
   // mediaDecodeFailed/svgParseFailed 两键随 M23 seam 废除删除（改挂
   // errors.media.decode-failed/svg-parse-failed）
@@ -95,7 +96,10 @@ export const zhCN = {
   'errors.media.mse-unsupported': '当前浏览器不支持 MSE，无法播放 HLS 流',
   'errors.media.decode-failed': '图片解码失败：数据损坏或格式不支持',
   'errors.media.svg-parse-failed': 'SVG 解析失败',
-  'errors.card.localHlsUnsupported':
+  // 本地 HLS 守卫（closure Task 11 T6 carry：原 errors.card.localHlsUnsupported 静态
+  // 缝废除改码——av.ts render 本地 m3u8 throw，errorMessageOf 求值；zh 值与被废除缝
+  // 的注入值逐字节等价）
+  'errors.media.local-hls-unsupported':
     '本地文件的 HLS（m3u8）暂不支持播放：请通过顶栏「连接服务器」打开该文件',
   'errors.link.openExternalFailed': '无法打开外部链接',
   'errors.common.unknown': '发生未知错误',
@@ -362,5 +366,17 @@ export const zhCN = {
   // L1 族③ closure Task 11：包内英文缺省 + setBlockedExternalImageTitle 单缝（getter
   // 读取时刻求值），扩展侧 assembleViewer 恒注入本目录值。zh 值与被替换的包内中文
   // 字面量**逐字节等价** → zh 渲染输出零变化；键与 apps/web sanitize 域同表两端镜像）——
-  'sanitize.img.blockedTitle': '已拦截外部图片：{host}'
+  'sanitize.img.blockedTitle': '已拦截外部图片：{host}',
+
+  // av —— render-media 包 ArtPlayer notice / fatal 句式（av.*：loader 装配失败
+  // notice 1 + HLS fatal 骨架与未知档 2 + mpegts fatal 1。L1 族③ closure Task 11：
+  // 包内英文缺省 + setStreamLoaderFailedNoticeText / setHlsFatalText /
+  // setMpegtsFatalText 三缝（getter 读取时刻求值），扩展侧 assembleViewer 恒注入本
+  // 目录值。zh 值与被替换的包内中文字面量**逐字节等价** → zh 渲染输出零变化；notice
+  // 的 {message} 槽承载 media 域码（isMediaErrorCode 分流缝内求 errors.media.* 译文，
+  // 键见上方 errors 域段）；键与 apps/web av 域同表两端镜像）——
+  'av.notice.loaderFailed': '流播放器加载失败：{message}',
+  'av.fatal.hls': 'HLS 流错误：{details}',
+  'av.fatal.hlsUnknown': 'HLS 流错误：未知错误',
+  'av.fatal.mpegts': '流播放错误（{errorType}），播放已终止'
 } as const;

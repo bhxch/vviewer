@@ -1,7 +1,16 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect, vi, afterEach } from 'vitest';
 import type { Detection, FileSource, RenderedInstance, SearchMatch } from '@bhxch/vviewer-core';
-import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
+import { setBlockedExternalImageTitle, setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { htmlRenderer, buildSandboxedSrcdoc } from '../src/html';
+
+// zh 镜像注入（L1 族③ closure Task 11）：外域拦截 title 断言以 zh 目录值为锚（双端
+// 装配恒注入——apps/web catalogs zh-CN/sanitize.ts 同源手工镜像，改目录须同步此处）。
+beforeAll(() => {
+  setBlockedExternalImageTitle((host) => `已拦截外部图片：${host}`);
+});
+afterAll(() => {
+  setBlockedExternalImageTitle(null);
+});
 
 const SOURCE: FileSource = {
   storeId: 's',

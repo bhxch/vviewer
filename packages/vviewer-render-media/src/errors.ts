@@ -22,7 +22,7 @@
 
 import type { ErrorParams } from '@bhxch/vviewer-core';
 
-/** media 域码清单（8 码：五档播放错误映射 + MSE 守卫 + 图片解码 + SVG 解析）。 */
+/** media 域码清单（9 码：五档播放错误映射 + MSE 守卫 + 本地 HLS 守卫 + 图片解码 + SVG 解析）。 */
 export const MEDIA_ERROR_CODES = [
   // HTMLMediaElement error code 五档映射（av.ts videoErrorMessage；经
   // setMediaPlaybackFailedText 缝 {message} 槽求值——形态照 MediaError DOM 常量语义）
@@ -33,6 +33,10 @@ export const MEDIA_ERROR_CODES = [
   'media.err-unknown',
   // MSE 能力守卫（av.ts makeHlsLoader；ArtPlayer notice 面承接，句式族③ Task 11）
   'media.mse-unsupported',
+  // 本地 HLS 守卫（av.ts render 本地 m3u8 throw——closure Task 11 T6 carry：原
+  // LOCAL_HLS_UNSUPPORTED 静态文案缝废除改码，译文经 errorMessageOf →
+  // errors.media.local-hls-unsupported）
+  'media.local-hls-unsupported',
   // 图片解码失败（image.ts 解码校验 throw + 超时兜底卡双点同源——双 seam 废除改码）
   'media.decode-failed',
   // SVG 解析失败（image.ts sanitizeSvg throw——seam 废除改码）
