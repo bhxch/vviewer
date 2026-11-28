@@ -137,7 +137,7 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   // 本轮新扫描面（L1 族③④ UI 文案缝，I18N-11..16）——docs/e2e/i18n-locale.md §1.1
   // 尾行同源（2026-11-28 L1 收官批 Task 14 扩面登记）
   { file: 'packages/vviewer-render-binary/src/hex.ts', spec: '873', token: /setHexUiTexts/ },
-  { file: 'packages/vviewer-render-doc/src/pdf.ts', spec: '187', token: /setPdfUiTexts/ },
+  { file: 'packages/vviewer-render-doc/src/pdf.ts', spec: '189', token: /setPdfUiTexts/ },
   { file: 'packages/vviewer-render-doc/src/xlsx.ts', spec: '42', token: /setXlsxUiTexts/ },
   { file: 'packages/vviewer-render-doc/src/pptx.ts', spec: '41', token: /setPptxUiTexts/ },
   { file: 'packages/vviewer-render-text/src/jsonl/index.ts', spec: '172', token: /setJsonlUiTexts/ },
