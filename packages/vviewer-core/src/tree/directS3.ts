@@ -1,7 +1,7 @@
 import type { ByteRange, TreeStore, TreeNode } from '../types';
 import { anySignal } from './signals';
 import { hash8 } from './singleFile';
-import { davError, s3Error } from './errors';
+import { s3Error } from './errors';
 import { naturalCompare } from './localFiles';
 
 /**

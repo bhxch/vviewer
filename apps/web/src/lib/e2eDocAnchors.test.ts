@@ -117,26 +117,26 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   { file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts', spec: '133-159', token: /buildErrorCard/ },
   { file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts', spec: '162-173', token: /showErrorCard/ },
   { file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts', spec: '192-206', token: /errorRenderer/ },
-  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '302', token: /showErrorCard/ },
-  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '307', token: /errorCardRetryText/ },
-  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '313', token: /errorCardOpenAsText/ },
-  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '316', token: /errorCardOpenAsPlainText/ },
-  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '319', token: /errorCardOpenAsHexText/ },
-  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '653', token: /showErrorCard/ },
+  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '278', token: /showErrorCard/ },
+  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '283', token: /errorCardRetryText/ },
+  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '289', token: /errorCardOpenAsText/ },
+  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '292', token: /errorCardOpenAsPlainText/ },
+  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '295', token: /errorCardOpenAsHexText/ },
+  { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '627', token: /showErrorCard/ },
   // 错误卡 i18n 注入
-  { file: 'apps/web/src/lib/viewer.ts', spec: '113-122', token: /setErrorCardTitleText/ },
-  { file: 'apps/web/src/lib/viewer.ts', spec: '106', token: /setRenderFailedText/ },
-  { file: 'apps/web/src/lib/viewer.ts', spec: '150-151', token: /setMarkdownDegradedCardTitleText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '113-120', token: /setErrorCardTitleText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '104', token: /setRenderFailedText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '148-149', token: /setMarkdownDegradedCardTitleText/ },
   {
     file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts',
     spec: '26-131',
     token: /ERROR_CARD_TITLE_DEFAULT/
   },
   // 错误卡文案目录
-  { file: 'apps/web/src/lib/i18n/catalogs/en/errors.ts', spec: '13-22', token: /errors\.card\.title/ },
+  { file: 'apps/web/src/lib/i18n/catalogs/en/errors.ts', spec: '13-21', token: /errors\.card\.title/ },
   {
     file: 'apps/web/src/lib/i18n/catalogs/en/errors.ts',
-    spec: '55-59',
+    spec: '54-57',
     token: /errors\.card\.mediaDecodeFailed/
   },
   // 「打开方式」组的渲染器 label

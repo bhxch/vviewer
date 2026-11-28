@@ -40,8 +40,6 @@ export const zhCN = {
   'errors.card.openAs': '以 {label} 打开',
   'errors.card.openAsPlainText': '以纯文本打开',
   'errors.card.openAsHex': '以 hex 打开',
-  'errors.route.unsupportedType': '不支持的文件类型（无扩展名且无法识别内容）',
-  'errors.route.unsupportedExt': '不支持的扩展名 ".{ext}"',
   // 错误卡族 · render-text 域（超大输入降级卡 / 图表失败卡 / 图表降级卡；包内英文
   // 缺省 + 注入缝，扩展侧恒注入本目录值；降级视图标签 {mode} 的**显示词**由本目录
   // errors.card.view* 给出（包内只传稳定标识 'source' / 'plainText'，显示词按
@@ -115,5 +113,24 @@ export const zhCN = {
   'errors.tree.parent-not-dir': '路径 {path} 中 {seg} 的父级不是目录',
   'errors.tree.path-not-found': '路径不存在: {path}',
   'errors.tree.not-directory': '{path} 不是目录',
-  'errors.tree.not-file': '{path} 不是文件'
+  'errors.tree.not-file': '{path} 不是文件',
+
+  // —— dispatch/compute/search 域码目录（errors.dispatch.* / errors.compute.* /
+  //    errors.search.*：core dispatcher.ts 选路失败 / 调用方违约、compute/remote.ts
+  //    响应解码、compute/search.ts grep 链码上行——design 2026-11-28 Task 3。码单源
+  //    packages/vviewer-core/src/errors.ts；键 = `errors.<code>` 派生，与 apps/web
+  //    同键同值。unsupported-type/ext 两键 = 原 errors.route.* seam 注入值逐字节
+  //    迁移（M23 seam 废除）；dispatch.read-failed / compute.remote-failed 不上键
+  //    ——message 承载底层求值串，上键会擦除 detail）——
+  'errors.dispatch.unsupported-type': '不支持的文件类型（无扩展名且无法识别内容）',
+  'errors.dispatch.unsupported-ext': '不支持的扩展名 ".{ext}"',
+  'errors.dispatch.buffer-or-read-required': 'dispatch 需要 buffer 或 opts.read',
+  'errors.compute.response-not-object': '远程高亮响应不是 JSON 对象',
+  'errors.compute.captures-missing': '远程高亮响应缺少 captures 字符串表',
+  'errors.compute.intervals-missing': '远程高亮响应缺少 intervals 数组',
+  'errors.compute.interval-malformed': '远程高亮响应区间格式错误: {detail}',
+  'errors.compute.capture-index-out-of-range': '远程高亮响应捕获索引越界: {index}',
+  'errors.search.invalid-regex': '无效正则表达式: {query}',
+  'errors.search.http-failed': '服务器搜索失败: HTTP {status}',
+  'errors.search.no-stream': '服务器搜索响应无内容流'
 } as const;

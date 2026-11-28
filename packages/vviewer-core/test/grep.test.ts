@@ -6,6 +6,19 @@ import {
   grepStoreLocal,
   type GrepMatch
 } from '../src/compute/search';
+import { isSearchError, type SearchErrorCode } from '../src/errors';
+
+/** rejects 取域码 helper（T3：错误身份 = search 域码而非注入文案，directGit.test.ts 同款形态）。 */
+async function rejectsCode(p: Promise<unknown>): Promise<SearchErrorCode> {
+  const err: unknown = await p.then(
+    () => {
+      throw new Error('expected rejection');
+    },
+    (e: unknown) => e
+  );
+  if (!isSearchError(err)) throw new Error(`not a search coded error: ${String(err)}`);
+  return err.code;
+}
 
 /**
  * 内存 TreeStore 桩：files 映射 path → 文本内容；目录从文件路径的中间段推导。
@@ -89,11 +102,11 @@ describe('grepStoreLocal', () => {
     expect(upper.matches.map((m) => m.line)).toEqual([3]);
   });
 
-  it('regex 模式按正则匹配；非法正则抛错', async () => {
+  it('regex 模式按正则匹配；非法正则抛错（search.invalid-regex，query 动态段入 params）', async () => {
     const store = memStore({ 'a.ts': 'foo123bar\nfoobar\n' });
     const { matches } = await grepStoreLocal(store, 'foo\\d+bar', { regex: true });
     expect(matches.map((m) => m.line)).toEqual([1]);
-    await expect(grepStoreLocal(store, 'foo[', { regex: true })).rejects.toThrow();
+    expect(await rejectsCode(grepStoreLocal(store, 'foo[', { regex: true }))).toBe('search.invalid-regex');
   });
 
   it('maxFiles 上限：达到后停止并置 truncated', async () => {
@@ -282,9 +295,17 @@ describe('grepRemote', () => {
 
   it('非 2xx 抛错（router auto 据此回退本地）', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ndjsonResponse([], 501)));
-    await expect(grepRemote(endpoint, { pattern: 'x' }, { storeId: 'r' })).rejects.toThrow(
-      'HTTP 501'
+    const p = grepRemote(endpoint, { pattern: 'x' }, { storeId: 'r' });
+    await expect(p).rejects.toThrow('search.http-failed'); // message 兜底 = code
+    // 状态码动态段由 params 承载（码身份断言 directGit rejectsCode 形态）
+    const err: unknown = await p.then(
+      () => {
+        throw new Error('expected rejection');
+      },
+      (e: unknown) => e
     );
+    expect(isSearchError(err)).toBe(true);
+    expect((err as { params?: { status?: number } }).params?.status).toBe(501);
   });
 
   it('done 帧带 error 时抛错（如 rg 非法正则），并释放底层流', async () => {

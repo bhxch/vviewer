@@ -1,8 +1,22 @@
 import type { Renderer, RendererId } from '../types';
+import type { ErrorParams } from '../tree/errors';
+import type { RegistryErrorCode } from '../errors';
 
+/**
+ * 渲染器注册冲突（启动期断言，M21 剔除面）：安装期 throw，崩 app 属开发期错误，
+ * 不进 DOM 错误面——message 英文缺省、不上键、不进 catalogs。构造体补挂 code/params
+ * （design 2026-11-28 L6：既有 Error 子类补挂对齐新形态，instanceof 消费零改动），
+ * 码仅作结构身份。
+ */
 export class RegistryError extends Error {
+  readonly code: RegistryErrorCode;
+  readonly params?: ErrorParams;
   constructor(ext: string, existing: RendererId, incoming: RendererId) {
-    super(`扩展名 ".${ext}" 已被 renderer "${existing}" 注册，拒绝 "${incoming}" 重复注册`);
+    super(
+      `Extension ".${ext}" is already registered by renderer "${existing}"; rejecting duplicate registration of "${incoming}"`
+    );
+    this.code = 'registry.duplicate-extension';
+    this.params = { ext, existing, incoming };
   }
 }
 
@@ -43,7 +57,7 @@ export function createRegistry(): Registry {
 
   return {
     install(r) {
-      if (byId.has(r.id)) throw new Error(`Renderer id "${r.id}" 已存在`);
+      if (byId.has(r.id)) throw new Error(`Renderer id "${r.id}" already exists`);
       // 扩展名归一为小写再登记/查冲突：byExtension 查询侧已小写化，注册侧同步归一，
       // 否则 ".TS" 与 ".ts" 会各占一键、冲突检测漏报
       const exts = r.extensions.map((e) => e.toLowerCase());
@@ -61,7 +75,7 @@ export function createRegistry(): Registry {
     },
     installFallbackExtensions(ownerId, exts) {
       const owner = byId.get(ownerId);
-      if (!owner) throw new Error(`Renderer id "${ownerId}" 不存在，无法补注册扩展名`);
+      if (!owner) throw new Error(`Renderer id "${ownerId}" does not exist; cannot install fallback extensions`);
       const added: string[] = [];
       const skipped: string[] = [];
       // 生成物只补空位：专有渲染器先注册（C 项装配铁律），被占即跳过——

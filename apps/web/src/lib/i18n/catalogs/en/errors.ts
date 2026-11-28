@@ -6,7 +6,8 @@ export const messages = {
   'errors.renderFailed': 'Render failed',
 
   // —— 错误卡族（errors.card.*：core dispatch 错误卡的标题 / meta 行片段 / 动作钮文案；
-  //    errors.route.*：选路失败 detail）——
+  //    选路失败 detail 原走 errors.route.* 两条 seam，Task 3 seam 废除后该面改挂
+  //    dispatch 域码经有码缝求值，键见下方 dispatch 域段）——
   // 包内形态：vviewer-core 零 i18n 依赖，包内英文缺省 + 注入缝（apps/web 装配时经
   // viewer.ts 注入 getter）——本域给出 en 侧渲染值（zh 侧逐字节等价于被替换的中文
   // 字面量，见 zh-CN/errors.ts 同段注释）。
@@ -18,8 +19,6 @@ export const messages = {
   'errors.card.openAs': 'Open as {label}',
   'errors.card.openAsPlainText': 'Open as plain text',
   'errors.card.openAsHex': 'Open as hex',
-  'errors.route.unsupportedType': 'Unsupported file type (no extension and content could not be recognized)',
-  'errors.route.unsupportedExt': 'Unsupported extension ".{ext}"',
 
   // —— 错误卡族 · render-text 域（errors.card.degraded*：超大输入降级卡；
   //    errors.card.diagram*：图表失败卡 / 图表降级卡）——
@@ -161,5 +160,24 @@ export const messages = {
   'errors.tree.parent-not-dir': 'Parent of {seg} in path {path} is not a directory',
   'errors.tree.path-not-found': 'Path not found: {path}',
   'errors.tree.not-directory': '{path} is not a directory',
-  'errors.tree.not-file': '{path} is not a file'
+  'errors.tree.not-file': '{path} is not a file',
+
+  // —— dispatch 域码目录（errors.dispatch.*：core dispatcher.ts 选路失败 / 调用方
+  //    违约码上行——design 2026-11-28 Task 3/M21-M23；unsupported-type/ext 两键 =
+  //    原 errors.route.* seam 注入值逐字节迁移，`dispatch.read-failed` 不上键）——
+  'errors.dispatch.unsupported-type': 'Unsupported file type (no extension and content could not be recognized)',
+  'errors.dispatch.unsupported-ext': 'Unsupported extension ".{ext}"',
+  'errors.dispatch.buffer-or-read-required': 'dispatch requires buffer or read',
+
+  // —— compute/search 域码目录（errors.compute.* / errors.search.*：core
+  //    compute/remote.ts 响应解码与 compute/search.ts grep 链码上行——design
+  //    2026-11-28 Task 3；en 值由 zh 值直译（M38），`compute.remote-failed` 不上键）——
+  'errors.compute.response-not-object': 'Remote highlight response is not a JSON object',
+  'errors.compute.captures-missing': 'Remote highlight response is missing the captures string table',
+  'errors.compute.intervals-missing': 'Remote highlight response is missing the intervals array',
+  'errors.compute.interval-malformed': 'Remote highlight response interval is malformed: {detail}',
+  'errors.compute.capture-index-out-of-range': 'Remote highlight response capture index out of range: {index}',
+  'errors.search.invalid-regex': 'Invalid regular expression: {query}',
+  'errors.search.http-failed': 'Server search failed: HTTP {status}',
+  'errors.search.no-stream': 'Server search response has no content stream'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

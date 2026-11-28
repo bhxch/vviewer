@@ -1,5 +1,6 @@
 export const CORE_VERSION = '0.1.0';
 export * from './types';
+export * from './errors';
 export * from './compute/types';
 export * from './compute/router';
 export * from './compute/remote';

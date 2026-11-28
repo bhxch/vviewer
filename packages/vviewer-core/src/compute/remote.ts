@@ -12,6 +12,7 @@
  */
 
 import type { HighlightInterval } from './types';
+import { computeError, type ComputeErrorCode } from '../errors';
 
 /** 取消身份在 ComputeResult.error 中的标记前缀。 */
 export const COMPUTE_CANCELED_PREFIX = 'HighlightCanceled: ';
@@ -38,8 +39,13 @@ export function stripCanceledPrefix(error: string): string {
  * 的 withDebug）在 where==='remote' 且 !ok 时抛出本错误，渲染端（render-text code）
  * 以 instanceof 识别：显式 remote 是用户选择，失败如实显示错误卡，不静默降级 hljs
  * （与 router"显式 remote 不回退"的裁决一致；auto 的回退路径 where 为 local，不受影响）。
+ * 构造体补挂 code（design 2026-11-28 L6：5 个既有 Error 子类补挂 code 对齐新形态，
+ * instanceof 消费零改动）——`compute.remote-failed` 仅作结构身份不上键：message 承载
+ * 折叠后的底层具体错误（服务端 error 串 / decode 码），若上键则缝求值会擦除 detail。
  */
 export class RemoteComputeError extends Error {
+  /** 结构身份码（不上键：message 承载折叠后的底层具体错误，上键会擦除 detail）。 */
+  readonly code: ComputeErrorCode = 'compute.remote-failed';
   constructor(message: string) {
     super(message);
     this.name = 'RemoteComputeFailed';
@@ -58,18 +64,18 @@ export interface CompactHighlightResponse {
  */
 export function decodeHighlightResponse(body: unknown): HighlightInterval[] {
   if (typeof body !== 'object' || body === null) {
-    throw new Error('远程高亮响应不是 JSON 对象');
+    throw computeError('compute.response-not-object');
   }
   const { intervals, captures } = body as CompactHighlightResponse;
   if (!Array.isArray(captures) || !captures.every((c) => typeof c === 'string')) {
-    throw new Error('远程高亮响应缺少 captures 字符串表');
+    throw computeError('compute.captures-missing');
   }
   if (!Array.isArray(intervals)) {
-    throw new Error('远程高亮响应缺少 intervals 数组');
+    throw computeError('compute.intervals-missing');
   }
   return intervals.map((t) => {
     if (!Array.isArray(t) || t.length !== 3) {
-      throw new Error(`远程高亮响应区间格式错误: ${JSON.stringify(t)}`);
+      throw computeError('compute.interval-malformed', { detail: JSON.stringify(t) });
     }
     const start = t[0];
     const end = t[1];
@@ -77,11 +83,11 @@ export function decodeHighlightResponse(body: unknown): HighlightInterval[] {
     const finite = (n: unknown): n is number =>
       typeof n === 'number' && Number.isFinite(n);
     if (!finite(start) || !finite(end) || !finite(ci)) {
-      throw new Error(`远程高亮响应区间格式错误: ${JSON.stringify(t)}`);
+      throw computeError('compute.interval-malformed', { detail: JSON.stringify(t) });
     }
     const capture = captures[ci];
     if (typeof capture !== 'string') {
-      throw new Error(`远程高亮响应捕获索引越界: ${String(ci)}`);
+      throw computeError('compute.capture-index-out-of-range', { index: String(ci) });
     }
     return { start, end, capture };
   });

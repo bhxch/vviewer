@@ -7,6 +7,8 @@
  * 导入面零变动（依赖方向 render-text → core 合法，core 不反向依赖）。
  */
 
+import type { DispatchErrorCode } from '../errors';
+
 /**
  * 取消错误身份判定（deferred 清偿 Task 3 语义原样迁入）：err 是否为取消（AbortError
  * 形态）。双形态兼容：标准环境 DOMException instanceof Error 成立（WHATWG 继承链），
@@ -23,9 +25,15 @@ export function isAbortError(err: unknown): boolean {
 /**
  * 读失败标记类（自 dispatcher.ts 迁入，形态不变）：dispatch 延迟全量读/流式按需读
  * 失败的标记。包装后由 dispatch catch 识别并向上 reject（调用方既有读取失败面承接，
- * 无重试通道），与策略读的失败语义对齐。
+ * 无重试通道），与策略读的失败语义对齐。构造体补挂 code（design 2026-11-28 L6：
+ * 既有 Error 子类补挂 code 对齐新形态，instanceof 消费零改动）——
+ * `dispatch.read-failed` 仅作结构身份不上键：message 在构造时刻已承载底层错误的
+ * 缝求值串（读失败卡须显示底层码的具体译文），若上键则消费点缝求值会以泛化串
+ * 擦除 detail（键缺回落 message，行为零回归）。
  */
 export class DispatchReadError extends Error {
+  /** 结构身份码（不上键：message 承载底层求值串，上键会擦除 detail）。 */
+  readonly code: DispatchErrorCode = 'dispatch.read-failed';
   constructor(err: unknown) {
     super(errorMessageOf(err));
     this.name = 'DispatchReadError';

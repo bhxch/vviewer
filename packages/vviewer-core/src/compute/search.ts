@@ -16,6 +16,7 @@
  */
 
 import type { TreeStore } from '../types';
+import { searchError } from '../errors';
 
 /** 跨文件搜索命中（服务端 NDJSON 帧与本地扫描的统一形状）。 */
 export interface GrepMatch {
@@ -93,7 +94,7 @@ export function matchRanges(
     try {
       re = new RegExp(query, opts.caseSensitive ? 'g' : 'gi');
     } catch {
-      throw new Error(`无效正则表达式: ${query}`);
+      throw searchError('search.invalid-regex', { query });
     }
     for (let m = re.exec(text); m !== null; m = re.exec(text)) {
       out.push({ start: m.index, end: m.index + m[0].length });
@@ -253,8 +254,8 @@ export async function grepRemote(
     body: JSON.stringify(request),
     signal: opts.signal
   });
-  if (!res.ok) throw new Error(`服务器搜索失败: HTTP ${res.status}`);
-  if (!res.body) throw new Error('服务器搜索响应无内容流');
+  if (!res.ok) throw searchError('search.http-failed', { status: res.status });
+  if (!res.body) throw searchError('search.no-stream');
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

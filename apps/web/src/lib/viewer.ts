@@ -51,9 +51,7 @@ import {
   setErrorCardOpenAsPlainText,
   setErrorCardOpenAsText,
   setErrorCardRetryText,
-  setErrorCardTitleText,
-  setErrorRoutingUnsupportedExtText,
-  setErrorRoutingUnsupportedTypeText
+  setErrorCardTitleText
 } from '@bhxch/vviewer-core';
 import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { translate as t } from './i18n/core';
@@ -106,9 +104,11 @@ export const registry: Registry = {
 setRenderFailedText(() => t('errors.renderFailed'));
 
 // core 错误卡族文案注入（i18n Task 21 域 core，errors 域）：错误卡的标题 / meta 行
-// 三片段 / 动作钮文案与选路失败 detail 此前是包内中文字面量——现改为「包内英文缺省 +
-// 注入缝」，本块注入 zh/en 目录值（getter 形态 → 构造时刻现取当下 locale）。zh 目录值
-// 与被替换的字面量逐字节等价 → zh locale 渲染输出零变化（既有 e2e 中文锚不翻）。
+// 三片段 / 动作钮文案此前是包内中文字面量——现改为「包内英文缺省 + 注入缝」，本块
+// 注入 zh/en 目录值（getter 形态 → 构造时刻现取当下 locale）。zh 目录值与被替换的
+// 字面量逐字节等价 → zh locale 渲染输出零变化（既有 e2e 中文锚不翻）。选路失败
+// detail 的两条 seam 已废除（design 2026-11-28 Task 3/M23：产出只喂 throw）——
+// 该面改挂 dispatch 域码经 setCodedErrorText 有码缝求值（mountsSync.ts 装配段注入）。
 // 渲染器注册 label（errorRenderer.label '错误'）属渲染器 label 族（遗留 L1），不在此面。
 setErrorCardTitleText(() => t('errors.card.title'));
 setErrorCardMetaNoExtText(() => t('errors.card.metaNoExt'));
@@ -118,8 +118,6 @@ setErrorCardRetryText(() => t('errors.card.retry'));
 setErrorCardOpenAsText((label) => t('errors.card.openAs', { label }));
 setErrorCardOpenAsPlainText(() => t('errors.card.openAsPlainText'));
 setErrorCardOpenAsHexText(() => t('errors.card.openAsHex'));
-setErrorRoutingUnsupportedTypeText(() => t('errors.route.unsupportedType'));
-setErrorRoutingUnsupportedExtText((ext) => t('errors.route.unsupportedExt', { ext }));
 
 // render-text 错误卡族文案注入（i18n Task 22 域 render-text，errors 域）：超大输入
 // 降级卡的标题 / detail 与图表失败卡 / 图表降级卡的标题 / detail 此前是包内中文字面量

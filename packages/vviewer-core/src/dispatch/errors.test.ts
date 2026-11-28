@@ -1,5 +1,21 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { errorMessageOf, setCodedErrorText } from './errors';
+import { DispatchReadError } from './errors';
+import { RemoteComputeError } from '../compute/remote';
+import { RegistryError } from '../registry/registry';
+import {
+  COMPUTE_ERROR_CODES,
+  DISPATCH_ERROR_CODES,
+  REGISTRY_ERROR_CODES,
+  SEARCH_ERROR_CODES,
+  computeError,
+  dispatchError,
+  isComputeError,
+  isDispatchError,
+  isRegistryError,
+  isSearchError,
+  searchError
+} from '../errors';
 import {
   DAV_ERROR_CODES,
   GIT_ERROR_CODES,
@@ -107,5 +123,86 @@ describe('tree 族码域清单（T2：design 2026-11-28 M21/M22 抽查）', () =
     expect(
       errorMessageOf(gitError('git.http-failed-github', { status: 404, detail: '' }))
     ).toBe('译文:git.http-failed-github:404');
+  });
+});
+
+describe('T3 四域码清单（compute/search/dispatch/registry：design 2026-11-28 M21/M22）', () => {
+  it('computeError 构造挂 code/params（message 兜底 = code），isComputeError 收窄', () => {
+    const e = computeError('compute.interval-malformed', { detail: '[0,1]' });
+    expect(e.message).toBe('compute.interval-malformed');
+    expect(e.code).toBe('compute.interval-malformed');
+    expect(e.params).toEqual({ detail: '[0,1]' });
+    expect(COMPUTE_ERROR_CODES).toContain('compute.interval-malformed');
+    expect(isComputeError(e)).toBe(true);
+    expect(isComputeError(new Error('plain'))).toBe(false);
+    expect(isSearchError(computeError('compute.response-not-object'))).toBe(false);
+  });
+
+  it('searchError 构造挂 code/params，isSearchError 收窄', () => {
+    const e = searchError('search.http-failed', { status: 501 });
+    expect(e.message).toBe('search.http-failed');
+    expect(e.code).toBe('search.http-failed');
+    expect(e.params).toEqual({ status: 501 });
+    expect(SEARCH_ERROR_CODES).toContain('search.http-failed');
+    expect(isSearchError(e)).toBe(true);
+    expect(isSearchError(new Error('plain'))).toBe(false);
+  });
+
+  it('dispatchError 构造挂 code/params，isDispatchError 收窄（路由失败/调用方违约码）', () => {
+    const e = dispatchError('dispatch.unsupported-ext', { ext: 'xyz' });
+    expect(e.message).toBe('dispatch.unsupported-ext');
+    expect(e.code).toBe('dispatch.unsupported-ext');
+    expect(e.params).toEqual({ ext: 'xyz' });
+    expect(DISPATCH_ERROR_CODES).toContain('dispatch.unsupported-ext');
+    expect(DISPATCH_ERROR_CODES).toContain('dispatch.buffer-or-read-required');
+    expect(isDispatchError(e)).toBe(true);
+    expect(isDispatchError(new Error('plain'))).toBe(false);
+  });
+
+  it('RemoteComputeError 构造体补挂 code（instanceof 消费零改动，message 原样）', () => {
+    const e = new RemoteComputeError('远程高亮失败: HTTP 500');
+    expect(e).toBeInstanceOf(RemoteComputeError);
+    expect(e.name).toBe('RemoteComputeFailed');
+    expect(e.message).toBe('远程高亮失败: HTTP 500');
+    expect(e.code).toBe('compute.remote-failed');
+    expect(COMPUTE_ERROR_CODES).toContain('compute.remote-failed');
+    expect(isComputeError(e)).toBe(true);
+  });
+
+  it('DispatchReadError 构造体补挂 code（message 仍为底层求值串；无键码键缺回落 message，底层 detail 不擦除）', () => {
+    const e = new DispatchReadError(new Error('net down'));
+    expect(e.name).toBe('DispatchReadError');
+    expect(e.message).toBe('net down');
+    expect(e.code).toBe('dispatch.read-failed');
+    expect(DISPATCH_ERROR_CODES).toContain('dispatch.read-failed');
+    expect(isDispatchError(e)).toBe(true);
+    setCodedErrorText(() => undefined);
+    expect(errorMessageOf(e)).toBe('net down');
+  });
+
+  it('RegistryError 构造体补挂 code/params（启动期断言英文化、不上键；isRegistryError 收窄）', () => {
+    const e = new RegistryError('bin', 'a', 'b');
+    expect(e.message).toBe(
+      'Extension ".bin" is already registered by renderer "a"; rejecting duplicate registration of "b"'
+    );
+    expect(e.code).toBe('registry.duplicate-extension');
+    expect(e.params).toEqual({ ext: 'bin', existing: 'a', incoming: 'b' });
+    expect(REGISTRY_ERROR_CODES).toContain('registry.duplicate-extension');
+    expect(isRegistryError(e)).toBe(true);
+    expect(isRegistryError(new Error('plain'))).toBe(false);
+  });
+
+  it('有码错误经 errorMessageOf 缝求值（dispatch 域抽查）', () => {
+    setCodedErrorText((code, params) => `译文:${code}:${params?.ext ?? ''}`);
+    expect(
+      errorMessageOf(dispatchError('dispatch.unsupported-ext', { ext: 'xyz' }))
+    ).toBe('译文:dispatch.unsupported-ext:xyz');
+  });
+
+  it('四域清单互不相交，且与 T2 tree 族四清单无交（码单源纪律）', () => {
+    const t3: readonly string[] = [...COMPUTE_ERROR_CODES, ...SEARCH_ERROR_CODES, ...DISPATCH_ERROR_CODES, ...REGISTRY_ERROR_CODES];
+    const t2: readonly string[] = [...GIT_ERROR_CODES, ...S3_ERROR_CODES, ...DAV_ERROR_CODES, ...TREE_ERROR_CODES];
+    expect(new Set(t3).size).toBe(t3.length);
+    expect(t3.filter((c) => t2.includes(c))).toEqual([]);
   });
 });

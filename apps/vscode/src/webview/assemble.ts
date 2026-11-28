@@ -9,7 +9,7 @@
 // code → markdown → html → image → av → pdf → hex → jsonl → generated 兜底。
 //
 // **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
-// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 10）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝。
+// ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝。
 // 返回值里的 `seams` 暴露本层注入的函数，供单测逐条断言（getter 形态比对）。
 import {
   createDispatcher,
@@ -23,8 +23,6 @@ import {
   setErrorCardOpenAsText,
   setErrorCardRetryText,
   setErrorCardTitleText,
-  setErrorRoutingUnsupportedExtText,
-  setErrorRoutingUnsupportedTypeText,
   type Dispatcher,
   type Registry
 } from '@bhxch/vviewer-core';
@@ -93,7 +91,8 @@ export interface InjectedSeams {
   diagramOptions: () => DiagramRenderOptions;
   externalImagePolicyProvider: () => { policy: WebviewSettings['externalImages']; allowlist: string[] };
   renderFailedText: () => string;
-  /** 错误卡族文案（core 错误卡标题 / meta 行片段 / 动作钮 / 选路失败 detail） */
+  /** 错误卡族文案（core 错误卡标题 / meta 行片段 / 动作钮；选路失败 detail 的两条
+   * seam 已废除——该面改挂 dispatch 域码经 ⑨⁺ 有码缝求值） */
   errorCardTitleText: () => string;
   errorCardMetaNoExtText: () => string;
   errorCardMetaExtText: (ext: string) => string;
@@ -102,8 +101,6 @@ export interface InjectedSeams {
   errorCardOpenAsText: (label: string) => string;
   errorCardOpenAsPlainText: () => string;
   errorCardOpenAsHexText: () => string;
-  errorRoutingUnsupportedTypeText: () => string;
-  errorRoutingUnsupportedExtText: (ext: string) => string;
   /** 错误卡族 · render-text 域（降级卡标题 / detail、图表失败卡与降级卡标题 / detail） */
   degradedCardTitleText: () => string;
   degradedCardDetailText: (size: number, mode: DegradedViewMode) => string;
@@ -201,8 +198,10 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   // 同键）。未知 key 回落 key 本身（translate 既有契约：可发现，不静默）。
   setCodedErrorText((code, params) => deps.text(`errors.${code}` as MessageKey, params));
 
-  // ⑨' 错误卡族文案（core 错误卡标题 / meta 行片段 / 动作钮 / 选路失败 detail）：
-  // 包内英文缺省 + 注入缝，扩展恒注入本目录值（两端各自目录——apps/web 与扩展不共用）
+  // ⑨' 错误卡族文案（core 错误卡标题 / meta 行片段 / 动作钮）：包内英文缺省 + 注入缝，
+  // 扩展恒注入本目录值（两端各自目录——apps/web 与扩展不共用）。选路失败 detail 的
+  // 两条 seam 已废除（design 2026-11-28 Task 3/M23：产出只喂 throw）——该面改挂
+  // dispatch 域码经上方 ⑨⁺ setCodedErrorText 有码缝求值（deps.text 同一通道）。
   const errorCardTitleText = () => deps.text('errors.card.title');
   const errorCardMetaNoExtText = () => deps.text('errors.card.metaNoExt');
   const errorCardMetaExtText = (ext: string) => deps.text('errors.card.metaExt', { ext });
@@ -211,8 +210,6 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   const errorCardOpenAsText = (label: string) => deps.text('errors.card.openAs', { label });
   const errorCardOpenAsPlainText = () => deps.text('errors.card.openAsPlainText');
   const errorCardOpenAsHexText = () => deps.text('errors.card.openAsHex');
-  const errorRoutingUnsupportedTypeText = () => deps.text('errors.route.unsupportedType');
-  const errorRoutingUnsupportedExtText = (ext: string) => deps.text('errors.route.unsupportedExt', { ext });
   setErrorCardTitleText(errorCardTitleText);
   setErrorCardMetaNoExtText(errorCardMetaNoExtText);
   setErrorCardMetaExtText(errorCardMetaExtText);
@@ -221,8 +218,6 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   setErrorCardOpenAsText(errorCardOpenAsText);
   setErrorCardOpenAsPlainText(errorCardOpenAsPlainText);
   setErrorCardOpenAsHexText(errorCardOpenAsHexText);
-  setErrorRoutingUnsupportedTypeText(errorRoutingUnsupportedTypeText);
-  setErrorRoutingUnsupportedExtText(errorRoutingUnsupportedExtText);
 
   // ⑨'' 错误卡族 · render-text 域（超大输入降级卡标题 / detail、图表失败卡标题、
   // 图表降级卡标题 / detail）：包内英文缺省 + 注入缝，扩展恒注入本目录值（两端各自
@@ -300,8 +295,6 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
       errorCardOpenAsText,
       errorCardOpenAsPlainText,
       errorCardOpenAsHexText,
-      errorRoutingUnsupportedTypeText,
-      errorRoutingUnsupportedExtText,
       degradedCardTitleText,
       degradedCardDetailText,
       diagramFailureCardTitleText,

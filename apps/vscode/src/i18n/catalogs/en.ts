@@ -40,8 +40,6 @@ export const en: EnMessages = {
   'errors.card.openAs': 'Open as {label}',
   'errors.card.openAsPlainText': 'Open as plain text',
   'errors.card.openAsHex': 'Open as hex',
-  'errors.route.unsupportedType': 'Unsupported file type (no extension and content could not be recognized)',
-  'errors.route.unsupportedExt': 'Unsupported extension ".{ext}"',
   // 错误卡族 · render-text 域（超大输入降级卡 / 图表失败卡 / 图表降级卡；包内英文
   // 缺省 + 注入缝，扩展侧恒注入本目录值；{mode} = 降级视图标签的**显示词**（本目录
   // errors.card.view* 给出；包内只传稳定标识 'source' / 'plainText'，显示词按
@@ -109,5 +107,20 @@ export const en: EnMessages = {
   'errors.tree.parent-not-dir': 'Parent of {seg} in path {path} is not a directory',
   'errors.tree.path-not-found': 'Path not found: {path}',
   'errors.tree.not-directory': '{path} is not a directory',
-  'errors.tree.not-file': '{path} is not a file'
+  'errors.tree.not-file': '{path} is not a file',
+
+  // —— dispatch/compute/search 域码目录（design 2026-11-28 Task 3：码单源 core
+  //    src/errors.ts；键 = `errors.<code>` 派生，与 apps/web 同键同值；en 值由 zh
+  //    直译（M38）；dispatch.read-failed / compute.remote-failed 不上键）——
+  'errors.dispatch.unsupported-type': 'Unsupported file type (no extension and content could not be recognized)',
+  'errors.dispatch.unsupported-ext': 'Unsupported extension ".{ext}"',
+  'errors.dispatch.buffer-or-read-required': 'dispatch requires buffer or read',
+  'errors.compute.response-not-object': 'Remote highlight response is not a JSON object',
+  'errors.compute.captures-missing': 'Remote highlight response is missing the captures string table',
+  'errors.compute.intervals-missing': 'Remote highlight response is missing the intervals array',
+  'errors.compute.interval-malformed': 'Remote highlight response interval is malformed: {detail}',
+  'errors.compute.capture-index-out-of-range': 'Remote highlight response capture index out of range: {index}',
+  'errors.search.invalid-regex': 'Invalid regular expression: {query}',
+  'errors.search.http-failed': 'Server search failed: HTTP {status}',
+  'errors.search.no-stream': 'Server search response has no content stream'
 };

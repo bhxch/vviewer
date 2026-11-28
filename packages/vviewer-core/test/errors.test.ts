@@ -24,12 +24,6 @@ import {
   setErrorCardRetryText,
   setErrorCardTitleText
 } from '../src/dispatch/errorRenderer';
-import {
-  errorRoutingUnsupportedExtText,
-  errorRoutingUnsupportedTypeText,
-  setErrorRoutingUnsupportedExtText,
-  setErrorRoutingUnsupportedTypeText
-} from '../src/dispatch/dispatcher';
 
 describe('classifyDispatchError（错误身份与字节映射：纯身份三分类）', () => {
   it('AbortError 双形态 → abort（jsdom DOMException 非 Error 子类环境兜底形态并判）', () => {
@@ -95,8 +89,6 @@ describe('错误卡文案族注入缝（包内英文缺省 + 复位语义）', (
     setErrorCardOpenAsText(null);
     setErrorCardOpenAsPlainText(null);
     setErrorCardOpenAsHexText(null);
-    setErrorRoutingUnsupportedTypeText(null);
-    setErrorRoutingUnsupportedExtText(null);
   });
 
   it('缺省为包内英文（独立消费方拿英文；apps/web 与 apps/vscode 恒注入目录值）', () => {
@@ -108,10 +100,6 @@ describe('错误卡文案族注入缝（包内英文缺省 + 复位语义）', (
     expect(errorCardOpenAsText('hex')).toBe('Open as hex');
     expect(errorCardOpenAsPlainText()).toBe('Open as plain text');
     expect(errorCardOpenAsHexText()).toBe('Open as hex');
-    expect(errorRoutingUnsupportedTypeText()).toBe(
-      'Unsupported file type (no extension and content could not be recognized)'
-    );
-    expect(errorRoutingUnsupportedExtText('xyz')).toBe('Unsupported extension ".xyz"');
   });
 
   it('注入 getter 后取注入值（app 注入链渲染的核）；传 null 恢复英文缺省', () => {
@@ -123,8 +111,6 @@ describe('错误卡文案族注入缝（包内英文缺省 + 复位语义）', (
     setErrorCardOpenAsText((label) => `以 ${label} 打开`);
     setErrorCardOpenAsPlainText(() => '以纯文本打开');
     setErrorCardOpenAsHexText(() => '以 hex 打开');
-    setErrorRoutingUnsupportedTypeText(() => '不支持的文件类型（无扩展名且无法识别内容）');
-    setErrorRoutingUnsupportedExtText((ext) => `不支持的扩展名 ".${ext}"`);
 
     expect(errorCardTitleText()).toBe('无法预览此文件');
     expect(errorCardMetaNoExtText()).toBe('无扩展名');
@@ -134,8 +120,6 @@ describe('错误卡文案族注入缝（包内英文缺省 + 复位语义）', (
     expect(errorCardOpenAsText('hex')).toBe('以 hex 打开');
     expect(errorCardOpenAsPlainText()).toBe('以纯文本打开');
     expect(errorCardOpenAsHexText()).toBe('以 hex 打开');
-    expect(errorRoutingUnsupportedTypeText()).toBe('不支持的文件类型（无扩展名且无法识别内容）');
-    expect(errorRoutingUnsupportedExtText('xyz')).toBe('不支持的扩展名 ".xyz"');
 
     setErrorCardTitleText(null);
     setErrorCardMetaNoExtText(null);
@@ -145,12 +129,9 @@ describe('错误卡文案族注入缝（包内英文缺省 + 复位语义）', (
     setErrorCardOpenAsText(null);
     setErrorCardOpenAsPlainText(null);
     setErrorCardOpenAsHexText(null);
-    setErrorRoutingUnsupportedTypeText(null);
-    setErrorRoutingUnsupportedExtText(null);
 
     expect(errorCardTitleText()).toBe('Unable to preview this file');
     expect(errorCardMetaExtText('txt')).toBe('extension ".txt"');
-    expect(errorRoutingUnsupportedExtText('xyz')).toBe('Unsupported extension ".xyz"');
   });
 });
 

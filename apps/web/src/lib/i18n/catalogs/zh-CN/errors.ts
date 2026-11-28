@@ -15,7 +15,8 @@ export const messages = {
   'errors.renderFailed': '渲染失败',
 
   // —— 错误卡族（errors.card.*：core dispatch 错误卡的标题 / meta 行片段 / 动作钮文案；
-  //    errors.route.*：选路失败 detail）——
+  //    选路失败 detail 原走 errors.route.* 两条 seam，Task 3 seam 废除后该面改挂
+  //    dispatch 域码经有码缝求值，键见下方 dispatch 域段）——
   // 包内形态：vviewer-core 零 i18n 依赖，包内英文缺省 + 注入缝（apps/web 装配时经
   // viewer.ts 注入 getter，构造时刻现取当下 locale）；本目录值为 zh 侧渲染值，与被
   // 替换的包内中文字面量**逐字节等价**（frontend-conventions §3.2）→ zh locale 渲染
@@ -29,8 +30,6 @@ export const messages = {
   'errors.card.openAs': '以 {label} 打开',
   'errors.card.openAsPlainText': '以纯文本打开',
   'errors.card.openAsHex': '以 hex 打开',
-  'errors.route.unsupportedType': '不支持的文件类型（无扩展名且无法识别内容）',
-  'errors.route.unsupportedExt': '不支持的扩展名 ".{ext}"',
 
   // —— 错误卡族 · render-text 域（errors.card.degraded*：超大输入降级卡；
   //    errors.card.diagram*：图表失败卡 / 图表降级卡）——
@@ -182,5 +181,31 @@ export const messages = {
   'errors.tree.parent-not-dir': '路径 {path} 中 {seg} 的父级不是目录',
   'errors.tree.path-not-found': '路径不存在: {path}',
   'errors.tree.not-directory': '{path} 不是目录',
-  'errors.tree.not-file': '{path} 不是文件'
+  'errors.tree.not-file': '{path} 不是文件',
+
+  // —— dispatch 域码目录（errors.dispatch.*：core dispatcher.ts 选路失败 / 调用方
+  //    违约码上行——design 2026-11-28 Task 3/M21-M23。码单源
+  //    packages/vviewer-core/src/errors.ts；求值缝 = dispatch/errors.ts
+  //    setCodedErrorText（mountsSync.ts 注入 tLoose）。unsupported-type/ext 两键 =
+  //    原 errors.route.* seam 注入值逐字节迁移（M23 seam 废除，旧键删除）；
+  //    `dispatch.read-failed`（DispatchReadError）不上键——message 承载底层求值串，
+  //    上键会擦除 detail）——
+  'errors.dispatch.unsupported-type': '不支持的文件类型（无扩展名且无法识别内容）',
+  'errors.dispatch.unsupported-ext': '不支持的扩展名 ".{ext}"',
+  'errors.dispatch.buffer-or-read-required': 'dispatch 需要 buffer 或 opts.read',
+
+  // —— compute/search 域码目录（errors.compute.* / errors.search.*：core
+  //    compute/remote.ts 响应解码与 compute/search.ts grep 链码上行——design
+  //    2026-11-28 Task 3。zh 值 = 原 core 中文硬编码逐字节等价，插值 → {param} 占位；
+  //    现行消费面经 router 折叠面（ComputeResult.error 拍平 message）直达错误卡 /
+  //    搜索面板 status，键先落单源映射，消费面升级时零目录改动。`compute.remote-failed`
+  //    （RemoteComputeError）不上键——同 dispatch.read-failed 裁决）——
+  'errors.compute.response-not-object': '远程高亮响应不是 JSON 对象',
+  'errors.compute.captures-missing': '远程高亮响应缺少 captures 字符串表',
+  'errors.compute.intervals-missing': '远程高亮响应缺少 intervals 数组',
+  'errors.compute.interval-malformed': '远程高亮响应区间格式错误: {detail}',
+  'errors.compute.capture-index-out-of-range': '远程高亮响应捕获索引越界: {index}',
+  'errors.search.invalid-regex': '无效正则表达式: {query}',
+  'errors.search.http-failed': '服务器搜索失败: HTTP {status}',
+  'errors.search.no-stream': '服务器搜索响应无内容流'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

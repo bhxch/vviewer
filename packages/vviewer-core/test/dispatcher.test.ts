@@ -8,8 +8,8 @@
 // 零变化，apps/web e2e 的中文锚不翻。
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createRegistry } from '../src/registry/registry';
-import { createDispatcher, setErrorRoutingUnsupportedTypeText, signatureRouteOf, type ReadProgressEvent } from '../src/dispatch/dispatcher';
-import { abortReadError, isAbortError } from '../src/dispatch/errors';
+import { createDispatcher, signatureRouteOf, type ReadProgressEvent } from '../src/dispatch/dispatcher';
+import { abortReadError, isAbortError, setCodedErrorText } from '../src/dispatch/errors';
 import {
   errorRenderer,
   setErrorCardMetaBinaryText,
@@ -331,14 +331,15 @@ describe('dispatcher 无扩展名回退链（BUG-07）', () => {
     expect(rendererId).toBe('av');
     expect(seenDet?.ext).toBe('ts');
   });
-  it('真二进制无扩展名 → 错误卡片，文案特化且无 `""` 字样', async () => {
+  it('真二进制无扩展名 → 错误卡片，detail 码化上行（dispatch.unsupported-type）且无 `""` 字样', async () => {
     const reg = createRegistry();
     const target = document.createElement('div');
     const { rendererId, det } = await createDispatcher(reg).dispatch(
       source('blob'), new Uint8Array([0x00, 0x01, 0x02, 0x03, 0x00]), target);
     expect(rendererId).toBe('error');
     expect(det.ext).toBe('');
-    expect(target.textContent).toContain('Unsupported file type (no extension and content could not be recognized)');
+    // T3 seam 废除：选路失败 detail 改挂域码——包内独立消费（无缝注入）回落 message = code
+    expect(target.textContent).toContain('dispatch.unsupported-type');
     expect(target.textContent).not.toContain('""');
   });
   it('真二进制无扩展名 + hex 已注册 → hex 兜底，reclassifiedFrom 不置位（原生 extless 不算改派）', async () => {
@@ -1679,8 +1680,15 @@ describe('错误卡文案族注入链（注入值渲染 + 复位）', () => {
     expect(target2.querySelector('.vv-error-meta')!.textContent).toBe('blob · 无扩展名 ');
   });
 
-  it('注入后：无扩展名选路失败的 detail 取注入值', async () => {
-    setErrorRoutingUnsupportedTypeText(() => '不支持的文件类型（无扩展名且无法识别内容）');
+  it('注入后：无扩展名选路失败的 detail 经有码缝求值（dispatch.unsupported-type 目录值）', async () => {
+    // T3 seam 废除：选路失败 throw 改挂 dispatch 域码，detail 经 setCodedErrorText
+    // 缝按 `errors.dispatch.<code>` 求值（apps/web 与 apps/vscode 装配同链）——
+    // 注入 zh 目录值断言求值串（原 seam 注入值逐字节等价）
+    setCodedErrorText((code, params) =>
+      code === 'dispatch.unsupported-type'
+        ? '不支持的文件类型（无扩展名且无法识别内容）'
+        : `译文:${code}:${params?.ext ?? ''}`
+    );
     try {
       const reg = createRegistry();
       const target = document.createElement('div');
@@ -1688,7 +1696,7 @@ describe('错误卡文案族注入链（注入值渲染 + 复位）', () => {
         source('blob'), new Uint8Array([0x00, 0x01, 0x02, 0x03, 0x00]), target);
       expect(target.querySelector('.vv-error-detail')!.textContent).toBe('不支持的文件类型（无扩展名且无法识别内容）');
     } finally {
-      setErrorRoutingUnsupportedTypeText(null);
+      setCodedErrorText(null);
     }
   });
 });
