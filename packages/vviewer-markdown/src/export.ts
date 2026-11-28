@@ -276,7 +276,7 @@ const PAGE_SIZES: Record<Exclude<PrintPage, 'dynamic'>, string> = {
  */
 const PRINT_PROTECT_CSS = `@media print {
   pre, table, figure, svg { break-inside: avoid; }
-  img, svg { max-height: 95vh; } /* 页高 95% */
+  img, svg { max-height: 95vh; } /* 95% of page height */
 }`;
 
 /**
@@ -288,7 +288,7 @@ const PRINT_PROTECT_CSS = `@media print {
 export function collectPrintHtml(html: string, opts: { page: PrintPage }): string {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const size = opts.page === 'dynamic'
-    ? `${PAGE_SIZES.a4} /* vv-dynamic-page: 触发壳 onload 后按内容高度回写 */`
+    ? `${PAGE_SIZES.a4} /* vv-dynamic-page: shell rewrites by measured content height after onload */`
     : PAGE_SIZES[opts.page];
   const style = doc.createElement('style');
   style.setAttribute('data-vv-page', opts.page);
