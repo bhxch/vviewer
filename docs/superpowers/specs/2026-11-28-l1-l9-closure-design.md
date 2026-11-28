@@ -22,7 +22,7 @@ e2e 补强批（b8ae909 / CI 46055680893 全绿）把「修缺陷 + 补缺口」
 
 | 项 | 性质 | 触及面 |
 |---|---|---|
-| L6 core 错误结构化 | 跨包 API 变更 | 8 个包 121 处 throw（结构化面 ~105 处）+ core 基建 + apps/web·vscode 双端映射目录 + errorMessageOf 升级 + 错误卡断言翻转面 |
+| L6 core 错误结构化 | 跨包 API 变更 | 8 个包 121 处 throw（结构化面 ~105 处）+ core 翻译缝（setCodedErrorText）+ 双端注入与目录键（apps/web·vscode）+ 树面 catch 对接（M39）+ worker 执行面枚举与扩帧（M40）+ 错误卡断言翻转面 |
 | L1 包内中文清零 | i18n 化收尾 | 族① vscode label 接线、族③④ 部件文案 setter 化 ~60 处 + 双端目录键、族⑦ console 英文化；族②⑤⑥ 已随 L6 落地 |
 | L2 packages CJK 门禁 | lint 硬规则 | eslint.config.js 新块 + lint-selfcheck fixtures 登记 |
 | L3 树源行重试按钮 | 新交互件 | FileTree 详情块 + refreshPaths 通道复用 + TSE 新用例 |
@@ -95,7 +95,7 @@ e2e 补强批（b8ae909 / CI 46055680893 全绿）把「修缺陷 + 补缺口」
 |---|---|---|---|
 | **M20** | **L6 与 L1 的批次序** | **L6 先行**，族②错误 message 直接以结构化形态落地 | 见 §1.3：先 L1 后 L6 会对同一批 throw 双倍改造 |
 | **M21** | **L6 结构化范围** | **只收「会进 DOM 错误面」的 throw**：族②（~90 处）+ 族⑤（av 视频错误映射 5 档）+ 族⑥（highlight 主题校验 reason 8 处）+ 16 处 seam 注入型；**不收**：启动期断言（registry.ts:5,46,64——加载期 throw，崩 app 属开发期错误，不进 UI 错误面）、纯 console 面（族⑦，改英文缺省不上键）、测试文件 | 勘察给出 DOM 判定：throw 链经 `errorMessageOf`（apps/web errors.ts:53-66）进错误卡 detail，web/vscode 同构；启动期/console 不经该链。全量 121 处一刀切会把开发期断言也目录化，键面虚胖 |
-| **M22** | **L6 的形态与基建落点** | **per-package 自持码清单**：每包导出 `X_ERROR_CODES = [...] as const` + `isXxxError` 运行时收窄 + 裸 `new Error` 挂 `code`/`params` 字段（gitWorker `codedError` 形态，三行构造器包内自持）；**不建跨包错误基建包**；apps/web 的 `errorMessageOf` 升级为「`e.code` 存在 → 按 `errors.<domain>.<code>` 目录键翻译（`tLoose`，键缺回落 `e.message`）→ 无 code 原样」 | gitWorker 范式先例（apps/web/src/lib/git/gitClient.ts:88-97 + gitWorker.ts:49-64）证明 per-domain 白名单 + satisfies 锁足够；跨包基建会引入包间依赖与版本耦合，违反「包保持零 i18n 依赖」的精神（错误码是数据，构造器是三行模板） |
+| **M22** | **L6 的形态与基建落点** | **per-package 自持码清单**：每包导出 `X_ERROR_CODES = [...] as const` + `isXxxError` 运行时收窄 + 裸 `new Error` 挂 `code`/`params` 字段（gitWorker `codedError` 形态，三行构造器包内自持）；**不建跨包错误基建包**。**翻译缝在 core**（builder check 订正：`errorMessageOf` 定义在 `packages/vviewer-core/src/dispatch/errors.ts:55`，不在 apps/web——勘察报告路径锚有误；`showErrorCard` 同在 core）：core 新增注入缝 `setCodedErrorText((code, params) => string \| undefined)`，`errorMessageOf` 内消费——`e.code` 存在 → 缝求值（键缺/缝未注入回落 `e.message`，无 code 原样）；**双端各自注入**：apps/web 注 `tLoose('errors.<domain>.<code>', params)`，vscode 注自有目录同键——vscode 侧 ~90+ 键随阶段一一起落，否则 vscode 错误卡两 locale 都裸显 code | gitWorker 范式先例证明 per-domain 白名单 + satisfies 锁足够；翻译缝走 core 注入形态与既有 43 条 `setXxxText` 缝同构（core 零 i18n 依赖靠 app 注入），是反目标「core 零 i18n 依赖」下唯一可行形态 |
 | **M23** | **L6 的 seam 处置** | **经 throw 链的 16 处 seam 废除**（directGit 10、image 2、directS3 2、av 1、directDav 1），throw 点改 `codedError(code, params)`；对应 setter、双端注入装配行（viewer.ts:106-166 / mountsSync.ts:79-105 / assemble.ts 对应段）与目录键同步清理；**直接上屏的 27 条缝保留**；zh 目录值 = 原 seam 注入的中文串（逐字节等价） | 勘察分族：形态② 43 条缝中只有 16 处产出进 throw 链；废除废缝防「 setter 与 code 双通道并存」的漂移源 |
 | **M24** | **L6 目录键域规划** | 新键落 **apps/web catalogs 的 `errors` 域**（`errors.<domain>.<code>`，domain ≈ 包名短横线形态：`git` / `s3` / `dav` / `hex` / `block-stream` / `zip` / `highlight` / `media` / …）；vscode 侧落自有 `errors` 域同键；en 键集 == zh 键集由既有聚合机检锁（catalogs.aggregate.test.ts 五断言 / vscode i18n.test.ts 四断言） | 机检双锁已成体系，无需新机制；domain 前缀与包对应关系写进域文档防键面发散 |
 | **M25** | **L1 族③④形态** | **扩形态②**：per-部件 UiTexts 对象/setter 缝 + 包内英文缺省 + 双端注入目录值；hex/pdf/xlsx/pptx/jsonl/lightbox/markdown 组件各立一条注入口；「渲染/源码」类切换钮走**「稳定标识 + app 侧派生」**范式（`setDegradedCardDetailText` 的 mode 先例，code/index.ts:246-257——html.ts:123 已传 `'source'` 稳定标识） | 形态②已验证且机检锁齐备；族③部件文案 ~50 处全量键化是机械面；稳定标识范式已有仓内先例，防「包内硬编码显示词」复发 |
@@ -112,6 +112,9 @@ e2e 补强批（b8ae909 / CI 46055680893 全绿）把「修缺陷 + 补缺口」
 | **M36** | **L9 断言翻转面** | SWR-ROUTE-11 翻转：unpkg/cn 两组字面 URL 从「resolveRoute 为 null（不入任何缓存）」改为「命中 `vv-grammars-` 族」；**保留**「custom 档 URL 不命中」负对照（可并入 SWR-ROUTE-12 的对照组）；helper（sw-route-helpers.ts）的 workbox 语义注释不动（语义没变，是路由形态变了）；CDPX-13 断言不动（现文案「自定义域资源在线直取、不进入离线缓存」对 custom 档仍成立，勘察核实 zh-CN/settings.ts:502） | 勘察定位 SWR-ROUTE-11 在 b-sw-runtime-cache.spec.ts:721-765（:739-743 两组跨域字面 URL + 「遗留 L9」注释）；负对照防规则写宽成「unpkg 全站缓存」 |
 | **M37** | **L7 视觉微调方向** | 展开详情块（MountsManager.svelte:1160-1171）与行内探测段（:757-762）观感协调：详情块 margin/padding 收敛到与 item 行内 rhythm 一致（`--vv-sp-*` 已令牌化，只调值组合），danger 边框保留（探测失败语义不变）；**不锁像素值**，实施时以截图对照调 | 交接定义「纯外观、无断言依赖」；现有 `flex-wrap: wrap` + `flex: 0 0 100%` 布局骨架不动（M18 既有裁决） |
 | **M38** | **L1/L6 期间 en 目录的翻译源** | 族②结构化与族③ setter 化的 en 目录值，由实施 agent 按 zh 值直译英写（本仓无专业译员环节），`en 键集 == zh 键集` 机检锁齐即可 | 既有 43 条缝的 en 值同为实施直译先例；机检锁占位符集合相等，质量风险仅文案可读性 |
+| **M39** | **树面 catch 的结构化对接** | **(builder check 产出) 树面两个 catch 同步走翻译缝**：`FileTree.svelte:71` 与 `TreeNodeRow.svelte:62` 改为经 `setCodedErrorText` 缝求值后再存/再显（TSE 留痕 message 存**求值后译文**，值域维持 string、语义明确化）；树相关 core throw 保留在 M21 结构化面内 | 剔出结构化面（备选 b）会让树面 zh 输出从中文变英文缺省串——违反反目标「zh 渲染零变化」且 TSE-02 翻红；走缝保 TSE 锚字节等价，阶段四的 M31 改造不翻阶段一断言 |
+| **M40** | **worker 执行面的扩帧判据** | **(builder check 产出) 以「进 DOM 错误面」为唯一判据，实施时枚举定**：worker 通道错误帧现状 `error: string` 拍平、结构化克隆丢自定义字段——抽查 ~85 处中文 throw 绝大多数在主线程，worker 面预计极小；实施时逐条枚举 worker 执行面 throw，进 DOM 错误面的**扩帧纳入本轮**（gitWorker `code?/params?` 显式帧先例 gitClient.ts:112-122，不递延），不进 DOM 的按 M21 剔除并钉域文档 | gitWorker 范式本就含显式错误帧半边（M22 初稿漏引）；「进 DOM 面」判据与 M21 一致，避免范围虚胖也避免漏交付 |
+| **M41** | **L9 离线活体用例的装置自适应** | **(builder check 产出) 验收④装置按实测自适应**：先实测 Playwright `context.route` 能否拦截/fulfill SW 发起的请求（L9 落地后首载由 SW 发起，页面级 route 拦不到——现状 `serviceWorkers: 'block'` 形态不再适用）；可行则活体离线用例照写；不可行退**准活体口径**：断言 `vv-grammars-` 缓存含该 wasm + SWR-ROUTE 产物层路由在位 + helper 语义镜像 workbox——三段合起来等价证明离线能力，不算验收削减 | 真网不可碰是硬约束，unpkg.com 无法指向本地伺服；(a)→(c) 都零外网依赖；(c) 的等价性论证写进用例注释 |
 
 ### 3.3 移交文档的出入订正
 
@@ -122,6 +125,9 @@ e2e 补强批（b8ae909 / CI 46055680893 全绿）把「修缺陷 + 补缺口」
 | 3 | L9 建议加提示文案（半天） | 技术障碍（index===0）只约束 RegExpRoute 正则形态，仓内三条锚 host 先例证明跨域可入缓存；且 unpkg 档 latest 漂移有 BUILD_REVISION 轮换兜底 | 用户拍板改「进缓存」，M35/M36 |
 | 4 | L4 口径「18 spec / 94 用例」 | 勘察证实（--list 实跑口径）；且 guard 的分片定义/命令形态实际在 ci.yml，扩展面比移交文档预估多一处 | M33 采纳并扩 |
 | 5 | L5 受影响面「resolveGitCredential + credentialKey」 | 实测匹配面 docstring（mountsSync.ts:460-461）明写「不预归一」是 Errata ⑨ 钉法——改它还要同步改写这段设计注释 | M34 纳入 |
+| 6 | 勘察报告「errorMessageOf 在 apps/web errors.ts:53-66」「错误卡渲染链 web/vscode 同构」 | builder check 实核：`errorMessageOf`/`showErrorCard` 均在 core（dispatch/errors.ts:55、errorRenderer.ts:162），apps/web 无此函数，vscode 无错误卡链只经 setter 注入——本文 M21/M22 初稿路径锚与「vscode 自动生效」表述随勘误订正 | M22 已按 core 注入缝形态重写；§1.2 工作量分布的 L6 触及面补 worker 帧枚举面（M40） |
+| 7 | 勘察结论「throw 链全部经 errorMessageOf 进错误卡 detail」 | 树面两个 catch（FileTree.svelte:71 / TreeNodeRow.svelte:62）直接 `err.message` 不经该链，喂 TSE 常驻留痕与节点提示——结构化后此处会裸显 code | M39 树面 catch 同步走翻译缝 |
+| 8 | 「重试按钮调 `tabStore.refreshPaths(storeId)`」 | builder check 实核 `refreshPaths` 实为 `(storeId, paths)` 双参——按源现路径传参 | §5.4 已订正 |
 
 ---
 
@@ -159,10 +165,12 @@ function zipError(code: ZipErrorCode, params?: Record<string, string | number>):
 }
 ```
 
-- **上行链不变**：throw → 消费点 catch → `errorMessageOf` 升级（M22）→ 错误卡 `{message}` 槽。有 code 时上屏译文 = `tLoose('errors.<domain>.<code>', params)`；`params` 序列化规则（string/number only，与结构化克隆兼容）沿用 gitWorker 纪律。
-- **改造面**：勘察分族清单的族② ~90 处 + 族⑤ 5 档（`videoErrorMessage` 的 MEDIA_ERR 映射改码档）+ 族⑥ 8 处 + seam 注入型 16 处（废除缝，throw 点直接 `codedError`）。每处中文串拆「骨架 → 目录值（zh 逐字节等价，插值 → `{param}` 占位）+ 变量 → params」。
+- **上行链不变，翻译缝在 core**：throw → 消费点 catch → `errorMessageOf`（core dispatch/errors.ts:55，经 `setCodedErrorText` 缝求值，M22）→ 错误卡 `{message}` 槽。有 code 时上屏译文 = 目录键 `errors.<domain>.<code>` 的当前 locale 值；`params` 序列化规则（string/number only，与结构化克隆兼容）沿用 gitWorker 纪律。**双端注入装配**：apps/web 与 vscode 的缝注入各随其既有 setter 注入区落位。
+- **树面消费点同步升级（M39）**：`FileTree.svelte:71` 与 `TreeNodeRow.svelte:62` 两个 catch 不经 `errorMessageOf`（直接 `err.message` 喂 `tree.src.loadFailed` / `tree.node.loadFailed` 的 `{message}` 槽）——阶段一同步改为经翻译缝求值后再存/再显，否则树面 core throw（tree/remote、singleFile、localFs、directS3/Dav/Git 的读失败）会渲染裸 code，zh 输出变化违反反目标、TSE-02「详情含原始错误 message」断言阶段一即翻红。
+- **worker 执行面枚举（M40）**：结构化克隆丢自定义字段，worker 通道错误帧现状全是 `error: string` 拍平（binary.worker.ts:133,179、highlight worker.ts:39,119 等）；gitWorker 范式的 `code?/params?` 显式错误帧（gitClient.ts:112-122）是它的另一半。阶段一实施时重新枚举 worker 执行面的 throw：**进 DOM 错误面的**扩帧纳入本轮（GitWorkerOut 形态先例已在，不递延）；不进 DOM 的按 M21 剔除原则处理并钉域文档。抽查显示 ~85 处中文 throw 绝大多数在主线程，worker 面预计很小。
 - **5 个 Error 子类**：保留类定义与 instanceof 消费，构造体内补挂 `code`/`params`（码进各包清单）。
-- **vscode 同构**：错误卡渲染链与 web 同构（errors.ts），映射翻译面随目录键自动生效；vscode catalogs `errors` 域加键（en==zh 键集机检已有）。
+- **改造面**：勘察分族清单的族② ~90 处 + 族⑤ 5 档（`videoErrorMessage` 的 MEDIA_ERR 映射改码档）+ 族⑥ 8 处 + seam 注入型 16 处（废除缝，throw 点直接 `codedError`）。每处中文串拆「骨架 → 目录值（zh 逐字节等价，插值 → `{param}` 占位）+ 变量 → params」。
+- **vscode 侧**：错误卡渲染链在 core，vscode 只经 setter 注入文案——`setCodedErrorText` 缝的注入装配与 catalogs `errors` 域键（~90+）随阶段一在 vscode 侧一并落（en==zh 键集机检已有），不做则 vscode 两 locale 裸显 code。
 - **断言面**：错误卡文案的既有 e2e 中文锚**不翻**（zh 目录值逐字节等价保证）；en 侧负断言面（I18N-06/07/08 的 en 无汉字扫描）在本阶段只翻 seam 废除涉及的面，扫描面扩展放阶段二统一做。
 
 **验收**：① 任选 5 个域抽查：构造失败态 → 错误卡 detail 显示 zh 译文与改造前逐字节一致；② en locale 下同面无汉字；③ `grep -rn '\p{Han}' packages/*/src` 在 throw/message 产出位清零（注释与族⑦除外——族⑦阶段二清）；④ vitest 全量绿。
@@ -182,7 +190,7 @@ function zipError(code: ZipErrorCode, params?: Record<string, string | number>):
 
 ### 5.4 L3 树源行重试按钮（阶段四前半）
 
-- FileTree 详情块 actions 区加「重试」按钮（语义登记 → `tree.src.retry` 键），点击 = `tabStore.refreshPaths(storeId)`；effect 重跑成功路径自动 `clearSourceError`（既有 :64），失败路径 `setSourceError` 覆盖旧留痕（既有 :70-76，含 cleanup 竞态防护）。
+- FileTree 详情块 actions 区加「重试」按钮（语义登记 → `tree.src.retry` 键），点击 = `tabStore.refreshPaths(storeId, paths)`（双参，按源现路径传；TabBarMenu「刷新当前文件」同源通道）；effect 重跑成功路径自动 `clearSourceError`（既有 :64），失败路径 `setSourceError` 覆盖旧留痕（既有 :70-76，含 cleanup 竞态防护）。
 - TSE 域加用例：「注入根列表 500 → 徽标 + 详情展开 → mock 转 200 → 点重试 → 徽标消失 + 树可列」。axe：详情块结构不动，扫描态无新增。
 - 展开态 `detailOpen` 语义核实：重试失败覆盖留痕时 `at` 更新，详情保持展开（现形态记录留痕时刻，天然成立）。
 
@@ -203,7 +211,7 @@ M34。落库键与匹配键双面归一，GITX-13/16/17 扩断言：「`gitlab.t
 
 ### 5.8 L9 CDN 档 grammar 进 SW 缓存（阶段六）
 
-M35/M36。验收：① SWR-ROUTE-11 翻转绿（unpkg/cn 命中 vv-grammars- 族）；② SWR-ROUTE-12 保留 custom 不命中负对照绿；③ build:e2e 产物 SW 里新路由在位（产物层断言沿用 SWR 域装置）；④ 离线二次可用性用例（unpkg 档 wasm 首载 → 断网 → 二次渲染成功）新增一条——装置用本地 mock CDN base（build:e2e 的假 grammar CDN env 先例，不碰真网）。
+M35/M36。验收：① SWR-ROUTE-11 翻转绿（unpkg/cn 命中 vv-grammars- 族）；② SWR-ROUTE-12 保留 custom 不命中负对照绿；③ build:e2e 产物 SW 里新路由在位（产物层断言沿用 SWR 域装置）；④ 离线能力用例按 M41 装置自适应——实测 context.route 可拦 SW 请求则写活体用例（首载 → 断网 → 二次渲染成功），否则落准活体口径（缓存含 wasm + 产物层路由在位 + helper 语义镜像，等价性论证进用例注释）；两条路径均零外网依赖。
 
 ### 5.9 L7 .vv-mm-item 展开视觉（随手，挂阶段六）
 
@@ -245,4 +253,4 @@ node tools/check-build-panic-msg.mjs         # 动 build.rs 必跑（本批预�
 
 ## 8. 拍板遗留
 
-无。§3.1 三条用户拍板 + §3.2 十九条本文裁决（M20–M38）已覆盖动工前全部决策点；builder check 若产生新问题按「已答/我裁/须拍板」三堆归置，须拍板项一次性带回。
+无。§3.1 三条用户拍板 + §3.2 廿二条本文裁决（M20–M41，其中 M39–M41 为 builder check 产出的自裁项）已覆盖动工前全部决策点；builder check 四问全部归置为已答/自裁，无新增须拍板项。
