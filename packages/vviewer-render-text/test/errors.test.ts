@@ -33,7 +33,7 @@ import { createTextWindow } from '../src/textWindow';
 import { createCodeIndex, advanceCodeIndex, finishCodeIndex } from '../src/codeIndexStream';
 import { createJsonlIndex, advanceJsonlIndex, finishJsonlIndex } from '../src/jsonl/indexStream';
 import { createDiagramFileRenderers, type DiagramFileRenderOpts } from '../src/diagramFile';
-import { TEXT_ERROR_CODES, isTextError, type TextErrorCode } from '../src/errors';
+import { TEXT_ERROR_CODES, isTextError, textError, type TextErrorCode } from '../src/errors';
 
 // ---------- 断言装置 ----------
 
@@ -343,5 +343,18 @@ describe('diagramFile 码化（4 处）', () => {
     vi.mocked(resolveDiagramType).mockReturnValue(null);
     const err = captureSync(() => createDiagramFileRenderers({}));
     expectCoded(err, 'text.diagram-type-unknown', { type: 'mermaid' }); // 映射表首个 type
+  });
+
+  it('㉑ kroki/official img error 回退文案码（closure Task 12 扩展 A）：码清单成员身份 + 码/params 形态', () => {
+    // fallToSource 终态文案两处（diagramFile.ts mountKroki img error——face 直达
+    // .vv-error-detail，经 errorMessageOf 缝求值；zh 目录值 errors.text.kroki-*）
+    expect(TEXT_ERROR_CODES).toContain('text.kroki-failed');
+    expect(TEXT_ERROR_CODES).toContain('text.kroki-official-failed');
+    expectCoded(textError('text.kroki-failed', { id: 'plantuml' }), 'text.kroki-failed', { id: 'plantuml' });
+    expectCoded(
+      textError('text.kroki-official-failed', { id: 'plantuml' }),
+      'text.kroki-official-failed',
+      { id: 'plantuml' }
+    );
   });
 });

@@ -341,5 +341,11 @@ export const messages = {
   'errors.highlight.theme-empty': 'colors 与 tokenColors 至少其一非空',
   'errors.highlight.icon-theme-not-object': '图标主题 JSON 须为对象',
   'errors.highlight.icon-theme-definitions-empty':
-    'iconDefinitions 过滤后为空（须至少一个 fontCharacter 单字符且引用完整的定义）'
+    'iconDefinitions 过滤后为空（须至少一个 fontCharacter 单字符且引用完整的定义）',
+  // —— kroki img error 回退终态文案（errors.text.kroki-*：render-text diagramFile
+  // mountKroki fallToSource 两处模板串码化——closure Task 12 扩展 A，T4 漏网补码。
+  // face 直达 .vv-error-detail，经 errorMessageOf 有码缝求值（mountsSync 装配注入）；
+  // zh 值与被替换的字面量**逐字节等价**，{id} 槽 = diagram.id）——
+  'errors.text.kroki-failed': 'kroki 渲染失败（图片加载错误）：{id}',
+  'errors.text.kroki-official-failed': 'kroki 与官方服务器渲染失败（图片加载错误）：{id}'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

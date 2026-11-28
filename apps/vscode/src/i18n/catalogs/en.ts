@@ -339,5 +339,10 @@ export const en: EnMessages = {
   'md.ui.lazyAudio': 'Load audio',
   'md.ui.lazyImage': 'Load image',
   'md.ui.lazyLoadAria': '{label}: {host}',
-  'md.ui.tocTitle': 'Table of contents'
+  'md.ui.tocTitle': 'Table of contents',
+  // errors — kroki img error fallback terminal texts (errors.text.kroki-*: render-text
+  // diagramFile mountKroki fallToSource two template literals codified — closure Task 12
+  // extension A; resolved via ⑨⁺ setCodedErrorText coded seam; {id} slot = diagram.id) —
+  'errors.text.kroki-failed': 'kroki rendering failed (image load error): {id}',
+  'errors.text.kroki-official-failed': 'kroki and official server rendering failed (image load error): {id}'
 };

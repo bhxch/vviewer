@@ -2,7 +2,7 @@
 //
 // key 纪律（沿 docs/design/frontend-conventions.md §3.1）：三段 `{域}.{模块}.{语义}`；
 // 域为扩展自有域（shell / viewer / notice / errors + hex[L1 族③ Task 9] + doc[L1 族③
-// Task 10] + text[L1 族③ Task 11]）——**不复用
+// Task 10] + text/lightbox/sanitize/av[L1 族③ Task 11] + md[L1 族④ Task 12]）——**不复用
 // apps/web 的 12 域全集**（扩展是独立运行时，无目录树/标签栏/设置中心等面对应域）。
 //
 // 占位符纪律：占位符 `{name}` 双侧同名；未提供的占位符保留原样（漏参可发现）。
@@ -398,5 +398,12 @@ export const zhCN = {
   'md.ui.lazyAudio': '加载音频',
   'md.ui.lazyImage': '加载图片',
   'md.ui.lazyLoadAria': '{label}：{host}',
-  'md.ui.tocTitle': '目录'
+  'md.ui.tocTitle': '目录',
+  // errors —— kroki img error 回退终态文案（errors.text.kroki-*：render-text
+  // diagramFile mountKroki fallToSource 两处模板串码化——closure Task 12 扩展 A，
+  // T4 漏网补码；face 直达 .vv-error-detail，经 ⑨⁺ setCodedErrorText 有码缝求值；
+  // zh 值与被替换的字面量**逐字节等价**，{id} 槽 = diagram.id；键与 apps/web errors
+  // 域同表两端镜像）——
+  'errors.text.kroki-failed': 'kroki 渲染失败（图片加载错误）：{id}',
+  'errors.text.kroki-official-failed': 'kroki 与官方服务器渲染失败（图片加载错误）：{id}'
 } as const;

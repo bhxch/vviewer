@@ -502,12 +502,16 @@ async function renderDiagramFileBuffer(
     let officialTried = false;
     return mountImg(url, (img) => {
       // 终态文案与 md 管线 krokiErrorText 对齐（pipeline.ts resolveUiTexts）：官方重试
-      // 一跳也败用「kroki 与官方服务器渲染失败」两跳形态，单跳失败用基础文案
+      // 一跳也败用「kroki 与官方服务器渲染失败」两跳形态，单跳失败用基础文案。
+      // 有码求值缝（closure Task 12 扩展 A，T4 漏网补码）：两处模板串码化为
+      // text.kroki-failed / text.kroki-official-failed（params {id}），经 reasonText
+      // → core errorMessageOf 有码缝求值 zh 目录值 errors.text.kroki-*（双端装配注入
+      // setCodedErrorText，缝未装配回落 raw message=code 有码回落契约）。
       const fallToSource = (): void =>
         showSourceFallback(
           officialTried
-            ? `kroki 与官方服务器渲染失败（图片加载错误）：${diagram.id}`
-            : `kroki 渲染失败（图片加载错误）：${diagram.id}`
+            ? reasonText(textError('text.kroki-official-failed', { id: diagram.id }))
+            : reasonText(textError('text.kroki-failed', { id: diagram.id }))
         );
       if (diagram.officialServer && !officialTried && host === DEFAULT_KROKI_HOST) {
         officialTried = true;

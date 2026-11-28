@@ -21,6 +21,7 @@ import {
   type MermaidTheme
 } from '@bhxch/vviewer-render-diagram';
 import { setDiagramOptions, type DiagramRenderOptions } from '@bhxch/vviewer-markdown';
+import { setCodedErrorText } from '@bhxch/vviewer-core';
 import { markdownRenderer } from '../src/markdown/markdownRenderer';
 import { htmlRenderer } from '../src/html';
 import { jsonlRenderer } from '../src/jsonl/index';
@@ -718,7 +719,24 @@ describe('diagramFile 渲染——official 降 kroki 链代币守卫（终审：
 // ---------- Task 4 评审修正锚（M1：kroki→official 重试一跳，md 管线同款） ----------
 
 describe('diagramFile 回退面——kroki img error 官方重试一跳（评审 M1）', () => {
+  // 扩展 A（closure Task 12）：fallToSource 终态文案码化（text.kroki-failed /
+  // text.kroki-official-failed，params {id}）——本 describe 注入 zh 译文桩（模拟双端
+  // 装配的 setCodedErrorText 求值形态，值与 catalogs errors.text.* 逐字节一致，字节
+  // 等价由目录聚合机检 + 双端比对纪律承接），失败卡中文锚语义不变；末测专拆缝锚
+  // 「无缝回落 raw message=code」契约（afterEach 复位）。
+  const TEXT_ERROR_ZH: Record<string, string> = {
+    'text.kroki-failed': 'kroki 渲染失败（图片加载错误）：{id}',
+    'text.kroki-official-failed': 'kroki 与官方服务器渲染失败（图片加载错误）：{id}'
+  };
+  beforeEach(() => {
+    setCodedErrorText((code, params) => {
+      const tpl = TEXT_ERROR_ZH[code];
+      if (tpl === undefined) return undefined;
+      return tpl.replace('{id}', String(params?.id ?? ''));
+    });
+  });
   afterEach(() => {
+    setCodedErrorText(null);
     setDiagramOptions(null);
     vi.unstubAllGlobals();
     vi.clearAllMocks();
@@ -744,8 +762,12 @@ describe('diagramFile 回退面——kroki img error 官方重试一跳（评审
     img!.dispatchEvent(new Event('error')); // 官方也失败：两跳后终态源码回退
     await vi.waitFor(() => expect(target.querySelector('.vv-code-body')).not.toBeNull());
     expect(target.querySelector('.vv-error-card')).not.toBeNull();
-    // 终态文案（T5 评审：与 md 管线 krokiErrorText 官方已试变体对齐）
+    // 终态文案（T5 评审：与 md 管线 krokiErrorText 官方已试变体对齐；扩展 A 码化后
+    // 经 setCodedErrorText 缝求值——zh 全串逐字节断言，{id} 槽 = diagram.id）
     expect(target.querySelector('.vv-error-card')!.textContent).toContain('kroki 与官方服务器渲染失败');
+    expect(target.querySelector('.vv-error-card .vv-error-detail')!.textContent).toBe(
+      'kroki 与官方服务器渲染失败（图片加载错误）：plantuml'
+    );
   });
 
   it('自建 krokiHost（隐私防线）：img error 不回落官方，直落源码回退', async () => {
@@ -755,10 +777,25 @@ describe('diagramFile 回退面——kroki img error 官方重试一跳（评审
     await vi.waitFor(() => expect(target.querySelector('.vv-code-body')).not.toBeNull());
     expect(vi.mocked(createPlantumlUrl)).not.toHaveBeenCalled();
     expect(target.querySelector('.vv-error-card')).not.toBeNull();
-    // 终态文案（T5 评审：未试官方用基础文案，不带「与官方服务器」段）
+    // 终态文案（T5 评审：未试官方用基础文案，不带「与官方服务器」段；扩展 A 码化后
+    // zh 全串逐字节断言）
     const card = target.querySelector('.vv-error-card')!;
     expect(card.textContent).toContain('kroki 渲染失败');
     expect(card.textContent).not.toContain('与官方服务器');
+    expect(card.querySelector('.vv-error-detail')!.textContent).toBe(
+      'kroki 渲染失败（图片加载错误）：plantuml'
+    );
+  });
+
+  it('终态文案码化：缝未装配回落 raw message = code（有码回落契约，包独立消费形态）', async () => {
+    vi.mocked(createKrokiUrl).mockResolvedValue('https://kroki.io/plantuml/svg/AAA');
+    setCodedErrorText(null); // 本测专拆缝：包独立消费无目录求值，回落 message = code
+    setOpts({ krokiHost: 'https://kroki.self.test' }, (lang) => (lang === 'plantuml' ? 'kroki' : 'source'));
+    const { target } = await renderDiagramFile('plantuml', 'plantuml', '@startuml\nA->B\n@enduml');
+    target.querySelector('img')!.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => expect(target.querySelector('.vv-code-body')).not.toBeNull());
+    expect(target.querySelector('.vv-error-card')).not.toBeNull();
+    expect(target.querySelector('.vv-error-card .vv-error-detail')!.textContent).toBe('text.kroki-failed');
   });
 
   it('非 officialServer 型（graphviz）：img error 不试官方，直落源码回退', async () => {

@@ -300,5 +300,11 @@ export const messages = {
   'errors.highlight.theme-empty': 'colors and tokenColors: at least one must be non-empty',
   'errors.highlight.icon-theme-not-object': 'Icon theme JSON must be an object',
   'errors.highlight.icon-theme-definitions-empty':
-    'iconDefinitions is empty after filtering (at least one definition with a single-character fontCharacter and a complete reference is required)'
+    'iconDefinitions is empty after filtering (at least one definition with a single-character fontCharacter and a complete reference is required)',
+  // — kroki img error fallback terminal texts (errors.text.kroki-*: render-text
+  // diagramFile mountKroki fallToSource two template literals codified — closure
+  // Task 12 extension A. Resolved via the errorMessageOf coded seam (mountsSync
+  // assembly injection); {id} slot = diagram.id) —
+  'errors.text.kroki-failed': 'kroki rendering failed (image load error): {id}',
+  'errors.text.kroki-official-failed': 'kroki and official server rendering failed (image load error): {id}'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

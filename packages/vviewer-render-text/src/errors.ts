@@ -20,7 +20,7 @@
 
 import type { ErrorParams } from '@bhxch/vviewer-core';
 
-/** text 域码清单（22 处 throw / 15 码：同语义校验共码，前缀差异经 {label} params） */
+/** text 域码清单（22 处 throw + kroki/official 回退文案 2 码 / 17 码：同语义校验共码，前缀差异经 {label} params） */
 export const TEXT_ERROR_CODES = [
   // 块流构造与坐标校验（blockStream.ts / textWindow.ts；{label} = 'blockStream' | 'textWindow'）
   'text.block-size-invalid',
@@ -44,7 +44,12 @@ export const TEXT_ERROR_CODES = [
   'text.diagram-server-no-svg',
   'text.diagram-kroki-no-svg',
   'text.diagram-empty-result',
-  'text.diagram-type-unknown'
+  'text.diagram-type-unknown',
+  // kroki img error 回退终态文案（diagramFile.ts mountKroki fallToSource——closure
+  // Task 12 扩展 A，T4 漏网补码：face 直达 .vv-error-detail，经 errorMessageOf 缝
+  // 求值 zh 目录值 errors.text.kroki-*；officialTried 两跳形态为独立码）
+  'text.kroki-failed',
+  'text.kroki-official-failed'
 ] as const;
 
 export type TextErrorCode = (typeof TEXT_ERROR_CODES)[number];
