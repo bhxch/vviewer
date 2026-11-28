@@ -84,6 +84,79 @@ const FOREIGN_MIRROR_RUNTIME_CACHING: NonNullable<
         }
       ];
 
+// ── L9（spec 2026-11-28 §5.8 M35）：grammar CDN 档跨域路由（构建期定型）──
+// 运行时 base 单一来源是 cdnProfiles.ts resolveGrammarCdnBases（default/unpkg/cn/
+// custom 四档）。CDN 档 wasm 请求是跨域 URL——grammar 既有路由是路径型
+// （/\/grammars\/.*\.wasm$/，不锚 host），workbox RegExpRoute 对跨域 URL 额外要求
+// 匹配位置 index===0 → 跨域 CDN 档此前不入任何 SW 缓存（遗留 L9，SWR-ROUTE-11 原
+// 「不命中」锚翻转）。按各档 base 实测形态生成锚 host 的 CacheFirst 路由：
+// ① unpkg 档 `https://unpkg.com/<scope>/vviewer-grammars-full-p<i>/grammars/`
+// ② cn 档 `https://registry.npmmirror.com/<pack>-p<i>/latest/files/grammars/`
+//   （两档均为 latest 重定向形态不带 @version；**latest 漂移接受理由**：cacheName
+//   拼 BUILD_REVISION——换构建即换缓存名清旧缓存，漂移窗口以构建轮换为限）
+// ③ default 档 env 镜像：VV_GRAMMAR_CDN 构建期非空时逐基一条（FOREIGN_ASSETS_ENV_
+//   MIRROR 先例形态；release/pages 注入的多基 `|` 形态逐基展开）
+// 三组共享 vv-grammars-${BUILD_REVISION}（与同源 grammar 路由同族一份 LRU 预算，
+// 既有 BUG-60 跨版本清理零改动）；maxEntries 500 与同源路由一致（同族配额一致性，
+// SWR-TABLE-01 同款判据）。正则前缀锚死 host+包名路径段（含 /grammars/ 目录段）、
+// 后缀 `[^?#]*\.wasm$` 判别——unpkg/npmmirror 上他包（含 unpkg 版本解析的
+// package.json / manifest.json 请求）不误收；release 的 default 档 base 在 jsdelivr
+// 域，故展开区必须置于 vv-cdn-engines jsdelivr 通配**之前**（先匹配先赢，否则
+// grammar wasm 被通配截进 vv-cdn-engines 配额）。子包数/scope 与 define（本文件
+// define 块 VV_GRAMMAR_PACK_COUNT / VV_NPM_SCOPE）同源同防（grammarPackCount 的
+// 构建期镜像）；custom 档不写路由——自定义域构建期不可知，维持「在线直取不入
+// 缓存 + hint 提示刷新」既有拍板边界（spec C §3.2）。
+const GRAMMAR_NPM_SCOPE = process.env.VV_NPM_SCOPE ?? '@bhxch';
+const GRAMMAR_PACK_COUNT_BUILD = (() => {
+  const n = Number(process.env.VV_GRAMMAR_PACK_COUNT ?? '1');
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+})();
+// parseMultiBase（cdnProfiles.ts）的构建期镜像：'|' 分隔 + trim + 空段剔除 + 尾斜杠归一
+const GRAMMAR_CDN_ENV_BASES = (process.env.VV_GRAMMAR_CDN ?? '')
+  .split('|')
+  .map((s) => s.trim())
+  .filter((s) => s !== '')
+  .map((s) => (s.endsWith('/') ? s : `${s}/`));
+// urlPattern 组装：字面转义前缀 + `.wasm` 判别后缀（全字面前缀对 SWR-MIRROR-01 的
+// literalPrefix 字面探针在任意包数/基数构建下成立）
+const grammarWasmPattern = (prefix: string): RegExp => new RegExp(`^${prefix}[^?#]*\\.wasm$`);
+const GRAMMAR_CDN_RUNTIME_CACHING: NonNullable<
+  NonNullable<VitePWAOptions['workbox']>['runtimeCaching']
+> = [
+  ...Array.from({ length: GRAMMAR_PACK_COUNT_BUILD }, (_, i) => i + 1).flatMap((i) => {
+    const options = {
+      cacheName: `vv-grammars-${BUILD_REVISION}`,
+      expiration: { maxEntries: 500, purgeOnQuotaError: true },
+      cacheableResponse: { statuses: [200] }
+    };
+    return [
+      {
+        urlPattern: grammarWasmPattern(
+          `https://unpkg\\.com/${escapeRegExp(GRAMMAR_NPM_SCOPE)}/vviewer-grammars-full-p${i}/grammars/`
+        ),
+        handler: 'CacheFirst' as const,
+        options
+      },
+      {
+        urlPattern: grammarWasmPattern(
+          `https://registry\\.npmmirror\\.com/${escapeRegExp(GRAMMAR_NPM_SCOPE)}/vviewer-grammars-full-p${i}/latest/files/grammars/`
+        ),
+        handler: 'CacheFirst' as const,
+        options
+      }
+    ];
+  }),
+  ...GRAMMAR_CDN_ENV_BASES.filter((b) => /^https?:\/\//.test(b)).map((b) => ({
+    urlPattern: grammarWasmPattern(escapeRegExp(b)),
+    handler: 'CacheFirst' as const,
+    options: {
+      cacheName: `vv-grammars-${BUILD_REVISION}`,
+      expiration: { maxEntries: 500, purgeOnQuotaError: true },
+      cacheableResponse: { statuses: [200] }
+    }
+  }))
+];
+
 /**
  * tree-sitter 查询静态资产：Worker 端按需 fetch /queries/{lang}/*.scm，
  * 286 目录 752 文件不入库（.gitignore），dev/build 启动时从 highlight 包全量同步拷贝。
@@ -873,6 +946,12 @@ export default defineConfig({
               cacheableResponse: { statuses: [200] }
             }
           },
+          // L9：grammar CDN 档跨域路由展开区（unpkg/cn 逐包 + default 档 env 逐基；
+          // CacheFirst、共享 vv-grammars-<REV>）。必须在下方 vv-cdn-engines jsdelivr
+          // 通配之前注册（先匹配先赢——release 的 default 档 base 即 jsdelivr 域，
+          // 通配先注册会把 grammar wasm 截进 vv-cdn-engines 配额）。构造与判别面
+          // 注释见常量侧（GRAMMAR_CDN_RUNTIME_CACHING）。
+          ...GRAMMAR_CDN_RUNTIME_CACHING,
           {
             // CDN 图表引擎（spec §6：excalidraw/bpmn/vega/vegalite 经 jsdelivr +esm
             // 精确版本动态 import，新 CDN 类型同吃此规则）：CacheFirst 后二次访问
