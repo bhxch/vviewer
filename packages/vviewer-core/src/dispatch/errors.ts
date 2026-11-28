@@ -46,13 +46,41 @@ export function setRenderFailedText(getter: (() => string) | null): void {
 }
 
 /**
- * 错误卡文案提取：Error 取 message；带 string message 的普通对象同取 message（桥接的
+ * 有码错误译文的注入缝（design 2026-11-28 L6 M22/§5.1）：带 code/params 的错误
+ * 由本缝按当下 locale 求值译文（目录键 `errors.<domain>.<code>` 的取值属装配方）。
+ * 本包保持零 i18n 依赖（依赖方向 apps/web → core 不反转），apps/web 装配时经
+ * setCodedErrorText 注入 tLoose 包装——形态对齐上方 setRenderFailedText 缝（模块级
+ * let + setter）；缺省 null = 未装配，errorMessageOf 对有码错误回落 message。
+ * 返回 undefined 表示键缺（装配方目录无此键），消费方同样回落 message。
+ */
+export type CodedErrorTextFn = (
+  code: string,
+  params?: Record<string, string | number>
+) => string | undefined;
+
+let codedErrorText: CodedErrorTextFn | null = null;
+
+/** 注入有码错误译文求值函数（apps/web 装配点消费；传 null 恢复未装配缺省）。 */
+export function setCodedErrorText(fn: CodedErrorTextFn | null): void {
+  codedErrorText = fn;
+}
+
+/**
+ * 错误卡文案提取：带非空 string code 的错误先走有码求值缝（setCodedErrorText，
+ * M22）——缝命中即返回译文；缝未装配或键缺（返回 undefined）则继续下述原有提取
+ * 链（回落 message：Error 与桥接诊断对象同取，行为与改造前零回归）；无 code 原逻辑
+ * 不变——Error 取 message；带 string message 的普通对象同取 message（桥接的
  * 上游渲染器会抛非 Error 的诊断对象，如 file-viewer pptx 的 PptxDiagnosticError
  * `{name, code, message}`——String() 只得到「[object Object]」）；无 message 的对象
  * JSON 序列化（循环引用等不可序列化回落 String()）；空文案回落注入的兜底文案
  * （setRenderFailedText，apps/web 目录值「渲染失败」）。
  */
 export function errorMessageOf(err: unknown): string {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  if (typeof code === 'string' && code !== '') {
+    const text = codedErrorText?.(code, (err as { params?: Record<string, string | number> }).params);
+    if (text !== undefined) return text;
+  }
   let msg: string;
   if (err instanceof Error) msg = err.message;
   else if (typeof err === 'object' && err !== null && typeof (err as { message?: unknown }).message === 'string') {
