@@ -9,8 +9,8 @@
  * dispatch/errors.ts 的 setCodedErrorText 注入缝求值（mountsSync.ts / assemble.ts
  * 双端注入装配行已随 L6 阶段一在位）。
  *
- * 上屏缝保留（M23）：setDegradedCardTitle/DetailText（code/index.ts:235,266）与
- * setDiagramFailureCard 族 / setDiagramOversizeCard 族（diagramFile.ts:191,205,220 等）
+ * 上屏缝保留（M23）：setDegradedCardTitle/DetailText（code/index.ts:242,273）与
+ * setDiagramFailureCard 族 / setDiagramOversizeCard 族（diagramFile.ts:200,214,229 等）
  * 六条直接上屏句式缝不在本批范围（e2e b-diagram-file.spec.ts 中文锚依赖）——
  * setter 与码双通道仅对本清单 15 码封闭，不新增漂移面。
  *

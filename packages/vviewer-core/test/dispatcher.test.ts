@@ -195,7 +195,7 @@ describe('dispatch retry/open-as 的 abort 过滤（错误身份与字节映射 
     // 重入链跨多个微任务，宏任务边界冲刷后再断言：确保若 console.error 会发生，必已
     // 发生在断言前（缺席断言必须等链路沉降，否则锚不住回归）
     await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
-    expect(errSpy).not.toHaveBeenCalledWith('[vviewer] open-as 重入失败', expect.anything());
+    expect(errSpy).not.toHaveBeenCalledWith('[vviewer] open-as reentrancy failed', expect.anything());
     errSpy.mockRestore();
   });
 });

@@ -953,8 +953,8 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
 
-    // 明确报错（走目录值——D-7 起页数上限文案经 setS3PaginationLimitText 缝取目录；
-    // 此前是 core 内的硬编码英文原文串）
+    // 明确报错（走目录值——D-7 起页数上限抛域码 s3.pagination-limit，文案取
+    // errors.s3.pagination-limit 目录键；此前是 core 内的硬编码英文原文串）
     await expectStatusSeen(page, '来源 病态分页桶 加载失败：S3 列表分页超过上限（1000 页）', 150_000);
     // 该源下无任何子行（整份清单被丢弃，不静默半份）
     await expect.poll(() => treeSourceCount(page, '病态分页桶')).toBe(1);
