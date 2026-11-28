@@ -634,6 +634,24 @@ jobs:
       # CMP-01/2 的期望值退化为 null（真断言从未执行）
       - name: compute 语言集清单在位自检
         run: test -f "$VV_E2E_COMPUTE_LANGS"
+      # 用例清单基线 + 守恒校验（spec G §5「用例守恒」锚在 e2e-server 面的接线，
+      # M33 裁决）：`--list` 会加载全部 spec 文件——生成物/资产表缺失即此步确定性
+      # 报错，把「整 spec 集体 error」挡在用例执行之前。single 态基线退化为
+      # {shardCount:1, total, shards:{solo}}（guard 的平凡恒等仍显式断言）。listDir
+      # 独立为 list-server/（T19 顾虑②：与 e2e-prep 的 e2e-list artifact 目录分离，
+      # 防 list-full.txt 互相覆盖）；基线生命周期在本 job 内（baseline 与 check 同
+      # job 消费），不跨 job 下发 → 零新增 artifact、零新增请求面（fixtures 本地
+      # 伺服，--list 模式不启动 webServer）。check 在实跑前 fail-fast：规格漂移红
+      # 在这里，而非烧完 18 spec 才发现。
+      - name: 用例清单采集与守恒校验（single-config baseline + check）
+        run: |
+          set -euo pipefail
+          list_dir="$RUNNER_TEMP/list-server"
+          mkdir -p "$list_dir"
+          export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list"
+          pnpm --filter web exec playwright test --config playwright.server.config.ts --list > "$list_dir/list-full.txt"
+          node tools/e2e-list-guard.mjs baseline --single "$list_dir"
+          node tools/e2e-list-guard.mjs check "$list_dir/list-full.txt" "$list_dir/list-baseline.json" solo
       # Playwright 浏览器缓存（chromium ~150MB，按 lockfile 哈希失效；key 与 e2e
       # job 逐字一致）——系统级 apt 依赖不过 artifact，--with-deps 必装
       - uses: actions/cache@v6

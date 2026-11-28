@@ -10,6 +10,7 @@
   "packageManager": "pnpm@10.28.2",
   "scripts": {
     "test": "vitest run",
+    "test:e2e-server": "pnpm --filter web exec playwright test --config playwright.server.config.ts",
     "build": "pnpm --filter web build",
     "build:all": "pnpm build && cargo build --release --manifest-path server/Cargo.toml",
     "gen:sources": "node tools/grammar-builder/gen-sources.mjs",
