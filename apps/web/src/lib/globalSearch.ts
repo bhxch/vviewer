@@ -272,7 +272,17 @@ export async function runGlobalSearch(
         }
       : undefined
   );
-  if (!res.ok) throw new Error(res.error ?? t('search.failed'));
+  if (!res.ok) {
+    // 失败帧携码（T3 fix：router 折叠面扩帧穿透——search 域码原样挂到 rethrow 错误，
+    // GlobalSearchPanel catch 经 codedMessageOf 缝求值 `errors.search.*` 译文；
+    // 无码错误回落 message 原逻辑）
+    const err = new Error(res.error ?? t('search.failed'));
+    if (typeof res.code === 'string' && res.code !== '') {
+      (err as { code?: string }).code = res.code;
+      (err as { params?: Record<string, string | number> | undefined }).params = res.params;
+    }
+    throw err;
+  }
   return {
     matches: res.data ?? [],
     truncated,

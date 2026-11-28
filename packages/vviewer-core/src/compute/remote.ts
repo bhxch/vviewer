@@ -12,7 +12,8 @@
  */
 
 import type { HighlightInterval } from './types';
-import { computeError, type ComputeErrorCode } from '../errors';
+import type { ErrorParams } from '../tree/errors';
+import { computeError } from '../errors';
 
 /** 取消身份在 ComputeResult.error 中的标记前缀。 */
 export const COMPUTE_CANCELED_PREFIX = 'HighlightCanceled: ';
@@ -35,20 +36,27 @@ export function stripCanceledPrefix(error: string): string {
 
 /**
  * 显式 remote 计算失败的类型化错误（name 为 RemoteComputeFailed）。
- * ComputeResult 折叠只保留 message 字符串，类型身份会丢——调用侧（highlightClient
- * 的 withDebug）在 where==='remote' 且 !ok 时抛出本错误，渲染端（render-text code）
- * 以 instanceof 识别：显式 remote 是用户选择，失败如实显示错误卡，不静默降级 hljs
- * （与 router"显式 remote 不回退"的裁决一致；auto 的回退路径 where 为 local，不受影响）。
- * 构造体补挂 code（design 2026-11-28 L6：5 个既有 Error 子类补挂 code 对齐新形态，
- * instanceof 消费零改动）——`compute.remote-failed` 仅作结构身份不上键：message 承载
- * 折叠后的底层具体错误（服务端 error 串 / decode 码），若上键则缝求值会擦除 detail。
+ * ComputeResult 折叠面扩帧后（T3 fix）携带失败帧的 code/params——调用侧
+ * （highlightClient 的 withDebug → resolveHighlightResult）在 where==='remote' 且
+ * !ok 时抛出本错误，渲染端（render-text code）以 instanceof 识别：显式 remote 是
+ * 用户选择，失败如实显示错误卡，不静默降级 hljs（与 router"显式 remote 不回退"的
+ * 裁决一致；auto 的回退路径 where 为 local，不受影响）。
+ * 构造体补挂 code（design 2026-11-28 L6：既有 Error 子类补挂 code 对齐新形态，
+ * instanceof 消费零改动）：折叠帧携 decode 码（键已在双端 catalogs）时经第二参
+ * 覆盖——卡面 errorMessageOf 缝求值 `errors.compute.*` 译文；无携码（服务端 500
+ * 等 app 侧已译错误）保持缺省 `compute.remote-failed` 作结构身份（双端无此键，
+ * web 缝键缺回落 message 原样上屏零变化；vscode 无 compute 面，该类不可达）。
  */
 export class RemoteComputeError extends Error {
-  /** 结构身份码（不上键：message 承载折叠后的底层具体错误，上键会擦除 detail）。 */
-  readonly code: ComputeErrorCode = 'compute.remote-failed';
-  constructor(message: string) {
+  /** 结构身份码：缺省 compute.remote-failed（不上键）；折叠帧携 decode 码时覆盖。 */
+  readonly code: string;
+  /** 折叠帧穿透的动态段（decode 码占位符还原用；无携码为 undefined）。 */
+  readonly params?: ErrorParams;
+  constructor(message: string, coded?: { code: string; params?: ErrorParams }) {
     super(message);
     this.name = 'RemoteComputeFailed';
+    this.code = coded?.code ?? 'compute.remote-failed';
+    this.params = coded?.params;
   }
 }
 

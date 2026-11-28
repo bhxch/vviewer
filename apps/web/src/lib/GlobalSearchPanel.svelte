@@ -8,6 +8,7 @@
   import { matchRanges } from '@bhxch/vviewer-core';
   import { addTab } from './openFlow.svelte';
   import { runGlobalSearch, serverSearchHint, mountSearchDegradedHint, type SearchSource } from './globalSearch';
+  import { codedMessageOf } from './codedErrors';
   import { loadSearchEngine } from './searchEngineCache';
   import { loadSettings } from './stores/settings';
   import FileIcon from './FileIcon.svelte';
@@ -149,7 +150,11 @@
     } catch (err) {
       if (canceled()) return;
       matches = [];
-      status = err instanceof Error ? err.message : String(err);
+      // T3 fix：status 经 codedMessageOf 缝求值——runGlobalSearch 失败帧携 search
+      // 域码（router 折叠面扩帧穿透）时按 `errors.search.<code>` 取当下 locale 译文
+      // （zh 与改造前中文串逐字节等价）；无码错误回落 message 原提取链（同
+      // errorMessageOf：Error 取 message，其余 String()）
+      status = codedMessageOf(err);
     } finally {
       if (my === gen) running = false;
     }

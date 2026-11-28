@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createComputeRouter, remoteLanguageAdvertised } from '../src/compute/router';
+import { computeError, searchError } from '../src/errors';
 import type { ComputePolicy, ComputeSource, HighlightInterval } from '../src/compute/types';
 
 function iv(start: number, end: number, capture = 'keyword'): HighlightInterval {
@@ -254,5 +255,51 @@ describe('remoteLanguageAdvertised 服务端语言集合对齐（BUG-06c）', ()
   it('集合未知（空集=旧服务端/缓存缺失）保持先试远程的既有行为', () => {
     expect(remoteLanguageAdvertised('java', new Set())).toBe(true);
     expect(remoteLanguageAdvertised('python', new Set())).toBe(true);
+  });
+});
+
+describe('runRouted 折叠面扩帧（T3 fix：码身份穿透 ComputeResult）', () => {
+  it('remoteFn 抛有码错误 → res.error=message + code/params 原样穿透（显式 remote 不回退）', async () => {
+    const res = await makeRouter({ policy: 'remote', compute: true, base: 'http://s' }).routeHighlight(
+      remotePath('a.rs'),
+      'rust',
+      async () => [iv(0, 2)],
+      async () => {
+        throw computeError('compute.interval-malformed', { detail: '[0,1]' });
+      }
+    );
+    expect(res.ok).toBe(false);
+    expect(res.where).toBe('remote');
+    expect(res.error).toBe('compute.interval-malformed');
+    expect(res.code).toBe('compute.interval-malformed');
+    expect(res.params).toEqual({ detail: '[0,1]' });
+  });
+
+  it('无码错误折叠 → code/params 不在位（不添空串，消费面回落 message 原逻辑）', async () => {
+    const res = await makeRouter({ policy: 'remote', compute: true, base: 'http://s' }).routeHighlight(
+      remotePath('a.rs'),
+      'rust',
+      async () => [iv(0, 2)],
+      async () => {
+        throw new Error('远程高亮失败: HTTP 500');
+      }
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error).toBe('远程高亮失败: HTTP 500');
+    expect(res.code).toBeUndefined();
+    expect(res.params).toBeUndefined();
+  });
+
+  it('本地失败折叠同样穿帧（auto 回退后本地亦有码错误时如实上报）', async () => {
+    const res = await makeRouter({ policy: 'auto', compute: true, base: 'http://s' }).routeSearch(
+      remotePath('a.txt'),
+      'foo[',
+      async () => {
+        throw searchError('search.invalid-regex', { query: 'foo[' });
+      }
+    );
+    expect(res.ok).toBe(false);
+    expect(res.code).toBe('search.invalid-regex');
+    expect(res.params).toEqual({ query: 'foo[' });
   });
 });

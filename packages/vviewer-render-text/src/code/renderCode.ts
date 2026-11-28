@@ -6,6 +6,7 @@
  * （行为等价的读取面，拆分前为同模块直读）。
  */
 import {
+  errorMessageOf,
   RemoteComputeError,
   RowHeights,
   showErrorCard,
@@ -556,7 +557,10 @@ export function renderCode(
           // 停留请求期回填的 'remote'（失败后补出「执行: 远程」且不自愈）
           engine = 'plain';
           computeWhere = null;
-          showErrorCard(target, err.message, { name: opts.ext ? `.${opts.ext}` : '代码' });
+          // detail 经 errorMessageOf 缝求值（T3 fix：显式 remote 失败携折叠帧码——
+          // decode 域码按 `errors.compute.<code>` 取当下 locale 译文；无码错误回落
+          // message 原逻辑，zh 渲染零变化）
+          showErrorCard(target, errorMessageOf(err), { name: opts.ext ? `.${opts.ext}` : '代码' });
           return;
         }
         // spec E 修 2：清单外语言（本地无 grammar）+ 非 cancel 非 RemoteComputeError

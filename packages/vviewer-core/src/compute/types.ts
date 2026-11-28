@@ -23,12 +23,20 @@ export interface ComputeCaps {
 /** 执行位置：local = 前端 worker / 本地库；remote = 服务器 /api/compute/*。 */
 export type ComputeWhere = 'local' | 'remote';
 
-/** 统一计算结果：where 标注执行位置；失败时 ok:false + error（data 缺省）。 */
+/** 统一计算结果：where 标注执行位置；失败时 ok:false + error（data 缺省）。
+ *  失败帧可携 code/params（T3 fix 折叠面扩帧——gitWorker GitWorkerOut 显式错误帧
+ *  先例形态，gitClient.ts:112-122）：折叠源错误为有码 Error 时原样穿透，供消费面
+ *  （resolveHighlightResult → RemoteComputeError / runGlobalSearch rethrow）经
+ *  errorMessageOf/codedMessageOf 缝求值 `errors.<domain>.<code>` 译文；无码错误
+ *  两字段缺省（消费面回落 message 原逻辑）。纯主线程折叠（runRouted 进程内
+ *  async），无结构化克隆丢字段面。 */
 export interface ComputeResult<T = unknown> {
   where: ComputeWhere;
   ok: boolean;
   data?: T;
   error?: string;
+  code?: string;
+  params?: Record<string, string | number>;
 }
 
 /**

@@ -169,6 +169,18 @@ describe('T3 四域码清单（compute/search/dispatch/registry：design 2026-11
     expect(isComputeError(e)).toBe(true);
   });
 
+  it('RemoteComputeError 构造器携折叠帧码（T3 fix：decode 码穿透，卡面缝可求值译文）', () => {
+    const e = new RemoteComputeError('compute.interval-malformed', {
+      code: 'compute.interval-malformed',
+      params: { detail: '[0,1]' }
+    });
+    expect(e.code).toBe('compute.interval-malformed');
+    expect(e.params).toEqual({ detail: '[0,1]' });
+    expect(isComputeError(e)).toBe(true);
+    // 无携码：缺省结构身份码保持（无码路径回落 message 原逻辑）
+    expect(new RemoteComputeError('远程高亮失败: HTTP 500').code).toBe('compute.remote-failed');
+  });
+
   it('DispatchReadError 构造体补挂 code（message 仍为底层求值串；无键码键缺回落 message，底层 detail 不擦除）', () => {
     const e = new DispatchReadError(new Error('net down'));
     expect(e.name).toBe('DispatchReadError');

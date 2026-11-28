@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createComputeRouter, RemoteComputeError, type HighlightInterval } from '@bhxch/vviewer-core';
+import { computeError, createComputeRouter, RemoteComputeError, type HighlightInterval } from '@bhxch/vviewer-core';
 import { resolveHighlightResult } from './computeResult';
 
 /**
@@ -66,5 +66,44 @@ describe('resolveHighlightResult（withDebug 结果收敛点，跨包契约）',
     expect(() => resolveHighlightResult({ where: 'local', ok: false, error: 'boom' })).toThrowError(
       expect.objectContaining({ name: 'Error', message: 'boom' })
     );
+  });
+});
+
+describe('resolveHighlightResult 携码（T3 fix：折叠帧 code/params 传入子类，卡面缝可求值）', () => {
+  it('decode 码经 res.code/params 传入 RemoteComputeError（缺省码被覆盖，message 兜底 = code）', async () => {
+    const res = await remoteRouter('remote').routeHighlight(
+      { path: 'src/main.rs', text: 'fn main() {}' },
+      'rust',
+      async () => {
+        throw new Error('x');
+      },
+      async () => {
+        throw computeError('compute.capture-index-out-of-range', { index: '5' });
+      }
+    );
+    try {
+      resolveHighlightResult(res);
+      expect.unreachable('应抛出 RemoteComputeError');
+    } catch (err) {
+      expect(err).toBeInstanceOf(RemoteComputeError);
+      expect((err as { code?: string }).code).toBe('compute.capture-index-out-of-range');
+      expect((err as { params?: unknown }).params).toEqual({ index: '5' });
+      expect((err as Error).message).toBe('compute.capture-index-out-of-range');
+    }
+  });
+
+  it('无码折叠：RemoteComputeError 保持缺省码 compute.remote-failed（原身份零回归）', async () => {
+    const res = await remoteRouter('remote').routeHighlight(
+      { path: 'src/main.rs', text: 'fn main() {}' },
+      'rust',
+      async () => [ { start: 0, end: 1, capture: 'k' } ],
+      REMOTE_500
+    );
+    try {
+      resolveHighlightResult(res);
+      expect.unreachable('应抛出 RemoteComputeError');
+    } catch (err) {
+      expect((err as { code?: string }).code).toBe('compute.remote-failed');
+    }
   });
 });

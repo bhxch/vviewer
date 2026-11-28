@@ -32,6 +32,7 @@ vi.mock('@bhxch/vviewer-core', async (importOriginal) => {
 
 import type { GrepMatch, TreeStore, TreeNode } from '@bhxch/vviewer-core';
 import { messages as zhSearch } from './i18n/catalogs/zh-CN/search';
+import { codedMessageOf } from './codedErrors';
 import {
   attributeRemoteMatches,
   isMountRootSource,
@@ -462,5 +463,36 @@ describe('runGlobalSearch 挂载根来源（spec §3：不参与远端、本地�
     // 不再借道 base 不匹配的补扫兜底（不白发注定失败的 remote 路由）
     expect(isMountRootSource({ label: 's', store: makeStore('s3direct:abcd1234', true) })).toBe(true);
     expect(isMountRootSource({ label: 'd', store: makeStore('davdirect:abcd1234', true) })).toBe(true);
+  });
+});
+
+describe('runGlobalSearch 失败帧携码（T3 fix：折叠面扩帧穿透 → 面板译文可求值）', () => {
+  it('本地 grep 无效正则 → 抛错携 search.invalid-regex + params，codedMessageOf 还原 zh 译文逐字节', async () => {
+    const store: TreeStore = {
+      id: 'localfs:regex-fix',
+      displayName: () => 'regex-fix',
+      listChildren: async (dir: string) =>
+        dir === '' ? [{ name: 'a.ts', path: 'a.ts', kind: 'file' } as TreeNode] : [],
+      read: async () => new TextEncoder().encode('needle line\n')
+    } as TreeStore;
+    const p = runGlobalSearch(
+      [{ label: 'a', store }],
+      'foo[',
+      { caseSensitive: false, regex: true },
+      undefined,
+      () => false,
+      new AbortController().signal
+    );
+    const err: unknown = await p.then(
+      () => {
+        throw new Error('expected rejection');
+      },
+      (e: unknown) => e
+    );
+    expect((err as { code?: string }).code).toBe('search.invalid-regex');
+    expect((err as { params?: unknown }).params).toEqual({ query: 'foo[' });
+    // 面板 status 消费形态（GlobalSearchPanel catch 改 codedMessageOf 后同链）：
+    // zh 目录值 `无效正则表达式: {query}` + params 还原 = 原 core 中文串逐字节
+    expect(codedMessageOf(err)).toBe('无效正则表达式: foo[');
   });
 });

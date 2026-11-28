@@ -99,6 +99,20 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** 执行裁决结果：remote 失败时仅 auto 允许回退 local（policy() 需实时读）。
+ *  折叠面扩帧（T3 fix）：源错误为有码 Error（e.code 非空 string）时 code/params
+ *  原样穿透到失败帧（ComputeResult 扩展字段，gitWorker 显式错误帧先例形态）——
+ *  runRouted 为纯主线程进程内折叠（rg 实测无 worker 通道），对象属性透传即可；
+ *  无码错误两字段缺省，消费面回落 message 原逻辑零回归。 */
+function codedFrameOf(err: unknown): { code?: string; params?: Record<string, string | number> } {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  if (typeof code !== 'string' || code === '') return {};
+  return {
+    code,
+    params: (err as { params?: Record<string, string | number> }).params
+  };
+}
+
 /** 执行裁决结果：remote 失败时仅 auto 允许回退 local（policy() 需实时读）。 */
 async function runRouted<T>(
   decision: 'local' | 'remote',
@@ -111,7 +125,7 @@ async function runRouted<T>(
       return { where: 'remote', ok: true, data: await remoteFn() };
     } catch (err) {
       if (policy() !== 'auto') {
-        return { where: 'remote', ok: false, error: errorText(err) }; // 显式 remote：不回退
+        return { where: 'remote', ok: false, error: errorText(err), ...codedFrameOf(err) }; // 显式 remote：不回退
       }
       // auto：远程失败回退本地
     }
@@ -119,7 +133,7 @@ async function runRouted<T>(
   try {
     return { where: 'local', ok: true, data: await localFn() };
   } catch (err) {
-    return { where: 'local', ok: false, error: errorText(err) };
+    return { where: 'local', ok: false, error: errorText(err), ...codedFrameOf(err) };
   }
 }
 
