@@ -5,6 +5,9 @@
 // createSiblingResolver 的 sibling 读取语义（store stub 命中 / 无 read / 目录 join /
 // 目录型来源 / store 缺失 / 读失败兜 null / 契约外 name 拒读与 join 后规范化——残余 A4）。
 import { describe, expect, it, vi, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Detection, FileSource, TreeStore } from '@bhxch/vviewer-core';
 import {
   wrapFileViewerRenderer,
@@ -81,6 +84,24 @@ describe('wrapFileViewerRenderer', () => {
     expect(e2).toBeInstanceOf(TypeError);
     expect((e1 as { code?: unknown }).code).toBe('foreign.render-args-incomplete');
     expect((e2 as { code?: unknown }).code).toBe('foreign.render-args-incomplete');
+  });
+
+  it('e2e 装置前提锚：bridge.ts 无运行时（非 type）import——转译后零 import 可作独立 ES module 注入', () => {
+    // apps/web/e2e/b-path-normalize.spec.ts injectBridgeModule 把本文件源码
+    // ts.transpileModule 后 page.addScriptTag 单独注入真实产品页：裸说明符 import 在
+    // 页内无法解析 → module 不执行 → window.__patBridge 永不出现（PAT-01..05 整组
+    // waitForFunction 超时红——L6 b03c66a 值导入 FOREIGN_ERROR_CODES 曾踩破此前提）。
+    // 码面单源不破：ForeignErrorCode 以 import type 引入（转译擦除），字面量受类型
+    // 约束对齐 errors.ts 清单。
+    // jsdom 环境 import.meta.url 非 file 协议，按 cwd 双候选定位（根 workspace 跑 /
+    // 包目录跑）
+    const candidates = [
+      resolve(process.cwd(), 'packages/vviewer-render-foreign/src/bridge.ts'),
+      resolve(process.cwd(), 'src/bridge.ts')
+    ];
+    const src = readFileSync(candidates.find((p) => existsSync(p)) ?? '', 'utf8');
+    const runtimeImports = src.split('\n').filter((line) => /^import\s(?!type\b)/.test(line.trim()));
+    expect(runtimeImports, `发现运行时 import（破坏 e2e 注入装置前提）：${runtimeImports.join('；')}`).toEqual([]);
   });
 });
 

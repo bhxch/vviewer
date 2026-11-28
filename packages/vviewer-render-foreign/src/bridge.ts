@@ -5,7 +5,12 @@
 // 装配注入回调（depth 限 3，超限落下载）。foreign 库本体依赖留在装配层
 // （apps/web），本包零 file-viewer 依赖。
 import type { FileSource, RenderedInstance, Renderer, TreeStore } from '@bhxch/vviewer-core';
-import { FOREIGN_ERROR_CODES } from './errors';
+// 码面单源经 import type（转译擦除）+ 字面量类型约束达成——本文件必须零运行时
+// import：apps/web/e2e/b-path-normalize.spec.ts 的 injectBridgeModule 把本文件
+// ts.transpileModule 后单独作 ES module 注入真实产品页，页内裸说明符 import 无法
+// 解析（bridge.test「e2e 装置前提锚」钉此前提；L6 b03c66a 值导入曾踩破致 PAT-01..05
+// 整组红）
+import type { ForeignErrorCode } from './errors';
 
 /**
  * 嵌套渲染回调（计划 3 由宿主侧装配注入 mount args）：foreign 渲染器把内部子文件
@@ -161,9 +166,12 @@ export function wrapFileViewerRenderer(spec: {
         // 语义），码/params 字段补挂（HexSourceRangeError 收编同款「保留类 + 补挂」
         // 形态）；message 兜底 = code（批内统一形态——render throw → dispatcher 错误卡
         // 经 errorMessageOf 有码求值，zh 译文 = catalogs
-        // errors.foreign.render-args-incomplete，与原中文串逐字节等价）
-        const e = new TypeError(FOREIGN_ERROR_CODES[0]);
-        (e as { code?: string }).code = FOREIGN_ERROR_CODES[0];
+        // errors.foreign.render-args-incomplete，与原中文串逐字节等价）。
+        // 字面量受 ForeignErrorCode 类型约束对齐 errors.ts 清单单源（漂移即 typecheck
+        // 红）——本文件零运行时 import 前提见文件头注记。
+        const code: ForeignErrorCode = 'foreign.render-args-incomplete';
+        const e = new TypeError(code);
+        (e as { code?: string }).code = code;
         throw e;
       }
       // signal 贯穿（审计 R1 I-1 同参异构面）：dispatch 第 6 参透传；缺省独立新
