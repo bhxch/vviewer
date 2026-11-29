@@ -97,8 +97,8 @@ export const en: EnMessages = {
   'errors.git.rate-limited-gitlab': 'GitLab request rate limited: retry later or configure a token',
   'errors.git.auth-failed-github': 'GitHub request failed: HTTP {status} (authentication failed: check token validity and access scope)',
   'errors.git.auth-failed-gitlab': 'GitLab request failed: HTTP {status} (authentication failed: check token validity and access scope)',
-  'errors.git.not-found-github': 'GitHub request failed: HTTP {status} (repo, ref or path not found: check owner/repo/ref/prefix)',
-  'errors.git.not-found-gitlab': 'GitLab request failed: HTTP {status} (repo, ref or path not found: check owner/repo/ref/prefix)',
+  // 404 single key shared by both platforms (candidate 2 C2 merge): the platform word is injected via the {platform} param
+  'errors.git.not-found': '{platform} request failed: HTTP {status} (repo, ref or path not found: check owner/repo/ref/prefix)',
   'errors.git.http-failed-github': 'GitHub request failed: HTTP {status}{detail}',
   'errors.git.http-failed-gitlab': 'GitLab request failed: HTTP {status}{detail}',
   'errors.git.github-cors-failure': 'GitHub direct mount failed: network unreachable (api.github.com always supports CORS)',

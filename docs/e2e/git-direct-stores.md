@@ -96,7 +96,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GITX-23 | mock commits/main → `200 {}`（无 sha 键） | 点「测试连接」 | 探测回显 `连接失败：GitHub commits API 响应缺少 sha（ref=main）`；**不落库**（表单可继续编辑）；**无任何 trees 请求**（ref 未解析前不进入清单层） |
 | GITX-24 | mock GitLab tree 端点 → `200 {"message":"login"}`（对象而非数组） | 建 GitLab 挂载 → 打开 | 状态条出现 `来源 e2e gitlab 加载失败：GitLab tree API 响应非数组`；**tree 请求恰 1 次**（非数组即抛，不重试不翻页）；「源下无任何子行」为**冗余防线**（响应体是对象本就产不出条目），真正的判别在状态栏文案与请求计数 |
 | GITX-25 | mock `/api/v4/projects/{enc}` → `200 {}`（无 id） | 点「测试连接」 | 探测回显 `连接失败：GitLab 项目响应缺少数字 id（project=grp/rp）`；**无 commits / tree 请求**（项目 id 未解析前不再往下走） |
-| GITX-26 | 依次把 GitLab `/api/v4/projects/<enc>` mock 成 401 / 404 / 429，每次换 project | 逐次点「测试连接」 | 401 → `连接失败：GitLab 请求失败: HTTP 401（认证失败：令牌无效或无权访问该资源）`；404 → `连接失败：GitLab 请求失败: HTTP 404（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）`（共用 `mounts.err.gitNotFound` 单键）；429 → `连接失败：GitLab 请求限速：请稍后重试或配置访问令牌`；**三条均不含 GitHub 前缀** |
+| GITX-26 | 依次把 GitLab `/api/v4/projects/<enc>` mock 成 401 / 404 / 429，每次换 project | 逐次点「测试连接」 | 401 → `连接失败：GitLab 请求失败: HTTP 401（认证失败：令牌无效或无权访问该资源）`；404 → `连接失败：GitLab 请求失败: HTTP 404（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）`（共用 `errors.git.not-found` 单码）；429 → `连接失败：GitLab 请求限速：请稍后重试或配置访问令牌`；**三条均不含 GitHub 前缀** |
 | GITX-27 | mock `/api/v4/projects/{enc}`→`{id:42}`；`/repository/commits/main`→`200 {}`（无 id） | 点「测试连接」 | 探测回显 `连接失败：GitLab commits API 响应缺少 id（ref=main）`；**无 tree 请求**（commit id 未解析前不再往下走）；与 GITX-25 合起来闭合「响应形态异常四缝」 |
 | GITX-28/A | 子情形 A：prefix=`docs`，非递归 trees/commit sha 返回 `[]`（段不存在） | 建挂载 → 打开 | 落 404 特征化文案 `GitHub 请求失败: HTTP 404（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）`；**非递归 trees 请求恰 1 次**（下钻段失败即停，不进 recursive 清单层）、无 recursive trees 请求、无 raw 请求 |
 | GITX-28/B | 子情形 B：同上但返回 `[{path:'docs',type:'blob',sha:'x'}]`（段存在但非 tree） | 同上 | **同一缝文案**（单缝）、触发点不同（`entry.type !== 'tree'`）；请求面判据同 A（恰 1 次非递归 trees、零 raw） |
@@ -104,7 +104,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GITX-30/A | 子情形 A（仓库相对形态）：prefix=`sub`，tree 返回 `path='sub/a.txt'` | 建 GitLab 挂载 → 打开 → 点 `a.txt` | tree 请求 URL 含 `path=sub`；树行显示 `a.txt`（挂载相对）；raw URL == `/api/v4/projects/<pid>/repository/files/sub%2Fa.txt/raw?ref=main`（回补后同为 `sub/a.txt`） |
 | GITX-30/B | 子情形 B（相对 prefix 形态）：同上但 tree 返回 `path='a.txt'` | 同上 | **与 A 产出完全一致**（行名、raw URL、tree URL 三面全同）——「相对形态不被二次前缀污染」的不变量 |
 | GITX-31 | 挂载 prefix=`docs`；commits/main→`{sha}`；非递归 trees/commit sha→`[{path:'docs',type:'tree',sha:'cccc3333'}]`；recursive cccc3333→`[{path:'guide.md',type:'blob'}]` | 点「测试连接」 | **探测请求序列恰 3 条**：commits → 非递归 trees/commit sha → recursive trees/cccc3333；探测回显 `连接成功：1 个文件，ref <8位>，延迟 N ms`；无第二次非递归下钻（prefix 单段）、无 BFS 分层请求（探测与打开路径同构但不做 BFS） |
-| GITX-32 | GitLab 挂载；mock files/raw 恒 404 | 建挂载 → 打开 → 点 `a.txt` | 错误卡可见且 `.vv-error-detail` 含 `GitLab 请求失败: HTTP 404（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）`（**跨平台共用 `mounts.err.gitNotFound` 单键**——与 GitHub 侧同串）；不含错误体采样片段 |
+| GITX-32 | GitLab 挂载；mock files/raw 恒 404 | 建挂载 → 打开 → 点 `a.txt` | 错误卡可见且 `.vv-error-detail` 含 `GitLab 请求失败: HTTP 404（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）`（**跨平台共用 `errors.git.not-found` 单码**——平台词经 `{platform}` 参数注入，渲染串与拆分前逐字节等价）；不含错误体采样片段 |
 | GITX-33 | GitLab 挂载；mock files/raw 恒 401 | 同上 | 错误卡 `.vv-error-detail` 含 `GitLab 请求失败: HTTP 401（认证失败：令牌无效或无权访问该资源）`；**不含「GitHub」字样**（双平台分键） |
 | GITX-34/A | GitLab 挂载；mock tree 端点恒 401（**打开面/清单层**，非探测面） | 建挂载 → 打开 | 状态条出现 `来源 e2e gitlab 加载失败：GitLab 请求失败: HTTP 401（认证失败：令牌无效或无权访问该资源）` |
 | GITX-34/B | GitLab 挂载；mock tree 端点恒 429 | 同上 | 状态条出现 `来源 e2e gitlab 加载失败：GitLab 请求限速：请稍后重试或配置访问令牌`；状态条历史中**不含** `GitHub API 限速`（双平台措辞分键） |
@@ -148,7 +148,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   故 403+`x-ratelimit-remaining:0` 直接抛限速文案且**不产生 blobs 请求**——GITX-20 的
   A/B 两子情形合起来钉死这两条分支互斥。raw 请求计数恰 1 证明「不回退重试 raw」。
 - **404 共用单键（GITX-06/21/28）**：三处（真 404 / 清单 miss / prefix 段缺失或非 tree）
-  文案**逐字节同串**（`mounts.err.gitNotFound` 单键注入）；GITX-21 与 GITX-28 的差异在
+  文案**逐字节同串**（`errors.git.not-found` 单码 + `{platform}` 参数注入）；GITX-21 与 GITX-28 的差异在
   **请求面**：清单 miss 零 raw/blobs 请求（`entry === undefined` 直接抛，`:848-851`），
   prefix 段失败则已发过 1 次非递归 trees 请求。GITX-06 另断言**错误卡不含错误体采样
   片段**（404 分支不取 snippet）。
@@ -179,7 +179,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   `last === null` 禁用，故**判别性锚是 gitProxyBlock 提示文案**（git 专属）。
 - **复核补入的十一面判据（GITX-32~42）**：
   - **GitLab 读取面错误族（32/33）**：读失败落**错误卡**（`.vv-error-detail`），404 与
-    GitHub 侧**同串**（共用 `mounts.err.gitNotFound` 单键）、401 是 GitLab 自己的认证
+    GitHub 侧**同码**（共用 `errors.git.not-found` 单码，平台词经参数注入）、401 是 GitLab 自己的认证
     提示；判据含「不含 GitHub 字样」（双平台分键）与「不含错误体采样片段」。
   - **GitLab 打开面错误族（34/A、34/B）**：清单层（`loadManifest` 内 `ensureGitOk`）
     的 401/429 落**状态栏**（源级加载失败面），与 GITX-26 的探测面同键不同面；

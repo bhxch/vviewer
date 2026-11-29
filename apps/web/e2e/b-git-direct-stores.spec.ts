@@ -2140,8 +2140,8 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
 
     await clickTreeRow(page, 'a.txt');
     await expect(page.locator('.vv-error-card')).toBeVisible();
-    // 分平台码同串：GitLab 侧 404 走 git.not-found-gitlab（GitHub 侧
-    // git.not-found-github），双码目录值同串
+    // C2 合并单码：GitLab/GitHub 侧 404 均走 git.not-found，平台词经 {platform}
+    // 参数注入——渲染串与拆分前逐字节等价（锚不翻）
     await expect(page.locator('.vv-error-detail')).toContainText(
       'GitLab 请求失败: HTTP 404（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）'
     );

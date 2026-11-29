@@ -91,6 +91,9 @@ const GITLAB_PER_PAGE = 100;
 const GITLAB_MAX_ENTRIES = 20_000;
 /** GitHub truncated BFS 分层的目录请求上限（plan Review Focus 6 数值裁量落定）。 */
 const GITHUB_MAX_BFS_REQUESTS = 1000;
+/** 平台显示词（候选 2 C2：not-found 合并单码后经 {platform} 参数注入文案——
+ * 专有名词双语言同形，非翻译内容，不进 catalogs 分键）。 */
+const PLATFORM_LABEL = { github: 'GitHub', gitlab: 'GitLab' } as const;
 
 // ---------- 错误码（design 2026-11-28 T2/M21-M23）----------
 // 本文件错误面全部码上行：throw 点经 tree/errors.ts 的 gitError() 挂域码（GIT_ERROR_CODES
@@ -196,8 +199,9 @@ async function ensureGitOk(res: Response, platform: 'github' | 'gitlab'): Promis
     });
   }
   if (res.status === 404) {
-    throw gitError(platform === 'github' ? 'git.not-found-github' : 'git.not-found-gitlab', {
-      status: res.status
+    throw gitError('git.not-found', {
+      status: res.status,
+      platform: PLATFORM_LABEL[platform]
     });
   }
   const snippet = await errorSnippet(res);
@@ -394,7 +398,7 @@ async function githubDrillSubtree(
     }
     const entry = (t.tree ?? []).find((e) => e.path === seg);
     if (entry === undefined || entry.type !== 'tree' || typeof entry.sha !== 'string') {
-      throw gitError('git.not-found-github', { status: 404 });
+      throw gitError('git.not-found', { status: 404, platform: PLATFORM_LABEL.github });
     }
     sha = entry.sha;
   }
@@ -602,7 +606,7 @@ export function createGithubDirectStore(cfg: GithubDirectConfig): DirectStore {
       const repoPath = `${mountPrefix}${rel}`;
       const entry = currentManifest.find((e) => e.path === repoPath);
       if (entry === undefined) {
-        throw gitError('git.not-found-github', { status: 404 });
+        throw gitError('git.not-found', { status: 404, platform: PLATFORM_LABEL.github });
       }
       // raw 优先：ref 槽取解析后 sha（清单/内容同代际，Errata ④）；path 逐段
       // encodeURIComponent（corpus fetchRaw :177 同款——'#'/空格不改 URL 语义）

@@ -393,7 +393,7 @@ describe('GitHub prefix 下钻（清单层：逐段取子树 sha——plan Task 
       return jsonResponse({ message: 'miss' }, 404);
     });
     const store = githubStore({ prefix: 'docs' });
-    expect(await rejectsCode(store.listChildren(''))).toBe('git.not-found-github');
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.not-found');
   });
 
   it('段非 tree（同名 blob）→ throw notFound（段类型不符即停）', async () => {
@@ -411,7 +411,7 @@ describe('GitHub prefix 下钻（清单层：逐段取子树 sha——plan Task 
       return jsonResponse({ message: 'miss' }, 404);
     });
     const store = githubStore({ prefix: 'docs' });
-    expect(await rejectsCode(store.listChildren(''))).toBe('git.not-found-github');
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.not-found');
   });
 
   it('下钻后路径回补：清单切片为挂载相对（剥 prefix），read 请求回补仓库相对路径（prefix + rel）', async () => {
@@ -528,7 +528,7 @@ describe('GitHub 内容通道（read 五态——验收锚 ⑥）', () => {
   it('raw 404 → blobs 兜底也 404 → notFound 域码（双通道俱 404 收敛共用 404 码）', async () => {
     expect(
       await rejectsCode(readWith(() => jsonResponse({ message: 'Not Found' }, 404), 'docs/guide.md'))
-    ).toBe('git.not-found-github');
+    ).toBe('git.not-found');
   });
 
   it('raw 429 / raw 403+x-ratelimit-remaining:0 → 限速域码（限速优先于兜底）', async () => {
@@ -585,7 +585,7 @@ describe('GitHub 内容通道（read 五态——验收锚 ⑥）', () => {
     });
     const store = createGithubDirectStore({ owner: 'octo', repo: 'repo', ref: 'main', label: '样例仓' });
     await store.listChildren('');
-    expect(await rejectsCode(store.read('missing.md'))).toBe('git.not-found-github');
+    expect(await rejectsCode(store.read('missing.md'))).toBe('git.not-found');
     expect(rawCalls).toBe(0);
     expect(calledUrls(fn).some((u) => u.startsWith('https://raw.githubusercontent.com/'))).toBe(false);
   });
@@ -864,7 +864,7 @@ describe('GitLab 全链（清单分页/内容/错误族——验收锚 ⑦）', 
     statusMap.mode = 401;
     expect(await rejectsCode(store.listChildren(''))).toBe('git.auth-failed-gitlab');
     statusMap.mode = 404;
-    expect(await rejectsCode(store.listChildren(''))).toBe('git.not-found-gitlab');
+    expect(await rejectsCode(store.listChildren(''))).toBe('git.not-found');
     statusMap.mode = 429;
     expect(await rejectsCode(store.listChildren(''))).toBe('git.rate-limited-gitlab');
     statusMap.mode = 403;

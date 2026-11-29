@@ -114,8 +114,8 @@ export const zhCN = {
   'errors.git.rate-limited-gitlab': 'GitLab 请求限速：请稍后重试或配置访问令牌',
   'errors.git.auth-failed-github': 'GitHub 请求失败: HTTP {status}（认证失败：令牌无效或无权访问该资源）',
   'errors.git.auth-failed-gitlab': 'GitLab 请求失败: HTTP {status}（认证失败：令牌无效或无权访问该资源）',
-  'errors.git.not-found-github': 'GitHub 请求失败: HTTP {status}（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）',
-  'errors.git.not-found-gitlab': 'GitLab 请求失败: HTTP {status}（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）',
+  // 404 单键双平台共用（候选 2 C2 合并）：平台词经 {platform} 参数注入，渲染串与拆分前逐字节等价
+  'errors.git.not-found': '{platform} 请求失败: HTTP {status}（仓库、ref 或路径不存在：检查 owner/repo/ref/prefix）',
   'errors.git.http-failed-github': 'GitHub 请求失败: HTTP {status}{detail}',
   'errors.git.http-failed-gitlab': 'GitLab 请求失败: HTTP {status}{detail}',
   'errors.git.github-cors-failure': 'GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）',
