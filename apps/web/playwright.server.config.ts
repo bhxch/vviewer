@@ -29,7 +29,10 @@ import { fileURLToPath } from 'node:url';
  *   CI 不受影响（17 语 partial 二进制启动快，30s 内就绪）。**本地绕行**：CLI
  *   `pnpm test:e2e-server -- --timeout=120000`（抬升 project.timeout 即同抬钩子
  *   槽位，T20 实证 94 passed 全绿）；不在配置里写死抬升，是为保住 CI「启动慢即
- *   显性红」的快速失败语义。
+ *   显性红」的快速失败语义。**本地门禁用法**（2026-11-29 C6）：执行器
+ *   `node .temp/e2e-gate/run.mjs --with-server` 在主套件跑完后按本 config 串行
+ *   补跑全量，自动带此 `--timeout=120000` 绕行；server 二进制不在位则 NOTICE
+ *   skip 不算红（详见 run.mjs 头注）。
  */
 const configDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(configDir, '../..');
