@@ -6,7 +6,16 @@
   import { showStatusNotice, tabStore } from './openFlow.svelte';
 import { codedMessageOf } from './codedErrors';
   import { t } from './i18n/index.svelte';
-  import { clearSourceErrorsNotIn, clearSourceError, setSourceError, sourceErrorOf } from './sourceErrors.svelte';
+  import {
+    clearSourceErrorsNotIn,
+    clearSourceError,
+    setSourceError,
+    sourceErrorOf,
+    markRetryFollow,
+    consumeRetryFollow,
+    discardRetryFollow,
+    clearRetryFollowNotIn
+  } from './sourceErrors.svelte';
   import { copyText } from './clipboard';
 
   let { sources, excludedPatterns = [], iconTree = false, onopen, onremove }: {
@@ -30,7 +39,11 @@ import { codedMessageOf } from './codedErrors';
   /** 源级错误详情展开态：storeId → 展开时对应的**留痕时刻**（at）。
    *  记时刻而非布尔：留痕被清或换了新的一次失败 → 时刻对不上 → 详情不自动重开
    *  （布尔态会留下陈旧 true，源再次失败时详情凭空自开）。局部 state 不持久化，
-   *  {#key treeKey} 整树重建时随组件重建重置（折叠态同先例） */
+   *  {#key treeKey} 整树重建时随组件重建重置（折叠态同先例）。
+   *  C5 候选 5（2026-11-29）唯一例外：源级「重试」失败后详情**自动重开**显新
+   *  留痕——重试兴趣信号活在模块域（sourceErrors 的 retryFollow，过重建存活），
+   *  源加载 effect 失败分支消费信号后把本 map 跟随写为新留痕 at（见 retrySource
+   *  与 effect catch）。 */
   let detailOpen = $state<Record<string, number>>({});
   /** 复制反馈态（storeId → 'copied' | 'failed'）：按钮原地改文案 1.5s 后复原
    *  （照 markdown 包 feedback() 形态，文案走 t()） */
@@ -51,7 +64,12 @@ import { codedMessageOf } from './codedErrors';
     // untrack：遍历读留痕域的键不建立响应式依赖——否则「写留痕 → effect 重跑 → 再写
     // 留痕」成环（effect 依赖只有 sources，见 sourceErrors.svelte.ts 清除契约）
     const present = new Set(srcs.map((s) => s.store.id));
-    untrack(() => clearSourceErrorsNotIn(present));
+    // C5：重试跟随信号与留痕同生命周期——不在场源的信号同处剪除（直连挂载 id
+    // 是目标指纹，同挂载重开 id 复活，陈旧信号不剪会在未来首次失败时凭空自开）
+    untrack(() => {
+      clearSourceErrorsNotIn(present);
+      clearRetryFollowNotIn(present);
+    });
     Promise.all(
       srcs.map(async (src) => ({
         storeId: src.store.id,
@@ -60,8 +78,13 @@ import { codedMessageOf } from './codedErrors';
         nodes: await src.store
           .listChildren('')
           .then((list) => {
-            // 成功 → 清该源留痕（清除契约：effect 重跑是清除的唯一入口）
-            if (!cancelled) clearSourceError(src.store.id);
+            // 成功 → 清该源留痕（清除契约：effect 重跑是清除的唯一入口）；重试跟随
+            // 信号同弃位（C5：信号只在失败分支消费，成功后残留会让后续无关失败凭空
+            // 自开——「记时刻」语义原防的形态）
+            if (!cancelled) {
+              clearSourceError(src.store.id);
+              discardRetryFollow(src.store.id);
+            }
             return list.filter((n) => !excluded(n.name));
           })
           .catch((err: unknown) => {
@@ -76,7 +99,19 @@ import { codedMessageOf } from './codedErrors';
             // 常驻留痕（红线 I「绝不静默截断」的常驻承载）：状态栏提示是「刚刚发生」
             // 的即时反馈，4s 后即逝；留痕 + 徽标 + 行内详情块才是「错误仍在」的证据
             //（两面互补，不互相替代）。cleanup 提前返回（竞态）时不得写留痕
-            if (!cancelled) setSourceError(src.store.id, src.label, message);
+            if (!cancelled) {
+              setSourceError(src.store.id, src.label, message);
+              // C5 候选 5：源级重试失败 → 详情自动跟随新留痕重开。重试钮只存在于
+              // 详情块内，点击重试即「关注最新结果」的证据；信号活在模块域（本组件
+              // 已随 refreshPaths 触发的整树重建销毁重建，局部 detailOpen 过不了
+              // 重建）——此处消费一次性信号，把局部 detailOpen 跟随写为新留痕 at
+              // （isDetailOpen「记时刻」判据零改动）。首次失败/菜单「刷新当前文件」
+              // 等无信号通道不写 → 详情不凭空自开、TSE-04 语义不变
+              if (consumeRetryFollow(src.store.id)) {
+                const at = sourceErrorOf(src.store.id)?.at;
+                if (at !== undefined) detailOpen = { ...detailOpen, [src.store.id]: at };
+              }
+            }
             return [] as TreeNode[];
           })
       }))
@@ -150,13 +185,16 @@ import { codedMessageOf } from './codedErrors';
    *  文件」manualRefresh 对目录 tab 的同参先例（paths=[]）：refreshPaths 对任何参数
    *  都无条件自增 storeRevisions[storeId]（这才是 AppShell treeKey 的驱动项），paths
    *  只面「哪些文件 tab 重渲」的子域，[] = 整 store 刷新（该源全部 tab 一并失效）。
-   *  后续链路零改动：treeKey 变 → {#key treeKey} 整树重建 → 顶部源加载 effect 重跑 →
-   *  成功即 clearSourceError（effect 内既有清除通道）；再失败 setSourceError 覆盖旧
-   *  留痕、at 换新——detailOpen 记的是**旧留痕时刻**，时刻对不上 → 详情不自动重开
-   *  （detailOpen 记时刻的既有语义：重试后详情收起，要看新留痕再点徽标）。不扩
-   *  TreeStore 接口：留痕域与刷新通道都在 web 层闭环（sourceErrors.svelte.ts 头注
-   *  「三条 effect 重跑通道」第 1 条即本路径） */
+   *  后续链路：treeKey 变 → {#key treeKey} 整树重建 → 顶部源加载 effect 重跑 →
+   *  成功即 clearSourceError（effect 内既有清除通道）；失败 setSourceError 覆盖旧
+   *  留痕、at 换新。C5 候选 5（2026-11-29）：重试钮只在详情块内 → 点击即「关注
+   *  最新结果」——先在模块域记跟随信号（过整树重建存活，局部态写不进新实例），
+   *  新实例失败分支消费信号 → 详情自动重开显新留痕（成功分支弃位，见 effect 与
+   *  sourceErrors.svelte.ts retryFollow 块注）。不扩 TreeStore 接口：留痕域与刷新
+   *  通道都在 web 层闭环（sourceErrors.svelte.ts 头注「三条 effect 重跑通道」第 1
+   *  条即本路径） */
   function retrySource(storeId: string): void {
+    markRetryFollow(storeId);
     tabStore.refreshPaths(storeId, []);
   }
 

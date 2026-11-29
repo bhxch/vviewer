@@ -145,3 +145,53 @@ export function clearSourceErrorsNotIn(present: ReadonlySet<string>): void {
     if (!present.has(storeIdOfKey(key))) delete sourceErrors[key];
   }
 }
+
+// ---------------------------------------------------------------------------
+// 重试跟随信号（C5 候选 5，2026-11-29）：源级详情「重试失败 → 详情自动重开显
+// 新留痕 message」的兴趣信号。重试钮只存在于详情块内（FileTree retrySource），
+// 点击重试即「用户正关注该源最新结果」的证据——失败落地时详情应自动跟随新留痕
+// 重开（显式关闭过的也一样：裁决即「跟随最新失败」）。
+//
+// 为什么活在模块域：重试走 refreshPaths → storeRevisions 自增 → treeKey 变 →
+// {#key treeKey} 整树重建（AppShell.svelte:1586）→ FileTree 销毁重建，局部
+// detailOpen 在新实例重置为空——「重试时详情开着」这一事实过不了重建，只有
+// 模块态能跨实例携带（留痕域本身跨重建存活正是同款先例）。新实例的源加载
+// effect 失败分支消费信号 → 写**本实例局部** detailOpen = 新留痕 at → 详情
+// 自动重开；isDetailOpen 的「记留痕时刻」判据零改动。
+//
+// 非响应式（纯 Set）：无模板消费；effect 内读点在 promise 回调（异步、非跟踪
+// 时机），不建响应式依赖。生命周期三口：retrySource 置位；effect 成功分支弃位
+// （信号残留会让后续无关失败——如排除规则变化重跑——凭空自开，原「记时刻」
+// 设计明确防过的形态）；源移除随在场清理剪除（直连挂载 id 是目标指纹——
+// s3DirectStoreId「凭据轮换/改名不换 id」——同挂载重开 id 复活，陈旧信号必须
+// 随移除剪掉）。菜单「刷新当前文件」同 refreshPaths 通道但无信号 → 失败维持
+// 关闭（TSE-04 既有语义不变）。
+// ---------------------------------------------------------------------------
+
+/** storeId → 待消费的重试跟随信号（见上方块注）。 */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- 信号刻意非响应：无模板消费，effect 内读点全在 promise 回调（异步、非跟踪时机）不建依赖；响应面由「消费即写局部 detailOpen」显式承载（tabsModel 注册表普通 Map 同型裁决——换 SvelteSet 无语义收益，反引诱 effect 体直读建依赖）
+const retryFollow = new Set<string>();
+
+/** 记一次源级重试跟随信号（FileTree retrySource 调用；重复置位幂等）。 */
+export function markRetryFollow(storeId: string): void {
+  retryFollow.add(storeId);
+}
+
+/** 消费一次跟随信号（effect 失败分支调用）：真 = 该源详情应跟随新留痕自动重开。
+ *  一次性语义——读即清，防信号跨失败轮次残留。 */
+export function consumeRetryFollow(storeId: string): boolean {
+  return retryFollow.delete(storeId);
+}
+
+/** 弃掉跟随信号（effect 成功分支调用：重试已成功，无「跟随」可言；不在场则无操作）。 */
+export function discardRetryFollow(storeId: string): void {
+  retryFollow.delete(storeId);
+}
+
+/** 剪不在场源的跟随信号（源移除兜底，与 clearSourceErrorsNotIn 同一 untrack 内
+ *  调用——理由见上方块注「生命周期三口」末口）。 */
+export function clearRetryFollowNotIn(present: ReadonlySet<string>): void {
+  for (const id of retryFollow) {
+    if (!present.has(id)) retryFollow.delete(id);
+  }
+}

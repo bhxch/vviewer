@@ -37,6 +37,10 @@ import { waitAppMounted } from './helpers';
  *   恢复动作就地可达，不必先摸到标签栏菜单）；
  * - TSE-05 挂载行状态列常驻：点「测试」失败 → 状态列 error 态 → **关闭面板再
  *   打开，状态列仍在**（持久化 vs 组件内存的分野）；
+ * - TSE-08 重试失败 → 详情**自动重开**显示新留痕 message（C5 候选 5：重试钮只在
+ *   详情块内，点击重试即表达「关注最新结果」——跟随信号活在模块域过 `{#key}`
+ *   整树重建，新实例源加载 effect 失败分支消费信号 → 局部 detailOpen 跟随写新
+ *   留痕 at）；显式关闭后再重试失败**仍自动重开**（跟随最新失败）；
  * - TSE-07 节点级展开失败常驻面（L8 Task 18）：根可列 → 展开子目录 mock 500 →
  *   节点行徽标 + 行内详情 + 状态栏 notice（双写两面）→ mock 转 200 → 重新展开
  *   → 徽标消失（展开成功清留痕）；节点级**零重试钮**断言钉明（重试 = 折叠后
@@ -52,13 +56,17 @@ import { waitAppMounted } from './helpers';
  * - apps/web/src/lib/sourceErrors.svelte.ts（状态域：setSourceError / clearSourceError
  *   按 `${storeId}\u0000${path}` 复合键记留痕（M31），源级 path 空串；$state 属性级写，
  *   delete 清键；sourceErrorOf/nodeErrorOf 读判据）；
- * - apps/web/src/lib/FileTree.svelte:45-89（源加载 effect：成功 → clearSourceError；
- *   失败 → showStatusNotice + setSourceError；:49-54 源移除 → untrack +
- *   clearSourceErrorsNotIn 按 storeId 前缀清）、:182-189（源行错误徽标 button：
- *   字形「!」+ aria-label「来源 {label} 加载失败，点击查看详情」+ aria-expanded/
- *   aria-controls）、:198-213（行内详情块 .vv-error-card--inline：源行的**子元素**、
- *   aria-live=polite、复制钮文案反馈 1.5s 复原）、:204-208 一带（L3 重试钮：
- *   retrySource → tabStore.refreshPaths(storeId, [])——TSE-06 的行内恢复入口）；
+ * - apps/web/src/lib/FileTree.svelte:59-124（源加载 effect：成功 → clearSourceError
+ *   + discardRetryFollow；失败 → showStatusNotice + setSourceError + C5 重试跟随
+ *   （:104-113 一带：consumeRetryFollow 命中 → detailOpen 跟随写新留痕 at——
+ *   TSE-08）；:66-72 源移除 → untrack + clearSourceErrorsNotIn /
+ *   clearRetryFollowNotIn 按 storeId 剪）、:134-138（isDetailOpen：留痕时刻判据
+ *   零改动）、:196-199（retrySource → markRetryFollow +
+ *   tabStore.refreshPaths(storeId, [])——TSE-06/TSE-08 的行内恢复入口）、
+ *   :234-241（源行错误徽标 button：字形「!」+ aria-label「来源 {label} 加载失败，
+ *   点击查看详情」+ aria-expanded/aria-controls）、:250-273（行内详情块
+ *   .vv-error-card--inline：源行的**子元素**、aria-live=polite、重试置首 + 复制钮
+ *   文案反馈 1.5s 复原）；
  * - apps/web/src/lib/TreeNodeRow.svelte:66-93（toggle：catch 双写 :86-92——
  *   showStatusNotice 保留 :87 + setNodeError 常驻留痕 :91（L8 Task 18），expanded
  *   回滚保留 :92；成功路径 clearNodeError 清该节点留痕 :78（清除契约））、
@@ -689,6 +697,62 @@ test.describe('b-source-error-surface 源级/节点级错误留痕域', () => {
     await expect(page.locator('.vv-tree-node-badge')).toHaveCount(0);
     await expect(page.locator('.vv-error-card--inline')).toHaveCount(0);
     await closeDrawerIfOpened(page, drawer2);
+  });
+
+  test('TSE-08：重试失败 → 详情自动重开显新留痕 message；显式关闭后再重试失败仍自动重开（C5）', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    const mock: S3Mock = {
+      list: () => ({ status: 500, body: 'boom' }),
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+    await openMountInTree(page);
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL), { timeout: 20_000 }).toBe(1);
+
+    const drawer = await openDrawerIfNarrow(page);
+    const badge = page.locator('.vv-tree-src-badge');
+    const detail = page.locator('.vv-error-card--inline');
+    await badge.click();
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    await expect(detail).toContainText('HTTP 500');
+
+    // —— C5 点①：点重试 → 失败（留痕覆盖、at 换新）→ 详情自动重开显**新** message ——
+    mock.list = () => ({ status: 502, body: 'retry-boom' });
+    const before1 = mock.listUrls.length;
+    await detail.locator('.vv-error-action', { hasText: '重试' }).click();
+    // 请求真重发（refreshPaths 通道整树重建，不是缓存假象）
+    await expect.poll(() => mock.listUrls.length).toBe(before1 + 1);
+    // 详情自动重开（现实现：detailOpen 记旧留痕时刻、at 换新对不上 → 详情保持
+    // 关闭——本断言先红即 C5 缺口的直接证据；整树重建不关抽屉，可见性口径成立）
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    await expect(badge).toHaveAttribute('aria-expanded', 'true');
+    // 显示的是**新**留痕内容（message 随失败轮次换：502/retry-boom ≠ 500/boom——
+    // 「自动重开」非恒真：开着的若是旧留痕内容同样翻红）
+    await expect(detail).toContainText('HTTP 502');
+    await expect(detail).toContainText('retry-boom');
+
+    // —— C5 点②：显式关闭 → 再重试失败 → 仍自动重开（跟随最新失败）——
+    await badge.click();
+    await expect(detail).toHaveCount(0);
+    // 重试钮只存在于详情块内 → 徽标重开详情以达重试入口（显式关闭不抑制后续
+    // 重试失败的自动重开——「跟随最新失败」裁决钉死面）
+    await badge.click();
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    mock.list = () => ({ status: 503, body: 'third-boom' });
+    const before2 = mock.listUrls.length;
+    await detail.locator('.vv-error-action', { hasText: '重试' }).click();
+    await expect.poll(() => mock.listUrls.length).toBe(before2 + 1);
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    await expect(detail).toContainText('HTTP 503');
+    await expect(detail).toContainText('third-boom');
+    await closeDrawerIfOpened(page, drawer);
   });
 
   test('TSE-05：挂载行「测试」失败 → 状态列 error 态；关闭面板再打开，状态列仍在（常驻）', async ({
