@@ -7,6 +7,10 @@
  * zh 值与被替换的原中文串逐字节等价（frontend-conventions §3.2）；core 保持零
  * i18n 依赖，译文经 dispatch/errors.ts 的 setCodedErrorText 注入缝求值（M22）。
  *
+ * 有码 Error 构造/判定内核（codedError/isCodedErrorOf）与 ErrorParams 类型自
+ * 2026-11-29 起收敛至 src/coded-kernel.ts 单源（候选 1，同包双份清偿），本文件
+ * re-export ErrorParams 保持既有 import 路径零破坏。
+ *
  * seam 废除（M23）：directGit/directS3/directDav 原 27 条 setXxxText 文案注入缝
  * 的产出只喂 throw 链（rg 全仓调用点判定），本批一并废除——throw 点改挂码上行，
  * setter、双端注入装配行（mountsSync.ts）与旧目录键（mounts.err.*）同步清理，
@@ -14,8 +18,11 @@
  * 兜底 = code（无码路径降级可见，不静默）。
  */
 
+import { codedError, isCodedErrorOf } from '../coded-kernel';
+import type { ErrorParams } from '../coded-kernel';
+
 /** 错误参数（string/number only——与结构化克隆兼容，gitWorker 纪律同款）。 */
-export type ErrorParams = Record<string, string | number>;
+export type { ErrorParams };
 
 // ---------- git 域（directGit.ts throw 链）----------
 
@@ -129,20 +136,4 @@ export function treeError(
   cause?: unknown
 ): Error & { code: TreeErrorCode; params?: ErrorParams } {
   return codedError(code, params, cause) as Error & { code: TreeErrorCode; params?: ErrorParams };
-}
-
-// ---------- 内部实现 ----------
-
-/** 有码 Error 构造内核（design §5.1 三行模板 + cause 透传；message 兜底 = code）。 */
-function codedError(code: string, params: ErrorParams | undefined, cause: unknown): Error {
-  const e = cause !== undefined ? new Error(code, { cause }) : new Error(code);
-  (e as { code?: string }).code = code;
-  (e as { params?: ErrorParams }).params = params;
-  return e;
-}
-
-/** 码身份判定内核：Error 实例 + code 为域清单成员（鸭子判别与 errorMessageOf 同款）。 */
-function isCodedErrorOf(e: unknown, codes: readonly string[]): boolean {
-  const code = (e as { code?: unknown } | null | undefined)?.code;
-  return e instanceof Error && typeof code === 'string' && (codes as readonly string[]).includes(code);
 }

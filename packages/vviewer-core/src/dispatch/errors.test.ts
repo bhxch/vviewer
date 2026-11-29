@@ -30,14 +30,7 @@ import {
   s3Error,
   treeError
 } from '../tree/errors';
-
-/** 有码 Error 构造（design 2026-11-28 §5.1 codedError 形态；message 兜底=code）。 */
-function codedError(code: string, params?: Record<string, string | number>): Error {
-  const e = new Error(code);
-  (e as { code?: string }).code = code;
-  (e as { params?: Record<string, string | number> }).params = params;
-  return e;
-}
+import { codedError } from '../coded-kernel';
 
 afterEach(() => setCodedErrorText(null));
 
@@ -48,18 +41,18 @@ describe('errorMessageOf 有码求值缝（setCodedErrorText）', () => {
 
   it('有码 Error 且缝注入 → 缝按 (code, params) 求值返回译文', () => {
     setCodedErrorText((code, params) => `译文:${code}:${params?.n ?? ''}`);
-    expect(errorMessageOf(codedError('x.y', { n: 1 }))).toBe('译文:x.y:1');
+    expect(errorMessageOf(codedError('x.y', { n: 1 }, undefined))).toBe('译文:x.y:1');
   });
 
   it('缝为 null（未注入）→ 回落 e.message', () => {
-    const e = codedError('x.y');
+    const e = codedError('x.y', undefined, undefined);
     e.message = '兜底话';
     expect(errorMessageOf(e)).toBe('兜底话');
   });
 
   it('键缺（缝返回 undefined）→ 回落 e.message', () => {
     setCodedErrorText(() => undefined);
-    const e = codedError('x.y');
+    const e = codedError('x.y', undefined, undefined);
     e.message = '兜底话';
     expect(errorMessageOf(e)).toBe('兜底话');
   });

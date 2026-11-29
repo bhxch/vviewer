@@ -17,9 +17,16 @@
  *   键缺回落 message（errorMessageOf 既有语义，行为零回归）。
  * - registry 域为启动期断言（M21 剔除面）：`registry.duplicate-extension` 附码作
  *   结构身份，不上键、不进 catalogs（加载期崩 app 属开发期错误，不经 DOM 错误面）。
+ *
+ * 有码 Error 构造/判定内核（codedError/isCodedErrorOf）与 ErrorParams 类型自
+ * 2026-11-29 起收敛至 src/coded-kernel.ts 单源（候选 1，同包双份清偿），本文件
+ * re-export ErrorParams 保持既有 import 路径零破坏。
  */
 
-import type { ErrorParams } from './tree/errors';
+import { codedError, isCodedErrorOf } from './coded-kernel';
+import type { ErrorParams } from './coded-kernel';
+
+export type { ErrorParams };
 
 // ---------- compute 域（compute/remote.ts decode + RemoteComputeError）----------
 
@@ -102,20 +109,4 @@ export type RegistryErrorCode = (typeof REGISTRY_ERROR_CODES)[number];
 
 export function isRegistryError(e: unknown): e is Error & { code: RegistryErrorCode; params?: ErrorParams } {
   return isCodedErrorOf(e, REGISTRY_ERROR_CODES);
-}
-
-// ---------- 内部实现 ----------
-
-/** 有码 Error 构造内核（tree/errors.ts 同款三行模板 + cause 透传；message 兜底 = code）。 */
-function codedError(code: string, params: ErrorParams | undefined, cause: unknown): Error {
-  const e = cause !== undefined ? new Error(code, { cause }) : new Error(code);
-  (e as { code?: string }).code = code;
-  (e as { params?: ErrorParams }).params = params;
-  return e;
-}
-
-/** 码身份判定内核（tree/errors.ts 同款：Error 实例 + code 为域清单成员）。 */
-function isCodedErrorOf(e: unknown, codes: readonly string[]): boolean {
-  const code = (e as { code?: unknown } | null | undefined)?.code;
-  return e instanceof Error && typeof code === 'string' && (codes as readonly string[]).includes(code);
 }
