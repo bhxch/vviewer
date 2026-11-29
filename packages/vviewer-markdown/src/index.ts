@@ -113,9 +113,15 @@ export { parseFrontMatter, type FrontMatterResult } from '@bhxch/vviewer-markdow
 // 灯箱导出转出口（@bhxch/vviewer-lightbox；runPipeline 亦 re-export 同组符号）。
 // setLightboxUiTexts 为 L1 族③ closure Task 11 的控制钮 aria 注入缝——apps/web 对
 // vviewer-lightbox 无直接依赖，宿主装配经本转出口注入（vscode 侧直引本包）。
+// lightboxUiText/openLightbox/collectGallery 为候选3/C3 app 侧值锚与 DOM 形态锚
+// （packageUiTexts.test.ts）补列的纯读/构建符号——纯增量，装配面零变化。
 export {
+  collectGallery,
+  lightboxUiText,
+  openLightbox,
   removeLightboxOverlay,
   setLightboxUiTexts,
+  type LightboxUiKey,
   LIGHTBOX_OVERLAY_ID,
   LIGHTBOX_OWNER_ATTR
 } from '@bhxch/vviewer-lightbox';

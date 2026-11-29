@@ -22,24 +22,20 @@ import {
 import { collectExportHtml } from '../src/export';
 import { enrichMarkdownDom, __resetExternalMediaSessionForTest as resetSession } from '../src/enrich';
 
-/** zh 镜像（= catalogs md.ui.* 目录值，逐字节等价；改目录须同步本表）。
- * 模板键为 getter 形态（{host} 等槽渲染期传参）。 */
-const ZH = {
-  copyTitle: '点击复制代码',
-  copyLabel: '复制',
-  copiedLabel: '已复制',
-  copyFailedLabel: '复制失败',
-  diagramLabel: '图',
-  sourceLabel: '源码',
-  externalMediaTitle: ({ host }: { host: string }) => `外域媒体：${host}（点击播放才发起请求）`,
-  wikilinkUnsupportedTitle: '跨文件 wikilink 不支持',
-  lazyVideo: '加载视频',
-  lazyAudio: '加载音频',
-  lazyImage: '加载图片',
-  lazyLoadAria: ({ label, host }: { label: string; host: string }) => `${label}：${host}`,
-  tocTitle: '目录'
+/** sentinel 值表（非目录值——机制断言专用：注入求值/复位/渲染接线面；
+ * zh 值面由 app 侧 packageUiTexts.test.ts 直读 catalogs md.* 钉住）。 */
+const SENTINEL = {
+  copyTitle: 'SENTINEL-copy-title',
+  copyLabel: 'SENTINEL-copy-label',
+  diagramLabel: 'SENTINEL-diagram-label',
+  sourceLabel: 'SENTINEL-source-label',
+  externalMediaTitle: ({ host }: { host: string }) => `SENTINEL-ext-media: ${host}`,
+  wikilinkUnsupportedTitle: 'SENTINEL-wikilink-unsupported',
+  lazyVideo: 'SENTINEL-lazy-video',
+  lazyLoadAria: ({ label, host }: { label: string; host: string }) => `SENTINEL-lazy-aria: ${label}/${host}`,
+  tocTitle: 'SENTINEL-toc-title'
 };
-const zhGetter = () => ZH;
+const sentinelGetter = () => SENTINEL;
 
 afterEach(() => {
   setMarkdownUiTexts(null);
@@ -80,27 +76,27 @@ describe('PipelineUiTexts 注入缝四态（L1 族④）', () => {
     expect(ui.copyTitle).toBe('Click to copy code');
   });
 
-  it('②模块缝注入后取注入值（zh 镜像）；ctx.ui 实例级覆盖优先级最高', () => {
-    setMarkdownUiTexts(zhGetter);
-    expect(markdownUiText('diagramLabel')).toBe('图');
-    expect(markdownUiText('sourceLabel')).toBe('源码');
-    expect(markdownUiText('wikilinkUnsupportedTitle')).toBe('跨文件 wikilink 不支持');
-    expect(markdownUiText('lazyVideo')).toBe('加载视频');
-    expect(markdownUiText('tocTitle')).toBe('目录');
+  it('②模块缝注入后取注入值（sentinel）；ctx.ui 实例级覆盖优先级最高', () => {
+    setMarkdownUiTexts(sentinelGetter);
+    expect(markdownUiText('diagramLabel')).toBe('SENTINEL-diagram-label');
+    expect(markdownUiText('sourceLabel')).toBe('SENTINEL-source-label');
+    expect(markdownUiText('wikilinkUnsupportedTitle')).toBe('SENTINEL-wikilink-unsupported');
+    expect(markdownUiText('lazyVideo')).toBe('SENTINEL-lazy-video');
+    expect(markdownUiText('tocTitle')).toBe('SENTINEL-toc-title');
     expect(markdownUiText('externalMediaTitle', { host: 'e.example' })).toBe(
-      '外域媒体：e.example（点击播放才发起请求）'
+      'SENTINEL-ext-media: e.example'
     );
-    expect(markdownUiText('lazyLoadAria', { label: '加载视频', host: 'e.example' })).toBe(
-      '加载视频：e.example'
+    expect(markdownUiText('lazyLoadAria', { label: 'L', host: 'e.example' })).toBe(
+      'SENTINEL-lazy-aria: L/e.example'
     );
     // resolveUiTexts 合并态取缝注入值；ctx.ui 同键实例覆盖再胜出
-    expect(resolveUiTexts(baseCtx).diagramLabel).toBe('图');
-    expect(resolveUiTexts({ ...baseCtx, ui: { diagramLabel: '实例图' } }).diagramLabel).toBe('实例图');
+    expect(resolveUiTexts(baseCtx).diagramLabel).toBe('SENTINEL-diagram-label');
+    expect(resolveUiTexts({ ...baseCtx, ui: { diagramLabel: 'CTX-UI-label' } }).diagramLabel).toBe('CTX-UI-label');
   });
 
-  it('③传 null 恢复英文缺省（复位语义，否则包内测试全被污染）', () => {
-    setMarkdownUiTexts(zhGetter);
-    expect(markdownUiText('diagramLabel')).toBe('图');
+  it('③传 null 恢复英文缺省（复位语义，否则包内测试全被污染；注 sentinel → 解绑 → 回缺省）', () => {
+    setMarkdownUiTexts(sentinelGetter);
+    expect(markdownUiText('diagramLabel')).toBe('SENTINEL-diagram-label');
     setMarkdownUiTexts(null);
     expect(markdownUiText('diagramLabel')).toBe('Diagram');
     expect(resolveUiTexts(baseCtx).sourceLabel).toBe('Source');
@@ -124,23 +120,24 @@ describe('PipelineUiTexts 注入缝四态（L1 族④）', () => {
       diagram: { krokiHost: 'https://k', mermaidTheme: 'default', modeOf: () => 'kroki' }
     });
     expect((enDoc.querySelector('.md-diagram-toggle') as HTMLElement).textContent).toBe('Source');
-    // 注入 zh：切换钮初始「源码」、点击后「图」（md-diagrams e2e 同锚）
-    const zhDoc = fence('plantuml', 'a -> b');
-    setMarkdownUiTexts(zhGetter);
-    await runPipeline(zhDoc, {
+    // 注入 sentinel：切换钮初始 sourceLabel、点击后 diagramLabel（渲染接线读缝；
+    // zh 值面归 app 侧锚，e2e 中文锚「图」「源码」由装配 + app 测试承接）
+    const sentinelDoc = fence('plantuml', 'a -> b');
+    setMarkdownUiTexts(sentinelGetter);
+    await runPipeline(sentinelDoc, {
       ...baseCtx,
       diagram: { krokiHost: 'https://k', mermaidTheme: 'default', modeOf: () => 'kroki' }
     });
-    const toggle = zhDoc.querySelector('.md-diagram-toggle') as HTMLElement;
-    expect(toggle.textContent).toBe('源码');
+    const toggle = sentinelDoc.querySelector('.md-diagram-toggle') as HTMLElement;
+    expect(toggle.textContent).toBe('SENTINEL-source-label');
     toggle.click();
-    expect(toggle.textContent).toBe('图');
+    expect(toggle.textContent).toBe('SENTINEL-diagram-label');
     // 复制徽标：title=copyTitle、无语言词=copyLabel
     const copyDoc = docOf('<pre><code>const x = 1;</code></pre>');
     await runPipeline(copyDoc, baseCtx);
     const badge = copyDoc.querySelector('.md-code-lang') as HTMLElement;
-    expect(badge.getAttribute('title')).toBe('点击复制代码');
-    expect(badge.textContent).toBe('复制');
+    expect(badge.getAttribute('title')).toBe('SENTINEL-copy-title');
+    expect(badge.textContent).toBe('SENTINEL-copy-label');
   });
 });
 
@@ -168,8 +165,8 @@ describe('enrich/export 消费点取词（markdownUiText 单通道）', () => {
     expect(exported).not.toContain('目录');
   });
 
-  it('注入 zh：同面取目录值（zh 与被替换的字面量逐字节等价 → e2e 锚不翻）', async () => {
-    setMarkdownUiTexts(zhGetter);
+  it('注入 sentinel：同面取注入值（渲染输出读缝；zh 值面归 app 侧锚）', async () => {
+    setMarkdownUiTexts(sentinelGetter);
     const doc = docOf(
       `<img data-vv-external-src="https://e.example/clip.mp4">` +
         `<img data-vv-external-src="https://e.example/a.mp3">` +
@@ -180,19 +177,23 @@ describe('enrich/export 消费点取词（markdownUiText 单通道）', () => {
     );
     enrichMarkdownDom(doc);
     const btns = Array.from(doc.querySelectorAll('button.md-ext-media-load')) as HTMLElement[];
-    expect(btns.map((b) => b.textContent)).toEqual(['加载视频', '加载音频', '加载图片']);
-    expect(btns[0]!.getAttribute('aria-label')).toBe('加载视频：e.example');
+    expect(btns.map((b) => b.textContent)).toEqual([
+      'SENTINEL-lazy-video',
+      'Load audio',
+      'Load image'
+    ]);
+    expect(btns[0]!.getAttribute('aria-label')).toBe('SENTINEL-lazy-aria: SENTINEL-lazy-video/e.example');
     expect(doc.querySelector('video')!.getAttribute('title')).toBe(
-      '外域媒体：e.example（点击播放才发起请求）'
+      'SENTINEL-ext-media: e.example'
     );
     expect(doc.querySelector('span.md-wikilink-dead')!.getAttribute('title')).toBe(
-      '跨文件 wikilink 不支持'
+      'SENTINEL-wikilink-unsupported'
     );
     const exported = await collectExportHtml(doc, {
       title: 't',
       styleCss: '',
       resolveImage: async () => null
     });
-    expect(exported).toContain('目录');
+    expect(exported).toContain('SENTINEL-toc-title');
   });
 });

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // mermaid 引擎包边界 mock：jsdom 无法真实渲染（依赖视觉度量）。mermaid 迁出为
 // @bhxch/vviewer-render-diagram 后 render-text 依赖图无 mermaid 说明符（shamefully-hoist
@@ -12,9 +12,8 @@ vi.mock('@bhxch/vviewer-render-diagram', async (importOriginal) => {
 });
 
 import { runPipeline, getPipelineSteps, runSteps, type PipelineCtx } from '../src/markdown/pipeline';
-// L1 族④ closure Task 12：copyCode 徽标文案改挂 markdownUiText 缝（包内英文缺省）
-// ——本文件级注入 zh 镜像保持中文断言锚（apps/web catalogs zh-CN/md.ts 同源手工镜像）。
-import { setMarkdownUiTexts } from '@bhxch/vviewer-markdown';
+// 候选3/C3 范围扩展：包内不注入 zh 值表——copyCode 徽标断言锚包内英文缺省
+// （值面由 app 侧 packageUiTexts.test.ts 直读 catalogs md.* 钉住；行为面不变）。
 import { renderMarkdownToHtml } from '@bhxch/vviewer-markdown-engine';
 import { renderMarkdownBody } from '../src/markdown/markdownRenderer';
 import { sanitizeHtml } from '@bhxch/vviewer-sanitize';
@@ -40,19 +39,10 @@ async function renderDoc(md: string): Promise<Document> {
 
 beforeEach(() => {
   mermaidMocks.render.mockReset();
-  setMarkdownUiTexts(() => ({
-    copyTitle: '点击复制代码',
-    copyLabel: '复制',
-    copiedLabel: '已复制',
-    copyFailedLabel: '复制失败'
-  }));
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
     configurable: true,
   });
-});
-afterEach(() => {
-  setMarkdownUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
 });
 
 describe('管线步骤装配', () => {
@@ -291,14 +281,14 @@ describe('copyCode 步', () => {
       // 成功路径：反馈 1.5s 后还原为记录的原始 label（语言词，非「复制」）
       btn.click();
       await vi.advanceTimersByTimeAsync(0);
-      expect(btn.textContent).toBe('已复制');
+      expect(btn.textContent).toBe('Copied');
       await vi.advanceTimersByTime(1500);
       expect(btn.textContent).toBe('js');
       // 失败路径
       (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('denied'));
       btn.click();
       await vi.advanceTimersByTimeAsync(0);
-      expect(btn.textContent).toBe('复制失败');
+      expect(btn.textContent).toBe('Copy failed');
       await vi.advanceTimersByTime(1500);
       expect(btn.textContent).toBe('js');
     } finally {
@@ -317,7 +307,7 @@ describe('copyCode 步', () => {
       expect(bar.querySelectorAll('button')).toHaveLength(1); // 复制钮退役
       btn.click();
       await vi.advanceTimersByTimeAsync(0);
-      expect(btn.textContent).toBe('已复制');
+      expect(btn.textContent).toBe('Copied');
       vi.advanceTimersByTime(1500);
       expect(btn.textContent).toBe('rust');
     } finally {
@@ -329,7 +319,7 @@ describe('copyCode 步', () => {
     const doc = docOf('```\nplain\n```\n');
     await runPipeline(doc, noopCtx());
     const btn = doc.querySelector<HTMLElement>('button.md-code-lang')!;
-    expect(btn.textContent).toBe('复制');
+    expect(btn.textContent).toBe('Copy');
     btn.click();
     await Promise.resolve();
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('plain');
@@ -344,7 +334,7 @@ describe('copyCode 步', () => {
     await runPipeline(doc, noopCtx());
     await runPipeline(doc2, noopCtx());
     expect(doc.querySelector('.md-code-lang')!.textContent).toBe('rust');
-    expect(doc2.querySelector('.md-code-lang')!.textContent).toBe('复制');
+    expect(doc2.querySelector('.md-code-lang')!.textContent).toBe('Copy');
     // 顶栏是 pre 首子元素；spec 2026-10-23 §5 重开拍板：徽标即复制单入口——bar 内
     // 唯一 button 就是徽标本体（右下角独立复制钮退役）；bar 元素为 span——pre 内容
     // 模型只容 phrasing content（div 无效 HTML）
@@ -353,7 +343,7 @@ describe('copyCode 步', () => {
     expect(bar.tagName).toBe('SPAN');
     expect(doc.querySelector('pre')!.firstElementChild).toBe(bar);
     const btn = bar.querySelector('button.md-code-lang')!;
-    expect(btn.getAttribute('title')).toBe('点击复制代码');
+    expect(btn.getAttribute('title')).toBe('Click to copy code');
     expect(bar.querySelectorAll('button')).toHaveLength(1);
   });
 });

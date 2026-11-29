@@ -1,16 +1,10 @@
-import { afterAll, beforeAll, describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { Detection, FileSource, RenderedInstance, SearchMatch } from '@bhxch/vviewer-core';
-import { setBlockedExternalImageTitle, setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
+import { setExternalImagePolicyProvider } from '@bhxch/vviewer-sanitize';
 import { htmlRenderer, buildSandboxedSrcdoc } from '../src/html';
 
-// zh 镜像注入（L1 族③ closure Task 11）：外域拦截 title 断言以 zh 目录值为锚（双端
-// 装配恒注入——apps/web catalogs zh-CN/sanitize.ts 同源手工镜像，改目录须同步此处）。
-beforeAll(() => {
-  setBlockedExternalImageTitle((host) => `已拦截外部图片：${host}`);
-});
-afterAll(() => {
-  setBlockedExternalImageTitle(null);
-});
+// 候选3/C3 范围扩展：包内不注入 zh 值表——本文件断言锚包内英文缺省（值面由 app 侧
+// packageUiTexts.test.ts 直读 catalogs sanitize.* 钉住；拦截 title 行为面不变）。
 
 const SOURCE: FileSource = {
   storeId: 's',
@@ -324,7 +318,7 @@ describe('htmlRenderer——BUG-17 外域图片拦截 + CSP 收紧 / BUG-22 getE
     const blocked = doc.querySelector('img[data-vv-blocked-external]');
     expect(blocked).not.toBeNull();
     expect(blocked!.hasAttribute('src')).toBe(false);
-    expect(blocked!.getAttribute('title')).toContain('已拦截外部图片：external.example.com');
+    expect(blocked!.getAttribute('title')).toContain('External image blocked: external.example.com');
     expect(blocked!.getAttribute('style')).toContain('border');
     expect(doc.querySelector('img[src="/local.png"]')).not.toBeNull(); // 相对图不受影响
   });

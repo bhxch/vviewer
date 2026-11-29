@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Detection, FileSource, RenderedInstance, TreeStore } from '@bhxch/vviewer-core';
-import { pdfRenderer, setPdfUiTexts } from '../src/pdf';
+import { pdfRenderer } from '../src/pdf';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -103,15 +103,8 @@ beforeEach(() => {
   FakeResizeObserver.instances = [];
   getViewportMock.mockClear();
   getDocumentMock.mockReset();
-  // L1 族③（closure Task 10）：包内缺省改英文 + setPdfUiTexts 单缝——本文件选择器
-  // 沿用 zh aria（「适应宽度」等）钉住 zh 渲染面，注入 zh getter 镜像装配恒注入现实。
-  setPdfUiTexts({
-    pageIndicator: (params) => `第 ${params?.current ?? 1} / ${params?.total ?? 1} 页`,
-    zoomOut: () => '缩小',
-    zoomIn: () => '放大',
-    fitAria: () => '适应宽度',
-    fitTitle: () => '适应宽度'
-  });
+  // 候选3/C3 范围扩展：包内不注入 zh 值表——本文件选择器/断言锚包内英文缺省
+  // （值面由 app 侧 packageUiTexts.test.ts 直读 catalogs doc.* 钉住；缩放行为面不变）。
   getDocumentMock.mockImplementation(() => ({ promise: Promise.resolve(makeDoc()), destroy: vi.fn(async () => {}) }));
   vi.stubGlobal(
     'IntersectionObserver',
@@ -139,7 +132,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  setPdfUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
   document.head.innerHTML = '';
   document.body.innerHTML = '';
 });
@@ -190,9 +182,9 @@ describe('fit 模式：「适应宽度」按钮', () => {
   it('按钮带 aria-label/title「适应宽度」，点击后精确适宽且可超过 100%', async () => {
     setHostWidth(1600);
     const { host, inst } = await renderPdf();
-    const fitBtn = button(host, '适应宽度');
+    const fitBtn = button(host, 'Fit to width');
     expect(fitBtn).not.toBeNull();
-    expect(fitBtn.title).toBe('适应宽度');
+    expect(fitBtn.title).toBe('Fit to width');
     expect(label(host)).toBe('100%'); // auto 封顶
     fitBtn.click();
     const fit = 1600 / PAGE_W;
@@ -205,9 +197,9 @@ describe('fit 模式：「适应宽度」按钮', () => {
   it('manual 步进后点适宽：回到精确适宽值', async () => {
     setHostWidth(375);
     const { host, inst } = await renderPdf();
-    button(host, '放大').click();
+    button(host, 'Zoom in').click();
     expect(label(host)).toBe('50%');
-    button(host, '适应宽度').click();
+    button(host, 'Fit to width').click();
     expect(label(host)).toBe(pct(375 / PAGE_W));
     inst.destroy();
   });
@@ -218,14 +210,14 @@ describe('manual 模式：−/＋ 从连续值步进到严格相邻档位', () =
     setHostWidth(375); // 375/842 ≈ 0.445
     const { host, inst } = await renderPdf();
     expect(label(host)).toBe('45%');
-    button(host, '放大').click();
+    button(host, 'Zoom in').click();
     expect(label(host)).toBe('50%');
     expect(pageWidth(host)).toBe(PAGE_W * 0.5);
-    button(host, '放大').click();
+    button(host, 'Zoom in').click();
     expect(label(host)).toBe('75%');
-    button(host, '缩小').click();
+    button(host, 'Zoom out').click();
     expect(label(host)).toBe('50%');
-    button(host, '缩小').click();
+    button(host, 'Zoom out').click();
     expect(label(host)).toBe('25%');
     inst.destroy();
   });
@@ -233,7 +225,7 @@ describe('manual 模式：−/＋ 从连续值步进到严格相邻档位', () =
   it('auto 起点直接 −：取严格小于当前值的最大档位', async () => {
     setHostWidth(375);
     const { host, inst } = await renderPdf();
-    button(host, '缩小').click();
+    button(host, 'Zoom out').click();
     expect(label(host)).toBe('25%');
     inst.destroy();
   });
@@ -241,11 +233,11 @@ describe('manual 模式：−/＋ 从连续值步进到严格相邻档位', () =
   it('当前值恰在档位上：步进到相邻档、不原地踏步（100% → ＋150% → −100% → −75%）', async () => {
     setHostWidth(1600); // auto 封顶恰为 1
     const { host, inst } = await renderPdf();
-    button(host, '放大').click();
+    button(host, 'Zoom in').click();
     expect(label(host)).toBe('150%');
-    button(host, '缩小').click();
+    button(host, 'Zoom out').click();
     expect(label(host)).toBe('100%');
-    button(host, '缩小').click();
+    button(host, 'Zoom out').click();
     expect(label(host)).toBe('75%');
     inst.destroy();
   });
@@ -254,13 +246,13 @@ describe('manual 模式：−/＋ 从连续值步进到严格相邻档位', () =
     setHostWidth(840); // 840/842 ≈ 0.9976，标签显示 100%
     const first = await renderPdf();
     expect(label(first.host)).toBe('100%');
-    button(first.host, '放大').click();
+    button(first.host, 'Zoom in').click();
     expect(label(first.host)).toBe('150%');
     first.inst.destroy();
 
     const second = await renderPdf();
     expect(label(second.host)).toBe('100%');
-    button(second.host, '缩小').click();
+    button(second.host, 'Zoom out').click();
     expect(label(second.host)).toBe('75%');
     second.inst.destroy();
   });
@@ -268,8 +260,8 @@ describe('manual 模式：−/＋ 从连续值步进到严格相邻档位', () =
   it('禁用态：最小档 25% 时 − 禁用；300% 时 ＋ 禁用', async () => {
     setHostWidth(1600);
     const { host, inst } = await renderPdf();
-    const zoomOut = button(host, '缩小');
-    const zoomIn = button(host, '放大');
+    const zoomOut = button(host, 'Zoom out');
+    const zoomIn = button(host, 'Zoom in');
     expect(zoomOut.disabled).toBe(false);
     expect(zoomIn.disabled).toBe(false);
     zoomOut.click(); // 75%
@@ -289,16 +281,16 @@ describe('manual 模式：−/＋ 从连续值步进到严格相邻档位', () =
     setHostWidth(100); // 100/842 ≈ 0.119 < 0.25
     const { host, inst } = await renderPdf();
     expect(label(host)).toBe('12%');
-    expect(button(host, '缩小').disabled).toBe(true);
-    expect(button(host, '放大').disabled).toBe(false);
+    expect(button(host, 'Zoom out').disabled).toBe(true);
+    expect(button(host, 'Zoom in').disabled).toBe(false);
     inst.destroy();
 
     setHostWidth(3000); // fit = 3000/842 ≈ 3.56 > 3
     const second = await renderPdf();
-    button(second.host, '适应宽度').click();
+    button(second.host, 'Fit to width').click();
     expect(label(second.host)).toBe(pct(3000 / PAGE_W));
-    expect(button(second.host, '放大').disabled).toBe(true);
-    button(second.host, '缩小').click();
+    expect(button(second.host, 'Zoom in').disabled).toBe(true);
+    button(second.host, 'Zoom out').click();
     expect(label(second.host)).toBe('300%');
     second.inst.destroy();
   });
@@ -396,12 +388,12 @@ describe('ResizeObserver：auto/fit 模式跟随容器宽变化', () => {
     const { host, inst } = await renderPdf();
     vi.useFakeTimers();
     const ro = lastRo();
-    button(host, '放大').click(); // manual 50%
+    button(host, 'Zoom in').click(); // manual 50%
     setHostWidth(2000);
     ro.fire();
     vi.advanceTimersByTime(150);
     expect(label(host)).toBe('50%');
-    button(host, '适应宽度').click();
+    button(host, 'Fit to width').click();
     expect(label(host)).toBe(pct(2000 / PAGE_W));
     setHostWidth(1000);
     ro.fire();
@@ -431,7 +423,7 @@ describe('ResizeObserver：auto/fit 模式跟随容器宽变化', () => {
     setHostWidth(375);
     const { host, inst } = await renderPdf();
     expect(label(host)).toBe(pct(375 / PAGE_W));
-    button(host, '放大').click();
+    button(host, 'Zoom in').click();
     expect(label(host)).toBe('50%');
     inst.destroy();
   });

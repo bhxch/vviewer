@@ -6,13 +6,13 @@
 // 包内 API（标识符稳定、显示串本地化）。包内英文缺省映射表供独立消费方回落。
 // getter 读取时刻求值纪律（T9/T10 同款）。
 //
-// 断言面：
+// 断言面（候选3/C3 裁决：zh 值断言迁 app 侧 packageUiTexts.test.ts 直读 catalog，
+// 包内不留同源 zh 值——包测试不得 import apps，值表漂移风险的机制化正解）：
 // ① 缺省英文：htmlViewToggleLabel/diagramViewToggleLabel 逐标识 + htmlFrameTitle；
-// ② 注入 zh：标识逐字节比对双端 catalogs text.viewRender/text.viewSource/
-//    text.html.frameTitle zh 值（即被替换的包内中文字面量本体）；
-// ③ 稳定标识面：注入 getter 收到 'render' / 'source'（非显示串）；
-// ④ null 解绑；⑤ DOM：htmlRenderer 渲染 toolbar 两钮 + iframe title；
-//    diagramFile 渲染 toolbar 两钮（引擎层包边界桩，diagramFile.test.ts 同法）。
+// ② getter 机制：注入求值 / 稳定标识面（getter 收到 'render' / 'source'，非显示串）/
+//    读取时刻求值 / null 解绑（sentinel 值注入，非目录值）；
+// ③ DOM：htmlRenderer 渲染 toolbar 两钮 + iframe title；diagramFile 渲染 toolbar
+//    两钮（引擎层包边界桩，diagramFile.test.ts 同法）——缺省英文 + sentinel 注入。
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import type { Detection, FileSource, RenderedInstance } from '@bhxch/vviewer-core';
 import { renderDiagramEngine, type DiagramMode } from '@bhxch/vviewer-render-diagram';
@@ -122,44 +122,44 @@ describe('切钮稳定标识缝：缺省英文（包独立消费缺省，非显�
   });
 });
 
-describe('切钮稳定标识缝：注入 zh（显示词 app 侧派生；zh 与被替换字面量逐字节等价）', () => {
-  it('注入后逐标识 zh；getter 收到稳定标识（非显示串）', () => {
+describe('切钮稳定标识缝：注入 getter 机制（sentinel 值；zh 值面归 app 侧锚）', () => {
+  it('注入后逐标识取注入值；getter 收到稳定标识（非显示串）', () => {
     const htmlSeen: HtmlViewId[] = [];
     const diagramSeen: HtmlViewId[] = [];
     setHtmlViewToggleLabel((id) => {
       htmlSeen.push(id);
-      return id === 'render' ? '渲染' : '源码';
+      return id === 'render' ? 'SENTINEL-html-render' : 'SENTINEL-html-source';
     });
     setDiagramViewToggleLabel((id) => {
       diagramSeen.push(id);
-      return id === 'render' ? '渲染' : '源码';
+      return id === 'render' ? 'SENTINEL-diagram-render' : 'SENTINEL-diagram-source';
     });
-    expect(htmlViewToggleLabel('render')).toBe('渲染');
-    expect(htmlViewToggleLabel('source')).toBe('源码');
-    expect(diagramViewToggleLabel('render')).toBe('渲染');
-    expect(diagramViewToggleLabel('source')).toBe('源码');
+    expect(htmlViewToggleLabel('render')).toBe('SENTINEL-html-render');
+    expect(htmlViewToggleLabel('source')).toBe('SENTINEL-html-source');
+    expect(diagramViewToggleLabel('render')).toBe('SENTINEL-diagram-render');
+    expect(diagramViewToggleLabel('source')).toBe('SENTINEL-diagram-source');
     expect(htmlSeen).toEqual(['render', 'source']);
     expect(diagramSeen).toEqual(['render', 'source']);
   });
 
-  it('htmlFrameTitle 注入 zh（{name} 骨架插值由包内完成）', () => {
-    setHtmlFrameTitle((name) => `${name} 渲染预览`);
-    expect(htmlFrameTitle('page.html')).toBe('page.html 渲染预览');
+  it('htmlFrameTitle 注入取注入值（{name} 骨架插值由包内完成）', () => {
+    setHtmlFrameTitle((name) => `SENTINEL-frame: ${name}`);
+    expect(htmlFrameTitle('page.html')).toBe('SENTINEL-frame: page.html');
   });
 
   it('getter 读取时刻求值：注入后改闭包变量再求值取新值（locale 切换生效语义）', () => {
     let render = 'Render';
     setHtmlViewToggleLabel((id) => (id === 'render' ? render : 'Source'));
     expect(htmlViewToggleLabel('render')).toBe('Render');
-    render = '渲染';
-    expect(htmlViewToggleLabel('render')).toBe('渲染');
+    render = 'SENTINEL-render-locale-b';
+    expect(htmlViewToggleLabel('render')).toBe('SENTINEL-render-locale-b');
   });
 
-  it('null 解绑恢复缺省英文', () => {
-    setHtmlViewToggleLabel((id) => (id === 'render' ? '渲染' : '源码'));
-    setDiagramViewToggleLabel((id) => (id === 'render' ? '渲染' : '源码'));
-    setHtmlFrameTitle((name) => `${name} 渲染预览`);
-    expect(htmlViewToggleLabel('source')).toBe('源码');
+  it('null 解绑恢复缺省英文（注 sentinel → 解绑 → 回缺省）', () => {
+    setHtmlViewToggleLabel((id) => (id === 'render' ? 'SENTINEL-html-render' : 'SENTINEL-html-source'));
+    setDiagramViewToggleLabel((id) => (id === 'render' ? 'SENTINEL-diagram-render' : 'SENTINEL-diagram-source'));
+    setHtmlFrameTitle((name) => `SENTINEL-frame: ${name}`);
+    expect(htmlViewToggleLabel('source')).toBe('SENTINEL-html-source');
     setHtmlViewToggleLabel(null);
     setDiagramViewToggleLabel(null);
     setHtmlFrameTitle(null);
@@ -178,24 +178,24 @@ describe('DOM：toolbar 两钮与 iframe title 读缝求值', () => {
     instance.destroy();
   });
 
-  it('html：注入 zh 后新建实例两钮与 iframe title 为 zh（装配恒注入 → zh 输出与原中文逐字节等价）', async () => {
-    setHtmlViewToggleLabel((id) => (id === 'render' ? '渲染' : '源码'));
-    setHtmlFrameTitle((name) => `${name} 渲染预览`);
+  it('html：注入非缺省值后新建实例渲染注入值（DOM 接线读缝求值；zh 值面归 app 侧锚）', async () => {
+    setHtmlViewToggleLabel((id) => (id === 'render' ? 'SENTINEL-html-render' : 'SENTINEL-html-source'));
+    setHtmlFrameTitle((name) => `SENTINEL-frame: ${name}`);
     const { target, instance } = await renderHtml();
-    expect(target.querySelector<HTMLButtonElement>('.vv-html-btn-rendered')!.textContent).toBe('渲染');
-    expect(target.querySelector<HTMLButtonElement>('.vv-html-btn-source')!.textContent).toBe('源码');
-    expect(target.querySelector('iframe')!.getAttribute('title')).toBe('page.html 渲染预览');
+    expect(target.querySelector<HTMLButtonElement>('.vv-html-btn-rendered')!.textContent).toBe('SENTINEL-html-render');
+    expect(target.querySelector<HTMLButtonElement>('.vv-html-btn-source')!.textContent).toBe('SENTINEL-html-source');
+    expect(target.querySelector('iframe')!.getAttribute('title')).toBe('SENTINEL-frame: page.html');
     instance.destroy();
   });
 
-  it('diagramFile：缺省英文两钮；注入 zh 后为 zh', async () => {
+  it('diagramFile：缺省英文两钮；注入 sentinel 后渲染注入值', async () => {
     const targetEn = await renderDiagramDot();
     expect(targetEn.querySelector<HTMLButtonElement>('.vv-html-btn-rendered')!.textContent).toBe('Render');
     expect(targetEn.querySelector<HTMLButtonElement>('.vv-html-btn-source')!.textContent).toBe('Source');
     document.body.innerHTML = '';
-    setDiagramViewToggleLabel((id) => (id === 'render' ? '渲染' : '源码'));
-    const targetZh = await renderDiagramDot();
-    expect(targetZh.querySelector<HTMLButtonElement>('.vv-html-btn-rendered')!.textContent).toBe('渲染');
-    expect(targetZh.querySelector<HTMLButtonElement>('.vv-html-btn-source')!.textContent).toBe('源码');
+    setDiagramViewToggleLabel((id) => (id === 'render' ? 'SENTINEL-diagram-render' : 'SENTINEL-diagram-source'));
+    const targetSentinel = await renderDiagramDot();
+    expect(targetSentinel.querySelector<HTMLButtonElement>('.vv-html-btn-rendered')!.textContent).toBe('SENTINEL-diagram-render');
+    expect(targetSentinel.querySelector<HTMLButtonElement>('.vv-html-btn-source')!.textContent).toBe('SENTINEL-diagram-source');
   });
 });

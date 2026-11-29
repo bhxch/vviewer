@@ -7,13 +7,12 @@
 // `lightbox.*` 键域，双端对称）。getter 为读取时刻求值纪律——注入函数体内现取
 // 当下 locale 译文。
 //
-// 断言面：
+// 断言面（候选3/C3 裁决：zh 值断言迁 app 侧 packageUiTexts.test.ts 直读 catalog，
+// 包内不留同源 zh 值表——包测试不得 import apps，值表漂移风险的机制化正解）：
 // ① 缺省英文：lightboxUiText 逐键；
-// ② 注入 zh：逐字节比对双端 catalogs lightbox.* zh 值（与
-//    apps/web/src/lib/i18n/catalogs/zh-CN/lightbox.ts 同源手工镜像，即被替换的
-//    包内中文字面量本体）；
-// ③ 部分注入回落 / ④ null 解绑（模块级全局态用后即清）；
-// ⑤ DOM：openLightbox 后 6 钮 aria-label 读缝求值（缺省英文 → 注入 zh）。
+// ② getter 机制：部分注入回落 / null 解绑（sentinel 值注入，非目录值）；
+// ③ DOM：openLightbox 后 6 钮 aria-label 读缝求值（缺省英文 + sentinel 注入；
+//    zh 值面归 app 侧）。
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LightboxCtx } from '../src/lightbox';
 import {
@@ -22,8 +21,7 @@ import {
   lightboxUiText,
   openLightbox,
   removeLightboxOverlay,
-  setLightboxUiTexts,
-  type LightboxUiKey
+  setLightboxUiTexts
 } from '../src/lightbox';
 
 const noCtx: LightboxCtx = {};
@@ -38,26 +36,6 @@ function overlayOf(doc: Document): HTMLElement {
   return doc.getElementById(LIGHTBOX_OVERLAY_ID) as HTMLElement;
 }
 
-/** zh 值镜像（双端 catalogs lightbox.* 的 zh 值逐字节同源——改目录须同步此处）。 */
-const zh: Record<LightboxUiKey, string> = {
-  prevAria: '上一张',
-  nextAria: '下一张',
-  zoomOutAria: '缩小',
-  zoomInAria: '放大',
-  resetAria: '重置视图',
-  closeAria: '关闭'
-};
-
-function injectZh(): void {
-  setLightboxUiTexts({
-    prevAria: () => zh.prevAria,
-    nextAria: () => zh.nextAria,
-    zoomOutAria: () => zh.zoomOutAria,
-    zoomInAria: () => zh.zoomInAria,
-    resetAria: () => zh.resetAria,
-    closeAria: () => zh.closeAria
-  });
-}
 
 afterEach(() => {
   setLightboxUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
@@ -74,26 +52,16 @@ describe('lightboxUiText：缺省英文（包独立消费缺省，非显示面�
   });
 });
 
-describe('setLightboxUiTexts：注入 zh getter 求值（读取时刻求值纪律）', () => {
-  it('注入后逐键 zh 求值（与被替换的包内中文字面量逐字节等价）', () => {
-    injectZh();
-    expect(lightboxUiText('prevAria')).toBe('上一张');
-    expect(lightboxUiText('nextAria')).toBe('下一张');
-    expect(lightboxUiText('zoomOutAria')).toBe('缩小');
-    expect(lightboxUiText('zoomInAria')).toBe('放大');
-    expect(lightboxUiText('resetAria')).toBe('重置视图');
-    expect(lightboxUiText('closeAria')).toBe('关闭');
-  });
-
+describe('setLightboxUiTexts：注入 getter 机制（sentinel 值；zh 值面归 app 侧锚）', () => {
   it('部分注入只覆盖所列键，未列键回落缺省英文', () => {
-    setLightboxUiTexts({ closeAria: () => zh.closeAria });
-    expect(lightboxUiText('closeAria')).toBe('关闭');
+    setLightboxUiTexts({ closeAria: () => 'SENTINEL-close-aria' });
+    expect(lightboxUiText('closeAria')).toBe('SENTINEL-close-aria');
     expect(lightboxUiText('prevAria')).toBe('Previous image');
   });
 
-  it('null 解绑恢复缺省英文', () => {
-    injectZh();
-    expect(lightboxUiText('closeAria')).toBe('关闭');
+  it('null 解绑恢复缺省英文（注 sentinel → 解绑 → 回缺省）', () => {
+    setLightboxUiTexts({ closeAria: () => 'SENTINEL-close-aria' });
+    expect(lightboxUiText('closeAria')).toBe('SENTINEL-close-aria');
     setLightboxUiTexts(null);
     expect(lightboxUiText('closeAria')).toBe('Close');
   });
@@ -113,17 +81,24 @@ describe('DOM：控制钮 aria-label 读缝求值', () => {
     removeLightboxOverlay(doc);
   });
 
-  it('注入 zh 后新建 overlay 的 aria-label 为 zh（装配恒注入 → zh 输出与原中文逐字节等价）', () => {
-    injectZh();
+  it('注入非缺省值后新建 overlay 渲染注入值（DOM 接线读缝求值；zh 值面归 app 侧锚）', () => {
+    setLightboxUiTexts({
+      prevAria: () => 'SENTINEL-prev-aria',
+      nextAria: () => 'SENTINEL-next-aria',
+      zoomOutAria: () => 'SENTINEL-zoom-out-aria',
+      zoomInAria: () => 'SENTINEL-zoom-in-aria',
+      resetAria: () => 'SENTINEL-reset-aria',
+      closeAria: () => 'SENTINEL-close-aria'
+    });
     const doc = docOf('<img src="a.png" alt="A"><img src="b.png" alt="B">');
     openLightbox(doc.querySelector('img')!, noCtx, collectGallery(doc.body));
     const overlay = overlayOf(doc);
-    expect(overlay.querySelector('.md-lightbox-btn-prev')!.getAttribute('aria-label')).toBe('上一张');
-    expect(overlay.querySelector('.md-lightbox-btn-next')!.getAttribute('aria-label')).toBe('下一张');
-    expect(overlay.querySelector('.md-lightbox-btn-zoom-out')!.getAttribute('aria-label')).toBe('缩小');
-    expect(overlay.querySelector('.md-lightbox-btn-zoom-in')!.getAttribute('aria-label')).toBe('放大');
-    expect(overlay.querySelector('.md-lightbox-btn-reset')!.getAttribute('aria-label')).toBe('重置视图');
-    expect(overlay.querySelector('.md-lightbox-btn-close')!.getAttribute('aria-label')).toBe('关闭');
+    expect(overlay.querySelector('.md-lightbox-btn-prev')!.getAttribute('aria-label')).toBe('SENTINEL-prev-aria');
+    expect(overlay.querySelector('.md-lightbox-btn-next')!.getAttribute('aria-label')).toBe('SENTINEL-next-aria');
+    expect(overlay.querySelector('.md-lightbox-btn-zoom-out')!.getAttribute('aria-label')).toBe('SENTINEL-zoom-out-aria');
+    expect(overlay.querySelector('.md-lightbox-btn-zoom-in')!.getAttribute('aria-label')).toBe('SENTINEL-zoom-in-aria');
+    expect(overlay.querySelector('.md-lightbox-btn-reset')!.getAttribute('aria-label')).toBe('SENTINEL-reset-aria');
+    expect(overlay.querySelector('.md-lightbox-btn-close')!.getAttribute('aria-label')).toBe('SENTINEL-close-aria');
     removeLightboxOverlay(doc);
   });
 });

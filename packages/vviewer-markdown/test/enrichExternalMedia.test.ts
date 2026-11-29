@@ -3,14 +3,13 @@
 // img 的 doc（sanitize 分流面在 vviewer-sanitize 包三档矩阵已测，本文件只测 enrich
 // 的占位构建/按钮文案三分支/点击回填/AV 替换/会话免确认/幂等代币/无标记不构建）。
 //
-// L1 族④ closure Task 12：占位按钮/aria/外域媒体 title/wikilink 降级 title 改挂
-// markdownUiText 缝（包内英文缺省）——本文件注入 zh 镜像保持中文断言锚（zh 值与
-// catalogs md.ui.* 逐字节一致，字节等价由目录聚合机检 + 双端比对纪律承接）；
-// afterEach 复位（包独立消费回落英文缺省，四态面在 uiTexts.test.ts）。
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+// L1 族④ closure Task 12：占位按钮/aria/外域媒体 title/wikilink 降级 title 挂
+// markdownUiText 缝。候选3/C3 范围扩展：包内不注入 zh 值表——断言锚包内英文缺省
+// （值面由 app 侧 packageUiTexts.test.ts 直读 catalogs md.* 钉住；占位构建/点击
+// 回填等行为面不变，四态面在 uiTexts.test.ts）。
+import { beforeEach, describe, expect, it } from 'vitest';
 import { EXT_MEDIA_CSS, MARKDOWN_CSS } from '../src/css';
 import { enrichMarkdownDom, __resetExternalMediaSessionForTest } from '../src/enrich';
-import { setMarkdownUiTexts } from '../src/pipeline';
 
 function docOf(html: string): Document {
   const doc = document.implementation.createHTMLDocument('');
@@ -20,26 +19,11 @@ function docOf(html: string): Document {
 
 const EXT = 'https://external.example.com/pic.png';
 
-// zh 镜像（= catalogs md.ui.* 目录值逐字节等价；改目录须同步本表）
 beforeEach(() => {
-  setMarkdownUiTexts(() => ({
-    externalMediaTitle: ({ host }) => `外域媒体：${host}（点击播放才发起请求）`,
-    wikilinkUnsupportedTitle: '跨文件 wikilink 不支持',
-    lazyVideo: '加载视频',
-    lazyAudio: '加载音频',
-    lazyImage: '加载图片',
-    lazyLoadAria: ({ label, host }) => `${label}：${host}`
-  }));
-});
-afterEach(() => {
-  setMarkdownUiTexts(null);
+  __resetExternalMediaSessionForTest();
 });
 
 describe('enrichMarkdownDom——manual 档外链媒体占位构建（spec D §3.1）', () => {
-  beforeEach(() => {
-    __resetExternalMediaSessionForTest(); // 会话免确认 Set 装置隔离
-  });
-
   it('①构建 wrapper（span.md-ext-media）+加载按钮 + img 收进 wrapper（CSS 隐藏不发请求）', () => {
     const doc = docOf(`<img data-vv-external-src="${EXT}" data-vv-blocked-external="1" title="已拦截外部图片：external.example.com" alt="x">`);
     enrichMarkdownDom(doc);
@@ -48,9 +32,9 @@ describe('enrichMarkdownDom——manual 档外链媒体占位构建（spec D §3
     const img = doc.querySelector('img')!;
     expect(wrap.contains(img)).toBe(true);
     const btn = wrap.querySelector('button.md-ext-media-load')!;
-    expect(btn.textContent).toBe('加载图片');
+    expect(btn.textContent).toBe('Load image');
     expect(btn.getAttribute('type')).toBe('button');
-    expect(btn.getAttribute('aria-label')).toBe('加载图片：external.example.com'); // aria=文案+域名
+    expect(btn.getAttribute('aria-label')).toBe('Load image: external.example.com'); // aria=文案+域名
     expect(wrap.getAttribute('title')).toBe('已拦截外部图片：external.example.com'); // wrapper 继承 img 域名 title
     // img 保留标记（未点击前不回填）
     expect(img.getAttribute('data-vv-external-src')).toBe(EXT);
@@ -68,7 +52,7 @@ describe('enrichMarkdownDom——manual 档外链媒体占位构建（spec D §3
     );
     enrichMarkdownDom(doc);
     const buttons = Array.from(doc.querySelectorAll('button.md-ext-media-load'));
-    expect(buttons.map((b) => b.textContent)).toEqual(['加载视频', '加载音频', '加载图片']);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Load video', 'Load audio', 'Load image']);
   });
 
   it('③点击 img 分支：src 回填 + srcset 回填 + data-vv-external-src/srcset/blocked-external/md-ext-media 四标记移除 + wrapper 解包', () => {
@@ -179,7 +163,7 @@ describe('buildWikilink 死链 data-wikilink-path 元数据（spec D §3.2：纯
     expect(spans).toHaveLength(3);
     expect(spans.map((s) => s.getAttribute('data-wikilink-path'))).toEqual(['Other.md', 'b', 'sub/deep#Setup']);
     // 纯元数据：title/textContent 既有形态零变化
-    expect(spans[0]!.getAttribute('title')).toBe('跨文件 wikilink 不支持');
+    expect(spans[0]!.getAttribute('title')).toBe('Cross-file wikilinks are not supported');
     expect(spans[1]!.textContent).toBe('[[b|别名]]');
   });
 

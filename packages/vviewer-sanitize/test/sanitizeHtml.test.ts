@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import DOMPurify from 'dompurify';
 import {
   ALLOWED_URI_REGEXP,
@@ -8,21 +8,13 @@ import {
   isExternalImageAllowlisted,
   isExternalMediaSrc,
   sanitizeHtml,
-  setBlockedExternalImageTitle,
   setExternalImagePolicyProvider,
   type ExternalImagePolicyConfig
 } from '../src/sanitize';
 
-// zh 镜像注入（L1 族③ closure Task 11）：本文件大量断言以 zh 目录值为锚（双端装配
-// 恒注入 zh locale 渲染值——apps/web/src/lib/i18n/catalogs/zh-CN/sanitize.ts 的
-// sanitize.blockedImageTitle 同源手工镜像，改目录须同步此处）。文件级注入一次，
-// afterAll 解绑（缝本体四态单测见 blockedImageTitle.test.ts）。
-beforeAll(() => {
-  setBlockedExternalImageTitle((host) => `已拦截外部图片：${host}`);
-});
-afterAll(() => {
-  setBlockedExternalImageTitle(null);
-});
+// 候选3/C3 范围扩展：包内不注入 zh 值表——本文件拦截 title 断言锚包内英文缺省
+// （值面由 app 侧 packageUiTexts.test.ts 直读 catalogs sanitize.* 钉住；缝本体四态
+// 单测见 blockedImageTitle.test.ts，拦截行为面不变）。
 
 function docOf(html: string): Document {
   return new DOMParser().parseFromString(html, 'text/html');
@@ -231,8 +223,8 @@ describe('sanitizeHtml——外域图片拦截（BUG-17）', () => {
     expect(out).not.toContain('src="https://tracker.example.com');
     expect(out).not.toContain('src="http://evil.example');
     expect(out).toContain('data-vv-blocked-external="1"');
-    expect(out).toContain('已拦截外部图片：tracker.example.com');
-    expect(out).toContain('已拦截外部图片：evil.example');
+    expect(out).toContain('External image blocked: tracker.example.com');
+    expect(out).toContain('External image blocked: evil.example');
     expect(out).toContain('alt="x"'); // 其余属性不受影响
   });
 
@@ -240,7 +232,7 @@ describe('sanitizeHtml——外域图片拦截（BUG-17）', () => {
     const out = sanitizeHtml('<img src="//tracker.example.net/p.png">');
     expect(out).not.toContain('src="//');
     expect(out).toContain('data-vv-blocked-external="1"');
-    expect(out).toContain('已拦截外部图片：tracker.example.net');
+    expect(out).toContain('External image blocked: tracker.example.net');
   });
 
   it('相对路径 / data:image 不拦截（markdown 相对图片解析与内嵌图不受损）', () => {
@@ -262,7 +254,7 @@ describe('sanitizeHtml——外域图片拦截（BUG-17）', () => {
     const out = sanitizeHtml('<img srcset="https://t.example/b.png 1x, //t.example/c.png 2x">');
     expect(out).not.toContain('srcset=');
     expect(out).toContain('data-vv-blocked-external="1"');
-    expect(out).toContain('已拦截外部图片：t.example');
+    expect(out).toContain('External image blocked: t.example');
   });
 
   it('链接 <a href> 外链不拦（用户主动导航，与图片的被动加载区分）', () => {
@@ -293,7 +285,7 @@ describe('sanitizeHtml——spec D 三档（外链图片 blocked/manual/auto + �
     expect(img.hasAttribute('src')).toBe(false); // not.toHaveAttribute('src') 断言基准（Review Focus 1）
     expect(img.getAttribute('data-vv-external-src')).toBe(EXT); // 原值（未 trim）
     expect(img.getAttribute('data-vv-blocked-external')).toBe('1');
-    expect(img.getAttribute('title')).toBe('已拦截外部图片：external.example.com');
+    expect(img.getAttribute('title')).toBe('External image blocked: external.example.com');
     expect(img.getAttribute('alt')).toBe('x');
   });
 
@@ -334,7 +326,7 @@ describe('sanitizeHtml——spec D 三档（外链图片 blocked/manual/auto + �
     const out = sanitizeHtml(`<img src="${EXT}" alt="x">`, { externalImage: { policy: 'blocked', allowlist: [] } });
     expect(out).not.toContain(EXT);
     expect(out).toContain('data-vv-blocked-external="1"');
-    expect(out).toContain('已拦截外部图片：external.example.com');
+    expect(out).toContain('External image blocked: external.example.com');
     expect(out).not.toContain('data-vv-external-src');
     const img = elOf(out);
     expect(img.hasAttribute('src')).toBe(false);
@@ -422,7 +414,7 @@ describe('sanitizeHtml——spec D 三档（外链图片 blocked/manual/auto + �
     );
     // 与现行基线逐字节：剥除+标记+title，无 manual 迁移面
     expect(sanitizeHtml(dirty)).toBe(
-      '<img alt="x" data-vv-blocked-external="1" title="已拦截外部图片：tracker.example.com"><img src="photo.png">',
+      '<img alt="x" data-vv-blocked-external="1" title="External image blocked: tracker.example.com"><img src="photo.png">',
     );
   });
 
@@ -562,7 +554,7 @@ describe('sanitizeHtml——五类等价加载向量外域拦截（BUG-40）', (
     expect(html).not.toContain('evil.example.com/p.jpg');
     expect(html).not.toContain('evil.example.net/a.jpg');
     expect(html).toContain('data-vv-blocked-external="1"');
-    expect(html).toContain('已拦截外部图片：evil.example.com');
+    expect(html).toContain('External image blocked: evil.example.com');
     expect(html).toContain('src="local.mp4"'); // src 语义不受影响（点播放才请求）
   });
 
@@ -586,7 +578,7 @@ describe('sanitizeHtml——五类等价加载向量外域拦截（BUG-40）', (
     expect(html).not.toContain('evil.example.net/t.png');
     expect(html).toContain('href="local.png"');
     expect(html).toContain('data-vv-blocked-external="1"');
-    expect(html).toContain('已拦截外部图片：evil.example.com');
+    expect(html).toContain('External image blocked: evil.example.com');
   });
 
   it('③ 行内 style 外域 url() 剥声明：其余声明保留，全部外域时整属性移除', () => {
@@ -600,7 +592,7 @@ describe('sanitizeHtml——五类等价加载向量外域拦截（BUG-40）', (
     expect(html).not.toContain('evil.example.net/bg.png');
     expect(html).not.toContain('style="background:'); // 仅外域声明 → 整属性移除
     expect(html).toContain('data-vv-blocked-external="1"');
-    expect(html).toContain('已拦截外部图片：evil.example.com');
+    expect(html).toContain('External image blocked: evil.example.com');
   });
 
   it('③ 行内 style 相对/data url 与无 url 声明不受损（image-set 字符串 URL 同拦）', () => {
@@ -624,7 +616,7 @@ describe('sanitizeHtml——五类等价加载向量外域拦截（BUG-40）', (
     expect(html).not.toContain('evil.example.com/tbg.png');
     expect(html).toContain('background="tbg-local.png"');
     expect(html).toContain('data-vv-blocked-external="1"');
-    expect(html).toContain('已拦截外部图片：evil.example.com');
+    expect(html).toContain('External image blocked: evil.example.com');
   });
 
   it('⑤ input type=image 的外域 src 移除并打标记，checkbox 等其余 input 不受影响', () => {
@@ -635,7 +627,7 @@ describe('sanitizeHtml——五类等价加载向量外域拦截（BUG-40）', (
     expect(html).not.toContain('evil.example.com/i.png');
     expect(html).toContain('type="checkbox"');
     expect(html).toContain('data-vv-blocked-external="1"');
-    expect(html).toContain('已拦截外部图片：evil.example.com');
+    expect(html).toContain('External image blocked: evil.example.com');
   });
 });
 

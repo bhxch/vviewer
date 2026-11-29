@@ -463,25 +463,26 @@ describe('diagrams 步：plantuml 官方服务器 fallback 档', () => {
   const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
   // L6 Task 6：kroki/official 错误卡缺省文案码化（md.kroki-failed / md.kroki-official-failed，
-  // params {lang}）——本 describe 注入 zh 译文桩（模拟宿主装配的 errorMessageOf 求值形态，
-  // 值与 catalogs errors.md.* 逐字节一致，字节等价由目录聚合机检 + 双端比对纪律承接），
-  // 错误卡中文锚语义不变；afterEach 复位（包独立消费回落 raw message=code）。
-  // L1 族④ closure Task 12：切换钮「图」词随 DEFAULT_UI_TEXTS 英文化改挂
-  // setMarkdownUiTexts 缝——同 describe 注入 zh 镜像（= catalogs md.ui.* 逐字节等价），
-  // afterEach 一并复位。
-  const MD_ERROR_TEXT_ZH: Record<string, string> = {
-    'md.kroki-failed': 'kroki 渲染失败（{lang}）',
-    'md.kroki-official-failed': 'kroki 与官方服务器渲染失败（{lang}）',
-    'md.official-failed': '官方服务器渲染失败（{lang}）'
+  // params {lang}）——本 describe 注入 sentinel 译文桩（模拟宿主装配的 errorMessageOf
+  // 求值形态；候选3/C3 范围扩展：不再逐字节复刻 catalogs errors.md.* 值——值面由
+  // app 侧 packageUiTexts.test.ts 直读 catalog 钉住，此处 sentinel 只锚「按码求值 +
+  // {lang} 槽插值 + 降级跳档路由」行为面）；afterEach 复位（包独立消费回落 raw
+  // message=code）。
+  // L1 族④ closure Task 12：切换钮「图」词挂 setMarkdownUiTexts 缝——同 describe
+  // 注入 sentinel（非目录值），afterEach 一并复位。
+  const MD_ERROR_TEXT_SENTINEL: Record<string, string> = {
+    'md.kroki-failed': 'SENTINEL-kroki-failed（{lang}）',
+    'md.kroki-official-failed': 'SENTINEL-kroki-official-failed（{lang}）',
+    'md.official-failed': 'SENTINEL-official-failed（{lang}）'
   };
   beforeEach(() => {
     setMarkdownDiagramErrorText((e) => {
       const code = (e as { code?: unknown }).code;
-      const tpl = typeof code === 'string' ? MD_ERROR_TEXT_ZH[code] : undefined;
+      const tpl = typeof code === 'string' ? MD_ERROR_TEXT_SENTINEL[code] : undefined;
       if (tpl === undefined) return e instanceof Error ? e.message : String(e);
       return tpl.replace('{lang}', String((e as { params?: Record<string, string> }).params?.lang ?? ''));
     });
-    setMarkdownUiTexts(() => ({ diagramLabel: '图', sourceLabel: '源码' }));
+    setMarkdownUiTexts(() => ({ diagramLabel: 'SENTINEL-diagram', sourceLabel: 'SENTINEL-source' }));
   });
   afterEach(() => {
     setMarkdownDiagramErrorText(null);
@@ -502,7 +503,7 @@ describe('diagrams 步：plantuml 官方服务器 fallback 档', () => {
     expect(doc.querySelector('.md-diagram-error')).toBeNull();
   });
 
-  it('官方服务器再失败：错误卡文案标注两跳（kroki 与官方服务器渲染失败）+ 源码同展', async () => {
+  it('官方服务器再失败：错误卡文案标注两跳（official-failed 有码译文）+ 源码同展', async () => {
     const doc = docWithFence('plantuml', 'a -> b');
     await runPipeline(doc, {
       ...baseCtx,
@@ -514,9 +515,9 @@ describe('diagrams 步：plantuml 官方服务器 fallback 档', () => {
     fireError(img); // 第二跳官方服务器失败 → 错误卡
     await flush();
     const errView = doc.querySelector('.md-diagram-error')!;
-    expect(errView.textContent).toBe('kroki 与官方服务器渲染失败（plantuml）');
+    expect(errView.textContent).toBe('SENTINEL-kroki-official-failed（plantuml）');
     expect(doc.querySelector('.md-diagram-source')!.hasAttribute('hidden')).toBe(false);
-    expect((doc.querySelector('.md-diagram-toggle') as HTMLElement).textContent).toBe('图');
+    expect((doc.querySelector('.md-diagram-toggle') as HTMLElement).textContent).toBe('SENTINEL-diagram');
   });
 
   it('c4plantuml 同族回落：error 后 src 换官方服务器 URL（同编码，无 krokiType 段）', async () => {
@@ -543,7 +544,7 @@ describe('diagrams 步：plantuml 官方服务器 fallback 档', () => {
     fireError(img);
     await flush();
     expect(img.getAttribute('src')!.startsWith('https://k.example.com/plantuml/svg/')).toBe(true);
-    expect(doc.querySelector('.md-diagram-error')!.textContent).toBe('kroki 渲染失败（plantuml）');
+    expect(doc.querySelector('.md-diagram-error')!.textContent).toBe('SENTINEL-kroki-failed（plantuml）');
   });
 
   it('非 fallback 家族（graphviz）：默认 krokiHost 下 error 仍直落错误卡，src 不动', async () => {
@@ -556,7 +557,7 @@ describe('diagrams 步：plantuml 官方服务器 fallback 档', () => {
     fireError(img);
     await flush();
     expect(img.getAttribute('src')!.startsWith('https://kroki.io/graphviz/svg/')).toBe(true);
-    expect(doc.querySelector('.md-diagram-error')!.textContent).toBe('kroki 渲染失败（graphviz）');
+    expect(doc.querySelector('.md-diagram-error')!.textContent).toBe('SENTINEL-kroki-failed（graphviz）');
   });
 });
 

@@ -6,13 +6,12 @@
 // apps/vscode 两端各注入各自目录值（catalogs `sanitize.blockedImageTitle` 键域，
 // 双端对称）。getter 为读取时刻求值纪律——注入函数体内现取当下 locale 译文。
 //
-// 断言面：
+// 断言面（候选3/C3 裁决：zh 值断言迁 app 侧 packageUiTexts.test.ts 直读 catalog，
+// 包内不留同源 zh 值表——包测试不得 import apps，值表漂移风险的机制化正解）：
 // ① 缺省英文（独立消费方缺省，非显示面契约）；
-// ② 注入 zh 求值：逐字节比对双端 catalogs sanitize.blockedImageTitle zh 值（即被
-//    替换的包内中文字面量「已拦截外部图片：{host}」）；
-// ③ null 解绑；
-// ④ DOM：sanitizeHtml 产物 img title 读缝求值（BUG-17 拦截面——sanitizeHtml.test.ts
-//    的既有 zh 断言组以文件级 zh 注入承接装配现实，本文件只锚缝本体）。
+// ② getter 机制：读取时刻求值 / null 解绑（sentinel 值注入，非目录值）；
+// ③ DOM：sanitizeHtml 产物 img title 读缝求值（BUG-17 拦截面——缺省英文 +
+//    sentinel 注入两态；值面归 app 侧）。
 import { afterEach, describe, expect, it } from 'vitest';
 import { blockedExternalImageTitle, sanitizeHtml, setBlockedExternalImageTitle } from '../src/sanitize';
 
@@ -26,23 +25,18 @@ describe('blockedExternalImageTitle：缺省英文（包独立消费缺省，非
   });
 });
 
-describe('setBlockedExternalImageTitle：注入 zh getter 求值（读取时刻求值纪律）', () => {
-  it('注入后 zh 求值（与被替换的包内中文字面量逐字节等价）', () => {
-    setBlockedExternalImageTitle((host) => `已拦截外部图片：${host}`);
-    expect(blockedExternalImageTitle('tracker.example.com')).toBe('已拦截外部图片：tracker.example.com');
-  });
-
+describe('setBlockedExternalImageTitle：注入 getter 机制（sentinel 值；zh 值面归 app 侧锚）', () => {
   it('getter 读取时刻求值：注入后改闭包变量再求值取新值（locale 切换生效语义）', () => {
-    let tpl = (host: string) => `External image blocked: ${host}`;
+    let tpl = (host: string) => `SENTINEL-title-a: ${host}`;
     setBlockedExternalImageTitle((host) => tpl(host));
-    expect(blockedExternalImageTitle('a.example')).toBe('External image blocked: a.example');
-    tpl = (host) => `已拦截外部图片：${host}`;
-    expect(blockedExternalImageTitle('a.example')).toBe('已拦截外部图片：a.example');
+    expect(blockedExternalImageTitle('a.example')).toBe('SENTINEL-title-a: a.example');
+    tpl = (host) => `SENTINEL-title-b: ${host}`;
+    expect(blockedExternalImageTitle('a.example')).toBe('SENTINEL-title-b: a.example');
   });
 
-  it('null 解绑恢复缺省英文', () => {
-    setBlockedExternalImageTitle((host) => `已拦截外部图片：${host}`);
-    expect(blockedExternalImageTitle('a.example')).toBe('已拦截外部图片：a.example');
+  it('null 解绑恢复缺省英文（注 sentinel → 解绑 → 回缺省）', () => {
+    setBlockedExternalImageTitle((host) => `SENTINEL-title: ${host}`);
+    expect(blockedExternalImageTitle('a.example')).toBe('SENTINEL-title: a.example');
     setBlockedExternalImageTitle(null);
     expect(blockedExternalImageTitle('a.example')).toBe('External image blocked: a.example');
   });
@@ -56,11 +50,11 @@ describe('sanitizeHtml DOM：拦截 img title 读缝求值（BUG-17 面）', () 
     expect(out).toContain('title="External image blocked: evil.example"');
   });
 
-  it('注入 zh 后 title 与原中文逐字节等价（装配恒注入 → zh 渲染输出零变化）', () => {
-    setBlockedExternalImageTitle((host) => `已拦截外部图片：${host}`);
+  it('注入非缺省值后 title 渲染注入值（DOM 接线读缝求值；zh 值面归 app 侧锚）', () => {
+    setBlockedExternalImageTitle((host) => `SENTINEL-blocked: ${host}`);
     const out = sanitizeHtml('<img src="https://evil.example/pic.png">', {
       externalImage: { policy: 'blocked', allowlist: [] }
     });
-    expect(out).toContain('title="已拦截外部图片：evil.example"');
+    expect(out).toContain('title="SENTINEL-blocked: evil.example"');
   });
 });

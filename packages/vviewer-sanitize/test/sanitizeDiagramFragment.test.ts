@@ -1,14 +1,8 @@
-import { afterAll, beforeAll, describe, it, expect } from 'vitest';
-import { sanitizeDiagramFragment, setBlockedExternalImageTitle } from '../src/sanitize';
+import { describe, it, expect } from 'vitest';
+import { sanitizeDiagramFragment } from '../src/sanitize';
 
-// zh 镜像注入（L1 族③ closure Task 11）：拦截 title 断言以 zh 目录值为锚（双端装配
-// 恒注入——apps/web catalogs zh-CN/sanitize.ts 同源手工镜像，改目录须同步此处）。
-beforeAll(() => {
-  setBlockedExternalImageTitle((host) => `已拦截外部图片：${host}`);
-});
-afterAll(() => {
-  setBlockedExternalImageTitle(null);
-});
+// 候选3/C3 范围扩展：包内不注入 zh 值表——拦截 title 断言锚包内英文缺省（值面由
+// app 侧 packageUiTexts.test.ts 直读 catalogs sanitize.* 钉住；行为面不变）。
 
 function docOf(html = ''): Document {
   return new DOMParser().parseFromString(html, 'text/html');
@@ -87,7 +81,7 @@ describe('sanitizeDiagramFragment——服务端图表 SVG 片段净化', () => 
     expect(out).not.toContain('evil.example.com/s.png'); // 加载源移除（title 域名提示残留属预期）
     expect(out).toContain('href="local.png"');
     expect(out).toContain('data-vv-blocked-external="1"');
-    expect(out).toContain('已拦截外部图片：evil.example.com');
+    expect(out).toContain('External image blocked: evil.example.com');
   });
 
   it('片段内 script 剥除', () => {
