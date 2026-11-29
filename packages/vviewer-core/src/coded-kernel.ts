@@ -3,7 +3,7 @@
  * 构造内核 + isCodedErrorOf 判定内核。原 core 包内 errors.ts 与 tree/errors.ts
  * 各持一份逐字节相同的私有副本（同包双份漂移源），本模块收敛为一处，函数体与
  * 签名逐字节不变；两域文件改 import，对外公共导出（码清单 / 类型联合 /
- * isXxxError / 域构造器签名）零变化。其余 12 包 errors.ts 的同形内核副本为
+ * isXxxError / 域构造器签名）零变化。其余 7 包 errors.ts 的同形内核副本为
  * per-package 自持形态（design 2026-11-28 M22 拍板不动，不建跨包错误基建包），
  * 本模块仅 core 包内共享，不经 index.ts 对外导出。
  */
