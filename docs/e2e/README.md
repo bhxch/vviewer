@@ -111,7 +111,12 @@
 3. **编号一一对应**：一个 test 对应一个场景编号；场景内含多个独立子断言时（如 SHELL-04 的成功/404/CORS 三场景），拆为多个用例并在标题中携带编号后缀（如 `SHELL-04/404`），不合并为无编号用例。
 4. **缺陷场景的落法**：现状为 fail/partial 的场景，修复合入前以 `test.fixme` / `skip` 落占位并在标题或注释标注缺陷号（如 `test.fixme('BUG-03 …')`）；缺陷修复 PR 中转为正式断言，即第 4 节的回归验收。
 5. **unconfirmed 场景**（SHELL-14、PWA-06 惯性项等）：先落探针用例按报告复现步骤复核证实现状，再决定转正式断言或关闭，不直接按报告原结论写断言（BUG-25/26 已被复核判误报/不可复现）。
-6. **已知 flaky 区分**：`m3-search.spec.ts:107`（mobile 项目「关闭后重开」的 `.vv-search-input` 焦点断言）为预先存在的计时型 flaky（报告 §6），套件失败时先区分，勿归为新缺陷。
+6. **已知 flaky 区分（分诊谱系）**：套件/全量跑批失败时先与本清单比对区分，勿归为新缺陷。条目 = 场景号（spec:行）+ 失败形态 + 判据 + 登记日期；判据口径 = 空载复跑绿 / 基线绿——载荷敏感型仅在满载跑批现形，空载复跑绿即判 flaky、不追修：
+   - `m3-search.spec.ts:107`（M3 搜索域）：mobile 项目「关闭后重开」的 `.vv-search-input` 焦点断言，预先存在的计时型 flaky（报告 §6）。判据：复跑绿。登记：2026-10-08（报告首轮即载）。
+   - `PWA-08/2`（mobile 首帧预算采样，hex 场景）：hex 预算余量仅 ~35ms，持续脆性；载荷敏感，2026-11-27/28 两轮全量均现。判据：空载复跑绿。登记：2026-11-27 起现形、2026-11-29 终审修复波落库。
+   - `FO-04`（foreign-office wasm 挂载链）：45s 挂载超时（wordperfect-wp6.wpd），载荷敏感；本机首见 2026-11-29 全量。判据：空载复跑绿（7.9s）+ 2026-11-19 基线绿。登记：2026-11-29。
+   - `m6.spec.ts:240`（M6 域）：policy=remote 高亮执行位置断言，跨端不稳。判据：复跑绿（跨端不稳型，非产品缺陷）。登记：2026-11-29 全量。
+   - `BUG-58` 回归锚 `t-pwa.spec.ts:550`（PWA/移动端域）：2026-11-29 全量跑批现形 flaky。判据：复跑绿。登记：2026-11-29。
 7. **helper 可跨 spec 导入、spec 之间不可互导**（2026-11-21 P5 组三订正）：**helper 文件**（不带 `.spec.` / `.test.` 后缀）可被多个 spec 导入复用——既有形态：`helpers.ts` / `drawer.ts` / `settings-center.ts` / `b-markdown-html-docs-helpers.ts` / `b-stream-resilience-helpers.ts`（SCAN/JVL/DEG 三域共用，见 `code-scan-resilience.md` §4.1）/ `sw-route-helpers.ts`（SW 产物层路由解析器，见 `sw-runtime-cache.md` §4.1）。**spec 文件之间不得互相 import**——spec 顶层即注册用例，跨 spec import 会重复注册并污染报告；该禁令由 eslint `no-restricted-imports` 守卫机器化（`group: ['**/*.spec', '**/*.spec.ts']` **双 glob**——本仓 import 一律无扩展名（`'./y.spec'` 形态），单 `**/*.spec.ts` 恒不命中；覆盖 `apps/web/e2e/**`、`apps/web/e2e-server/**` 与 `apps/vscode/e2e/**` **三个目录**），**已生效**（落地于 P6 计划 Task 38，commit 1bacfeb；实现见 `eslint.config.js:231-251`，规则置于 `patterns` 子对象内——`group` 非顶层选项，ESLint 10 顶层写法会直接崩 lint）。**helper 文件不带 `.spec.` 后缀 → Playwright 默认 `testMatch` 不收 → 不计入 `--list` 的 files 计数**（`tools/e2e-list-guard.mjs` 的用例守恒口径不受影响；本轮抽出前后实测 `--list` 的 **files 计数恒为 110**，用例总数随各批任务增减——2026-11-21 SWR 域补两条后为 `Total: 2080 tests in 110 files`）。
 
 ## 4. 修复验收约定
