@@ -44,73 +44,91 @@ clang --target=wasm32-wasip1 -o <tmp> -fPIC -shared --no-wasm-opt -Os \
 wasm-opt <tmp> -Os -o <tmp>      # binaryen，随后原子 rename 落位
 ```
 
+**cxx 分支唯一受控偏差**：追加 `-Wl,--export=__wasm_call_ctors`。原因（builder-check
+Q2 实证裁决）：astro/vue 的 `tag.h` 含非平凡全局静态（`TAG_TYPES_BY_TAG_NAME` map），
+静态构造器必须执行；web-tree-sitter 0.25.10 侧模块加载路径 `postInstantiation`
+（tree-sitter.cjs:990-997）**见导出即调**（先 `__wasm_apply_data_relocs` 后 ctors，顺序
+正确）；cli 自建产物无 ctor 故从不导出，此偏差对 C 路径零影响。判别实验：不加则
+`<br>`（void）被吞闭合标签、`<script>` 内容里的 `<div>` 被解析成真实元素（假阴性教训：
+浅层 hasError:false 不足以验收，须以 void/rawtext 特征结构断言）。
+
 要点：
 
 - **现产物只 export 语言函数本身**（实测 yaml.wasm exports = `tree_sitter_yaml` +
-  `memory`）。`external_scanner_*` 不需要导出——它们编译进同一模块，经 TSLanguage
-  结构里的函数指针间接调用（imports 含 `__indirect_function_table` 佐证）。
+  `__wasm_apply_data_relocs`）。`external_scanner_*` 不需要导出——它们编译进同一模块，
+  经 TSLanguage 结构里的函数指针间接调用（imports 含 `__indirect_function_table` 佐证）。
 - `-nostdlib`：无任何 libc 链入；`isw*`/`mem*`/`malloc` 等未定义符号成为 import，由
-  web-tree-sitter 0.25.10 运行时提供（报错里 "Available symbols" 即该白名单）。
+  web-tree-sitter 0.25.10 提供三分量（实证解码）：① `wasmImports` 字面表（memory/
+  table/栈基/回调/wasi syscall）；② 主模块 `tree-sitter.wasm` 全量导出经
+  `mergeLibSymbols(wasmExports, "main")` 注入（malloc/free/calloc/realloc/mem*/str*/
+  isw*/tow* 等 C 函数）；③ 闭包兜底 `resolveSymbol`（如 JS 版 `abort`，yaml 的
+  `env.abort`/`env.__assert_fail` 由此存活）。**未知名 → 惰性 stub，调用即炸**——
+  所以建后 import 门禁必须以「①∪②∪{abort,__assert_fail}」为权威白名单（见 §3.1）。
 - `-fPIC -shared` 产出含 dylink.0 节，web-tree-sitter 0.25.10 实测可载（现网 292 产物
   同链路在跑）。
 - 工具链钉版：wasi-sdk **34.0**、binaryen **132**（cli 0.27.1 内置 pin），缓存于
   `~/.cache/tree-sitter/{wasi-sdk,binaryen}`（build.mjs `isToolchainWarm` 已同款解析）。
   loader 支持 `TREE_SITTER_WASI_SDK_PATH` / `TREE_SITTER_BINARYEN_PATH` 覆写。
 
-### 2.2 scanner.cc 的 C++ 依赖面（4 + vue 全查）
+### 2.2 scanner.cc 的 C++ 依赖面（builder-check Q1/Q2 裁决后修订）
 
-| 语法 | scanner | C++ 依赖 | 风险点 |
+| 语法 | scanner | C++ 依赖 | 静态状态 |
 | --- | --- | --- | --- |
-| lean | scanner.cc | 仅 `new`/`delete` | 最轻，spike 首选 |
+| lean | scanner.cc | `new`/`delete` | 无 |
 | org | scanner.cc | `std::vector`、`iswspace` | 无 |
-| haskell-persistent | scanner.cc | `std::vector`、`new`/`delete` | `<cassert>`/`<stdio.h>` 仅 include **未调用**（实测 rg 零调用点），不撞禁用符号墙 |
-| astro | scanner.cc | `std::vector`/`std::string`/`<algorithm>` | 最重，最后建 |
-| vue | scanner.cc | `#include "./tree_sitter_html/scanner.cc"`（整仓拷贝布局保留，include 可达） | html scanner 的依赖随之并入 |
+| haskell-persistent | scanner.cc | `std::vector`、`new`/`delete` | 无（`<cassert>`/`<stdio.h>` 仅 include 未调用） |
+| astro | scanner.cc | `std::vector`/`std::string`/`<algorithm>` + `tolower`/`wmemchr` | **有**：`tag.h` 的 `static const map<string,TagType>` |
+| vue | scanner.cc | `#include "./tree_sitter_html/scanner.cc"`（整仓拷贝布局保留） | **有**：同上（html tag.h） |
 
-- 4 个 scanner 均**无 `static` 状态**（实测 rg 零命中）→ 无静态构造陷阱（运行时不调
-  `_initialize`，模块级 ctor 不会执行；无 static 即无此依赖）。
-- 全部无异常、无白名单外 libc 符号（djot/ink 挂的是 `isalnum`/`exit`，本批 4 个不涉及）。
+- 无静态状态的 3 个：scanner 对象经 `external_scanner_create`（parse 期惰性 `new`），
+  与模块 ctor 无关。
+- 有静态 map 的 2 个（astro/vue）：依赖 §2.1 的 `__wasm_call_ctors` 导出偏差 +
+  shim 的 `__cxa_atexit`/`__dso_handle`（ctor 注册析构用，runtime 不供给）。
+- 全部无异常；无白名单外 libc 符号残留（`tolower`/`wmemchr` 由 shim 供给，见 §2.3）。
 
-### 2.3 C++ 运行时符号的补齐：自写 shim（非 libc++）——已 spike 实证
+### 2.3 C++ 运行时符号的补齐：自写 shim（终稿，builder-check 四问裁决后定形）
 
-wasi-sdk 34 的 **wasm32-wasip1 sysroot 不带任何 libc++/libc++abi**（C++ 运行时仅
-wasip2/wasip3 有且无 PIC 变体）——链接现成库不可行。方案：仓库入库一个微量 shim 源文件
-`tools/grammar-builder/shim/cxx-runtime-shim.cc`，与 parser.c、scanner.cc 同进一条
-clang 命令：
+wasi-sdk 34 的 **wasm32-wasip1 sysroot 不带任何 libc++/libc++abi 库文件**（.a 仅
+wasip2/3 有且无 PIC 变体）。shim = `tools/grammar-builder/shim/cxx-runtime-shim.cc`
+入库，**独立两步编译**（先 `-c -fPIC -fno-exceptions -Os` 出 .o，不带
+`-fvisibility=hidden`；再与 parser.c/scanner.cc 同入一条链接命令），符号清单：
 
-- `operator new(std::size_t)` / `operator new[](std::size_t)` → `malloc`，null 时
-  `abort()`（abort 在运行时白名单内）
-- `operator delete(void*)` / `operator delete[](void*)` 及 sized 变体 → `free`
-- 视链接结果按需增补（如 `__cxa_pure_virtual` → abort）：**只增不删，每条增补须对应
-  一次真实的 undefined-symbol 报错**（确定性闭环，failure-list 语义兜底）。
+| 层 | 符号 | 实现语义 | 需求方 |
+| --- | --- | --- | --- |
+| 1 | `operator new/new[]/delete/delete[]`（含 sized） | malloc/free + null→abort | lean/org/hs-persistent + 全体 |
+| 2 | `__cxa_atexit`（no-op 返 0）+ `__dso_handle` | wasm 侧模块标准做法（永不卸载） | astro/vue 的静态 ctor |
+| 3 | `wmemchr` / `tolower` | <cwchar>/<cctype> 原语义直实现 | astro/vue（tag.h find/tolower） |
+| 4 | `std::__2::__libcpp_verbose_abort` → abort | fail-fast，不格式化（免 stdio import 面） | 5/5（头内联 noeh throw 路径） |
+| 5 | `basic_string<char>` 三成员：`__init_copy_ctor_external`/`copy`/`push_back` | **探针布局直实现**（见下） | astro/vue |
 
-**Spike 实证（2026-12-01，5 语法全链通过）**：
+**wasm-ld PIC 铁律（正反两面实证，builder-check Q2 深挖产物）**：preemptible
+（default 可见性）引用只被**强**定义就地捕获。显式实例化定义恒发 weak（`W`，
+`-D_LIBCPP_BUILDING_LIBRARY`/`-Wl,--export=<名>`/hidden 属性均无效；operator 族是强
+符号 T 所以能捕获）。而 `<string>` 对 char 特化的成员有无条件 extern template 清单
+（`_LIBCPP_STRING_*_EXTERN_TEMPLATE_LIST`，旧 `extern template` 停用旋钮已从本版移除）
+→ 任何 TU 的隐式实例化都被压制。故三成员**不可**走「头内定义 + 实例化」路线，只能以
+asm 标签强符号 + 布局直实现。
 
-- 同一颗 clang 二进制 + .cc 扩展名即走 C++ 前端，scanner.cc 零改动编译干净；
-- **shim 终稿 = 库文件替代供给面**（三层符号，封闭集）：
-  1. operator new/delete/new[]/delete[]（含 sized 变体）→ malloc/free + abort——lean/
-     org/haskell-persistent 所需；
-  2. `std::__2::__libcpp_verbose_abort` → abort（不格式化输出，避免 stdio import 面）；
-  3. `basic_string<char>` 三成员（`__init_copy_ctor_external` / `copy` / `push_back`）
-     以**逐成员显式实例化定义**补发——关键发现：<string> 头内**模板定义体本来就在**
-     （2599/3429/3006 行），char 特化被头的 `extern template` 库文件供给模式压掉本地
-     实例化，故缺的是实例化不是定义；定义体由同一头自动实例化，布局/语义构造性正确、
-     零手推。不整类实例化（避免拉出十余个未引用成员）。所有内部助手
-     （`__grow_by_without_replace` 等）均为 `HIDE_FROM_ABI` 强制内联，无级联。
-     `__libcpp_verbose_abort` 定义须带 `noexcept`（与头内声明匹配）。
-- astro/vue 的完整非白名单 import 面实测恰为第 2+3 层的 4 符号，astro 的 std::string
-  用法未引入任何额外符号；**5/5 建成且 web-tree-sitter 0.25.10 实载实解析通过**：
-  astro（frontmatter+element）、haskell-persistent（entity_definition）、org（section+
-  headline）、lean（module+declaration）、vue（component + template/script 两个 element
-  子树），全部 hasError: false——C++ scanner 真实工作；
-- **operator new/delete 的默认可见性是 Itanium ABI 强制**（clang 对 hidden 属性报
-  "visibility does not match previous declaration"，源码层不可消除）→ 产物多导出 6 个
-  operator 符号，**实证无害**：运行时只查语言函数，cli 产物本身也带额外导出
-  （`__wasm_apply_data_relocs`，yaml 参照实测同形）；
-- imports 全部收敛到运行时白名单（`memory/__indirect_function_table/__memory_base/
-  __table_base` + `malloc/free/calloc/realloc/abort/isw*/mem*/str*` 子集）；
-- 体积：lean.wasm 15.6MB 有定性（parser.c 本体 90MB，全集最大语法；与 kotlin 5.8MB
-  线性一致），超 8MB 告警面仅提示不入库无碍。
+**布局（探针实证**：wasi-sdk 34 头 + node:wasi 实跑字节转储）——basic_string<char>
+共 12 字节：short（size≤10）= `data[11]@0`（NUL 在 data[size]）+ meta@11 =
+`(is_long<<7)|size`，容量 10；long（size≥11）= `data*@0 + size@4 + cap|0x80000000@8`；
+is_long 统一取 meta@11 的 bit7。容量记账自洽即可（scanner.o 内联路径只读
+size/is_long/data；astro/vue 实测 import 面恰为这三成员，不触其余 extern 抽走成员）。
+
+**operator new/delete 的默认可见性是 Itanium ABI 强制**（clang 对 hidden 属性报
+"visibility does not match previous declaration"）→ 产物多导出 6 个 operator 符号，
+**实证无害**：运行时只查语言函数，cli 产物本身也带额外导出（`__wasm_apply_data_relocs`）。
+
+**判别级验收（2026-12-01 全绿）**：5/5 建成且 web-tree-sitter 0.25.10 实载实解析，
+且以**特征结构断言**（浅层 hasError 不足以验收，见 §2.1 判别实验）：vue
+template_element+script_element+raw_text（脚本内 `<b>` 不成元素）+ attribute 树、
+astro frontmatter+raw_text+void `<br>`、org section/headline/body、hs-persistent
+entity_definition/field_definition/attributes、lean def/theorem+binary_expression，
+全部 hasError: false。import 面全部收敛：`malloc/free/abort/iswspace/towupper/
+iswalnum/memcmp` ⊆ 白名单，C++ mangled import 清零。
+
+体积：lean.wasm 15.6MB 有定性（parser.c 本体 90MB，全集最大语法；与 kotlin 5.8MB
+线性一致），超 8MB 告警面仅提示不入库无碍。
 
 这是「构建源头化」形态：源码入库，产物不入库。
 
@@ -132,18 +150,30 @@ clang 命令：
 - **C 路径（现状，291 项）**：不动——`ensureTreeSitterConfig` + `tree-sitter build --wasm`。
 - **cxx 路径（本批 4 + vue）**：
   1. 工具链定位：与 `isToolchainWarm` 同源解析（env 覆写 → `~/.cache/tree-sitter`），
-     取 `wasi-sdk/bin/clang` 与 `binaryen/bin/wasm-opt`。预热单飞逻辑天然覆盖（cxx
-     构建同样依赖工具链就位判定）。
-  2. 一条 clang 命令按 §2.1 逐字复刻 flags，源文件为 `parser.c + scanner.cc + shim.cc`
-     （clang 二进制同一颗，.cc 扩展名自动走 C++ 前端；`-nostdlib` 压掉全部默认库，
-     clang/clang++ driver 差异消失）。
-  3. `wasm-opt -Os` 同款后处理，原子 rename 落位（复刻 cli 的 temp+rename 语义）。
+     取 `wasi-sdk/bin/clang` 与 `binaryen/bin/wasm-opt`。
+  2. **两步构建**（shim 单独编译，不带 `-fvisibility=hidden`——三成员强符号须 default
+     可见才能捕获 preemptible 引用；grammar 侧 flags 按 §2.1 逐字 + `__wasm_call_ctors`
+     导出偏差）：shim.cc → shim.o（缓存于 outDir 同级，变更后重编）；parser.c +
+     scanner.cc + shim.o → `<tmp>.wasm`；`wasm-opt -Os` → 原子 rename 落位。
+  3. **建后 import 门禁**（builder-check Q3 裁决：`-Wl,--allow-undefined` 让
+     wasm-ld 把未解析符号静默转为 import 且退出码 0，链接层无错误可拦；cli 的 C 路径
+     靠其内建加载校验，cxx 路径必须自带等价门）：`WebAssembly.Module.imports()` 全集
+     对权威白名单校验——白名单 = 运行时 `wasmImports` 字面键 ∪ 主模块
+     `tree-sitter.wasm` 导出名 ∪ `{abort, __assert_fail}`（闭包兜底，yaml 生产在跑
+     的先例），三份来源在构建期从运行时 wasm 实际提取（钉定 web-tree-sitter 0.25.10
+     与 tree-sitter.wasm，升级运行时须重提取）。违例 → 删产物 + 记 failure-list
+     （与 cli C 路径的 "Available symbols" 报错语义对齐）。
   4. 失败语义与现状一致：删坏产物、记 failure-list、继续其他条目。
-  5. `ensureTreeSitterConfig` 对 cxx 路径跳过（不走 cli，无需 tree-sitter.json；
-     源树里历史 shim 残留无害）。
+  5. `ensureTreeSitterConfig` 对 cxx 路径跳过（不走 cli，无需 tree-sitter.json）。
 
 实现形态：独立导出函数（如 `buildCxxWasm({ name, srcDir, outFile, toolchain })`），
 保持 build.mjs 现有可单测形态（execFile 注入 stub）。
+
+**冷工具链预热（builder-check Q4 裁决）**：现有预热单飞串行跑 `buildTarget` 靠 cli
+下载工具链，cxx 目标排在前面且缓存冷时会以 ENOENT 空败。修正：预热队列**优先 C 路径
+目标**（冷缓存期跳过 cxx 目标）；纯 cxx 选择面且缓存冷 → 确定性显式报错并给出补救指引
+（先跑任一 C 语法自建，或设 `TREE_SITTER_WASI_SDK_PATH`/`TREE_SITTER_BINARYEN_PATH`）。
+全量/CI 构建恒有 C 目标，实际只有本地纯 cxx 点名首跑才会命中该报错。
 
 ### 3.2 vendored 删除清单（机械清点）
 
@@ -170,14 +200,27 @@ clang 命令：
 
 | # | 交付 | 验收 |
 | --- | --- | --- |
-| 1 | ~~lean spike~~ **已完成（2026-12-01，见 §2.3 实证）** | web-tree-sitter 实载实解析 hasError: false ✓ |
-| 2 | build.mjs cxx 分支 + shim 入库 + 单测 | vitest 全绿（stub 断言命令行逐字契约）；lean 正式路径重建产物与 spike 同质 |
-| 3 | 4 语言 + vue 全建（`--languages` 点名 --force） | failure-list 9→5；manifest 296 条；4+vue 产物运行时加载验证同 #1（astro std::string 若引入新 undefined 符号，按 shim 纪律增补闭环） |
+| 1 | ~~lean→5 语法 spike~~ **已完成（2026-12-01，§2.1/§2.3 实证）** | 判别级特征结构断言全绿（void/rawtext/ctor）✓ |
+| 2 | build.mjs cxx 分支 + shim 入库 + 单测 + import 门禁 | vitest 全绿（stub 断言两步命令行契约 + 门禁违例路径） |
+| 3 | 4 语言 + vue 全建（`--languages` 点名 --force） | failure-list 9→5；manifest 296 条；5 产物判别级验证同 #1 |
 | 4 | vendored 删除（§3.2 清单） | rg 全仓 vendored/fixtures 仅剩历史 spec 文档；vitest 全绿 |
 | 5 | README/CI 注释同步 | 文档口径一致 |
 | 6 | 本地门禁 | `pnpm vitest run` + e2e 门禁（.temp/e2e-gate/run.mjs，2032 用例）全绿 |
 | 7 | 推送 main + CI 全绿 | gh run 结论 success |
 | 8 | tag v0.1.5 发布 | 各包 0.1.5 上线；`npm view` 幂等门过；jsdelivr latest purge 后 4 语言 wasm 200 可达；pack-npm dry-run 验证 lean 15.6MB 不击穿每包容量门 |
+
+### 7.1 builder-check 裁决记录（2026-12-01，四问全部实证闭环）
+
+1. **Q1（tolower/wmemchr）**：成立——ctor 活化后 `tolower`/`wmemchr` 路径真实可达
+   （此前被 wasm-opt DCE 掩蔽），shim 第 3 层补齐，实测 import 归零。
+2. **Q2（ctor/extern template）**：成立——`TAG_TYPES_BY_TAG_NAME` 静态 map 依赖
+   `__wasm_call_ctors` 导出偏差 + shim 第 2 层；三成员 extern template 压制 + wasm-ld
+   强定义捕获规则 → shim 第 5 层 asm 强符号 + 探针布局直实现。判别实验揭穿了浅层
+   hasError 的假阴性。
+3. **Q3（import 门禁）**：采纳方案①（保持 `--allow-undefined` + 建后
+   `WebAssembly.Module.imports()` 白名单校验）；白名单权威 = §3.1 三分量提取式
+   （钉定运行时，升级须重提取）；shim fatal 路径用 `abort`（闭包兜底存活，yaml 先例）。
+4. **Q4（冷启动）**：预热队列优先 C 目标；纯 cxx 冷缓存确定性报错 + 补救指引（§3.1）。
 
 ## 5. 非目标与反目标
 
