@@ -16,6 +16,11 @@ import {
   planFetch,
   fetchGrammarSources,
   ensureGenProducts,
+  hasCxxScanner,
+  resolveWasiToolchain,
+  extractRuntimeWhitelist,
+  verifyCxxImports,
+  buildCxxWasm,
   PATHS,
 } from '../build.mjs';
 
@@ -429,5 +434,422 @@ describe('ensureGenProducts（spec F 缝①：gen 产物前置检查）', () => 
     writeFileSync(paths.buildListJson, '[]');
     writeFileSync(paths.languagesToml, '');
     expect(ensureGenProducts(paths)).toBeUndefined();
+  });
+});
+
+describe('cxx 分支自建通道（两步构建 + import 门禁 + 冷启动重排）', () => {
+  const MINIMAL_WASM = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+  const staticRuntimeWasm = path.join(repoRoot, 'apps/web/static/tree-sitter.wasm');
+
+  type ToolLogEntry = { tool: string; cwd?: string; argv: string[] };
+
+  function writeStubClang(filePath: string, logPath: string) {
+    writeFileSync(
+      filePath,
+      [
+        '#!/usr/bin/env node',
+        'const fs = require("node:fs");',
+        `const logPath = ${JSON.stringify(logPath)};`,
+        'const argv = process.argv.slice(2);',
+        'fs.appendFileSync(logPath, JSON.stringify({ tool: "clang", cwd: process.cwd(), argv }) + "\\n");',
+        'const outIdx = argv.indexOf("-o");',
+        'if (outIdx === -1 || !argv[outIdx + 1]) { console.error("missing -o"); process.exit(2); }',
+        'const out = argv[outIdx + 1];',
+        'if (argv.includes("-c")) {',
+        '  fs.writeFileSync(out, Buffer.from("OBJ"));',
+        '} else {',
+        '  fs.writeFileSync(out, Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(filePath, 0o755);
+  }
+
+  function writeStubWasmOpt(filePath: string, logPath: string) {
+    writeFileSync(
+      filePath,
+      [
+        '#!/usr/bin/env node',
+        'const fs = require("node:fs");',
+        `const logPath = ${JSON.stringify(logPath)};`,
+        'const argv = process.argv.slice(2);',
+        'fs.appendFileSync(logPath, JSON.stringify({ tool: "wasm-opt", cwd: process.cwd(), argv }) + "\\n");',
+        'const outIdx = argv.indexOf("-o");',
+        'if (outIdx === -1 || !argv[outIdx + 1]) { console.error("missing -o"); process.exit(2); }',
+        'const src = argv[0];',
+        'const dst = argv[outIdx + 1];',
+        'if (!fs.existsSync(src)) { console.error("missing input wasm"); process.exit(3); }',
+        'fs.writeFileSync(dst, fs.readFileSync(src));',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(filePath, 0o755);
+  }
+
+  function cxxFixture() {
+    const dir = mkdtempSync(path.join(tmpdir(), 'vv-gb-cxx-'));
+    const grammarsRoot = path.join(dir, 'grammars');
+    for (const [name, scanner] of [
+      ['lean', 'scanner.cc'],
+      ['astro', 'scanner.cc'],
+      ['haskell-persistent', 'scanner.cc'],
+      ['javascript', 'scanner.c'],
+    ] as const) {
+      const s = path.join(grammarsRoot, name, 'src');
+      mkdirSync(s, { recursive: true });
+      writeFileSync(path.join(s, 'parser.c'), `int tree_sitter_${name.replace(/-/g, '_')}(void){return 0;}\n`);
+      writeFileSync(path.join(s, scanner), '// stub scanner\n');
+    }
+    const buildList: BuildListEntry[] = [
+      { name: 'lean', subpath: '', parserCExists: true, helixLang: 'lean' },
+      { name: 'astro', subpath: '', parserCExists: true, helixLang: 'astro' },
+      { name: 'haskell-persistent', subpath: '', parserCExists: true, helixLang: 'haskell-persistent' },
+      { name: 'javascript', subpath: '', parserCExists: true, helixLang: 'javascript' },
+    ];
+    const buildListJson = path.join(dir, 'build-list.json');
+    writeFileSync(buildListJson, JSON.stringify(buildList));
+    const languagesTomlPath = path.join(dir, 'languages.toml');
+    writeFileSync(languagesTomlPath, '');
+    const shimSrc = path.join(dir, 'cxx-runtime-shim.cc');
+    writeFileSync(shimSrc, '// stub shim\n');
+    const runtimeWasm = path.join(dir, 'runtime.wasm');
+    writeFileSync(runtimeWasm, MINIMAL_WASM);
+    const logPath = path.join(dir, 'invocations.log');
+    const binDir = path.join(dir, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const stubClang = path.join(binDir, 'clang');
+    const stubWasmOpt = path.join(binDir, 'wasm-opt');
+    writeStubClang(stubClang, logPath);
+    writeStubWasmOpt(stubWasmOpt, logPath);
+    const stubCli = path.join(binDir, 'tree-sitter');
+    writeFileSync(
+      stubCli,
+      [
+        '#!/usr/bin/env node',
+        'const fs = require("node:fs");',
+        'const path = require("node:path");',
+        `const logPath = ${JSON.stringify(logPath)};`,
+        `const stubClang = ${JSON.stringify(stubClang)};`,
+        `const stubWasmOpt = ${JSON.stringify(stubWasmOpt)};`,
+        'if (process.argv.includes("--version")) { console.log("tree-sitter 0.27.1-stub"); process.exit(0); }',
+        'const argv = process.argv.slice(2);',
+        'fs.appendFileSync(logPath, JSON.stringify({ tool: "cli", cwd: process.cwd(), argv }) + "\\n");',
+        'const i = argv.indexOf("--output");',
+        'if (i === -1) process.exit(2);',
+        'fs.writeFileSync(argv[i + 1], Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));',
+        '// 模拟 CLI 首建下载 wasi-sdk/binaryen 到 XDG_CACHE_HOME/tree-sitter',
+        'if (process.env.VV_TEST_WARM_ON_CLI === "1" && process.env.XDG_CACHE_HOME) {',
+        '  const clangDst = path.join(process.env.XDG_CACHE_HOME, "tree-sitter", "wasi-sdk", "bin", "clang");',
+        '  const optDst = path.join(process.env.XDG_CACHE_HOME, "tree-sitter", "binaryen", "bin", "wasm-opt");',
+        '  fs.mkdirSync(path.dirname(clangDst), { recursive: true });',
+        '  fs.mkdirSync(path.dirname(optDst), { recursive: true });',
+        '  fs.copyFileSync(stubClang, clangDst);',
+        '  fs.chmodSync(clangDst, 0o755);',
+        '  fs.copyFileSync(stubWasmOpt, optDst);',
+        '  fs.chmodSync(optDst, 0o755);',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(stubCli, 0o755);
+    const outDir = path.join(dir, 'static', 'grammars');
+    const readLog = (): ToolLogEntry[] =>
+      existsSync(logPath)
+        ? readFileSync(logPath, 'utf8')
+            .trim()
+            .split('\n')
+            .filter(Boolean)
+            .map((line) => JSON.parse(line) as ToolLogEntry)
+        : [];
+    const baseEnv = { ...process.env };
+    delete baseEnv.TREE_SITTER_WASI_SDK_PATH;
+    delete baseEnv.TREE_SITTER_BINARYEN_PATH;
+    return {
+      dir,
+      grammarsRoot,
+      buildListJson,
+      languagesTomlPath,
+      shimSrc,
+      runtimeWasm,
+      stubCli,
+      stubClang,
+      stubWasmOpt,
+      outDir,
+      failureOut: path.join(dir, 'failure-list.json'),
+      manifestOut: path.join(outDir, 'manifest.json'),
+      vendoredDir: path.join(dir, 'empty-vendored'),
+      baseEnv,
+      readLog,
+    };
+  }
+
+  it('cxx 目标走两步构建：shim 先编、链接命令逐字含契约 flags 与双 export', async () => {
+    const f = cxxFixture();
+    const r = await selfBuild({
+      selection: ['lean'],
+      force: true,
+      env: f.baseEnv,
+      treeSitterBin: f.stubCli,
+      toolchain: { clang: f.stubClang, wasmOpt: f.stubWasmOpt },
+      shimSrc: f.shimSrc,
+      runtimeWasm: f.runtimeWasm,
+      buildListJson: f.buildListJson,
+      grammarsDir: f.grammarsRoot,
+      languagesTomlPath: f.languagesTomlPath,
+      aliases: {},
+      vendoredDir: f.vendoredDir,
+      outDir: f.outDir,
+      manifestOut: f.manifestOut,
+      failureOut: f.failureOut,
+    });
+    expect(r.mode).toBe('built');
+    expect(r.built).toBe(1);
+    expect(r.failures).toEqual([]);
+    const outFile = path.join(f.outDir, 'lean.wasm');
+    expect(existsSync(outFile)).toBe(true);
+    expect(existsSync(`${outFile}.shim.o`)).toBe(false);
+    expect(existsSync(`${outFile}.tmp`)).toBe(false);
+    // cxx 路径跳过 ensureTreeSitterConfig
+    expect(existsSync(path.join(f.grammarsRoot, 'lean', 'tree-sitter.json'))).toBe(false);
+
+    const log = f.readLog();
+    expect(log.map((e) => e.tool)).toEqual(['clang', 'clang', 'wasm-opt']);
+    const [shimStep, linkStep, optStep] = log;
+    // ① shim 独立编译：先 -c，不带 -fvisibility=hidden
+    expect(shimStep!.argv).toContain('-c');
+    expect(shimStep!.argv).toContain('--target=wasm32-wasip1');
+    expect(shimStep!.argv).toContain('-fPIC');
+    expect(shimStep!.argv).toContain('-fno-exceptions');
+    expect(shimStep!.argv).toContain('-Os');
+    expect(shimStep!.argv).not.toContain('-fvisibility=hidden');
+    expect(shimStep!.argv).toContain(`${outFile}.shim.o`);
+    expect(shimStep!.argv).toContain(f.shimSrc);
+    // ② 链接：逐字含 §2.1 契约 flags 与双 export，且 shim.o 在源序末位
+    expect(linkStep!.argv).not.toContain('-c');
+    for (const flag of [
+      '--target=wasm32-wasip1',
+      '-fPIC',
+      '-shared',
+      '--no-wasm-opt',
+      '-Os',
+      '-Wl,--export=tree_sitter_lean',
+      '-Wl,--export=__wasm_call_ctors',
+      '-Wl,--allow-undefined',
+      '-Wl,--no-entry',
+      '-nostdlib',
+      '-fno-exceptions',
+      '-fvisibility=hidden',
+      '-I',
+      '.',
+    ]) {
+      expect(linkStep!.argv).toContain(flag);
+    }
+    expect(linkStep!.argv.slice(-3)).toEqual(['parser.c', 'scanner.cc', `${outFile}.shim.o`]);
+    // ③ wasm-opt 原地优化
+    expect(optStep!.argv[1]).toBe('-Os');
+    expect(optStep!.argv[2]).toBe('-o');
+    expect(optStep!.argv[0]).toBe(optStep!.argv[3]);
+
+    // 连字符语言名导出名 -→_ 规范（haskell-persistent → tree_sitter_haskell_persistent）
+    const hpOut = path.join(f.outDir, 'haskell-persistent.wasm');
+    await buildCxxWasm({
+      name: 'haskell-persistent',
+      srcDir: path.join(f.grammarsRoot, 'haskell-persistent'),
+      outFile: hpOut,
+      toolchain: { clang: f.stubClang, wasmOpt: f.stubWasmOpt },
+      shimSrc: f.shimSrc,
+      runtimeWasm: f.runtimeWasm,
+      env: f.baseEnv,
+    });
+    const hpLink = f.readLog().filter((e) => e.tool === 'clang' && !e.argv.includes('-c')).at(-1);
+    expect(hpLink?.argv).toContain('-Wl,--export=tree_sitter_haskell_persistent');
+  });
+
+  it('门禁违例：注入 verify 返回违例名 → 产物删除 + failure 记录含违例名', async () => {
+    const f = cxxFixture();
+    mkdirSync(f.outDir, { recursive: true });
+    const outFile = path.join(f.outDir, 'lean.wasm');
+    writeFileSync(outFile, MINIMAL_WASM); // 预置旧产物，验证失败后一并清理
+    const r = await selfBuild({
+      selection: ['lean'],
+      force: true,
+      env: f.baseEnv,
+      treeSitterBin: f.stubCli,
+      toolchain: { clang: f.stubClang, wasmOpt: f.stubWasmOpt },
+      shimSrc: f.shimSrc,
+      runtimeWasm: f.runtimeWasm,
+      verify: () => ['__cxa_throw', 'unexpected_sym'],
+      buildListJson: f.buildListJson,
+      grammarsDir: f.grammarsRoot,
+      languagesTomlPath: f.languagesTomlPath,
+      aliases: {},
+      vendoredDir: f.vendoredDir,
+      outDir: f.outDir,
+      manifestOut: f.manifestOut,
+      failureOut: f.failureOut,
+    });
+    expect(r.built).toBe(0);
+    expect(existsSync(outFile)).toBe(false);
+    expect(existsSync(`${outFile}.shim.o`)).toBe(false);
+    expect(existsSync(`${outFile}.tmp`)).toBe(false);
+    expect(r.failures).toHaveLength(1);
+    expect(r.failures[0]?.name).toBe('lean');
+    expect(r.failures[0]?.reason).toContain('__cxa_throw');
+    expect(r.failures[0]?.reason).toContain('unexpected_sym');
+    const diskFailures = JSON.parse(readFileSync(f.failureOut, 'utf8')) as { name: string; reason: string }[];
+    expect(diskFailures[0]?.reason).toContain('__cxa_throw');
+  });
+
+  it('门禁通过：verify 空 → 产物在位', async () => {
+    const f = cxxFixture();
+    let verifyCalls = 0;
+    const r = await selfBuild({
+      selection: ['lean'],
+      force: true,
+      env: f.baseEnv,
+      treeSitterBin: f.stubCli,
+      toolchain: { clang: f.stubClang, wasmOpt: f.stubWasmOpt },
+      shimSrc: f.shimSrc,
+      runtimeWasm: f.runtimeWasm,
+      verify: () => {
+        verifyCalls++;
+        return [];
+      },
+      buildListJson: f.buildListJson,
+      grammarsDir: f.grammarsRoot,
+      languagesTomlPath: f.languagesTomlPath,
+      aliases: {},
+      vendoredDir: f.vendoredDir,
+      outDir: f.outDir,
+      manifestOut: f.manifestOut,
+      failureOut: f.failureOut,
+    });
+    expect(verifyCalls).toBe(1);
+    expect(r.built).toBe(1);
+    expect(r.failures).toEqual([]);
+    const outFile = path.join(f.outDir, 'lean.wasm');
+    expect(existsSync(outFile)).toBe(true);
+    expect(existsSync(`${outFile}.shim.o`)).toBe(false);
+    expect(existsSync(`${outFile}.tmp`)).toBe(false);
+  });
+
+  it('纯 cxx 冷缓存：targets 全 cxx + XDG_CACHE_HOME 指空目录 → 全部 failure 且 reason 含「冷工具链缓存」', async () => {
+    const f = cxxFixture();
+    const emptyCache = mkdtempSync(path.join(tmpdir(), 'vv-gb-cold-'));
+    const env = { ...f.baseEnv, XDG_CACHE_HOME: emptyCache };
+    const r = await selfBuild({
+      selection: ['lean', 'astro'],
+      force: true,
+      env,
+      treeSitterBin: f.stubCli,
+      shimSrc: f.shimSrc,
+      runtimeWasm: f.runtimeWasm,
+      buildListJson: f.buildListJson,
+      grammarsDir: f.grammarsRoot,
+      languagesTomlPath: f.languagesTomlPath,
+      aliases: {},
+      vendoredDir: f.vendoredDir,
+      outDir: f.outDir,
+      manifestOut: f.manifestOut,
+      failureOut: f.failureOut,
+    });
+    expect(r.built).toBe(0);
+    expect(r.failures.map((e) => e.name)).toEqual(['lean', 'astro']);
+    for (const fail of r.failures) {
+      expect(fail.reason).toContain('冷工具链缓存');
+      expect(fail.reason).toContain('TREE_SITTER_WASI_SDK_PATH');
+    }
+    expect(existsSync(path.join(f.outDir, 'lean.wasm'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'astro.wasm'))).toBe(false);
+    expect(f.readLog()).toEqual([]);
+  });
+
+  it('预热重排：冷缓存混合面 → stub 日志序 C 目标先于 cxx 目标', async () => {
+    const f = cxxFixture();
+    const emptyCache = mkdtempSync(path.join(tmpdir(), 'vv-gb-warm-'));
+    const env = { ...f.baseEnv, XDG_CACHE_HOME: emptyCache, VV_TEST_WARM_ON_CLI: '1' };
+    // 故意把 cxx 目标 lean 排在 C 目标 javascript 之前
+    const r = await selfBuild({
+      selection: ['lean', 'javascript'],
+      force: true,
+      env,
+      treeSitterBin: f.stubCli,
+      shimSrc: f.shimSrc,
+      runtimeWasm: f.runtimeWasm,
+      buildListJson: f.buildListJson,
+      grammarsDir: f.grammarsRoot,
+      languagesTomlPath: f.languagesTomlPath,
+      aliases: {},
+      vendoredDir: f.vendoredDir,
+      outDir: f.outDir,
+      manifestOut: f.manifestOut,
+      failureOut: f.failureOut,
+    });
+    expect(r.built).toBe(2);
+    expect(r.failures).toEqual([]);
+    expect(existsSync(path.join(f.outDir, 'javascript.wasm'))).toBe(true);
+    expect(existsSync(path.join(f.outDir, 'lean.wasm'))).toBe(true);
+    const log = f.readLog();
+    const cliIdx = log.findIndex((e) => e.tool === 'cli');
+    const clangIdx = log.findIndex((e) => e.tool === 'clang');
+    expect(cliIdx).toBeGreaterThanOrEqual(0);
+    expect(clangIdx).toBeGreaterThan(cliIdx);
+  });
+
+  it.skipIf(!existsSync(staticRuntimeWasm))(
+    'extractRuntimeWhitelist：对真实 runtime wasm 提取的集合包含 malloc/free/iswspace 与 abort',
+    () => {
+      const wl = extractRuntimeWhitelist(staticRuntimeWasm);
+      for (const sym of [
+        'malloc',
+        'free',
+        'iswspace',
+        'abort',
+        '__assert_fail',
+        'memory',
+        '__indirect_function_table',
+        'tree_sitter_query_progress_callback',
+      ]) {
+        expect(wl.has(sym), `白名单应包含 ${sym}`).toBe(true);
+      }
+    },
+  );
+
+  it('hasCxxScanner / resolveWasiToolchain / verifyCxxImports 基础契约', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'vv-gb-cxx-unit-'));
+    const cDir = path.join(dir, 'c-lang');
+    const ccDir = path.join(dir, 'cc-lang');
+    const cppDir = path.join(dir, 'cpp-lang');
+    mkdirSync(path.join(cDir, 'src'), { recursive: true });
+    mkdirSync(path.join(ccDir, 'src'), { recursive: true });
+    mkdirSync(path.join(cppDir, 'src'), { recursive: true });
+    writeFileSync(path.join(cDir, 'src', 'scanner.c'), '');
+    writeFileSync(path.join(ccDir, 'src', 'scanner.cc'), '');
+    writeFileSync(path.join(cppDir, 'src', 'scanner.cpp'), '');
+    expect(hasCxxScanner(cDir)).toBe(false);
+    expect(hasCxxScanner(ccDir)).toBe(true);
+    expect(hasCxxScanner(cppDir)).toBe(true);
+
+    const fromCache = resolveWasiToolchain({ XDG_CACHE_HOME: '/tmp/custom-cache' });
+    expect(fromCache.clang).toBe('/tmp/custom-cache/tree-sitter/wasi-sdk/bin/clang');
+    expect(fromCache.wasmOpt).toBe('/tmp/custom-cache/tree-sitter/binaryen/bin/wasm-opt');
+    const fromEnv = resolveWasiToolchain({
+      XDG_CACHE_HOME: '/tmp/custom-cache',
+      TREE_SITTER_WASI_SDK_PATH: '/opt/wasi',
+      TREE_SITTER_BINARYEN_PATH: '/opt/binaryen',
+    });
+    expect(fromEnv.clang).toBe('/opt/wasi/bin/clang');
+    expect(fromEnv.wasmOpt).toBe('/opt/binaryen/bin/wasm-opt');
+
+    // 构造合法最小 wasm：import env.malloc 与 env.bad_sym
+    const enc = (s: string) => [s.length, ...Buffer.from(s)];
+    const typeSec = [1, 4, 1, 0x60, 0, 0];
+    const impBody = [2, ...enc('env'), ...enc('malloc'), 0x00, 0, ...enc('env'), ...enc('bad_sym'), 0x00, 0];
+    const impSec = [2, impBody.length, ...impBody];
+    const wasmFile = path.join(dir, 'imports.wasm');
+    writeFileSync(wasmFile, Uint8Array.from([...MINIMAL_WASM, ...typeSec, ...impSec]));
+    expect(verifyCxxImports(wasmFile, new Set(['malloc']))).toEqual(['bad_sym']);
+    expect(verifyCxxImports(wasmFile, new Set(['malloc', 'bad_sym']))).toEqual([]);
   });
 });

@@ -31,6 +31,16 @@ const execFile = promisify(execFileCb);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../..');
 
+function resolvePackageRuntimeWasm() {
+  try {
+    // web-tree-sitter 的 exports 不含 ./package.json，从主入口（包根下的 .cjs）反推包目录
+    const require = createRequire(path.join(repoRoot, 'packages/vviewer-highlight/package.json'));
+    return path.join(path.dirname(require.resolve('web-tree-sitter')), 'tree-sitter.wasm');
+  } catch {
+    return path.join(repoRoot, 'apps/web/static/tree-sitter.wasm');
+  }
+}
+
 export const PATHS = {
   aliasesJson: path.join(here, 'aliases.json'),
   buildListJson: path.join(here, 'build-list.json'),
@@ -45,6 +55,10 @@ export const PATHS = {
   fetchFailuresOut: process.env.VV_FETCH_FAILURES_OUT ?? path.join(here, 'out/fetch-failures.json'),
   // 不可再生产物的 vendored 存放处（见 ensureVendoredPrebuilts 注释）
   vendoredDir: process.env.VV_VENDORED_DIR ?? path.join(here, 'fixtures'),
+  // cxx scanner 自建分支的 C++ 运行时微量 shim（源码入库，产物 .o 不入库）
+  shimSrc: path.join(here, 'shim', 'cxx-runtime-shim.cc'),
+  // 建后 import 白名单门禁的主模块输入（默认直接取 web-tree-sitter 包内 tree-sitter.wasm，CI 冷目录亦可用）
+  runtimeWasm: process.env.VV_RUNTIME_WASM ?? resolvePackageRuntimeWasm(),
 };
 
 // 单文件告警阈值：产物不再入库（体积不构成仓库约束），超限仅提示。历史 8MB 上限为
@@ -117,6 +131,184 @@ export function isToolchainWarm(
     fsMod.existsSync(path.join(base, 'wasi-sdk', 'bin', 'clang')) &&
     fsMod.existsSync(path.join(base, 'binaryen', 'bin', 'wasm-opt'))
   );
+}
+
+// ---------- cxx scanner 自建分支（spec §2.1 / §2.3 / §3.1） ----------
+
+const COLD_TOOLCHAIN_CXX_REASON =
+  '冷工具链缓存且选择面纯 cxx：先自建任一 C 语法暖缓存，或设 TREE_SITTER_WASI_SDK_PATH/TREE_SITTER_BINARYEN_PATH';
+
+// 钉定 web-tree-sitter 0.25.10（tree-sitter.cjs 的 `wasmImports` 字面表 + 闭包兜底符号）。
+// 重提取条件：升级 web-tree-sitter 版本时，须核对新版 tree-sitter.cjs 的 `wasmImports`
+// 键表与 `resolveSymbol` 兜底符号并同步更新此常量（否则 import 门禁可能误拒或漏放）。
+const RUNTIME_WASM_IMPORT_LITERALS = [
+  'memory',
+  '__indirect_function_table',
+  '__stack_pointer',
+  '__memory_base',
+  '__table_base',
+  '_abort_js',
+  'clock_time_get',
+  'emscripten_resize_heap',
+  'fd_close',
+  'fd_seek',
+  'fd_write',
+  '__heap_base',
+  'tree_sitter_log_callback',
+  'tree_sitter_parse_callback',
+  'tree_sitter_progress_callback',
+  'tree_sitter_query_progress_callback',
+];
+const RUNTIME_CLOSURE_FALLBACKS = ['abort', '__assert_fail'];
+
+function findCxxScannerFile(srcDir) {
+  for (const file of ['scanner.cc', 'scanner.cpp']) {
+    if (fs.existsSync(path.join(srcDir, 'src', file))) return file;
+  }
+  return null;
+}
+
+/** 语法源码树是否带 C++ 外置 scanner（src/scanner.cc|cpp）。 */
+export function hasCxxScanner(srcDir) {
+  return findCxxScannerFile(srcDir) !== null;
+}
+
+/**
+ * 解析 wasi-sdk clang 与 binaryen wasm-opt 路径：env 覆写优先
+ * （TREE_SITTER_WASI_SDK_PATH / TREE_SITTER_BINARYEN_PATH），回退到 CLI 工具链缓存目录。
+ */
+export function resolveWasiToolchain(env = process.env) {
+  const base = path.join(toolchainCacheDir(env), 'tree-sitter');
+  const wasiRoot = env.TREE_SITTER_WASI_SDK_PATH || path.join(base, 'wasi-sdk');
+  const binaryenRoot = env.TREE_SITTER_BINARYEN_PATH || path.join(base, 'binaryen');
+  return {
+    clang: path.join(wasiRoot, 'bin', 'clang'),
+    wasmOpt: path.join(binaryenRoot, 'bin', 'wasm-opt'),
+  };
+}
+
+/**
+ * 提取建后 import 门禁权威白名单（三分量：runtime wasm 全部导出 ∪ wasmImports 字面键 ∪
+ * 闭包兜底 `{abort, __assert_fail}`）。
+ */
+export function extractRuntimeWhitelist(runtimeWasmPath) {
+  const bytes = fs.readFileSync(runtimeWasmPath);
+  const mod = new WebAssembly.Module(bytes);
+  const whitelist = new Set([
+    ...RUNTIME_WASM_IMPORT_LITERALS,
+    ...RUNTIME_CLOSURE_FALLBACKS,
+  ]);
+  for (const exp of WebAssembly.Module.exports(mod)) {
+    whitelist.add(exp.name);
+  }
+  return whitelist;
+}
+
+/** 校验 wasm 模块的全部 import 名是否均在白名单内；返回违例名数组（空即通过）。 */
+export function verifyCxxImports(wasmPath, whitelist) {
+  const bytes = fs.readFileSync(wasmPath);
+  const mod = new WebAssembly.Module(bytes);
+  const violations = new Set();
+  for (const imp of WebAssembly.Module.imports(mod)) {
+    if (!whitelist.has(imp.name)) {
+      violations.add(imp.name);
+    }
+  }
+  return [...violations];
+}
+
+/**
+ * C++ scanner 语法的两步自建通道：
+ * ① shim.cc 独立编译到 `${outFile}.shim.o`（不带 -fvisibility=hidden，保证强符号捕获 preemptible 引用）
+ * ② 复刻 cli 0.27.1 链接契约 + 受控偏差 `-Wl,--export=__wasm_call_ctors` 链接到临时文件
+ * ③ `wasm-opt -Os` 原地优化
+ * ④ 建后 import 白名单门禁（违例删产物并 throw 含违例名）
+ * ⑤ 原子 rename 落位；无论成功失败均清理临时物。
+ */
+export async function buildCxxWasm({
+  name,
+  srcDir,
+  outFile,
+  toolchain,
+  shimSrc = PATHS.shimSrc,
+  runtimeWasm = PATHS.runtimeWasm,
+  env = process.env,
+  verify = verifyCxxImports,
+}) {
+  const scannerFile = findCxxScannerFile(srcDir);
+  if (!scannerFile) {
+    throw new Error(`C++ scanner (scanner.cc|cpp) not found under ${path.join(srcDir, 'src')}`);
+  }
+  const { clang, wasmOpt } = toolchain ?? resolveWasiToolchain(env);
+  const absOutFile = path.resolve(outFile);
+  const absShimSrc = path.resolve(shimSrc);
+  const absRuntimeWasm = path.resolve(runtimeWasm);
+  const shimObj = `${absOutFile}.shim.o`;
+  const tmpWasm = `${absOutFile}.tmp`;
+  fs.mkdirSync(path.dirname(absOutFile), { recursive: true });
+  const execOpts = {
+    encoding: 'utf8',
+    timeout: 600_000,
+    maxBuffer: 4 * 1024 * 1024,
+    env,
+  };
+  try {
+    await execFile(
+      clang,
+      [
+        '--target=wasm32-wasip1',
+        '-c',
+        '-o',
+        shimObj,
+        '-fPIC',
+        '-fno-exceptions',
+        '-Os',
+        absShimSrc,
+      ],
+      execOpts,
+    );
+    await execFile(
+      clang,
+      [
+        '--target=wasm32-wasip1',
+        '-o',
+        tmpWasm,
+        '-fPIC',
+        '-shared',
+        '--no-wasm-opt',
+        '-Os',
+        `-Wl,--export=${cSymbolOf(name)}`,
+        '-Wl,--export=__wasm_call_ctors',
+        '-Wl,--allow-undefined',
+        '-Wl,--no-entry',
+        '-nostdlib',
+        '-fno-exceptions',
+        '-fvisibility=hidden',
+        '-I',
+        '.',
+        'parser.c',
+        scannerFile,
+        shimObj,
+      ],
+      { ...execOpts, cwd: path.join(srcDir, 'src') },
+    );
+    await execFile(wasmOpt, [tmpWasm, '-Os', '-o', tmpWasm], execOpts);
+    const whitelist = extractRuntimeWhitelist(absRuntimeWasm);
+    const violations = await verify(tmpWasm, whitelist);
+    if (violations.length > 0) {
+      throw new Error(`import 门禁违例（${name}）：未授权 import ${violations.join(', ')}`);
+    }
+    fs.renameSync(tmpWasm, absOutFile);
+  } catch (err) {
+    fs.rmSync(absOutFile, { force: true });
+    const detail = String((err && (err.stderr || err.stdout)) || err?.message || err)
+      .trim()
+      .slice(-500);
+    throw new Error(detail || 'cxx build failed', { cause: err });
+  } finally {
+    fs.rmSync(shimObj, { force: true });
+    fs.rmSync(tmpWasm, { force: true });
+  }
 }
 
 /**
@@ -203,6 +395,10 @@ export async function selfBuild({
   aliases = loadAliases(),
   languagesTomlPath = PATHS.languagesToml,
   vendoredDir = PATHS.vendoredDir,
+  toolchain,
+  shimSrc = PATHS.shimSrc,
+  runtimeWasm = PATHS.runtimeWasm,
+  verify = verifyCxxImports,
 } = {}) {
   const buildList = JSON.parse(fs.readFileSync(buildListJson, 'utf8'));
   let grammarSources = new Map();
@@ -234,6 +430,10 @@ export async function selfBuild({
   const failures = [];
   const vendoredFiles = listVendoredPrebuilts(vendoredDir);
   const vendoredNames = new Set([...vendoredFiles.keys()].filter((n) => targets.some((t) => t.name === n)));
+  const effectiveToolchain = toolchain ?? resolveWasiToolchain(env);
+  const isWarm = () =>
+    fs.existsSync(effectiveToolchain.clang) && fs.existsSync(effectiveToolchain.wasmOpt);
+  let orderedTargets = targets;
   let built = 0;
   let vendored = 0;
   let skipped = 0;
@@ -260,15 +460,39 @@ export async function selfBuild({
       });
       return;
     }
-    ensureTreeSitterConfig(srcDir, entry.name);
-    try {
-      await execFile(treeSitterBin, ['build', '--wasm', '--output', outFile, '.'], {
-        cwd: srcDir,
-        encoding: 'utf8',
-        timeout: 600_000,
-        maxBuffer: 4 * 1024 * 1024,
-        env,
+    const isCxx = hasCxxScanner(srcDir);
+    if (isCxx && !isWarm()) {
+      failures.push({
+        name: entry.name,
+        subpath: entry.subpath,
+        reason: COLD_TOOLCHAIN_CXX_REASON,
       });
+      return;
+    }
+    if (!isCxx) {
+      ensureTreeSitterConfig(srcDir, entry.name);
+    }
+    try {
+      if (isCxx) {
+        await buildCxxWasm({
+          name: entry.name,
+          srcDir,
+          outFile,
+          toolchain: effectiveToolchain,
+          shimSrc,
+          runtimeWasm,
+          env,
+          verify,
+        });
+      } else {
+        await execFile(treeSitterBin, ['build', '--wasm', '--output', outFile, '.'], {
+          cwd: srcDir,
+          encoding: 'utf8',
+          timeout: 600_000,
+          maxBuffer: 4 * 1024 * 1024,
+          env,
+        });
+      }
       built++;
       const bytes = fs.statSync(outFile).size;
       if (bytes > WARN_FILE_BYTES) {
@@ -284,19 +508,27 @@ export async function selfBuild({
   async function worker() {
     for (;;) {
       const i = cursor++;
-      if (i >= targets.length) return;
-      await buildTarget(targets[i]);
+      if (i >= orderedTargets.length) return;
+      await buildTarget(orderedTargets[i]);
     }
   }
   // 冷工具链预热单飞：CLI 首建会下载+解压 wasi-sdk/binaryen 到共享缓存路径，多 worker
-  // 并发首建互相踩半解压产物（CI 实测 8 路并发 6 败）。先行单目标直至工具链就位（构建
-  // 本身失败的条目不装工具链，顺延下一个），再放并行；缓存暖（本地常态）零串行开销。
-  if (targets.length > 0 && !isToolchainWarm()) {
-    while (cursor < targets.length && !isToolchainWarm()) {
-      await buildTarget(targets[cursor++]);
+  // 并发首建互相踩半解压产物（CI 实测 8 路并发 6 败）。冷缓存时重排为 C 路径在前、cxx
+  // 在后，先行单飞 C 目标直至工具链就位再放并行；选择面纯 cxx 且缓存冷则不构建并直接记
+  // failure（spec §3.1）。缓存暖（本地常态）零重排/串行开销。
+  if (targets.length > 0 && !isWarm()) {
+    const cTargets = [];
+    const cxxTargets = [];
+    for (const entry of targets) {
+      if (hasCxxScanner(path.join(grammarsDir, entry.name, entry.subpath))) cxxTargets.push(entry);
+      else cTargets.push(entry);
+    }
+    orderedTargets = [...cTargets, ...cxxTargets];
+    while (cursor < cTargets.length && !isWarm()) {
+      await buildTarget(orderedTargets[cursor++]);
     }
   }
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, targets.length)) }, worker));
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, orderedTargets.length)) }, worker));
 
   const manifest = writeManifest(outDir, manifestOut, aliases, vendoredNames);
   ensureRuntimeWasm(outDir);
