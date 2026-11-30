@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import path from 'node:path';
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { TreeSitterEngine, type VirtualQueries } from '../src/core-parse';
+import { TreeSitterEngine, type GrammarTable, type VirtualQueries } from '../src/core-parse';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const queriesDir = path.join(here, '../assets/queries');
@@ -240,9 +240,22 @@ describe.skipIf(!grammarAssetsReady)('大文件护栏（web-tree-sitter 病态�
 
   it('缺失 grammar 的注入语言前置短路：不递归、每语言仅 warn 一次，主区间不受影响', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const engine = await TreeSitterEngine.create({ queriesDir, grammarsDir, runtimeDir: staticDir });
+    // 'comment' 须不在清单：ecma 系 injections.scm 逐注释命中该注入目标。全量自建盘面
+    // （grammar-builder 终态常态 296 语言）comment 已在清单——直传剔除 comment 的过滤表
+    // （grammarsBase 仍指真实盘，typescript wasm 照常加载），与盘面选择面（CI 最小集/
+    // 本地 lite/全量）解耦地构造「注入目标缺失」前提。
+    const manifest = JSON.parse(readFileSync(path.join(grammarsDir, 'manifest.json'), 'utf8')) as {
+      grammars: GrammarTable;
+    };
+    const withoutComment: GrammarTable = { ...manifest.grammars };
+    delete withoutComment.comment;
+    const engine = await TreeSitterEngine.create({
+      queriesDir,
+      grammars: withoutComment,
+      grammarsBase: grammarsDir,
+      runtimeDir: staticDir,
+    });
     try {
-      // 'comment' 不在 grammar 清单：ecma 系 injections.scm 逐注释命中该注入目标
       const src = 'const a = 1; // one\nconst b = 2; // two\nconst c = 3; // three\n';
       const r = await engine.highlight(src, 'typescript');
       expect(r.ok).toBe(true);
