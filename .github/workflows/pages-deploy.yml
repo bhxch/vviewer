@@ -35,7 +35,7 @@ permissions:
 # 多基，层数须与实际发布子包集一致——此前本 workflow 未注入 VV_GRAMMAR_PACK_COUNT，
 # 生产构建恒按缺省 1 展开（切这两档即静默丢掉 5/6 语言，缺层仅 console.warn）。
 env:
-  VV_NPM_PACKAGE_COUNT: '5'
+  VV_NPM_PACKAGE_COUNT: '6'
 
 concurrency:
   group: pages-deploy-${{ github.ref }}

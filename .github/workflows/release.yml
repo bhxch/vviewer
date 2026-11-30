@@ -44,7 +44,7 @@ permissions:
 # 与 packages/vviewer-markdown 的 GRAMMAR_PACK_COUNT 同值（tools/check-release-wiring
 # 门禁跨仓比对：三层口径漂移即红）。
 env:
-  VV_NPM_PACKAGE_COUNT: '5'
+  VV_NPM_PACKAGE_COUNT: '6'
 
 concurrency:
   group: release-${{ github.ref }}
@@ -330,10 +330,10 @@ jobs:
           echo "VV_GRAMMARS_OUT=$GITHUB_WORKSPACE/artifacts/grammar-wasm" >> "$GITHUB_ENV"
           echo "VV_QUERIES_DIR=$GITHUB_WORKSPACE/artifacts/grammar-wasm/queries" >> "$GITHUB_ENV"
           echo "VV_LICENSE_FILE=$GITHUB_WORKSPACE/artifacts/grammar-wasm/GRAMMAR_LICENSES.md" >> "$GITHUB_ENV"
-          # 拆分子包数（spec C Task 2）：须与 pack-npm.mjs 拆分装箱的实际产出一致——publish 前
-          # 有包数一致性 fail-fast 校验兜底，漂移即 fail 而非静默缺包。当前值 = spec §1.1 全量
-          # 228MB → 预计 5-6 包取 6 的占位（实施期全量集未构建、真实 N 首发时定）：
-          # 首发若 fail-fast 即按实际装箱结果修正此值，npm 侧 Trusted Publisher 逐包配置同步对齐。
+          # 拆分子包数（spec C Task 2）：装箱器保底 6 包（pack-npm.mjs DEFAULT_MIN_SPLIT_PACKS，
+          # FFD 不足时均衡细分补足），上游 wasm 体积收缩不再改本值；容量超限自然加包（>6）
+          # 时 fail-fast 拦截 → 按实际装箱结果上调本值，npm 侧 Trusted Publisher 逐包配置
+          # 同步对齐（v0.1.2 首跑曾以立项估值 6 对实测 5 漂移拦截，保底机制为此引入）。
           # 值源 = workflow 级 env（单一来源，web job 的 VV_GRAMMAR_PACK_COUNT 注入同读）。
           echo "VV_NPM_PACKAGE_COUNT=${VV_NPM_PACKAGE_COUNT}" >> "$GITHUB_ENV"
       # 打包顺序约束（pack-npm 双产物同落 dist-npm）：拆分先行、全量后置——packNpmSplit 的

@@ -24,14 +24,14 @@ import type { HighlightFence } from './types';
  *
  * 与发布链的单一事实源对齐：release.yml 的 `VV_NPM_PACKAGE_NAME` =
  * `${NPM_SCOPE}/vviewer-grammars-full`（NPM_SCOPE 取仓库变量 vars.NPM_SCOPE，缺省
- * @bhxch）；层数 = release.yml 的 `VV_NPM_PACKAGE_COUNT`（当前 5，fail-fast 校验
- * 以实际装箱结果为准——v0.1.2 首跑实测装箱 5 包，6 为拆包机制立项时的估值）。二者的漂移由 tools/release-wiring 的门禁单测锁死
+ * @bhxch）；层数 = release.yml 的 `VV_NPM_PACKAGE_COUNT`（当前 6——装箱器保底 6 包，
+ * FFD 不足时均衡细分补足、容量超限自然加包，fail-fast 校验以实际装箱结果为准）。二者的漂移由 tools/release-wiring 的门禁单测锁死
  * （跨仓读 workflow 文本比对，评审 critical ① 的「无门禁校准」面已补）。
  */
 export const GRAMMAR_PACK_SCOPE = '@bhxch';
 export const GRAMMAR_PACK_NAME = `${GRAMMAR_PACK_SCOPE}/vviewer-grammars-full`;
 /** 拆分子包层数（p1..pN）——与 release.yml 的 VV_NPM_PACKAGE_COUNT 同值。 */
-export const GRAMMAR_PACK_COUNT = 5;
+export const GRAMMAR_PACK_COUNT = 6;
 
 /**
  * 默认 grammar 资产 URL：jsdelivr 拆分子包多基（`|` 分隔，逐基 /grammars/ 结尾——

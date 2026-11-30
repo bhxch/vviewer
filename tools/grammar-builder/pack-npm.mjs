@@ -22,9 +22,12 @@
 // 拆分模式（spec C：jsdelivr 按包 150MB 准入 403 → 体积均衡拆子包 p1..pN，每包 ≤50MB）：
 //   VV_NPM_PACKAGE_NAME=@scope/vviewer-grammars-full VV_NPM_SPLIT=1 \
 //   VV_NPM_PACKAGE_VERSION=0.0.0 VV_NPM_OUT=/tmp/dist-npm node tools/grammar-builder/pack-npm.mjs
-//   （VV_NPM_SPLIT_LIMIT_MB 覆写每包门禁 MB 供测试/演练；缺省 50）
+//   （VV_NPM_SPLIT_LIMIT_MB 覆写每包门禁 MB 供测试/演练；缺省 50；
+//    VV_NPM_SPLIT_MIN_PACKS 覆写保底包数供测试/演练；缺省 6）
 //   子包落 outDir/p1..pN/，包名 `${name}-p${i}`（i 从 1）；语言条目与其 wasm、queries/<lang>/
-//   恒落同一子包（queries 跟随语言所在子包）；装箱 = first-fit-decreasing 体积均衡。
+//   恒落同一子包（queries 跟随语言所在子包）；装箱 = first-fit-decreasing 体积均衡，
+//   产出不足保底包数（缺省 6）时清空重装为「最轻能容包」均衡细分——N 稳定少漂移
+//   （上游 wasm 体积收缩不改三处接线），容量超限自然加包。
 //   门禁两段（spec C 拍板）：①单件前提——单语言载荷（wasm+queries）> 每包门禁即整体抛错
 //   （不产任何包，独占成包照样破镜像站低准入线）；②装箱门禁——每包解包总字节
 //   （wasm+queries+manifest+license+README）≤ 每包门禁，写盘后实走复核。
@@ -47,6 +50,11 @@ export const MANIFEST_ENTRY_BASE = './';
 
 /** 拆分模式每包解包体积门禁缺省：50MB（spec C 2026-11-14 拍板——jsdelivr 150MB 之外镜像站可能限制更低，50MB 留 3 倍余量） */
 export const DEFAULT_PACK_LIMIT_BYTES = 50 * 1024 * 1024;
+
+/** 拆分模式保底包数缺省：6（2026-11-30 拍板——FFD 产出不足 6 包时均衡细分补足至 6，
+ * 上游 wasm 集体积收缩不再引发三处接线随动；容量超限自然加包，届时声明值随之人工上调）。
+ * 与 release.yml 的 VV_NPM_PACKAGE_COUNT 声明值同源对齐（漂移由 CI 装箱 fail-fast 兜底）。 */
+export const DEFAULT_MIN_SPLIT_PACKS = 6;
 
 /** 按 env 解析输入/输出路径（与 build.mjs 的 env 名对齐；main(env) 可注入测试）。
  * licenseFile 支持 VV_LICENSE_FILE 覆写：publish-npm job 不跑 gen（spec F §8），
@@ -269,11 +277,15 @@ export function packNpmSplit({
   repoPkgJson = resolvePathsFrom().repoPkgJson,
   licenseFile = resolvePathsFrom().licenseFile,
   packLimitBytes = DEFAULT_PACK_LIMIT_BYTES,
+  minPacks = DEFAULT_MIN_SPLIT_PACKS,
 }) {
   if (!outDir) throw new Error('packNpmSplit: outDir 必填');
   if (!name || !version) throw new Error('packNpmSplit: name 与 version 必填');
   if (!Number.isFinite(packLimitBytes) || packLimitBytes <= 0) {
     throw new Error(`packNpmSplit: packLimitBytes 非法: ${packLimitBytes}`);
+  }
+  if (!Number.isInteger(minPacks) || minPacks < 1) {
+    throw new Error(`packNpmSplit: minPacks 非法: ${minPacks}`);
   }
   // 只读探测（不写盘——门禁第 1 段预检失败即零产物）
   const { allWasmFiles, manifest, manifestEntries } = probeInputs({ grammarsDir, queriesDir, licenseFile });
@@ -345,6 +357,33 @@ export function packNpmSplit({
       bins.push({ langs: new Set([it.lang]), load: it.load });
     }
   }
+  // 保底包数：FFD 产出不足 minPacks 时清空重装——「最轻能容包」均衡细分补足至
+  // min(minPacks, 语言数)（语言数少于保底数时逐语言成包，声明漂移由 CI 装箱 fail-fast
+  // 兜底）。上游 wasm 集体积收缩时 N 稳定不再改三处接线；容量超限时 FFD 原语义自然加包。
+  // 放置判断与 FFD 同口径（真实构造字节预算），放不下即抛错（fail-fast 不产任何包）。
+  if (bins.length < minPacks) {
+    const target = Math.min(minPacks, items.length);
+    bins.length = 0;
+    for (let i = 0; i < target; i++) bins.push({ langs: new Set(), load: 0 });
+    for (const it of items) {
+      let dest = null;
+      for (const bin of bins) {
+        const trial = new Set(bin.langs);
+        trial.add(it.lang);
+        const total = licenseBytes + readmeBytes + manifestBytesOf(trial) + bin.load + it.load;
+        if (total > packLimitBytes) continue;
+        if (dest === null || bin.load < dest.load) dest = bin;
+      }
+      if (!dest) {
+        throw new Error(
+          `packNpmSplit: 保底 ${target} 包均衡装箱放不下 ${it.lang}（载荷 ${mb(it.load)}）——` +
+            `容量与保底包数矛盾，请下调 VV_NPM_SPLIT_MIN_PACKS 或提高每包门禁`,
+        );
+      }
+      dest.langs.add(it.lang);
+      dest.load += it.load;
+    }
+  }
   // outDir fail-fast（ledger H8 拆分同口径）：根目录已含拆分子包（p* 目录）或单包产物时拒跑——
   // 脚本不清理既有内容，陈旧混包（新旧子包混杂/子包与单包混杂）是最危险的失败形态
   if (fs.existsSync(outDir)) {
@@ -407,7 +446,8 @@ export async function main(env = process.env) {
   }
   const paths = resolvePathsFrom(env);
   // 拆分模式（spec C）：VV_NPM_SPLIT=1 → packNpmSplit 产 outDir/p1..pN 子包集；
-  // VV_NPM_SPLIT_LIMIT_MB 覆写每包门禁 MB（缺省 50）。返回拆分结果数组（逐包 name/contentHash/langs）。
+  // VV_NPM_SPLIT_LIMIT_MB 覆写每包门禁 MB（缺省 50）、VV_NPM_SPLIT_MIN_PACKS 覆写保底
+  // 包数（缺省 6）。返回拆分结果数组（逐包 name/contentHash/langs）。
   if (env.VV_NPM_SPLIT === '1') {
     let packLimitBytes;
     if (env.VV_NPM_SPLIT_LIMIT_MB != null && env.VV_NPM_SPLIT_LIMIT_MB !== '') {
@@ -415,11 +455,18 @@ export async function main(env = process.env) {
       if (!Number.isFinite(mbNum) || mbNum <= 0) throw new Error(`pack-npm: VV_NPM_SPLIT_LIMIT_MB 非法: ${env.VV_NPM_SPLIT_LIMIT_MB}`);
       packLimitBytes = mbNum * 1024 * 1024;
     }
+    let minPacks;
+    if (env.VV_NPM_SPLIT_MIN_PACKS != null && env.VV_NPM_SPLIT_MIN_PACKS !== '') {
+      const mpNum = Number(env.VV_NPM_SPLIT_MIN_PACKS);
+      if (!Number.isInteger(mpNum) || mpNum <= 0) throw new Error(`pack-npm: VV_NPM_SPLIT_MIN_PACKS 非法: ${env.VV_NPM_SPLIT_MIN_PACKS}`);
+      minPacks = mpNum;
+    }
     const results = packNpmSplit({
       ...paths,
       name: env.VV_NPM_PACKAGE_NAME,
       version: env.VV_NPM_PACKAGE_VERSION,
       ...(packLimitBytes !== undefined ? { packLimitBytes } : {}),
+      ...(minPacks !== undefined ? { minPacks } : {}),
     });
     for (const r of results) {
       console.log(

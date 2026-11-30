@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdi
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { packNpm, packNpmSplit, main, NPM_FILES_FIELD, MANIFEST_ENTRY_BASE, DEFAULT_PACK_LIMIT_BYTES } from '../pack-npm.mjs';
+import { packNpm, packNpmSplit, main, NPM_FILES_FIELD, MANIFEST_ENTRY_BASE, DEFAULT_PACK_LIMIT_BYTES, DEFAULT_MIN_SPLIT_PACKS } from '../pack-npm.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
@@ -336,7 +336,7 @@ function fixtureSized(sizes: Record<string, number>) {
   return { dir, grammars, queries, repoPkgJson, licenseFile, outDir: path.join(dir, 'dist-npm') };
 }
 
-const SPLIT_ARGS = (f: ReturnType<typeof fixtureSized>, packLimitBytes?: number) => ({
+const SPLIT_ARGS = (f: ReturnType<typeof fixtureSized>, packLimitBytes?: number, minPacks?: number) => ({
   grammarsDir: f.grammars,
   queriesDir: f.queries,
   outDir: f.outDir,
@@ -345,13 +345,15 @@ const SPLIT_ARGS = (f: ReturnType<typeof fixtureSized>, packLimitBytes?: number)
   repoPkgJson: f.repoPkgJson,
   licenseFile: f.licenseFile,
   ...(packLimitBytes !== undefined ? { packLimitBytes } : {}),
+  // 存量用例传 minPacks:1 = 纯 FFD 语义（永不触发保底细分）；保底语义由专测覆盖
+  ...(minPacks !== undefined ? { minPacks } : {}),
 });
 
-describe('packNpmSplit（拆分模式：FFD 体积均衡装箱，门禁两段语义）', () => {
+describe('packNpmSplit（拆分模式：FFD 装箱 + 保底包数均衡细分，门禁两段语义）', () => {
   it('门禁第 1 段——单件前提：单语言载荷（wasm+queries）> packLimitBytes 整体抛错，不产任何包（{60,30,0.1}MB @40MB）', () => {
     const f = fixtureSized({ langA: 60 * MB, langB: 30 * MB, langC: 100 * 1024 });
     try {
-      expect(() => packNpmSplit(SPLIT_ARGS(f, 40 * MB) as never)).toThrow(/单语言载荷.*langA/);
+      expect(() => packNpmSplit(SPLIT_ARGS(f, 40 * MB, 1) as never)).toThrow(/单语言载荷.*langA/);
       // fail-fast：装箱前预检，未触任何写盘
       expect(existsSync(f.outDir)).toBe(false);
     } finally {
@@ -362,7 +364,7 @@ describe('packNpmSplit（拆分模式：FFD 体积均衡装箱，门禁两段语
   it('门禁第 2 段——装箱门禁 + FFD 均衡：{35,30,0.1}MB @40MB → N=2，每包总字节 ≤ 阈值，成员分布=FFD 真实产出', () => {
     const f = fixtureSized({ langA: 35 * MB, langB: 30 * MB, langC: 100 * 1024 });
     try {
-      const results = packNpmSplit(SPLIT_ARGS(f, 40 * MB) as never) as SplitResult[];
+      const results = packNpmSplit(SPLIT_ARGS(f, 40 * MB, 1) as never) as SplitResult[];
       expect(results).toHaveLength(2);
       // 每包解包总字节 ≤ 阈值——门禁第 2 段全部包逐一断言，无例外（walkOut 实测含 package.json 的保守口径）
       for (const r of results) {
@@ -381,7 +383,7 @@ describe('packNpmSplit（拆分模式：FFD 体积均衡装箱，门禁两段语
   it('每包布局与单包契约同构：manifest 键集==包内 wasm 文件集 + 顶层元数据/base 同源 + 包根条目同单包 + queries 跟随语言所在子包', () => {
     const f = fixtureSized({ langA: 35 * MB, langB: 30 * MB, langC: 100 * 1024 });
     try {
-      const results = packNpmSplit(SPLIT_ARGS(f, 40 * MB) as never) as SplitResult[];
+      const results = packNpmSplit(SPLIT_ARGS(f, 40 * MB, 1) as never) as SplitResult[];
       for (const r of results) {
         // manifest 在 grammars/ 内（与 wasm 同目录布局契约），键集与包内 wasm 文件集一致（dangling 断言，单包先例同源）
         expect(existsSync(path.join(r.outDir, 'grammars', 'manifest.json'))).toBe(true);
@@ -410,14 +412,14 @@ describe('packNpmSplit（拆分模式：FFD 体积均衡装箱，门禁两段语
   it('聚合 hash 稳定：同输入两次运行全包 contentHash 序列逐字节相等；单语言内容变化仅影响其所在包 hash', () => {
     const f = fixtureSized({ langA: 35 * MB, langB: 30 * MB, langC: 100 * 1024 });
     try {
-      const r1 = packNpmSplit(SPLIT_ARGS(f, 40 * MB) as never) as SplitResult[];
+      const r1 = packNpmSplit(SPLIT_ARGS(f, 40 * MB, 1) as never) as SplitResult[];
       rmSync(f.outDir, { recursive: true, force: true });
-      const r2 = packNpmSplit(SPLIT_ARGS(f, 40 * MB) as never) as SplitResult[];
+      const r2 = packNpmSplit(SPLIT_ARGS(f, 40 * MB, 1) as never) as SplitResult[];
       expect(r2.map((x) => x.contentHash)).toEqual(r1.map((x) => x.contentHash));
       // 单语言内容变化（langA=35MB 件 → 包1）：仅其所在包 hash 变
       writeFileSync(path.join(f.grammars, 'langA.wasm'), Buffer.alloc(35 * MB, 2));
       rmSync(f.outDir, { recursive: true, force: true });
-      const r3 = packNpmSplit(SPLIT_ARGS(f, 40 * MB) as never) as SplitResult[];
+      const r3 = packNpmSplit(SPLIT_ARGS(f, 40 * MB, 1) as never) as SplitResult[];
       expect(r3[0].contentHash).not.toBe(r1[0].contentHash);
       expect(r3[1].contentHash).toBe(r1[1].contentHash);
     } finally {
@@ -428,7 +430,7 @@ describe('packNpmSplit（拆分模式：FFD 体积均衡装箱，门禁两段语
   it('包名 p1..pN 连续、版本同 tag；contentHash 落各包 package.json', () => {
     const f = fixtureSized({ langA: 35 * MB, langB: 30 * MB, langC: 100 * 1024 });
     try {
-      const results = packNpmSplit(SPLIT_ARGS(f, 40 * MB) as never) as SplitResult[];
+      const results = packNpmSplit(SPLIT_ARGS(f, 40 * MB, 1) as never) as SplitResult[];
       expect(results.map((r) => r.name)).toEqual(['@scope/vviewer-grammars-full-p1', '@scope/vviewer-grammars-full-p2']);
       for (const r of results) {
         const pkg = JSON.parse(readFileSync(path.join(r.outDir, 'package.json'), 'utf8')) as PkgJson & { contentHash: string };
@@ -446,11 +448,98 @@ describe('packNpmSplit（拆分模式：FFD 体积均衡装箱，门禁两段语
     const f = fixtureSized({ langA: 1024, langB: 1024 });
     try {
       mkdirSync(path.join(f.outDir, 'p1'), { recursive: true });
-      expect(() => packNpmSplit(SPLIT_ARGS(f, 40 * MB) as never)).toThrow(/outDir 非空/);
+      expect(() => packNpmSplit(SPLIT_ARGS(f, 40 * MB, 1) as never)).toThrow(/outDir 非空/);
       const f2 = fixtureSized({ langA: 1024, langB: 1024 });
       mkdirSync(f2.outDir, { recursive: true });
       writeFileSync(path.join(f2.outDir, 'package.json'), '{"stale":true}');
-      expect(() => packNpmSplit(SPLIT_ARGS(f2, 40 * MB) as never)).toThrow(/outDir 非空/);
+      expect(() => packNpmSplit(SPLIT_ARGS(f2, 40 * MB, 1) as never)).toThrow(/outDir 非空/);
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('保底包数（DEFAULT_MIN_SPLIT_PACKS=6）：FFD 产出不足时清空重装为「最轻能容包」均衡细分——8×100KB@1MB → 6 包、分布 [2,2,1,1,1,1]、每包 ≤ 阈值', () => {
+    expect(DEFAULT_MIN_SPLIT_PACKS).toBe(6);
+    const f = fixtureSized(Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`lang${i + 1}`, 100 * 1024])));
+    try {
+      const results = packNpmSplit(SPLIT_ARGS(f, 1 * MB) as never) as SplitResult[];
+      expect(results).toHaveLength(6);
+      // 8 语言均衡细分：载荷同量级时逐个落最轻包 → 前 6 包各 1 件、余 2 件回填最轻的包 1/2
+      expect(results.map((r) => r.langs.length)).toEqual([2, 2, 1, 1, 1, 1]);
+      // 无交叠并集=全集
+      const all = results.flatMap((r) => r.langs).sort();
+      expect(all).toEqual(Array.from({ length: 8 }, (_, i) => `lang${i + 1}`).sort());
+      expect(new Set(all).size).toBe(8);
+      // 每包 ≤ 阈值（与门禁第 2 段同口径实测）
+      for (const r of results) {
+        expect(walkOut(r.outDir).reduce((s, x) => s + x.bytes, 0)).toBeLessThanOrEqual(1 * MB);
+      }
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('语言数少于保底包数时退化为逐语言成包（target=min(minPacks, items)），声明漂移由 CI 装箱 fail-fast 兜底', () => {
+    const f = fixtureSized({ langA: 1024, langB: 1024 });
+    try {
+      const results = packNpmSplit(SPLIT_ARGS(f, 40 * MB) as never) as SplitResult[];
+      expect(results).toHaveLength(2);
+      expect(results.map((r) => r.langs.length)).toEqual([1, 1]);
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('容量超限自然加包：FFD 产出 ≥ minPacks 时保持原装箱不动——7×3MB@4MB、minPacks=6 → 7 包', () => {
+    const f = fixtureSized(Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`lang${i + 1}`, 3 * MB])));
+    try {
+      const results = packNpmSplit(SPLIT_ARGS(f, 4 * MB, 6) as never) as SplitResult[];
+      expect(results).toHaveLength(7);
+      for (const r of results) expect(r.langs).toHaveLength(1);
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('保底均衡装箱放不下即抛错（fail-fast 不产任何包）：单语言 1MB-500B @1MB、minPacks=6 → /保底.*放不下/', () => {
+    const f = fixtureSized({ langA: 1 * MB - 500 });
+    try {
+      expect(() => packNpmSplit(SPLIT_ARGS(f, 1 * MB, 6) as never)).toThrow(/保底.*放不下/);
+      // fail-fast：装配前抛错，未触任何写盘
+      expect(existsSync(f.outDir)).toBe(false);
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('VV_NPM_SPLIT_MIN_PACKS env 覆写：main() 拆分走保底包数，非法值报错', async () => {
+    const f = fixtureSized(Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`lang${i + 1}`, 100 * 1024])));
+    try {
+      const results = (await main({
+        VV_NPM_PACKAGE_NAME: '@scope/vviewer-grammars-full',
+        VV_NPM_PACKAGE_VERSION: '1.2.3',
+        VV_NPM_OUT: f.outDir,
+        VV_GRAMMARS_OUT: f.grammars,
+        VV_QUERIES_DIR: f.queries,
+        VV_NPM_SPLIT: '1',
+        VV_NPM_SPLIT_LIMIT_MB: '1',
+        VV_NPM_SPLIT_MIN_PACKS: '6',
+        VV_LICENSE_FILE: f.licenseFile,
+      })) as SplitResult[];
+      expect(results).toHaveLength(6);
+      // 非法值 fail-fast（env 校验先于装箱，outDir 内容不构成干扰）
+      await expect(
+        main({
+          VV_NPM_PACKAGE_NAME: '@scope/vviewer-grammars-full',
+          VV_NPM_PACKAGE_VERSION: '1.2.3',
+          VV_NPM_OUT: f.outDir,
+          VV_GRAMMARS_OUT: f.grammars,
+          VV_QUERIES_DIR: f.queries,
+          VV_NPM_SPLIT: '1',
+          VV_NPM_SPLIT_MIN_PACKS: '0',
+          VV_LICENSE_FILE: f.licenseFile,
+        }),
+      ).rejects.toThrow(/VV_NPM_SPLIT_MIN_PACKS 非法/);
     } finally {
       rmSync(f.dir, { recursive: true, force: true });
     }
@@ -468,6 +557,8 @@ describe('packNpmSplit（拆分模式：FFD 体积均衡装箱，门禁两段语
         VV_QUERIES_DIR: f.queries,
         VV_NPM_SPLIT: '1',
         VV_NPM_SPLIT_LIMIT_MB: '40',
+        // minPacks 覆写 1 = 纯 FFD 语义（本用例测拆分驱动面，保底细分由专测覆盖）
+        VV_NPM_SPLIT_MIN_PACKS: '1',
         // license 走 env 覆写（同上：生成物不入库，默认路径在干净 clone 缺失）
         VV_LICENSE_FILE: f.licenseFile,
       })) as SplitResult[];
