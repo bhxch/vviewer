@@ -18,8 +18,9 @@
 #           逐包上 npm：清单单一来源 = tools/pack-packages.mjs 的 PACKAGES 常量
 #           （--list 供构建/发布两循环共用）；逐包 tsc emit → 打包
 #           （非 emit 资产复制 + 发布版 package.json + 相对 specifier 补显式扩展名 +
-#           contentHash）→ 内容哈希去重逐包三分支同 publish-npm（零变化跳过复用线上
-#           latest / tag 重跑幂等 / 否则发布）→ npm publish --provenance。render-diagram
+#           contentHash）→ 发布门逐包两分支（同版本已存在→跳过 tag 重跑幂等；否则发布
+#           ——含内容零变化包：依赖钉版恒为发布版本，同 tag 版本须全量在场防依赖图
+#           悬空，v0.1.3 ETARGET 教训）→ npm publish --provenance。render-diagram
 #           第二批：发布前以 rust 链（同 ci.yml web job）跑 gen:svgbob-wasm 出 svgbob
 #           glue 产物；outputs.published 下发已发布 {pkg: version} JSON。scope 门控/
 #           OIDC trusted publishing 形态与 publish-npm 完全一致（npm 侧逐包页配
@@ -426,7 +427,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    # 已发布 {pkg: version} JSON（内容零变化 → 线上 latest；tag 重跑 → 同版本），供
+    # 已发布 {pkg: version} JSON（tag 重跑 → 同版本），供
     # 聚合 release job 消费（needs 收录本 job 后可读）
     outputs:
       published: ${{ steps.gate.outputs.published }}
@@ -480,11 +481,14 @@ jobs:
           # 版本归一与 publish-npm 同法同值（tag v1.2.3 → npm 版本 1.2.3，无 v 前缀）
           export VV_NPM_PACKAGE_VERSION="${GITHUB_REF_NAME#v}"
           node tools/pack-packages.mjs
-      # 内容去重门（逐包三分支，复用 publish-npm gate 语义）：① 本地 contentHash ==
-      # 线上 latest 的 contentHash → 跳过（内容零变化零发包，复用已发布版本）；
-      # ② 同版本已存在于线上 → 跳过（tag 重跑幂等）；③ 否则发布。published JSON 聚合
-      # 各包 resolved version（跳过者取线上 latest/同版本）
-      - name: 内容去重门 + npm publish（逐包，OIDC trusted publishing）
+      # 发布门（逐包两分支）：① 同版本已存在于线上 → 跳过（tag 重跑幂等）；② 否则发布
+      # ——含内容零变化的包。依赖钉版恒为发布版本（pack-packages.mjs mapDependencies
+      # workspace:*→VV_NPM_PACKAGE_VERSION），同 tag 版本必须全量在场，否则依赖图悬空：
+      # v0.1.3 实测 markdown 0.1.3 独发、5 个依赖 0.1.3 缺失 → ETARGET 装机失败
+      # （「内容零变化复用线上 latest」分支因此移除——源码包走 npm 安装非 CDN 直链，
+      # 同内容新版本无缓存面代价；grammar 包无相互依赖，publish-npm 三分支语义不变）。
+      # published JSON 聚合各包 resolved version（跳过者取线上同版本）
+      - name: 发布门 + npm publish（逐包，OIDC trusted publishing）
         id: gate
         env:
           NPM_SCOPE: ${{ vars.NPM_SCOPE }}
@@ -497,13 +501,7 @@ jobs:
           for pkg in $(node tools/pack-packages.mjs --list); do
             DIST="packages/$pkg/dist"
             PKG=$(node -p "require('$GITHUB_WORKSPACE/$DIST/package.json').name")
-            H_NEW=$(node -p "require('$GITHUB_WORKSPACE/$DIST/package.json').contentHash")
-            H_LATEST=$(npm view "$PKG" contentHash 2>/dev/null || true)
-            VER_LATEST=$(npm view "$PKG" version 2>/dev/null || true)
-            if [ -n "$H_LATEST" ] && [ "$H_NEW" = "$H_LATEST" ]; then
-              VER="$VER_LATEST"
-              echo "$pkg: 内容未变化（$H_NEW）：跳过发布，复用已发布版本 $VER"
-            elif npm view "$PKG@$VERSION" version >/dev/null 2>&1; then
+            if npm view "$PKG@$VERSION" version >/dev/null 2>&1; then
               VER="$VERSION"
               echo "$pkg: 同版本已存在：跳过发布（tag 重跑）"
             else
@@ -511,7 +509,7 @@ jobs:
               # publish-npm；npm 侧 Trusted Publisher 须勾选允许 npm publish）
               npm publish "./$DIST" --access public --provenance
               VER="$VERSION"
-              echo "$pkg: 内容变化（$H_NEW ≠ 线上 ${H_LATEST:-无}）：发布 $VER"
+              echo "$pkg: 发布 $VER"
             fi
             PUBLISHED=$(node -p "const j = JSON.parse(process.argv[1]); j['$pkg'] = '$VER'; JSON.stringify(j)" "$PUBLISHED")
           done
