@@ -44,7 +44,7 @@ permissions:
 # 与 packages/vviewer-markdown 的 GRAMMAR_PACK_COUNT 同值（tools/check-release-wiring
 # 门禁跨仓比对：三层口径漂移即红）。
 env:
-  VV_NPM_PACKAGE_COUNT: '6'
+  VV_NPM_PACKAGE_COUNT: '5'
 
 concurrency:
   group: release-${{ github.ref }}
