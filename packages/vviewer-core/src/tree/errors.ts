@@ -31,6 +31,7 @@ export const GIT_ERROR_CODES = [
   'git.rate-limited-gitlab',
   'git.auth-failed-github',
   'git.auth-failed-gitlab',
+  // not-found 必带 params.platform（目录值 {platform} 占位，值取 PLATFORM_LABEL）——漏传渲染保留 '{platform}' 字面
   'git.not-found',
   'git.http-failed-github',
   'git.http-failed-gitlab',
