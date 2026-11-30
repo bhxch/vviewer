@@ -159,7 +159,7 @@ async function stableSignature(page: Page) {
 const TS_SNIPPET = 'const a: number = 1; // c\n';
 
 /** hljs 整文件兜底载体：perl 不在内嵌 grammar 集（b-theme-system THEME-06 同款）。 */
-const PERL_SNIPPET = `# perl 脚本（hljs 兜底）
+const PERL_SNIPPET = `# perl 脚本（.mint 扩展名驱动 hljs 兜底，内容供 hljs auto 采样着色）
 use strict;
 use warnings;
 
@@ -298,8 +298,10 @@ test('THEME-06/2: 9 个 --hljs-* 变量逐项等于主题表取色（tokyonight�
   test.skip(testInfo.project.name !== 'chromium', '跟随 THEME-06 主场景桌面基准（chromium project）');
   test.setTimeout(120_000);
   await page.goto('/');
-  await openDir(page, [{ name: 'theme06.pl', type: 'text/plain', content: PERL_SNIPPET }]);
-  await openFile(page, 'theme06.pl');
+  // .mint 载体（mint 的 grammar 仓不在 build-list，任何自建盘面恒不在清单）驱动
+  // hljs 整文件兜底；内容为 perl 代码，hljs 兜底 auto 采样按内容着色（THEME-06 同款）
+  await openDir(page, [{ name: 'theme06.mint', type: 'text/plain', content: PERL_SNIPPET }]);
+  await openFile(page, 'theme06.mint');
   await expect(page.locator('.vv-statusbar')).toContainText('高亮: hljs 兜底', { timeout: 30_000 });
   await expect(page.locator('.vv-code-pre span[class^="hljs-"]').first()).toBeVisible({
     timeout: 30_000

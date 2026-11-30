@@ -17,7 +17,8 @@ import { setComputePolicy } from './settings-center';
  * 只补缺口分析（2026-10-10）认定未覆盖的面，与既有护栏分工：
  * - HL-01：自动/本地两策略主路径对照 + manifest 门控信息（fix-pwa「BUG-06」用例只断本地单路径）；
  * - HL-01/2：BUG-06 验收 2 后半——缓存就绪后断网打开未开过的同语言文件仍 tree-sitter；
- * - HL-02：hljs 整文件兜底完整验收（BUG-65 已修复转正见文末——CAND-hl-F1 定档编号：
+ * - HL-02：hljs 整文件兜底完整验收（兜底形态现由结构缺席载体族承担——m2 sample.mint /
+ *   OUT-04 / THEME-06；BUG-65 已修复转正见文末——CAND-hl-F1 定档编号：
  *   前端语言首表把 pl 误识为 prolog，hljs 按该语法着色 Perl 源得 0 个 hljs-keyword；
  *   原 HL-02 [CAND-hl-F1] 用例按一缺陷一锚点并入 BUG-65 用例）；
  * - HL-03/2：单行 3MB（行极少字节极大）chunk 边界——既有 HL-03 载体为 4.8 万行规则文本；
@@ -26,11 +27,12 @@ import { setComputePolicy } from './settings-center';
  * - HL-10：bash 载体（此前全 e2e 零 .sh 载体）+ rs/ts/sh 三语言本地矩阵 + 远程对照占位；
  * - HL-11/2：解析期 rAF 帧率观测（既有 HL-11 只断交互 dispatch 耗时）。
  *
- * 构建形态前提（HL-02 依赖）：CI e2e 构建注入 VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/
+ * 构建形态前提（BUG-65 用例依赖）：CI e2e 构建注入 VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/
  * （e2e-prep job 的 build 步，.github/workflows/ci.yml:167-169，假域名 DNS 必败 → CDN 层跳过）；本地 `pnpm build` 未注入时
- * vite define 置空串（apps/web/vite.config.ts:222）→ CDN 层不发起。两种形态下 perl 均不在
- * lite 内嵌集（apps/web/static/grammars/manifest.json 34 项无 perl）→ hljs 兜底。
- * 若本地以可达 CDN 构建，HL-02 会以 tree-sitter 到达而失败——属环境不符，非产品缺陷。
+ * vite define 置空串（apps/web/vite.config.ts:222）→ CDN 层不发起。cxx 全量自建盘面起
+ * perl 在 same-origin 清单（apps/web/static/grammars/manifest.json）→ BUG-65 用例走
+ * tree-sitter 主路径（回归本体是检测语言正确，见文末盘面演进注记）；hljs 整文件兜底
+ * 形态由 sample.mint 等结构缺席载体覆盖（m2.spec / b-code-outline / b-theme-system）。
  * 通道同 m1-m3/b-hl：页面内 File + webkitRelativePath 经 __vvOpenDirImpl 注入（本地 store）。
  */
 
@@ -913,24 +915,24 @@ test('BUG-65: .pl 前端语言首表误识 prolog——hljs 以 prolog 语法着
   // tsAll=0、errorCard=0、hasUseStrict=true；hljs 库直呼交叉验证：
   // highlight(sample.pl,{language:'prolog'}) 得 0/9 与浏览器逐数吻合（证明前端确实按
   // prolog 着色），{language:'perl'} 得 19/50 与文档判据吻合（检测正确即可通过）。
+  // 盘面演进注记（cxx 全量自建 2026-12-01 起）：perl 已入全量清单 → sample.pl 走
+  // tree-sitter 主路径。BUG-65 的回归本体是「检测语言正确」（pl→perl 而非 prolog），
+  // 引擎断言随盘面翻转为 ts-* 到达；hljs 整文件兜底形态改由结构缺席载体覆盖
+  // （m2 sample.mint / b-code-outline OUT-04 lang.mint / b-theme-system THEME-06
+  // theme06.mint——mint 的 grammar 仓不在 build-list，任何自建盘面恒无 wasm）。
   test.setTimeout(60_000);
   await page.goto('/');
   await openDir(page, [{ name: 'sample.pl', type: 'text/plain', content: SAMPLE_PL }]);
   await openFile(page, 'sample.pl');
 
-  // 场景判据原强度：hljs 以 perl 语法着色——keyword 捕获到达（报告实测 19 个，量级随
-  // hljs 版本漂移不作硬编码；缺陷态 prolog 语法 0 个）
-  await expect(page.locator('.vv-code-pre span.hljs-keyword').first()).toBeVisible({
+  // 场景判据（引擎面随盘面）：tree-sitter perl 主路径着色到达
+  await expect(page.locator('.vv-code-pre span[class^="ts-"]').first()).toBeVisible({
     timeout: 20_000
   });
-  const hljsTotal = await page.locator('.vv-code-pre span[class^="hljs-"]').count();
-  expect(hljsTotal).toBeGreaterThan(0);
   // BUG-65 专项判据：语言标注正确——「语言: perl」且不再出现 prolog（缺陷态 prolog）
   await expect(page.locator('.vv-statusbar')).toContainText('语言: perl', { timeout: 20_000 });
   await expect(page.locator('.vv-statusbar')).not.toContainText('prolog');
-  await expect(page.locator('.vv-statusbar')).toContainText('高亮: hljs 兜底', { timeout: 20_000 });
-  // 主路径未介入：零 ts-* span（引擎可分辨）
-  await expect(page.locator('.vv-code-pre span[class^="ts-"]')).toHaveCount(0);
+  await expect(page.locator('.vv-statusbar')).toContainText('高亮: tree-sitter', { timeout: 20_000 });
   // 验收③：无错误卡片/提示浮层 + 内容真实渲染
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
   await expect(page.locator('.vv-code-pre')).toContainText('use strict');

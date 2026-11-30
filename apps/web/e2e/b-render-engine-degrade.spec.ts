@@ -17,7 +17,7 @@ import { setComputePolicy } from './settings-center';
  *
  * 场景清单（与 docs/e2e/render-engine-degrade.md §2 一一对应）：
  * - ENG-RM-01：本地清单外语言 + 远程 compute 可用 → 走远程 tree-sitter，
- *   状态栏出 no-grammar-remote 注记（「语言 sql 本地无 grammar，已用远程 tree-sitter」）。
+ *   状态栏出 no-grammar-remote 注记（「语言 cabal 本地无 grammar，已用远程 tree-sitter」）。
  * - ENG-RM-02：>2MB 远程文件走窗口流式（lazy chunk）——文件读通道按 Range 返 206 切片，
  *   compute/highlight 按 body.range 回 baseLine（区间基准），滚到第 200 行后
  *   chunk(startLine=200) 仍走远程 tree-sitter（零回落 hljs）。
@@ -99,14 +99,17 @@ import { setComputePolicy } from './settings-center';
  *   settings-center 的 setComputePolicy 对同值 select 会因草稿未脏而使「应用」钮保持
  *   disabled（SettingsCenter.svelte:370 canApply=dirty），点击必超时——故 auto 面靠默认
  *   生效，local/remote 面才经 setComputePolicy（真实变更 → 草稿脏 → 应用可点）。
- * - 语言选型以 CI e2e 口径为准：ci.yml:190 的同源清单只含 11 语言
- *   （javascript/typescript/bash/html/css/json/python/rust/java/yaml/ocaml），
- *   本地开发树是 34 条全量——所选语言（python/bash 在集内，sql/haskell 不在集内）
- *   两口径同真，且全篇不做依赖清单语言总数的断言。
+ * - 语言选型与盘面选择面解耦（cxx 全量自建 2026-12-01 起，本地盘面为 296 语言全量，
+ *   CI e2e 口径 ci.yml:190 为 11 语言最小集）：清单外前提由「结构缺席」语言构造——
+ *   cabal/mint 在 languages.json 在册但其 grammar 仓不在 grammar-builder build-list，
+ *   任何自建盘面恒不在清单；清单内前提用 python/bash（两口径同真），全篇不做依赖
+ *   清单语言总数的断言。（原载体 sql/haskell 在全量盘面已入清单，前提失效。）
  */
 
 const PY_SRC = 'def greet(name):\n    return f"hello {name}"\n\n\ngreet("vviewer")\n';
 
+// cabal 载体内容沿用 SQL 形态文本：远程应答区间为合成值（与内容无关），断言定点
+// [0,6)='SELECT'，扩展名 .cabal 才是清单外语义的驱动面
 const SQL_SRC = 'SELECT id, name FROM users WHERE id = 42;\n';
 
 const SH_SRC = '#!/bin/sh\nif [ -f "data.txt" ]; then\n  echo "hello vviewer"\nfi\n';
@@ -352,23 +355,24 @@ async function startMiniServer(opts: MiniServerOptions): Promise<MiniServer> {
   };
 }
 
-/** 假服务器文件表：sql（清单外，服务端宣告）、py（清单内）、run.sh（X-VV-Lang: sh 别名） */
+/** 假服务器文件表：cabal（清单外·结构缺席，服务端宣告）、py（清单内）、run.sh（X-VV-Lang: sh 别名） */
 const SERVER_FILES: Record<string, MiniFile> = {
-  'query.sql': { body: SQL_SRC },
+  'query.cabal': { body: SQL_SRC },
   'query.py': { body: PY_SRC },
   'query2.py': { body: PY_SRC },
   'run.sh': { body: SH_SRC, headers: { 'X-VV-Lang': 'sh' } }
 };
 
 /**
- * >2MB 的 .sql 夹具（ENG-RM-02）：40 000 行 × 64B = 2 560 000B ≈ 2.44MiB >
+ * >2MB 的 .cabal 载体夹具（ENG-RM-02）：40 000 行 × 64B = 2 560 000B ≈ 2.44MiB >
  * TREE_SITTER_MAX_BYTES（2MiB，packages/vviewer-render-text/src/code/strategy.ts:89）
  * → 走窗口流式（lazy chunk）路径而非整文件 tree-sitter 路径。
  * 程序生成（不把 2.5MB 字面量写进 spec）；每行首词恒为 SELECT —— 远程应答的区间
  * [0,6) 恰覆盖 chunk 首行首词（capture 'keyword' → span.ts-keyword），故任意
  * chunk（含 startLine=200 的那个）的首行着色形态一致，断言可定点到具体行号。
+ * 内容沿用 SQL 形态文本（区间合成与语法无关）；清单外语义由 .cabal 扩展名驱动。
  */
-function buildBigSql(rows: number): string {
+function buildBigCabal(rows: number): string {
   const head = 'SELECT id, name FROM users WHERE id = 42; -- ';
   const line = `${head}${'x'.repeat(63 - head.length)}\n`; // 恰 64B/行（含换行）
   return line.repeat(rows);
@@ -380,7 +384,7 @@ async function connectMini(page: Page, fake: MiniServer): Promise<void> {
   await menuConnectServer(page);
   await page.getByLabel('服务器地址').fill(fake.base);
   await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.locator('.vv-tree-row', { hasText: 'query.sql' })).toHaveCount(1, {
+  await expect(page.locator('.vv-tree-row', { hasText: 'query.cabal' })).toHaveCount(1, {
     timeout: 20_000
   });
 }
@@ -436,7 +440,7 @@ test('ENG-RM-01：本地清单外语言 + 远程 compute 可用 → 走远程 tr
   test.setTimeout(120_000);
   const fake = await startMiniServer({
     capabilities: ['file-server', 'compute'],
-    computeLanguages: ['sql'],
+    computeLanguages: ['cabal'],
     files: SERVER_FILES,
     highlightMode: 'ok'
   });
@@ -447,22 +451,22 @@ test('ENG-RM-01：本地清单外语言 + 远程 compute 可用 → 走远程 tr
     // （清单未就绪时 grammarTableHas fail-open=true → 不注记，grammarLayers.ts:40-48）
     await openCodeFile(page, 'query.py', 'def greet');
     await waitTreeSitter(page);
-    // 目标：sql（清单外 + 服务端已宣告）→ 裁决走远程 tree-sitter
-    await openCodeFile(page, 'query.sql', 'SELECT');
+    // 目标：cabal（清单外·结构缺席 + 服务端已宣告）→ 裁决走远程 tree-sitter
+    await openCodeFile(page, 'query.cabal', 'SELECT');
     await waitTreeSitter(page);
     await expect(page.locator('.vv-code-pre span[class^="hljs-"]')).toHaveCount(0);
     await expect(page.locator('.vv-statusbar')).toContainText('高亮: tree-sitter', { timeout: 20_000 });
     await expect(page.locator('.vv-statusbar')).toContainText('执行: 远程', { timeout: 20_000 });
     await expect(page.locator('.vv-status-engine-note')).toHaveText(
-      '语言 sql 本地无 grammar，已用远程 tree-sitter',
+      '语言 cabal 本地无 grammar，已用远程 tree-sitter',
       { timeout: 20_000 }
     );
     // 降级非失败：不落错误卡
     await expect(page.locator('.vv-error-card')).toHaveCount(0);
-    // 远程端点恰 1 次且 lang 串为 sql（remoteHighlight 的 body {path,lang}）
+    // 远程端点恰 1 次且 lang 串为 cabal（remoteHighlight 的 body {path,lang}）
     expect(fake.highlightRequests.length).toBe(1);
-    expect(fake.highlightRequests[0]?.lang).toBe('sql');
-    expect(fake.highlightRequests[0]?.path).toBe('query.sql');
+    expect(fake.highlightRequests[0]?.lang).toBe('cabal');
+    expect(fake.highlightRequests[0]?.path).toBe('query.cabal');
   } finally {
     await fake.close();
   }
@@ -488,8 +492,8 @@ test('ENG-RM-02：>2MB 远程文件懒 chunk 路由——文件读通道 206 切
   const BIG_ROWS = 40_000; // 40 000 × 64B = 2 560 000B > 2MiB（TREE_SITTER_MAX_BYTES）
   const fake = await startMiniServer({
     capabilities: ['file-server', 'compute'],
-    computeLanguages: ['sql'],
-    files: { ...SERVER_FILES, 'big.sql': { body: buildBigSql(BIG_ROWS) } },
+    computeLanguages: ['cabal'],
+    files: { ...SERVER_FILES, 'big.cabal': { body: buildBigCabal(BIG_ROWS) } },
     highlightMode: 'ok'
   });
   try {
@@ -499,9 +503,9 @@ test('ENG-RM-02：>2MB 远程文件懒 chunk 路由——文件读通道 206 切
     // （清单未就绪时 grammarTableHas fail-open=true → 注记与判定全失真）
     await openCodeFile(page, 'query.py', 'def greet');
     await waitTreeSitter(page);
-    // 打开 >2MB 的 big.sql → 窗口流式路径（code/index.ts:102-105 size>2MB → 窗口）
-    await openFile(page, 'big.sql');
-    await expect(page.locator('.vv-tab.active', { hasText: 'big.sql' })).toBeVisible({
+    // 打开 >2MB 的 big.cabal → 窗口流式路径（code/index.ts:102-105 size>2MB → 窗口）
+    await openFile(page, 'big.cabal');
+    await expect(page.locator('.vv-tab.active', { hasText: 'big.cabal' })).toBeVisible({
       timeout: 20_000
     });
     const pre = page.locator('.vv-code-pre');
@@ -524,10 +528,10 @@ test('ENG-RM-02：>2MB 远程文件懒 chunk 路由——文件读通道 206 切
     });
     // 零回落 hljs：整页无行级 hljs 兜底产物（baseLine 错回 0 即此面翻红）
     await expect(pre.locator('span[class^="hljs-"]')).toHaveCount(0);
-    // 状态栏：执行位置 = 远程；注记 = 语言 sql 本地无 grammar，已用远程 tree-sitter
+    // 状态栏：执行位置 = 远程；注记 = 语言 cabal 本地无 grammar，已用远程 tree-sitter
     await expect(page.locator('.vv-statusbar')).toContainText('执行: 远程', { timeout: 20_000 });
     await expect(page.locator('.vv-status-engine-note')).toHaveText(
-      '语言 sql 本地无 grammar，已用远程 tree-sitter',
+      '语言 cabal 本地无 grammar，已用远程 tree-sitter',
       { timeout: 20_000 }
     );
     // 降级非失败：不落错误卡
@@ -540,11 +544,11 @@ test('ENG-RM-02：>2MB 远程文件懒 chunk 路由——文件读通道 206 切
     expect(fake.fileReads.filter((r) => r.status === 206).length).toBeGreaterThan(0);
     // 大文件（>2MB 窗口流式路径）的读：每次都是 206 窗——「内存有界」属性的
     // 承重断言（整量 200 读 = 整文件拉取回归）
-    const bigReads = fake.fileReads.filter((r) => r.path === 'big.sql');
+    const bigReads = fake.fileReads.filter((r) => r.path === 'big.cabal');
     expect(bigReads.length).toBeGreaterThan(0);
     expect(
       bigReads.filter((r) => r.status === 200),
-      'big.sql 出现 200 全量读（>2MB 窗口流式退化为整文件拉取）'
+      'big.cabal 出现 200 全量读（>2MB 窗口流式退化为整文件拉取）'
     ).toEqual([]);
     expect(
       fake.fileReads.filter((r) => r.status === 200),
@@ -571,7 +575,7 @@ test('ENG-RF-01：显式 remote 策略下远程高亮失败 → 如实错误卡�
   test.setTimeout(120_000);
   const fake = await startMiniServer({
     capabilities: ['file-server', 'compute'],
-    computeLanguages: ['sql'],
+    computeLanguages: ['cabal'],
     files: SERVER_FILES,
     highlightMode: 'error'
   });
@@ -584,8 +588,8 @@ test('ENG-RF-01：显式 remote 策略下远程高亮失败 → 如实错误卡�
     // 切显式 remote 策略（真实变更 → 设置中心草稿脏 → 应用可点）
     await setComputePolicy(page, 'remote');
     // 失败面：错误卡会 replaceChildren 掉 .vv-code-pre，故此处不等 pre 内容
-    await openFile(page, 'query.sql');
-    await expect(page.locator('.vv-tab.active', { hasText: 'query.sql' })).toBeVisible({
+    await openFile(page, 'query.cabal');
+    await expect(page.locator('.vv-tab.active', { hasText: 'query.cabal' })).toBeVisible({
       timeout: 20_000
     });
     // 真失败：RemoteComputeError → 错误卡（服务端错误信息在场）
@@ -613,7 +617,7 @@ test('ENG-RF-02：auto 策略远程失败回退本地、本地亦无 grammar →
   test.setTimeout(120_000);
   const fake = await startMiniServer({
     capabilities: ['file-server', 'compute'],
-    computeLanguages: ['sql'],
+    computeLanguages: ['cabal'],
     files: SERVER_FILES,
     highlightMode: 'error'
   });
@@ -623,15 +627,15 @@ test('ENG-RF-02：auto 策略远程失败回退本地、本地亦无 grammar →
     // 清单预热（auto 默认策略）
     await openCodeFile(page, 'query.py', 'def greet');
     await waitTreeSitter(page);
-    // sql：远程失败 → auto 回退本地 → 本地清单亦无 grammar → hljs 兜底
-    await openCodeFile(page, 'query.sql', 'SELECT');
+    // cabal：远程失败 → auto 回退本地 → 本地清单亦无 grammar（结构缺席）→ hljs 兜底
+    await openCodeFile(page, 'query.cabal', 'SELECT');
     await expect
       .poll(() => page.locator('.vv-code-pre span[class^="hljs-"]').count(), { timeout: 30_000 })
       .toBeGreaterThan(0);
     await expect(page.locator('.vv-code-pre span[class^="ts-"]')).toHaveCount(0);
     await expect(page.locator('.vv-statusbar')).toContainText('高亮: hljs', { timeout: 20_000 });
     await expect(page.locator('.vv-status-engine-note')).toHaveText(
-      '语言 sql 无 tree-sitter grammar（当前资源清单），已用 hljs 兜底',
+      '语言 cabal 无 tree-sitter grammar（当前资源清单），已用 hljs 兜底',
       { timeout: 20_000 }
     );
     // 降级非失败：不落错误卡
@@ -696,10 +700,10 @@ test('ENG-MP-01：MetaPanel 语言候选「有 grammar 前置」排序——清�
   expect(rest.length).toBeGreaterThan(0);
   // 分组语义 [..grammarFirst,..rest]：清单内语言构成序列前缀
   expect(seq).toEqual([...grammarFirst, ...rest]);
-  // 反向判据：未实现分组时 haskell（清单外）会先于 rust（清单内）
+  // 反向判据：未实现分组时 mint（清单外·结构缺席）会先于 rust（清单内）
   expect(seq).toContain('rust');
-  expect(seq).toContain('haskell');
-  expect(seq.indexOf('rust')).toBeLessThan(seq.indexOf('haskell'));
+  expect(seq).toContain('mint');
+  expect(seq.indexOf('rust')).toBeLessThan(seq.indexOf('mint'));
 });
 
 // ---------------------------------------------------------------- ENG-PC-01
@@ -710,7 +714,7 @@ test('ENG-PC-01：compute policy=local → 远程端点零请求（裁决的策�
     capabilities: ['file-server', 'compute'],
     // python 亦在宣告集合内：本条只由策略门短路（宣告集合门若同时短路，
     // 本条与 ENG-AD-01 不可区分——策略门失效亦零请求 → 恒真断言）
-    computeLanguages: ['sql', 'python'],
+    computeLanguages: ['cabal', 'python'],
     files: SERVER_FILES,
     highlightMode: 'ok'
   });
@@ -740,7 +744,7 @@ test('ENG-AD-01：auto 策略 + 语言不在服务端 computeLanguages 宣告集
   test.setTimeout(120_000);
   const fake = await startMiniServer({
     capabilities: ['file-server', 'compute'],
-    computeLanguages: ['sql'],
+    computeLanguages: ['cabal'],
     files: SERVER_FILES,
     highlightMode: 'ok'
   });
@@ -769,7 +773,7 @@ test('ENG-AL-01：grammar 清单的别名命中——lang 串取别名本身（s
   test.setTimeout(120_000);
   const fake = await startMiniServer({
     capabilities: ['file-server', 'compute'],
-    computeLanguages: ['sql'],
+    computeLanguages: ['cabal'],
     files: SERVER_FILES,
     highlightMode: 'ok'
   });
@@ -808,7 +812,7 @@ test('ENG-SP-01：来源无服务端 path（本地注入文件）→ 裁决恒�
   test.setTimeout(120_000);
   const fake = await startMiniServer({
     capabilities: ['file-server', 'compute'],
-    computeLanguages: ['sql', 'python'],
+    computeLanguages: ['cabal', 'python'],
     files: SERVER_FILES,
     highlightMode: 'ok'
   });

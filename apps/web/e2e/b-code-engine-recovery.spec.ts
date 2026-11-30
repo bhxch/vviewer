@@ -21,8 +21,9 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * 装置先例（不新造，计划 Global Constraints）：
  * - 目录注入 __vvOpenDirImpl / fill+blur 提交（b-override-lang LANG-01 装置同款）；
  * - MetaPanel 打开方式切换 .meta-openwith selectOption（t-open-with OPEN-06 同款）；
- * - 清单判定基准 = same-origin lite manifest（34 语言，rg 实查无 haskell / 有 rust、
- *   python）；e2e 构建单基 CDN 注入 cdn.grammars.test 恒失败为既有噪音。
+ * - 清单判定基准 = same-origin manifest（本地开发树为全量自建 296 语言；清单外前提由
+ *   「结构缺席」语言构造——mint 的 grammar 仓不在 build-list，任何自建盘面恒缺席）；
+ *   e2e 构建单基 CDN 注入 cdn.grammars.test 恒失败为既有噪音。
  * - worker 构建产物 _app/immutable 深层 ts-worker-&#60;hash&#62;.js（route glob
  *   「双星 + /ts-worker*」匹配，块注释内避写通配符防提前闭合）。
  *
@@ -164,13 +165,15 @@ test('ENG-N1 清单外语言 setLang → hljs 兜底 + 状态栏降级注记可�
   // 前置对照（LANG-01 同款）：.txt 无语言检测 → lang null → hljs 自动兜底，ts-* 恒 0
   await expect(page.locator('.vv-code-pre span[class^="ts-"]')).toHaveCount(0);
   await openRightIfNarrow(page);
-  // haskell：languages.json 候选（datalist 301 名），lite manifest 34 语言不含（rg 实查）
-  await setLang(page, 'haskell');
+  // mint：languages.json 候选（datalist 全集），且其 grammar 仓不在 build-list——
+  // 任何自建盘面（CI 最小集 / lite / 全量 296）恒不在清单，「清单外」前提与盘面选择面解耦
+  // （原载体 haskell 在全量自建盘面已入清单，前提失效）
+  await setLang(page, 'mint');
   // 清单感知门（T2）：跳过 doomed worker 往返 → hljs 兜底 + 结构化注记经 getMeta
   // engineNote → 250ms 轮询上行 → 状态栏被动文本段可见（含语言名）
   const note = page.locator('.vv-status-engine-note');
   await expect.poll(() => note.count(), { timeout: 30_000 }).toBeGreaterThan(0);
-  await expect(note).toContainText('haskell');
+  await expect(note).toContainText('mint');
   // 降级非失败（spec 反目标边缘）：不进错误卡；引擎面 hljs 兜底（ts-* 恒 0）
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
   await expect(page.locator('.vv-code-pre span[class^="ts-"]')).toHaveCount(0);

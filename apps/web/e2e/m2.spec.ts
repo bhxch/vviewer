@@ -17,7 +17,7 @@ interface FilePayload {
 const SAMPLES: FilePayload[] = [
   { name: 'sample.ts', type: 'text/plain' },
   { name: 'sample.rs', type: 'text/plain' },
-  { name: 'sample.pl', type: 'text/plain' },
+  { name: 'sample.mint', type: 'text/plain' },
   { name: 'sample.md', type: 'text/markdown' }
 ].map((f) => ({ ...f, b64: readFileSync(`${samples}/${f.name}`).toString('base64') }));
 
@@ -101,13 +101,15 @@ test('sample.ts 走 tree-sitter 主路径（ts-* span），切换代码主题零
   expect(after.sameNode).toBe(true); // 同一 DOM 节点：零重解析
 });
 
-test('sample.pl（lite 集未内嵌 grammar）自动降级 hljs 整文件', async ({ page }) => {
+test('sample.mint（自建盘面恒无 grammar）自动降级 hljs 整文件', async ({ page }) => {
   await page.goto('/');
   await openDir(page, SAMPLES);
 
-  // perl 有 helix 查询但不在内嵌集（grammars 由 gen:grammars 按需生成，CI 最小集不含 perl）
-  // → 引擎无 grammar 报错 → hljs 兜底
-  await openFile(page, 'sample.pl');
+  // mint 在 languages.json 在册（.mint 扩展名检测 mint），但其 grammar 仓不在
+  // build-list——任何自建盘面（CI 最小集 / lite / 全量 296）恒无 mint wasm
+  // → 引擎无 grammar 报错 → hljs 兜底（原 sample.pl 载体的 perl 在全量盘面已入清单，
+  // 前提失效；内容沿用 perl 脚本，hljs 兜底 auto 采样按内容着色）
+  await openFile(page, 'sample.mint');
   const hljsSpans = page.locator('.vv-code-pre span[class^="hljs-"]');
   await expect(hljsSpans.first()).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('.vv-code-pre span[class^="ts-"]')).toHaveCount(0);

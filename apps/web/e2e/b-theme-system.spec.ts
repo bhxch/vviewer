@@ -22,7 +22,7 @@ const RUST_SNIPPET = 'fn main() {\n    let x = 42;\n    println!("hello {}", x);
 
 /** THEME-06 载体：perl 源码。prolog/perl 均不在内嵌 grammar 集（apps/web/static/grammars
  * 为 lite 子集）→ hljs 整文件兜底——阶段 4 后视口 hljs-* span 的唯一真实消费路径 */
-const PERL_SNIPPET = `# THEME-06 载体：perl 脚本（hljs 兜底）
+const PERL_SNIPPET = `# THEME-06 载体：perl 脚本（.mint 扩展名驱动 hljs 兜底，内容供 hljs auto 采样着色）
 use strict;
 use warnings;
 
@@ -297,9 +297,11 @@ test('THEME-06：hljs 整文件兜底路径 9 个 --hljs-* 变量全量跟随 + 
   await page.goto('/');
   // 阶段 4 改写：hljs-block 分块路径已退役，>2MB 走 lazy chunk（tree-sitter 质量）。
   // 视口 hljs-* span 的消费路径收窄为「≤2MB 且无内嵌 grammar」的整文件兜底——
-  // .pl 载体（detectLanguage('pl')→prolog，不在内嵌集）正是 m2 sample.pl 同款降级链
-  await openDir(page, [{ name: 'theme06.pl', type: 'text/plain', content: PERL_SNIPPET }]);
-  await openFile(page, 'theme06.pl');
+  // .mint 载体（mint 的 grammar 仓不在 build-list，任何自建盘面恒不在清单）正是
+  // hljs 整文件兜底降级链；内容仍为 perl 代码，hljs 兜底 auto 采样按内容着色
+  // （原 .pl 载体在全量自建盘面 perl 已入清单，走 tree-sitter 主路径，前提失效）
+  await openDir(page, [{ name: 'theme06.mint', type: 'text/plain', content: PERL_SNIPPET }]);
+  await openFile(page, 'theme06.mint');
   await expect(page.locator('.vv-statusbar')).toContainText('高亮: hljs 兜底', { timeout: 30_000 });
   await expect(page.locator('.vv-code-pre span[class^="hljs-"]').first()).toBeVisible({
     timeout: 30_000

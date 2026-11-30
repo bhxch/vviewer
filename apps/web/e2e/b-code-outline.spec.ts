@@ -15,10 +15,10 @@ import { ensureRightDrawer } from './drawer';
  *   reference.call；typescript tags.scm（inherits _typescript）= function/method 签名面
  *   + interface_declaration/abstract_class/module + reference.type——ts 实现体
  *   （function_declaration/method_definition）不在捕获内，接口签名面即 API 面（T1 实测）；
- *   ocaml 有 wasm（static/grammars 34 语集）但 queries/ocaml/ 无 tags.scm → 真实
+ *   ocaml 有 wasm（static/grammars 盘面集）但 queries/ocaml/ 无 tags.scm → 真实
  *   tree-sitter parse 路径零大纲（OUT-05 的「无 tags 语言」载体——spec F 后资产树来自
  *   helix-pin master@49986e6 整树直拉，ocaml/tags.scm 真网仍 404（Errata ⑥ 探针）+ 盘面
- *   实证缺盘，载体不变）；perl（.pl）无 wasm
+ *   实证缺盘，载体不变）；mint（.mint）grammar 仓不在 build-list——任何自建盘面恒无 wasm
  *   → hljs 兜底路径（OUT-04 的降级载体）；javascript tags.scm = 具名 function_expression /
  *   function_declaration / class / method 等 definition.* + reference.call（锚整个
  *   call_expression，调用实参内的具名函数表达式即「被过滤 ref 内存活 def」——OUT-12 载体）。
@@ -47,7 +47,7 @@ import { ensureRightDrawer } from './drawer';
  * 注入通道：injectDir（b-markdown-html-docs-helpers，__vvOpenDirImpl + webkitRelativePath，
  * 纯前端本地管线）；3MB 载体按 HL-03 先例页内构造（免大参数跨 evaluate 拷贝）。
  * e2e 语法层：VV_GRAMMAR_CDN=cdn.grammars.test 被 mock 空清单（build:e2e 注入），
- * grammar 走同源 static/grammars 层——34 语 wasm 可用性与上文「语言资产实况」互为前提。
+ * grammar 走同源 static/grammars 层——盘面 wasm 可用性与上文「语言资产实况」互为前提。
  * m3/b-markdown-html-docs-md07-09 的 markdown TOC 既有锚为 OUT 域回归网（定向同跑，
  * 目录视图默认落位语义下 nav.toc 照常渲染），本 spec 不重复断言。
  */
@@ -327,10 +327,12 @@ test('OUT-04 · >2MB 窗口路径与 hljs 兜底路径均不出大纲（鸭子�
   await expect(page.locator('.vv-right-switch')).toHaveCount(0);
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
 
-  // hljs 兜底路径（.pl → perl：languages.json 在册、34 语 wasm 集无 → tree-sitter
-  // 不入主路径，Task 2 契约 hljs 分支不投递 outline）：无切换器纯属性
-  await injectDir(page, [{ name: 'lang.pl', content: 'sub greet {\n    return "hi";\n}\n' }]);
-  await openTreeFile(page, 'lang.pl');
+  // hljs 兜底路径（.mint → mint：languages.json 在册、grammar 仓不在 build-list，任何
+  // 自建盘面恒无 wasm → tree-sitter 不入主路径，Task 2 契约 hljs 分支不投递 outline；
+  // 内容仍为 perl 代码——hljs 兜底 auto 采样检测按内容着色，与载体扩展名解耦）：
+  // 无切换器纯属性
+  await injectDir(page, [{ name: 'lang.mint', content: 'sub greet {\n    return "hi";\n}\n' }]);
+  await openTreeFile(page, 'lang.mint');
   await expect(page.locator('.vv-statusbar')).toContainText('高亮: hljs 兜底', { timeout: 30_000 });
   await page.waitForTimeout(1_200);
   await expect(page.locator('.vv-right-switch')).toHaveCount(0);
