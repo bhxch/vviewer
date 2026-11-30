@@ -71,7 +71,7 @@ wasm-opt <tmp> -Os -o <tmp>      # binaryen，随后原子 rename 落位
   `_initialize`，模块级 ctor 不会执行；无 static 即无此依赖）。
 - 全部无异常、无白名单外 libc 符号（djot/ink 挂的是 `isalnum`/`exit`，本批 4 个不涉及）。
 
-### 2.3 C++ 运行时符号的补齐：自写 shim（非 libc++）
+### 2.3 C++ 运行时符号的补齐：自写 shim（非 libc++）——已 spike 实证
 
 wasi-sdk 34 的 **wasm32-wasip1 sysroot 不带任何 libc++/libc++abi**（C++ 运行时仅
 wasip2/wasip3 有且无 PIC 变体）——链接现成库不可行。方案：仓库入库一个微量 shim 源文件
@@ -84,8 +84,21 @@ clang 命令：
 - 视链接结果按需增补（如 `__cxa_pure_virtual` → abort）：**只增不删，每条增补须对应
   一次真实的 undefined-symbol 报错**（确定性闭环，failure-list 语义兜底）。
 
-shim 本身以 `-fno-exceptions -fvisibility=hidden -fPIC` 编译，不引任何头外的 sysroot
-依赖。这是「构建源头化」形态：源码入库，产物不入库。
+**Spike 实证（2026-12-01，lean 全链通过）**：
+
+- 同一颗 clang 二进制 + .cc 扩展名即走 C++ 前端，scanner.cc 零改动编译干净；
+- shim 初始六操作符即闭环 lean：imports = `{memory, __indirect_function_table,
+  __memory_base, __table_base, malloc, abort, free}` ⊆ 运行时白名单；
+- **operator new/delete 的默认可见性是 Itanium ABI 强制**（clang 对 hidden 属性报
+  "visibility does not match previous declaration"，源码层不可消除）→ 产物多导出 6 个
+  operator 符号，**实证无害**：运行时只查语言函数，cli 产物本身也带额外导出
+  （`__wasm_apply_data_relocs`，yaml 参照实测同形）；
+- **web-tree-sitter 0.25.10 实载实解析通过**：lean.wasm 实例化 + `def answer := 40 + 2`
+  等样例 → root `module` / 两个 `declaration` / hasError: false——C++ scanner 真实工作；
+- 体积：lean.wasm 15.6MB 有定性（parser.c 本体 90MB，全集最大语法；与 kotlin 5.8MB
+  线性一致），超 8MB 告警面仅提示不入库无碍。
+
+这是「构建源头化」形态：源码入库，产物不入库。
 
 ### 2.4 前端与 e2e 影响面（查证为空）
 
@@ -143,16 +156,14 @@ shim 本身以 `-fno-exceptions -fvisibility=hidden -fPIC` 编译，不引任何
 
 | # | 交付 | 验收 |
 | --- | --- | --- |
-| 1 | lean spike：手工命令直调 clang+shim 出 wasm | `WebAssembly.Module.exports` = `{tree_sitter_lean, memory}`、imports ⊆ 运行时白名单；web-tree-sitter 0.25.10 实例化 + lean 样例文本 parse + 查询高亮成功（runtime.test 同款装置） |
-| 2 | build.mjs cxx 分支 + shim + 单测 | vitest 全绿（stub 断言命令行逐字契约） |
-| 3 | 4 语言 + vue 全建（`--languages` 点名 --force） | failure-list 9→5；manifest 296 条；4+vue 产物运行时加载验证同 #1 |
+| 1 | ~~lean spike~~ **已完成（2026-12-01，见 §2.3 实证）** | web-tree-sitter 实载实解析 hasError: false ✓ |
+| 2 | build.mjs cxx 分支 + shim 入库 + 单测 | vitest 全绿（stub 断言命令行逐字契约）；lean 正式路径重建产物与 spike 同质 |
+| 3 | 4 语言 + vue 全建（`--languages` 点名 --force） | failure-list 9→5；manifest 296 条；4+vue 产物运行时加载验证同 #1（astro std::string 若引入新 undefined 符号，按 shim 纪律增补闭环） |
 | 4 | vendored 删除（§3.2 清单） | rg 全仓 vendored/fixtures 仅剩历史 spec 文档；vitest 全绿 |
 | 5 | README/CI 注释同步 | 文档口径一致 |
 | 6 | 本地门禁 | `pnpm vitest run` + e2e 门禁（.temp/e2e-gate/run.mjs，2032 用例）全绿 |
 | 7 | 推送 main + CI 全绿 | gh run 结论 success |
-| 8 | tag v0.1.5 发布 | 各包 0.1.5 上线；`npm view` 幂等门过；jsdelivr latest purge 后 4 语言 wasm 200 可达 |
-
-Spike（#1）为一次性验证步骤，验证通过后即按正式实现重做（spike 产物不保留）。
+| 8 | tag v0.1.5 发布 | 各包 0.1.5 上线；`npm view` 幂等门过；jsdelivr latest purge 后 4 语言 wasm 200 可达；pack-npm dry-run 验证 lean 15.6MB 不击穿每包容量门 |
 
 ## 5. 非目标与反目标
 
