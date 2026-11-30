@@ -25,7 +25,7 @@ pnpm gen:grammars       # = pnpm gen:sources && --fetch --lite && --self-build
 barrel 静态 re-export 该模块，生成物缺失时模块图整体解析失败（干净克隆无起点，评审
 important ⑫）；在库内容恒为占位，真实清单由 `pnpm gen:sources` 就地覆写（生成内容不入库，
 由 apps/vscode/test/extensions.test.ts 的守卫用例断言）。入库保留：脚本、测试、
-`aliases.json`（vviewer 自有资产）、`helix-pin.json`、本 README。任何消费端在产物缺失时
+`aliases.json`（vviewer 自有资产）、`helix-pin.json`、`shim/cxx-runtime-shim.cc`、本 README。任何消费端在产物缺失时
 报错统一指向 `pnpm gen:sources`。
 
 ## gen-sources.mjs（单源生成器）
@@ -64,7 +64,7 @@ important ⑫）；在库内容恒为占位，真实清单由 `pnpm gen:sources`
 | 模式 | 命令 | 说明 |
 | --- | --- | --- |
 | `--fetch`（源获取） | `node build.mjs --fetch [--lite\|--languages x,y]` | 目标语言 join gen-sources 产物 `languages.toml@helix-pin`（`[[grammar]]` git+rev+subpath）逐个浅取源仓（`git fetch --depth 1 <rev>`，并发 8，单仓失败记 `out/fetch-failures.json` 继续），**整仓**拷贝到 `out/grammars/<name>/`（保留仓库布局——typescript/tsx/ocaml 的 scanner include 仓库根 `common/`），判据 `<subpath>/src/parser.c`。fetched 条目逐一 cSymbol 交叉验证（期望 `tree_sitter_<name，-→_>` 未见于 parser.c 即记入失败清单，spec F §8）。默认全量 build-list；`--lite`/`--languages` 收窄。注意：幂等短路按目录存在性判断不校验 rev——pin refresh 后 rev 变更的语言需删除 `out/grammars/<name>/` 重取（CI 由缓存 key 含 pin hash 自然失效） |
-| `--self-build`（构建） | `node build.mjs --self-build [--all\|--languages x,y] [--force]` | 目标语言逐个 `tree-sitter build --wasm`（cli ≥0.26 免 emcc，首次自动下载 wasi-sdk/binaryen 到 `~/.cache/tree-sitter`），wasm 直写 `apps/web/static/grammars/` 并整表重写 `manifest.json`（目录即事实源），runtime wasm 从 node_modules 拷到 `apps/web/static/`。已存在 wasm 跳过（`--force` 重建）；选择面：默认 lite（aliases.json 键）/`--all`/`--languages`。CLI 钉定仓库内 `node_modules/.bin/tree-sitter`（裸 PATH 会命中系统全局旧版，实测 0.26.11 与 0.27 的 wasi-sdk 缓存不兼容）。gen 产物（build-list.json/languages.toml）缺失时两分支入口均显式报错指向 `pnpm gen:sources` |
+| `--self-build`（构建） | `node build.mjs --self-build [--all\|--languages x,y] [--force]` | 目标语言逐个构建：C 外置 scanner 走 `tree-sitter build --wasm`（cli ≥0.26 免 emcc，首次自动下载 wasi-sdk/binaryen 到 `~/.cache/tree-sitter`），C++ 外置 scanner（`src/scanner.cc\|cpp`）走 cxx 两步自建分支（直调同源 wasi-sdk clang + `shim/cxx-runtime-shim.cc` + binaryen `wasm-opt` + 建后 import 白名单门禁）。wasm 直写 `apps/web/static/grammars/` 并整表重写 `manifest.json`（目录即事实源），runtime wasm 从 node_modules 拷到 `apps/web/static/`。已存在 wasm 跳过（`--force` 重建）；选择面：默认 lite（aliases.json 键）/`--all`/`--languages`。CLI 钉定仓库内 `node_modules/.bin/tree-sitter`（裸 PATH 会命中系统全局旧版，实测 0.26.11 与 0.27 的 wasi-sdk 缓存不兼容）。gen 产物（build-list.json/languages.toml）缺失时两分支入口均显式报错指向 `pnpm gen:sources` |
 
 ## CI 流
 
@@ -82,42 +82,33 @@ server 全量门禁：`full_registry_count_matches_manifest`（registry 数 == m
 ## 选择面与语言解析
 
 - **lite**（默认，本地开发/测试/release web 包）：`aliases.json` 键（原 tree-sitter-wasms
-  36 键），其中 objc/systemrdl 无查询资产且 helix 未收录（无源可取）、vue 受下述
-  vendored 约束，实际产出 **34**（33 自建 + 1 vendored；yaml 曾 vendored，BUG-37 清偿
-  起自建）。
+  36 键），其中 objc/systemrdl 无查询资产且 helix 未收录（无源可取），实际产出 **34**
+  （全自建；vue 经 cxx 分支自建，仓库不再保留任何预编译 wasm 输入）。
 - 语言解析顺序：build-list 的 `helixLang`/`name`（含 `_`/`-` 变体）→ `languages.toml`
   同名条目（swift 等不在 build-list 快照内者）→ `aliases.json` wasm 字段去
   `tree-sitter-` 前缀推导。解析失败仅告警不致命。
 - **all**：build-list 全部可建项 + aliases 可解析补充。
 
-## vendored 例外（fixtures/）
-
-cli ≥0.26 的 wasi-sdk wasm 工具链不支持 **C++ 外置 scanner**（`get_scanner_path` 只认
-`scanner.c`，0.27.0 实测），vue（`scanner.cc`，含嵌套 html scanner 共 2 文件）无法再生，
-以 tree-sitter-wasms 0.1.13 时代的预编译产物作为**不可再生的遗留输入** vendor 在
-`fixtures/`（gitignore 白名单 `!tools/grammar-builder/fixtures/*.wasm`）：命中选择面时
-短路拷贝，manifest 条目标 `source: 'vendored'`。上游工具链支持 `.cc` 后删除对应 fixture
-即恢复自建。yaml 曾同在此列（BUG-37：该 vendored 产物在 web-tree-sitter 0.25.10 下
-parse 首调外置 scanner 抛 TypeError，本地 yaml 高亮恒静默降级 hljs）——2026-10-16 起
-自建（vendor 的 tree-sitter-grammars 源），fixture 已删除。spec F 起上游 master pin 的
-yaml 源指回 ikatyang/tree-sitter-yaml（scanner.cc）——冷缓存自建会失败进失败清单（既有
-机制如实承接，动态等式门禁为此设计；本地 wasm 缓存命中不受影响）。
-
 ## wasm 集与服务端集的口径差
 
 两侧语言集合同源于 gen-sources 派生清单，口径如下（数字动态，以 manifest 实值为准）：
 
-- **服务端集 = manifest 条目数**：`server/core/build.rs` 源码编译（cc 编 C，C++ 外置
-  scanner 经 cc 平台 C++ 编译器），全量无缺口。清单 = gen-sources 派生的
-  `server/grammars-manifest.json`，与 `build-list.json` 条目一一对应（当前各 301，随 pin
-  refresh 自然增长；上游删除语言的查询目录时 build.rs 物化空串三件套保 include_str 恒可解析）。
-- **wasm 集 ≤ manifest 条目数**：受 cli wasm 工具链限制（`get_scanner_path` 只认
-  `scanner.c`，见上文 vendored 例外），带 C++ 外置 scanner 的语言无法自建（vendored
-  短路计入；缺失者进 self-build 失败清单，动态等式门禁吸收）。查询面排查：
+- **服务端集 = manifest 条目数（当前 301）**：`server/core/build.rs` 源码编译（cc 编 C，
+  C++ 外置 scanner 经 cc 平台 C++ 编译器），全量无缺口。清单 = gen-sources 派生的
+  `server/grammars-manifest.json`，与 `build-list.json` 条目一一对应（随 pin refresh
+  自然增长；上游删除语言的查询目录时 build.rs 物化空串三件套保 include_str 恒可解析）。
+- **wasm 集 = 296（缺口 5）**：全部由源码自建（C 外置 scanner 走 `tree-sitter build --wasm`，
+  C++ 外置 scanner 含 astro/haskell-persistent/lean/org/vue 走 build.mjs cxx 两步自建通道）。
+  剩余 **5 项缺口**如实记入 `out/failure-list.json`，由动态等式门禁吸收：
+  - **wasm 禁用符号（4 项）**：`djot`、`gitcommit`、`ink`、`nim`（外置 scanner 引用了
+    wasm 运行时不可用的原生符号）。
+  - **源树缺文件（1 项）**：`wit`（上游构建输入缺失导致链接期报 `No such file or directory`）。
+  - **收口触发条件**：上游补齐缺失文件 / 移除 wasm 不可用符号，或后续单批为对应 scanner
+    引入受控补丁层时再行收口；本管线不绕过 failure-list 门禁。
 
   ```bash
-  # 源树中带 C++ 外置 scanner 的语言（wasm 自建缺口 + vendored）
-  find tools/grammar-builder/out/grammars -name scanner.cc | sort
+  # 当前 wasm 缺口清单
+  node -p "require('./tools/grammar-builder/out/failure-list.json').map(f => f.name).join(', ')"
   # 集合规模（动态计数）
   node -p "require('./server/grammars-manifest.json').grammars.length"
   node -p "Object.keys(require('./apps/web/static/grammars/manifest.json').grammars).length"
@@ -171,8 +162,14 @@ node tools/grammar-builder/pack-npm.mjs
   推导并在 parser.c 中校验）。
 - **产物与运行时兼容**：cli 0.27 产物含 `dylink.0` 节，web-tree-sitter 0.25.10 运行时
   实测可加载解析（0.27 运行时才强制要求 dylink.0 并更名 `web-tree-sitter.wasm`）。
-- **失败即删**：cli 的 scanner 符号检查发生在产物落盘之后，失败会留下坏产物——构建失败
-  时删除输出，避免污染 skip-if-exists 缓存。
+- **失败即删**：cli 的 scanner 符号检查与 cxx 分支的 import 门禁均发生在产物落盘之后，
+  失败会留下坏产物——构建失败时删除输出，避免污染 skip-if-exists 缓存。
+- **重验条件（运行时 / 工具链升级）**：
+  - `web-tree-sitter` 运行时升级时，须重新提取新版 `tree-sitter.cjs` 的 `wasmImports`
+    字面键表与 `resolveSymbol` 闭包兜底符号，并同步更新 `build.mjs` 中的 cxx 建后
+    import 门禁白名单常量（否则门禁可能误拒或漏放）。
+  - `tree-sitter-cli` 升级若更换内置 `wasi-sdk` / `binaryen` 版本，须重验 cxx 链接
+    flags 与 `shim/cxx-runtime-shim.cc` 的 `std::basic_string` ABI 布局。
 - 8MB 单文件上限已废除（产物不入库，体积不构成仓库约束），超限仅告警。
 
 ## 清单与数据源
@@ -185,7 +182,7 @@ node tools/grammar-builder/pack-npm.mjs
 - `aliases.json`（入库，自有资产）：36 键映射 + 别名表（js/ts/py/rs/sh/c++/golang/yml/rb
   等 44 条），键序 = 高频优先（历史截断依据，现仅作文档语义）。
 - `manifest.json`（生成）：`{ generatedAt, source: 'self-built', grammars: Record<lang,
-  { file, abi: null, sha256, aliases, source?: 'vendored' }> }`。
+  { file, abi: null, sha256, aliases }> }`（条目级恒无 `source` 字段）。
 
 ## 退役脚本说明
 
@@ -200,13 +197,14 @@ checkout）同步消灭——grep 门（两条本机绝对路径字面量仓内�
 ## 环境变量覆盖
 
 `VV_LANGUAGES_TOML` / `VV_GRAMMARS_DIR` / `VV_GRAMMARS_OUT` / `VV_MANIFEST_OUT` /
-`VV_FAILURE_OUT` / `VV_FETCH_FAILURES_OUT` / `VV_VENDORED_DIR` / `VV_QUERIES_DIR` /
+`VV_FAILURE_OUT` / `VV_FETCH_FAILURES_OUT` / `VV_RUNTIME_WASM` / `VV_QUERIES_DIR` /
 `VV_LICENSE_FILE`（pack-npm；publish-npm artifact 解包路径）/ `VV_NPM_OUT` /
-`VV_NPM_PACKAGE_NAME` / `VV_NPM_PACKAGE_VERSION`。
+`VV_NPM_PACKAGE_NAME` / `VV_NPM_PACKAGE_VERSION`；cxx 工具链路径覆写沿用 CLI 的
+`TREE_SITTER_WASI_SDK_PATH` / `TREE_SITTER_BINARYEN_PATH`。
 
 ## 测试
 
-`pnpm vitest run tools/grammar-builder`（build.mjs 选择面解析、stub CLI 全链路、vendored
-短路、fetch 本地 fixture + cSymbol 交叉验证、ensureGenProducts、gen-sources 纯函数/派生/
-盘态守门/网络面 mock、pack-npm 含 VV_LICENSE_FILE 注入；manifest 磁盘校验在产物存在时
-才跑，fresh clone 自动跳过）。
+`pnpm vitest run tools/grammar-builder`（build.mjs 选择面解析、stub CLI 全链路、cxx
+两步构建/import 门禁/冷启动重排、writeManifest 无条目级 source 断言、fetch 本地 fixture
++ cSymbol 交叉验证、ensureGenProducts、gen-sources 纯函数/派生/盘态守门/网络面 mock、
+pack-npm 含 VV_LICENSE_FILE 注入；manifest 磁盘校验在产物存在时才跑，fresh clone 自动跳过）。

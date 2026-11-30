@@ -89,7 +89,7 @@ describe('aliases.json（lite 集键表：helix 语言名 → grammar 名/别名
 });
 
 describe('resolveTargets（选择面：lite / all / 显式点名，自建主路径的输入）', () => {
-  // 真实 vendored 数据上的契约：objc/systemrdl 无查询资产且 helix 未收录（无源可取），
+  // 真实生成清单上的契约：objc/systemrdl 无查询资产且 helix 未收录（无源可取），
   // lite 集不产出；swift 不在 build-list 快照内，靠 languages.toml [[grammar]] 兜底解析。
   it('lite：真实 build-list + languages.toml 下解析出 ≥34 语言；仅 objc/systemrdl 未解析', () => {
     const buildListOnDisk = JSON.parse(
@@ -199,6 +199,7 @@ describe('selfBuild（--self-build 主路径：stub tree-sitter CLI 全链路）
     const r = await selfBuild({ ...common, selection: 'lite', failureOut: path.join(dir, 'f.json'), manifestOut: path.join(outDir, 'manifest.json'), outDir });
     expect(r.mode).toBe('built');
     expect(r.built).toBe(2); // javascript + swift；objc 无源未解析、bad stub 构建失败
+    expect(Object.keys(r).sort()).toEqual(['built', 'failures', 'manifest', 'mode', 'skipped']);
     expect(r.failures.map((f) => f.name)).toEqual(['bad']);
     const manifest = JSON.parse(readFileSync(path.join(outDir, 'manifest.json'), 'utf8')) as Manifest;
     expect(manifest.source).toBe('self-built');
@@ -207,28 +208,9 @@ describe('selfBuild（--self-build 主路径：stub tree-sitter CLI 全链路）
     expect(manifest.grammars.javascript!.file).toBe('javascript.wasm');
     expect(manifest.grammars.javascript!.abi).toBeNull();
     expect(manifest.grammars.javascript!.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect('source' in manifest.grammars.javascript!).toBe(false);
+    expect('source' in manifest.grammars.swift!).toBe(false);
     expect(existsSync(path.join(outDir, 'swift.wasm'))).toBe(true);
-  });
-
-  it('vendored 命中短路：不可再生语言直接拷贝 fixtures 产物并标 source vendored', async () => {
-    const { dir, common, outDir } = fixture();
-    const vendoredDir = path.join(dir, 'vendored');
-    mkdirSync(vendoredDir);
-    writeFileSync(path.join(vendoredDir, 'swift.wasm'), Buffer.from([9, 9, 9, 9]));
-    const r = await selfBuild({
-      ...common,
-      selection: ['javascript', 'swift'],
-      vendoredDir,
-      failureOut: path.join(dir, 'f.json'),
-      manifestOut: path.join(outDir, 'manifest.json'),
-      outDir,
-    });
-    expect(r.vendored).toBe(1); // swift 走 vendored
-    expect(r.built).toBe(1); // javascript 走 stub 构建
-    expect(readFileSync(path.join(outDir, 'swift.wasm')).toString()).toBe(Buffer.from([9, 9, 9, 9]).toString());
-    const manifest = JSON.parse(readFileSync(path.join(outDir, 'manifest.json'), 'utf8')) as Manifest;
-    expect(manifest.grammars.swift!.source).toBe('vendored');
-    expect(manifest.grammars.javascript!.source).toBeUndefined();
   });
 
   it('幂等：已存在 wasm 跳过；--force 重建', async () => {
@@ -283,6 +265,27 @@ describe('writeManifest（目录即事实源：按现存 *.wasm 全量重写）'
     const onDisk = JSON.parse(readFileSync(manifestPath2, 'utf8')) as Manifest;
     expect(onDisk.grammars.a!.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
+
+  it('产物条目恒无 source 字段（三参签名，不产出条目级 source）', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'vv-gb-wm-nosrc-'));
+    writeFileSync(path.join(dir, 'vue.wasm'), Buffer.from([1, 2]));
+    writeFileSync(path.join(dir, 'yaml.wasm'), Buffer.from([3, 4]));
+    const manifestPath2 = path.join(dir, 'manifest.json');
+    // 即使按历史四参签名额外传入集合，writeManifest 也不应向条目写入 source 字段
+    const m = (writeManifest as (...args: unknown[]) => Manifest)(
+      dir,
+      manifestPath2,
+      {},
+      new Set(['vue']),
+    );
+    for (const [lang, entry] of Object.entries(m.grammars)) {
+      expect('source' in entry, `${lang} 条目不得含 source 字段`).toBe(false);
+    }
+    const onDisk = JSON.parse(readFileSync(manifestPath2, 'utf8')) as Manifest;
+    for (const [lang, entry] of Object.entries(onDisk.grammars)) {
+      expect('source' in entry, `磁盘 ${lang} 条目不得含 source 字段`).toBe(false);
+    }
+  });
 });
 
 describe('manifest.json（--self-build 构建产物；本机生成后校验结构与一致性，fresh clone 跳过）', () => {
@@ -304,18 +307,18 @@ describe('manifest.json（--self-build 构建产物；本机生成后校验结�
     }
   });
 
-  it.skipIf(!existsSync(manifestPath))('vendored 条目标 source vendored（BUG-37 起 yaml 自建，仅 vue）', () => {
+  it.skipIf(!existsSync(manifestPath))('全部条目恒无 source 字段（全量自建，含 vue/yaml）', () => {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest;
-    if (manifest.grammars.vue) expect(manifest.grammars.vue!.source).toBe('vendored');
-    // yaml 源已换 tree-sitter-grammars（C scanner）自建：条目不得再标 vendored
-    if (manifest.grammars.yaml) expect(manifest.grammars.yaml!.source).toBeUndefined();
+    for (const [lang, g] of Object.entries(manifest.grammars)) {
+      expect('source' in g, `${lang} 不得含 source 字段`).toBe(false);
+    }
   });
 });
 
-// ---------- --fetch（CI 源获取：vendored languages.toml 与选择面的 join） ----------
+// ---------- --fetch（CI 源获取：languages.toml 与选择面的 join） ----------
 
-describe('parseGrammarSources / planFetch（vendored languages.toml 与目标的 join）', () => {
-  it('vendored languages.toml：[[grammar]] 解析出 git/rev/subpath', () => {
+describe('parseGrammarSources / planFetch（languages.toml 与目标的 join）', () => {
+  it('languages.toml：[[grammar]] 解析出 git/rev/subpath', () => {
     const sources = parseGrammarSources(readFileSync(PATHS.languagesToml, 'utf8'));
     const ts = sources.get('typescript');
     expect(ts?.git).toBe('https://github.com/tree-sitter/tree-sitter-typescript');
@@ -325,7 +328,7 @@ describe('parseGrammarSources / planFetch（vendored languages.toml 与目标的
     expect(rust?.subpath ?? '').toBe('');
   });
 
-  it('planFetch：build-list 全部可建条目都能在 vendored toml 找到源（CI fetch 输入完整性契约）', () => {
+  it('planFetch：build-list 全部可建条目都能在 languages.toml 找到源（CI fetch 输入完整性契约）', () => {
     const sources = parseGrammarSources(readFileSync(PATHS.languagesToml, 'utf8'));
     const onDisk = JSON.parse(
       readFileSync(path.join(repoRoot, 'tools/grammar-builder/build-list.json'), 'utf8'),
@@ -578,7 +581,6 @@ describe('cxx 分支自建通道（两步构建 + import 门禁 + 冷启动重�
       outDir,
       failureOut: path.join(dir, 'failure-list.json'),
       manifestOut: path.join(outDir, 'manifest.json'),
-      vendoredDir: path.join(dir, 'empty-vendored'),
       baseEnv,
       readLog,
     };
@@ -598,7 +600,6 @@ describe('cxx 分支自建通道（两步构建 + import 门禁 + 冷启动重�
       grammarsDir: f.grammarsRoot,
       languagesTomlPath: f.languagesTomlPath,
       aliases: {},
-      vendoredDir: f.vendoredDir,
       outDir: f.outDir,
       manifestOut: f.manifestOut,
       failureOut: f.failureOut,
@@ -684,7 +685,6 @@ describe('cxx 分支自建通道（两步构建 + import 门禁 + 冷启动重�
       grammarsDir: f.grammarsRoot,
       languagesTomlPath: f.languagesTomlPath,
       aliases: {},
-      vendoredDir: f.vendoredDir,
       outDir: f.outDir,
       manifestOut: f.manifestOut,
       failureOut: f.failureOut,
@@ -720,7 +720,6 @@ describe('cxx 分支自建通道（两步构建 + import 门禁 + 冷启动重�
       grammarsDir: f.grammarsRoot,
       languagesTomlPath: f.languagesTomlPath,
       aliases: {},
-      vendoredDir: f.vendoredDir,
       outDir: f.outDir,
       manifestOut: f.manifestOut,
       failureOut: f.failureOut,
@@ -749,7 +748,6 @@ describe('cxx 分支自建通道（两步构建 + import 门禁 + 冷启动重�
       grammarsDir: f.grammarsRoot,
       languagesTomlPath: f.languagesTomlPath,
       aliases: {},
-      vendoredDir: f.vendoredDir,
       outDir: f.outDir,
       manifestOut: f.manifestOut,
       failureOut: f.failureOut,
@@ -781,7 +779,6 @@ describe('cxx 分支自建通道（两步构建 + import 门禁 + 冷启动重�
       grammarsDir: f.grammarsRoot,
       languagesTomlPath: f.languagesTomlPath,
       aliases: {},
-      vendoredDir: f.vendoredDir,
       outDir: f.outDir,
       manifestOut: f.manifestOut,
       failureOut: f.failureOut,

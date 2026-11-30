@@ -536,7 +536,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
-      # grammar 包：全量 wasm + manifest（cli 自建 + vendored 遗留集，见 grammar.yml）
+      # grammar 包：全量 wasm + manifest（cli + cxx 通道全量自建，见 grammar.yml）
       - run: tar --zstd -cf grammar-wasm.tar.zst -C artifacts/grammar-wasm .
       # 先建 Release 附产物；重跑（release 已存在）时降级为 upload --clobber 覆盖。
       # 桌面产物：desktop-* artifact 内已平铺（deb/AppImage/dmg×2/NSIS exe），逐文件并入

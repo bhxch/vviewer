@@ -28,14 +28,13 @@ apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/binaries/vviewer-server-*
 apps/desktop/src-tauri/gen/
 
-# grammar wasm 资产（构建产物，不入库）：构建器、aliases.json（自有资产）与 helix-pin.json
-# 入库；产物由 `pnpm gen:sources`（源清单再生）+ `pnpm gen:grammars`（tree-sitter-cli 自建，
-# vendored 例外见 tools/grammar-builder/fixtures/）生成。
+# grammar wasm 资产（构建产物，不入库）：构建器、aliases.json（自有资产）、helix-pin.json
+# 与 shim/cxx-runtime-shim.cc 入库；产物由 `pnpm gen:sources`（源清单再生）+
+# `pnpm gen:grammars`（tree-sitter-cli + cxx 通道全量自建）生成。
 # tools/grammar-builder/grammars 与 out 为源缓存/失败清单。
 tools/grammar-builder/grammars/
 tools/grammar-builder/out/
 *.wasm
-!tools/grammar-builder/fixtures/*.wasm
 
 # 构建源头化（spec F）：gen-sources 产物不入库——源清单再生见
 # node tools/grammar-builder/gen-sources.mjs（消费端缺失报错指向 pnpm gen:sources）

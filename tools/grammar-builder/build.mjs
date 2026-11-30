@@ -53,8 +53,6 @@ export const PATHS = {
   // --fetch 产出的源树（与 markpad grammars 目录同构），--self-build 的输入
   grammarsDir: process.env.VV_GRAMMARS_DIR ?? path.join(here, 'out/grammars'),
   fetchFailuresOut: process.env.VV_FETCH_FAILURES_OUT ?? path.join(here, 'out/fetch-failures.json'),
-  // 不可再生产物的 vendored 存放处（见 ensureVendoredPrebuilts 注释）
-  vendoredDir: process.env.VV_VENDORED_DIR ?? path.join(here, 'fixtures'),
   // cxx scanner 自建分支的 C++ 运行时微量 shim（源码入库，产物 .o 不入库）
   shimSrc: path.join(here, 'shim', 'cxx-runtime-shim.cc'),
   // 建后 import 白名单门禁的主模块输入（默认直接取 web-tree-sitter 包内 tree-sitter.wasm，CI 冷目录亦可用）
@@ -114,23 +112,6 @@ export function toolchainCacheDir(env = process.env, platform = process.platform
   if (platform === 'darwin') return path.join(home, 'Library/Caches');
   if (platform === 'win32') return path.join(env.LOCALAPPDATA ?? path.join(home, 'AppData/Local'), 'cache');
   return env.XDG_CACHE_HOME ?? path.join(home, '.cache');
-}
-
-/**
- * 工具链是否已就位（wasi-sdk clang + binaryen wasm-opt）。冷缓存时 CLI 首个构建
- * 会下载并解压工具链——多 worker 并发首建会各自触发下载/解压到同一路径，后启动的
- * 编译撞上半解压产物（CI 实测 8 路并发 6 败：clang Bus error / Extracting 中被读），
- * 见 selfBuild 的单飞预热。
- */
-export function isToolchainWarm(
-  cacheDir = toolchainCacheDir(),
-  fsMod = fs,
-) {
-  const base = path.join(cacheDir, 'tree-sitter');
-  return (
-    fsMod.existsSync(path.join(base, 'wasi-sdk', 'bin', 'clang')) &&
-    fsMod.existsSync(path.join(base, 'binaryen', 'bin', 'wasm-opt'))
-  );
 }
 
 // ---------- cxx scanner 自建分支（spec §2.1 / §2.3 / §3.1） ----------
@@ -360,26 +341,10 @@ export function resolveTargets(buildList, selection, aliases = loadAliases(), gr
 }
 
 /**
- * vendored 预编译 wasm（fixtures/）：cli ≥0.26 的 wasi-sdk wasm 工具链不支持 C++ 外置
- * scanner（loader 的 get_scanner_path 只认 scanner.c，实测 0.27.0），yaml/vue（scanner.cc）
- * 无法再生——以 tree-sitter-wasms 0.1.13 时代的预编译产物作为不可再生的遗留输入 vendor
- * 入库。命中选择面时短路拷贝（不走 cli 构建）；上游工具链支持 .cc 后删除对应 fixture
- * 即恢复自建。返回 Map<vendoredName, srcPath>。
- */
-export function listVendoredPrebuilts(vendoredDir = PATHS.vendoredDir) {
-  const map = new Map();
-  if (!fs.existsSync(vendoredDir)) return map;
-  for (const f of fs.readdirSync(vendoredDir).sort()) {
-    if (f.endsWith('.wasm')) map.set(f.slice(0, -'.wasm'.length), path.join(vendoredDir, f));
-  }
-  return map;
-}
-
-/**
  * --self-build：目标语言逐个构建。CLI 缺失时整批不执行，写 failure-list.json 并 exit 0
  * （保留旧 emcc 时代的优雅降级语义）。产物直写 outDir，完成后按目录全量重写 manifest
- * （目录即事实源，重复/跨选择面运行收敛）。vendored 命中项短路拷贝。
- * 返回 { mode, built, vendored, skipped, failures, manifest }。
+ * （目录即事实源，重复/跨选择面运行收敛）。
+ * 返回 { mode, built, skipped, failures, manifest }。
  */
 export async function selfBuild({
   selection = 'lite',
@@ -394,7 +359,6 @@ export async function selfBuild({
   failureOut = PATHS.failureOut,
   aliases = loadAliases(),
   languagesTomlPath = PATHS.languagesToml,
-  vendoredDir = PATHS.vendoredDir,
   toolchain,
   shimSrc = PATHS.shimSrc,
   runtimeWasm = PATHS.runtimeWasm,
@@ -428,27 +392,17 @@ export async function selfBuild({
 
   fs.mkdirSync(outDir, { recursive: true });
   const failures = [];
-  const vendoredFiles = listVendoredPrebuilts(vendoredDir);
-  const vendoredNames = new Set([...vendoredFiles.keys()].filter((n) => targets.some((t) => t.name === n)));
   const effectiveToolchain = toolchain ?? resolveWasiToolchain(env);
   const isWarm = () =>
     fs.existsSync(effectiveToolchain.clang) && fs.existsSync(effectiveToolchain.wasmOpt);
   let orderedTargets = targets;
   let built = 0;
-  let vendored = 0;
   let skipped = 0;
   let cursor = 0;
   async function buildTarget(entry) {
     const outFile = path.join(outDir, `${entry.name}.wasm`);
     if (!force && fs.existsSync(outFile)) {
       skipped++;
-      return;
-    }
-    // vendored 短路：不可再生语言直接拷贝遗留产物
-    const vendoredSrc = vendoredFiles.get(entry.name);
-    if (vendoredSrc) {
-      fs.copyFileSync(vendoredSrc, outFile);
-      vendored++;
       return;
     }
     const srcDir = path.join(grammarsDir, entry.name, entry.subpath);
@@ -530,19 +484,18 @@ export async function selfBuild({
   }
   await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, orderedTargets.length)) }, worker));
 
-  const manifest = writeManifest(outDir, manifestOut, aliases, vendoredNames);
+  const manifest = writeManifest(outDir, manifestOut, aliases);
   ensureRuntimeWasm(outDir);
   fs.mkdirSync(path.dirname(failureOut), { recursive: true });
   fs.writeFileSync(failureOut, JSON.stringify(failures, null, 2) + '\n');
   console.log(
-    `[self-build] built ${built}, vendored ${vendored}, skipped(cached) ${skipped}, failed ${failures.length}; manifest ${Object.keys(manifest.grammars).length} entries -> ${manifestOut}`,
+    `[self-build] built ${built}, skipped(cached) ${skipped}, failed ${failures.length}; manifest ${Object.keys(manifest.grammars).length} entries -> ${manifestOut}`,
   );
-  return { mode: 'built', built, vendored, skipped, failures, manifest };
+  return { mode: 'built', built, skipped, failures, manifest };
 }
 
-/** 按 outDir 现存 *.wasm 全量重写 manifest（目录即事实源；aliases 从 aliases.json 兜底；
- *  vendoredNames 中的条目标 source: 'vendored'）。 */
-export function writeManifest(outDir, manifestOut, aliases = loadAliases(), vendoredNames = new Set()) {
+/** 按 outDir 现存 *.wasm 全量重写 manifest（目录即事实源；aliases 从 aliases.json 兜底）。 */
+export function writeManifest(outDir, manifestOut, aliases = loadAliases()) {
   const grammars = {};
   for (const f of fs.readdirSync(outDir).sort()) {
     if (!f.endsWith('.wasm')) continue;
@@ -552,7 +505,6 @@ export function writeManifest(outDir, manifestOut, aliases = loadAliases(), vend
       abi: null, // cli 构建产物按 grammar 自身 LANGUAGE_VERSION 定 ABI，运行时由 web-tree-sitter 加载校验兜底
       sha256: sha256File(path.join(outDir, f)),
       aliases: aliases[lang]?.aliases ?? [],
-      ...(vendoredNames.has(lang) ? { source: 'vendored' } : {}),
     };
   }
   const manifest = {
@@ -584,7 +536,7 @@ export function ensureRuntimeWasm(outDir = PATHS.outDir) {
 // ---------- --fetch：grammar 源获取 ----------
 
 /**
- * 解析 vendored languages.toml 的 [[grammar]] 段：
+ * 解析 gen-sources 产物 languages.toml 的 [[grammar]] 段：
  * Map<name, { git, rev, subpath }>（subpath 缺省 ''）。缺 git/rev 的条目跳过（无源可取）。
  */
 export function parseGrammarSources(tomlText) {

@@ -1,7 +1,7 @@
 # @bhxch/vviewer-grammars-full
 
-vviewer 语法高亮的完整 grammar wasm 资产包：≥264 语言的 tree-sitter wasm
-（tree-sitter-cli 0.27 自建，免 emcc，[wasi-sdk/binaryen 工具链]）+ helix 上游
+vviewer 语法高亮的完整 grammar wasm 资产包：296 语言的 tree-sitter wasm
+（tree-sitter-cli 0.27 + 同源 wasi-sdk/binaryen cxx 通道全量自建，免 emcc）+ helix 上游
 查询继承 + manifest 清单。与 [web-tree-sitter](https://www.npmjs.com/package/web-tree-sitter)
 运行时配套，按 manifest 懒加载；无需安装本包也可经 jsdelivr CDN 直接按版本引用。
 
@@ -11,8 +11,7 @@ vviewer 语法高亮的完整 grammar wasm 资产包：≥264 语言的 tree-sit
   `/grammars/` 结尾）
 - `queries/<lang>/{highlights,injections}.scm` 与 `grammars/` 为包根下兄弟目录
   （由 grammar base 推导：`/grammars/` → `/queries/`）
-- vendored 语言（上游 C scanner，如 yaml）在 manifest 中以 `vendored` 标注
-- 门禁口径：manifest 键数 ≥264
+- 门禁口径：全量集 296 语言全自建（manifest 顶层 `source: 'self-built'`，条目级无 `source` 字段；动态等式门禁覆盖 301 全集）
 
 ## 拆分子包
 
