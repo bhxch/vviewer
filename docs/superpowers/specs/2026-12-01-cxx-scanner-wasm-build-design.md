@@ -84,17 +84,31 @@ clang 命令：
 - 视链接结果按需增补（如 `__cxa_pure_virtual` → abort）：**只增不删，每条增补须对应
   一次真实的 undefined-symbol 报错**（确定性闭环，failure-list 语义兜底）。
 
-**Spike 实证（2026-12-01，lean 全链通过）**：
+**Spike 实证（2026-12-01，5 语法全链通过）**：
 
 - 同一颗 clang 二进制 + .cc 扩展名即走 C++ 前端，scanner.cc 零改动编译干净；
-- shim 初始六操作符即闭环 lean：imports = `{memory, __indirect_function_table,
-  __memory_base, __table_base, malloc, abort, free}` ⊆ 运行时白名单；
+- **shim 终稿 = 库文件替代供给面**（三层符号，封闭集）：
+  1. operator new/delete/new[]/delete[]（含 sized 变体）→ malloc/free + abort——lean/
+     org/haskell-persistent 所需；
+  2. `std::__2::__libcpp_verbose_abort` → abort（不格式化输出，避免 stdio import 面）；
+  3. `basic_string<char>` 三成员（`__init_copy_ctor_external` / `copy` / `push_back`）
+     以**逐成员显式实例化定义**补发——关键发现：<string> 头内**模板定义体本来就在**
+     （2599/3429/3006 行），char 特化被头的 `extern template` 库文件供给模式压掉本地
+     实例化，故缺的是实例化不是定义；定义体由同一头自动实例化，布局/语义构造性正确、
+     零手推。不整类实例化（避免拉出十余个未引用成员）。所有内部助手
+     （`__grow_by_without_replace` 等）均为 `HIDE_FROM_ABI` 强制内联，无级联。
+     `__libcpp_verbose_abort` 定义须带 `noexcept`（与头内声明匹配）。
+- astro/vue 的完整非白名单 import 面实测恰为第 2+3 层的 4 符号，astro 的 std::string
+  用法未引入任何额外符号；**5/5 建成且 web-tree-sitter 0.25.10 实载实解析通过**：
+  astro（frontmatter+element）、haskell-persistent（entity_definition）、org（section+
+  headline）、lean（module+declaration）、vue（component + template/script 两个 element
+  子树），全部 hasError: false——C++ scanner 真实工作；
 - **operator new/delete 的默认可见性是 Itanium ABI 强制**（clang 对 hidden 属性报
   "visibility does not match previous declaration"，源码层不可消除）→ 产物多导出 6 个
   operator 符号，**实证无害**：运行时只查语言函数，cli 产物本身也带额外导出
   （`__wasm_apply_data_relocs`，yaml 参照实测同形）；
-- **web-tree-sitter 0.25.10 实载实解析通过**：lean.wasm 实例化 + `def answer := 40 + 2`
-  等样例 → root `module` / 两个 `declaration` / hasError: false——C++ scanner 真实工作；
+- imports 全部收敛到运行时白名单（`memory/__indirect_function_table/__memory_base/
+  __table_base` + `malloc/free/calloc/realloc/abort/isw*/mem*/str*` 子集）；
 - 体积：lean.wasm 15.6MB 有定性（parser.c 本体 90MB，全集最大语法；与 kotlin 5.8MB
   线性一致），超 8MB 告警面仅提示不入库无碍。
 
