@@ -20,6 +20,12 @@ export default defineConfig({
       'apps/vscode/test/**/*.test.ts'
     ],
     environment: 'jsdom',
+    // fail-fast 双保险（占位文件不入库）：扩展名清单占位由 `pnpm install` 的 postinstall
+    // 生成（tools/grammar-builder/gen-placeholder.mjs），缺失时 core barrel 的静态
+    // re-export 解析失败 → 依赖 core 的每个测试文件以「Failed to resolve import」失败
+    // （0 用例执行，症状与根因隔得远）。本 setup 把该情形前置成带修复指引的显式错误
+    // （与 typecheck 侧的 tools/check-generated-in-place.mjs 同源同措辞）。
+    setupFiles: ['./tools/vitest-stubs/generated-in-place.ts'],
     // 门禁稳定性下限（全仓）：vitest 缺省 testTimeout=5s / hookTimeout=10s，在
     // 「全量 226 文件并发 + CI 机器负载」下把正常但偏慢的用例判红——实测
     // pipeline.diagrams 用例（5s 缺省）于负载下红（Test timed out in 5000ms），

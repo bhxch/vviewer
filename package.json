@@ -19,6 +19,7 @@
     "gen:svgbob-wasm": "node packages/vviewer-render-diagram/tools/build-svgbob-wasm.mjs",
     "check:release-wiring": "node tools/check-release-wiring/check-release-wiring.mjs",
     "lint": "eslint .",
+    "pretypecheck": "node tools/check-generated-in-place.mjs",
     "typecheck": "tsc -b packages/*/tsconfig.json apps/vscode/tsconfig.json apps/web/tsconfig.e2e.json --noEmit && pnpm --filter web typecheck",
     "build:vscode": "pnpm --filter @bhxch/vviewer-vscode build",
     "server:dev": "cargo run --manifest-path server/Cargo.toml -- serve --root . --port 8321"
