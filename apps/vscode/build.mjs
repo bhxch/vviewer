@@ -75,7 +75,8 @@ function isPlaceholderGeneratedExtensions(src) {
  * 扩展名清单生成物在位检查（构建源头化 spec F + 评审 important ⑫；口径与 web 侧
  * 一致——spec M16：两侧都对「占位空集」fail-fast，否则同一缺陷在 vscode 侧继续潜伏）。
  *
- * 清单在库恒为**占位空集**（模块图可解析用），真实清单由 `pnpm gen:sources` 就地
+ * 清单**不入库**：占位（空集）由 `pnpm install` 的 postinstall 钩子写（模块图可解析用），
+ * 真实清单由 `pnpm gen:sources` 就地
  * 覆写生成。未跑该步时 selector 只含专有渲染器扩展名（认领面静默缩水）→ 此前只
  * 打告警、构建照过；现升为 fail-fast，错误文案给出双指针修复命令
  * （照 server/core/build.rs:46-49 形态）。文件缺失沿用 gen-manifest 的既有 fail-fast。
@@ -227,7 +228,8 @@ async function main() {
   // VSIX manifest（name 去 scope / main 重写 / selector 实跑注册表生成）
   const sourceManifest = readSourceManifest(REPO_ROOT);
   // 生成物在位检查（构建源头化 spec F + 评审 important ⑫；spec M16 两侧同口径）：
-  // 扩展名清单在库恒为**占位空集**（模块图可解析用），真实清单由 `pnpm gen:sources`
+  // 扩展名清单**不入库**：占位（空集）由 `pnpm install` 的 postinstall 钩子写（模块图可解析用），
+  // 真实清单由 `pnpm gen:sources`
   // 就地覆写生成——未跑该步时 selector 只含专有渲染器扩展名（认领面静默缩水）→
   // 构建期 fail-fast（此前只告警，构建照过）+ 双指针修复命令
   assertGeneratedExtensionsInPlace(REPO_ROOT);

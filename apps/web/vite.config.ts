@@ -189,8 +189,9 @@ function copyTsQueries(): Plugin {
 }
 
 /**
- * 扩展名清单生成物（构建源头化 spec F + 评审 important ⑫）：清单在库恒为**占位
- * 空集**（`GENERATED_EXTENSIONS: readonly string[] = []`，模块图可解析用——core
+ * 扩展名清单生成物（构建源头化 spec F + 评审 important ⑫）：清单**不入库**——占位
+ * （空集，`GENERATED_EXTENSIONS: readonly string[] = []`）由 `pnpm install` 的
+ * postinstall 钩子写（模块图可解析用——core
  * barrel 静态 re-export 该模块，缺失则整个 barrel 的导入方全红），真实清单由
  * `pnpm gen:sources` 就地覆写生成。
  *

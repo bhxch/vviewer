@@ -22,7 +22,6 @@ import { fileURLToPath } from 'node:url';
 import {
   ALIASES_KNOWN_MISSING,
   BUILTIN_PALETTE,
-  PATHS,
   QUERY_PATCHES,
   applyQueryPatches,
   applyGrammarSourceOverrides,
@@ -44,7 +43,6 @@ import {
   pullThemes,
   readPin,
   resolveMasterHead,
-  shieldGeneratedExtensions,
   toModule,
   validateAliases,
   validatePin,
@@ -889,44 +887,5 @@ describe('parseGrammarSources（迁移用例：[[grammar]] → Map<name, {git, r
     });
     expect(sources.get('rust')?.subpath ?? '').toBe('');
     expect(sources.get('wren')).toBeDefined();
-  });
-});
-
-// 生成物本地防误提交（assume-unchanged 索引标记）--------------------------------------
-
-describe('shieldGeneratedExtensions（生成物本地防误提交：assume-unchanged 索引标记）', () => {
-  it('仓库真实产物路径 → 执行 git update-index --assume-unchanged（仓库相对路径）', () => {
-    const calls: string[][] = [];
-    const attempted = shieldGeneratedExtensions(PATHS.generatedExtensions, (args) => {
-      calls.push(args);
-    });
-    expect(attempted).toBe(true);
-    expect(calls).toEqual([
-      [
-        'update-index',
-        '--assume-unchanged',
-        'packages/vviewer-core/src/registry/generated-extensions.ts',
-      ],
-    ]);
-  });
-
-  it('非仓库真实路径（fixture 临时目录）→ 不执行任何 git 命令', () => {
-    const calls: string[][] = [];
-    const attempted = shieldGeneratedExtensions(
-      path.join(tmpdir(), 'fixture', 'registry', 'generated-extensions.ts'),
-      (args) => {
-        calls.push(args);
-      }
-    );
-    expect(attempted).toBe(false);
-    expect(calls).toEqual([]);
-  });
-
-  it('git 执行失败（非 git 工作区/打包件）→ 不抛出，生成流程不中断', () => {
-    expect(() =>
-      shieldGeneratedExtensions(PATHS.generatedExtensions, () => {
-        throw new Error('fatal: not a git repository');
-      })
-    ).not.toThrow();
   });
 });

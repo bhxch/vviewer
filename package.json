@@ -9,6 +9,7 @@
   },
   "packageManager": "pnpm@10.28.2",
   "scripts": {
+    "postinstall": "node tools/grammar-builder/gen-placeholder.mjs",
     "test": "vitest run",
     "test:e2e-server": "pnpm --filter web exec playwright test --config playwright.server.config.ts",
     "build": "pnpm --filter web build",

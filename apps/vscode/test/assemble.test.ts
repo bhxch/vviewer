@@ -131,7 +131,7 @@ describe('装配层 · 注册表', () => {
   it.skipIf(GENERATED_EXTENSIONS.length === 0)(
     'generated 兜底补空位（未被专有渲染器认领的语法类扩展名归 code）',
     () => {
-      // 生成物未生成时（干净克隆未跑 pnpm gen:sources，仓内为提交面占位空集）该认领面
+      // 生成物未生成时（未跑 pnpm gen:sources，盘中仅 postinstall 写的占位空集）该认领面
       // 缺席 → 本例跳过（CI 恒有生成物 → 断言恒生效）
       const { registry } = assembleViewer(makeDeps());
       expect(registry.byExtension('zig')?.id).toBe('code');

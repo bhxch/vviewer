@@ -21,14 +21,17 @@ pnpm gen:grammars       # = pnpm gen:sources && --fetch --lite && --self-build
 **生成物一律不入库**（`.gitignore`，spec F 出库清单）：`tools/grammar-builder/languages.toml`、
 `build-list.json`、`packages/vviewer-highlight/assets/{languages.json, themes.json, queries/}`、
 `server/grammars-manifest.json`、`server/GRAMMAR_LICENSES.md`。**例外**：
-`packages/vviewer-core/src/registry/generated-extensions.ts` **在库**（占位空集）——core
+`packages/vviewer-core/src/registry/generated-extensions.ts` **不入库**——占位（空集）由
+`pnpm install` 的 postinstall 钩子写（`tools/grammar-builder/gen-placeholder.mjs`；离线可用；
+绝不覆盖已存在的真实清单），真实清单由 `pnpm gen:sources` 就地覆写——core
 barrel 静态 re-export 该模块，生成物缺失时模块图整体解析失败（干净克隆无起点，评审
-important ⑫）；在库内容恒为占位，真实清单由 `pnpm gen:sources` 就地覆写（生成内容不入库，
-由 apps/vscode/test/extensions.test.ts 的守卫用例断言）。**本地防误提交**：`.gitignore`
-对**已跟踪**文件无效（Git 硬规则），故 `gen-sources.mjs` 落盘后自动对本路径打
-`git update-index --assume-unchanged` 索引标记——`git status` 净空、`git add -A` 不带
-生成内容；该标记是本地索引状态（不入库、不随 clone 分发），由脚本每次落盘自愈，
-协作者与 CI 跑 `pnpm gen:sources` 即自动获得同等保护。还原占位：`git checkout -- <该路径>`。
+important ⑫）；生成内容不入库（由 apps/vscode/test/extensions.test.ts 的守卫用例断言：
+该路径不在 git 索引中）。**占位缺失的 fail-fast**：占位靠 postinstall 生成，若安装跳过
+lifecycle 脚本（`pnpm install --ignore-scripts`）或只装子包，占位不在盘 → core barrel 的
+静态 re-export 解析失败 → 症状是「Cannot find module」，与根因隔得远。故两侧前置
+显式门禁：`pretypecheck` 跑 `node tools/check-generated-in-place.mjs`（typecheck 之前），
+vitest 由 `tools/vitest-stubs/generated-in-place.ts`（setupFiles）做同一检查——两者文案
+同源同措辞，含三条修复命令。
 入库保留：脚本、测试、
 `aliases.json`（vviewer 自有资产）、`helix-pin.json`、`shim/cxx-runtime-shim.cc`、本 README。任何消费端在产物缺失时
 报错统一指向 `pnpm gen:sources`。

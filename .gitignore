@@ -45,16 +45,14 @@ packages/vviewer-highlight/assets/themes.json
 packages/vviewer-highlight/assets/queries/
 server/grammars-manifest.json
 server/GRAMMAR_LICENSES.md
-# packages/vviewer-core/src/registry/generated-extensions.ts：**在库**（占位空集）——
-# core barrel 静态 re-export 该模块，生成物缺失时模块图整体解析失败（干净克隆无起点）。
-# 在库内容恒为占位（生成内容不入库）；真实清单由 pnpm gen:sources 就地覆写生成，
-# 勿提交生成内容（apps/vscode/test/extensions.test.ts 的「生成物不入库」守卫断言）。
-# ↓ 下方为**防御性排除规则**：本路径必须保持跟踪（占位在库）——若误用
-# `git rm --cached` 解除跟踪，干净克隆将因模块解析失败而全红，且此规则会拦住
-# 重新加入；恢复须 `git add -f` 强制写回占位版本。
-# 实际防误提交靠索引标记（.gitignore 对已跟踪文件无效）：gen:sources 落盘后自动
-# `git update-index --assume-unchanged`，使 git status 净空、git add -A 不带生成
-# 内容；还原占位用 `git checkout -- <该路径>`。
+# packages/vviewer-core/src/registry/generated-extensions.ts：**不入库**（生成物）——
+# core barrel 静态 re-export 该模块，文件缺失时模块图整体解析失败（干净克隆无起点）。
+# 内容的两个来源：
+#   · 占位（空集）——`pnpm install` 的 postinstall 钩子写（tools/grammar-builder/
+#     gen-placeholder.mjs；离线可用；绝不覆盖已存在的真实清单）；
+#   · 真实清单——`pnpm gen:sources` 就地覆写（需联网，helix pin 派生）。
+# 生成内容不得入库（入库即与 helix pin 漂移，且绕过构建源头化 spec F）——
+# apps/vscode/test/extensions.test.ts 的「生成物不入库」守卫用例据此断言。
 packages/vviewer-core/src/registry/generated-extensions.ts
 # static/grammars 整目录（*.wasm 与生成的 manifest.json，构建产物）
 apps/web/static/grammars/

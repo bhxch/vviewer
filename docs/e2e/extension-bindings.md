@@ -97,7 +97,7 @@
 
 **翻转面**（本轮改的是断言方向，不是「现状锚的另一种写法」）：BND-09 从「占位态下恒红」翻成「生成物在位时绿 / 不在位时 skip」；BND-08 同款守卫。
 
-**根因**：扩展名清单在库恒为**占位空集**（`packages/vviewer-core/src/registry/generated-extensions.ts` 的 `GENERATED_EXTENSIONS: readonly string[] = []`，模块图可解析用——构建源头化 spec F），真实清单由 `pnpm gen:sources` 就地覆写生成。此前：
+**根因**：扩展名清单**不入库**——盘中占位为**空集**（`packages/vviewer-core/src/registry/generated-extensions.ts` 的 `GENERATED_EXTENSIONS: readonly string[] = []`；占位由 `pnpm install` 的 postinstall 钩子写，模块图可解析用——构建源头化 spec F），真实清单由 `pnpm gen:sources` 就地覆写生成。此前：
 
 - `apps/web/vite.config.ts` 只对 queries 树 fail-fast（`copyTsQueries`），对清单**零检查** → 占位态构建静默通过 → 产物「无 generated 补空位」→ BND-09 恒红，且报错只呈现为「ipynb 落 hex 兜底」，不指向真实原因；
 - `apps/vscode/build.mjs` 对占位空集只 `console.warn`（构建照过）→ 同一缺陷在 vscode 侧继续潜伏。

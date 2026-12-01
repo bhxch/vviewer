@@ -11,7 +11,7 @@
 前置（本仓 grammar 构建链产物不入库，新克隆需先生成）：
 
 ```bash
-pnpm gen:sources                                        # 生成语言清单与 generated-extensions.ts
+pnpm gen:sources                                        # 生成语言清单与 generated-extensions.ts（其占位由 pnpm install 的 postinstall 生成）
 node tools/grammar-builder/build.mjs --fetch --lite     # 拉取 lite 集 grammar wasm
 node tools/grammar-builder/build.mjs --self-build        # 生成 manifest.json 与 runtime wasm
 ```

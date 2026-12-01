@@ -45,10 +45,11 @@ function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
 
 /**
  * 生成物**在位**判定（构建源头化 spec F + 评审 important ⑫）：
- * 仓内该文件恒为**提交面占位**（空集——保证模块图可解析：core barrel 静态
- * re-export 本模块，缺失则整个 barrel 的导入方全红）；真实清单由
- * `pnpm gen:sources` 就地覆写生成。清单为空 = 生成物未生成（干净克隆未跑该步）
- * → 本域用例**跳过**（不使根 vitest 变红），修复命令见跳过原因。
+ * 该文件**不入库**（生成物）：占位（空集）由 `pnpm install` 的 postinstall 钩子写
+ * （tools/grammar-builder/gen-placeholder.mjs——保证模块图可解析：core barrel 静态
+ * re-export 本模块，缺失则整个 barrel 的导入方全红）；真实清单由 `pnpm gen:sources`
+ * 就地覆写生成。清单为空 = 只有占位（未跑 gen:sources）→ 本域用例**跳过**（不使根
+ * vitest 变红），修复命令见跳过原因。
  */
 const GENERATED_READY = GENERATED_EXTENSIONS.length > 0;
 
@@ -151,19 +152,23 @@ describe('扩展名清单 · 注册表实跑', () => {
 });
 
 describe('生成物入库纪律（构建源头化 spec F：生成内容不入库）', () => {
-  it('在库版本恒为提交面占位（生成内容入库即与 helix pin 漂移，且绕过构建源头化）', () => {
-    // 仓内该文件在库内容恒为空集占位（模块图可解析用）；真实清单由 pnpm gen:sources
-    // 就地覆写生成（不入库）。误提交生成内容 → 本断言红。
-    let head: string;
+  it('清单文件不在 git 索引中（生成内容入库即与 helix pin 漂移，且绕过构建源头化）', () => {
+    // 该文件已解除跟踪：占位由 `pnpm install` 的 postinstall 钩子写、真实清单由
+    // `pnpm gen:sources` 覆写，两者都不入库。误提交生成内容 → 本断言红。
+    let tracked: string;
     try {
-      head = execFileSync('git', ['show', `HEAD:${GENERATED_EXTENSIONS_PATH}`], {
+      tracked = execFileSync('git', ['ls-files', '--', GENERATED_EXTENSIONS_PATH], {
         cwd: REPO_ROOT,
         encoding: 'utf8'
       });
     } catch {
-      return; // 非 git 环境（浅克隆/打包件）→ 无 HEAD 版本可比，不作断言
+      return; // 非 git 环境（浅克隆/打包件）→ 无索引可比，不作断言
     }
-    expect(head).toContain('提交面占位');
-    expect(head).toContain('export const GENERATED_EXTENSIONS: readonly string[] = [];');
+    expect(tracked.trim()).toBe('');
+  });
+
+  it('.gitignore 排除该路径（否则生成内容会被 git add -A 误带入）', () => {
+    const ignore = fs.readFileSync(path.join(REPO_ROOT, '.gitignore'), 'utf8');
+    expect(ignore).toContain(GENERATED_EXTENSIONS_PATH);
   });
 });

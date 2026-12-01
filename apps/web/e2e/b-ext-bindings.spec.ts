@@ -209,8 +209,9 @@ const FALLBACK_ONLY_EXTS: readonly string[] = ['ipynb', 'dockerfile', 'caddyfile
 const UNREGISTERED_EXT = 'zzz';
 
 /**
- * 生成物在位判定（构建源头化 spec F + D-1）：扩展名清单在库恒为**占位空集**
- * （模块图可解析用），真实清单由 `pnpm gen:sources` 就地覆写生成。BND-08/BND-09 的
+ * 生成物在位判定（构建源头化 spec F + D-1）：扩展名清单**不入库**——占位（空集）
+ * 由 `pnpm install` 的 postinstall 钩子写（模块图可解析用），真实清单由
+ * `pnpm gen:sources` 就地覆写生成。BND-08/BND-09 的
  * 语料全部取自生成物清单（专有 owner 表 + 补空位语料）——生成物不在位时判据不成立
  * （补空位面为空 → 扩展名无 owner → 落 hex 兜底），且错因只呈现为「ipynb 落 hex
  * 兜底」，不指向真实原因。

@@ -1,7 +1,8 @@
 // generatedExtFailFast.test.ts — 构建期「生成物在位」fail-fast（D-1）源码契约。
 //
-// 缺陷面（spec 2026-11-20 §6.1）：扩展名清单在库恒为**占位空集**
-// （`GENERATED_EXTENSIONS: readonly string[] = []`，模块图可解析用——spec F 构建
+// 缺陷面（spec 2026-11-20 §6.1）：扩展名清单**不入库**——占位（空集）
+// （`GENERATED_EXTENSIONS: readonly string[] = []`）由 `pnpm install` 的 postinstall 钩子写
+// （模块图可解析用——spec F 构建
 // 源头化），真实清单由 `pnpm gen:sources` 就地覆写生成。未跑该步时：
 //   · web 构建**静默通过**（只对 queries 树 fail-fast，对清单零检查）→ 产物「无
 //     generated 补空位」→ e2e BND-09 恒红，且报错只呈现为「ipynb 落 hex 兜底」，
@@ -80,7 +81,7 @@ describe('web 构建期「生成物在位」fail-fast（D-1）', () => {
     expect(literal, 'vite.config.ts 须声明占位判定正则').toBeTruthy();
     const re = new RegExp(literal!.slice(1, -1));
     const body = (src: string): string => (re.exec(src)?.[1] ?? '').trim();
-    // 仓内在库形态（占位空集）→ 数组体为空
+    // 占位形态（postinstall 写的空集）→ 数组体为空
     expect(body('export const GENERATED_EXTENSIONS: readonly string[] = [];')).toBe('');
     // pnpm gen:sources 产出形态（内联 JSON 数组）→ 数组体非空
     expect(body('export const GENERATED_EXTENSIONS: readonly string[] = ["ipynb","md"];')).not.toBe(
