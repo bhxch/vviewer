@@ -45,7 +45,12 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # 版本号：tag 去前缀；workflow_dispatch（手工跑）时取扩展 manifest 的版本
+      # 版本号：**tag 是唯一真相源**——tag 去前缀；workflow_dispatch（手工跑）时取扩展
+      # manifest 的版本。版本在**构建期派生**进 dist/package.json（vsce 打包读它，见
+      # apps/vscode/build.mjs 的 VV_VSCODE_VERSION），故源 apps/vscode/package.json 的
+      # version 无需随 tag 手动同步——旧的「一致性门」正是为人工对齐而设，而该字段自
+      # 0.1.0 起从未跟过 tag → 每个 tag 发布都在该门红（tag=0.1.4 vs manifest=0.1.0）。
+      # 派生值的合法性由 build.mjs 的 semver 断言把关（fail-fast）。
       - name: 解析版本号（tag 去前缀 / 手工跑取 manifest）
         id: version
         run: |
@@ -53,13 +58,6 @@ jobs:
             echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
           else
             echo "version=$(node -p "require('./apps/vscode/package.json').version")" >> "$GITHUB_OUTPUT"
-          fi
-      - name: tag 版本与扩展 manifest 版本一致性门（fail-fast）
-        run: |
-          manifest=$(node -p "require('./apps/vscode/package.json').version")
-          if [ "$manifest" != "${{ steps.version.outputs.version }}" ]; then
-            echo "版本漂移：tag=${{ steps.version.outputs.version }} 与 manifest=$manifest 不一致" >&2
-            exit 1
           fi
       # grammar 资产（lite 集 34 语言——扩展打包的 grammar wasm 集）
       - uses: ./.github/actions/setup-grammars
@@ -81,7 +79,11 @@ jobs:
       # 完整 svgbob 能力（发布链必须跑：否则扩展走 T1 条件桩，围栏渲染能力降级）
       - run: pnpm gen:svgbob-wasm
       # 扩展构建（esbuild 四产物 + 资产采集 + VSIX manifest 生成 + vsce package + 体积门）
+      # VV_VSCODE_VERSION：tag 派生版本——构建期写进 dist/package.json → 打进 .vsix，
+      # 使发布出去的扩展版本恒等于 tag（源 manifest 的 version 只作本地/手工 dispatch 用）
       - run: pnpm --filter @bhxch/vviewer-vscode build
+        env:
+          VV_VSCODE_VERSION: ${{ steps.version.outputs.version }}
       # 体积门复检（.vsix 实包 <100MB；构建步内已断言一次，此处对上传的 artifact 再断言）
       - run: node apps/vscode/scripts/check-size.mjs
       - uses: actions/upload-artifact@v4

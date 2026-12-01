@@ -227,6 +227,22 @@ async function main() {
 
   // VSIX manifest（name 去 scope / main 重写 / selector 实跑注册表生成）
   const sourceManifest = readSourceManifest(REPO_ROOT);
+  // 版本派生（发布链的**唯一真相源是 tag**）：VV_VSCODE_VERSION 由发布流水线注入
+  // （tag 去前缀，见 .github/workflows/publish-vscode.yml 的「解析版本号」步）；
+  // 未注入（本地构建 / 手工 dispatch）→ 用 manifest 自带 version。
+  // 源 apps/vscode/package.json 的 version 因此**不必**随 tag 手动同步——过去靠
+  // 「一致性门」人工对齐，而该字段自 0.1.0 起从未跟过 tag → 每个 tag 发布都在该门
+  // 红（tag=0.1.4 vs manifest=0.1.0）。派生只改内存对象，源文件不动（本地构建
+  // 不污染工作区）。
+  const derivedVersion = process.env.VV_VSCODE_VERSION?.trim();
+  if (derivedVersion) {
+    if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(derivedVersion)) {
+      throw new Error(
+        `[vscode] VV_VSCODE_VERSION 非法（须 semver，如 0.1.5）：${derivedVersion}`
+      );
+    }
+    sourceManifest.version = derivedVersion;
+  }
   // 生成物在位检查（构建源头化 spec F + 评审 important ⑫；spec M16 两侧同口径）：
   // 扩展名清单**不入库**：占位（空集）由 `pnpm install` 的 postinstall 钩子写（模块图可解析用），
   // 真实清单由 `pnpm gen:sources`
@@ -254,7 +270,8 @@ async function main() {
   assertUnderLimit(vsixBytes, SIZE_LIMIT_BYTES, '.vsix 实包字节');
 
   console.log(
-    `[vscode] 构建完成：扩展名 ${claimed.extensions.length} 个｜grammar ${assets.languages} 语言｜` +
+    `[vscode] 构建完成：版本 ${vsixManifest.version}${derivedVersion ? '（tag 派生）' : '（manifest 自带）'}｜` +
+      `扩展名 ${claimed.extensions.length} 个｜grammar ${assets.languages} 语言｜` +
       `queries ${assets.queryLanguages} 语言｜katex 字体 ${assets.fonts} 个｜` +
       `svgbob ${assets.svgbob.packaged ? `已入包 ${(assets.svgbob.bytes / 1024).toFixed(0)}KiB` : '未生成（围栏降级：需 pnpm gen:svgbob-wasm）'}｜` +
       `dist ${(distBytes / 1048576).toFixed(1)}MiB｜vsix ${(vsixBytes / 1048576).toFixed(1)}MiB`

@@ -41,6 +41,18 @@ dist/
     └── assets/             # grammar / queries / runtime / 主题表
 ```
 
+## 版本号来源
+
+**发布链的版本号唯一真相源是 git tag**（`v0.1.5` → `0.1.5`）：发布流水线把它经
+`VV_VSCODE_VERSION` 注入构建，构建期派生进 `dist/package.json`（`vsce package` 读的是
+这份产物 manifest），故打进 `.vsix` 的版本恒等于 tag。
+
+源 `apps/vscode/package.json` 的 `version` 字段**只用于本地构建与手工 dispatch**
+（本地 `pnpm --filter @bhxch/vviewer-vscode build` 不注入该变量 → 用 manifest 自带值），
+**不必随 tag 手动同步**——过去靠发布流水线的「一致性门」人工对齐，而该字段自 0.1.0 起
+从未跟过 tag，导致每个 tag 发布都在该门红（tag=0.1.4 vs manifest=0.1.0）。派生值的
+合法性由 `build.mjs` 的 semver 断言把关（fail-fast）。
+
 ## 本地调试
 
 1. `pnpm --filter @bhxch/vviewer-vscode build`
