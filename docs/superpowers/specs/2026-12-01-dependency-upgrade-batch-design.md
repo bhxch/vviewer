@@ -26,7 +26,7 @@
 |---|---|---|
 | D1 | **TypeScript 不升**，停在 `6.0.3` | TS 7 是 Go 原生移植（tsgo），compiler API 未完善，等 7.1（7.1.0-beta 于 2026-10-20 发布）。**连带**：`typescript-eslint` peer 范围 `>=4.8.4 <6.1.0`，6.0.3 在内，故 tseslint 可照常升到 8.74.0，两者不冲突 |
 | D2 | **Node 最低版本 → 26**，落在 CI（**23 处** `node-version`）+ 根 `package.json` 的 `engines.node`，**不建 `.nvmrc`** | Node 26.14.0 已发布（2026-12-01），本地同为 26.14.0 |
-| D3 | **`astral-sh/setup-uv` v6 → v10**，与 node 26 同批验证 | 跨 4 大版本，但本仓库唯一使用点（`ci.yml:365` 生成 PDF 夹具）无 `with:` 输入，风险低 |
+| D3 | **`astral-sh/setup-uv` v6 → v10.4.1**（精确 tag），与 node 26 同批验证 | 跨 4 大版本，但本仓库唯一使用点（`ci.yml:365` 生成 PDF 夹具）无 `with:` 输入，风险低。**用精确 tag 而非浮动 tag**：上游 v8 起只发布精确 tag（`v8.0.0`…`v10.4.1`），浮动大版本 tag 止于 `v7`——写 `@v10` 会让 GitHub Actions 解析失败（评审实测 `git ls-remote --tags` 确认无 v8/v9/v10 浮动 tag） |
 | D4 | **分三批，低风险先行** | 失败归因清晰，出问题好定位 |
 | D5 | **comrak 同批升到 1.2.0** | 残余风险基本清零（§4.1） |
 | D6 | **`@sveltejs/kit` 3.4.1 + 删 patch 作为独立子项，排在 batch 2 之前** | 升 3.4.1 需删本地 patch，属 manifest 变更。**且必须先于 batch 2**：已实测 pnpm 的 `patchedDependencies` 键与实际解析版本失配时直接 `ERR_PNPM_UNUSED_PATCH` 退出 1、不生成 lockfile——若 batch 2 先做全量 lockfile 刷新，kit 会被带到 3.4.1 而 patch 键仍是 `@sveltejs/kit@3.0.1`，`pnpm install` 当场失败 |
@@ -471,7 +471,7 @@ tree-sitter.cjs 的 `wasmImports` 键表与 `resolveSymbol` 兜底符号并同�
 |---|---|
 | `.github/workflows/*.yml`（8 文件 **23 处**） | `node-version: 22` → `node-version: 26` |
 | 根 `package.json` | 新增 `"engines": { "node": ">=26" }` |
-| `.github/workflows/ci.yml:365` | `astral-sh/setup-uv@v6` → `@v10` |
+| `.github/workflows/ci.yml:365` | `astral-sh/setup-uv@v6` → `@v10.4.1` |
 | `.github/workflows/publish-vscode.yml:89,122,162` | `upload-artifact@v4`→`@v7`、`download-artifact@v4`→`@v8`（其余 30 处已是 v7/v8，此 3 处为遗留统一） |
 
 **不动的 action**（已核实为当前最新大版本）：`actions/checkout@v7`、
@@ -589,7 +589,7 @@ Either remove them from "patchedDependencies" or update them to match packages i
 ## 5. 交付顺序
 
 ```
-批次一    CI 基线（node 26 + setup-uv v10 + artifact 版本统一）
+批次一    CI 基线（node 26 + setup-uv v10.4.1 + artifact 版本统一）
             ↓  不碰依赖树
 批次一.五  @sveltejs/kit 3.4.1 + 删本地 patch（D6，§4.8）
             ↓  必须先于批次二：patchedDependencies 键失配 → pnpm install 硬失败

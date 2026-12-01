@@ -18,7 +18,8 @@
 
 - **TypeScript 停在 `6.0.3`，不升 7.x**（D1）。`typescript-eslint` peer 范围 `>=4.8.4 <6.1.0`，故 tseslint 可升 8.74.0。
 - **node 最低版本 26**（D2）：CI 8 个 workflow 共 **23 处** `node-version: 22` → `26`；根 `package.json` 加 `"engines": { "node": ">=26" }`；**不建 `.nvmrc`**。
-- **`astral-sh/setup-uv@v6` → `@v10`**（D3）。
+- **`astral-sh/setup-uv@v6` → `@v10.4.1`**（D3）。**注意用精确 tag**：上游 v8 起只发布
+  精确 tag（`v8.0.0`…`v10.4.1`），**浮动大版本 tag 止于 `v7`**——写 `@v10` 会让 CI 解析失败。
 - **`@sveltejs/kit` 3.0.1 → 3.4.1，且删本地 patch**（D6）：删 `patches/@sveltejs__kit@3.0.1.patch` 与根 `package.json` 的 `pnpm.patchedDependencies` 整段。**必须先于批次二**。
 - **comrak 升 1.2.0**（D5）：`server/core/Cargo.toml` 的 `version = "0.56.0"` → `"1.2.0"`。
 - **双引擎指纹协议是 comrak 升级的硬约束**（D8）：服务端 comrak 与前端 markdown-it 必须输出同形，由 e2e `apps/web/e2e-server/t-cmp.spec.ts` 的 CMP-05 守护。
@@ -83,11 +84,11 @@ spec 蕴含但无任何任务测试覆盖、且最可能咬人的五条。每条
 
 ---
 
-### Task 1: CI 基线（node 26 + setup-uv v10 + artifact 版本统一）
+### Task 1: CI 基线（node 26 + setup-uv v10.4.1 + artifact 版本统一）
 
 **Files:**
 - Modify: `.github/workflows/ci.yml`（8 处 `node-version`）、`release.yml`（5 处）、`publish-vscode.yml`（3 处）、`weekly-cache-bust.yml`（2 处）、`grammar.yml`（2 处）、`deploy-worker.yml`（1 处）、`pages-deploy.yml`（1 处）、`desktop-build-probe.yml`（1 处）= 共 23 处
-- Modify: `.github/workflows/ci.yml:365`（`astral-sh/setup-uv@v6` → `@v10`）
+- Modify: `.github/workflows/ci.yml:365`（`astral-sh/setup-uv@v6` → `@v10.4.1`）
 - Modify: `.github/workflows/publish-vscode.yml:89`（`upload-artifact@v4` → `@v7`）、`:122`（`download-artifact@v4` → `@v8`）、`:162`（`download-artifact@v4` → `@v8`）
 - Modify: `package.json`（根）— 新增 `engines`
 
@@ -126,7 +127,11 @@ Expected: `23`
 
 - [ ] **Step 2: 升 setup-uv 与统一 artifact 版本**
 
-`.github/workflows/ci.yml:365`：`astral-sh/setup-uv@v6` → `astral-sh/setup-uv@v10`。
+`.github/workflows/ci.yml:365`：`astral-sh/setup-uv@v6` → `astral-sh/setup-uv@v10.4.1`。
+
+**必须用精确 tag**：上游 v8 起只发布精确 tag（`v8.0.0`…`v10.4.1`），浮动大版本 tag 止于 `v7`
+（评审实测 `git ls-remote --tags` 确认无 v8/v9/v10 浮动 tag）——写 `@v10` 会让 GitHub Actions
+解析失败，job 直接红。
 
 `.github/workflows/publish-vscode.yml` 三处：
 - `:89` `actions/upload-artifact@v4` → `actions/upload-artifact@v7`
