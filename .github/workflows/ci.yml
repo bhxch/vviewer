@@ -362,7 +362,7 @@ jobs:
       # plan5 pdf-range 域夹具（linearized PDF，corpus 惯例 binary 不入库）：由库内
       # 生成器确定性再生（PEP-723 inline 依赖 pikepdf，uv run 免 --with）；缺失时
       # PDF-RANGE-01/02/03/05/06/07 会 skip（spec existsSync 守卫），此处保证 CI 真跑非 skip
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.1
       - run: uv run tools/gen-e2e-pdf-linearized.py
       # 产出面自检（与分片侧同一份清单，tools/check-e2e-surfaces.mjs）：prep 侧缺件
       # 即在上传前红——避免把缺件 artifact 发给 4 个分片再各自红。
