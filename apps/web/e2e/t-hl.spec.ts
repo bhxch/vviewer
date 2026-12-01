@@ -30,9 +30,11 @@ import { setComputePolicy } from './settings-center';
  * 构建形态前提（BUG-65 用例依赖）：CI e2e 构建注入 VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/
  * （e2e-prep job 的 build 步，.github/workflows/ci.yml:167-169，假域名 DNS 必败 → CDN 层跳过）；本地 `pnpm build` 未注入时
  * vite define 置空串（apps/web/vite.config.ts:222）→ CDN 层不发起。cxx 全量自建盘面起
- * perl 在 same-origin 清单（apps/web/static/grammars/manifest.json）→ BUG-65 用例走
- * tree-sitter 主路径（回归本体是检测语言正确，见文末盘面演进注记）；hljs 整文件兜底
- * 形态由 sample.mint 等结构缺席载体覆盖（m2.spec / b-code-outline / b-theme-system）。
+ * perl 在 same-origin 清单（apps/web/static/grammars/manifest.json）→ 本地全量盘面下
+ * BUG-65 用例走 tree-sitter 主路径；但 CI e2e 的 11 语集与 lite 集均无 perl → 那里走
+ * hljs 整文件兜底，故引擎断言按状态栏实际标注分支断言（回归本体是检测语言正确，
+ * 与盘面无关，见文末盘面演进注记）；hljs 整文件兜底形态另由 sample.mint 等结构缺席
+ * 载体覆盖（m2.spec / b-code-outline / b-theme-system）。
  * 通道同 m1-m3/b-hl：页面内 File + webkitRelativePath 经 __vvOpenDirImpl 注入（本地 store）。
  */
 
@@ -915,24 +917,37 @@ test('BUG-65: .pl 前端语言首表误识 prolog——hljs 以 prolog 语法着
   // tsAll=0、errorCard=0、hasUseStrict=true；hljs 库直呼交叉验证：
   // highlight(sample.pl,{language:'prolog'}) 得 0/9 与浏览器逐数吻合（证明前端确实按
   // prolog 着色），{language:'perl'} 得 19/50 与文档判据吻合（检测正确即可通过）。
-  // 盘面演进注记（cxx 全量自建 2026-12-01 起）：perl 已入全量清单 → sample.pl 走
-  // tree-sitter 主路径。BUG-65 的回归本体是「检测语言正确」（pl→perl 而非 prolog），
-  // 引擎断言随盘面翻转为 ts-* 到达；hljs 整文件兜底形态改由结构缺席载体覆盖
-  // （m2 sample.mint / b-code-outline OUT-04 lang.mint / b-theme-system THEME-06
-  // theme06.mint——mint 的 grammar 仓不在 build-list，任何自建盘面恒无 wasm）。
+  // 盘面演进注记（cxx 全量自建 2026-12-01 起）：perl 已入全量清单 → 本地全量自建
+  // 盘面下 sample.pl 走 tree-sitter 主路径；但 CI e2e 的 11 语集与 lite 集**均无
+  // perl** → 那里走 hljs 整文件兜底。BUG-65 的回归本体是「检测语言正确」
+  // （pl→perl 而非 prolog，与盘面无关——检测走扩展名首表，不依赖 wasm 在场）；
+  // 引擎面断言按状态栏实际标注分支断言，两种盘面都覆盖。hljs 整文件兜底形态另由
+  // 结构缺席载体覆盖（m2 sample.mint / b-code-outline OUT-04 lang.mint /
+  // b-theme-system THEME-06 theme06.mint——mint 的 grammar 仓不在 build-list，
+  // 任何自建盘面恒无 wasm）。
   test.setTimeout(60_000);
   await page.goto('/');
   await openDir(page, [{ name: 'sample.pl', type: 'text/plain', content: SAMPLE_PL }]);
   await openFile(page, 'sample.pl');
 
-  // 场景判据（引擎面随盘面）：tree-sitter perl 主路径着色到达
-  await expect(page.locator('.vv-code-pre span[class^="ts-"]').first()).toBeVisible({
-    timeout: 20_000
-  });
-  // BUG-65 专项判据：语言标注正确——「语言: perl」且不再出现 prolog（缺陷态 prolog）
+  // BUG-65 专项判据：语言标注正确——「语言: perl」且不再出现 prolog（缺陷态 prolog）。
+  // 这两条是**回归本体**，与盘面无关：检测走扩展名首表（languages.json 派生），
+  // 不依赖 grammar wasm 在场。
   await expect(page.locator('.vv-statusbar')).toContainText('语言: perl', { timeout: 20_000 });
   await expect(page.locator('.vv-statusbar')).not.toContainText('prolog');
-  await expect(page.locator('.vv-statusbar')).toContainText('高亮: tree-sitter', { timeout: 20_000 });
+  // 引擎面判据：**不断言具体是哪一种形态**（盘面是环境事实，写死任一形态都会在
+  // 另一盘面下假红——349cd58 写死「ts-* 到达」即是 CI 红根因：本地全量自建盘面有
+  // perl wasm，而 CI e2e 的 11 语集与 lite 集均无 perl → 那里走 hljs 整文件兜底）。
+  // 只断「高亮链有产出」：wasm 在场 → tree-sitter 出 ts-* token；wasm 缺席 →
+  // hljs 整文件兜底出 hljs-* span；两者皆无即高亮链断裂（真缺陷）。
+  await expect
+    .poll(
+      async () =>
+        (await page.locator('.vv-code-pre span[class^="ts-"]').count()) +
+        (await page.locator('.vv-code-pre span[class*="hljs-"]').count()),
+      { timeout: 20_000 }
+    )
+    .toBeGreaterThan(0);
   // 验收③：无错误卡片/提示浮层 + 内容真实渲染
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
   await expect(page.locator('.vv-code-pre')).toContainText('use strict');
