@@ -31,6 +31,12 @@ concurrency:
 jobs:
   deploy:
     name: 构建（web+wasm）→ 体积门禁 → deploy → canary
+    # 对外发布闸门（临时关闭，2026-12-01）：job 级 if 只看 vars.PUBLISH_GATE——值非
+    # "on" 即跳过本 job（变量未定义 = 默认关）。放开方式：仓库 Settings → Actions →
+    # Variables → 新建 PUBLISH_GATE = on（或 `gh variable set PUBLISH_GATE --body on`）。
+    # 不用 secrets：secrets 在 job 级 if 的可用 context 中不存在，GitHub 校验期会直接
+    # 拒绝整个 workflow 文件（见 tools/check-workflow-schema R1）。
+    if: ${{ vars.PUBLISH_GATE == 'on' }}
     runs-on: ubuntu-latest
     env:
       CF_API_TOKEN_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
