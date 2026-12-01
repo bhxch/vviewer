@@ -24,7 +24,12 @@ pnpm gen:grammars       # = pnpm gen:sources && --fetch --lite && --self-build
 `packages/vviewer-core/src/registry/generated-extensions.ts` **在库**（占位空集）——core
 barrel 静态 re-export 该模块，生成物缺失时模块图整体解析失败（干净克隆无起点，评审
 important ⑫）；在库内容恒为占位，真实清单由 `pnpm gen:sources` 就地覆写（生成内容不入库，
-由 apps/vscode/test/extensions.test.ts 的守卫用例断言）。入库保留：脚本、测试、
+由 apps/vscode/test/extensions.test.ts 的守卫用例断言）。**本地防误提交**：`.gitignore`
+对**已跟踪**文件无效（Git 硬规则），故 `gen-sources.mjs` 落盘后自动对本路径打
+`git update-index --assume-unchanged` 索引标记——`git status` 净空、`git add -A` 不带
+生成内容；该标记是本地索引状态（不入库、不随 clone 分发），由脚本每次落盘自愈，
+协作者与 CI 跑 `pnpm gen:sources` 即自动获得同等保护。还原占位：`git checkout -- <该路径>`。
+入库保留：脚本、测试、
 `aliases.json`（vviewer 自有资产）、`helix-pin.json`、`shim/cxx-runtime-shim.cc`、本 README。任何消费端在产物缺失时
 报错统一指向 `pnpm gen:sources`。
 

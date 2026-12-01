@@ -49,6 +49,13 @@ server/GRAMMAR_LICENSES.md
 # core barrel 静态 re-export 该模块，生成物缺失时模块图整体解析失败（干净克隆无起点）。
 # 在库内容恒为占位（生成内容不入库）；真实清单由 pnpm gen:sources 就地覆写生成，
 # 勿提交生成内容（apps/vscode/test/extensions.test.ts 的「生成物不入库」守卫断言）。
+# ↓ 下方为**防御性排除规则**：本路径必须保持跟踪（占位在库）——若误用
+# `git rm --cached` 解除跟踪，干净克隆将因模块解析失败而全红，且此规则会拦住
+# 重新加入；恢复须 `git add -f` 强制写回占位版本。
+# 实际防误提交靠索引标记（.gitignore 对已跟踪文件无效）：gen:sources 落盘后自动
+# `git update-index --assume-unchanged`，使 git status 净空、git add -A 不带生成
+# 内容；还原占位用 `git checkout -- <该路径>`。
+packages/vviewer-core/src/registry/generated-extensions.ts
 # static/grammars 整目录（*.wasm 与生成的 manifest.json，构建产物）
 apps/web/static/grammars/
 # tree-sitter 查询静态资产（构建期由 vite 插件从 packages/vviewer-highlight/assets/queries 拷贝，不入库）

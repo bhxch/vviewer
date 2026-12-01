@@ -27,6 +27,7 @@
 //                                                            # 全量重生成 + 差异报告（pin 缺失自动初始化）
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse as parseToml } from 'smol-toml';
 
@@ -752,6 +753,45 @@ function atomicWrite(file, content) {
   }
 }
 
+/** git 命令执行器（默认实现；单测注入假实现，避免触碰真实索引） */
+function defaultRunGit(args) {
+  execFileSync('git', args, { cwd: repoRoot, stdio: 'pipe' });
+}
+
+/**
+ * 生成物「本地防误提交」屏蔽（构建源头化 spec F 的落地配套）。
+ *
+ * `.gitignore` 对**已跟踪**文件无效（Git 硬规则），而本文件必须保持跟踪——在库
+ * 内容恒为占位空集，core barrel 静态 re-export 它，缺失则干净克隆的模块图整体
+ * 解析失败（web/vscode 构建、vitest、tsc 全红，且无任何可用起点）。
+ *
+ * 故落盘后对本路径打 `assume-unchanged` 索引标记：
+ *   · `git status` 净空（真实清单不再表现为 M）；
+ *   · `git add -A` 不带生成内容（索引信任旧 stat，不比对内容）；
+ *   · `git checkout -- <path>` 仍可还原占位（assume-unchanged 语义保留；
+ *     skip-worktree 会让 checkout 失效，故不用）。
+ *
+ * 标记是**本地索引状态**，不入库、不随 clone 分发——因此由本脚本在每次落盘后
+ * 自愈：任何跑 `pnpm gen:sources` 的协作者与 CI 自动获得同等保护，无需各自
+ * 记纪律。失败（非 git 工作区/打包件/浅克隆）不致命：生成物已落盘，不因索引
+ * 标记失败而中断生成流程。
+ *
+ * @param {string} targetPath 产物路径（仅仓库内真实产物生效）
+ * @param {(args: string[]) => void} runGit git 命令执行器（默认 execFileSync；单测注入假实现）
+ * @returns {boolean} 是否尝试了屏蔽（非仓库真实路径 → false）
+ */
+export function shieldGeneratedExtensions(targetPath, runGit = defaultRunGit) {
+  // 仅对仓库内真实产物路径生效：fixture 单测的临时目录不入库，无需屏蔽
+  if (targetPath !== PATHS.generatedExtensions) return false;
+  const rel = path.relative(repoRoot, targetPath);
+  try {
+    runGit(['update-index', '--assume-unchanged', rel]);
+  } catch {
+    // 非 git 工作区（打包件/沙箱导出）：无索引可屏蔽，忽略
+  }
+  return true;
+}
+
 /** 整目录原子换入：同盘 rename 优先；跨盘（EXDEV）退化 copy+rm。调用方负责先移除目标。 */
 function swapDirIntoPlace(tmpDir, targetDir) {
   try {
@@ -879,6 +919,7 @@ export async function main(argv = process.argv.slice(2), opts = {}) {
   atomicWrite(P.languagesJson, `${JSON.stringify(languages, null, 2)}\n`);
   atomicWrite(P.serverManifest, `${JSON.stringify(annotatedManifest, null, 2)}\n`);
   atomicWrite(P.generatedExtensions, generatedExtensions);
+  shieldGeneratedExtensions(P.generatedExtensions);
 
   // aliases 一致性校验（Review Focus 5）：入库资产，缺席即显式报错
   if (!fs.existsSync(P.aliasesJson)) {
