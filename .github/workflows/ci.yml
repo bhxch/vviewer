@@ -31,7 +31,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # lint 门禁置于最前（秒级成本，失败即 fast-fail）：不依赖 grammar/wasm 等生成物，
@@ -125,7 +125,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # 扩展资产（grammar lite 集 / queries / runtime wasm / 扩展名清单）取自生成物
@@ -154,7 +154,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: pnpm }
+        with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       # 扩展资产（grammar lite 集 / queries / runtime wasm / 扩展名清单）取自生成物
       # （构建源头化：随 helix pin 再生，不入库）——与 vscode job 同款调用：
@@ -209,7 +209,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # build.rs 需要测试涉及语言的 grammar 源（partial 构建即可跑测试）
@@ -248,7 +248,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: pnpm }
+        with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       # 服务端二进制档**补 6 语源树**（fetch-only：只取源树，不建 wasm）——服务端
       # 二进制的语言集与 web 侧 wasm 集**刻意不等**，两侧各自有断言钉死：
@@ -362,7 +362,7 @@ jobs:
       # plan5 pdf-range 域夹具（linearized PDF，corpus 惯例 binary 不入库）：由库内
       # 生成器确定性再生（PEP-723 inline 依赖 pikepdf，uv run 免 --with）；缺失时
       # PDF-RANGE-01/02/03/05/06/07 会 skip（spec existsSync 守卫），此处保证 CI 真跑非 skip
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10
       - run: uv run tools/gen-e2e-pdf-linearized.py
       # 产出面自检（与分片侧同一份清单，tools/check-e2e-surfaces.mjs）：prep 侧缺件
       # 即在上传前红——避免把缺件 artifact 发给 4 个分片再各自红。
@@ -474,7 +474,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: pnpm }
+        with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       # matrix.shard 值含 '/' 不合法于 artifact name——归一 SHARD_NAME（1/4→1-4）
       - name: 归一分片名（artifact name 合法化）
@@ -592,7 +592,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: pnpm }
+        with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       # 分片共享前置产物（job 内零 setup-grammars/零 build/零语料步/零 cargo 编译）：
       # 三类「spec 进程消费面」逐一下发，缺一即整文件用例 error（非断言红）——
@@ -712,7 +712,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: pnpm }
+        with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       # 五份 blob（四分片 + e2e-server）合流入一目录（pattern + merge-multiple：v4+
       # 能力，release.yml 已有 download-artifact@v8 先例）

@@ -70,7 +70,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # 产物不入库：web 包内置 lite 集（aliases.json 键，产出 34）需构建期生成
@@ -149,7 +149,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/setup-grammars
@@ -206,7 +206,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # server build.rs 按 grammars-manifest.json（301 全集）源码编译 grammar：
@@ -310,7 +310,7 @@ jobs:
       # 不配 registry-url：无 NODE_AUTH_TOKEN 时 .npmrc 空 authToken 会干扰 OIDC 换凭据
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
       - uses: actions/download-artifact@v8
         with:
           name: grammar-wasm
@@ -438,7 +438,7 @@ jobs:
       # 会干扰 OIDC 换凭据
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # —— render-diagram（第二批）发布前置：svgbob wasm glue 不入库（spec §7），构建

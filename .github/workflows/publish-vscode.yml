@@ -42,7 +42,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # 版本号：**tag 是唯一真相源**——tag 去前缀；workflow_dispatch（手工跑）时取扩展
@@ -86,7 +86,7 @@ jobs:
           VV_VSCODE_VERSION: ${{ steps.version.outputs.version }}
       # 体积门复检（.vsix 实包 <100MB；构建步内已断言一次，此处对上传的 artifact 再断言）
       - run: node apps/vscode/scripts/check-size.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: vscode-extension
           path: |
@@ -116,10 +116,10 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: vscode-extension
           path: artifact
@@ -156,10 +156,10 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: vscode-extension
           path: artifact

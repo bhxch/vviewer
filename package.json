@@ -8,6 +8,7 @@
     "url": "git+https://github.com/bhxch/vviewer.git"
   },
   "packageManager": "pnpm@10.28.2",
+  "engines": { "node": ">=26" },
   "scripts": {
     "postinstall": "node tools/grammar-builder/gen-placeholder.mjs",
     "test": "vitest run",
