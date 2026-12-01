@@ -193,10 +193,11 @@ setup-uv v6→v10；publish-vscode 3 处遗留 artifact v4 统一到 v7/v8。
 
 - [ ] **Step 1: 升 kit 声明**
 
-`apps/web/package.json` 的 `devDependencies`：`"@sveltejs/kit": "^3.0.1"` → `"^3.0.1"` 保持不变即可
-（`^3.0.1` 已覆盖 3.4.1，**无需改声明**；改的是 lockfile 的解析结果）。
+`apps/web/package.json:58` 的 `devDependencies`：`"@sveltejs/kit": "^3.0.1"` → `"^3.4.1"`
 
-**注意**：本 task 的关键是**删 patch**，不是改 kit 的声明范围。
+**为什么显式改声明**（`^3.0.1` 虽已覆盖 3.4.1）：让「本仓库依赖 kit 3.4.1」成为显式事实，
+与「删 patch」的决策在同一 commit 里可见；且 `^3.0.1` 不封上限，未来 3.5.0 会被同一
+`pnpm update` 顺带带入——显式写 `^3.4.1` 后语义更清楚。
 
 - [ ] **Step 2: 删根 package.json 的 patchedDependencies**
 
@@ -295,21 +296,23 @@ patchedDependencies 键写死 @sveltejs/kit@3.0.1，升版后必然失配
 
 - [ ] **Step 1: 刷新 lockfile**
 
+这 22 项分散在 **12 个 importer**（实测：根 `./`、apps/web、apps/vscode、apps/desktop、
+packages/vviewer-sanitize、packages/vviewer-render-media、packages/vviewer-markdown、
+packages/vviewer-markdown-engine、packages/vviewer-render-diagram、packages/vviewer-render-doc），
+而 `pnpm update` 在 workspace 根**默认只作用于根项目**（需 `-r` 才递归）→ **必须带 `-r`**。
+
 ```bash
 export XDG_RUNTIME_DIR=$TMPDIR/xdg && mkdir -p $XDG_RUNTIME_DIR
-npx --yes pnpm@10.28.2 update --latest --filter '!@bhxch/vviewer-vscode'
-```
-
-**注意**：不要用 `--latest`（会跳 semver 范围升级 typescript 等本轮排除项）。
-改用逐包指定，或用范围刷新：
-
-```bash
-npx --yes pnpm@10.28.2 update \
+npx --yes pnpm@10.28.2 update -r \
   @axe-core/playwright @sveltejs/adapter-static @sveltejs/vite-plugin-svelte \
   @tauri-apps/cli @types/node dompurify eslint fake-indexeddb hls.js \
   isomorphic-git jsdom katex markdown-it mermaid pdfjs-dist smol-toml \
   svelte svelte-check tree-sitter-cli typescript-eslint vite vitest
 ```
+
+**不要用 `--latest`**（会跳 semver 范围，把 typescript 升到 7.x —— D1 明确排除）。
+`pnpm update [<pkg>...]` 的语义是「update to latest version **based on the specified range**」，
+正是所需。
 
 目标版本（刷新后应锁定到）：
 
