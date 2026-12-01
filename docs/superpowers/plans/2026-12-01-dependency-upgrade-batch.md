@@ -142,7 +142,8 @@ Expected: `23`
 ```bash
 grep -rn "setup-uv\|upload-artifact@v4\|download-artifact@v4" .github/workflows/
 ```
-Expected: 无输出（setup-uv 应显示为 `@v10`，故 grep `setup-uv@v6` 才是检查点）
+Expected: 无输出（注意：这条命令按 brief 原样执行时会命中 `setup-uv@v10.4.1` 那一行——
+真正该零命中的是三条分开的检查：`setup-uv@v6`、`upload-artifact@v4`、`download-artifact@v4`）
 
 - [ ] **Step 3: 根 package.json 加 engines**
 
