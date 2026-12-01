@@ -67,6 +67,21 @@ packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/*.wasm
 
 # 系统
 .DS_Store
+# 本机环境噪音：家目录 dotfile / IDE 配置 / agent 配置在仓库根的挂载痕迹（非仓库内容，
+# 多为字符设备挂载）。入库无意义，且会让 `git add -A` 以「只能添加普通文件、符号链接或
+# Git 目录」致命失败——排除后 add -A 方可用。根级锚定（/ 前缀），不误伤子目录同名项。
+/.bashrc
+/.bash_profile
+/.profile
+/.zshrc
+/.zprofile
+/.gitconfig
+/.gitmodules
+/.ripgreprc
+/.mcp.json
+/.idea
+/.vscode
+/.claude
 # E2E 大文件兜底：m6.spec 已把 BIG_FILE 写到 os.tmpdir() fixture（不碰 tracked 树），
 # 此条防旧运行残留/回归时把 ≈1.5MB 生成文件带进 tracked 树
 samples/m6/e2e-big.js
