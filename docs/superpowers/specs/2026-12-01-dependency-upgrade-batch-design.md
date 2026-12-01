@@ -490,8 +490,9 @@ jsdom 31.0.1 `^22.22.2 || ^24.15.0 || >=26.0.0`、eslint 10.16.0
 依赖条目上（即依赖包自身的 engines），与 importer 无关。
 
 → **批次一无需带 lockfile 提交**，`pnpm install --frozen-lockfile` 门禁仍绿。
-（该结论以真 pnpm 10.28.2 实测为准；本机 `pnpm` 命令实为 vp shim 转发的 12.25.1，
-故用 `npx pnpm@10.28.2` 复验。）
+（该结论以真 pnpm 10.28.2 实测为准——**真 pnpm 10.28.2 在 `/usr/local/bin/pnpm`**；
+PATH 上的 `pnpm` 是 vite-plus 的 vp shim，`--version` 谎报 10.28.2 但实为 pnpm v12.25.1 native。
+两版实测的 lockfile 行为一致。）
 
 ### 4.6 reqwest 0.12 → 0.13.5：feature 改名 + TLS 信任源变更（D7）
 
@@ -743,3 +744,8 @@ abbreviated 元数据含全部 1567 个版本）；非 `minimumReleaseAge` 发�
 - `cargo-outdated` / `cargo-audit` 未安装，故未用其；安全信息改从上游 CHANGELOG
   与 crate 源码直读。
 - `docs.rs` 被沙箱网络策略拦截，comrak 的 API 比对改为下载 `.crate` tarball 直读源码。
+- **pnpm 版本**：PATH 上的 `pnpm` 是 vite-plus 的 vp shim（`--version` 谎报 10.28.2，
+  实为 **pnpm v12.25.1 native**）；**真 pnpm 10.28.2 在 `/usr/local/bin/pnpm`**。
+  两者 lockfile 行为一致（`importers:` 段都不记 engines）。
+- **沙箱内跑 pnpm 需先 `export XDG_RUNTIME_DIR=$TMPDIR/xdg` 并 mkdir**——否则报
+  `ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK`（`/run` 只读挂载导致，错误信息里的 store 路径是误导）。

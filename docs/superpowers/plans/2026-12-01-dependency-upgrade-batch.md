@@ -27,7 +27,11 @@
 - **加 `engines` 不改 `pnpm-lock.yaml`**：已用真 pnpm 10.28.2 实测，`importers:` 段只有 `specifier`/`version`。
 - **Rust caret 语义**：`0.x` 的 minor 视为不兼容，故 `"0.56.0"`（comrak）、`"0.8.7"`（worker）升版**必须改 manifest**；其余 caret 风格可纯 lockfile 刷新。
 - **四个独立 lock**：`server/Cargo.lock`（workspace）、`apps/desktop/src-tauri/Cargo.lock`（独立 workspace）、`packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.lock`（独立 crate）。
-- **`pnpm` 命令本机实为 vp shim 转发的 12.25.1**，仓库 `packageManager` 钉 `pnpm@10.28.2`。**凡需精确 pnpm 版本行为处，用 `npx --yes pnpm@10.28.2`**。
+- **本机 PATH 上的 `pnpm` 是 vite-plus 的 `vp` shim**：`pnpm --version` 谎报 10.28.2，实际执行
+  vite-plus 打包的 **pnpm v12.25.1 native**。**真 pnpm 10.28.2 在 `/usr/local/bin/pnpm`**
+  （npm 全局安装）。仓库 `packageManager` 钉 `pnpm@10.28.2` → **凡需精确 pnpm 10.28.2 行为处
+  （尤其 lockfile 格式判定），用 `/usr/local/bin/pnpm` 或 `npx --yes pnpm@10.28.2`**。
+  两版实测的 lockfile 行为一致（`importers:` 段都不记 engines）。
 - **沙箱内跑 pnpm install 前先 `export XDG_RUNTIME_DIR=$TMPDIR/xdg` 并 mkdir**（否则 `ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK`，是 `/run` 只读挂载导致，store 路径报错是误导）。
 - **e2e 门禁纪律**：`node .temp/e2e-gate/run.mjs --label <label>`；`build:e2e` 禁裸 `build`；`pnpm gen:sources` 前置；4173/4174 端口与构建目录争用，**并行门禁须串行**。
 - **生成物占位**：由 `pnpm install` 的 postinstall 写，**不覆盖已有真实清单**；缺占位时 pretypecheck + vitest setup 报带指引错误。
