@@ -796,9 +796,22 @@ s3.rs 的 import 需补 KeyInit。"
 
 ### Task 8: notify 8 → 9.0
 
+> **✅ 已编译实证（控制器 scratch 项目，两版各编译一次）**：本仓库的代码模式
+> （`type RawEvent = Result<Event, notify::Error>` + 闭包 handler
+> `move |res: RawEvent| {...}` + `NotifyConfig::default().with_follow_symlinks(false)`
+> + `watcher.watch(root, RecursiveMode::Recursive)`）在 **notify 9.0 与 8.2 下均编译通过，
+> 逐字相同的代码，无需任何适配**。
+> 逐项核实：`EventHandler` trait 签名两版相同（`handle_event(&mut self, event: Result<Event>)`）；
+> `Config` 的 `Copy` 移除对本仓库无影响（Config 只在 `recovery.rs:523`/`:540` 以链式调用
+> 构造后直接传值，无 Copy 语义依赖）；本仓库**完全不匹配 `ErrorKind`**（故上游说的
+> 「ErrorKind 需加通配分支」对它无影响）；`Event` 来自 notify-types，两版字段相同
+> （`kind`/`paths`/`attrs`）；`Error` 变体两版相同（`Generic`/`InvalidConfig`/`Io`）。
+> → **Task 8 的改动面 = 只改 `server/Cargo.toml` 的版本号**。
+
 **Files:**
 - Modify: `server/Cargo.toml`（`notify = "8"` → `"9"`）
 - Modify: `server/src/watch/recovery.rs`、`server/src/watch/hub.rs`、`server/src/watch/inspect.rs`、`server/src/watch/mod.rs`
+  ——**仅在编译报错时**（实测 notify 9.0 下本仓库代码无需改动，见下方编译实证）
 - Modify: `server/Cargo.lock`
 
 **Interfaces:**
