@@ -1198,6 +1198,13 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"], o
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"], optional = true }
 ```
 
+**✅ feature 组合已编译实证（控制器 scratch 项目）**：
+`reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }`
+编译通过，Cargo.lock 解析到**单版本 reqwest 0.13.5**（无版本分裂）；
+两版 feature 名（`rustls` = `__rustls-aws-lc-rs` + `dep:rustls-platform-verifier` + `__rustls`、
+`stream`）在 0.13.5 均存在。本仓库只用到 `header`/`redirect`/`Method`/`Client`，
+均为 `rustls` 覆盖的核心能力 → **只改 feature 名与 version 即可**。
+
 **⚠️ `version` 与 `features` 都要改**：只改 feature 名而 `version` 仍是 `"0.12"` →
 不升级版本，feature 名在新版本里不存在会编译失败；但反过来只改 version 保留
 `rustls-tls` → 同样编译失败（0.13 已移除该 feature）。两处必须同时改。
