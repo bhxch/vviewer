@@ -492,6 +492,17 @@ tauri 2.13.0 要求 `gtk = "0.19"` → gtk 栈整链被迫升级。gtk/cairo 是
 即视为 gtk 0.19 栈的编译期兼容已验证（Linux GUI 运行时行为需 CI 的
 `desktop-build-probe.yml` 覆盖，本地无 GUI 环境）。
 
+**⚠️ 本机大概率编译不过（已实测的系统依赖缺口）**：
+- gtk **0.18** 走 **gtk3** 栈（依赖 `cairo-rs` 0.18）；
+  gtk **0.19** 走 **gtk4** 栈（依赖 `cairo` 0.22 + `gdk` 0.19）。
+- 本机 `pkg-config --modversion gtk4` → **`Package gtk4 was not found in the pkg-config search path`**
+  （cairo 1.18.6 在，但 gtk4 开发库缺失）。
+- 改动前的 desktop 用 gtk 0.18（gtk3 栈）→ **不需要** gtk4 开发库；改动后需要。
+→ 若 `cargo build` 报 `the system library 'gtk-4' required by 'gtk4-sys' was not found` 一类错误，
+**这是环境缺系统依赖，不是本任务引入的代码缺陷**：照实记录并停下报告，
+**不要**改 Cargo.toml、加 feature 或 pin 回 gtk 0.18 来绕过。
+该编译期验证由 CI 的 `desktop-build-probe.yml` 承担（其 runner 有完整 GUI 依赖栈）。
+
 ```bash
 cd apps/desktop/src-tauri && cargo update && cd ../../..
 ```
@@ -970,7 +981,14 @@ description list / Anchorizer / pathological emphasis / relaxed autolink / footn
 本仓库 `server/core/src/compute/markdown.rs` 同时开了 `table`+`description_lists`+
 `inline_footnotes`+`strikethrough`+`highlight` → **全部命中**。
 
-**API 预期无需改代码**（已逐字段核实 0.56.0 vs 1.2.0）：`markdown_to_html` 签名一致、
+**API 预期无需改代码**（已逐字段核实 0.56.0 vs 1.2.0，**且已编译实证**——
+控制器 2026-12-02 在 scratch 项目用
+`comrak = { version = "=1.2.0", default-features = false, features = ["shortcodes"] }`
+编译并运行通过：本仓库用到的全部字段（`extension.shortcodes` / `table` /
+`description_lists` / `inline_footnotes` / `header_id_prefix` /
+`header_id_prefix_in_href`，以及 `render.r#unsafe`——**注意仍是 `r#unsafe`，
+1.2.0 未改该字段名**）全部存在且可赋值，实际渲染输出正常（表格 + emoji shortcode 生效））：
+`markdown_to_html` 签名一致、
 `Options<'c>` 生命周期两版都有、`#[non_exhaustive]` **只禁外部 struct literal 构造、不禁字段读写**
 → 现有 `Options::default()` + `options.extension.table = true` 模式仍成立；
 本仓库在用的 12 个 extension 字段 + `render.r#unsafe` + `render.hardbreaks` 全部存在；
