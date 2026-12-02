@@ -17,9 +17,23 @@
 以下为 spec 钉死的值，**逐字复制，不得自行改动**：
 
 - **TypeScript 停在 `6.0.3`，不升 7.x**（D1）。`typescript-eslint` peer 范围 `>=4.8.4 <6.1.0`，故 tseslint 可升 8.74.0。
+  **触发条件（用户裁决）**：等 **TS 7.1** 且其 compiler API 完善后再议——TS 7 是 Go 原生移植
+  （tsgo，改用平台二进制分发、删掉 `tsserver` bin），7.0.2 已发布（2026-07-08）但 compiler API 未完善，
+  7.1.0-beta 在 2026-10-20。**本批不动 TS**；将来另开一项评估 7.1 的 API 完备性与
+  `typescript-eslint` 的 peer 上限（当前 `<6.1.0`，升 TS 需其先放宽）。
 - **node 最低版本 26**（D2）：CI 8 个 workflow 共 **23 处** `node-version: 22` → `26`；根 `package.json` 加 `"engines": { "node": ">=26" }`；**不建 `.nvmrc`**。
+  **可验证依据（已实测）**：`actions/node-versions` 的 versions-manifest.json 已收录 22 个
+  node 26.x 条目（LTS 代号 "Lithium"，最新 26.2.0）→ `actions/setup-node@v7` 可解析
+  `node-version: 26`；本机 node 已是 v26.14.0（npm 11.21.3，满足 release.yml 注释里
+  「npm CLI ≥ 11.5.1」的要求，node 26 自带 npm 11.x → 该注释的括号理由已过时）。
+  仓库 CI 其余 action 均为当前最新大版本（checkout@v7 / setup-node@v7 / cache@v6 /
+  upload-artifact@v7 / download-artifact@v8 / pnpm-action-setup@v6 / gh-pages@v4 / rust-cache@v2），
+  **无需升 major**；唯一例外是 `astral-sh/setup-uv`——见下一条。
 - **`astral-sh/setup-uv@v6` → `@v10.4.1`**（D3）。**注意用精确 tag**：上游 v8 起只发布
-  精确 tag（`v8.0.0`…`v10.4.1`），**浮动大版本 tag 止于 `v7`**——写 `@v10` 会让 CI 解析失败。
+  精确 tag（`v8.0.0`…`v10.4.1`），**浮动大版本 tag 止于 `v7`**——写 `@v10` 会让 CI 解析失败
+  （Task 1 评审实测 `git ls-remote --tags` 确认无 v8/v9/v10 浮动 tag）。
+  **凡写 action 版本，必先核上游 tag 存在性**（一条 `git ls-remote --tags` 即可判定，
+  不应留到 CI 反馈）。
 - **`@sveltejs/kit` 3.0.1 → 3.4.1，且删本地 patch**（D6）：删 `patches/@sveltejs__kit@3.0.1.patch` 与根 `package.json` 的 `pnpm.patchedDependencies` 整段。**必须先于批次二**。
 - **comrak 升 1.2.0**（D5）：`server/core/Cargo.toml` 的 `version = "0.56.0"` → `"1.2.0"`。
 - **双引擎指纹协议是 comrak 升级的硬约束**（D8）：服务端 comrak 与前端 markdown-it 必须输出同形，由 e2e `apps/web/e2e-server/t-cmp.spec.ts` 的 CMP-05 守护。

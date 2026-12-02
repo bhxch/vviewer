@@ -106,7 +106,45 @@ Cargo 的 caret 语义下，`0.x` 的 minor 视为不兼容：
 → batch 2 的 17 项 Rust 依赖约束**全部**是 caret 风格，可纯 lockfile 刷新；
 batch 3 的 comrak / worker 是精确小版本，必须改 manifest。
 
-### 3.6 渲染输出无 snapshot 机制（推论需修正）
+### 3.6 e2e 的载荷敏感型 flaky（Task 2 实测发现）
+
+`docs/e2e/README.md` §3.2 第 6 条已立 flaky 分诊协议：载荷敏感型仅在满载跑批现形，
+**空载复跑绿即判 flaky、不追修**。
+
+Task 2 实测印证并补足了该协议未覆盖的一格：
+- 主仓（kit 3.4.1）全量跑批：`1817 passed / 4 failed`；
+  **worktree（kit 3.0.1 + patch，同一批 spec）同样 4 failed、失败用例名逐条相同**
+  → 失败与依赖升级无关，是环境性。
+- 失败机制（Playwright error-context 页面快照实锤）：页面渲染出错误卡
+  「无法预览此文件 both async and sync fetching of the wasm failed」——
+  file-viewer 渲染器加载成功，**再去 CDN 拉 wasm 资产**那一步失败
+  （`@file-viewer/assets-data@3.3.3/viewer/wasm/data/sql-wasm.wasm`，685235B，
+  实测 CDN 本身 HTTP 200 可达）。
+- 命中用例：`FO2-01` / `FO2-04` / `FO-04` / `UFB-03a`（全是 file-viewer 渲染面，
+  断言超时 45s（`FIRST_RENDER_TIMEOUT`）/ 60s）。
+
+→ **本批涉及 file-viewer 的任务（Task 5、Task 10 的双引擎对拍）必须用对照实验判失败归属**，
+不能凭「跑批红了」下结论：判据 = 在**升级前状态**（git worktree，见 §3.7）跑同批 spec，
+失败集合相同即为预存在。
+
+### 3.7 对照实验的 worktree 位置与构建期资产清单
+
+- worktree 位置：`.claude/worktrees/<name>`（`/.claude` 已被 `.gitignore` 覆盖，不污染仓库）。
+  **注意** `git worktree add` 需写 `.git/worktrees`（沙箱内只读）→ 用
+  `git worktree add` 会在「准备工作区」阶段失败；本批实际用的是 harness 的
+  EnterWorktree 工具（自动落在 `.claude/worktrees/`）。
+- 新 worktree 跑 e2e 前**必须补齐的构建期资产**（缺一即 build 失败，逐个报错）：
+  | 资产 | 缺失时的报错 |
+  |---|---|
+  | `apps/web/static/grammars/*.wasm`（296 个） | 渲染面全空 |
+  | `packages/vviewer-highlight/assets/`（queries/languages.json/themes.json） | `[web] tree-sitter 查询资产缺失` |
+  | `tools/grammar-builder/languages.toml` + `build-list.json` | `修复命令：pnpm gen:sources`（需联网） |
+  | `packages/vviewer-core/src/registry/generated-extensions.ts`（**真实清单**，非占位） | `[web] 扩展名清单生成物为占位空集` |
+  | `packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/` | `Could not resolve './svgbob-wasm-gen/svgbob_wasm.js'` |
+  | `apps/web/e2e/fixtures/corpus/`（含 `manifest.json` **真实清单** 79234B + file-viewer 语料目录） | `FO2-00 语料一致性` 假失败 |
+  | `.temp/e2e-gate/run.mjs` | 门禁执行器不存在 |
+
+### 3.8 渲染输出无 snapshot 机制（推论需修正）
 
 前端 markdown 测试是显式字符串断言（`toBe` / `toContain` / `toEqual`），
 Rust 侧是 `html.contains(...)` 形式，**仓库无 `.snap` 文件、无 golden 目录**。
