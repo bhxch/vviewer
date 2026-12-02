@@ -94,6 +94,14 @@ test.beforeAll(async () => {
       ''
     ].join('\n')
   );
+  // CMP-05/2 夹具（D8 的 id/href 维度对拍）：description list + 重名中文标题
+  // + **空标题**。空标题是 comrak 0.56.0→1.2.0 唯一命中的行为差异（1.2.0 的
+  // Anchorizer::new() 预占空串 → 空标题 id 走 -1 后缀）——必须有一对 remote/local
+  // 同文档渲染来守住该维度。
+  writeFileSync(
+    join(FIXTURE, 'tcmp-md-desc-heading.md'),
+    ['# 中文标题', '', '# 中文标题', '', '# ', '', '## 子标题', '', '术语', ': 定义', ''].join('\n')
+  );
   // CMP-02/2 占位载体（>2MiB，同 b-compute 的 cg-code-3mb.js 口径）
   writeFileSync(join(FIXTURE, 'tcmp-code-3mb.js'), 'const vv = 1; // c\n'.repeat(160_000));
   // CMP-03/2：原矩阵「hljs 兜底·本地」组抽样（canonical 名已对生成物
@@ -362,8 +370,18 @@ test('CMP-03/2: 路由矩阵重锚定——原「hljs 兜底·本地」组 rs/go
   }
 });
 
-/** 抓 .vv-markdown 的 DOM 指纹：tag+类名结构序列（类名排序归一化）+ 空白规范化全文 */
-type MdFingerprint = { structure: string[]; text: string };
+/**
+ * 抓 .vv-markdown 的 DOM 指纹：
+ * - structure：tag+类名结构序列（类名排序归一化）
+ * - text：空白规范化全文
+ * - ids：h1-h4 的 id 属性序列（**D8 的 id 维度**）
+ * - anchors：标题内 `a.anchor` 的 href 序列（**D8 的 href 维度**）
+ *
+ * ids/anchors 两维是 2026-12-02 补的：原指纹只比「结构 + 文本」，**不比较 id/href
+ * 属性** → 空标题的 id 分叉（远程 comrak 1.2.0 `user-content--1` vs 本地
+ * `user-content-`）根本不会让 CMP-05 变红，D8 在 id 维度上实际没被守住。
+ */
+type MdFingerprint = { structure: string[]; text: string; ids: string[]; anchors: string[] };
 
 async function readMarkdownFingerprint(page: Page): Promise<MdFingerprint> {
   return page.evaluate(() => {
@@ -377,7 +395,11 @@ async function readMarkdownFingerprint(page: Page): Promise<MdFingerprint> {
       return el.tagName.toLowerCase() + cls;
     });
     const text = (root.textContent ?? '').replace(/\s+/g, ' ').trim();
-    return { structure, text };
+    const ids = Array.from(root.querySelectorAll('h1,h2,h3,h4')).map((el) => el.id);
+    const anchors = Array.from(root.querySelectorAll('a.anchor')).map(
+      (el) => el.getAttribute('href') ?? ''
+    );
+    return { structure, text, ids, anchors };
   });
 }
 
@@ -421,6 +443,70 @@ test(
     // 验收①②：remote（comrak）与 local（markdown-it）经同一 sanitize+enrich 管线，指纹一致
     expect(fingerprints[1]!.structure).toEqual(fingerprints[0]!.structure);
     expect(fingerprints[1]!.text).toBe(fingerprints[0]!.text);
+  }
+);
+
+test(
+  'CMP-05/2 [D8]: description list + 重名标题 + 空标题的 remote/local 对拍（id/href 维度同形）',
+  async ({ browser }) => {
+    // D8（双引擎指纹协议是 comrak 升级的硬约束）在 **id/href 维度** 上的守护用例。
+    //
+    // 为何要新开一条而非扩 CMP-05：CMP-05 的样例是「表格 + 任务列表 + 删除线」，
+    // 既不含 description list 也不含 heading id → 结构与文本一致，但**比不到 id**。
+    // 本条补齐：comrak 0.56.0→1.2.0 升级中，本仓命中的唯一行为差异是**空标题的
+    // heading id**（comrak 1.2.0 的 Anchorizer::new() 用 HashSet::from([String::new()])
+    // 预占空串，0.56.0 是 HashSet::new()；两版 anchorize 循环体与 next_suffix 语义
+    // 逐字相同）——远程 comrak 1.2.0 得 `user-content--1`，本地 GfmAnchorizer 若未
+    // 同步预占空串则得 `user-content-` → **分叉**。而原指纹只比「结构 + 文本」，
+    // 该分叉**不会**让任何既有用例变红（D8 在 id 维度实际裸奔）。
+    //
+    // 本条比四个维度：结构序列 + 规范化文本 + h1-h4 的 id 序列 + 标题内 a.anchor
+    // 的 href 序列（后两维即 readMarkdownFingerprint 的 ids/anchors 字段）。
+    test.setTimeout(180_000);
+    const fingerprints: MdFingerprint[] = [];
+
+    for (const policy of ['remote', 'local'] as const) {
+      const page = await browser.newPage();
+      await connectSameOriginCompute(page, policy);
+      await openFile(page, 'tcmp-md-desc-heading.md');
+
+      // 引擎指示随策略切换（验收①②口径：计算: 远程 / 计算: 本地）
+      const sb = page.locator('.vv-statusbar');
+      await expect(sb).toContainText(policy === 'remote' ? '渲染: 远程' : '渲染: 本地', { timeout: 30_000 });
+      await expect(sb).not.toContainText(policy === 'remote' ? '渲染: 本地' : '渲染: 远程');
+
+      // 关键结构护栏先行（等待渲染管线含 enrich 落定再采指纹）
+      const md = page.locator('.vv-markdown');
+      await expect(md.locator('dl')).toHaveCount(1);
+      await expect(md.locator('dl > dt')).toHaveCount(1);
+      await expect(md.locator('dl > dd')).toHaveCount(1);
+      await expect(md.locator('h1')).toHaveCount(3);
+      await expect(md.locator('h2')).toHaveCount(1);
+      await expect(md.locator('a.anchor')).toHaveCount(4);
+      fingerprints.push(await readMarkdownFingerprint(page));
+      await page.close();
+    }
+
+    // 验收①② + D8：remote（comrak 1.2.0）与 local（markdown-it + GfmAnchorizer）
+    // 经同一 sanitize+enrich 管线，四维度全同形
+    expect(fingerprints[1]!.structure).toEqual(fingerprints[0]!.structure);
+    expect(fingerprints[1]!.text).toBe(fingerprints[0]!.text);
+    // id 维度：重名中文标题 -1 去重 + **空标题 -1 后缀**（comrak 1.2.0 预占空串语义）
+    expect(fingerprints[1]!.ids).toEqual(fingerprints[0]!.ids);
+    expect(fingerprints[0]!.ids).toEqual([
+      'user-content-中文标题',
+      'user-content-中文标题-1',
+      'user-content--1',
+      'user-content-子标题'
+    ]);
+    // href 维度：标题内锚 href 与 heading id 自一致（BUG-39 语义）
+    expect(fingerprints[1]!.anchors).toEqual(fingerprints[0]!.anchors);
+    expect(fingerprints[0]!.anchors).toEqual([
+      '#user-content-中文标题',
+      '#user-content-中文标题-1',
+      '#user-content--1',
+      '#user-content-子标题'
+    ]);
   }
 );
 
