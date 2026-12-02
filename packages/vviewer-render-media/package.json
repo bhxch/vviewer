@@ -13,7 +13,7 @@
   "dependencies": {
     "@bhxch/vviewer-core": "workspace:*",
     "artplayer": "^5.4.0",
-    "hls.js": "^1.7.3",
+    "hls.js": "^1.7.4",
     "mpegts.js": "^1.8.2"
   },
   "license": "Apache-2.0"
