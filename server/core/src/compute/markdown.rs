@@ -421,6 +421,81 @@ mod tests {
     }
 
     #[test]
+    fn baseline_description_list_structure() {
+        // 基线冻结（comrak 0.56.0 实测，2026-12-02）：description list 的完整嵌套形态。
+        // 本仓既有断言全是 `contains` 子串 → `<dd>` 内是否多包一层 <p>、loose/tight
+        // 形态等结构差异不会让测试变红（plan Review Focus #5）。故此处锁全串，
+        // 用作 comrak 1.2.0 升级前后的 diff 锚点。
+        //
+        // comrak 0.56.0 实测三种形态（`render` 的 Options 见 markdown.rs:55-81）：
+        //   紧贴   → <dl>\n<dt>术语</dt>\n<dd>定义</dd>\n</dl>\n
+        //   中间空行 → <dd> 内多包一层 <p>（loose）
+        //   多项   → 多个 <dd> 兄弟
+        assert_eq!(
+            render("术语\n: 定义", false),
+            "<dl>\n<dt>术语</dt>\n<dd>定义</dd>\n</dl>\n"
+        );
+        assert_eq!(
+            render("术语\n\n: 定义", false),
+            "<dl>\n<dt>术语</dt>\n<dd>\n<p>定义</p>\n</dd>\n</dl>\n"
+        );
+        assert_eq!(
+            render("术语\n: 定义一\n: 定义二", false),
+            "<dl>\n<dt>术语</dt>\n<dd>定义一</dd>\n<dd>定义二</dd>\n</dl>\n"
+        );
+    }
+
+    #[test]
+    fn baseline_heading_id_and_empty_title() {
+        // 基线冻结（comrak 1.2.0 实测，2026-12-02）：header id 的前缀、重名去重序列、
+        // 以及**空标题**的 id 值。
+        //
+        // 升级 diff（唯一一处，第 ① 类：1.x 的正确行为变了 → 接受并更新基线）：
+        // comrak 1.2.0 的 `Anchorizer::new()` 用 `HashSet::from([String::new()])`
+        // **预占空串**（0.56.0 为 `HashSet::new()`），两版 `anchorize` 循环体与
+        // `next_suffix` 语义逐字相同、仅初始 ids 差一个空串。空标题的 base slug 是
+        // 空串 → 1.x 起空串已被占 → 首个候选空串不中 → 走 `-1` 后缀：
+        //   0.56.0：`user-content-` / `user-content--1` / `user-content--2`
+        //   1.2.0 ：`user-content--1` / `user-content--2` / `user-content--3`
+        // 非空标题（中文重名、中英混合）的 id 序列两版逐字相同。
+        //
+        // 前端同批对齐（双引擎指纹 D8）：packages/vviewer-markdown-engine/src/engine.ts
+        // 的 GfmAnchorizer 初始 ids 改为 `new Set<string>([''])`（预占空串）。
+        //
+        // 值取自本机 comrak 1.2.0 实测，非猜测；不使用 trim()/contains 放宽。
+        assert_eq!(
+            render("# 中文标题\n\n# 中文标题\n\n# \n", false),
+            concat!(
+                "<h1 id=\"user-content-中文标题\">中文标题",
+                "<a href=\"#user-content-中文标题\" aria-label=\"Link to heading '中文标题'\"",
+                " data-heading-content=\"中文标题\" class=\"anchor\"></a></h1>\n",
+                "<h1 id=\"user-content-中文标题-1\">中文标题",
+                "<a href=\"#user-content-中文标题-1\" aria-label=\"Link to heading '中文标题'\"",
+                " data-heading-content=\"中文标题\" class=\"anchor\"></a></h1>\n",
+                "<h1 id=\"user-content--1\">",
+                "<a href=\"#user-content--1\" aria-label=\"Link to heading ''\"",
+                " data-heading-content=\"\" class=\"anchor\"></a></h1>\n",
+            )
+        );
+        // 连续空标题的去重序列（前端 GfmAnchorizer 须与之一致：见
+        // packages/vviewer-markdown-engine/src/engine.ts 的 ids 预占空串改动）
+        assert_eq!(
+            render("# \n\n# \n\n# \n", false),
+            concat!(
+                "<h1 id=\"user-content--1\">",
+                "<a href=\"#user-content--1\" aria-label=\"Link to heading ''\"",
+                " data-heading-content=\"\" class=\"anchor\"></a></h1>\n",
+                "<h1 id=\"user-content--2\">",
+                "<a href=\"#user-content--2\" aria-label=\"Link to heading ''\"",
+                " data-heading-content=\"\" class=\"anchor\"></a></h1>\n",
+                "<h1 id=\"user-content--3\">",
+                "<a href=\"#user-content--3\" aria-label=\"Link to heading ''\"",
+                " data-heading-content=\"\" class=\"anchor\"></a></h1>\n",
+            )
+        );
+    }
+
+    #[test]
     fn highlight_and_insert_extensions() {
         // ==mark== / ++ins++（spec §4.1，markpad 同款）；本地对偶金标：
         // packages/vviewer-render-text/test/markdownEngine.test.ts「扩展语法（Task 2）」

@@ -68,7 +68,7 @@ rand = "0.10"
 vviewer-storage = { path = "../storage", default-features = false }
 # ---- 以下为 native（compute 域）重依赖，随 feature 裁剪 ----
 # 仅库渲染：禁默认（cli/syntect-onig 语法高亮用不到）；shortcodes 为 GFM emoji 短码
-comrak = { version = "0.56.0", default-features = false, features = ["shortcodes"], optional = true }
+comrak = { version = "1.2.0", default-features = false, features = ["shortcodes"], optional = true }
 # 服务端语法高亮：grammar 不走 crates.io crate，由 build.rs 按源码编译
 #（grammars-manifest.json 清单 + tools/grammar-builder 产出的源树，见 build.rs）。
 tree-sitter = { version = "0.27", optional = true }
