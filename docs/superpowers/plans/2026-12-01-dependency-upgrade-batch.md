@@ -581,7 +581,18 @@ tauri 2.13.0 等。desktop 与 worker 的 CI 覆盖缺口已本地补验证。"
 - Modify: `apps/web/package.json`（24 个 `@file-viewer/*` 的精确版本）
 - Modify: `apps/web/src/lib/foreignAssets.ts:17`（`FOREIGN_ASSETS_CDN_DEFAULT`）
   **与 `:8` 的文件头注记**（`assets-standard@3.3.3 的`——见下方「门禁取全文首个匹配」）
+- Modify: `apps/web/src/lib/foreignAssets.test.ts`（**11 处** CDN 直链字面量断言）
+- Modify: `apps/web/src/lib/foreignWorkerBridge.test.ts`（1 处）
+- Modify: `apps/web/src/lib/foreignRenderers.ts`（1 处）
+- Modify: `apps/web/e2e/b-sw-runtime-cache.spec.ts`（**4 处** e2e 断言）
+- Modify: `tools/check-foreign-deps/test/check-foreign-deps.test.ts`（**3 处**）
+- Modify: `tools/foreign-budget/test/foreign-budget.test.ts`（**2 处**）
 - Modify: `pnpm-lock.yaml`
+
+> **影响面实测（控制器全仓 grep，版本号字面量共 25 处 / 7 个文件）**：
+> 除 `foreignAssets.ts` 外，**单测与 e2e 里也有 CDN 直链字面量断言**——
+> 漏改任一处 → 对应测试红。上列 6 个源文件必须全部改。
+> （`apps/web/.svelte-kit/output/...` 是构建产物，不入库、不需改。）
 
 **Interfaces:**
 - Consumes: 无
