@@ -1428,6 +1428,20 @@ const RUNTIME_WASM_FILE = 'web-tree-sitter.wasm';
 ```ts
 export const DEFAULT_RUNTIME_DIR = 'https://cdn.jsdelivr.net/npm/web-tree-sitter@0.27/';
 ```
+
+**✅ CDN 直链必须同改（控制器实测 jsdelivr，硬证据）**：
+```
+web-tree-sitter@0.25/tree-sitter.wasm      → HTTP 200
+web-tree-sitter@0.25/web-tree-sitter.wasm → HTTP 404
+web-tree-sitter@0.27/web-tree-sitter.wasm → HTTP 200
+web-tree-sitter@0.27/tree-sitter.wasm     → HTTP 404
+```
+→ 两版的 wasm 文件名**互不兼容**且无别名 → 运行时升 0.27 后 CDN 直链**必须**从
+`@0.25` 改到 `@0.27`，否则运行时去 CDN 取 `tree-sitter.wasm` 会 404，
+**表现为「高亮静默不生效」**（前端有 hljs 兜底，不报错）。
+
+```
+```
 （**这是 §2.2 的唯一例外**：web-tree-sitter 的 CDN 直链是本项的必要条件，
 其余 8 个 CDN 直链引擎不动。）
 
