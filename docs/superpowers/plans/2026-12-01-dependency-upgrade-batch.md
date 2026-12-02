@@ -4,7 +4,7 @@
 
 **Goal:** 把前端 78 个与 Rust 49 个直接依赖中的可更新项按风险分三批落地，同时消除 comrak 0.56.0 暴露的 quadratic 复杂度面、把 node 最低版本提到 26。
 
-**Architecture:** 三批递进——批次一只动 CI 与根 manifest；批次一.五摘掉 svelte-kit 的本地 patch（必须先于批次二，否则 pnpm install 硬失败）；批次二纯 lockfile 刷新；批次三逐项做破坏性升级，每项一个原子 commit。批次三按「先易后难」排序，但 comrak 因安全因素优先、web-tree-sitter 因风险最高排最后。
+**Architecture:** 三批递进——批次一只动 CI 与根 manifest；批次一.五摘掉 svelte-kit 的本地 patch（必须先于批次二，否则 pnpm install 硬失败）；批次二 lockfile 刷新（前端侧 pnpm 会同步抬高声明范围）；批次三逐项做破坏性升级，每项一个原子 commit。批次三按「先易后难」排序，但 comrak 因安全因素优先、web-tree-sitter 因风险最高排最后。
 
 **Tech Stack:** pnpm 10.28.2（workspace）、Cargo（4 个独立 lock）、SvelteKit 3、Vitest 5、Playwright 1.64、comrak 1.2、reqwest 0.13、web-tree-sitter 0.27
 
@@ -295,10 +295,11 @@ patchedDependencies 键写死 @sveltejs/kit@3.0.1，升版后必然失配
 
 ---
 
-### Task 3: 前端 lockfile 刷新（22 项，不改任何声明）
+### Task 3: 前端 lockfile 刷新（22 项；声明范围随版本同步抬高）
 
 **Files:**
 - Modify: `pnpm-lock.yaml`
+- Modify: 各 importer 的 `package.json`（22 项的声明范围被 pnpm 同步抬高 + 依赖键序重排，见下方说明）
 
 **Interfaces:**
 - Consumes: Task 2 已删除 `patchedDependencies`（否则本 task 的 install 会失败）
@@ -323,6 +324,17 @@ npx --yes pnpm@10.28.2 update -r \
 **不要用 `--latest`**（会跳 semver 范围，把 typescript 升到 7.x —— D1 明确排除）。
 `pnpm update [<pkg>...]` 的语义是「update to latest version **based on the specified range**」，
 正是所需。
+
+**pnpm update 会同时改写 package.json（实测确认，`--lockfile-only` 也拦不住）**：
+1. **声明范围同步抬高**：`svelte-check: "^4.7.6"` → `"^4.7.9"`（新的实际版本成为新下界）。
+   这**不改变 semver 意图**——`^4.7.9` 仍是 `^4.7.6` 的合法子集，只是下界更精确；
+   好处是声明与 lockfile 一致，后续 `pnpm install` 不会判定为漂移。
+2. **依赖键序重排**：`pnpm` 会把 `dependencies` 的键按字母序重排（如
+   `@bhxch/vviewer-sanitize` 从 `render-*` 之前移到 `render-text` 之后）——纯格式变动，
+   无语义。
+
+→ 本任务**接受**这两类改动（用户已裁决）。commit 需含 `pnpm-lock.yaml` 与被改的
+`package.json` 们；**不得**夹带 22 项之外的任何声明改动。
 
 目标版本（刷新后应锁定到）：
 
@@ -367,6 +379,12 @@ console.log(bad===0?'全部 22 项达目标':'缺 '+bad+' 项');
 ```
 Expected: `全部 22 项达目标`
 
+**同时确认 22 项之外没有别的直接依赖被改声明**（除键序重排外，声明值不得变）：
+```bash
+git diff -- '*/package.json' package.json | grep -E '^[+-]\s+"' | grep -vE '^[+-]{3}' | sort
+```
+Expected: 只出现这 22 项的声明行（各一增一删）。
+
 **同时确认 typescript 仍在 6.0.3**（不得被顺带升级）：
 ```bash
 grep -A2 "^      typescript:" pnpm-lock.yaml | grep version
@@ -384,12 +402,15 @@ pnpm build && pnpm build:vscode
 - [ ] **Step 3: Commit**
 
 ```bash
-git add pnpm-lock.yaml
+git add pnpm-lock.yaml apps/web/package.json apps/vscode/package.json apps/desktop/package.json \
+        packages/*/package.json package.json
 git commit -m "chore(deps): 前端 22 项 lockfile 刷新——全部在已声明 semver 范围内
 
 pdfjs-dist 6.5.438 / mermaid 12.4.0 / vite 8.4.0 / vitest 5.1.2 /
 svelte 5.59.2 / eslint 10.16.0 / typescript-eslint 8.74.0 等。
-不改任何 package.json 声明。typescript 按裁决停在 6.0.3。"
+pnpm update 会把 22 项的声明范围同步抬高（如 ^4.7.6 → ^4.7.9，新实际版本成为
+新下界，仍是原范围的合法子集）并重排依赖键序——两者一并纳入本 commit。
+typescript 按裁决停在 6.0.3（^6.0.3 的范围内最新即 6.0.3）。"
 ```
 
 ---

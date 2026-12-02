@@ -593,7 +593,7 @@ Either remove them from "patchedDependencies" or update them to match packages i
             ↓  不碰依赖树
 批次一.五  @sveltejs/kit 3.4.1 + 删本地 patch（D6，§4.8）
             ↓  必须先于批次二：patchedDependencies 键失配 → pnpm install 硬失败
-批次二    lockfile 刷新（前端 22 项 + Rust 17 项，不改任何 manifest）
+批次二    lockfile 刷新（前端 22 项 + Rust 17 项；前端侧 pnpm 会同步抬高声明范围）
             ↓
 批次三    破坏性升级（10 个子项，每项一个原子 commit）
           3.1 comrak 1.2.0（含安全）★ 优先
