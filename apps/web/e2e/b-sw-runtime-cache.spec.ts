@@ -512,7 +512,7 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     // 可达性探针与断言同口径（页面 fetch，受 CORS 约束）：CDN 撤掉 ACAO 或不可达时
     // 页面 fetch 失败/非 200 → skip，不假红（CDN-01/CDN-04 的 page.request 探针不受
     // CORS 约束，与页面 fetch 不同口径，会把「CORS 缺失」误判成产品缺陷）。
-    const url = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/package.json';
+    const url = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/package.json';
     await page.goto(fixture.base);
     await waitSwActivated(page);
 
@@ -841,7 +841,7 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     );
     const foreignRow = resolveRoute(
       rows,
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/viewer/vendor/docx/docx.js',
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/viewer/vendor/docx/docx.js',
       origin
     );
     expect(foreignRow?.cacheName ?? '', '缺省档 foreign 资产 URL 应归 vv-foreign-assets-* 族').toMatch(
@@ -946,7 +946,7 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
       { url: `${origin}/_app/immutable/workers/assets/rpgp_wrapper_bg-XYZ.wasm`, family: 'vv-worker-wasm-' },
       { url: `${origin}/file-viewer-assets/vendor/docx/docx.js`, family: 'vv-foreign-assets-' },
       {
-        url: 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/viewer/vendor/docx/docx.js',
+        url: 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/viewer/vendor/docx/docx.js',
         family: 'vv-foreign-assets-'
       },
       { url: 'https://cdn.jsdelivr.net/npm/lodash@4.17.21/package.json', family: 'vv-cdn-engines-' }
@@ -1105,7 +1105,7 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     const origin = 'http://127.0.0.1:4173';
     const foreignRow = resolveRoute(
       rows,
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/viewer/vendor/docx/docx.js',
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/viewer/vendor/docx/docx.js',
       origin
     );
     const slotRow = resolveRoute(rows, `${origin}/file-viewer-assets/vendor/docx/docx.js`, origin);

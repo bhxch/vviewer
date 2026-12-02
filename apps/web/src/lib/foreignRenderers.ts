@@ -257,7 +257,7 @@ function pluginMount(load: () => Promise<ForeignPlugin>, groupId: string): Forei
 /**
  * 每组资产包归属（Task 3 实测映射，jsdelivr data API 逐包核对；导出仅测试锚与
  * 文档面，装配经 pluginMount 消费）：
- * - assets-standard@3.3.3/viewer/vendor/：docx（word 组 docx 系 worker+jszip）、
+ * - assets-standard@3.3.7/viewer/vendor/：docx（word 组 docx 系 worker+jszip）、
  *   pptx（presentation pptx 系 worker）、xlsx（spreadsheet worker）、libarchive/pdf（本
  *   波未绑定，vviewer 自有管线不消费）；
  * - 独立包：assets-chm（chm worker+wasm 三件）、assets-hangul、assets-iwork（worker）、
@@ -270,7 +270,7 @@ function pluginMount(load: () => Promise<ForeignPlugin>, groupId: string): Forei
  *   options 缝，实测 moduleUrl 存在时走 CDN 动态 import），届时本映射与 SW
  *   vv-foreign-assets 规则零改动生效；
  * - 第二波独立包（计划 4 Task 2 探针实测，core assets 清单 defaultPath 相对基座派生，
- *   jsdelivr 均有 3.3.3）：assets-data（sql wasm viewer/wasm/data/sql-wasm.wasm——
+ *   jsdelivr 均有 3.3.7）：assets-data（sql wasm viewer/wasm/data/sql-wasm.wasm——
  *   sqlite 组内 renderSqlite 经 resolveFileViewerDataSqlWasmUrl 基座解析；字体面走
  *   FontFace API 零资产）、assets-design（vendor/design/ 系 worker+wasm——photoshop/
  *   illustrator/postscript/idml 等全部 design-* definition 消费）、assets-typst

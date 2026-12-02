@@ -131,13 +131,13 @@ describe('checkForeignDeps', () => {
 // 锚（资产系与 core 同版号发布，任一侧单独 bump 即 violation）。
 describe('checkCdnAssetVersion / extractForeignAssetsCdnVersion（M1 交叉门禁）', () => {
   const TS_HEAD = `
-// 注记行 assets-standard@3.3.3（文件头口径）——首个命中即提取目标
+// 注记行 assets-standard@3.3.7（文件头口径）——首个命中即提取目标
 export const FOREIGN_ASSETS_CDN_DEFAULT =
-  'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/viewer/';`;
+  'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/viewer/';`;
 
   it('提取：全文首个 assets-standard@x.y.z 命中（头注记与常量须同版号，单侧漏改即红）', () => {
-    expect(extractForeignAssetsCdnVersion(TS_HEAD)).toBe('3.3.3');
-    expect(extractForeignAssetsCdnVersion(TS_HEAD.replace('assets-standard@3.3.3/viewer/', 'assets-standard@3.4.0/viewer/'))).toBe('3.3.3'); // 首个命中优先
+    expect(extractForeignAssetsCdnVersion(TS_HEAD)).toBe('3.3.7');
+    expect(extractForeignAssetsCdnVersion(TS_HEAD.replace('assets-standard@3.3.7/viewer/', 'assets-standard@3.4.0/viewer/'))).toBe('3.3.7'); // 首个命中优先
   });
 
   it('提取失败返回 null（正则漂移/常量移位面）', () => {

@@ -561,7 +561,7 @@ function diagramEngineChunk(): Plugin {
                     },
                     {
                       // renderer-ppt/pptx 为 renderer-presentation 的内部再导出依赖；
-                      // 裸包 ppt@1.0.2/pptx@3.3.3 为二者的传递依赖（无 renderer- 前缀，
+                      // 裸包 ppt@1.0.2/pptx@3.3.7 为二者的传递依赖（无 renderer- 前缀，
                       // 评审 M-1：漏写即落默认共享 chunk 入 precache——PptError 面
                       // 实测 244K chunk 曾入 precache 清单）
                       name: 'foreign-presentation',

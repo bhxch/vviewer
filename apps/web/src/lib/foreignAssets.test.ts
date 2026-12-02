@@ -28,7 +28,7 @@ function readSource(rel: string): string {
 
 describe('resolveForeignAssetBase（三层链：env → 同源预留槽 → 缺省 CDN）', () => {
   it('缺省 = jsdelivr assets-standard 精确版本直链，尾斜杠收口', () => {
-    expect(FOREIGN_ASSETS_CDN_DEFAULT).toBe('https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/viewer/');
+    expect(FOREIGN_ASSETS_CDN_DEFAULT).toBe('https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/viewer/');
     expect(resolveForeignAssetBase('')).toBe(FOREIGN_ASSETS_CDN_DEFAULT);
     expect(resolveForeignAssetBase(undefined)).toBe(FOREIGN_ASSETS_CDN_DEFAULT);
   });
@@ -68,22 +68,22 @@ describe('resolveForeignAssetPackageBase（per-package 基座派生，Task 3 实
     ]);
   });
 
-  it('缺省 CDN 链：按包名替换派生，版本钉死同源（3.3.3）', () => {
+  it('缺省 CDN 链：按包名替换派生，版本钉死同源（3.3.7）', () => {
     expect(resolveForeignAssetPackageBase('assets-standard')).toBe(FOREIGN_ASSETS_CDN_DEFAULT);
     expect(resolveForeignAssetPackageBase('assets-chm')).toBe(
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-chm@3.3.3/viewer/'
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-chm@3.3.7/viewer/'
     );
     expect(resolveForeignAssetPackageBase('assets-hangul')).toBe(
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-hangul@3.3.3/viewer/'
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-hangul@3.3.7/viewer/'
     );
     expect(resolveForeignAssetPackageBase('assets-iwork')).toBe(
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-iwork@3.3.3/viewer/'
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-iwork@3.3.7/viewer/'
     );
     expect(resolveForeignAssetPackageBase('assets-ppt')).toBe(
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-ppt@3.3.3/viewer/'
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-ppt@3.3.7/viewer/'
     );
     expect(resolveForeignAssetPackageBase('assets-wordperfect')).toBe(
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-wordperfect@3.3.3/viewer/'
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-wordperfect@3.3.7/viewer/'
     );
   });
 
@@ -94,18 +94,18 @@ describe('resolveForeignAssetPackageBase（per-package 基座派生，Task 3 实
     }
   });
 
-  it('第二波资产包基座：data/design/typst/drawing 直链（3.3.3）——Task 3 HEAD 实测台账', () => {
+  it('第二波资产包基座：data/design/typst/drawing 直链（3.3.7）——Task 3 HEAD 实测台账', () => {
     expect(resolveForeignAssetPackageBase('assets-data')).toBe(
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-data@3.3.3/viewer/'
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-data@3.3.7/viewer/'
     );
     expect(resolveForeignAssetPackageBase('assets-design')).toBe(
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-design@3.3.3/viewer/'
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-design@3.3.7/viewer/'
     );
     expect(resolveForeignAssetPackageBase('assets-typst')).toBe(
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-typst@3.3.3/viewer/'
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-typst@3.3.7/viewer/'
     );
     expect(resolveForeignAssetPackageBase('assets-drawing')).toBe(
-      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-drawing@3.3.3/viewer/'
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-drawing@3.3.7/viewer/'
     );
   });
 
@@ -118,7 +118,7 @@ describe('resolveForeignAssetPackageBase（per-package 基座派生，Task 3 实
       versions.add(b.match(/@(\d+\.\d+\.\d+)\//)?.[1] ?? '');
     }
     expect(bases.size).toBe(FOREIGN_ASSET_PACKAGES.length);
-    expect([...versions]).toEqual(['3.3.3']);
+    expect([...versions]).toEqual(['3.3.7']);
   });
 });
 
@@ -180,7 +180,7 @@ describe('foreign 代码面 chunk 分组（spec §6.2：chunk 分离进 dist，�
   });
 
   it('presentation 组 test 正则含裸包 ppt/pptx（评审 M-1：renderer-ppt/pptx 的传递依赖\n'
-    + '  @file-viewer/ppt@1.0.2、@file-viewer/pptx@3.3.3 无 renderer- 前缀，漏写即落默认共享 chunk 入 precache）', () => {
+    + '  @file-viewer/ppt@1.0.2、@file-viewer/pptx@3.3.7 无 renderer- 前缀，漏写即落默认共享 chunk 入 precache）', () => {
     const src = readSource('vite.config.ts');
     const line = src
       .split('\n')

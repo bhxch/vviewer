@@ -14,7 +14,7 @@ import { installForeignWorkerBridge } from './foreignWorkerBridge';
 
 const READY_MARKER = '__vvForeignWorkerBridgeReady';
 const BOOTSTRAP_ERROR = '__vvForeignWorkerBridgeError';
-const CDN_URL = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/viewer/psd.worker.js';
+const CDN_URL = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/viewer/psd.worker.js';
 
 class FakeWorker extends EventTarget {
   static instances: FakeWorker[] = [];

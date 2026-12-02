@@ -76,7 +76,7 @@ describe('scanForeignBudget', () => {
     const dir = fixture('precache');
     writeFileSync(
       join(dir, 'sw.js'),
-      'define:[{url:"index.html",revision:"1"},{url:"_app/immutable/chunks/foreign-core-abc.js",revision:"2"},{url:"https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/viewer/app.js",revision:"3"}]'
+      'define:[{url:"index.html",revision:"1"},{url:"_app/immutable/chunks/foreign-core-abc.js",revision:"2"},{url:"https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/viewer/app.js",revision:"3"}]'
     );
     mkdirSync(join(dir, '_app/immutable/chunks'), { recursive: true });
     // 在册产物须在盘（断言⑤ fail-closed 面），内容 bare specifier 不入闭包解析
@@ -84,7 +84,7 @@ describe('scanForeignBudget', () => {
     const { violations } = scanForeignBudget(dir, ['@file-viewer/core']);
     expect(violations).toEqual([
       expect.objectContaining({ kind: 'precache-foreign', url: '_app/immutable/chunks/foreign-core-abc.js' }),
-      expect.objectContaining({ kind: 'precache-cdn', url: 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/viewer/app.js' })
+      expect.objectContaining({ kind: 'precache-cdn', url: 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/viewer/app.js' })
     ]);
   });
 

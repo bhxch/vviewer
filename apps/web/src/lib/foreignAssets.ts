@@ -5,7 +5,7 @@
 // 「解析优先级」：env 显式 →（同源预留槽，plan 4 接线）→ 缺省 CDN。纯函数、零
 // DOM/零 $app 依赖（vite.config define 与装配层可共享同一消费面）。
 //
-// 目录结构实测（Task 3，jsdelivr data API 逐包核对）：assets-standard@3.3.3 的
+// 目录结构实测（Task 3，jsdelivr data API 逐包核对）：assets-standard@3.3.7 的
 // viewer/vendor/ 仅含 docx/libarchive/pdf/pptx/xlsx 五族；chm/hangul/iwork/
 // wordperfect/ppt（legacy 二进制管线 pptjs 运行时）的 worker/wasm 资产在各自
 // assets-* 包——缺省 CDN 链下按包名替换派生 per-package 基座（
@@ -14,7 +14,7 @@
 
 /** 缺省 CDN 层：@file-viewer/assets-standard 精确版本直链（版本锁定纪律：禁
  * ^/~ 范围前缀，升级=代码依赖与 CDN 同步的显式单独 commit）。 */
-export const FOREIGN_ASSETS_CDN_DEFAULT = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.3/viewer/';
+export const FOREIGN_ASSETS_CDN_DEFAULT = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/viewer/';
 
 /** 同源预留槽（plan 4）：自托管 asset-installer 合并树根挂于此前缀。空串 = 未
  * 启用——链解析跳过该层，接线时改为指向合并树根的 base 即三层齐备。 */
@@ -22,7 +22,7 @@ export const FOREIGN_ASSETS_SAME_ORIGIN_PREFIX = '';
 
 /** foreign 资产包清单（assets-standard + 第一波实测需资产的五个独立包 + 第二波四个：
  * data/design/typst/drawing——计划 4 Task 2 探针实测，core assets 清单 defaultPath 均
- * 相对基座派生；jsdelivr 均有 3.3.3 发布。计划 4 Task 3 HEAD 实测台账（jsdelivr，
+ * 相对基座派生；jsdelivr 均有 3.3.7 发布。计划 4 Task 3 HEAD 实测台账（jsdelivr，
  * content-length 全量字节）：assets-data sql-wasm.wasm 685,235B、assets-design
  * paged_introspect_wasm_bg.wasm 14,704,821B / stet_wasm_bg.wasm 14,706,940B、
  * assets-drawing viewer-static.min.js 3,909,101B 均 ≤20MB 预案线；assets-typst
