@@ -1364,6 +1364,23 @@ engines.vscode 同步提到 ^1.146.0（须与 @types/vscode 匹配）。"
 - Modify: 6 个测试文件 + 4 个 e2e 文件（见下）
 - Modify: `pnpm-lock.yaml`
 
+**代码路径引用点实测清单（控制器全仓 grep，17 处代码引用 / 9 个文件；注释与文档类引用可选改）**：
+| 文件 | 代码引用点 |
+|---|---|
+| `apps/vscode/scripts/collect-assets.mjs` | `:36` 源路径、`:295` 拷贝目标 |
+| `apps/web/src/lib/highlightClient.ts` | `:428` 注释、`:444` `warmHighlightAsset(\`\${baseUrl}tree-sitter.wasm\`)` |
+| `apps/web/e2e/b-sw-runtime-cache.spec.ts` | `:139-141` mock 路由、`:485` family、`:942` url、`:1216-1218` 断言列表 |
+| `apps/web/e2e/t-hl.spec.ts` | `:198` 断言、`:255` 匹配、`:261` 等待消息 |
+| `apps/web/e2e/t-pwa.spec.ts` | `:281` 断言、`:841` `fetch('/tree-sitter.wasm')` |
+| `apps/web/e2e/fix-pwa.spec.ts` | `:141` 断言 |
+| `packages/vviewer-markdown/test/highlightDefault.test.ts` | `:28` `existsSync` 守卫 |
+| `apps/web/scripts/check-pwa-build.mjs` | `:70` 注释（缓存名 `vv-runtime` 不变） |
+| `packages/vviewer-highlight/src/core-parse.ts` | `:122` `RUNTIME_WASM_FILE` 常量 |
+
+→ **改名后「高亮静默不生效」的传播面**：客户端预热（`highlightClient.ts:444`）、
+SW 缓存路由（`vite.config.ts:835` 的 urlPattern）、vscode 扩展资产拷贝
+（`collect-assets.mjs`）三处必须一致，否则请求 404 → 解析器初始化失败 → 前端落 hljs 兜底（不报错）。
+
 **Interfaces:**
 - Consumes: 无
 - Produces: 运行时 wasm 统一名为 `web-tree-sitter.wasm`
