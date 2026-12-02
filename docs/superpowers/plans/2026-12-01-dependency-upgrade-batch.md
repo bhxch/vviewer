@@ -686,6 +686,10 @@ Expected: `version = "1.2.3+spec-1.1.0"`
 
 - [ ] **Step 3: 验证唯一使用点**
 
+**解析语义已实测（控制器 scratch 项目，toml 1.2.3 + serde derive）**，四种行为与
+0.9 一致：未知键被忽略 ✓、语法错误被拒 ✓、空文件合法 ✓、类型不符被拒 ✓
+→ `server/src/config.rs:157` 的 `toml::from_str` 行为不变，**无需代码适配**。
+
 `server/src/config.rs:157` 的 `toml::from_str(&text).map_err(...)` —— 签名不变，编译通过即验证。
 
 ```bash
