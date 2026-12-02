@@ -1174,6 +1174,57 @@ cargo test --manifest-path server/Cargo.toml --workspace 2>&1 | tee "$TMPDIR/com
 
 不接受「批量改断言让它绿」。
 
+**✅ 控制器实测补遗（2026-12-02，双版本对拍 probe，判定「受影响范围」需收窄为 1 类）**
+
+控制器用同一份仓库 Options 复刻（table/strikethrough/tasklist/autolink/footnotes/
+description_lists/shortcodes/highlight/insert/inline_footnotes 全开 + `header_id_prefix`
++ `render.unsafe`）跑了 comrak **0.56.0 与 1.2.0 双版本对拍**（同一 probe crate 引两个
+版本，逐样例 diff）：
+
+| 样例 | 0.56.0 → 1.2.0 | 结论 |
+|---|---|---|
+| 描述列表-紧贴（`术语\n: 定义`） | **完全相同**（`<dl>\n<dt>术语</dt>\n<dd>定义</dd>\n</dl>`） | 未变 |
+| 描述列表-中间空行 | **完全相同**（`<dd>\n<p>定义</p>\n</dd>`） | 未变 |
+| 描述列表-多项 | **完全相同** | 未变 |
+| 空标题 ×1 | `id="user-content-"` → **`id="user-content--1"`** | **变了** |
+| 空标题 ×2 | `user-content-` / `user-content--1` → **`user-content--1` / `user-content--2`** | **变了** |
+| 空标题 ×3 | `-` / `--1` / `--2` → **`--1` / `--2` / `--3`** | **变了** |
+| 中文重名标题 / 中英混合标题 | 完全相同 | 未变 |
+| CMP-05 样本（表格+任务列表+删除线） | 完全相同 | 未变 |
+| `==mark==` / `++ins++` / `^[note]` | 完全相同 | 未变 |
+
+→ **description lists 的输出没变**（0.57.0 修的是它的 quadratic 复杂度，不是输出形态）。
+**唯一的行为变化是空标题的 header id**，根因已定位到上游源码：
+comrak **1.2.0** 的 `src/html/anchorizer.rs` 的 `Anchorizer::new()` 把**空串预占**进
+`ids`（`HashSet::from([String::new()])`），而 **0.56.0** 是 `HashSet::new()`：
+
+```rust
+// comrak 1.2.0
+pub fn new() -> Self { Anchorizer { ids: HashSet::from([String::new()]), next_suffix: HashMap::new() } }
+// comrak 0.56.0
+pub fn new() -> Self { Anchorizer { ids: HashSet::new(), next_suffix: HashMap::new() } }
+```
+
+→ 空标题的 base slug 是空串，1.x 预占后首个候选 `""` 已被占用 → 走 `-1` 后缀
+（两版的 `anchorize` 循环体、`next_suffix` 语义**逐字相同**，只有初始 `ids` 差一个空串）。
+
+**前端必须同批改（否则双引擎分叉）**：`packages/vviewer-markdown-engine/src/engine.ts` 的
+`GfmAnchorizer` 是 comrak Anchorizer 的同款移植，但**没有预占空串**
+（`private ids = new Set<string>()`）→ 本地模式空标题得 `user-content-`，
+与远程 comrak 1.2.0 的 `user-content--1` **分叉**。
+改法是**一行**：`ids` 初始化为 `new Set<string>([''])`（并注明出处：comrak 1.2.0
+`Anchorizer::new()` 预占空串）。移植的 `anchorize` 循环与去重序列**已与上游逐字一致**
+（含 `nextSuffix.set(base, uniq + 1)`），故只需对齐初始 `ids`。
+注意 `assignHeadingIds`（`packages/vviewer-markdown/src/markdownRenderer.ts:325`）用的是
+**另一个** `GfmAnchorizer` 实例，且远程模式下的 id 由 comrak 直接预填（该函数只保留原值），
+本地模式下才由它生成 → 两处共用同一 class，改 class 即两端同步。
+
+**⚠️ 现有指纹协议比不到 id（必须补强）**：`readMarkdownFingerprint`
+（`apps/web/e2e-server/t-cmp.spec.ts:368`）只取 **tag+类名结构序列 + 空白规范化全文**，
+**不比较 `id` / `href` 属性** → 上述空标题分叉**不会**让现有 CMP-05 变红，
+D8 约束在「id 维度」上是**没被守住的**。Step 5 新增的对拍用例必须
+**额外比对 heading 的 `id` 与标题内锚的 `href`**（否则这条改动的意义被架空）。
+
 - [ ] **Step 5: 双引擎对拍（D8 硬约束）**
 
 服务端 comrak 与前端 markdown-it 必须输出同形。
@@ -1186,11 +1237,21 @@ Expected: PASS
 
 **CMP-05 的样例是「表格 + 任务列表 + 删除线」，不含 description list 与 header id**
 → CMP-05 本身不直接覆盖本仓库命中的两条变更，但协议的「禁止单边演进」是横切约束。
+**且 CMP-05 的指纹只比「结构 + 文本」、不比 id/href**（见上方实测补遗的 ⚠️ 条）
+→ 光靠它**抓不到**空标题 id 分叉。
 
 **必须补一条覆盖 description list 与 heading id 的 remote/local 对拍**：
 在 `apps/web/e2e-server/t-cmp.spec.ts` 追加一个用例（与 CMP-05 同款结构），
 样例含 description list（`"术语\n: 定义"`）与重名 heading（含中文标题），
 断言 remote（Rust comrak）与 local（markdown-it）两次渲染的 DOM 指纹一致。
+
+**该新用例必须比 `MdFingerprint` 更多**：除结构序列与文本外，**还要逐个比对
+h1-h4 的 `id` 属性与标题内 `a.anchor` 的 `href`**——否则空标题 id 分叉
+（远程 `user-content--1` vs 本地 `user-content-`）不会被发现，D8 在 id 维度仍是裸奔。
+建议给 `readMarkdownFingerprint` 增加一个 `ids: string[]` 字段
+（`Array.from(root.querySelectorAll('h1,h2,h3,h4')).map(el => el.id)`
+与 `anchors: string[]`（`a.anchor` 的 href）一并采集），
+**CMP-05 原有的两处 `expect` 不得放宽**。
 
 ```bash
 node .temp/e2e-gate/run.mjs --label comrak-cmp05 --spec apps/web/e2e-server/t-cmp.spec.ts
