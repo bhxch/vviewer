@@ -492,16 +492,15 @@ tauri 2.13.0 要求 `gtk = "0.19"` → gtk 栈整链被迫升级。gtk/cairo 是
 即视为 gtk 0.19 栈的编译期兼容已验证（Linux GUI 运行时行为需 CI 的
 `desktop-build-probe.yml` 覆盖，本地无 GUI 环境）。
 
-**⚠️ 本机大概率编译不过（已实测的系统依赖缺口）**：
-- gtk **0.18** 走 **gtk3** 栈（依赖 `cairo-rs` 0.18）；
-  gtk **0.19** 走 **gtk4** 栈（依赖 `cairo` 0.22 + `gdk` 0.19）。
-- 本机 `pkg-config --modversion gtk4` → **`Package gtk4 was not found in the pkg-config search path`**
-  （cairo 1.18.6 在，但 gtk4 开发库缺失）。
-- 改动前的 desktop 用 gtk 0.18（gtk3 栈）→ **不需要** gtk4 开发库；改动后需要。
-→ 若 `cargo build` 报 `the system library 'gtk-4' required by 'gtk4-sys' was not found` 一类错误，
-**这是环境缺系统依赖，不是本任务引入的代码缺陷**：照实记录并停下报告，
-**不要**改 Cargo.toml、加 feature 或 pin 回 gtk 0.18 来绕过。
-该编译期验证由 CI 的 `desktop-build-probe.yml` 承担（其 runner 有完整 GUI 依赖栈）。
+**✅ 澄清一处先前误判（实现者实测订正，控制器复核确认）**：
+控制器早前推断「gtk 0.19 走 gtk4 栈 → 本机缺 libgtk-4-dev → desktop 编译不过」——
+**该推断有误**。实测：
+- gtk **0.18.2 与 0.19.0 同属 `gtk3-rs` 仓库**（`repository = "https://github.com/gtk-rs/gtk3-rs"`）；
+  GTK4 是**另一个独立 crate `gtk4`**（本仓库依赖图中不存在）。
+- gtk-sys **0.19.0** 的 `system-deps` 仍是 `name = "gtk+-3.0"` / `version = "3.22"`——
+  整套升级后的 GUI 栈**仍走 GTK3 家族**，不需要 GTK4 开发库。
+- 本机 `pkg-config --modversion gtk+-3.0` → **3.24.52**（满足 ≥3.22）→ desktop 侧可编译。
+→ 结论：desktop 的 gtk 栈升级是**同家族内的小版本跃升**，无系统依赖门槛。
 
 ```bash
 cd apps/desktop/src-tauri && cargo update && cd ../../..
