@@ -33,6 +33,23 @@ describe('renderMarkdownToHtml——GFM 全家', () => {
     expect(html).toContain('href="#user-content-stuff-1"');
   });
 
+  it('空标题的锚 id 走 -1 后缀（comrak 1.2.0 Anchorizer 预占空串；双引擎 id 维度对齐）', () => {
+    // comrak 1.2.0 的 Anchorizer::new() 用 HashSet::from([String::new()]) **预占空串**
+    // （0.56.0 为 HashSet::new()），两版 anchorize 循环体与 next_suffix 语义逐字相同，
+    // 唯一差异是这个初始空串。空标题的 base slug 是空串 → 1.x 起空串已被占 → 首个候选
+    // 空串不中 → 走 -1 后缀。GfmAnchorizer 同步预占空串（engine.ts 的 ids 初始集），
+    // 否则本地模式与远程 comrak 1.2.0 在空标题 id 上分叉（双引擎指纹协议 D8）。
+    // 序列：第 1 个空标题 --1、第 2 个 --2、第 3 个 --3（nextSuffix 顺延）。
+    const { html } = renderMarkdownToHtml('# \n\n# \n\n# \n');
+    expect(html).toContain('href="#user-content--1"');
+    expect(html).toContain('href="#user-content--2"');
+    expect(html).toContain('href="#user-content--3"');
+    // 非空标题不受影响（预占的是空串，非空 base slug 走原路径）
+    const { html: nonEmpty } = renderMarkdownToHtml('# 中文标题\n\n# 中文标题\n');
+    expect(nonEmpty).toContain('href="#user-content-中文标题"');
+    expect(nonEmpty).toContain('href="#user-content-中文标题-1"');
+  });
+
   it('任务列表渲染 disabled checkbox 并标记 li', () => {
     const { html } = renderMarkdownToHtml('- [x] 已完成\n- [ ] 未完成\n');
     expect(html).toContain('type="checkbox"');

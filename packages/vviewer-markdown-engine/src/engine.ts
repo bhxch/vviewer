@@ -75,7 +75,13 @@ export function createMarkdownEngine(): MarkdownEngine {
  * 改写步再按最终 id 收口（自一致由构造保证）。
  */
 export class GfmAnchorizer {
-  private ids = new Set<string>();
+  // 初始集**预占空串**（comrak 1.2.0 `Anchorizer::new()`：`HashSet::from([String::new()])`；
+  // comrak 0.56.0 为 `HashSet::new()`）。上游 anchorize 循环体与 next_suffix 语义两版
+  // 逐字相同，唯一差异就是这个初始空串——空标题的 base slug 是空串，1.x 起空串已被
+  // 占用 → 首个候选空串不中 → 走 `-1` 后缀（`user-content--1`；0.56.0 为
+  // `user-content-`）。不改此处则本地模式与远程 comrak 1.2.0 在空标题 id 上分叉
+  // （双引擎指纹协议 D8 的 id 维度）。
+  private ids = new Set<string>(['']);
   private nextSuffix = new Map<string, number>();
 
   /** GFM 基名变换（comrak Anchorizer 同款）：小写 → 保留 空格/-/字母/附标/数字/
