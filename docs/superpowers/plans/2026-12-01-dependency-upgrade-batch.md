@@ -740,6 +740,13 @@ git commit -m "chore(deps): toml 0.9→1.2.3——唯一使用点 config.rs 的 
 digest 0.11 把 `new_from_slice` 从 `Mac` trait **移到 `KeyInit` trait**（0.10 的 `mac.rs:33` 有，
 0.11 搜不到）。hmac 0.13 已 `pub use digest::{self, KeyInit, Mac, ...}`。
 
+**✅ 已编译实证（控制器 scratch 项目，sha2 0.11.3 + hmac 0.13.0 + digest 0.11.3）**：
+本仓库的代码模式**逐字可用**——`hex::encode(Sha256::digest(data))` 编译通过
+（`Output<Self>` 即 `Array<u8, U32>`，32 字节，满足 `AsRef<[u8]>` bound，**无需改写**），
+`Hmac::<Sha256>::new_from_slice(key)` 只需 import 补 `KeyInit`；
+`sha256_hex(b"abc")` 输出 `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`
+（与标准 SHA-256 一致），hmac 输出非空。
+
 `server/storage/src/s3.rs:33`：
 ```rust
 use hmac::{Hmac, Mac};
