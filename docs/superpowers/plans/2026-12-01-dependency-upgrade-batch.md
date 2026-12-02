@@ -363,11 +363,11 @@ npx --yes pnpm@10.28.2 update -r \
 | `eslint` | 10.14.0 | 10.16.0 |
 | `fake-indexeddb` | 6.2.5 | 6.2.8 |
 | `hls.js` | 1.7.3 | 1.7.4 |
-| `isomorphic-git` | 1.44.8 | 1.44.19 |
+| `isomorphic-git` | 1.44.8 | **1.44.20** |
 | `jsdom` | 30.1.2 | 30.1.3 |
 | `katex` | 0.19.0 | 0.19.1 |
 | `markdown-it` | 15.0.2 | 15.0.3 |
-| `mermaid` | 12.1.0 | 12.4.0 |
+| `mermaid` | 12.1.0 | **12.4.1** |
 | `pdfjs-dist` | 6.4.299 | 6.5.438 |
 | `smol-toml` | 1.9.0 | 1.9.1 |
 | `svelte` | 5.57.2 | 5.59.2 |
@@ -377,20 +377,31 @@ npx --yes pnpm@10.28.2 update -r \
 | `vite` | 8.3.4 | 8.4.0 |
 | `vitest` | 5.0.3 | 5.1.2 |
 
-验证：
+验证（**用 YAML 解析，不用正则**——正则版有转义陷阱：`\\s` 在 bash 双引号里被吃掉一层
+变成字面 `s`；且 scope 包名在 lockfile 里带引号、`version:` 行带 peer 后缀，两处都会让
+朴素正则误判。YAML 解析等价且更严）：
+
 ```bash
-node -e "
-const fs=require('fs');
-const t=fs.readFileSync('pnpm-lock.yaml','utf8');
-const want={'@axe-core/playwright':'4.14.1','@sveltejs/adapter-static':'4.0.1','@sveltejs/vite-plugin-svelte':'7.3.2','@tauri-apps/cli':'2.13.0','@types/node':'26.6.11','dompurify':'3.5.0','eslint':'10.16.0','fake-indexeddb':'6.2.8','hls.js':'1.7.4','isomorphic-git':'1.44.19','jsdom':'30.1.3','katex':'0.19.1','markdown-it':'15.0.3','mermaid':'12.4.0','pdfjs-dist':'6.5.438','smol-toml':'1.9.1','svelte':'5.59.2','svelte-check':'4.7.9','tree-sitter-cli':'0.27.2','typescript-eslint':'8.74.0','vite':'8.4.0','vitest':'5.1.2'};
-let bad=0;
-for(const [k,v] of Object.entries(want)){
-  const re=new RegExp('^      ' + k.replace(/[.*+?^\${}()|[\]\\\\]/g,'\\\\\$&') + ':\\\\n\\\\s+specifier:[^\\\\n]*\\\\n\\\\s+version: ' + v.replace(/[.*+?^\${}()|[\]\\\\]/g,'\\\\\$&') + '','m');
-  if(!re.test(t)){console.log('未达目标:',k,v);bad++;}
+node --input-type=module -e "
+import fs from 'node:fs';
+// yaml 是 packages/vviewer-markdown 的依赖（不在根）→ 从 pnpm store 的绝对路径导入
+const YAML = await import(process.cwd() + '/node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/index.js');
+const lock = YAML.parse(fs.readFileSync('pnpm-lock.yaml', 'utf8'));
+const want = {'@axe-core/playwright':'4.14.1','@sveltejs/adapter-static':'4.0.1','@sveltejs/vite-plugin-svelte':'7.3.2','@tauri-apps/cli':'2.13.0','@types/node':'26.6.11','dompurify':'3.5.0','eslint':'10.16.0','fake-indexeddb':'6.2.8','hls.js':'1.7.4','isomorphic-git':'1.44.20','jsdom':'30.1.3','katex':'0.19.1','markdown-it':'15.0.3','mermaid':'12.4.1','pdfjs-dist':'6.5.438','smol-toml':'1.9.1','svelte':'5.59.2','svelte-check':'4.7.9','tree-sitter-cli':'0.27.2','typescript-eslint':'8.74.0','vite':'8.4.0','vitest':'5.1.2'};
+let bad = 0;
+for (const [imp, deps] of Object.entries(lock.importers)) {
+  for (const sec of ['dependencies','devDependencies']) {
+    for (const [name, spec] of Object.entries(deps[sec] || {})) {
+      if (!(name in want)) continue;
+      const got = String(spec.version).split('(')[0];
+      if (got !== want[name]) { console.log('未达目标:', name, '期望', want[name], '实际', got); bad++; }
+    }
+  }
 }
-console.log(bad===0?'全部 22 项达目标':'缺 '+bad+' 项');
+console.log(bad === 0 ? '全部 22 项达目标' : '缺 ' + bad + ' 项');
 "
 ```
+Expected: `全部 22 项达目标`
 Expected: `全部 22 项达目标`
 
 **同时确认 22 项之外没有别的直接依赖被改声明**（除键序重排外，声明值不得变）：
@@ -542,6 +553,7 @@ tauri 2.13.0 等。desktop 与 worker 的 CI 覆盖缺口已本地补验证。"
 **Files:**
 - Modify: `apps/web/package.json`（24 个 `@file-viewer/*` 的精确版本）
 - Modify: `apps/web/src/lib/foreignAssets.ts:17`（`FOREIGN_ASSETS_CDN_DEFAULT`）
+  **与 `:8` 的文件头注记**（`assets-standard@3.3.3 的`——见下方「门禁取全文首个匹配」）
 - Modify: `pnpm-lock.yaml`
 
 **Interfaces:**
@@ -562,11 +574,19 @@ renderer-word、renderer-wordperfect）。
 
 - [ ] **Step 2: 同步 CDN 直链**
 
-`apps/web/src/lib/foreignAssets.ts:17`：
+`apps/web/src/lib/foreignAssets.ts` 的**两处**（`:8` 注记与 `:17` 常量）：
 
 ```ts
+// :8（文件头注记）
+// 目录结构实测（Task 3，jsdelivr data API 逐包核对）：assets-standard@3.3.7 的
+// :17（常量）
 export const FOREIGN_ASSETS_CDN_DEFAULT = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.3.7/viewer/';
 ```
+
+**⚠️ 两处都要改**：`tools/check-foreign-deps.mjs` 的
+`extractForeignAssetsCdnVersion()` 用正则 `/assets-standard@(\d+\.\d+\.\d+)/` 取
+**全文首个**匹配 → **命中的是 `:8` 的注释**，不是 `:17` 的常量。
+只改常量不改注记 → 门禁仍读到 3.3.3 → 与 core 3.3.7 不一致 → violation → CI 红。
 
 **这步不做 CI 必红**——`tools/check-foreign-deps.mjs` 规则 (c) 校验 CDN 直链的
 `assets-standard@x.y.z` 必须等于 `@file-viewer/core` 版本，不一致即 violation，
@@ -1074,8 +1094,9 @@ non_exhaustive 不禁字段读写）。先冻基线再 diff，三分法逐条判
 ### Task 11: reqwest 0.12 → 0.13.5（feature 改名 + TLS 信任源变更）
 
 **Files:**
-- Modify: `server/Cargo.toml:57`（`features = ["rustls-tls"]` → `["rustls"]`）
-- Modify: `server/storage/Cargo.toml:38`（`features = ["rustls-tls", "stream"]` → `["rustls", "stream"]`）
+- Modify: `server/Cargo.toml:57`（`version = "0.12"` → `"0.13"` **且** `features = ["rustls-tls"]` → `["rustls"]`）
+- Modify: `server/storage/Cargo.toml:38`（`version = "0.12"` → `"0.13"` **且** `features = ["rustls-tls", "stream"]` → `["rustls", "stream"]`）
+- Modify: `server/Cargo.toml:55` 的注释（「同版本 0.12 与 vviewer-storage/native 汇聚同一包」→「0.13」）
 - Modify: `server/Cargo.lock`
 
 **Interfaces:**
@@ -1100,6 +1121,15 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"], o
 ```toml
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"], optional = true }
 ```
+
+**⚠️ `version` 与 `features` 都要改**：只改 feature 名而 `version` 仍是 `"0.12"` →
+不升级版本，feature 名在新版本里不存在会编译失败；但反过来只改 version 保留
+`rustls-tls` → 同样编译失败（0.13 已移除该 feature）。两处必须同时改。
+
+**⚠️ 两处必须同版本**：`server/Cargo.toml:55` 的注释记录了「同版本 0.12 与
+vviewer-storage/native 汇聚同一包（Cargo.lock 零漂移）」——升版后须同步改注释里的
+版本号，且两处 `version` 必须一致（否则 Cargo 会解析出两个 reqwest 版本，
+「裁剪形态全图零 reqwest」的门禁仍成立，但会出现版本分裂）。
 
 **注意 `version` 也要改**（`"0.12"` → `"0.13"`），否则 feature 名不被识别但版本不升，
 cargo 会报 feature 不存在。
