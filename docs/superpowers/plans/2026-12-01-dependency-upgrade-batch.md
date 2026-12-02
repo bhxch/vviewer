@@ -321,7 +321,7 @@ patchedDependencies 键写死 @sveltejs/kit@3.0.1，升版后必然失配
 
 - [ ] **Step 1: 刷新 lockfile**
 
-这 22 项分散在 **12 个 importer**（实测：根 `./`、apps/web、apps/vscode、apps/desktop、
+这 22 项分散在 **10 个 importer**（实测枚举：根 `./`、apps/web、apps/vscode、apps/desktop、
 packages/vviewer-sanitize、packages/vviewer-render-media、packages/vviewer-markdown、
 packages/vviewer-markdown-engine、packages/vviewer-render-diagram、packages/vviewer-render-doc），
 而 `pnpm update` 在 workspace 根**默认只作用于根项目**（需 `-r` 才递归）→ **必须带 `-r`**。
@@ -475,6 +475,22 @@ cd server && cargo update && cd ..
 的 grammar 编译路径未受影响（build.rs 用 `cc` 编译 C++ scanner）。
 
 - [ ] **Step 2: 刷新 desktop workspace 的 lockfile**
+
+**⚠️ desktop 的连带面远大于 server（实测 `cargo update --dry-run`）**：
+desktop workspace 共 **179 个条目**变更，其中含**多个 0.x 传递依赖的 major 跳跃**
+（`atk`/`atk-sys`/`gdk`/`gdk-sys`/`gdkwayland-sys` 0.18→0.19、
+`cairo-rs`/`gdk-pixbuf` 0.18→0.22、`block-buffer` 0.10→0.12、
+`bit-set`/`bit-vec`、`cargo_metadata` 0.19→0.23、`cfg-expr` 0.15→0.20、
+`digest` 0.10→0.11、`crypto-common`、`cpufeatures`、`dom_query` 0.28→0.30 等）。
+
+**这不是意外，而是 tauri 2.13.0 的固有连带**：实测 tauri 2.12.4 要求 `gtk = "0.18"`，
+tauri 2.13.0 要求 `gtk = "0.19"` → gtk 栈整链被迫升级。gtk/cairo 是 Linux GUI 核心库，
+**是本批风险最高的单点**。
+
+→ **desktop 侧门禁必须实跑**（不可只看 lockfile diff）：
+`cargo build --release` + `cargo clippy --all-targets` 在 desktop workspace 全部跑过，
+即视为 gtk 0.19 栈的编译期兼容已验证（Linux GUI 运行时行为需 CI 的
+`desktop-build-probe.yml` 覆盖，本地无 GUI 环境）。
 
 ```bash
 cd apps/desktop/src-tauri && cargo update && cd ../../..
@@ -822,7 +838,11 @@ Config 不再 Copy、PathOp 变 non_exhaustive、ErrorKind 需通配分支。"
 - Consumes: 无
 - Produces: 无
 
-**⚠️ pako 3.0.3 没有 default 导出**（实测 `dist/pako.mjs` 的 `export default` 计数为 0）。
+**⚠️ pako 3.0.3 没有 default 导出**（实测 `dist/pako.mjs` 与 `dist/pako.cjs.js` 的
+`export default`/`exports.default` 计数均为 0；**且 Vite 构建产物实测确认**——
+控制器在 scratch 项目用 vite 8.3.4 + rolldown 构建 `import * as pakoAll from 'pako'`，
+产物运行结果 `hasDefault: false`、具名 `deflateRaw` 类型为 `function`
+→ Vite 的 CJS interop 产出 `__exportAll` 形态，**不补 default**）。
 现有 `const { default: pako } = await import('pako')` 会得到 `undefined` →
 **运行时 TypeError，类型检查与 lint 都抓不到**。
 
@@ -888,7 +908,10 @@ import { createKrokiUrl, createPlantumlUrl } from '../src/markdown/diagrams';
 
 const SRC = '术语\n: 定义';
 
-// 基线向量由 pako 2.2.0 实测（2026-12-01，升级前锁定）：
+// 基线向量由 pako 2.2.0 实测（2026-12-01，升级前锁定）；
+// **pako 3.0.3 已实测产出同样字节**（控制器在 scratch 项目实跑：PLANTUML 与 KROKI
+// 两串均与 pako 2 逐字节相同）→ 本断言在升级后应直接绿；若红，说明压缩输出变了，
+// 需查上游 zlib 同步（不是「断言写错」）。
 // PlantUML 走 raw deflate + 字母表重排，kroki 走 deflate + base64url。
 // pako 3 若改变压缩输出（字节级），这两个常量会变 → 外部服务器会解析失败。
 describe('图表 URL 编码向量（pako 升级回归锚）', () => {
