@@ -572,6 +572,71 @@ tokio 1.54.1 / serde_json 1.0.154 / cc 1.12.0（build-dep，跨 6 minor，
 tauri 2.13.0 等。desktop 与 worker 的 CI 覆盖缺口已本地补验证。"
 ```
 
+**✅ 评审订正（fix 轮次 1；实现者实测复算 + 控制器独立复算）**
+
+本节订正 Task 4 段的**两处记录不准**，均为**计数口径**问题，**不影响**该任务的
+实质结论（17 项目标版本全部达成、7 条 Rust 门禁全绿、零 manifest 改动）。
+
+**订正 1：desktop 侧兼容性破坏的条目数 —— 66 项 → 77 项**
+
+实现者原报告（及据此写入的 commit `590cd65` 正文）称 desktop 侧「66 项兼容性
+破坏」，该数字是**真子集**，漏了 11 项。**commit `590cd65` 正文中的「66 项」以本
+勘误的 77 项为准**（该 commit 已进 git 历史，**不改写历史**——其后已有其它 commit，
+且本仓有并行 agent 作业）。
+
+漏掉的 11 项（前后版本 + 性质）：
+
+| crate | 从 | 到 | 性质 |
+|---|---|---|---|
+| `toml` | 0.8.2 | 1.2.3+spec-1.1.0 | 真 major 跳跃（0.8 线整条被移除） |
+| `system-deps` | 6.2.2 | 7.0.8 / 9.0.1 | 真 major 跳跃（6.x 线被移除） |
+| `syn` | 1.0.109（线） | 线被移除（3.0.9→3.0.10） | 1.x 线整条消失 |
+| `toml_edit` | 0.19.15 / 0.20.2 | 0.25.21+spec-1.1.0 | 两条 0.x 线被移除（toml 0.8 连带） |
+| `toml_datetime` | 0.6.3 | 1.1.3+spec-1.1.0 | 0.x 线被移除（连带） |
+| `winnow` | 0.5.40 | 1.0.5 | 0.5 线被移除（连带） |
+| `serde_spanned` | 0.6.9 | 1.1.3 | 0.6 线被移除（连带） |
+| `jiff` | 0.2.38 | 0.2.46 + 1.1.0 | 新增 1.x 并行 major 线 |
+| `jiff-core` | 0.1.1 | 0.1.8 + 1.1.0 | 新增 1.x 并行 major 线 |
+| `jiff-static` | 0.2.38 | 0.2.46 + 1.1.0 | 新增 1.x 并行 major 线 |
+| `jiff-tzdb` | 0.1.9 | 0.1.10 + 1.0.0 | 新增 1.x 并行 major 线 |
+
+**口径（控制器钉死，照此引用，勿各算各的）**：兼容线 = major（≥1.x）或 0.x 的 minor。
+
+| 档 | 定义 | 数量 |
+|---|---|---|
+| 甲 | 旧兼容线整条消失 **且** 同名 crate 的其它线也全换掉 | **67** |
+| 乙 | 旧兼容线整条消失，但同名 crate 的其它线仍在 | **19** |
+| 丙 | 新增并行 major 线，旧线仍在 | **6** |
+
+- 原报告的 66 = 甲档去掉 `system-deps` → 补入 11 项后为 **77**；
+- **完整机械口径 = 92 项**（= 77 + 另 15 项，见下表）；
+- 15 项 = 另 2 项新增并行 major 线（`jiff-tzdb-platform` 0.1.3→0.1.3+1.0.0、
+  `windows-link` 0.2.1→0.2.1+0.101.0，与上表 `jiff-tzdb` 同型）
+  + 13 项「同名 crate 多版本共存下的次要版本退场」或 windows-only 目标线
+  （`base64` 0.22.1、`bitflags` 1.3.2、`heck` 0.4.1、`png` 0.17.16、
+  `proc-macro-crate` 1.3.1、`windows-targets` 0.53.5、
+  `windows_aarch64_gnullvm` 0.53.1、`windows_aarch64_msvc` 0.53.1、
+  `windows_i686_gnu` 0.53.1、`windows_i686_msvc` 0.53.1、
+  `windows_x86_64_gnu` 0.53.1、`windows_x86_64_gnullvm` 0.53.1、
+  `windows_x86_64_msvc` 0.53.1）。
+
+**订正 2：`toml` 的「本体未动」只对 server 侧成立**
+
+原实现报告在 server 侧小节写「`reqwest` / `comrak` / `toml` **完全未被带走**」——
+该表述**对 server lock 成立**（server 侧 `toml` 前后均为 `0.9.12+spec-1.1.0`，
+实测属实），**但对 desktop 侧不成立**：desktop lock 的 `toml` 被 `cargo update`
+从 `0.8.2` 带到了 `1.2.3+spec-1.1.0`（并连带移除 `toml_edit` 0.19/0.20 两条线、
+`toml_datetime` 0.6 线、`winnow` 0.5 线、`serde_spanned` 0.6 线 —— 即订正 1 表中的
+5 项）。**两个 workspace 的 `toml` 落点不同，勿混为一谈。**
+
+**附带订正：`system-deps` 自身有 major 跳跃，但不影响 pkg-config 探测结论**
+
+`system-deps` crate 自身从 `6.2.2` 跳到 `7.0.8` / `9.0.1`（6.x 线整条消失）——
+它正是 gtk-sys / webkit2gtk-sys 等 `-sys` crate 用于**编译期探测 pkg-config**
+的构建期依赖。**该跳跃不影响探测结论**：探测发生在编译期且已由 desktop 侧 4 条
+门禁（clippy -D warnings / test / build --release / ldd）实跑验证全过
+（升级后二进制 `ldd` 确认链 `libgtk-3.so.0`，未引入 GTK4 依赖）。
+
 ---
 
 ### Task 5: @file-viewer/* 24 包 3.3.3 → 3.3.7 + CDN 直链联动
