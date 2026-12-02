@@ -732,6 +732,38 @@ foreignAssets.ts 的 assets-standard 直链必须与 @file-viewer/core 同版
 已核实 10 个 assets-* 包均有 3.3.7 发布。"
 ```
 
+#### 上游 3.3.7 体积口径变更（IEC 单位 + Intl 分组）
+
+bump 到 3.3.7 后，`apps/web/e2e/b-foreign-office-3.spec.ts` 的 FOM-REMOTE-01 /
+FOM-CONFIRM-01 两条用例转红（外域渲染器附件体积标签断言）。**根因是上游口径变更，
+非本仓缺陷**：
+
+- `@file-viewer/renderer-email` **3.3.3** 的 `dist/email.js` 内联 `formatBytes`
+  （B/KB/MB/GB/TB，KB 起一位小数）——1,100,000 B → `"1.0 MB"`；
+- `@file-viewer/renderer-email` **3.3.7** 重构到 core 的 i18n runtime：
+  `dist/i18n/runtime.js` 的 `formatBytes: (v) => formatFileViewerBytes(locale, v)`，
+  实现在 `@file-viewer/core@3.3.7` `dist/i18n/format.js`——**IEC 单位
+  `['B','KiB','MiB','GiB','TiB']`**、`exponent = max(0, min(4, floor(log(bytes)/log(1024))))`、
+  值 `bytes / 1024 ** exponent`、`maximumFractionDigits: exponent ? 1 : 0`（**最多**一位
+  小数，故 1 MiB 出 `"1 MiB"` 而非 `"1.0 MiB"`）、数字分组走 `Intl.NumberFormat(locale, …)`
+  ——1,100,000 B → `"1 MiB"`。
+  （3.3.3 的 `dist/i18n/` 下无 `format.js`，只有 messages.*——口径确系本次新增。）
+
+**断言如何对齐**：e2e 侧新增 `formatBytesLikeForeign(page, bytes)`——逐字复刻上游
+`formatFileViewerBytes` 的单位表/指数/小数位/Intl 分组四要素（不复刻单个样例值，
+上游再改口径时该断言仍能暴露差异、作为升级复核点）；locale 取**浏览器的首选语言**
+候选、经 core 导出的 `normalizeFileViewerLocale` 解析——因**本仓装配外域渲染器时不
+传 locale**（`apps/web/src/lib/foreignRenderers.ts` 的 `pluginMount` 组装的 context
+只有 `filename`/`sourceFile`/`signal`/`renderNestedBuffer` 四个字段），上游按浏览器
+语言解析，helper 与之同参（locale 不写死）。受影响断言 4 处（`leaf.pdf` ×2、
+`pad.bin` ×2），全部改走该 helper。
+
+**vviewer 自有面为何不动**：`apps/web/src/lib/storageHealth.ts:261` 的 `formatBytes`
+（KB/MB/GB/TB 口径）是 vviewer 自有的存储健康区与下载进度/确认卡文案事实源，与上游
+无关，故一律不改；`.vv-dl-confirm-size`（远端下载确认卡，vviewer 自有面）仍走
+`formatBytesLike`（自有口径 helper）。**两个面各自断言、并存不统一**——统一口径需
+上游改或本仓改外域渲染器 DOM，不在本批范围。
+
 ---
 
 ### Task 6: toml 0.9 → 1.2.3

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Download, type Page, type Route } from '@playwright/test';
 import JSZip from 'jszip';
+import { FILE_VIEWER_DEFAULT_LOCALE, formatFileViewerNumber, normalizeFileViewerLocale } from '@file-viewer/core';
 import { hash8 } from '@bhxch/vviewer-core';
 import { injectDir, openTreeFile, PIXEL_PNG_B64 } from './b-markdown-html-docs-helpers';
 import { tabNamed } from './helpers';
@@ -465,8 +466,8 @@ async function setConfirmThreshold(page: Page, mb: string): Promise<void> {
 
 /**
  * 与 apps/web/src/lib/storageHealth.ts:260 formatBytes 同口径的字节格式化
- * （确认卡体积与附件项体积标签的期望值由此算出——不写死 '1.4 MB' 之类字面量，
- * 避免夹具体量一变即假红）。
+ * （**vviewer 自有面**：远端下载确认卡的体积文案由此算出——不写死 '1.4 MB' 之类
+ * 字面量，避免夹具体量一变即假红）。
  */
 function formatBytesLike(n: number): string {
   if (n < 1024) return `${Math.round(n)} B`;
@@ -478,6 +479,43 @@ function formatBytesLike(n: number): string {
     u++;
   }
   return `${v.toFixed(1)} ${units[u]}`;
+}
+
+/**
+ * **外域渲染器**附件体积标签的期望值算法——与上面 formatBytesLike（vviewer 自有面）
+ * 不同源，勿混用。
+ *
+ * 出处：@file-viewer/core@3.3.7 `dist/i18n/format.js` 的 `formatFileViewerBytes`：
+ *   单位表 ['B','KiB','MiB','GiB','TiB']（IEC，非自有面的 KB/MB/GB/TB）；
+ *   exponent = max(0, min(4, bytes > 0 ? floor(log(bytes)/log(1024)) : 0))；
+ *   值 = bytes / 1024 ** exponent；maximumFractionDigits = exponent ? 1 : 0
+ *   （是最多一位小数，非最少——上游 1 MiB 出 "1 MiB" 而非 "1.0 MiB"）；
+ *   数字分组走 Intl.NumberFormat(locale, …)。
+ *   数字格式化本身委派给 core 导出的 `formatFileViewerNumber`（上游实现同一个
+ *   Intl.NumberFormat 调用，且自带 Intl 不可用时的兜底）——本仓 eslint 禁裸
+ *   `Intl.*`（格式化单点 i18n/format.ts），委派上游实现既过门禁又保证同参。
+ * 3.3.3 的 renderer-email 是**内联实现**（自有面口径），3.3.7 迁到 core 的 i18n
+ * runtime 后改用本口径——差异源自**上游变更**，非本仓 bug。vviewer 自有面（远端
+ * 下载确认卡等）仍走自有 formatBytes，两个面各自断言、并存不统一。
+ *
+ * locale：**本仓装配外域渲染器时不传 locale**（apps/web/src/lib/foreignRenderers.ts
+ *   的 pluginMount 组装的 context 只有 filename/sourceFile/signal/renderNestedBuffer
+ *   四个字段，无 locale/i18n/options）→ 上游按**浏览器语言**解析（core 的
+ *   `normalizeFileViewerLocale`：navigator.languages → navigator.language → 匹配 core
+ *   受支持 locale，全不匹配回落 en-US）。本 helper 取浏览器的首选语言候选、经 core
+ *   导出的**同一个**解析器求值，保证与上游 `formatFileViewerNumber(locale, …)`
+ *   同参——locale 不写死，随浏览器语言走。
+ */
+async function formatBytesLikeForeign(page: Page, n: number): Promise<string> {
+  const candidate = await page.evaluate(() => navigator.languages?.[0] ?? navigator.language ?? '');
+  const locale = candidate ? normalizeFileViewerLocale(candidate) : FILE_VIEWER_DEFAULT_LOCALE;
+  const bytes = Math.max(0, Number.isFinite(n) ? n : 0);
+  const exponent = Math.max(0, Math.min(4, bytes > 0 ? Math.floor(Math.log(bytes) / Math.log(1024)) : 0));
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const;
+  const value = formatFileViewerNumber(locale, bytes / 1024 ** exponent, {
+    maximumFractionDigits: exponent ? 1 : 0
+  });
+  return `${value} ${units[exponent]}`;
 }
 
 /** 静默窗（请求序列类断言的护栏）：等一段窗口让「迟到的下一条请求」落定，
@@ -541,7 +579,7 @@ test.describe('b-foreign-office-3 foreign 桥接渲染器的跨边界行为（FO
     await expectMailContent(page, mail, { subject: 'FOM NEST-01' });
     // 附件段被解析出来且字节长度正确（体积标签 = formatBytes(附件字节数)）
     await expect(attachmentItem(page, 'leaf.pdf')).toHaveCount(1);
-    await expect(attachmentSizeLabel(page, 'leaf.pdf')).toHaveText(formatBytesLike(PDF_BYTES.length));
+    await expect(attachmentSizeLabel(page, 'leaf.pdf')).toHaveText(await formatBytesLikeForeign(page, PDF_BYTES.length));
 
     // 点击附件 → 上游 renderNestedBuffer → 桥接层 renderNested → 装配层
     // foreignNestedDispatch → registry.byExtension('pdf') → vviewer 自有 pdf 面
@@ -778,7 +816,9 @@ test.describe('b-foreign-office-3 foreign 桥接渲染器的跨边界行为（FO
       await expectDoneCard(page, 'remote.eml');
       await expectMailContent(page, mail, { subject: 'FOM REMOTE-01' });
       await expect(attachmentItem(page, 'pad.bin')).toHaveCount(1);
-      await expect(attachmentSizeLabel(page, 'pad.bin')).toHaveText(formatBytesLike(pad.length));
+      // 外域渲染器体积标签（上游 3.3.7 的 IEC 口径：1,100,000 B → "1 MiB"，
+      // 非 3.3.3 内联实现的 "1.0 MB"——见 formatBytesLikeForeign 注）
+      await expect(attachmentSizeLabel(page, 'pad.bin')).toHaveText(await formatBytesLikeForeign(page, pad.length));
       // 远端下载不经过确认门（默认阈值 512MB，本文件 ~1.5MB）
       await expect(page.locator('.vv-dl-confirm')).toHaveCount(0);
 
@@ -844,7 +884,9 @@ test.describe('b-foreign-office-3 foreign 桥接渲染器的跨边界行为（FO
       await expectDoneCard(page, 'gate.eml');
       await expectMailContent(page, mail, { subject: 'FOM CONFIRM-01' });
       await expect(attachmentItem(page, 'pad.bin')).toHaveCount(1);
-      await expect(attachmentSizeLabel(page, 'pad.bin')).toHaveText(formatBytesLike(pad.length));
+      // 外域渲染器体积标签（上游 3.3.7 的 IEC 口径：1,100,000 B → "1 MiB"，
+      // 非 3.3.3 内联实现的 "1.0 MB"——见 formatBytesLikeForeign 注）
+      await expect(attachmentSizeLabel(page, 'pad.bin')).toHaveText(await formatBytesLikeForeign(page, pad.length));
     } finally {
       await srv.close();
     }
@@ -879,7 +921,7 @@ test.describe('b-foreign-office-3 foreign 桥接渲染器的跨边界行为（FO
     await expect(mail).toBeVisible({ timeout: 60_000 });
     await expectMailContent(page, mail, { subject: 'FOM ZIP-01' });
     await expect(attachmentItem(page, 'leaf.pdf')).toHaveCount(1);
-    await expect(attachmentSizeLabel(page, 'leaf.pdf')).toHaveText(formatBytesLike(PDF_BYTES.length));
+    await expect(attachmentSizeLabel(page, 'leaf.pdf')).toHaveText(await formatBytesLikeForeign(page, PDF_BYTES.length));
     // 渲染发生在新 tab 而非归档树面内：归档面已被接管，归档面内无 foreign 引擎壳
     await expect(host.locator('.vv-archive')).toHaveCount(0);
   });
