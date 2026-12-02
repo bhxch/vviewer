@@ -1288,7 +1288,9 @@ git commit -m "chore(deps): reqwest 0.12→0.13.5——feature 改名 + TLS 信�
 
 **Files:**
 - Modify: `apps/web/package.json`（`"@playwright/test": "1.64.0"` → `"1.65.1"`）
-- Modify: `apps/vscode/package.json`（`"@types/vscode": "~1.90.0"` → `"~1.146.0"`；`engines.vscode` 同步提）
+- Modify: `apps/vscode/package.json`（`"@types/vscode": "~1.90.0"` → `"~1.146.0"`；`engines.vscode` 同步提；
+  **另含 `"@playwright/test": "1.64.0"` → `"1.65.1"`**——`apps/vscode` 与 `apps/web` 两处都用
+  playwright（实测 `apps/vscode/package.json:145` 与 `apps/web/package.json:56`），须同改保持一致）
 - Modify: `pnpm-lock.yaml`
 
 **Interfaces:**
