@@ -422,15 +422,19 @@ mod tests {
 
     #[test]
     fn baseline_description_list_structure() {
-        // 基线冻结（comrak 0.56.0 实测，2026-12-02）：description list 的完整嵌套形态。
+        // 基线冻结（comrak 1.2.0 实测，2026-12-03）：description list 的完整嵌套形态。
         // 本仓既有断言全是 `contains` 子串 → `<dd>` 内是否多包一层 <p>、loose/tight
         // 形态等结构差异不会让测试变红（plan Review Focus #5）。故此处锁全串，
         // 用作 comrak 1.2.0 升级前后的 diff 锚点。
         //
-        // comrak 0.56.0 实测三种形态（`render` 的 Options 见 markdown.rs:55-81）：
-        //   紧贴   → <dl>\n<dt>术语</dt>\n<dd>定义</dd>\n</dl>\n
-        //   中间空行 → <dd> 内多包一层 <p>（loose）
-        //   多项   → 多个 <dd> 兄弟
+        // ① 1.x 的正确行为变了（v1.2.0「Description lists have been specced」，
+        // 上游 CHANGELOG）：「`:` 现在遵循 list marker 规则」——它可以单独成行
+        // （`a\n:` 现在是描述列表）、内容可以从下一行开始、其后 5+ 空格产出缩进代码。
+        // 0.56.0 把这些形状当普通段落（或把 5 空格当内容），1.2.0 改判为描述列表。
+        // 归类 ① → 接受并锁定 1.2.0 的形态。
+        //
+        // 未变的形态（0.56.0 ≡ 1.2.0，逐字节同）：紧贴 / 中间空行 / 多项无空行 /
+        // 4 空格内容 / 列表后接空行再接普通段落 / 列表项内 / 分号形 / 嵌套。
         assert_eq!(
             render("术语\n: 定义", false),
             "<dl>\n<dt>术语</dt>\n<dd>定义</dd>\n</dl>\n"
@@ -443,6 +447,129 @@ mod tests {
             render("术语\n: 定义一\n: 定义二", false),
             "<dl>\n<dt>术语</dt>\n<dd>定义一</dd>\n<dd>定义二</dd>\n</dl>\n"
         );
+        // 「`:` 单独成行」——0.56.0 出普通段落，1.2.0 出描述列表（空 dd）
+        assert_eq!(render("a\n:\n", false), "<dl>\n<dt>a</dt>\n<dd></dd>\n</dl>\n");
+        // 「`:` 单独成行」+ 后续段落
+        assert_eq!(
+            render("a\n:\nb\n", false),
+            "<dl>\n<dt>a</dt>\n<dd></dd>\n</dl>\n<p>b</p>\n"
+        );
+        // 「描述项内容从下一行开始」——0.56.0 出普通段落，1.2.0 出描述列表
+        assert_eq!(
+            render("术语\n:\n  定义\n", false),
+            "<dl>\n<dt>术语</dt>\n<dd>定义</dd>\n</dl>\n"
+        );
+        // 「描述项内容 5 空格 → 缩进代码」——0.56.0 当普通内容，1.2.0 出 <pre><code>
+        assert_eq!(
+            render("术语\n:     缩进代码\n", false),
+            "<dl>\n<dt>术语</dt>\n<dd>\n<pre><code>缩进代码\n</code></pre>\n</dd>\n</dl>\n"
+        );
+    }
+
+    #[test]
+    fn baseline_footnote_semantics() {
+        // 基线冻结（comrak 1.2.0 实测，2026-12-03）：脚注域（ext.footnotes +
+        // ext.inline_footnotes，本仓两者均开启）的引用/定义匹配语义。
+        //
+        // ① 1.x 的正确行为变了（v1.1.0「Footnotes have been specced」，上游 CHANGELOG）：
+        //   · 未定义引用的标签**按源书写解析**（标签内的强调号会被解析，0.56.0 把
+        //     节点还原成原始文本、不重解析强调）；
+        //   · 重名标签「首个定义优先」（0.56.0 每个定义都渲染，且产出重复的
+        //     <li id="fn-x">）；
+        //   · 嵌套在其它定义里的定义会被找到（若它只被未引用的定义引用，则被丢弃）；
+        //   · 标签按**源书写**匹配（`[^&#97;]` 不再匹配 `[^a]`；`` [^`b`] `` 现在
+        //     匹配 `` [^`b`] ``）；
+        //   · 空脚注定义的 <li> 后新增换行。
+        // 归类 ① → 接受并锁定 1.2.0 的形态。
+        //
+        // 未变的形态（0.56.0 ≡ 1.2.0，逐字节同）：未定义引用本身留字面量（标签外的
+        // 强调照常解析）/ 脚注按阅读序编号 / 定义内空行不终止定义 / 定义内引用编号在
+        // 其引用之后 / 行内脚注 ^[] 与未闭合 ^[…] 留字面量。
+
+        // 未定义引用 + 标签内含强调（0.56.0 出 `[^*b*]` 字面，1.2.0 解析强调）
+        assert_eq!(render("[^*b*]\n", false), "<p>[^<em>b</em>]</p>\n");
+        // 重名标签：只渲染首个定义（0.56.0 渲染两个 <li id="fn-x">）
+        assert_eq!(
+            render("a[^x] b[^x]\n\n[^x]: 第一\n\n[^x]: 第二\n", false),
+            concat!(
+                "<p>a<sup class=\"footnote-ref\"><a href=\"#fn-x\" id=\"fnref-x\" data-footnote-ref>1</a></sup> b<sup class=\"footnote-ref\"><a href=\"#fn-x\" id=\"fnref-x-2\" data-footnote-ref>1</a></sup></p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-x\">\n",
+                "<p>第一 <a href=\"#fnref-x\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a> <a href=\"#fnref-x-2\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1-2\" aria-label=\"Back to reference 1-2\">↩<sup class=\"footnote-ref\">2</sup></a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            )
+        );
+        // 嵌套定义：只被未引用定义引用的嵌套定义被丢弃（0.56.0 把它嵌进父 <li>）
+        assert_eq!(
+            render("见[^n]\n\n[^n]: 外层\n\n    [^m]: 内层\n", false),
+            concat!(
+                "<p>见<sup class=\"footnote-ref\"><a href=\"#fn-n\" id=\"fnref-n\" data-footnote-ref>1</a></sup></p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-n\">\n",
+                "<p>外层 <a href=\"#fnref-n\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            )
+        );
+        // 标签按源书写匹配：实体不解码 → `[^&#97;]` 不匹配 `[^a]`（0.56.0 匹配）
+        assert_eq!(render("见[^&#97;]\n\n[^a]: 定义\n", false), "<p>见[^a]</p>\n");
+        // 标签按源书写匹配：code span 内的反引号进 label（0.56.0 留字面）
+        assert_eq!(
+            render("见[^`b`]\n\n[^`b`]: 定义\n", false),
+            concat!(
+                "<p>见<sup class=\"footnote-ref\"><a href=\"#fn-%60b%60\" id=\"fnref-%60b%60\" data-footnote-ref>1</a></sup></p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-%60b%60\">\n",
+                "<p>定义 <a href=\"#fnref-%60b%60\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            )
+        );
+        // 只被未引用定义引用的定义被丢弃（0.56.0 渲染它）
+        assert_eq!(
+            render("见[^u]\n\n[^u]: 顶层\n\n    [^v]: 只被未引用定义引用\n", false),
+            concat!(
+                "<p>见<sup class=\"footnote-ref\"><a href=\"#fn-u\" id=\"fnref-u\" data-footnote-ref>1</a></sup></p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-u\">\n",
+                "<p>顶层 <a href=\"#fnref-u\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            )
+        );
+        // 空脚注定义：<li> 后新增换行（0.56.0 是 <li id="fn-e"><a …>）
+        assert_eq!(
+            render("见[^e]\n\n[^e]:\n", false),
+            concat!(
+                "<p>见<sup class=\"footnote-ref\"><a href=\"#fn-e\" id=\"fnref-e\" data-footnote-ref>1</a></sup></p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-e\">\n",
+                "<a href=\"#fnref-e\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a>\n",
+                "</li>\n</ol>\n</section>\n",
+            )
+        );
+    }
+
+    #[test]
+    fn baseline_autolink_and_strikethrough_semantics() {
+        // 基线冻结（comrak 1.2.0 实测，2026-12-03）：autolink / strikethrough /
+        // 行内 code span 的行内解析语义（本仓 ext.autolink / ext.strikethrough 均开启）。
+        //
+        // ① 1.x 的正确行为变了（v1.0.0-rc.2 的 Parser changes，上游 CHANGELOG）：
+        //   · 含实体的邮箱不再自动链接（0.56.0 解码实体后链接）；
+        //   · 域名在剥离尾部标点后判定 → `_www.example.com_` 现在自动链接（0.56.0 不链）；
+        //   · 删除线分隔符不匹配不再中断行内处理 → `~~a~ *b*` 里的强调照常解析；
+        //   · CRLF 在块内容里归一化 → code span 内的 CR 不再泄漏。
+        // 归类 ① → 接受并锁定 1.2.0 的形态。
+        //
+        // ⚠️ 其中 `_www.example.com_` 一条是**本次升级新增的 remote/local 分叉**
+        // （本地 markdown-it 的 linkify 默认 fuzzyLink=false，不链裸 www；实测即使
+        // 开 fuzzyLink，`_www…_` 内的 www 仍不被链接 → 无法在不改本地产品行为的前提
+        // 下对齐）。详见 task-10-report.md「Fix 轮次 1」的遗留疑虑登记。
+
+        // 含实体的邮箱不再自动链接
+        assert_eq!(render("foo&#x40;bar.com\n", false), "<p>foo@bar.com</p>\n");
+        // 剥离尾部标点后判定域名 → 裸 www 现在自动链接
+        assert_eq!(
+            render("_www.example.com_\n", false),
+            "<p><em><a href=\"http://www.example.com\">www.example.com</a></em></p>\n"
+        );
+        // 删除线分隔符不匹配不再中断行内处理
+        assert_eq!(render("~~a~ *b*\n", false), "<p>~~a~ <em>b</em></p>\n");
+        // CRLF 归一化：code span 内不再泄漏 CR
+        assert_eq!(render("`a\r\nb`\n", false), "<p><code>a b</code></p>\n");
     }
 
     #[test]
@@ -450,7 +577,7 @@ mod tests {
         // 基线冻结（comrak 1.2.0 实测，2026-12-02）：header id 的前缀、重名去重序列、
         // 以及**空标题**的 id 值。
         //
-        // 升级 diff（唯一一处，第 ① 类：1.x 的正确行为变了 → 接受并更新基线）：
+        // 升级 diff（第 ① 类：1.x 的正确行为变了 → 接受并更新基线）：
         // comrak 1.2.0 的 `Anchorizer::new()` 用 `HashSet::from([String::new()])`
         // **预占空串**（0.56.0 为 `HashSet::new()`），两版 `anchorize` 循环体与
         // `next_suffix` 语义逐字相同、仅初始 ids 差一个空串。空标题的 base slug 是
@@ -458,6 +585,14 @@ mod tests {
         //   0.56.0：`user-content-` / `user-content--1` / `user-content--2`
         //   1.2.0 ：`user-content--1` / `user-content--2` / `user-content--3`
         // 非空标题（中文重名、中英混合）的 id 序列两版逐字相同。
+        //
+        // ⚠️ 本条**不是**本次升级唯一的差异——同批判定的其余差异见
+        // `baseline_description_list_structure`（v1.2.0 描述列表 spec）、
+        // `baseline_footnote_semantics`（v1.1.0 脚注 spec）与
+        // `baseline_autolink_and_strikethrough_semantics`（v1.0.0-rc.2 行内解析）。
+        // 0.56.0→1.2.0 跨 v1.0.0/v1.1.0/v1.2.0 三个 minor，其 CHANGELOG 明载
+        // 多个扩展的输出变更；覆盖面见 task-10-report.md「Fix 轮次 1」的 dualprobe
+        // 全量 dump。
         //
         // 前端同批对齐（双引擎指纹 D8）：packages/vviewer-markdown-engine/src/engine.ts
         // 的 GfmAnchorizer 初始 ids 改为 `new Set<string>([''])`（预占空串）。
