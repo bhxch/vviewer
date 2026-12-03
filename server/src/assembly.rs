@@ -174,6 +174,24 @@ fn default_http_transport() -> Result<Arc<dyn HttpTransport>, String> {
     Err("http transport requires the `native` feature (static mounts are native-only)".into())
 }
 
+/// kroki 传输初始化的**启动期闸门**：客户端构造失败（reqwest 0.13 起 TLS
+/// 信任源为系统信任库，系统 CA 证书库缺失/为空/加载失败即失败）→ 按**配置
+/// 错误**拒启动（stderr 打印根因 + exit 2，与 storage 侧 `http transport
+/// init:` 同款语义）。不带坏掉的 kroki 接缝开服——health 恒宣告 `kroki-proxy`
+/// 能力，带着不可用的转发面开服等于宣告一个不可用的能力。
+///
+/// 纯函数（吃根因可选值）以便单测不依赖宿主 CA 证书库状态。
+#[cfg(feature = "native")]
+fn kroki_init_gate(reason: Option<&str>) -> Result<(), i32> {
+    match reason {
+        Some(reason) => {
+            eprintln!("error: kroki http client init: {reason}");
+            Err(2)
+        }
+        None => Ok(()),
+    }
+}
+
 /// 启动服务；配置错误返回 exit code（不 panic）。
 pub fn serve(args: ServeArgs, mounts: Vec<MountConfig>) -> Result<(), i32> {
     let generated = if args.token_gen {
@@ -235,10 +253,20 @@ pub fn serve(args: ServeArgs, mounts: Vec<MountConfig>) -> Result<(), i32> {
     // kroki 转发装配（spec 2026-10-23 §8.2）：host 为部署侧配置的校验后值
     // （合并已补 core 缺省），http 接缝为 native reqwest 实现；随 native
     // feature 门控（裁剪形态 worker 部署不经本 crate，装配面不存在）。
+    //
+    // reqwest 0.13 起 TLS 信任源为系统信任库，客户端构造期即加载系统 CA 证书库
+    // ——库缺失/为空/加载失败即构造失败（0.12 的 webpki 根编译期内置，无此失败
+    // 面，故旧版的 `.expect(...)` 断言"构建不可失败"在 0.13 已不成立）。此处把
+    // 该失败映射为**启动期配置错误**（与 storage 侧 `http transport init:` 同款
+    // 语义：stderr 提示根因 + exit 2），不 panic、不静默降级——kroki 转发是本服务
+    // 的常备能力（health 恒宣告 `kroki-proxy`），带着坏掉的 TLS 信任源开服等于
+    // 宣告一个不可用的能力。
     #[cfg(feature = "native")]
     let state = state.with_kroki_host(args.kroki_host.unwrap_or_else(|| {
         vviewer_core::kroki::DEFAULT_KROKI_HOST.to_string()
     }));
+    #[cfg(feature = "native")]
+    kroki_init_gate(state.kroki_init_error.as_deref())?;
     let app = crate::build_router(state.clone());
     let tickets = state.tickets;
 
@@ -332,6 +360,22 @@ mod tests {
             _ => {}
         }
         m
+    }
+
+    /// reqwest 0.13 的 TLS 信任源语义变更回归锁：kroki 传输客户端构造失败
+    /// （系统 CA 证书库缺失/为空/加载失败）必须被当作**启动期配置错误**拒掉
+    /// （exit 2 + 根因可读），而非 panic——0.12 的 webpki 根内置故 `.expect()`
+    /// 断言成立，0.13 该断言已失效（升级引入的回归，见 Task 11 评审 Important）。
+    #[cfg(feature = "native")]
+    #[test]
+    fn kroki_client_init_failure_is_startup_config_error() {
+        // 构造失败 → exit 2（配置错误路径），不是 panic
+        assert_eq!(
+            kroki_init_gate(Some("TLS 信任源初始化失败：No CA certificates were loaded from the system")),
+            Err(2)
+        );
+        // 构造成功 → 放行
+        assert_eq!(kroki_init_gate(None), Ok(()));
     }
 
     #[test]

@@ -59,6 +59,16 @@ pub struct AppState {
     /// 的 kroki 装配在 worker crate（FetchKrokiHttp），不经本结构。
     #[cfg(feature = "native")]
     pub kroki: vviewer_core::kroki::KrokiState,
+    /// kroki 转发域 native 传输的**客户端构造失败根因**（`None` = 构造成功）。
+    ///
+    /// reqwest 0.13 起 TLS 信任源为系统信任库（`rustls-platform-verifier`）：
+    /// 客户端构造期同步加载**系统 CA 证书库**，库缺失/为空/加载失败即构造失败
+    /// （0.12 的 webpki 根编译期内置，无此失败面——故 0.12 的启动期不可能失败）。
+    /// 失败根因存此字段（不 panic），由 serve 装配链映射为**启动期配置错误**
+    /// （与 storage 侧 `http transport init:` 同款：stderr 提示 + exit 2），
+    /// 请求面另以同一根因落地（见 [`crate::routes::kroki::ReqwestKrokiHttp`]）。
+    #[cfg(feature = "native")]
+    pub kroki_init_error: Option<String>,
     /// root 变更广播中心（启动时创建一次，共享 watcher + debounce 聚合）；
     /// native feature 门控（worker 形态无此字段）。
     #[cfg(feature = "native")]
@@ -107,9 +117,33 @@ impl AppState {
         // kroki 转发域缺省装配（spec 2026-10-23 §8.2）：host 为 core 缺省，
         // serve 装配链经 with_kroki_host 覆盖为部署侧校验后值
         #[cfg(feature = "native")]
-        let kroki = vviewer_core::kroki::KrokiState {
-            host: vviewer_core::kroki::DEFAULT_KROKI_HOST.to_string(),
-            http: Arc::new(crate::routes::kroki::ReqwestKrokiHttp::new()),
+        let (kroki, kroki_init_error) = {
+            // 构造失败（系统 CA 证书库不可用）不 panic：根因存入
+            // `kroki_init_error`（装配链据此判启动期配置错误退出），接缝换成
+            // 同根因的占位传输（请求面以同一根因落地，不静默成功）。
+            match crate::routes::kroki::ReqwestKrokiHttp::new() {
+                Ok(http) => {
+                    let http: Arc<dyn vviewer_core::kroki::KrokiHttp> = Arc::new(http);
+                    (
+                        vviewer_core::kroki::KrokiState {
+                            host: vviewer_core::kroki::DEFAULT_KROKI_HOST.to_string(),
+                            http,
+                        },
+                        None,
+                    )
+                }
+                Err(reason) => {
+                    let http: Arc<dyn vviewer_core::kroki::KrokiHttp> =
+                        Arc::new(crate::routes::kroki::UnavailableKrokiHttp::new(reason.clone()));
+                    (
+                        vviewer_core::kroki::KrokiState {
+                            host: vviewer_core::kroki::DEFAULT_KROKI_HOST.to_string(),
+                            http,
+                        },
+                        Some(reason),
+                    )
+                }
+            }
         };
         Self {
             core,
@@ -118,6 +152,8 @@ impl AppState {
             tickets: TicketStore::default(),
             #[cfg(feature = "native")]
             kroki,
+            #[cfg(feature = "native")]
+            kroki_init_error,
             #[cfg(feature = "native")]
             changes,
         }

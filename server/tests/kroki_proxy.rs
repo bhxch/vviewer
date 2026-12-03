@@ -245,7 +245,9 @@ async fn upstream_once(status_line: &'static str, body: &'static str) -> Result<
         );
         sock.write_all(resp.as_bytes()).await.unwrap();
     });
-    let http = ReqwestKrokiHttp::new();
+    // 客户端构造现为可失败（reqwest 0.13 起 TLS 信任源为系统信任库）：本用例
+    // 只需一个能发 HTTP 请求的客户端，构造失败即测试环境无系统 CA 证书库。
+    let http = ReqwestKrokiHttp::new().expect("reqwest client");
     let out = http.post_text(format!("http://{addr}/svgbob/svg"), b"src".to_vec()).await;
     server.await.unwrap();
     out
@@ -293,7 +295,10 @@ async fn post_kroki_does_not_follow_upstream_redirect() {
     });
     let dir = tempfile::tempdir().unwrap();
     let state = AppState::new(dir.path().to_path_buf(), None, None, false, None).with_kroki(
-        KrokiState { host: format!("http://{addr}"), http: Arc::new(ReqwestKrokiHttp::new()) },
+        KrokiState {
+            host: format!("http://{addr}"),
+            http: Arc::new(ReqwestKrokiHttp::new().expect("reqwest client")),
+        },
     );
     let app = vviewer::build_router(state);
 

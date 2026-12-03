@@ -18,6 +18,29 @@ pnpm build:all        # = pnpm build（前端 → apps/web/build）+ cargo build
 发布物只需两个东西：`server/target/release/vviewer`（单二进制）和前端静态目录
 `apps/web/build/`（`--web-dist` 指定）。
 
+## 出站 TLS：运行镜像必须自带系统 CA 证书包
+
+vviewer 的**出站 HTTPS**（kroki 图渲染转发、kroki 上游、S3/WebDAV 静态挂载）
+走 reqwest 的 rustls 后端。自 reqwest 0.13 起，TLS 信任源是**操作系统的 CA 证书库**
+（不再是编译期内置的 webpki 根）——所以**运行镜像必须自带 CA 证书包**：
+
+- Debian/Ubuntu 系：`apt-get install ca-certificates`
+- Alpine：`apk add ca-certificates`
+- RHEL/Fedora 系：`ca-certificates`（通常已预装）
+
+**缺 CA 证书包时服务直接拒绝启动**（不是静默降级），stderr 打印根因后以退出码 2 结束：
+
+```
+error: kroki http client init: TLS 信任源初始化失败（reqwest 0.13 起 TLS 信任源为系统信任库；
+常见根因为系统 CA 证书库缺失/为空/加载失败——运行镜像需安装 ca-certificates，或用
+SSL_CERT_FILE 指定 CA bundle）：builder error ← unexpected error: No CA certificates were loaded from the system
+```
+
+用自签证书或内部 CA 的部署（如内网 kroki 上游、私有 S3 端点），把根证书装进系统
+信任库即可（`/usr/local/share/ca-certificates/` 下放 `.crt` 后执行
+`update-ca-certificates`）；也可用 `SSL_CERT_FILE` 指向自备的 CA bundle 文件，
+或 `SSL_CERT_DIR` 指向自备的哈希证书目录——两者都已被实测验证生效。
+
 ## 多数据根（--root 多值）
 
 一个实例可同时暴露多个目录，`--root` 重复传参即可：
