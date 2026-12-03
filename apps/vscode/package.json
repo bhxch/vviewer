@@ -15,7 +15,7 @@
     "url": "https://github.com/bhxch/vviewer/issues"
   },
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.146.0"
   },
   "main": "./dist/extension.js",
   "icon": "media/icon.png",
@@ -142,9 +142,9 @@
     "e2e": "playwright test --config playwright.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.0",
+    "@playwright/test": "1.65.1",
     "@types/node": "^26.6.11",
-    "@types/vscode": "~1.90.0",
+    "@types/vscode": "~1.146.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "ovsx": "^1.4.0"
