@@ -464,6 +464,25 @@ mod tests {
             render("术语\n:     缩进代码\n", false),
             "<dl>\n<dt>术语</dt>\n<dd>\n<pre><code>缩进代码\n</code></pre>\n</dd>\n</dl>\n"
         );
+        // 「details 间空行 ⇒ item 变 loose」（v1.2.0 CHANGELOG 明载）的**上游被改变体**
+        // ——0.56.0 全 tight 且 `d` 惰性续接进上一个 dd（`cd`），1.2.0 整个 item 变 loose
+        // （每个 dd 内多包一层 <p>，`d` 独立成段不再续接）。
+        // ⚠️ 本仓（markdown-it-deflist）的 loose 判定与之**不同**（只有含空行的那一个
+        // item 变 loose）→ 该形状 remote/local 仍分叉，故**不进** e2e 四维夹具。
+        assert_eq!(
+            render("a\n: b\n: c\n\n  d\n: e\n\nf\n: g\n", false),
+            concat!(
+                "<dl>\n<dt>a</dt>\n<dd>\n<p>b</p>\n</dd>\n<dd>\n<p>c</p>\n<p>d</p>\n</dd>\n<dd>\n<p>e</p>\n",
+                "</dd>\n<dt>f</dt>\n<dd>g</dd>\n</dl>\n",
+            )
+        );
+        // 同一条 bullet 的**外层列表变体**：「描述列表后的空行不再惰性续接」——0.56.0 出
+        // 裸文本续接（`</dl>c`），1.2.0 出独立段落（`</dl><p>c</p>`）。
+        // 该形状 1.2.0 与本地 markdown-it-deflist **两端收敛** → 已进 e2e 四维夹具。
+        assert_eq!(
+            render("- a\n  : b\n\n  c\n", false),
+            "<ul>\n<li>\n<dl>\n<dt>a</dt>\n<dd>b</dd>\n</dl>\n<p>c</p>\n</li>\n</ul>\n"
+        );
     }
 
     #[test]
@@ -479,12 +498,34 @@ mod tests {
         //   · 嵌套在其它定义里的定义会被找到（若它只被未引用的定义引用，则被丢弃）；
         //   · 标签按**源书写**匹配（`[^&#97;]` 不再匹配 `[^a]`；`` [^`b`] `` 现在
         //     匹配 `` [^`b`] ``）；
+        //   · 脚注**按阅读序编号**（v1.1.0「Footnotes are numbered in reading
+        //     order」；0.56.0 按**定义序**编号）；
         //   · 空脚注定义的 <li> 后新增换行。
         // 归类 ① → 接受并锁定 1.2.0 的形态。
         //
         // 未变的形态（0.56.0 ≡ 1.2.0，逐字节同）：未定义引用本身留字面量（标签外的
-        // 强调照常解析）/ 脚注按阅读序编号 / 定义内空行不终止定义 / 定义内引用编号在
-        // 其引用之后 / 行内脚注 ^[] 与未闭合 ^[…] 留字面量。
+        // 强调照常解析）/ 定义内空行不终止定义 / 定义内引用编号在其引用之后 /
+        // 行内脚注 ^[] 与未闭合 ^[…] 留字面量。
+        //
+        // ⚠️ 「脚注按阅读序编号」这条 bullet 的**所选样例**（`见[^b] 再[^a]` + 定义
+        // `[^a]: 甲` / `[^b]: 乙`）在 0.56.0 与 1.2.0 **恰好一致**（两版都按正文首个
+        // 被引用者编号），因而**掩盖**了同一条 bullet 的真实 diff——上游自己的形状
+        // （`[^a]: see[^b]` / `[^b]: bee` / 正文 `Text[^a].`）才暴露它：0.56.0 按
+        // 定义序（fn-b 先、fn-a 后，正文 `Text[^a]` 编号 2），1.2.0 按阅读序
+        // （fn-a 先、fn-b 后，正文 `Text[^a]` 编号 1）。该形状已补入下方断言。
+        // ⚠️ 本地 markdown-it-footnote 的编号序与 0.56.0 一致、与 1.2.0 **相反**
+        // → 该形状 remote/local 仍分叉，故**不进** e2e 四维夹具。
+        assert_eq!(
+            render("[^a]: see[^b]\n[^b]: bee\n\nText[^a].\n", false),
+            concat!(
+                "<p>Text<sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a\" data-footnote-ref>1</a></sup>.</p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-a\">\n",
+                "<p>see<sup class=\"footnote-ref\"><a href=\"#fn-b\" id=\"fnref-b\" data-footnote-ref>2</a></sup> <a href=\"#fnref-a\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
+                "</li>\n<li id=\"fn-b\">\n",
+                "<p>bee <a href=\"#fnref-b\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"2\" aria-label=\"Back to reference 2\">↩</a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            )
+        );
 
         // 未定义引用 + 标签内含强调（0.56.0 出 `[^*b*]` 字面，1.2.0 解析强调）
         assert_eq!(render("[^*b*]\n", false), "<p>[^<em>b</em>]</p>\n");

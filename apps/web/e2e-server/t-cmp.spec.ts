@@ -104,6 +104,9 @@ test.beforeAll(async () => {
   //     的 `:` 行、描述项内容从下一行开始、内容 5 空格成缩进代码——这四种形状 0.56.0
   //     与 1.2.0 输出**不同**，且 1.2.0 的输出**与本地 markdown-it-deflist 同形**
   //     → 双端收敛，用例得以覆盖。
+  //   · description lists（v1.2.0 spec）「描述列表后的空行不再惰性续接」→ 列表项内的
+  //     描述列表 + 空行 + 后续文本：0.56.0 出裸文本续接（`</dl>c`），1.2.0 出独立段落
+  //     （`</dl><p>c</p>`）——1.2.0 与本地**同形** → 双端收敛，用例得以覆盖。
   //   · autolink（v1.0.0-rc.2）：含实体的邮箱不再自动链接 → 1.2.0 与本地同形。
   //   · strikethrough（v1.0.0-rc.2）：分隔符不匹配不再中断行内处理 → 与本地同形。
   //   · 空标题 id（v1.2.0 spec）：Anchorizer 预占空串 → 空标题 id 走 -1 后缀。
@@ -111,9 +114,13 @@ test.beforeAll(async () => {
   // **刻意排除**的形状（放进本夹具会因「既有的、已裁决的」双引擎不等深同构而假红，
   // 与本次升级无关；登记见 task-10-report.md「Fix 轮次 1」遗留疑虑）：
   //   · 脚注域（未定义引用的标签解析 / 重名标签 / 嵌套定义 / 标签按源书写匹配 /
-  //     空定义换行）——comrak 与 markdown-it-footnote 的脚注深层形态本就
-  //     不等深同构（等价面=class + DOM 结构层，勿跨端互锚 id 形态，见
-  //     packages/vviewer-markdown-engine/src/engine.ts 头注）。
+  //     空定义换行 / **按阅读序编号**）——comrak 与 markdown-it-footnote 的脚注深层形态
+  //     本就不等深同构（等价面=class + DOM 结构层，勿跨端互锚 id 形态，见
+  //     packages/vviewer-markdown-engine/src/engine.ts 头注）；且 1.2.0 的阅读序编号与
+  //     本地的引用序编号**顺序相反** → 该族形状 remote/local 仍分叉。
+  //   · 描述列表的「details 间空行 ⇒ item 变 loose」——1.2.0 让**整个 item** 变 loose
+  //     （每个 dd 内多包一层 <p>），本地 markdown-it-deflist 只让含空行的那一个 item 变
+  //     loose → 该形状 remote/local 仍分叉（structure 维度）。
   //   · `_www.example.com_`——1.2.0 新增裸 www 自动链接，本地 linkify 无此能力
   //     （对齐需改本地产品行为）。
   //   · emoji 短码标题——本地不装短码插件（既有分歧）。
@@ -148,6 +155,11 @@ test.beforeAll(async () => {
       'foo&#x40;bar.com',
       '',
       '~~a~ *b*',
+      '',
+      '- a',
+      '  : b',
+      '',
+      '  c',
       ''
     ].join('\n')
   );
@@ -539,9 +551,9 @@ test(
       await expect(md.locator('h2')).toHaveCount(1);
       await expect(md.locator('a.anchor')).toHaveCount(4);
       // 描述列表：紧贴形态 + 「`:` 单独成行」形态（后者 0.56.0 走普通段落）
-      await expect(md.locator('dl')).toHaveCount(2);
-      await expect(md.locator('dl > dt')).toHaveCount(5);
-      await expect(md.locator('dl > dd')).toHaveCount(5);
+      await expect(md.locator('dl')).toHaveCount(3);
+      await expect(md.locator('dl > dt')).toHaveCount(6);
+      await expect(md.locator('dl > dd')).toHaveCount(6);
       // 「描述项内容 5 空格 → 缩进代码」形态（0.56.0 当普通内容）
       await expect(md.locator('dl pre code')).toHaveCount(1);
       // 含实体的邮箱不再自动链接（v1.0.0-rc.2）
