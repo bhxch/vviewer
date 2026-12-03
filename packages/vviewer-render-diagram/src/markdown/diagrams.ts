@@ -104,8 +104,8 @@ const STD_B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+
  * 字母表重排、无填充——编码向量已对官方服务器实测锚定（2026-10-30）。
  */
 export async function createPlantumlUrl(source: string): Promise<string> {
-  const { default: pako } = await import('pako');
-  const bytes = pako.deflateRaw(new TextEncoder().encode(source), { level: 9 });
+  const { deflateRaw } = await import('pako');
+  const bytes = deflateRaw(new TextEncoder().encode(source), { level: 9 });
   let str = '';
   for (let i = 0; i < bytes.length; i += 1) str += String.fromCharCode(bytes[i]!);
   const b64 = btoa(str).replace(/=+$/, '');
@@ -119,8 +119,8 @@ export async function createPlantumlUrl(source: string): Promise<string> {
  */
 export async function createKrokiUrl(host: string, krokiType: string, source: string): Promise<string> {
   const base = (host || DEFAULT_KROKI_HOST).replace(/\/+$/, '');
-  const { default: pako } = await import('pako');
-  const bytes = pako.deflate(new TextEncoder().encode(source), { level: 9 });
+  const { deflate } = await import('pako');
+  const bytes = deflate(new TextEncoder().encode(source), { level: 9 });
   let str = '';
   for (let i = 0; i < bytes.length; i += 1) str += String.fromCharCode(bytes[i]!);
   const b64 = btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
