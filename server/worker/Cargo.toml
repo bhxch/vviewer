@@ -26,7 +26,7 @@ license = "Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# workers-rs（0.9.0 实测校准）：tokio 以 default-features = false 进入（零
+# workers-rs（0.9.0 源码核对）：tokio 以 default-features = false 进入（零
 # feature），与 core/storage 的 wasm 允许集（sync/macros/io-util/rt/time）
 # 无冲突——worker crate 无 tokio 运行时集成（experimental_tokio 仅
 # emscripten），字节流路径全部为纯 poll 语义 trait 面。
