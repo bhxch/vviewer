@@ -29,8 +29,8 @@ futures-util = { version = "0.3", features = ["io"] }
 # TokioAsyncReadCompatExt 进 HttpByteStream
 tokio-util = { version = "0.7", features = ["io", "compat"] }
 # S3 SigV4 签名（Task 3）：hmac/sha2 出 HMAC-SHA256 链与 payload hash，hex 出小写十六进制
-hmac = "0.12"
-sha2 = "0.10"
+hmac = "0.13"
+sha2 = "0.11"
 hex = "0.4"
 # S3 key 段/query 值的 percent 编解码（AWS UriEncode 语义）
 percent-encoding = "2"
