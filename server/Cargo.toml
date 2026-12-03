@@ -52,9 +52,11 @@ tower-http = { version = "0.7", features = ["fs", "cors", "trace", "compression-
 notify = { version = "9", optional = true }
 # kroki 转发域 native 传输（routes/kroki.rs 的 ReqwestKrokiHttp，spec
 # 2026-10-23 §8.2）：与 storage 同款门控纪律——reqwest 不随依赖边默认携带，
-# native 总开关显式转发（dep:reqwest）；同版本 0.12 与 vviewer-storage/native
+# native 总开关显式转发（dep:reqwest）；同版本 0.13 与 vviewer-storage/native
 # 汇聚同一包（Cargo.lock 零漂移），裁剪形态 workspace 全图零 reqwest 不变。
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }
+# 0.13 起 feature 更名：rustls-tls → rustls（= __rustls-aws-lc-rs +
+# rustls-platform-verifier），TLS 信任源由内置 webpki 根切至系统信任库。
+reqwest = { version = "0.13", default-features = false, features = ["rustls"], optional = true }
 # KrokiHttp 接缝的 dyn 兼容 impl 宏（core 同源 0.1；native 门控的
 # ReqwestKrokiHttp 与集成测试 mock 消费）
 async-trait = "0.1"
