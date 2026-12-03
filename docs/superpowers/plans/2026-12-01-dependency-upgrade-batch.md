@@ -1225,8 +1225,31 @@ description_lists/shortcodes/highlight/insert/inline_footnotes 全开 + `header_
 | CMP-05 样本（表格+任务列表+删除线） | 完全相同 | 未变 |
 | `==mark==` / `++ins++` / `^[note]` | 完全相同 | 未变 |
 
-→ **description lists 的输出没变**（0.57.0 修的是它的 quadratic 复杂度，不是输出形态）。
-**唯一的行为变化是空标题的 header id**，根因已定位到上游源码：
+→ ⚠️ **本段结论已被 Task 10 评审推翻（2026-12-03，订正见下）**：上面的「唯一的行为变化
+是空标题的 header id」是**基于上表这批自选样例**得出的**过度结论**——上表只覆盖了
+紧贴 / 中间空行 / 多项无空行三种 description list 形态、且脚注域只测了一个
+`^[note]` inline 样例，**恰好绕开了被改的形状**。0.56.0→1.2.0 跨 **v1.0.0 /
+v1.1.0 / v1.2.0 三个 minor**，上游 CHANGELOG 明载本仓**已开启**的两个扩展有输出变更：
+
+- **footnotes**（`ext.footnotes` + `ext.inline_footnotes` 均开）：v1.1.0
+  「Footnotes have been specced」——未定义引用「留作原样」且**内部强调号会被解析**
+  （1.2.0 `parser/inlines.rs:1985` 用 `is_defined` 判定；0.56.0 `parser/mod.rs:2350`
+  的 `find_footnote_references` 把节点**还原成原始文本、不重解析强调**）；重名标签改为
+  「首个定义优先」（1.2.0 `parser/mod.rs:3020` 附近 `for node in duplicates
+  { node.detach() }`），而 0.56.0「每个定义都渲染」；脚注编号改为阅读序；空脚注定义
+  后新增换行。
+- **description lists**（`ext.description_lists` 开）：v1.2.0「Description lists have
+  been specced」——新增 `loosen_description_item`（1.2.0 `parser/mod.rs:2811`，由
+  `:2746` 调用）使「**details 之间**有空行 ⇒ item 变 loose」（0.56.0 无此函数）；
+  `parse_description_item_prefix` 由 `container.first_child()`（0.56.0
+  `parser/mod.rs:488`）改为 `container.last_child()`（1.2.0 `parser/mod.rs:786`）
+  →「描述列表后的空行不再惰性续接」；「`:` 遵循 list marker 规则」（`a\n:` 现在是
+  描述列表、内容可换行起始、5+ 空格成缩进代码）。
+
+→ **教训（写给后续任务）**：跨多个 minor 的升级，「双版本 probe 逐样例对比」**不能**
+用自选样例的「全同」结论反推「唯一差异」——**必须先读上游 CHANGELOG**（在 cargo
+registry 的 crate 包里，如 `~/.cargo/registry/src/*/comrak-1.2.0/CHANGELOG.md`）按
+其列出的条目定样例，再判读。本段原结论对**空标题 id** 这一条仍然成立且根因不变：
 comrak **1.2.0** 的 `src/html/anchorizer.rs` 的 `Anchorizer::new()` 把**空串预占**进
 `ids`（`HashSet::from([String::new()])`），而 **0.56.0** 是 `HashSet::new()`：
 
