@@ -41,7 +41,7 @@
 - **`engines` 不进 npm 发布态**：发布版 package.json 由 `tools/pack-packages.mjs` 构造（字段白名单无 engines），故 `engines.node` 只作用于开发/CI。
 - **加 `engines` 不改 `pnpm-lock.yaml`**：已用真 pnpm 10.28.2 实测，`importers:` 段只有 `specifier`/`version`。
 - **Rust caret 语义**：`0.x` 的 minor 视为不兼容，故 `"0.56.0"`（comrak）、`"0.8.7"`（worker）升版**必须改 manifest**；其余 caret 风格可纯 lockfile 刷新。
-- **四个独立 lock**：`server/Cargo.lock`（workspace）、`apps/desktop/src-tauri/Cargo.lock`（独立 workspace）、`packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.lock`（独立 crate）。
+- **三个独立 lock**：`server/Cargo.lock`（workspace）、`apps/desktop/src-tauri/Cargo.lock`（独立 workspace）、`packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.lock`（独立 crate）。**（2026-12-03 订正：原文写「四个」是计数错误——`git ls-files "*Cargo.lock"` 全仓只有这三个受控 lock；磁盘上确实还有 `tools/grammar-builder/out/grammars/*/Cargo.lock`，但它被 `.gitignore:36` 排除、是生成物，不是受控 lock。Task 8 评审核实。）**
 - **本机 PATH 上的 `pnpm` 是 vite-plus 的 `vp` shim**：`pnpm --version` 谎报 10.28.2，实际执行
   vite-plus 打包的 **pnpm v12.25.1 native**。**真 pnpm 10.28.2 在 `/usr/local/bin/pnpm`**
   （npm 全局安装）。仓库 `packageManager` 钉 `pnpm@10.28.2` → **凡需精确 pnpm 10.28.2 行为处
