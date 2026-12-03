@@ -95,12 +95,61 @@ test.beforeAll(async () => {
     ].join('\n')
   );
   // CMP-05/2 夹具（D8 的 id/href 维度对拍）：description list + 重名中文标题
-  // + **空标题**。空标题是 comrak 0.56.0→1.2.0 唯一命中的行为差异（1.2.0 的
-  // Anchorizer::new() 预占空串 → 空标题 id 走 -1 后缀）——必须有一对 remote/local
-  // 同文档渲染来守住该维度。
+  // + **空标题** + 本次升级判定的其余「两端同形」形状。
+  //
+  // 本仓 comrak 0.56.0→1.2.0 跨 v1.0.0/v1.1.0/v1.2.0 三个 minor，其 CHANGELOG
+  // 明载多个**已开启**扩展的输出变更。逐形状双版本对拍后判读（详见
+  // task-10-report.md「Fix 轮次 1」的 dualprobe 全量 dump）：
+  //   · description lists（v1.2.0 spec）：「`:` 遵循 list marker 规则」→ `a` + 单独
+  //     的 `:` 行、描述项内容从下一行开始、内容 5 空格成缩进代码——这四种形状 0.56.0
+  //     与 1.2.0 输出**不同**，且 1.2.0 的输出**与本地 markdown-it-deflist 同形**
+  //     → 双端收敛，用例得以覆盖。
+  //   · autolink（v1.0.0-rc.2）：含实体的邮箱不再自动链接 → 1.2.0 与本地同形。
+  //   · strikethrough（v1.0.0-rc.2）：分隔符不匹配不再中断行内处理 → 与本地同形。
+  //   · 空标题 id（v1.2.0 spec）：Anchorizer 预占空串 → 空标题 id 走 -1 后缀。
+  //
+  // **刻意排除**的形状（放进本夹具会因「既有的、已裁决的」双引擎不等深同构而假红，
+  // 与本次升级无关；登记见 task-10-report.md「Fix 轮次 1」遗留疑虑）：
+  //   · 脚注域（未定义引用的标签解析 / 重名标签 / 嵌套定义 / 标签按源书写匹配 /
+  //     空定义换行）——comrak 与 markdown-it-footnote 的脚注深层形态本就
+  //     不等深同构（等价面=class + DOM 结构层，勿跨端互锚 id 形态，见
+  //     packages/vviewer-markdown-engine/src/engine.ts 头注）。
+  //   · `_www.example.com_`——1.2.0 新增裸 www 自动链接，本地 linkify 无此能力
+  //     （对齐需改本地产品行为）。
+  //   · emoji 短码标题——本地不装短码插件（既有分歧）。
   writeFileSync(
     join(FIXTURE, 'tcmp-md-desc-heading.md'),
-    ['# 中文标题', '', '# 中文标题', '', '# ', '', '## 子标题', '', '术语', ': 定义', ''].join('\n')
+    [
+      '# 中文标题',
+      '',
+      '# 中文标题',
+      '',
+      '# ',
+      '',
+      '## 子标题',
+      '',
+      '术语',
+      ': 定义',
+      '',
+      'a',
+      ':',
+      '',
+      'b',
+      ':',
+      'c',
+      '',
+      '术语',
+      ':',
+      '  定义',
+      '',
+      '术语',
+      ':     缩进代码',
+      '',
+      'foo&#x40;bar.com',
+      '',
+      '~~a~ *b*',
+      ''
+    ].join('\n')
   );
   // CMP-02/2 占位载体（>2MiB，同 b-compute 的 cg-code-3mb.js 口径）
   writeFileSync(join(FIXTURE, 'tcmp-code-3mb.js'), 'const vv = 1; // c\n'.repeat(160_000));
@@ -453,12 +502,21 @@ test(
     //
     // 为何要新开一条而非扩 CMP-05：CMP-05 的样例是「表格 + 任务列表 + 删除线」，
     // 既不含 description list 也不含 heading id → 结构与文本一致，但**比不到 id**。
-    // 本条补齐：comrak 0.56.0→1.2.0 升级中，本仓命中的唯一行为差异是**空标题的
-    // heading id**（comrak 1.2.0 的 Anchorizer::new() 用 HashSet::from([String::new()])
-    // 预占空串，0.56.0 是 HashSet::new()；两版 anchorize 循环体与 next_suffix 语义
-    // 逐字相同）——远程 comrak 1.2.0 得 `user-content--1`，本地 GfmAnchorizer 若未
-    // 同步预占空串则得 `user-content-` → **分叉**。而原指纹只比「结构 + 文本」，
-    // 该分叉**不会**让任何既有用例变红（D8 在 id 维度实际裸奔）。
+    //
+    // 本仓 comrak 0.56.0→1.2.0 **跨 v1.0.0/v1.1.0/v1.2.0 三个 minor**，其上游
+    // CHANGELOG 明载多个**已开启**扩展的输出变更。逐形状双版本对拍 + 本地引擎三方
+    // 对拍后判读（完整 dump 见 task-10-report.md「Fix 轮次 1」），本仓**已判定的
+    // 差异**如下——本条覆盖其中「两端收敛」的部分：
+    //   · description lists（v1.2.0 spec）：「`:` 遵循 list marker 规则」→ `a` + 单独
+    //     的 `:` 行、描述项内容从下一行开始、内容 5 空格成缩进代码——0.56.0 与 1.2.0
+    //     输出**不同**，1.2.0 的输出与本地 markdown-it-deflist **同形**。
+    //   · autolink（v1.0.0-rc.2）：含实体的邮箱不再自动链接 → 与本地同形。
+    //   · strikethrough（v1.0.0-rc.2）：分隔符不匹配不再中断行内处理 → 与本地同形。
+    //   · 空标题 heading id（v1.2.0 spec）：Anchorizer::new() 用
+    //     HashSet::from([String::new()]) 预占空串 → 空标题 id 走 -1 后缀
+    //     （远程 `user-content--1` vs 未同步的本地 `user-content-` → 分叉）。
+    // 而原指纹只比「结构 + 文本」，这些差异**不会**让任何既有用例变红（D8 在 id
+    // 维度实际裸奔）。
     //
     // 本条比四个维度：结构序列 + 规范化文本 + h1-h4 的 id 序列 + 标题内 a.anchor
     // 的 href 序列（后两维即 readMarkdownFingerprint 的 ids/anchors 字段）。
@@ -477,12 +535,19 @@ test(
 
       // 关键结构护栏先行（等待渲染管线含 enrich 落定再采指纹）
       const md = page.locator('.vv-markdown');
-      await expect(md.locator('dl')).toHaveCount(1);
-      await expect(md.locator('dl > dt')).toHaveCount(1);
-      await expect(md.locator('dl > dd')).toHaveCount(1);
       await expect(md.locator('h1')).toHaveCount(3);
       await expect(md.locator('h2')).toHaveCount(1);
       await expect(md.locator('a.anchor')).toHaveCount(4);
+      // 描述列表：紧贴形态 + 「`:` 单独成行」形态（后者 0.56.0 走普通段落）
+      await expect(md.locator('dl')).toHaveCount(2);
+      await expect(md.locator('dl > dt')).toHaveCount(5);
+      await expect(md.locator('dl > dd')).toHaveCount(5);
+      // 「描述项内容 5 空格 → 缩进代码」形态（0.56.0 当普通内容）
+      await expect(md.locator('dl pre code')).toHaveCount(1);
+      // 含实体的邮箱不再自动链接（v1.0.0-rc.2）
+      await expect(md.locator('a[href^="mailto:"]')).toHaveCount(0);
+      // 删除线分隔符不匹配不再中断行内处理 → 强调照常解析
+      await expect(md.locator('p em')).toHaveCount(1);
       fingerprints.push(await readMarkdownFingerprint(page));
       await page.close();
     }
