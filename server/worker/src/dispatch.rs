@@ -247,7 +247,7 @@ async fn mounts_register(mut req: Request, state: &'static WorkerState) -> worke
             return json_error(413, "payload too large");
         }
     }
-    // 流式累计闸：块到即判，超限不再先全读 body（worker 0.8.7 实测：
+    // 流式累计闸：块到即判，超限不再先全读 body（worker 0.9.0 实测：
     // Request::stream() → ByteStream = Stream<Item = Result<Vec<u8>>>）。
     // stream() 对无 body 请求报错而旧 text() 面解析为空串——按无 body=空
     // 缓冲对齐旧语义（serde 400），不 5xx 短路

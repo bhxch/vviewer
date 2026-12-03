@@ -26,11 +26,11 @@ license = "Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# workers-rs（0.8.7 实测校准）：tokio 以 default-features = false 进入（零
+# workers-rs（0.9.0 实测校准）：tokio 以 default-features = false 进入（零
 # feature），与 core/storage 的 wasm 允许集（sync/macros/io-util/rt/time）
 # 无冲突——worker crate 无 tokio 运行时集成（experimental_tokio 仅
 # emscripten），字节流路径全部为纯 poll 语义 trait 面。
-worker = "0.8.7"
+worker = "0.9.0"
 async-trait = "0.1"
 # StreamReader 的 Buf 载体（与 storage/reqwest 链同款 Bytes 收敛；core 同源 1.x）
 bytes = "1"
