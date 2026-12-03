@@ -1051,15 +1051,29 @@ import { createKrokiUrl, createPlantumlUrl } from '../src/markdown/diagrams';
 const SRC = '术语\n: 定义';
 
 // 基线向量由 pako 2.2.0 实测（2026-12-01，升级前锁定）；
-// **pako 3.0.3 已实测产出同样字节**（控制器在 scratch 项目实跑：PLANTUML 与 KROKI
-// 两串均与 pako 2 逐字节相同）→ 本断言在升级后应直接绿；若红，说明压缩输出变了，
-// 需查上游 zlib 同步（不是「断言写错」）。
 // PlantUML 走 raw deflate + 字母表重排，kroki 走 deflate + base64url。
-// pako 3 若改变压缩输出（字节级），这两个常量会变 → 外部服务器会解析失败。
+//
+// ⚠️ **2026-12-03 订正（本段原值有误，控制器笔误）**：原 PlantUML 常量写作
+// `UpPd/OlrQxci59wkc/LaPoS0`，**该值不可能由本仓代码产生**——PlantUML 的自定义字母表是
+// `0123456789A-Za-z-_`（`packages/vviewer-render-diagram/src/markdown/diagrams.ts:98`），
+// **不含 `/`**；标准 base64 的 `/`（索引 63）在字母表重排时映射到 PlantUML 的 `_`
+// （`diagrams.ts:112`）。原值来自基线脚本重排正则**漏了字符类里的 `/`**，故把中间态的
+// base64 字符写进了断言。正确值为 `UpPd_OlrQxci59wkc_LaPoS0`。
+//
+// ⚠️ **另一处需登记的事实（pako 3.0.0 的 `legacyHash` 默认由 `true` 翻为 `false`，
+// 上游 CHANGELOG 明载）**：约 **1.9%（ASCII）/ 13.5%（CJK）** 的输入其压缩字节会漂移
+// （真实 PlantUML 语料**全漂**）；但两版产出的都是**合法 DEFLATE**，且实测
+// **PlantUML 官方与 kroki.io 对新旧 URL 均返 200 且 SVG 的 md5 相同** →
+// 「外部服务器 404/解析失败」这一原始风险**经验证不成立**。控制器裁决：
+// **接受 pako 3 的默认**（不加 `legacyHash: true`）——该选项是 zlib 1.2.3 之前的
+// **已废弃**哈希函数，上游 pako 3 主动翻转默认值，opt 回旧哈希等于把行为永久冻结在旧算法；
+// 而旧 URL（可能已被存进用户文档）仍然可用（已实测 200 + 相同 SVG）。
+// 下面的断言锚的是**该短输入**（它恰好不漂移），因此它守的是「编码管线结构未变」；
+// 字节漂移的事实与外部验证结论记录在实现报告与本 plan 的 Task 9 段。
 describe('图表 URL 编码向量（pako 升级回归锚）', () => {
   it('PlantUML 编码向量稳定', async () => {
     const url = await createPlantumlUrl(SRC);
-    expect(url).toContain('UpPd/OlrQxci59wkc/LaPoS0');
+    expect(url).toContain('UpPd_OlrQxci59wkc_LaPoS0');
   });
 
   it('kroki 编码向量稳定', async () => {
