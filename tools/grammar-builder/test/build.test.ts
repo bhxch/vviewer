@@ -442,7 +442,7 @@ describe('ensureGenProducts（spec F 缝①：gen 产物前置检查）', () => 
 
 describe('cxx 分支自建通道（两步构建 + import 门禁 + 冷启动重排）', () => {
   const MINIMAL_WASM = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-  const staticRuntimeWasm = path.join(repoRoot, 'apps/web/static/tree-sitter.wasm');
+  const staticRuntimeWasm = path.join(repoRoot, 'apps/web/static/web-tree-sitter.wasm');
 
   type ToolLogEntry = { tool: string; cwd?: string; argv: string[] };
 

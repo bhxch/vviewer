@@ -5,7 +5,7 @@
 //   （packages/vviewer-highlight/src/core-parse.ts:417）
 // - `queriesBase`：queries 目录基址（**必带尾斜杠**）——`fetch(`${queriesBase}${lang}/${name}`)`
 //   （core-parse.ts:484）
-// - `runtimeDir`：含 `tree-sitter.wasm` 的目录基址（尾斜杠）——`Parser.init({ locateFile: (f) => joinPath(runtimeDir, f) })`
+// - `runtimeDir`：含 `web-tree-sitter.wasm` 的目录基址（尾斜杠）——`Parser.init({ locateFile: (f) => joinPath(runtimeDir, f) })`
 //   （core-parse.ts:210）
 //
 // **清单条目不得带 `base`**：`entry.base ?? grammarsBase` 的回落语义要求 base 缺席——

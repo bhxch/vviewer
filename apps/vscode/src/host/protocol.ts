@@ -58,7 +58,7 @@ export interface AssetUris {
   grammarsBase: string;
   /** queries 目录基址（尾斜杠——`fetch(`${dir}/${name}`)` 语义，core-parse.ts:484） */
   queriesBase: string;
-  /** tree-sitter runtime wasm 所在目录基址（尾斜杠——`joinPath(runtimeDir, 'tree-sitter.wasm')`） */
+  /** tree-sitter runtime wasm 所在目录基址（尾斜杠——`joinPath(runtimeDir, 'web-tree-sitter.wasm')`） */
   runtimeDir: string;
   /** grammar 清单（manifest 的 grammars 键集） */
   grammars: GrammarTable;

@@ -13,7 +13,7 @@ const grammarsDir = path.join(staticDir, 'grammars');
 // （不入库），fresh clone 缺资产时整组跳过（CI 在 vitest 前先跑生成步骤）
 const grammarAssetsReady =
   existsSync(path.join(grammarsDir, 'manifest.json')) &&
-  existsSync(path.join(staticDir, 'tree-sitter.wasm'));
+  existsSync(path.join(staticDir, 'web-tree-sitter.wasm'));
 
 /** 断言区间按 (start asc, end desc) 排序。 */
 function expectSorted(intervals: { start: number; end: number }[]): void {
@@ -307,8 +307,9 @@ describe.skipIf(!grammarAssetsReady)('大文件护栏（web-tree-sitter 病态�
   }, 30_000);
 
   it('超时显式转失败：空区间 + 耗尽预算 → ok:false 接通 hljs 兜底（修复前 ok:true 空区间静默无高亮）', async () => {
-    // web-tree-sitter 0.25 的 timeoutMicros 语义是"丢弃已收集结果、返回空数组"，
-    // 不是部分结果——空结果若仍返回 ok:true，render-text 会静默无高亮且不走 hljs 兜底。
+    // web-tree-sitter 0.27 的查询取消语义（progressCallback 返回 true）是"中止并返回
+    // 已收集的部分结果"，不是 0.25 timeoutMicros 的"丢弃全部、返回空数组"——半截结果
+    // 若仍返回 ok:true，render-text 会静默少高亮且不走 hljs 兜底。
     // 这里把病态形态（O(n²) 兄弟配对扫描）作为主高亮查询，断言引擎将其转为失败。
     const pathological: VirtualQueries = new Map([
       [

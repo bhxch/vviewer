@@ -423,9 +423,9 @@ async function create(gen: number): Promise<HighlightClient> {
       grammarsBase: `${baseUrl}grammars/`, // 第 1 层缺省 base；合并表每条已带 base，实际不再回落
       queriesBase: `${baseUrl}queries/`, // vite 启动时从 packages/vviewer-highlight/assets/queries 拷贝到 static/queries
       // runtime 随 base：子路径托管（Pages）下 worker 内 Parser.init 按
-      // locateFile(joinPath(runtimeDir, file)) 取 /<base>/tree-sitter.wasm，
+      // locateFile(joinPath(runtimeDir, file)) 取 /<base>/web-tree-sitter.wasm，
       // 根绝对 '/' 在子路径下 404 → init 失败 → 全部高亮静默回退 hljs
-      runtimeDir: baseUrl, // web-tree-sitter runtime 位于 static/tree-sitter.wasm（base='' 时即 '/'）
+      runtimeDir: baseUrl, // web-tree-sitter runtime 位于 static/web-tree-sitter.wasm（base='' 时即 '/'）
       // worker init 阶段探针开关（Task 9 spike 取证面）：?vvWorkerDebug=1 时各 init 阶段
       // （wasm fetch/queries/engine ready）经 init-progress 帧 → console.debug 留痕，用于
       // 定位 init 静默挂起；缺省 false——线上握手无 debug 键、零探针帧，协议行为不变
@@ -441,7 +441,7 @@ async function create(gen: number): Promise<HighlightClient> {
   attachHighlightClient(withDebug(client));
   // 预热 runtime wasm：同上，worker 内 fetch 不经 SW，主线程预热使其进 vv-runtime-*
   // CacheFirst（离线重开代码文件的 runtime 来源）
-  warmHighlightAsset(`${baseUrl}tree-sitter.wasm`);
+  warmHighlightAsset(`${baseUrl}web-tree-sitter.wasm`);
   return client;
 }
 

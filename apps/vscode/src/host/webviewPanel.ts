@@ -11,7 +11,7 @@
 //
 // 资产 URI 三段自洽（RF 5）：`grammarsBase` / `queriesBase` / `runtimeDir` 与三个 worker
 // URL **同族**（全为 `asWebviewUri` 绝对 URL），不得混用相对路径；queries 与 runtime 的
-// 基址带尾斜杠（`fetch(`${dir}/${name}`)` 与 `joinPath(runtimeDir, 'tree-sitter.wasm')` 的
+// 基址带尾斜杠（`fetch(`${dir}/${name}`)` 与 `joinPath(runtimeDir, 'web-tree-sitter.wasm')` 的
 // 语义要求，core-parse.ts:484/:210）。
 import type * as vscode from 'vscode';
 import type { GrammarTable } from '@bhxch/vviewer-highlight';

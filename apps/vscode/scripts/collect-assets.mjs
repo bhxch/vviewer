@@ -6,8 +6,8 @@
 // - queries：源 `packages/vviewer-highlight/assets/queries/<lang>/` → `dist/webview/assets/queries/<lang>/`
 //   ——**仅** manifest 语言集命中项（canonical 语言名即查询目录名，alias 不另取：
 //   引擎按 canonical lang 取查询，packages/vviewer-highlight/src/core-parse.ts:484）。
-// - runtime：源 `apps/web/static/tree-sitter.wasm` → `dist/webview/assets/tree-sitter.wasm`
-//   （Parser.init 经 locateFile(joinPath(runtimeDir, 'tree-sitter.wasm')) 取用，core-parse.ts:210）。
+// - runtime：源 `apps/web/static/web-tree-sitter.wasm` → `dist/webview/assets/web-tree-sitter.wasm`
+//   （Parser.init 经 locateFile(joinPath(runtimeDir, 'web-tree-sitter.wasm')) 取用，core-parse.ts:210）。
 // - pdfjs worker 双分支：源 `pdfjs-dist/build/pdf.worker.min.mjs` 与
 //   `pdfjs-dist/legacy/build/pdf.worker.min.mjs` → `dist/webview/pdf/`（esbuild 不做
 //   vite 的裸说明符资产化——packages/vviewer-render-doc/src/pdf.ts:124-127 注释明说该
@@ -33,7 +33,7 @@ export const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
 /** 资产源（相对仓库根） */
 export const ASSET_SOURCES = {
   grammars: 'apps/web/static/grammars',
-  runtimeWasm: 'apps/web/static/tree-sitter.wasm',
+  runtimeWasm: 'apps/web/static/web-tree-sitter.wasm',
   queries: 'packages/vviewer-highlight/assets/queries',
   themes: 'packages/vviewer-highlight/assets/themes.json',
   icon: 'apps/vscode/media/icon.png',
@@ -292,7 +292,7 @@ export function collectAssets(options = {}) {
   // runtime wasm
   const runtimeWasm = path.join(repoRoot, ASSET_SOURCES.runtimeWasm);
   assertFile(runtimeWasm, 'tree-sitter runtime wasm', FIX_COMMANDS.runtimeWasm);
-  copyFile(runtimeWasm, path.join(webviewDir, 'assets/tree-sitter.wasm'));
+  copyFile(runtimeWasm, path.join(webviewDir, 'assets/web-tree-sitter.wasm'));
 
   // 主题表（裁剪两键）
   const themesPath = path.join(repoRoot, ASSET_SOURCES.themes);

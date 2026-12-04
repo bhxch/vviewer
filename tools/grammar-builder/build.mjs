@@ -35,9 +35,9 @@ function resolvePackageRuntimeWasm() {
   try {
     // web-tree-sitter 的 exports 不含 ./package.json，从主入口（包根下的 .cjs）反推包目录
     const require = createRequire(path.join(repoRoot, 'packages/vviewer-highlight/package.json'));
-    return path.join(path.dirname(require.resolve('web-tree-sitter')), 'tree-sitter.wasm');
+    return path.join(path.dirname(require.resolve('web-tree-sitter')), 'web-tree-sitter.wasm');
   } catch {
-    return path.join(repoRoot, 'apps/web/static/tree-sitter.wasm');
+    return path.join(repoRoot, 'apps/web/static/web-tree-sitter.wasm');
   }
 }
 
@@ -55,7 +55,7 @@ export const PATHS = {
   fetchFailuresOut: process.env.VV_FETCH_FAILURES_OUT ?? path.join(here, 'out/fetch-failures.json'),
   // cxx scanner 自建分支的 C++ 运行时微量 shim（源码入库，产物 .o 不入库）
   shimSrc: path.join(here, 'shim', 'cxx-runtime-shim.cc'),
-  // 建后 import 白名单门禁的主模块输入（默认直接取 web-tree-sitter 包内 tree-sitter.wasm，CI 冷目录亦可用）
+  // 建后 import 白名单门禁的主模块输入（默认直接取 web-tree-sitter 包内 web-tree-sitter.wasm，CI 冷目录亦可用）
   runtimeWasm: process.env.VV_RUNTIME_WASM ?? resolvePackageRuntimeWasm(),
 };
 
@@ -119,17 +119,21 @@ export function toolchainCacheDir(env = process.env, platform = process.platform
 const COLD_TOOLCHAIN_CXX_REASON =
   '冷工具链缓存且选择面纯 cxx：先自建任一 C 语法暖缓存，或设 TREE_SITTER_WASI_SDK_PATH/TREE_SITTER_BINARYEN_PATH';
 
-// 钉定 web-tree-sitter 0.25.10（tree-sitter.cjs 的 `wasmImports` 字面表 + 闭包兜底符号）。
-// 重提取条件：升级 web-tree-sitter 版本时，须核对新版 tree-sitter.cjs 的 `wasmImports`
+// 钉定 web-tree-sitter 0.27.2（web-tree-sitter.cjs 的 `wasmImports` 字面表 + 闭包兜底符号）。
+// 重提取条件：升级 web-tree-sitter 版本时，须核对新版 web-tree-sitter.cjs 的 `wasmImports`
 // 键表与 `resolveSymbol` 兜底符号并同步更新此常量（否则 import 门禁可能误拒或漏放）。
+// 0.25.10 → 0.27.2 键表差异（实测两版 cjs 的 `wasmImports` 字面表 + 运行时 wasm 的
+// import 名）：新增 `__stack_high`/`__stack_low`（0.27 运行时引入的栈基段），移除
+// `clock_time_get`（0.27 运行时不再 import wasi clock_time_get）。
 const RUNTIME_WASM_IMPORT_LITERALS = [
   'memory',
   '__indirect_function_table',
   '__stack_pointer',
   '__memory_base',
   '__table_base',
+  '__stack_high',
+  '__stack_low',
   '_abort_js',
-  'clock_time_get',
   'emscripten_resize_heap',
   'fd_close',
   'fd_seek',
@@ -521,15 +525,15 @@ export function writeManifest(outDir, manifestOut, aliases = loadAliases()) {
 }
 
 /**
- * web-tree-sitter 运行时 wasm（tree-sitter.wasm）就位到 static/ 根：runtime.test 与 dev
+ * web-tree-sitter 运行时 wasm（web-tree-sitter.wasm）就位到 static/ 根：runtime.test 与 dev
  * 服务器直接读文件系统，不经 vite（依赖版本由 packages/vviewer-highlight 的 pnpm-lock 锁定）。
  */
 export function ensureRuntimeWasm(outDir = PATHS.outDir) {
   // web-tree-sitter 的 exports 不含 ./package.json，从主入口（包根下的 .cjs）反推包目录
   const require = createRequire(path.join(repoRoot, 'packages/vviewer-highlight/package.json'));
   const wtsDir = path.dirname(require.resolve('web-tree-sitter'));
-  const dest = path.join(path.dirname(outDir), 'tree-sitter.wasm');
-  fs.copyFileSync(path.join(wtsDir, 'tree-sitter.wasm'), dest);
+  const dest = path.join(path.dirname(outDir), 'web-tree-sitter.wasm');
+  fs.copyFileSync(path.join(wtsDir, 'web-tree-sitter.wasm'), dest);
   return dest;
 }
 

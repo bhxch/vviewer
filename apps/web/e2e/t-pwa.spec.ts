@@ -278,7 +278,7 @@ test('PWA-03: 在线打开多语言文件，grammar/runtime wasm 请求非零且
 
   // 验收 1：不再零 .wasm 请求——runtime + 各语言 grammar wasm 真实发出
   expect(
-    wasmRequests.some((u) => u.endsWith('/tree-sitter.wasm')),
+    wasmRequests.some((u) => u.endsWith('/web-tree-sitter.wasm')),
     'runtime wasm 请求发出'
   ).toBe(true);
   expect(
@@ -555,12 +555,12 @@ test(
     // 策略缺口；highlightClient 单例不重试是放大器）。根因链：manifest.json 不入
     // precache（vite.config.ts:153 globPatterns 仅 js/css/woff2；:169
     // additionalManifestEntries 仅 index.html），三条 runtimeCaching（:174/:189/:199）
-    // 分别只匹配 grammars/*.wasm、tree-sitter.wasm、queries/，均不含 .json——离线
+    // 分别只匹配 grammars/*.wasm、web-tree-sitter.wasm、queries/，均不含 .json——离线
     // 启动（断网后经 SW 壳 reload 进入）会话中 manifest fetch 必败，grammar 资产
     // 三层（同源/服务端/CDN）全部加载失败（highlightClient.ts:229-238
     // layers.length===0 仅 console.error、grammars 空表），create() 单例失败不重试
     // （highlightClient.ts:46/:87-97），全会话本地 tree-sitter 静默降级 hljs——即使
-    // rust.wasm/queries/*.scm/tree-sitter.wasm 此前已进 vv-*-运行时缓存。对照组
+    // rust.wasm/queries/*.scm/web-tree-sitter.wasm 此前已进 vv-*-运行时缓存。对照组
     // （同会话先在线后离线、不 reload）离线高亮正常 tree-sitter——该对照已由上方
     // PWA-03/3 既有断言承担护栏，缺陷仅在离线启动路径（t-pwa 文件头 PWA-03/3
     // 边界注释「跨会话离线装配不属本验收」正是本条缺陷化）。
@@ -838,7 +838,7 @@ test(
         .poll(
           async () => {
             try {
-              await page.evaluate(() => fetch('/tree-sitter.wasm').catch(() => undefined));
+              await page.evaluate(() => fetch('/web-tree-sitter.wasm').catch(() => undefined));
               const keys = await page.evaluate(() => caches.keys());
               return keys.some((k) => k.startsWith(`vv-runtime-${rev2}`)) ? true : null;
             } catch {

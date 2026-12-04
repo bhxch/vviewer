@@ -61,7 +61,7 @@ export interface EngineOptions {
   grammars?: GrammarTable;
   /** grammar wasm 加载基础路径，默认 grammarsDir。 */
   grammarsBase?: string;
-  /** web-tree-sitter runtime（tree-sitter.wasm）所在目录/URL 前缀，默认 grammarsBase。 */
+  /** web-tree-sitter runtime（web-tree-sitter.wasm）所在目录/URL 前缀，默认 grammarsBase。 */
   runtimeDir?: string;
   /**
    * 远程 query 资产逐文件打点（Task 4 细口径，debug 取证面）：queriesBase 惰性加载形态下，
@@ -109,8 +109,6 @@ function joinPath(base: string, name: string): string {
 /**
  * 单次查询执行的 wasm 侧时间预算（μs）：病态查询（如根级无锚兄弟 pattern 触发
  * O(n²) 兄弟配对扫描）的护栏——超预算时 web-tree-sitter 提前停止执行，不至挂起 worker。
- * 注意 0.25 的 timeoutMicros 语义是"丢弃已收集结果、返回空数组"，并非部分结果；
- * 因此"空区间 + 耗尽预算"由 highlight() 显式转为失败，以接通调用方的 hljs 兜底。
  * 预算随文本长度线性放宽（20μs/字符），下限 50ms、上限 3s；
  * 实测合法 5MB typescript captures 约 0.6s，余量充足。
  */
@@ -118,8 +116,49 @@ function queryBudget(text: string): number {
   return Math.min(3_000_000, Math.max(50_000, text.length * 20));
 }
 
+/**
+ * 查询预算护栏（web-tree-sitter 0.27 语义重校准）。
+ *
+ * **0.25 → 0.27 的机制变更**：0.25 的 `QueryOptions.timeoutMicros` 在 0.27 **已被移除**
+ * （0.27.2 的 `.d.ts` 里 `QueryOptions` 无该字段，运行时 `captures()`/`matches()` 也不再
+ * 读取它——传了被静默忽略，不报错）。0.27 提供的唯一查询侧取消通道是
+ * `QueryOptions.progressCallback`：回调返回 `true` 即中止本次查询。
+ *
+ * **0.27 的取消语义**（实测 0.27.2）：中止时**已收集的部分结果照常返回**（不是空数组）——
+ * 与 0.25「丢弃已收集结果、返回空数组」相反。故护栏显式回报 `cancelled` 标志，
+ * 由调用方在取消发生时走失败路径（转 hljs 兜底），不把半截结果当成功交付。
+ *
+ * 触发粒度（实测 0.27.2）：病态 O(n²) 扫描期间 progressCallback 触发约 3.7 万次/秒级，
+ * 取消生效及时（实测取消后立即返回）；0.25 的 progressCallback 则**完全不触发**
+ * （0.25 走 wasm 内建超时）——故本护栏只在 0.27 生效，与升级绑定。
+ */
+interface QueryBudgetGuard {
+  /** 传给 captures()/matches() 的 options（progressCallback 返回 true 即取消）。 */
+  options: { progressCallback: () => boolean };
+  /** 本次查询是否已被护栏取消（取消 → 调用方须按失败处理）。 */
+  cancelled: () => boolean;
+}
+
+/** 构造查询预算护栏：墙钟到达预算即经 progressCallback 取消本次查询。 */
+function queryBudgetGuard(budgetMicros: number): QueryBudgetGuard {
+  const deadline = performance.now() + budgetMicros / 1000;
+  let cancelled = false;
+  return {
+    options: {
+      progressCallback: () => {
+        if (performance.now() >= deadline) {
+          cancelled = true;
+          return true;
+        }
+        return false;
+      },
+    },
+    cancelled: () => cancelled,
+  };
+}
+
 /** web-tree-sitter runtime 的 wasm 文件名（Parser.init 经 locateFile 于 runtimeDir 下取用）。 */
-const RUNTIME_WASM_FILE = 'tree-sitter.wasm';
+const RUNTIME_WASM_FILE = 'web-tree-sitter.wasm';
 
 /**
  * wasm 加载 resource timing 明细（Task 4 细口径，debug 取证面）：读 performance resource
@@ -266,20 +305,25 @@ export class TreeSitterEngine {
 
       try {
         const intervals: HighlightInterval[] = [];
+        let cancelled = false;
         if (prepared.highlights) {
-          for (const c of prepared.highlights.captures(tree.rootNode, { timeoutMicros: budgetMicros })) {
+          const guard = queryBudgetGuard(budgetMicros);
+          for (const c of prepared.highlights.captures(tree.rootNode, guard.options)) {
             intervals.push({ start: c.node.startIndex, end: c.node.endIndex, capture: c.name });
           }
+          cancelled = guard.cancelled();
         }
         if (prepared.injections && depth < this.maxInjectionDepth) {
           await this.collectInjections(prepared.injections, tree, intervals, depth, budgetMicros);
         }
         intervals.sort((a, b) => a.start - b.start || b.end - a.end);
-        // web-tree-sitter 0.25 超时语义：丢弃已收集结果、返回空数组。若不转失败，
-        // 调用方会拿到 ok:true + 空区间而静默无高亮、不走 hljs 兜底。
-        // 判据取"空区间 + 墙钟 ≥ 90% 预算"——真实零捕获的文本不会恰好贴着预算完成，误伤即
-        // 便发生也只是多走一次 hljs 兜底，代价可接受。
-        if (intervals.length === 0 && (performance.now() - startedAt) * 1000 >= budgetMicros * 0.9) {
+        // web-tree-sitter 0.27 取消语义（progressCallback 返回 true）：中止时**已收集的
+        // 部分结果照常返回**（0.25 的 timeoutMicros 是丢弃全部、返回空数组）。
+        // 故不能靠"区间为空"判定超时——半截结果必须显式转失败，否则调用方拿到
+        // ok:true + 部分区间，静默少高亮且不走 hljs 兜底。
+        // 保留"空区间 + 墙钟 ≥ 90% 预算"作为兜底判据（护栏未触发但查询确实耗尽预算的
+        // 边界形态：真实零捕获的文本不会恰好贴着预算完成，误伤也只是多走一次 hljs 兜底）。
+        if (cancelled || (intervals.length === 0 && (performance.now() - startedAt) * 1000 >= budgetMicros * 0.9)) {
           return { ok: false, error: `query execution timed out (budget ${Math.round(budgetMicros / 1000)}ms), empty result discarded for hljs fallback` };
         }
         return { ok: true, intervals };
@@ -313,13 +357,18 @@ export class TreeSitterEngine {
       try {
         // matches 先投影为解耦形态（capture 仅取 name/node 三字段），再交纯函数配对；
         // 投影须在 tree.delete() 前（wasm 节点访问失效前取值）
-        const matches = prepared.tags.matches(tree.rootNode, { timeoutMicros: queryBudget(text) });
-        const decoupled = matches.map((m) =>
-          m.captures.map((c) => ({
-            name: c.name,
-            node: { startIndex: c.node.startIndex, endIndex: c.node.endIndex, text: c.node.text },
-          })),
-        );
+        // 预算护栏同 highlight（0.27 经 progressCallback 取消；取消时返回部分结果——
+        // 大纲为锦上添花面，部分条目可接受，故不转失败，只丢弃结果走空条目）。
+        const guard = queryBudgetGuard(queryBudget(text));
+        const matches = prepared.tags.matches(tree.rootNode, guard.options);
+        const decoupled = guard.cancelled()
+          ? []
+          : matches.map((m) =>
+              m.captures.map((c) => ({
+                name: c.name,
+                node: { startIndex: c.node.startIndex, endIndex: c.node.endIndex, text: c.node.text },
+              })),
+            );
         return { ok: true, entries: pairsToOutline(decoupled, text) };
       } finally {
         tree.delete();
@@ -341,7 +390,13 @@ export class TreeSitterEngine {
     depth: number,
     budgetMicros: number,
   ): Promise<void> {
-    for (const match of injQuery.matches(tree.rootNode, { timeoutMicros: budgetMicros })) {
+    // 预算护栏同 highlight（0.27 经 progressCallback 取消）。取消时返回**部分** matches
+    // （0.25 的 timeoutMicros 是丢弃全部、返回空数组）——为与 0.25 语义对齐（注入
+    // 查询超时即整体丢弃，不做半截注入），取消后直接不消费任何 match。
+    const guard = queryBudgetGuard(budgetMicros);
+    const matches = injQuery.matches(tree.rootNode, guard.options);
+    if (guard.cancelled()) return;
+    for (const match of matches) {
       const content = match.captures.find((c) => c.name === 'injection.content');
       if (!content) continue;
       const subLang = resolveInjectionLanguage(match);

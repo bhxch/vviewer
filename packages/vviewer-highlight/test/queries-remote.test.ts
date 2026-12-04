@@ -14,7 +14,7 @@ const queriesAssetDir = path.join(here, '../assets/queries');
 // grammar 资产（manifest + 运行时 wasm）由 `pnpm gen:grammars` 生成（不入库），fresh clone 跳过
 const grammarAssetsReady =
   existsSync(path.join(staticDir, 'grammars', 'manifest.json')) &&
-  existsSync(path.join(staticDir, 'tree-sitter.wasm'));
+  existsSync(path.join(staticDir, 'web-tree-sitter.wasm'));
 
 /**
  * queriesBase fetch 链路集成测试（浏览器 Worker 端的同款查询加载代码）：
@@ -199,7 +199,7 @@ describe.skipIf(!grammarAssetsReady)('init 探针细口径（debug：query 逐�
   }, 30_000);
 
   it('resource 条目命中（mock 注入）：parser-init/ready 帧附 name/duration/transferSize', async () => {
-    const entry = { name: 'https://assets.example.com/vv/tree-sitter.wasm', duration: 12.25, transferSize: 5678 };
+    const entry = { name: 'https://assets.example.com/vv/web-tree-sitter.wasm', duration: 12.25, transferSize: 5678 };
     const getEntriesByType = vi.fn(() => [entry]);
     // jsdom 的 performance 无 getEntriesByType：原型链保留既有能力，仅注入该方法的替身
     vi.stubGlobal(
@@ -220,7 +220,7 @@ describe.skipIf(!grammarAssetsReady)('init 探针细口径（debug：query 逐�
       const parserInit = events.find((e) => e.stage === 'parser-init');
       const ready = events.find((e) => e.stage === 'ready');
       // 三字段齐备（Task 4 细口径：wasm 加载 resource timing）
-      expect(parserInit?.detail).toContain('tree-sitter.wasm');
+      expect(parserInit?.detail).toContain('web-tree-sitter.wasm');
       expect(parserInit?.detail).toContain('duration=12.25ms');
       expect(parserInit?.detail).toContain('transfer=5678B');
       // ready 帧同补：独立再读一次 buffer，取到同一条目

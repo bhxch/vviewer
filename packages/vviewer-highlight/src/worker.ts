@@ -166,7 +166,7 @@ export function serveWorker(): void {
           // 是「零 wasm 请求、零用户可见错误」报告现象的主要观测障碍；
           // 附资产排查提示（runtime/grammar wasm 404 或 MIME 不当为最常见成因）。
           console.error(
-            '[vviewer] tree-sitter worker init failed (check whether /tree-sitter.wasm and /grammars/*.wasm return 404 or a wrong MIME type):',
+            '[vviewer] tree-sitter worker init failed (check whether /web-tree-sitter.wasm and /grammars/*.wasm return 404 or a wrong MIME type):',
             e
           );
           // init 失败：排队请求逐个报错，后续请求同样失败

@@ -195,7 +195,7 @@ test('HL-01: 自动与本地策略下 rust 均走本地 tree-sitter 主路径（
   await expect(page.locator('.vv-statusbar')).toContainText('高亮: tree-sitter', { timeout: 20_000 });
   await expect(page.locator('.vv-statusbar')).toContainText('执行: 本地', { timeout: 20_000 });
   // network 层真实发生 runtime 与 grammar wasm 请求（报告缺陷态为零请求）
-  expect(wasmRequests.some((u) => u.endsWith('/tree-sitter.wasm'))).toBe(true);
+  expect(wasmRequests.some((u) => u.endsWith('/web-tree-sitter.wasm'))).toBe(true);
   expect(wasmRequests.some((u) => u.includes('/grammars/') && u.endsWith('/rust.wasm'))).toBe(true);
 
   // ② manifest 提供门控信息（现时形态：条目含 file/sha256。文档第 2 节步骤④「abi 非 null」
@@ -231,7 +231,7 @@ test('HL-01/2: BUG-06 验收 2 后半——vv-grammars/vv-runtime 缓存就绪�
   ]);
 
   // 在线先开 warm-rs.rs：rust 语言完整加载进 worker（进程内缓存），且主线程预热通道
-  // 把 rust.wasm/tree-sitter.wasm 写入 vv-grammars-*/vv-runtime-* CacheFirst
+  // 把 rust.wasm/web-tree-sitter.wasm 写入 vv-grammars-*/vv-runtime-* CacheFirst
   // （highlightClient.ts:68-82,171,261；SW 路由 /grammars/.*\.wasm$ 等）
   await openFile(page, 'warm-rs.rs');
   await expect(page.locator('.vv-code-pre span[class^="ts-keyword"]').first()).toBeVisible({
@@ -252,13 +252,13 @@ test('HL-01/2: BUG-06 验收 2 后半——vv-grammars/vv-runtime 缓存就绪�
           const runtimeHas =
             runtime !== undefined &&
             (await (await caches.open(runtime)).keys()).some((r) =>
-              r.url.endsWith('/tree-sitter.wasm')
+              r.url.endsWith('/web-tree-sitter.wasm')
             );
           return gramHas && runtimeHas;
         });
         return ready ?? false;
       },
-      { timeout: 30_000, message: '等待 rust.wasm 与 tree-sitter.wasm 进入运行时缓存' }
+      { timeout: 30_000, message: '等待 rust.wasm 与 web-tree-sitter.wasm 进入运行时缓存' }
     )
     .toBe(true);
 

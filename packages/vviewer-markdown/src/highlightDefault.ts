@@ -51,9 +51,10 @@ export const DEFAULT_GRAMMARS_BASE_URL = Array.from(
   (_, i) => `https://cdn.jsdelivr.net/npm/${GRAMMAR_PACK_NAME}-p${i + 1}/grammars/`
 ).join('|');
 
-/** 默认 web-tree-sitter runtime（tree-sitter.wasm）目录：0.25 系运行时文件名仍为
- * tree-sitter.wasm（0.27 起更名 web-tree-sitter.wasm，见 @bhxch/vviewer-highlight 注记）。 */
-export const DEFAULT_RUNTIME_DIR = 'https://cdn.jsdelivr.net/npm/web-tree-sitter@0.25/';
+/** 默认 web-tree-sitter runtime（web-tree-sitter.wasm）目录：0.27 系运行时文件名为
+ * web-tree-sitter.wasm（0.25 系名为 tree-sitter.wasm，两版文件名互不兼容且无别名——
+ * 见 @bhxch/vviewer-highlight 注记）。 */
+export const DEFAULT_RUNTIME_DIR = 'https://cdn.jsdelivr.net/npm/web-tree-sitter@0.27/';
 
 /**
  * 默认可用语言集（grammar-builder lite 子集的最小保证面）：传入 options.languages
@@ -75,7 +76,7 @@ export interface DefaultHighlighterOptions {
   queries?: VirtualQueries;
   /** 查询资产 URL 前缀（目录布局 `<lang>/highlights.scm`、`<lang>/injections.scm`）；缺省由 baseUrl 推导（/grammars/ → /queries/）。 */
   queriesUrl?: string;
-  /** web-tree-sitter runtime（tree-sitter.wasm）所在目录；缺省 DEFAULT_RUNTIME_DIR。 */
+  /** web-tree-sitter runtime（web-tree-sitter.wasm）所在目录；缺省 DEFAULT_RUNTIME_DIR。 */
   runtimeDir?: string;
   /** 语言白名单（小写归一比对）：未列入的语言直接降级 hljs；缺省=按 manifest 全集。 */
   languages?: readonly string[];

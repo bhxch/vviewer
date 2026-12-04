@@ -67,7 +67,7 @@ if (!/registerRoute\(new [a-zA-Z]+\.NavigationRoute\(/.test(sw)) {
 for (const [name] of [
   ['vv-grammars'],
   ['vv-queries'],
-  ['vv-runtime'], // BUG-06 配套：/tree-sitter.wasm 的 CacheFirst（主线程预热通道）
+  ['vv-runtime'], // BUG-06 配套：/web-tree-sitter.wasm 的 CacheFirst（主线程预热通道）
   ['vv-diagram-svgbob'], // spec §7：svgbob 前端 wasm 引擎 CacheFirst（重构丢规则时构建期拦截）
   ['vv-worker-wasm'], // 残余 A7：worker 图同源 wasm（rpgp/mp4v-decoder/ts tree-sitter）CacheFirst（同上拦截）
   ['vv-cdn-engines'], // spec §6：CDN 图表引擎（jsdelivr +esm）CacheFirst（同上拦截）

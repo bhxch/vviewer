@@ -39,10 +39,17 @@ tree-sitter 引擎产出的 `HighlightInterval[]`（本包 `.` 导出的类型�
 
 ## web-tree-sitter 运行时锁（升级纪律）
 
-运行时锁 `~0.25.10`（package.json `"//"` 注记）：grammar wasm 已改为
-tree-sitter-cli 0.27 自建（产物含 dylink.0 节，实测 0.25 运行时可加载解析）；
-0.27 运行时强制要求 dylink.0 且运行时文件更名 `web-tree-sitter.wasm`。升级须
-另行评估 grammar 产物兼容性并全量跑 `test/runtime.test.ts`、
+运行时锁 `~0.27.2`（package.json `"//"` 注记）：grammar wasm 已改为
+tree-sitter-cli 0.27 自建（产物含 dylink.0 节，实测 0.27 运行时可加载解析）；
+运行时文件更名为 `web-tree-sitter.wasm`（0.25 系名为 `tree-sitter.wasm`，
+两版文件名互不兼容且无别名——jsdelivr 实测 `@0.25/web-tree-sitter.wasm` 与
+`@0.27/tree-sitter.wasm` 均 404）。
+
+**0.27 移除 `QueryOptions.timeoutMicros`**：查询超时改由 `progressCallback`
+自主实现（`src/core-parse.ts` 的 `queryBudgetGuard`）——0.27 取消时返回**部分**
+结果（0.25 是丢弃全部、返回空数组），故护栏须显式判定取消态。
+
+升级须另行评估 grammar 产物兼容性并全量跑 `test/runtime.test.ts`、
 `test/local-grammars.test.ts`、`test/queries-remote.test.ts`，不得随小版本顺带。
 
 ## 发布注意（首批上 npm）

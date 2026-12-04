@@ -25,7 +25,7 @@ const queriesDir = path.join(here, '../../vviewer-highlight/assets/queries');
 const staticDir = path.join(here, '../../../apps/web/static');
 const grammarsDir = path.join(staticDir, 'grammars');
 const grammarAssetsReady =
-  existsSync(path.join(grammarsDir, 'manifest.json')) && existsSync(path.join(staticDir, 'tree-sitter.wasm'));
+  existsSync(path.join(grammarsDir, 'manifest.json')) && existsSync(path.join(staticDir, 'web-tree-sitter.wasm'));
 
 /** queries 目录 → VirtualQueries（离线直传形态；expandQuery 的 assets 同构）。 */
 function loadVirtualQueries(dir: string): Record<string, { highlights?: string; injections?: string }> {
@@ -175,7 +175,7 @@ describe.skipIf(!grammarAssetsReady)('createDefaultHighlightFence（真实 wasm�
 
 describe.skipIf(!grammarAssetsReady)('createDefaultHighlightFence（真实 wasm 离线直传端到端）', () => {
   // 离线形态配置：baseUrl 指本地 grammars 目录（同样过 /grammars/ 布局契约）、
-  // table 直传 manifest、queries 直传虚拟映射、runtimeDir 指本地 tree-sitter.wasm
+  // table 直传 manifest、queries 直传虚拟映射、runtimeDir 指本地 web-tree-sitter.wasm
   // 所在目录——零网络请求走完整「parse→区间→行 HTML」链，锁定 fence 契约产物形态。
   const fence = createDefaultHighlightFence({
     baseUrl: grammarsDir + path.sep,

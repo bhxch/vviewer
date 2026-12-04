@@ -7,7 +7,7 @@
 // - webview/binary-worker.js     hex 解析 worker（IIFE 自包含）
 // - webview/pdf/*.mjs   pdfjs worker 双分支（modern/legacy，按能力选支消费）
 // - webview/katex.min.css + fonts/  katex 排印样式与字体
-// - webview/assets/     grammar lite 集 / queries / tree-sitter.wasm / themes.json
+// - webview/assets/     grammar lite 集 / queries / web-tree-sitter.wasm / themes.json
 // - package.json        VSIX manifest（name 去 scope、main 重写、selector 实跑生成）
 // - .vscodeignore       构建脚本写出（vsce 从**包根**读——放源侧即死资产）
 // - README.md / LICENSE / CHANGELOG.md / media/icon.png  vsce 要求项与图标

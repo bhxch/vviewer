@@ -168,12 +168,12 @@ node tools/grammar-builder/pack-npm.mjs
 - **tree-sitter.json shim**：cli 0.27 只在有 `tree-sitter.json` 时编译链接外置 scanner，
   老 grammar 缺配置时由 `ensureTreeSitterConfig` 写最小 shim（符号名按 name `-`→`_`
   推导并在 parser.c 中校验）。
-- **产物与运行时兼容**：cli 0.27 产物含 `dylink.0` 节，web-tree-sitter 0.25.10 运行时
-  实测可加载解析（0.27 运行时才强制要求 dylink.0 并更名 `web-tree-sitter.wasm`）。
+- **产物与运行时兼容**：cli 0.27 产物含 `dylink.0` 节，web-tree-sitter 0.27.2 运行时
+  实测可加载解析（运行时文件已更名为 `web-tree-sitter.wasm`）。
 - **失败即删**：cli 的 scanner 符号检查与 cxx 分支的 import 门禁均发生在产物落盘之后，
   失败会留下坏产物——构建失败时删除输出，避免污染 skip-if-exists 缓存。
 - **重验条件（运行时 / 工具链升级）**：
-  - `web-tree-sitter` 运行时升级时，须重新提取新版 `tree-sitter.cjs` 的 `wasmImports`
+  - `web-tree-sitter` 运行时升级时，须重新提取新版 `web-tree-sitter.cjs` 的 `wasmImports`
     字面键表与 `resolveSymbol` 闭包兜底符号，并同步更新 `build.mjs` 中的 cxx 建后
     import 门禁白名单常量（否则门禁可能误拒或漏放）。
   - `tree-sitter-cli` 升级若更换内置 `wasi-sdk` / `binaryen` 版本，须重验 cxx 链接

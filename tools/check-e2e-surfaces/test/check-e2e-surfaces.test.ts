@@ -138,7 +138,7 @@ describe('仓内实况 · 消费面清单与真实语料', () => {
       'packages/vviewer-highlight/assets/queries',
       'tools/grammar-builder/out/grammars',
       'apps/web/static/grammars',
-      'apps/web/static/tree-sitter.wasm'
+      'apps/web/static/web-tree-sitter.wasm'
     ]);
   });
 

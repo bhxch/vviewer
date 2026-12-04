@@ -110,7 +110,7 @@ export const PRODUCER_ONLY_SURFACES = [
     why: 'wasm 产物（web build 期拷入 client 树；此为 prep 侧产出面）'
   },
   {
-    path: 'apps/web/static/tree-sitter.wasm',
+    path: 'apps/web/static/web-tree-sitter.wasm',
     type: 'file',
     why: 'web-tree-sitter 运行时 wasm（web build 期拷入 client 树）'
   }

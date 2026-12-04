@@ -840,7 +840,7 @@ export default defineConfig({
             // 任何缓存策略——离线重开代码文件时 runtime 即缺失。CacheFirst 同上。
             // 注意：该 wasm 由 worker 内 fetch，Chrome 对 module worker 的控制语义
             // 实测不经页面 SW——需主线程预热（highlightClient.ts create()）才进缓存。
-            urlPattern: /\/tree-sitter\.wasm$/,
+            urlPattern: /\/web-tree-sitter\.wasm$/,
             handler: 'CacheFirst',
             options: {
               cacheName: `vv-runtime-${BUILD_REVISION}`,

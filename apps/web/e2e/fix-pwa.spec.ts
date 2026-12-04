@@ -11,7 +11,7 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  *    与 grammars/queries 运行时路由全部静默丢失（残缺 SW），离线 reload 落
  *    chrome-error。护栏断言：precache 有 index.html 键 + 断网 reload 呈现完整应用壳。
  * 2. BUG-06：本地 tree-sitter 主路径整链护栏——本地策略（auto + 本地上传通道）
- *    打开 sample.rs 出现 ts-* span，network 层有 /tree-sitter.wasm 与
+ *    打开 sample.rs 出现 ts-* span，network 层有 /web-tree-sitter.wasm 与
  *    /grammars/rust.wasm 请求，vv-grammars-* 运行时缓存随请求创建。
  * 3. BUG-16：1MB .bin hex 行虚拟滚动——首屏 DOM 行数受限（不再一次性渲染
  *    6.5 万行），滚动到底末行偏移 0xffff0（行内覆盖至末字节 0xfffff）与 1MB 吻合。
@@ -138,7 +138,7 @@ test('BUG-06：本地策略 sample.rs 走 tree-sitter 主路径（ts-* span + .w
     timeout: 20_000
   });
   // 主路径证据 3：network 层真实发生 runtime 与 grammar wasm 请求（报告缺陷态为零请求）
-  expect(assetRequests.some((u) => u.endsWith('/tree-sitter.wasm'))).toBe(true);
+  expect(assetRequests.some((u) => u.endsWith('/web-tree-sitter.wasm'))).toBe(true);
   expect(assetRequests.some((u) => u.includes('/grammars/') && u.endsWith('/rust.wasm'))).toBe(true);
   // 主路径证据 4：sw.js 求值期异常修复后 grammars 运行时缓存路由真实注册并创建。
   // grammar wasm 经主线程预热通道（worker fetch 不经 SW）进入 CacheFirst——预热

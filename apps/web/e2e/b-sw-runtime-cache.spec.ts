@@ -102,7 +102,7 @@ interface Synthetic {
  * 请求生效——Accept 含 text/html 才回 index.html，非导航 fetch 的未知资产路径
  * 一律 404。缺陷态曾回 200 HTML 被 vv-foreign-assets 缓存，历史见
  * docs/e2e/sw-runtime-cache.md §3.2）。vv-runtime 族探针
- * （/yN/libarchive/libarchive.wasm 与 /zN/tree-sitter.wasm）用于 LRU 逐出场景——
+ * （/yN/libarchive/libarchive.wasm 与 /zN/web-tree-sitter.wasm）用于 LRU 逐出场景——
  * tree-sitter 与 libarchive 两条路由共用 vv-runtime-<REV>，同族条目互相挤占
  * 同一份 maxEntries 配额。
  */
@@ -136,9 +136,9 @@ const SYNTHETIC: Record<string, Synthetic> = {
   '/y1/libarchive/libarchive.wasm': { status: 200, type: 'application/wasm', body: WASM_BYTES },
   '/y2/libarchive/libarchive.wasm': { status: 200, type: 'application/wasm', body: WASM_BYTES },
   '/y3/libarchive/libarchive.wasm': { status: 200, type: 'application/wasm', body: WASM_BYTES },
-  '/z1/tree-sitter.wasm': { status: 200, type: 'application/wasm', body: WASM_BYTES },
-  '/z2/tree-sitter.wasm': { status: 200, type: 'application/wasm', body: WASM_BYTES },
-  '/z3/tree-sitter.wasm': { status: 200, type: 'application/wasm', body: WASM_BYTES }
+  '/z1/web-tree-sitter.wasm': { status: 200, type: 'application/wasm', body: WASM_BYTES },
+  '/z2/web-tree-sitter.wasm': { status: 200, type: 'application/wasm', body: WASM_BYTES },
+  '/z3/web-tree-sitter.wasm': { status: 200, type: 'application/wasm', body: WASM_BYTES }
 };
 
 const MIME: Record<string, string> = {
@@ -482,7 +482,7 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
 
     const cases = [
       { path: '/grammars/swr-probe.wasm', family: 'vv-grammars-' },
-      { path: '/tree-sitter.wasm', family: 'vv-runtime-' },
+      { path: '/web-tree-sitter.wasm', family: 'vv-runtime-' },
       { path: '/libarchive/libarchive.wasm', family: 'vv-runtime-' },
       { path: '/queries/swr-probe/highlight.scm', family: 'vv-queries-' },
       { path: '/_app/immutable/assets/svgbob_wasm_bg.swrprobe.wasm', family: 'vv-diagram-svgbob-' }
@@ -939,7 +939,7 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
         url: 'https://registry.npmmirror.com/@bhxch/vviewer-grammars-full-p1/latest/files/grammars/bash.wasm',
         family: 'vv-grammars-'
       },
-      { url: `${origin}/tree-sitter.wasm`, family: 'vv-runtime-' },
+      { url: `${origin}/web-tree-sitter.wasm`, family: 'vv-runtime-' },
       { url: `${origin}/libarchive/libarchive.wasm`, family: 'vv-runtime-' },
       { url: `${origin}/queries/rust/highlights.scm`, family: 'vv-queries-' },
       { url: `${origin}/_app/immutable/assets/svgbob_wasm_bg.XYZ.wasm`, family: 'vv-diagram-svgbob-' },
@@ -1203,19 +1203,19 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     await page.goto(fixture.base);
     await waitSwActivated(page);
 
-    // 两条路由（/tree-sitter.wasm 与 /libarchive/libarchive.wasm）共用 vv-runtime-<REV>，
+    // 两条路由（/web-tree-sitter.wasm 与 /libarchive/libarchive.wasm）共用 vv-runtime-<REV>，
     // 该族 maxEntries=4（vite.config.ts:677,692）。写入 6 条跨路由条目 → 超配额 →
     // ExpirationPlugin 的 LRU 逐出必须把族内条目压回配额内（workbox-expiration
     // models/CacheTimestampsModel.js:113-160：按时间戳降序遍历，保留最新 maxEntries 条）。
-    // 注意：应用自身启动时亦预热 /tree-sitter.wasm（highlightClient.ts:297）并入同一族，
+    // 注意：应用自身启动时亦预热 /web-tree-sitter.wasm（highlightClient.ts:297）并入同一族，
     // 故族内基线条数非零——逐出断言只针对「本用例写入的 6 条」，不假设族的初始内容。
     const written = [
       '/y1/libarchive/libarchive.wasm',
       '/y2/libarchive/libarchive.wasm',
       '/y3/libarchive/libarchive.wasm',
-      '/z1/tree-sitter.wasm',
-      '/z2/tree-sitter.wasm',
-      '/z3/tree-sitter.wasm'
+      '/z1/web-tree-sitter.wasm',
+      '/z2/web-tree-sitter.wasm',
+      '/z3/web-tree-sitter.wasm'
     ];
     for (const p of written) {
       const r = await probe(page, `${fixture.base}${p}`);
@@ -1246,7 +1246,7 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     const held = Number(heldStr);
 
     // 配额生效：族内条目数被压回 maxEntries（4）以内（过期插件缺失/配额放宽即红）。
-    // 族内基线非零——应用启动即预热 /tree-sitter.wasm（highlightClient.ts:297）
+    // 族内基线非零——应用启动即预热 /web-tree-sitter.wasm（highlightClient.ts:297）
     // 并入同一族，故不假设族初始为空。
     expect(fam, 'vv-runtime 族条目数应被压回 maxEntries(4) 以内').toBeLessThanOrEqual(4);
     // 逐出语义：本用例经两条不同路由写入 6 条 > 配额 4 → 至少 2 条被逐出

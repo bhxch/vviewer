@@ -16,7 +16,7 @@ const queriesDir = path.join(here, '../assets/queries');
 const staticDir = path.join(here, '../../../apps/web/static');
 const grammarsDir = path.join(staticDir, 'grammars');
 const grammarAssetsReady =
-  existsSync(path.join(grammarsDir, 'manifest.json')) && existsSync(path.join(staticDir, 'tree-sitter.wasm'));
+  existsSync(path.join(grammarsDir, 'manifest.json')) && existsSync(path.join(staticDir, 'web-tree-sitter.wasm'));
 
 /** 语言级在位判定：CI 以显式最小语言集自建（manifest 可能不含 java），缺 wasm 是环境
  * 裁剪而非 BUG-06b 的「在位却静默回退」——按语言跳过，全集（本地 lite）下两语言都锁。 */
