@@ -138,9 +138,10 @@ function queryBudget(text: string): number {
  * 静默少高亮且不走兜底。显式 `cancelled` 跟踪比旧的「空区间 + 墙钟 ≥ 90% 预算」启发式
  * 更严谨（后者只在恰好结果为空时才兜住）。
  *
- * **触发粒度（实测 0.27.2）**：病态 O(n²) 扫描期间 progressCallback 触发约 1.9 万次/秒级，
- * 取消生效及时（实测取消后立即返回）；0.25 的 progressCallback 则**完全不触发**
- * （0.25 走 wasm 内建超时）——故本护栏只在 0.27 生效，与升级绑定。
+ * **触发粒度（实测 0.27.2）**：病态 O(n²) 扫描期间 progressCallback **触发频繁**
+ * （实测同一形态在万次/秒量级——该数字随机器与 query 形态浮动，故此处只给定性结论，
+ * 不写死具体值），取消生效及时（实测取消后立即返回）；0.25 的 progressCallback 则
+ * **完全不触发**（0.25 走 wasm 内建超时）——故本护栏只在 0.27 生效，与升级绑定。
  *
  * ── 上游契约出处（Important：`.d.ts` 未声明该返回契约）────────────────────────
  * 本护栏依赖一条**上游 `.d.ts` 未声明**的返回契约：
@@ -152,12 +153,18 @@ function queryBudget(text: string): number {
  *   `(state: QueryState) => void`（返回 void，非 bool）——这是上游的类型缺陷**：
  *   `() => boolean` 赋给 `() => void` 在 TS 中合法（void 返回位的返回值被丢弃），
  *   故**类型系统对该契约零校验**，编译期不会报错。
- * - 运行时按 bool 语义解释（实测：返回 true → 取消生效，见上）。
- * - **风险**：若上游将来把 `.d.ts` 对齐成 `=> void`（或改变 bool 语义），本护栏会
- *   **静默失效**——返回值被丢弃 → 永不取消 → 病态查询挂起 worker，且无类型断言能发现。
+ * - 运行时按 bool 语义解释（实测：返回 true → 取消生效，见上）——
+ *   `web-tree-sitter.cjs` 的 trampoline 把 JS 回调的返回值**原样回传进 wasm**。
+ * - **风险（真正的触发条件是运行时改动，不是 `.d.ts` 改动）**：`.d.ts` 只影响**编译期**
+ *   （其 `=> void` 声明使 TS 零校验，但运行时仍读 JS 回调的返回值）；单改 `.d.ts`
+ *   **不会**让护栏失效。真正会让护栏**静默失效**的是**运行时**改动——例如 trampoline
+ *   丢弃回调返回值、或上游改掉 bool 语义——此时永不取消 → 病态查询挂起 worker，
+ *   且无类型断言能发现。
  * - **缓解**：`test/runtime.test.ts` 的「护栏契约自检」用例**运行时实测**该契约仍然成立
  *   （注册 progressCallback → 构造必然取消的查询 → 断言 `captured < total`）。
- *   若上游改坏契约，该用例**变红**而非静默退化。升级 web-tree-sitter 时须重验本契约。
+ *   **该用例覆盖的正是真实触发条件**（返回值被丢弃 → 取消不生效 → 拿到全量 →
+ *   `captured < total` 断言为假 → 用例变红）。若上游改坏契约，该用例**变红**而非静默退化。
+ *   升级 web-tree-sitter 时须重验本契约。
  */
 interface QueryBudgetGuard {
   /** 传给 captures()/matches() 的 options（progressCallback 返回 true 即取消）。 */
@@ -352,7 +359,7 @@ export class TreeSitterEngine {
         // 保留"空区间 + 墙钟 ≥ 90% 预算"作为兜底判据（护栏未触发但查询确实耗尽预算的
         // 边界形态：真实零捕获的文本不会恰好贴着预算完成，误伤也只是多走一次 hljs 兜底）。
         if (cancelled || (intervals.length === 0 && (performance.now() - startedAt) * 1000 >= budgetMicros * 0.9)) {
-          return { ok: false, error: `query execution timed out (budget ${Math.round(budgetMicros / 1000)}ms), empty result discarded for hljs fallback` };
+          return { ok: false, error: `query execution timed out (budget ${Math.round(budgetMicros / 1000)}ms), partial result discarded for hljs fallback` };
         }
         return { ok: true, intervals };
       } finally {

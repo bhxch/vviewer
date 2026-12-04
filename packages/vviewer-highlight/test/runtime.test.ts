@@ -308,9 +308,10 @@ describe.skipIf(!grammarAssetsReady)('大文件护栏（web-tree-sitter 病态�
   }, 30_000);
 
   it('超时显式转失败：空区间 + 耗尽预算 → ok:false 接通 hljs 兜底（修复前 ok:true 空区间静默无高亮）', async () => {
-    // web-tree-sitter 0.27 的查询取消语义（progressCallback 返回 true）是"中止并返回
-    // 已收集的部分结果"，不是 0.25 timeoutMicros 的"丢弃全部、返回空数组"——半截结果
-    // 若仍返回 ok:true，render-text 会静默少高亮且不走 hljs 兜底。
+    // web-tree-sitter 的查询取消语义（两版实测一致）：取消时**返回已收集的部分结果**，
+    // 不是空数组——0.27.2 的 progressCallback 取消：2000 条 identifier 中返回
+    // 100/200/550 条；0.25.10 的 timeoutMicros（1/10/100/1000 μs）：返回 4/4/43/590 条。
+    // 半截结果若仍返回 ok:true，render-text 会静默少高亮且不走 hljs 兜底。
     // 这里把病态形态（O(n²) 兄弟配对扫描）作为主高亮查询，断言引擎将其转为失败。
     const pathological: VirtualQueries = new Map([
       [
@@ -342,17 +343,27 @@ describe.skipIf(!grammarAssetsReady)('大文件护栏（web-tree-sitter 病态�
     }
   }, 30_000);
 
-  it('取消态显式转失败：病态但产出非空部分区间的形态 → ok:false（非 ok:true + 半截区间）', async () => {
+  it('取消态显式转失败：病态但产出非空部分区间的形态 → 不把半截高亮当成功交付', async () => {
     // **本用例是 `cancelled` 判定分支的可证伪锚**。上方两条用例无法区分「`cancelled` 生效」
     // 与「旧的『空区间 + 墙钟 ≥ 90% 预算』启发式生效」——它们产出的区间数本就是 0，
     // 两条判据给出完全相同的 ok:false 与同一条 error 文案（把 `cancelled ||` 改回单判据，
     // 那两条照样绿）。
     //
     // 本形态**先产出大量 identifier 捕获、再陷入根级兄弟 O(n²) 扫描** → 取消时区间**非空**
-    // （实测部分结果约 1000+ 条）。此时：
-    // - 只有 `cancelled` 判据能判超时 → ok:false（走 hljs 兜底）；
+    // （实测部分结果 1000+ 条）。此时：
+    // - 只有 `cancelled` 判据能判超时 → 转失败（走 hljs 兜底）；
     // - 旧的「空区间」启发式**不成立**（区间非空）→ 若 `cancelled ||` 被去掉，本用例返回
-    //   ok:true + 半截区间 → 断言 `r.ok === false` 变红 → 该分支失去覆盖。
+    //   ok:true + 半截区间 → 断言变红 → 该分支失去覆盖。
+    //
+    // **断言取「形态无关」口径（不依赖护栏是否在预算前触发）**——这是本用例的抗速度竞态关键：
+    // 护栏的预算是**墙钟**（`queryBudget`：min(3s, max(50ms, len*20))），而病态形态的
+    // 耗时随机器速度浮动 → 「无护栏耗时 vs 预算」的相对关系在快机器上会翻转（护栏未触发
+    // → 不取消 → 无「半截区间」可判 → 用例假红）。故此处断言**恒成立的契约**：
+    // 引擎要么「护栏取消 → 转失败（ok:false，error 含 timed out）」，
+    // 要么「护栏未取消 → 交付**完整**结果（区间数 == 全量，无截断）」——
+    // **两者都不是「ok:true + 半截区间」**（那才是缺陷）。
+    // 去掉 `cancelled ||` 时：护栏取消 → 引擎返回 ok:true + 半截区间 → 「区间数 == 全量」
+    // 断言变红 → 判别力保留。
     const mixed: VirtualQueries = new Map([
       [
         'typescript',
@@ -371,19 +382,44 @@ describe.skipIf(!grammarAssetsReady)('大文件护栏（web-tree-sitter 病态�
     ]);
     const engine = await TreeSitterEngine.create({ queriesDir: mixed, grammarsDir, runtimeDir: staticDir });
     try {
-      const src = 'const vv = 1; // c\n'.repeat(2000); // ≈38KB → 预算 ≈760ms
+      // 输入长度：reps=12000（≈228KB）→ 预算 = min(3s, 228000*20μs) = **3s（封顶）**，
+      // 而病态成本 O(n²) 继续增长 → 实测「无护栏耗时」≈55.9s → 余量 ≈18.6x
+      // （机器需快 18.6 倍才可能让护栏来不及触发）。
+      // 对比：reps=2000 时预算 760ms、无护栏耗时 ≈880ms → 余量仅 ≈1.16x
+      // （机器快 16% 即假红）——那是本用例初稿的形态，已弃用。
+      const reps = 12000;
+      const src = 'const vv = 1; // c\n'.repeat(reps);
+      // 全量基准：同一 query 去掉病态分支（只有 identifier 捕获）→ 恒快、恒完整，
+      // 给出「若护栏未触发，区间数应等于多少」的参照。
+      const baseline: VirtualQueries = new Map([
+        ['typescript', { highlights: '(identifier) @id', injections: '' }],
+      ]);
+      const baseEngine = await TreeSitterEngine.create({ queriesDir: baseline, grammarsDir, runtimeDir: staticDir });
+      let fullCount: number;
+      try {
+        const base = await baseEngine.highlight(src, 'typescript');
+        expect(base.ok).toBe(true);
+        fullCount = base.ok ? base.intervals.length : 0;
+      } finally {
+        baseEngine.dispose();
+      }
+      expect(fullCount).toBeGreaterThan(0);
+
       const t0 = Date.now();
       const r = await engine.highlight(src, 'typescript');
       const elapsed = Date.now() - t0;
-      expect(elapsed).toBeLessThan(5000); // 快速失败而非挂起
-      // 核心断言：取消时产出的区间非空，仍必须转失败（不得把半截高亮当成功交付）
-      expect(r.ok).toBe(false);
-      if (r.ok) return;
-      expect(r.error).toContain('timed out');
+      expect(elapsed).toBeLessThan(30_000); // 快速失败而非挂起（护栏封顶 3s）
+      if (r.ok) {
+        // 护栏未触发（机器足够快）→ 必须交付**完整**结果，不得是半截
+        expect(r.intervals.length).toBe(fullCount);
+      } else {
+        // 护栏触发 → 转失败（半截结果被丢弃，走 hljs 兜底）
+        expect(r.error).toContain('timed out');
+      }
     } finally {
       engine.dispose();
     }
-  }, 30_000);
+  }, 60_000);
 
   it('护栏契约自检：progressCallback 的 bool 取消语义仍生效（上游 .d.ts 声明 void，靠运行时保证）', async () => {
     // **契约自检**（不是行为用例）：`queryBudgetGuard` 依赖「progressCallback 返回 true →
@@ -391,13 +427,15 @@ describe.skipIf(!grammarAssetsReady)('大文件护栏（web-tree-sitter 病态�
     // `progressCallback` 声明为 `(state: QueryState) => void`（**上游类型缺陷**：
     // `() => boolean` 赋给 `() => void` 在 TS 中合法 → 类型系统对该契约零校验，编译期不报错），
     // 而上游 `api.h` v0.27.2 的 `TSQueryCursorOptions.progress_callback` 签名是
-    // `bool (*)(TSQueryCursorState *)`，运行时按 bool 解释。
+    // `bool (*)(TSQueryCursorState *)`，运行时按 bool 解释（trampoline 把 JS 回调的返回值
+    // 原样回传进 wasm）。
     //
-    // 若上游将来把 `.d.ts` 对齐成 `=> void`（或改掉 bool 语义），本护栏会**静默失效**
-    // （返回值被丢弃 → 永不取消 → 病态查询挂起 worker），且**无类型断言能发现**。
+    // **真正的失效触发条件是运行时改动，不是 `.d.ts` 改动**（`.d.ts` 只影响编译期；单改
+    // `.d.ts` 不会让护栏失效）：例如上游 trampoline 丢弃回调返回值、或改掉 bool 语义 →
+    // 永不取消 → 病态查询挂起 worker，且**无类型断言能发现**。
     // 本用例**运行时实测**该契约仍成立：注册 progressCallback → 构造必然取消的查询 →
-    // 断言「取消后拿到的捕获数 < 不取消时的全量捕获数」。契约被改坏 → 本用例变红，
-    // 而非静默退化。
+    // 断言「取消后拿到的捕获数 < 不取消时的全量捕获数」。**覆盖的正是上述真实触发条件**
+    // （返回值被丢弃 → 取消不生效 → 拿到全量 → 断言为假 → 变红），而非静默退化。
     // 运行时 wasm（0.27.2 包内 web-tree-sitter.wasm）——与引擎走同一份运行时
     await Parser.init({ locateFile: (file: string) => path.join(staticDir, file) });
     const language = await Language.load(path.join(grammarsDir, 'typescript.wasm'));
@@ -410,19 +448,31 @@ describe.skipIf(!grammarAssetsReady)('大文件护栏（web-tree-sitter 病态�
       try {
         const source = '(identifier) @id';
         // 不取消时的全量捕获数
-        const full = new Query(language, source).captures(tree.rootNode, {});
-        expect(full.length).toBeGreaterThan(100);
+        const fullQuery = new Query(language, source);
+        let full: number;
+        try {
+          full = fullQuery.captures(tree.rootNode, {}).length;
+        } finally {
+          fullQuery.delete(); // Query 持 wasm 资源，须显式释放
+        }
+        expect(full).toBeGreaterThan(100);
         // 取消后的捕获数（progressCallback 第 3 次回调即返回 true）
         let calls = 0;
-        const cancelled = new Query(language, source).captures(tree.rootNode, {
-          progressCallback: () => {
-            calls++;
-            return calls > 3;
-          },
-        });
+        const cancelQuery = new Query(language, source);
+        let cancelledCount: number;
+        try {
+          cancelledCount = cancelQuery.captures(tree.rootNode, {
+            progressCallback: () => {
+              calls++;
+              return calls > 3;
+            },
+          }).length;
+        } finally {
+          cancelQuery.delete(); // 同上
+        }
         // 契约断言：bool 语义生效 → 取消后**部分**结果（少于全量），而非全量或抛错
         expect(calls).toBeGreaterThan(3);
-        expect(cancelled.length).toBeLessThan(full.length);
+        expect(cancelledCount).toBeLessThan(full);
       } finally {
         tree.delete();
       }
