@@ -46,8 +46,19 @@ tree-sitter-cli 0.27 自建（产物含 dylink.0 节，实测 0.27 运行时可�
 `@0.27/tree-sitter.wasm` 均 404）。
 
 **0.27 移除 `QueryOptions.timeoutMicros`**：查询超时改由 `progressCallback`
-自主实现（`src/core-parse.ts` 的 `queryBudgetGuard`）——0.27 取消时返回**部分**
-结果（0.25 是丢弃全部、返回空数组），故护栏须显式判定取消态。
+自主实现（`src/core-parse.ts` 的 `queryBudgetGuard`）——取消时运行时返回**已收集的
+部分结果**（实测两版一致：0.27.2 的 progressCallback 取消返回 100/200/550 条，
+0.25.10 的 timeoutMicros 返回 4/4/43/590 条，同一 2000 条查询；**都不是空数组**），
+故护栏须显式判定取消态，不能靠「区间是否为空」判定超时。
+
+**该护栏依赖一条上游 `.d.ts` 未声明的契约**：上游 `api.h` v0.27.2 的
+`TSQueryCursorOptions.progress_callback` 签名是 `bool (*)(TSQueryCursorState *)`
+（返回 true → 中止），但 0.27.2 的 `web-tree-sitter.d.ts` 把它声明为
+`(state: QueryState) => void`（**上游类型缺陷**）——`() => boolean` 赋给 `() => void`
+在 TS 中合法，故类型系统对该契约**零校验**。运行时按 bool 语义工作（实测）。
+若上游将来改坏该契约，护栏会**静默失效**（病态查询挂起 worker）——
+`test/runtime.test.ts` 的「护栏契约自检」用例**运行时实测**该契约仍成立
+（契约被改坏则该用例变红，不静默退化）。**升级 web-tree-sitter 时须重验此契约。**
 
 升级须另行评估 grammar 产物兼容性并全量跑 `test/runtime.test.ts`、
 `test/local-grammars.test.ts`、`test/queries-remote.test.ts`，不得随小版本顺带。

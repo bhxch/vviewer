@@ -124,13 +124,40 @@ function queryBudget(text: string): number {
  * 读取它——传了被静默忽略，不报错）。0.27 提供的唯一查询侧取消通道是
  * `QueryOptions.progressCallback`：回调返回 `true` 即中止本次查询。
  *
- * **0.27 的取消语义**（实测 0.27.2）：中止时**已收集的部分结果照常返回**（不是空数组）——
- * 与 0.25「丢弃已收集结果、返回空数组」相反。故护栏显式回报 `cancelled` 标志，
- * 由调用方在取消发生时走失败路径（转 hljs 兜底），不把半截结果当成功交付。
+ * **取消语义（实测 0.27.2 与 0.25.10 两版实测）**：中止时**已收集的部分结果照常返回**，
+ * **不是空数组**——
+ * - 0.27.2（`progressCallback` 返回 true）：2000 条 identifier 的查询在第 1/3/10 次
+ *   回调取消后分别返回 100/200/550 条（部分结果）。
+ * - 0.25.10（`timeoutMicros` = 1/10/100/1000 μs）：同一查询分别返回 4/4/43/590 条
+ *   （同为部分结果；上游 v0.25.10 `api.h` 对 deprecated C API
+ *   `ts_query_cursor_set_timeout_micros` 的措辞「returning NULL」指的是**该 C API**，
+ *   与 web-tree-sitter JS 绑定的 `timeoutMicros` 选项不是同一层，不能据此推断 JS 侧语义）。
  *
- * 触发粒度（实测 0.27.2）：病态 O(n²) 扫描期间 progressCallback 触发约 3.7 万次/秒级，
+ * → **两版语义一致（都返回部分结果）**，故本护栏**不能**靠「区间是否为空」判定超时：
+ * 半截结果必须显式转失败（转 hljs 兜底），否则调用方拿到 `ok:true` + 部分区间，
+ * 静默少高亮且不走兜底。显式 `cancelled` 跟踪比旧的「空区间 + 墙钟 ≥ 90% 预算」启发式
+ * 更严谨（后者只在恰好结果为空时才兜住）。
+ *
+ * **触发粒度（实测 0.27.2）**：病态 O(n²) 扫描期间 progressCallback 触发约 1.9 万次/秒级，
  * 取消生效及时（实测取消后立即返回）；0.25 的 progressCallback 则**完全不触发**
  * （0.25 走 wasm 内建超时）——故本护栏只在 0.27 生效，与升级绑定。
+ *
+ * ── 上游契约出处（Important：`.d.ts` 未声明该返回契约）────────────────────────
+ * 本护栏依赖一条**上游 `.d.ts` 未声明**的返回契约：
+ * - 上游 `api.h` v0.27.2 的 `TSQueryCursorOptions.progress_callback` 签名为
+ *   `bool (*)(TSQueryCursorState *state)`，文档明写「If it returns `true`, query execution
+ *   halts」「Matches that were still in progress are discarded, matches that had already
+ *   finished can still be returned」。
+ * - **但 0.27.2 的 `web-tree-sitter.d.ts:804` 把 `progressCallback` 声明为
+ *   `(state: QueryState) => void`（返回 void，非 bool）——这是上游的类型缺陷**：
+ *   `() => boolean` 赋给 `() => void` 在 TS 中合法（void 返回位的返回值被丢弃），
+ *   故**类型系统对该契约零校验**，编译期不会报错。
+ * - 运行时按 bool 语义解释（实测：返回 true → 取消生效，见上）。
+ * - **风险**：若上游将来把 `.d.ts` 对齐成 `=> void`（或改变 bool 语义），本护栏会
+ *   **静默失效**——返回值被丢弃 → 永不取消 → 病态查询挂起 worker，且无类型断言能发现。
+ * - **缓解**：`test/runtime.test.ts` 的「护栏契约自检」用例**运行时实测**该契约仍然成立
+ *   （注册 progressCallback → 构造必然取消的查询 → 断言 `captured < total`）。
+ *   若上游改坏契约，该用例**变红**而非静默退化。升级 web-tree-sitter 时须重验本契约。
  */
 interface QueryBudgetGuard {
   /** 传给 captures()/matches() 的 options（progressCallback 返回 true 即取消）。 */
@@ -317,8 +344,9 @@ export class TreeSitterEngine {
           await this.collectInjections(prepared.injections, tree, intervals, depth, budgetMicros);
         }
         intervals.sort((a, b) => a.start - b.start || b.end - a.end);
-        // web-tree-sitter 0.27 取消语义（progressCallback 返回 true）：中止时**已收集的
-        // 部分结果照常返回**（0.25 的 timeoutMicros 是丢弃全部、返回空数组）。
+        // 取消语义（实测两版一致）：web-tree-sitter 在查询被取消时**返回已收集的部分结果**
+        // （0.27.2 的 progressCallback 取消：2000 条中返回 100/200/550 条；0.25.10 的
+        // timeoutMicros：返回 4/4/43/590 条）——**不是空数组**。
         // 故不能靠"区间为空"判定超时——半截结果必须显式转失败，否则调用方拿到
         // ok:true + 部分区间，静默少高亮且不走 hljs 兜底。
         // 保留"空区间 + 墙钟 ≥ 90% 预算"作为兜底判据（护栏未触发但查询确实耗尽预算的
@@ -391,8 +419,8 @@ export class TreeSitterEngine {
     budgetMicros: number,
   ): Promise<void> {
     // 预算护栏同 highlight（0.27 经 progressCallback 取消）。取消时返回**部分** matches
-    // （0.25 的 timeoutMicros 是丢弃全部、返回空数组）——为与 0.25 语义对齐（注入
-    // 查询超时即整体丢弃，不做半截注入），取消后直接不消费任何 match。
+    // （实测两版一致：0.27.2 与 0.25.10 的取消路径都返回已收集的部分结果，非空数组）——
+    // 故取消后**整体丢弃**不做半截注入（半截注入会把不完整的嵌套高亮当成功交付）。
     const guard = queryBudgetGuard(budgetMicros);
     const matches = injQuery.matches(tree.rootNode, guard.options);
     if (guard.cancelled()) return;

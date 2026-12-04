@@ -2,7 +2,7 @@
 #   gen-sources（helix-pin 缓存未命中时从源再生源清单与查询/主题资产——spec F 构建源头化）
 #   → --fetch（gen-sources 产物 languages.toml@helix-pin 浅取 pinned rev → out/grammars）
 #   → --self-build（tree-sitter-cli 免 emcc 自建，写 apps/web/static/grammars + manifest，
-#     运行时 tree-sitter.wasm 一并就位）。
+#     运行时 web-tree-sitter.wasm 一并就位）。
 # languages 输入：all = 全量 build-list（Grammar 门禁 / release）；
 # lite = aliases.json 36 键 → 产出 34（objc/systemrdl 无源不产出，见 grammar-builder README）
 # （release web 包）；逗号分隔名 = 显式集合（CI 单测/e2e 的最小集）。
@@ -66,7 +66,7 @@ runs:
           server/GRAMMAR_LICENSES.md
           packages/vviewer-core/src/registry/generated-extensions.ts
           apps/web/static/grammars
-          apps/web/static/tree-sitter.wasm
+          apps/web/static/web-tree-sitter.wasm
         # key 追加 fetch-only（I2）：fetch-only 产的「无 wasm」缓存与 self-build 缓存
         # 同键互踩——self-build 恢复到空产物缓存后重建再回写同键，双 job 竞争抖动。
         # hash 段换 helix-pin hash（spec F）：pin 不变即缓存命中（languages.toml/build-list

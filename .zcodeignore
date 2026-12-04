@@ -19,7 +19,7 @@ tools/grammar-builder/out/
 apps/web/static/grammars/
 apps/web/static/queries/
 apps/web/static/libarchive/
-apps/web/static/tree-sitter.wasm
+apps/web/static/web-tree-sitter.wasm
 apps/web/static/icons/
 samples/m6/e2e-big.js
 

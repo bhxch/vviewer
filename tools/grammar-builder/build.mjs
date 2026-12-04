@@ -122,9 +122,19 @@ const COLD_TOOLCHAIN_CXX_REASON =
 // 钉定 web-tree-sitter 0.27.2（web-tree-sitter.cjs 的 `wasmImports` 字面表 + 闭包兜底符号）。
 // 重提取条件：升级 web-tree-sitter 版本时，须核对新版 web-tree-sitter.cjs 的 `wasmImports`
 // 键表与 `resolveSymbol` 兜底符号并同步更新此常量（否则 import 门禁可能误拒或漏放）。
-// 0.25.10 → 0.27.2 键表差异（实测两版 cjs 的 `wasmImports` 字面表 + 运行时 wasm 的
-// import 名）：新增 `__stack_high`/`__stack_low`（0.27 运行时引入的栈基段），移除
-// `clock_time_get`（0.27 运行时不再 import wasi clock_time_get）。
+//
+// **权威来源**：`web-tree-sitter.cjs` 里 `var wasmImports = { … }` 的**对象字面量**
+// （该对象字面量逐键对应 wasm 运行时的 env/wasi import 面）。它与「运行时 wasm 二进制的
+// `WebAssembly.Module.imports()`」在 0.27.2 恰好相同（实测两法皆为同一 17 键），但二者是
+// **不同来源**（JS 字面量表 vs wasm 二进制导入表），未来某版可能分歧（如运行时改自实现某项
+// import）。**分歧时以 cjs 的 `wasmImports` 对象字面量为准**——白名单描述的是「运行时
+// 通过 wasmImports 表向 env/wasi 索取哪些符号」，即字面量表的语义；二进制导入表只是它的
+// 一个当前实现。
+//
+// 0.25.10 → 0.27.2 键表差异（**按上述权威来源核对**：取两版 cjs 的 `wasmImports` 对象
+// 字面量，并与运行时 wasm 的 import 名交叉验证，两者一致）：新增 `__stack_high`/
+// `__stack_low`（0.27 运行时引入的栈基段），移除 `clock_time_get`（0.27 运行时不再
+// import wasi clock_time_get）。
 const RUNTIME_WASM_IMPORT_LITERALS = [
   'memory',
   '__indirect_function_table',

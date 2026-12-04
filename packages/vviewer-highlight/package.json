@@ -12,7 +12,7 @@
     "./worker": "./src/worker.ts",
     "./assets/*": "./assets/*"
   },
-  "//": "web-tree-sitter 运行时锁 ~0.27.2：grammar wasm 已改为 tree-sitter-cli 0.27 自建（产物含 dylink.0 节，实测 0.27 运行时可加载解析）；运行时文件更名为 web-tree-sitter.wasm（0.25 名为 tree-sitter.wasm，两版文件名互不兼容且无别名）。注意 0.27 移除了 QueryOptions.timeoutMicros——查询超时改由 progressCallback 自主实现（core-parse.ts 的预算护栏）。发布（首批上 npm）：exports 的 './assets/*' 两态路径一致——monorepo 态指包根 assets/、发布态指 dist 内同结构 assets/；tsc 只 emit js/d.ts，assets 进 dist 需 pack-packages.mjs 显式 cp -r assets dist/，private 去除亦由该脚本在发布版 package.json 产出（同 tools/grammar-builder/pack-npm.mjs 惯例）",
+  "//": "web-tree-sitter 运行时锁 ~0.27.2：grammar wasm 已改为 tree-sitter-cli 0.27 自建（产物含 dylink.0 节，实测 0.27 运行时可加载解析）；运行时文件更名为 web-tree-sitter.wasm（0.25 名为 tree-sitter.wasm，两版文件名互不兼容且无别名）。注意 0.27 移除了 QueryOptions.timeoutMicros——查询超时改由 progressCallback 自主实现（core-parse.ts 的预算护栏）；该护栏依赖上游 api.h v0.27.2 的 bool (*)(TSQueryCursorState*) 取消语义，而 0.27.2 的 .d.ts 误声明为 => void（上游类型缺陷，类型系统零校验）——取消时运行时返回已收集的部分结果（非空数组），故须显式判定取消态；契约自检见 test/runtime.test.ts。发布（首批上 npm）：exports 的 './assets/*' 两态路径一致——monorepo 态指包根 assets/、发布态指 dist 内同结构 assets/；tsc 只 emit js/d.ts，assets 进 dist 需 pack-packages.mjs 显式 cp -r assets dist/，private 去除亦由该脚本在发布版 package.json 产出（同 tools/grammar-builder/pack-npm.mjs 惯例）",
   "scripts": {
     "test": "vitest run"
   },

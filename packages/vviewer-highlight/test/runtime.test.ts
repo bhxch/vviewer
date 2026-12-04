@@ -3,6 +3,7 @@ import path from 'node:path';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { Language, Parser, Query } from 'web-tree-sitter';
 import { TreeSitterEngine, type GrammarTable, type VirtualQueries } from '../src/core-parse';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -340,6 +341,95 @@ describe.skipIf(!grammarAssetsReady)('大文件护栏（web-tree-sitter 病态�
       engine.dispose();
     }
   }, 30_000);
+
+  it('取消态显式转失败：病态但产出非空部分区间的形态 → ok:false（非 ok:true + 半截区间）', async () => {
+    // **本用例是 `cancelled` 判定分支的可证伪锚**。上方两条用例无法区分「`cancelled` 生效」
+    // 与「旧的『空区间 + 墙钟 ≥ 90% 预算』启发式生效」——它们产出的区间数本就是 0，
+    // 两条判据给出完全相同的 ok:false 与同一条 error 文案（把 `cancelled ||` 改回单判据，
+    // 那两条照样绿）。
+    //
+    // 本形态**先产出大量 identifier 捕获、再陷入根级兄弟 O(n²) 扫描** → 取消时区间**非空**
+    // （实测部分结果约 1000+ 条）。此时：
+    // - 只有 `cancelled` 判据能判超时 → ok:false（走 hljs 兜底）；
+    // - 旧的「空区间」启发式**不成立**（区间非空）→ 若 `cancelled ||` 被去掉，本用例返回
+    //   ok:true + 半截区间 → 断言 `r.ok === false` 变红 → 该分支失去覆盖。
+    const mixed: VirtualQueries = new Map([
+      [
+        'typescript',
+        {
+          highlights: `(identifier) @id
+(
+  (comment) @comment
+  [
+    (string (string_fragment) @string)
+    (template_string (string_fragment) @string)
+  ]
+)`,
+          injections: '',
+        },
+      ],
+    ]);
+    const engine = await TreeSitterEngine.create({ queriesDir: mixed, grammarsDir, runtimeDir: staticDir });
+    try {
+      const src = 'const vv = 1; // c\n'.repeat(2000); // ≈38KB → 预算 ≈760ms
+      const t0 = Date.now();
+      const r = await engine.highlight(src, 'typescript');
+      const elapsed = Date.now() - t0;
+      expect(elapsed).toBeLessThan(5000); // 快速失败而非挂起
+      // 核心断言：取消时产出的区间非空，仍必须转失败（不得把半截高亮当成功交付）
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.error).toContain('timed out');
+    } finally {
+      engine.dispose();
+    }
+  }, 30_000);
+
+  it('护栏契约自检：progressCallback 的 bool 取消语义仍生效（上游 .d.ts 声明 void，靠运行时保证）', async () => {
+    // **契约自检**（不是行为用例）：`queryBudgetGuard` 依赖「progressCallback 返回 true →
+    // 查询被取消」这条**上游 `.d.ts` 未声明**的契约——0.27.2 的 `web-tree-sitter.d.ts` 把
+    // `progressCallback` 声明为 `(state: QueryState) => void`（**上游类型缺陷**：
+    // `() => boolean` 赋给 `() => void` 在 TS 中合法 → 类型系统对该契约零校验，编译期不报错），
+    // 而上游 `api.h` v0.27.2 的 `TSQueryCursorOptions.progress_callback` 签名是
+    // `bool (*)(TSQueryCursorState *)`，运行时按 bool 解释。
+    //
+    // 若上游将来把 `.d.ts` 对齐成 `=> void`（或改掉 bool 语义），本护栏会**静默失效**
+    // （返回值被丢弃 → 永不取消 → 病态查询挂起 worker），且**无类型断言能发现**。
+    // 本用例**运行时实测**该契约仍成立：注册 progressCallback → 构造必然取消的查询 →
+    // 断言「取消后拿到的捕获数 < 不取消时的全量捕获数」。契约被改坏 → 本用例变红，
+    // 而非静默退化。
+    // 运行时 wasm（0.27.2 包内 web-tree-sitter.wasm）——与引擎走同一份运行时
+    await Parser.init({ locateFile: (file: string) => path.join(staticDir, file) });
+    const language = await Language.load(path.join(grammarsDir, 'typescript.wasm'));
+    const parser = new Parser();
+    try {
+      parser.setLanguage(language);
+      const tree = parser.parse('const averylongidentifier = 1;\n'.repeat(2000));
+      expect(tree).not.toBeNull(); // parse 失败（null）则契约自检无从谈起
+      if (!tree) return;
+      try {
+        const source = '(identifier) @id';
+        // 不取消时的全量捕获数
+        const full = new Query(language, source).captures(tree.rootNode, {});
+        expect(full.length).toBeGreaterThan(100);
+        // 取消后的捕获数（progressCallback 第 3 次回调即返回 true）
+        let calls = 0;
+        const cancelled = new Query(language, source).captures(tree.rootNode, {
+          progressCallback: () => {
+            calls++;
+            return calls > 3;
+          },
+        });
+        // 契约断言：bool 语义生效 → 取消后**部分**结果（少于全量），而非全量或抛错
+        expect(calls).toBeGreaterThan(3);
+        expect(cancelled.length).toBeLessThan(full.length);
+      } finally {
+        tree.delete();
+      }
+    } finally {
+      parser.delete();
+    }
+  }, 60_000);
 });
 
 describe.skipIf(!grammarAssetsReady || !existsSync(path.join(grammarsDir, 'json.wasm')))(
