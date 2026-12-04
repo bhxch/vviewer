@@ -1,6 +1,6 @@
 # SW 运行时缓存路由 e2e — 场景（SWR 域）
 
-> 来源：`apps/web/vite.config.ts` 的 workbox `runtimeCaching` 路由表（:655-797）与 `genSwCleanup`
+> 来源：`apps/web/vite.config.ts` 的 workbox `runtimeCaching` 路由表（:824-984）与 `genSwCleanup`
 > 跨版本清理脚本（:123-169，构建期生成 `apps/web/static/vv-sw-cleanup.js` → 烘焙进产物
 > `apps/web/build/vv-sw-cleanup.js`）。残余 A7（worker 图同源 wasm 路由）与残余 A8
 > （env `VV_FOREIGN_ASSETS` 跨域镜像域路由）的 e2e 补强。
@@ -26,25 +26,25 @@
 
 | 序 | urlPattern | cacheName 族 | maxEntries | 产品锚 |
 | --- | --- | --- | --- | --- |
-| 1 | `/\/grammars\/.*\.wasm$/` | `vv-grammars-` | 500 | :659-667（tree-sitter 语法 wasm） |
-| 2 | `/\/tree-sitter\.wasm$/` | `vv-runtime-` | 4 | :674-680（web-tree-sitter runtime） |
-| 3 | `/\/libarchive\/libarchive\.wasm$/` | `vv-runtime-` | 4 | :689-695（libarchive.wasm，与序 2 同族共用配额） |
-| 4 | `/\/queries\//` | `vv-queries-` | 300 | :699-705（tree-sitter 查询 .scm） |
-| 5 | `/svgbob_wasm_bg[\w.-]*\.wasm$/` | `vv-diagram-svgbob-` | 2 | :711-717（svgbob 前端 wasm） |
-| 6 | `/\/_app\/immutable\/workers\/assets\/.+\.wasm$/` | `vv-worker-wasm-` | 8 | :729-735（**残余 A7**：worker 图同源 wasm） |
-| 7 | `/^https:\/\/cdn\.jsdelivr\.net\/npm\/@file-viewer\/assets-/` | `vv-foreign-assets-` | 64 | :747-762（foreign 资产 CDN 直链） |
-| 8 | `^<env 镜像 base>`（env 非空且为 http(s) 才生成） | `vv-foreign-assets-` | 64 | :64-72 + :770 展开 `FOREIGN_MIRROR_RUNTIME_CACHING`（**残余 A8**） |
-| 9 | `/\/file-viewer-assets\//` | `vv-foreign-assets-` | 64 | :774-785（foreign 资产同源预留槽） |
-| 10 | `^https:\/\/unpkg\.com\/<scope>\/vviewer-grammars-full-p<i>\/grammars\/[^?#]*\.wasm$` | `vv-grammars-` | 500 | GRAMMAR_CDN_RUNTIME_CACHING ①（:123-158，unpkg 档**逐包**一条；**L9**：锚 host 跨域路由，展开位 :953-954） |
+| 1 | `/\/grammars\/.*\.wasm$/` | `vv-grammars-` | 500 | :825-837（tree-sitter 语法 wasm） |
+| 2 | `/\/web-tree-sitter\.wasm$/` | `vv-runtime-` | 4 | :838-850（web-tree-sitter runtime） |
+| 3 | `/\/libarchive\/libarchive\.wasm$/` | `vv-runtime-` | 4 | :851-865（libarchive.wasm，与序 2 同族共用配额） |
+| 4 | `/\/queries\//` | `vv-queries-` | 300 | :866-875（tree-sitter 查询 .scm） |
+| 5 | `/svgbob_wasm_bg[\w.-]*\.wasm$/` | `vv-diagram-svgbob-` | 2 | :876-887（svgbob 前端 wasm） |
+| 6 | `/\/_app\/immutable\/workers\/assets\/.+\.wasm$/` | `vv-worker-wasm-` | 8 | :888-903（**残余 A7**：worker 图同源 wasm） |
+| 7 | `/^https:\/\/cdn\.jsdelivr\.net\/npm\/@file-viewer\/assets-/` | `vv-foreign-assets-` | 64 | :904-933（foreign 资产 CDN 直链） |
+| 8 | `^<env 镜像 base>`（env 非空且为 http(s) 才生成） | `vv-foreign-assets-` | 64 | :45-51 + :942 展开 `FOREIGN_MIRROR_RUNTIME_CACHING`（**残余 A8**） |
+| 9 | `/\/file-viewer-assets\//` | `vv-foreign-assets-` | 64 | :943-957（foreign 资产同源预留槽） |
+| 10 | `^https:\/\/unpkg\.com\/<scope>\/vviewer-grammars-full-p<i>\/grammars\/[^?#]*\.wasm$` | `vv-grammars-` | 500 | GRAMMAR_CDN_RUNTIME_CACHING ①（:123-158，unpkg 档**逐包**一条；**L9**：锚 host 跨域路由，展开位 :963） |
 | 11 | `^https:\/\/registry\.npmmirror\.com\/<scope>\/vviewer-grammars-full-p<i>\/latest\/files\/grammars\/[^?#]*\.wasm$` | `vv-grammars-` | 500 | 同上 ②（cn 档逐包，latest 重定向形态；漂移以 REV 轮换为限） |
 | 12 | `^<env 基>\/[^?#]*\.wasm$`（`VV_GRAMMAR_CDN` 非空且为 http(s) 才逐基生成） | `vv-grammars-` | 500 | 同上 ③（default 档 env 镜像逐基，FOREIGN_MIRROR 先例形态） |
-| 13 | `/^https:\/\/cdn\.jsdelivr\.net\/npm\/.*/` | `vv-cdn-engines-` | 48 | :789-799 附近（CDN 图表引擎通配，**必须排在 7/8 与 10-12 之后**——release 的 default 档 base 在 jsdelivr 域，通配先注册会把 grammar wasm 截进 vv-cdn-engines 配额） |
+| 13 | `/^https:\/\/cdn\.jsdelivr\.net\/npm\/.*/` | `vv-cdn-engines-` | 48 | :975-982 附近（CDN 图表引擎通配，**必须排在 7/8 与 10-12 之后**——release 的 default 档 base 在 jsdelivr 域，通配先注册会把 grammar wasm 截进 vv-cdn-engines 配额） |
 
 外加 workbox `NavigationRoute`（导航兜底，`navigateFallback: index.html`）与
 `precacheAndRoute`（workbox precache 族 `workbox-precache-*`，非 vv-* 运行时族）。
 
 **默认构建实有 11 条运行时路由**（序 8 的 env 镜像路由在 `VV_FOREIGN_ASSETS` 为空时不生成、
-序 12 的 env 基路由在 `VV_GRAMMAR_CDN` 为空时不生成，`vite.config.ts:37,54-56,115-119`；
+序 12 的 env 基路由在 `VV_GRAMMAR_CDN` 为空时不生成，`vite.config.ts:45-54,115-119`；
 序 10/11 按 `VV_GRAMMAR_PACK_COUNT`（缺省 1）逐包展开）——缺省即 unpkg/cn 各 p1 共 2 条；
 e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps/web/package.json`
 `build:e2e` 与 `ci.yml:313` 同参）→ 12 条。
@@ -59,7 +59,7 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 3. **env 镜像域路由零锚**（残余 A8）：env 为空时不生成镜像路由，非空时生成一条与 foreign
    同族的镜像路由（base 经 `escapeRegExp` 转义为正则前缀）。
 4. **已知产品缺陷（缓存卫生不变量在 A7 上失效）**：`genSwCleanup` 的 current 清单含
-   `vv-worker-wasm`（:130），但 activate 里的删除正则漏了该族（:148
+   `vv-worker-wasm`（:287），但 activate 里的删除正则漏了该族（:307
    `/^(vv-grammars|vv-runtime|vv-queries|vv-diagram-svgbob|vv-cdn-engines|vv-foreign-assets)-/`）
    → 旧 REV 的 `vv-worker-wasm-*` 缓存永久残留（BUG-60 的不变量在新增族上复发）。
    `apps/web/scripts/check-pwa-build.mjs:67-77` 只断言 cacheName **存在**、拦不住；
@@ -67,8 +67,8 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
    `vv-foreign-assets`、同样拦不住。
 5. **缺陷 SWR-DEF-01（已修）**：真实后端曾对未知且非 `.scm`/`.wasm` 的路径返回 200 + index.html
    （`server/src/lib.rs` SPA fallback），而 `/file-viewer-assets/` 路由的
-   `cacheableResponse` 只收 200（`vite.config.ts:777-784`）→ fallback HTML 被收进
-   `vv-foreign-assets` 缓存，与 `vite.config.ts:776` 的注释承诺相悖。**已修**：服务端 SPA
+   `cacheableResponse` 只收 200（`vite.config.ts:943-957`）→ fallback HTML 被收进
+   `vv-foreign-assets` 缓存，与 `vite.config.ts:946-949` 的注释承诺相悖。**已修**：服务端 SPA
    fallback 收窄为只对导航请求生效（Accept 含 `text/html`，`server/src/lib.rs`
    `serve_index`），非导航 fetch 的未知资产 URL 一律 404。实测口径与修复锚见 §3.2。
 6. **跨域 CDN 档的路由归属**（M19/E10，P5 组三补齐；**L9 已修**，2026-11-29 commit 3bb4ab9）：
@@ -99,7 +99,7 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-ROUTE-01 | 假静态服务器伺服 `apps/web/build`；SW 由产品自身注册（`+layout.svelte:13` registerSW） | 等 SW activated + controller 在位；fetch `/_app/immutable/workers/assets/swr-probe.wasm` 两次；再断网 fetch 一次 | 该 URL 恰好被 1 个 `vv-*` 缓存持有且族为 `vv-worker-wasm-*`；第二次 fetch 服务端命中计数**不增**（CacheFirst 命中，不再回源）；断网后仍 200（离线二次可用性） | 残余 A7 零锚 |
 | SWR-ROUTE-02 | 同上 | fetch `/file-viewer-assets/swr-probe.wasm` | 恰好被 1 个 `vv-*` 缓存持有且族为 `vv-foreign-assets-*`（同源预留槽与 CDN 路由同族计账） | 缺口 2（同源侧） |
 | SWR-ROUTE-03 | 同上 | fetch `/file-viewer-assets/swr-missing.wasm`（服务端 404）；再 fetch 同族 200 探针并等其入缓存 | 404 原样透传（status=404，不被 SW 拦成网络错误）；200 探针入缓存（证明 put 通道已跑通）；404 URL **不**被任何 `vv-*` 缓存持有（`cacheableResponse` 只收 200） | 路由族通用不变量 |
-| SWR-ROUTE-04 | 同上 | 依次 fetch `/grammars/swr-probe.wasm`、`/tree-sitter.wasm`、`/libarchive/libarchive.wasm`、`/queries/swr-probe/highlight.scm`、`/_app/immutable/assets/svgbob_wasm_bg.swrprobe.wasm` | 每个 URL 恰好被 1 个 `vv-*` 缓存持有，族依次为 `vv-grammars-` / `vv-runtime-` / `vv-runtime-` / `vv-queries-` / `vv-diagram-svgbob-`（URL→族的唯一归属映射口径） | 既有路由映射回归 |
+| SWR-ROUTE-04 | 同上 | 依次 fetch `/grammars/swr-probe.wasm`、`/web-tree-sitter.wasm`、`/libarchive/libarchive.wasm`、`/queries/swr-probe/highlight.scm`、`/_app/immutable/assets/svgbob_wasm_bg.swrprobe.wasm` | 每个 URL 恰好被 1 个 `vv-*` 缓存持有，族依次为 `vv-grammars-` / `vv-runtime-` / `vv-runtime-` / `vv-queries-` / `vv-diagram-svgbob-`（URL→族的唯一归属映射口径） | 既有路由映射回归 |
 | SWR-ROUTE-05 | 真网可达（**用页面 fetch 探可达性**，非 200/失败即 `test.skip`——CDN-01/CDN-04 同策略） | ① no-cors fetch（opaque 应答）；② cors fetch（200 应答） | ① opaque（status 0）**不入**任何 `vv-*` 缓存（`statuses:[200]` 拒收 status 0）；② 恰好被 1 个 `vv-*` 缓存持有且族为 `vv-foreign-assets-*`（**不被 jsdelivr 通配路由截胡**） | 缺口 2（跨域侧）+ 跨域应答形态 |
 | SWR-ROUTE-06 | 真网可达（同上，页面 fetch 口径） | fetch `https://cdn.jsdelivr.net/npm/lodash@4.17.21/package.json` | 恰好被 1 个 `vv-*` 缓存持有且族为 `vv-cdn-engines-*`（不被 foreign 路由截胡） | 缺口 2（跨域侧） |
 | SWR-ROUTE-07 | 同上（**已转正式断言**） | fetch `/file-viewer-assets/swr-spa.js`（服务端 404——修复后契约：非导航 fetch 的未知资产由 Accept 收窄回 404）；再 fetch 同族 200 wasm 探针并等其入缓存 | 未知资产 fetch 应答 404；同族 wasm 探针入缓存（put 通道已跑通）；**404 不入 `vv-foreign-assets` 缓存**（`cacheableResponse` 只收 200，拒收 404） | **SWR-DEF-01（已修）** |
@@ -112,8 +112,8 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-TABLE-01 | `apps/web/build/sw.js` 存在（CI 由 e2e-prep job 的 `pnpm --filter web build` 步产出并随 `e2e-web-static` artifact 下发到分片 runner，`.github/workflows/ci.yml:167-169`） | 解析产物 `registerRoute` 调用表（含 plugins 段与 method 参数），按 workbox 匹配语义（正则对完整 URL 匹配；**跨域且**须从头匹配——同源不要求 index===0）解析 9 条代表 URL | 每条 URL 首个命中路由：族归属符合预期（先匹配先赢）、处理器为 `CacheFirst`、方法为 `GET`、`statuses` 恰为 `[200]`、配 `maxEntries>0` 与 `purgeOnQuotaError`；`vv-runtime` 族两条路由共用同一 cacheName 且同一 maxEntries | 缺口 2/3（离线可验面）+ 路由表全参契约 |
 | SWR-TABLE-02 | 同上 | 解析产物 `importScripts` 路径与 `manifest.webmanifest` 的 scope；解析客户端产物的 SW 注册 URL/scope | 清理脚本 importScripts 目录与 manifest scope 目录一致（base 接线正确）；importScripts 目标为 `vv-sw-cleanup.js`；SW 注册 URL 为相对路径或带 base 前缀、scope 为 `./` 或与 manifest scope 一致 | VV_BASE_PATH 子路径部署面 |
 | SWR-MIRROR-01 | 同上；从构建产物注入字面量读出构建期 `VV_FOREIGN_ASSETS` 值 | 解析产物路由表，按 env 值推导期望的绝对 URL 路由条数（env 空⇒2、env 非空且 http(s)⇒3） | 绝对 URL 路由条数 == env 推导值；每条绝对 URL 路由：字面前缀可命中 + 元字符已转义（按字面匹配）+ 归属 foreign 族或 cdn-engines 族；env 非空时镜像路由字面前缀恰为 env base 且归 foreign 族；env 空时跨域主机集合恰为 `{cdn.jsdelivr.net}` | 残余 A8 零锚（双态） |
-| SWR-EXP-01 | 同上；应用启动会预热 `/tree-sitter.wasm` 并入 `vv-runtime` 族（`highlightClient.ts:297`），故族内基线非零 | 经 **tree-sitter 与 libarchive 两条不同路由**写入 6 条不同 URL 到 `vv-runtime` 族 | 族内条目数 ≤ maxEntries(4)；本用例写入的 6 条中至少 2 条被逐出（无过期插件则全留→红）；逐出非全清（族内仍有条目） | expiration 配额（maxEntries）+ 共用族挤占 |
-| SWR-CLEAN-01 | 假静态服务器 + 产物内 REV 全量替换（部署换版模拟） | 预热旧 REV 的 `vv-grammars-*` 与 `vv-worker-wasm-*` 缓存 → 改写 REV 并 reload → 等新 REV 缓存出现、旧 REV 的 grammars 缓存被清理 | **旧 REV 的 `vv-worker-wasm-*` 缓存被清理**（产品侧已修：删除正则补族）；当前 REV 的同族缓存须保留（不过度清理）；控制组：旧 REV 的 `vv-grammars-*` 确实被清理（证清理动作执行过） | **已修**（`vite.config.ts:148` 删除正则补 `vv-worker-wasm`，与 `:130` current 清单对齐） |
+| SWR-EXP-01 | 同上；应用启动会预热 `/web-tree-sitter.wasm` 并入 `vv-runtime` 族（`highlightClient.ts:444`），故族内基线非零 | 经 **tree-sitter 与 libarchive 两条不同路由**写入 6 条不同 URL 到 `vv-runtime` 族 | 族内条目数 ≤ maxEntries(4)；本用例写入的 6 条中至少 2 条被逐出（无过期插件则全留→红）；逐出非全清（族内仍有条目） | expiration 配额（maxEntries）+ 共用族挤占 |
+| SWR-CLEAN-01 | 假静态服务器 + 产物内 REV 全量替换（部署换版模拟） | 预热旧 REV 的 `vv-grammars-*` 与 `vv-worker-wasm-*` 缓存 → 改写 REV 并 reload → 等新 REV 缓存出现、旧 REV 的 grammars 缓存被清理 | **旧 REV 的 `vv-worker-wasm-*` 缓存被清理**（产品侧已修：删除正则补族）；当前 REV 的同族缓存须保留（不过度清理）；控制组：旧 REV 的 `vv-grammars-*` 确实被清理（证清理动作执行过） | **已修**（`vite.config.ts:307` 删除正则补 `vv-worker-wasm`，与 `:287` current 清单对齐） |
 | SWR-CLEAN-02 | `apps/web/build/vv-sw-cleanup.js` 存在 | 解析产物的 current 清单与删除过滤正则 | **正向**：current 清单里的每个缓存名都被删除正则覆盖（漏族 → 旧 REV 缓存永久残留）——产品侧已修（漏 `vv-worker-wasm` 已补） | **已修**（同上，产物层正向不变量转为回归护栏） |
 | SWR-CLEAN-03 | 同上；`apps/web/build/sw.js` 存在 | 解析产物路由表的每条 cacheName，与 current 清单双向比对 | **反向**：每条运行时路由的 cacheName 都在 current 清单里（新增族忘进清单 → 静默泄漏）；清单亦无多余条目 | 同上（产物层反向不变量） |
 
@@ -190,11 +190,11 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 
 ### 3.1 关联缺陷的验收行为（SWR-CLEAN-01/02 已修转绿；SWR-ROUTE-07 见 §3.2 亦已修转绿）
 
-**缺陷（缓存卫生不变量在 A7 上失效）**：`genSwCleanup`（`vite.config.ts:123-169`）在构建期生成
+**缺陷（缓存卫生不变量在 A7 上失效）**：`genSwCleanup`（`vite.config.ts:280-328`）在构建期生成
 `static/vv-sw-cleanup.js`，其中：
 
-- `current` 清单（:125-133）列出 7 个当前 REV 的缓存名，**含 `vv-worker-wasm-${BUILD_REVISION}`**（:130）；
-- activate 的删除过滤（:148）用正则 `/^(vv-grammars|vv-runtime|vv-queries|vv-diagram-svgbob|vv-cdn-engines|vv-foreign-assets)-/`
+- `current` 清单（:282-290）列出 7 个当前 REV 的缓存名，**含 `vv-worker-wasm-${BUILD_REVISION}`**（:287）；
+- activate 的删除过滤（:307）用正则 `/^(vv-grammars|vv-runtime|vv-queries|vv-diagram-svgbob|vv-cdn-engines|vv-foreign-assets)-/`
   圈定「可删除的族」，**漏掉 `vv-worker-wasm`**。
 
 后果：部署换版后，旧 REV 的 `vv-worker-wasm-*` 缓存既不被任何路由命中（cacheName 拼了新 REV），
@@ -220,8 +220,8 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 **缺陷态**（实测口径，见 §4.3 的装置说明）：真实后端 `server/src/lib.rs` 的 SPA fallback
 曾对未知且非 `.scm`/`.wasm` 的路径返回 **200 + index.html**（`text/html`）。foreign 资产的真实形态
 是 `.js`（`/file-viewer-assets/vendor/docx/docx.js`），前缀未部署时即命中该分支。该 200 HTML 被
-`/file-viewer-assets/` 路由的 CacheFirst + `cacheableResponse{statuses:[200]}`（:777-784）收进
-`vv-foreign-assets` 缓存并长期复用——与 `vite.config.ts:776` 的注释承诺（「404/SPA fallback
+`/file-viewer-assets/` 路由的 CacheFirst + `cacheableResponse{statuses:[200]}`（:943-957）收进
+`vv-foreign-assets` 缓存并长期复用——与 `vite.config.ts:946-949` 的注释承诺（「404/SPA fallback
 应答不入缓存」）相悖（实测只对 404 成立）。
 
 **修复锚**：`server/src/lib.rs` `serve_index` 加 Accept 导航判定——fallback 只对导航请求
@@ -260,7 +260,7 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 | 假静态服务器 | `node:http`，`listen(0)` 取临时端口（不与 playwright webServer 的 4173 冲突）；伺服 `apps/web/build` 产物 + 合成探针（含修复后服务端契约的 404 形态）；每路径命中计数；可把 `sw.js`/`vv-sw-cleanup.js` 内的 BUILD_REVISION 全量替换（部署换版模拟） | 全部运行时场景 |
 | 合成探针（同源，200） | `/grammars/swr-probe.wasm`、`/queries/swr-probe/highlight.scm`、`/_app/immutable/assets/svgbob_wasm_bg.swrprobe.wasm`、`/_app/immutable/workers/assets/swr-probe.wasm`、`/file-viewer-assets/swr-probe.wasm`（均为最小 wasm 头 8 字节 / 文本） | SWR-ROUTE-01~04 / SWR-CLEAN-01 |
 | 合成探针（同源，404） | `/file-viewer-assets/swr-missing.wasm`；`/file-viewer-assets/swr-spa.js`（模拟**修复后**服务端契约：非导航 fetch 的未知资产路径 404——server/src/lib.rs `serve_index` Accept 收窄） | SWR-ROUTE-03 / SWR-ROUTE-07 |
-| vv-runtime 族探针 | `/y1..y3/libarchive/libarchive.wasm`（走 libarchive 路由）、`/z1..z3/tree-sitter.wasm`（走 tree-sitter 路由）——两条**不同路由**写入同一族，用于验证共用配额互相挤占 | SWR-EXP-01 |
+| vv-runtime 族探针 | `/y1..y3/libarchive/libarchive.wasm`（走 libarchive 路由）、`/z1..z3/web-tree-sitter.wasm`（走 tree-sitter 路由）——两条**不同路由**写入同一族，用于验证共用配额互相挤占 | SWR-EXP-01 |
 | 假 CDN 装置（零外网） | Playwright `context.route('**/cdn.grammars.test/**')` 本地 fulfill：目标 URL 回 200 最小 wasm 头 + ACAO `*`，其余路径回 404——**必须用 context 级**（M41 spike 实证：L9 后 CDN wasm 首取由 SW 回源，页面级 `page.route` 拦不到，handler 0 触发；`context.route` 可拦可 fulfill 且离线态可用，`request.serviceWorker()` 归属可证）；`cdn.grammars.test` 为构建期注入的保留域（build:e2e / ci.yml 同参），真网不可碰 | SWR-ROUTE-13 |
 | 产物层解析器 | **共享 helper `apps/web/e2e/sw-route-helpers.ts`**（2026-11-21 抽出；非 spec 文件，可跨 spec 导入）：解析 `build/sw.js` 的 `registerRoute` 调用表（含 `CacheableResponsePlugin.statuses`、`ExpirationPlugin.maxEntries/purgeOnQuotaError` 与 method 参数；压缩产物的命名空间字母随打包变化，按 `new <ns>.<Ctor>(` 形态匹配不写死字母）；按 workbox `RegExpRoute` 语义解析首个命中路由（正则对完整 URL 匹配；**跨域且** match.index≠0 不接管——**同源不要求 index===0**，该限定不得收紧）；另解析 `importScripts` 路径与客户端产物的 SW 注册 URL/scope | SWR-TABLE-01~02 / SWR-MIRROR-01 / SWR-CLEAN-02~03 / **SWR-ROUTE-11~12** |
 
@@ -282,8 +282,8 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
   与本域被测对象相悖）；跨域请求不可用 `page.route` 计数，故 SW 缓存断言一律走
   `caches` API（`page.evaluate` 内 `caches.keys()` / `caches.open().match()`）。
 - **断言对象**：`vv-*` 运行时缓存族（`workbox-precache-*` 为 precache 族，单独口径，不混入）。
-- **族内基线非零**：`vv-runtime` 族在应用启动即被预热 `/tree-sitter.wasm`
-  （`apps/web/src/lib/highlightClient.ts:297`），故 SWR-EXP-01 的断言不假设族初始为空。
+- **族内基线非零**：`vv-runtime` 族在应用启动即被预热 `/web-tree-sitter.wasm`
+  （`apps/web/src/lib/highlightClient.ts:444`），故 SWR-EXP-01 的断言不假设族初始为空。
 
 ### 4.3 实测记录（2026-11-08 首轮 + 2026-11-21 补跑 + 2026-11-21 SWR-ROUTE-08 订正后复跑，chromium + mobile 两 project）
 
@@ -301,8 +301,8 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 ### 4.4 已知状态与未覆盖项
 
 - **SWR-CLEAN-01/02 已修**（真实产品缺陷已定位并修复，见 §3.1）：`genSwCleanup` 的 activate
-  删除正则补入 `vv-worker-wasm` 族（`apps/web/vite.config.ts:148`），与 `current` 清单
-  （`:125-133`）逐族对齐；两条锚已由 `test.fixme` 转正式断言（断言原文未弱化）。
+  删除正则补入 `vv-worker-wasm` 族（`apps/web/vite.config.ts:307`），与 `current` 清单
+  （`:282-290`）逐族对齐；两条锚已由 `test.fixme` 转正式断言（断言原文未弱化）。
 - **SWR-ROUTE-07 已转正式断言**（SWR-DEF-01 已修，修复锚见 §3.2）：断言面为修复后契约
   （未知资产 fetch 得 404、零 `vv-foreign-assets` 缓存条目）；服务端契约另有 cargo 集成锚
   （`server/tests/health.rs` `spa_fallback_gated_on_navigation_accept`）双端把守；
@@ -321,7 +321,7 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
   （空⇒2 条、非空 http(s)⇒3 条），两种构建形态下都是可执行断言；但 **CI 当前只构建默认形态
   （env 空）**，非空形态的镜像路由（条数/前缀/族归属）需 `VV_FOREIGN_ASSETS=https://<mirror>/`
   的双态构建才能实跑——残余 A7/A8 的 CI 双态构建尚未建立（构建期定型约束，
-  `vite.config.ts:37-64`）。该缺口在本域不可自解（需改 CI 与构建流程），故按「默认态已覆盖、
+  `vite.config.ts:45-74,115-119`）。该缺口在本域不可自解（需改 CI 与构建流程），故按「默认态已覆盖、
   非空态待双态构建」记录。
 - **跨域路由的运行期覆盖依赖外网（仅 SWR-ROUTE-05/06）**：这两条在离线 CI 上 skip，
   离线等价面由 SWR-TABLE-01（产物层路由归属 + statuses + 过期配额）与 SWR-ROUTE-13

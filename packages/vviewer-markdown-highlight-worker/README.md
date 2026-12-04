@@ -22,7 +22,7 @@ const handle = attachMarkdownHighlightWorker({
     // 必须以 /grammars/ 结尾（manifest 与 wasm 同目录的发布布局契约）；离线形态
     // 改传 grammars/queries 直传（WorkerInit 全参数见 @bhxch/vviewer-highlight）
     grammarsBase: 'https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full@0.1.0/grammars/',
-    runtimeDir: 'https://cdn.jsdelivr.net/npm/web-tree-sitter@0.25/',
+    runtimeDir: 'https://cdn.jsdelivr.net/npm/web-tree-sitter@0.27/',
   },
 });
 

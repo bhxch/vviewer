@@ -35,7 +35,7 @@ view.destroy();
   （manifest 与 wasm 同目录是发布布局契约，URL 必须以 `/grammars/` 结尾）；查询
   资产默认取同发布包的 `queries/` 兄弟目录（由 baseUrl 推导，可经
   `options.highlight.queriesUrl` 覆盖）；web-tree-sitter runtime wasm 默认取
-  jsdelivr `web-tree-sitter@0.25`（可经 `options.highlight.runtimeDir` 覆盖）。
+  jsdelivr `web-tree-sitter@0.27`（可经 `options.highlight.runtimeDir` 覆盖）。
   完全离线/自托管可直传 `options.highlight.table`（GrammarTable）与
   `options.highlight.queries`（VirtualQueries）跳过全部网络请求。
 - **降级链**：tree-sitter 失败（引擎初始化失败/未知语言/解析失败）→ hljs 动态
@@ -157,7 +157,7 @@ const client = new HighlightClient(
     // 必须以 /grammars/ 结尾（manifest 与 wasm 同目录的发布布局契约）；离线形态
     // 改传 table/queries 直传（见「默认高亮器选项」）
     grammarsBase: 'https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full@0.1.0/grammars/',
-    runtimeDir: 'https://cdn.jsdelivr.net/npm/web-tree-sitter@0.25/',
+    runtimeDir: 'https://cdn.jsdelivr.net/npm/web-tree-sitter@0.27/',
   },
 );
 
