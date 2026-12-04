@@ -514,6 +514,8 @@ mod tests {
         // 定义序（fn-b 先、fn-a 后，正文 `Text[^a]` 编号 2），1.2.0 按阅读序
         // （fn-a 先、fn-b 后，正文 `Text[^a]` 编号 1）。该形状已补入下方断言。
         // ⚠️ 本地 markdown-it-footnote 的编号序与 0.56.0 一致、与 1.2.0 **相反**
+        // （本地按**定义序**编号——实测本地 `fn1`→`bee`、`fn2`→`see[^b]`，正文
+        // `Text[^a]` 指向 `[^a]` 却显示 `[2]`，编号与定义序一致；不是「引用序」）
         // → 该形状 remote/local 仍分叉，故**不进** e2e 四维夹具。
         assert_eq!(
             render("[^a]: see[^b]\n[^b]: bee\n\nText[^a].\n", false),
@@ -536,6 +538,35 @@ mod tests {
                 "<p>a<sup class=\"footnote-ref\"><a href=\"#fn-x\" id=\"fnref-x\" data-footnote-ref>1</a></sup> b<sup class=\"footnote-ref\"><a href=\"#fn-x\" id=\"fnref-x-2\" data-footnote-ref>1</a></sup></p>\n",
                 "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-x\">\n",
                 "<p>第一 <a href=\"#fnref-x\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a> <a href=\"#fnref-x-2\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1-2\" aria-label=\"Back to reference 1-2\">↩<sup class=\"footnote-ref\">2</sup></a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            )
+        );
+        // v1.1.0「容器内的空行 / 只有空格的行不再结束一个脚注定义」的**上游自带形状**
+        // （上游 footnotes.md example 16）：0.56.0 把容器内的空行当作定义的结束
+        // → `[^b]: Inside a footnote definition.` 变成普通代码块（<pre><code>），
+        // 1.2.0 把它认作脚注定义 → 产出 fn-b 脚注。
+        assert_eq!(
+            render(
+                "> A[^a] and B[^b].\n>\n> [^a]: Inside a block quote.\n>\n>     [^b]: Inside a footnote definition.\n",
+                false
+            ),
+            concat!(
+                "<blockquote>\n",
+                "<p>A<sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a\" data-footnote-ref>1</a></sup> and B<sup class=\"footnote-ref\"><a href=\"#fn-b\" id=\"fnref-b\" data-footnote-ref>2</a></sup>.</p>\n",
+                "</blockquote>\n<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-a\">\n",
+                "<p>Inside a block quote. <a href=\"#fnref-a\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
+                "</li>\n<li id=\"fn-b\">\n",
+                "<p>Inside a footnote definition. <a href=\"#fnref-b\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"2\" aria-label=\"Back to reference 2\">↩</a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            )
+        );
+        // 同一条 bullet 的另一被改变体：「只有空格的行」也不再结束定义（顶层）
+        assert_eq!(
+            render("见[^d]\n\n[^d]: 第一段\n   \n    第二段\n", false),
+            concat!(
+                "<p>见<sup class=\"footnote-ref\"><a href=\"#fn-d\" id=\"fnref-d\" data-footnote-ref>1</a></sup></p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-d\">\n<p>第一段</p>\n",
+                "<p>第二段 <a href=\"#fnref-d\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
                 "</li>\n</ol>\n</section>\n",
             )
         );
@@ -579,6 +610,270 @@ mod tests {
                 "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-e\">\n",
                 "<a href=\"#fnref-e\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a>\n",
                 "</li>\n</ol>\n</section>\n",
+            )
+        );
+    }
+
+    /// 穷尽扫描：comrak 1.2.0 `docs/extensions/` 中**本仓已开启扩展**的 275 条上游
+    /// 自带 example，逐条跑 0.56.0 vs 1.2.0（逐字段复刻本仓 Options）→ **25 条
+    /// 上游自己认账的「被改变体」**。本测试把 25 条**逐条**锁成 1.2.0 的形态
+    /// （全串 `assert_eq!`）。
+    ///
+    /// **形状取自上游文档自己的 example**（不是自选形状）——自选样例可能恰落在两版
+    /// 一致的族里，把 bullet 误记成「未变」（该失效模式已在本任务被复审两次抓到：
+    /// `numbering-reading-order`、`loose-middle-blank`、`def-blank-line-inside`、
+    /// `tasklist-entity-marker`、`table-backslash-pipe` 五处均如此）。
+    ///
+    /// 期望值取自**本仓路径**实测（`render()` = apply_latex_delimiters + comrak 1.2.0
+    /// 加本仓 Options，再加 replace_diagram_fences）；实测这 25 条里两个前置处理
+    /// （`apply_latex_delimiters` 与 `replace_diagram_fences`）均为恒等变换——无 CRLF、
+    /// 无 latex 定界符、无 `language-*` 围栏——故与原始 comrak 输出逐字相同。
+    #[test]
+    fn baseline_upstream_changed_bodies() {
+        const CASES: &[(&str, &str, &str)] = &[
+        // autolink ex8
+        (
+            "autolink ex8",
+            "(www.a.com) *www.b.com* _www.c.com_ ~www.d.com~",
+            "<p>(<a href=\"http://www.a.com\">www.a.com</a>) <em><a href=\"http://www.b.com\">www.b.com</a></em> <em><a href=\"http://www.c.com\">www.c.com</a></em> <del><a href=\"http://www.d.com\">www.d.com</a></del></p>\n",
+        ),
+        // autolink ex20
+        (
+            "autolink ex20",
+            "foo\\@bar.com foo&#64;bar.com",
+            "<p>foo@bar.com foo@bar.com</p>\n",
+        ),
+        // autolink ex28
+        (
+            "autolink ex28",
+            "www.a.com_ __http://b.com__",
+            "<p><a href=\"http://www.a.com\">www.a.com</a>_ <strong><a href=\"http://b.com\">http://b.com</a></strong></p>\n",
+        ),
+        // autolink ex42
+        (
+            "autolink ex42",
+            "- [ ] www.a.com\n- [x]https://b.com",
+            concat!(
+                "<ul>\n",
+                "<li><input type=\"checkbox\" disabled=\"\" /> <a href=\"http://www.a.com\">www.a.com</a></li>\n",
+                "<li>[x]<a href=\"https://b.com\">https://b.com</a></li>\n</ul>\n",
+            ),
+        ),
+        // table ex18
+        (
+            "table ex18",
+            "| a | b |\n| - | - |\n| c\\\\| d |\n| e\\\\\\| f |",
+            concat!(
+                "<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n",
+                "<td>c\\</td>\n<td>d</td>\n</tr>\n<tr>\n<td>e\\| f</td>\n<td></td>\n</tr>\n</tbody>\n",
+                "</table>\n",
+            ),
+        ),
+        // table ex48
+        (
+            "table ex48",
+            "p\n      |a|b|\n|-|-|\n|c|d|\n  |e|\n#",
+            concat!(
+                "<p>p</p>\n<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n",
+                "<tr>\n<td>c</td>\n<td>d</td>\n</tr>\n<tr>\n<td>e</td>\n<td></td>\n</tr>\n</tbody>\n",
+                "</table>\n",
+                "<h1 id=\"user-content--1\"><a href=\"#user-content--1\" aria-label=\"Link to heading ''\" data-heading-content=\"\" class=\"anchor\"></a></h1>\n",
+            ),
+        ),
+        // strikethrough ex5
+        (
+            "strikethrough ex5",
+            "~~a ~b~~ c~~",
+            "<p><del>a ~b~~ c</del></p>\n",
+        ),
+        // strikethrough ex28
+        (
+            "strikethrough ex28",
+            "~~a~ *b*\n\n~a~~ and *b* and ~c~",
+            "<p>~~a~ <em>b</em></p>\n<p>~a~~ and <em>b</em> and <del>c</del></p>\n",
+        ),
+        // tasklist ex6
+        (
+            "tasklist ex6",
+            "- [x]*foo*",
+            "<ul>\n<li>[x]<em>foo</em></li>\n</ul>\n",
+        ),
+        // tasklist ex20
+        (
+            "tasklist ex20",
+            "- &#91;x] foo",
+            "<ul>\n<li>[x] foo</li>\n</ul>\n",
+        ),
+        // footnotes ex7
+        (
+            "footnotes ex7",
+            "A[^&#97;] and B[^`b`].\n\n[^a]: Plain.\n[^`b`]: Backticks.",
+            concat!(
+                "<p>A[^a] and B<sup class=\"footnote-ref\"><a href=\"#fn-%60b%60\" id=\"fnref-%60b%60\" data-footnote-ref>1</a></sup>.</p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-%60b%60\">\n",
+                "<p>Backticks. <a href=\"#fnref-%60b%60\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            ),
+        ),
+        // footnotes ex12
+        (
+            "footnotes ex12",
+            "A[^a].\n\n[^a]:",
+            concat!(
+                "<p>A<sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a\" data-footnote-ref>1</a></sup>.</p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-a\">\n",
+                "<a href=\"#fnref-a\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a>\n",
+                "</li>\n</ol>\n</section>\n",
+            ),
+        ),
+        // footnotes ex16
+        (
+            "footnotes ex16",
+            concat!(
+                "> A[^a] and B[^b].\n>\n> [^a]: Inside a block quote.\n>\n",
+                ">     [^b]: Inside a footnote definition.",
+            ),
+            concat!(
+                "<blockquote>\n",
+                "<p>A<sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a\" data-footnote-ref>1</a></sup> and B<sup class=\"footnote-ref\"><a href=\"#fn-b\" id=\"fnref-b\" data-footnote-ref>2</a></sup>.</p>\n",
+                "</blockquote>\n<section class=\"footnotes\" data-footnotes>\n<ol>\n",
+                "<li id=\"fn-a\">\n",
+                "<p>Inside a block quote. <a href=\"#fnref-a\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
+                "</li>\n<li id=\"fn-b\">\n",
+                "<p>Inside a footnote definition. <a href=\"#fnref-b\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"2\" aria-label=\"Back to reference 2\">↩</a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            ),
+        ),
+        // footnotes ex17
+        (
+            "footnotes ex17",
+            "A[^a].\n\n[^a]: First.\n\n[^a]: Second.",
+            concat!(
+                "<p>A<sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a\" data-footnote-ref>1</a></sup>.</p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-a\">\n",
+                "<p>First. <a href=\"#fnref-a\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            ),
+        ),
+        // footnotes ex18
+        (
+            "footnotes ex18",
+            "A[^a] and B[^*b*].",
+            "<p>A[^a] and B[^<em>b</em>].</p>\n",
+        ),
+        // footnotes ex23
+        (
+            "footnotes ex23",
+            "[^a]: See B[^b].\n[^b]: Beta.\n\nA[^a].",
+            concat!(
+                "<p>A<sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a\" data-footnote-ref>1</a></sup>.</p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-a\">\n",
+                "<p>See B<sup class=\"footnote-ref\"><a href=\"#fn-b\" id=\"fnref-b\" data-footnote-ref>2</a></sup>. <a href=\"#fnref-a\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
+                "</li>\n<li id=\"fn-b\">\n",
+                "<p>Beta. <a href=\"#fnref-b\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"2\" aria-label=\"Back to reference 2\">↩</a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            ),
+        ),
+        // footnotes ex24
+        (
+            "footnotes ex24",
+            "A[^c].\n\n[^a]: Not referred to.\n[^b]: Only referred to from[^a].\n[^c]: Gamma.",
+            concat!(
+                "<p>A<sup class=\"footnote-ref\"><a href=\"#fn-c\" id=\"fnref-c\" data-footnote-ref>1</a></sup>.</p>\n",
+                "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-c\">\n",
+                "<p>Gamma. <a href=\"#fnref-c\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n",
+                "</li>\n</ol>\n</section>\n",
+            ),
+        ),
+        // footnotes ex35
+        (
+            "footnotes ex35",
+            "|Tot.....[^_a_]|\n\n[^~~is~~1]",
+            "<p>|Tot.....[^<em>a</em>]|</p>\n<p>[^<del>is</del>1]</p>\n",
+        ),
+        // description-lists ex14
+        (
+            "description-lists ex14",
+            "apple\n:   red fruit\n\n    crisp",
+            "<dl>\n<dt>apple</dt>\n<dd>\n<p>red fruit</p>\n<p>crisp</p>\n</dd>\n</dl>\n",
+        ),
+        // description-lists ex17
+        (
+            "description-lists ex17",
+            "apple\n:     red fruit",
+            "<dl>\n<dt>apple</dt>\n<dd>\n<pre><code>red fruit\n</code></pre>\n</dd>\n</dl>\n",
+        ),
+        // description-lists ex18
+        (
+            "description-lists ex18",
+            "apple\n:\n  red fruit",
+            "<dl>\n<dt>apple</dt>\n<dd>red fruit</dd>\n</dl>\n",
+        ),
+        // description-lists ex19
+        (
+            "description-lists ex19",
+            "apple\n:\n\n  red fruit",
+            "<dl>\n<dt>apple</dt>\n<dd></dd>\n</dl>\n<p>red fruit</p>\n",
+        ),
+        // description-lists ex30
+        (
+            "description-lists ex30",
+            "apple\n: red fruit\n\n  crisp",
+            "<dl>\n<dt>apple</dt>\n<dd>\n<p>red fruit</p>\n<p>crisp</p>\n</dd>\n</dl>\n",
+        ),
+        // description-lists ex31
+        (
+            "description-lists ex31",
+            concat!(
+                "apple\n: red fruit\n: computer company\n\n  famous for its logo\n\norange\n",
+                ": orange fruit",
+            ),
+            concat!(
+                "<dl>\n<dt>apple</dt>\n<dd>\n<p>red fruit</p>\n</dd>\n<dd>\n",
+                "<p>computer company</p>\n<p>famous for its logo</p>\n</dd>\n<dt>orange</dt>\n",
+                "<dd>orange fruit</dd>\n</dl>\n",
+            ),
+        ),
+        // description-lists ex38
+        (
+            "description-lists ex38",
+            "- apple\n  : red fruit\n\n  crisp",
+            concat!(
+                "<ul>\n<li>\n<dl>\n<dt>apple</dt>\n<dd>red fruit</dd>\n</dl>\n<p>crisp</p>\n</li>\n",
+                "</ul>\n",
+            ),
+        ),
+        ];
+        for (name, src, expected) in CASES {
+            assert_eq!(render(src, false), *expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn baseline_tasklist_and_table_cell_escapes() {
+        // 基线冻结（comrak 1.2.0 实测，2026-12-04）：tasklist marker 与 table 单元格
+        // 反斜杠的两条 v1.0.0-rc.2 变更（上游自带形状）。
+        //
+        // ① tasklist rc.2「Tasklist markers must appear literally in the source」——
+        //   marker 必须是**字面**的 `[` `]`；实体引用 `&#91;` 不算（0.56.0 仍把它当
+        //   marker → 渲染成勾选框；1.2.0 出字面 `[x] foo`）。
+        //   上游自带形状见上游 tasklist.md example 20（`- &#91;x] foo`）。
+        assert_eq!(
+            render("- &#91;x] foo\n", false),
+            "<ul>\n<li>[x] foo</li>\n</ul>\n"
+        );
+        // ① table rc.2「Backslashes before pipes in table cells now count as paired
+        //   correctly」——pipe 前的反斜杠按**成对**正确计数：`c\\|` 的反斜杠与 `|` 成对
+        //   → pipe 是内容的一部分、该行到此结束（0.56.0 出 `<td>c\| d</td><td></td>`，
+        //   1.2.0 出 `<td>c\</td><td>d</td>`）；而 `e\\\|`（三个反斜杠）里最后一个
+        //   反斜杠落单 → pipe 仍是分隔符。
+        //   上游自带形状见上游 table.md example 18。
+        assert_eq!(
+            render("| a | b |\n| - | - |\n| c\\\\| d |\n| e\\\\\\| f |\n", false),
+            concat!(
+                "<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n",
+                "<td>c\\</td>\n<td>d</td>\n</tr>\n<tr>\n<td>e\\| f</td>\n<td></td>\n</tr>\n</tbody>\n",
+                "</table>\n",
             )
         );
     }

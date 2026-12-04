@@ -107,6 +107,14 @@ test.beforeAll(async () => {
   //   · description lists（v1.2.0 spec）「描述列表后的空行不再惰性续接」→ 列表项内的
   //     描述列表 + 空行 + 后续文本：0.56.0 出裸文本续接（`</dl>c`），1.2.0 出独立段落
   //     （`</dl><p>c</p>`）——1.2.0 与本地**同形** → 双端收敛，用例得以覆盖。
+  //   · tasklist rc.2「marker 必须字面出现」——实体引用 `&#91;` 不算 marker：
+  //     0.56.0 仍渲染成勾选框（`<input type="checkbox" checked>` + enrich 归一的
+  //     `li.task-list-item`/`ul.contains-task-list` 类名），1.2.0 出字面 `[x] foo`
+  //     ——1.2.0 与本地 markdown-it-task-lists **逐字相同** → 双端收敛，用例得以覆盖。
+  //   · tasklist rc.2 的另两条上游自带形状（`- [x]*foo*` 与 autolink 的
+  //     `foo\@bar.com foo&#64;bar.com`）、以及描述列表 rc.2 的
+  //     `apple` + `:   red fruit` + 缩进续行——均为上游自带 example、且 1.2.0 与本地
+  //     **收敛** → 双端收敛，用例得以覆盖。
   //   · autolink（v1.0.0-rc.2）：含实体的邮箱不再自动链接 → 1.2.0 与本地同形。
   //   · strikethrough（v1.0.0-rc.2）：分隔符不匹配不再中断行内处理 → 与本地同形。
   //   · 空标题 id（v1.2.0 spec）：Anchorizer 预占空串 → 空标题 id 走 -1 后缀。
@@ -160,6 +168,17 @@ test.beforeAll(async () => {
       '  : b',
       '',
       '  c',
+      '',
+      '- &#91;x] foo',
+      '',
+      '- [x]*foo*',
+      '',
+      'foo\\@bar.com foo&#64;bar.com',
+      '',
+      'apple',
+      ':   red fruit',
+      '',
+      '    crisp',
       ''
     ].join('\n')
   );
@@ -551,9 +570,9 @@ test(
       await expect(md.locator('h2')).toHaveCount(1);
       await expect(md.locator('a.anchor')).toHaveCount(4);
       // 描述列表：紧贴形态 + 「`:` 单独成行」形态（后者 0.56.0 走普通段落）
-      await expect(md.locator('dl')).toHaveCount(3);
-      await expect(md.locator('dl > dt')).toHaveCount(6);
-      await expect(md.locator('dl > dd')).toHaveCount(6);
+      await expect(md.locator('dl')).toHaveCount(4);
+      await expect(md.locator('dl > dt')).toHaveCount(7);
+      await expect(md.locator('dl > dd')).toHaveCount(7);
       // 「描述项内容 5 空格 → 缩进代码」形态（0.56.0 当普通内容）
       await expect(md.locator('dl pre code')).toHaveCount(1);
       // 含实体的邮箱不再自动链接（v1.0.0-rc.2）
