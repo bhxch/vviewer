@@ -1860,7 +1860,7 @@ playwright 按 browsers.json 的 revision 精确寻址、缺失即硬失败、**
   （pako 2→3）但它只改 diagram 域、且跑批 1（已在 pako 3 树上）复现了完全同集同签名 → pako 被排除；
   结论成立但严格意义上缺一次「改动点前一刻」的 A/B → 档 A 修（报告补一句说明）。
 - 🟡 M-5：两处数量与实测差 1（「297 个 wasm」实为 **296 个 .wasm + 1 个 manifest.json = 297 个文件**；
-  「lockfile 23 增 23 删」实为 **24 增 24 删**）→ 档 A 修。
+  「lockfile 23 增 23 删」**复核后确认原值正确**（收口用 `git show --numstat c174db4`、`git diff --numstat e57f761 c174db4 -- pnpm-lock.yaml`、blob 直 diff 三法互证，恒为 **23 增 23 删**；评审 M-5 所称的「24 增 24 删」为误判）→ 台账数字不改，仅订正此条批注。
 - 🟡 M-6：孤儿目录计数「四个」实为 **6 个**（多出两项 axe-core peer 变体）→ 定性正确 → 档 A 修。
 - 🟡 M-7：跑批 3 复用跑批 2 的遗留产物，其 CDN 注入等价性报告只给了断言式表述；评审找到**直接物证**
   —— 跑批 3 中 **GRF-01/GRF-02 全绿**，而这两条按其自身设计（`b-grammar-spa-fallback.spec.ts:288`
