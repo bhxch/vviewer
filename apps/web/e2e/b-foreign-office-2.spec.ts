@@ -18,7 +18,9 @@ import { injectDir, openTreeFile, type TextFileSpec } from './b-markdown-html-do
  * 包含零资产外呼。
  *
  * 语料：tools/fetch-e2e-corpus.mjs 增源 file-viewer-fixtures-2（同仓同 commit
- * 760038d8 = v3.3.3 tag，Apache-2.0）——第二波绑定面上游有小体量夹具的 19 扩展名
+ * 760038d8 = v3.3.3 tag，Apache-2.0）——**语料钉定仍是上游 v3.3.3**，与已升到
+ * 3.3.7 的 npm 依赖非同版（改钉会变动 e2e 语料内容）——第二波绑定面上游有小体量夹具的
+ * 19 扩展名
  * 按 maxPerExtension=1 圈定，实测 18 文件 ~243KB，落 e2e/fixtures/corpus/
  * file-viewer-fixtures-2/（gitignore，本地/CI 由脚本先行拉取）。本 spec 静态声明
  * 所需夹具路径，逐用例 existsSync 守卫：语料未拉取时 skip（b-foreign-office 同款）。

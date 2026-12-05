@@ -51,7 +51,7 @@ pub async fn proxy(
 /// 库**，库缺失/为空/加载失败时 `Client::builder().build()` 返回 Err（根因
 /// 文本 "No CA certificates were loaded from the system"）。0.12 的
 /// `rustls-tls`（编译期内置 webpki 根）无此失败面，故此处**不再 `.expect(...)`**
-/// ——与 storage 侧 [`ReqwestTransport::new`]（`Result` + 根因映射）同款形态：
+/// ——与 storage 侧 `ReqwestTransport::new`（`Result` + 根因映射）同款形态：
 /// 失败经装配链映射为**启动期配置错误**（`http transport init:` 同款语义：
 /// stderr 提示根因 + exit 2），不 panic、不静默降级。
 pub struct ReqwestKrokiHttp {
@@ -156,6 +156,61 @@ mod tests {
         // 且指向部署侧对策
         assert!(msg.contains("ca-certificates"), "{msg}");
         assert!(msg.contains("SSL_CERT_FILE"), "{msg}");
+    }
+
+    /// **链展开形态**的回归锁（与上一条互补）：上一条只断「含根因」，退化为
+    /// `err.to_string()`（只取顶层 Display）时**仍全绿**——本条锁**形态**：
+    /// 顶层笼统文本（"builder error"）与内层根因**同时**出现在展开串里，且
+    /// 顺序为「顶层 ← 内层」。
+    ///
+    /// 锁的是**展开**而非某个字面量：根因文本取自上游 rustls-platform-verifier
+    /// 的 `rustls::Error::General("No CA certificates were loaded from the
+    /// system")`，其外层 reqwest `Error` 的 Display 逐字为 "builder error"
+    /// （reqwest 0.13.5 `src/error.rs:260`）——上游改文案时本条随「根因文本
+    /// 换字面量」一起更新即可（形态断言不变）。
+    #[test]
+    fn client_build_error_message_expands_source_chain() {
+        // 模拟 reqwest 的真实形态：顶层 Display 笼统、source 链里才是根因
+        let inner = std::io::Error::other("No CA certificates were loaded from the system");
+        let outer = ChainedError {
+            top: "builder error".to_string(),
+            inner,
+        };
+        let msg = describe_client_build_error(&outer);
+        // 形态：顶层笼统文本与内层根因**同时**在串里（退化到只取顶层即红）
+        assert!(msg.contains("builder error"), "{msg}");
+        assert!(msg.contains("No CA certificates were loaded from the system"), "{msg}");
+        // 顺序：顶层在前、内层在后，中间以 " ← " 连接（展开的方向不可反）
+        let top = msg.find("builder error").expect("顶层文本在位");
+        let root = msg
+            .find("No CA certificates were loaded from the system")
+            .expect("根因在位");
+        assert!(top < root, "顶层应在前：{msg}");
+        assert!(
+            msg[top..root].contains(" ← "),
+            "顶层与根因之间应有展开连接符：{msg}"
+        );
+    }
+
+    /// 顶层 Display 笼统、source 链里是真因的错误形态（复刻 reqwest 的
+    /// `Error::new(Kind::Builder, Some(cause))`：Display 逐字 "builder error"，
+    /// 真因在 `source()` 里）。
+    #[derive(Debug)]
+    struct ChainedError {
+        top: String,
+        inner: std::io::Error,
+    }
+
+    impl std::fmt::Display for ChainedError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(&self.top)
+        }
+    }
+
+    impl std::error::Error for ChainedError {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.inner)
+        }
     }
 
     /// 构造失败时的占位接缝必须把同一根因落到请求面（不静默成功、不 panic）。

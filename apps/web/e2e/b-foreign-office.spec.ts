@@ -16,7 +16,8 @@ import { injectDir, openTreeFile, type TextFileSpec } from './b-markdown-html-do
  * chunk + CDN 资产 + wasm 编译），email/epub/ofd 组渲染器随 dist 打包无资产外呼。
  *
  * 语料：tools/fetch-e2e-corpus.mjs 增源 file-viewer-fixtures（github flyfish-dev/
- * file-viewer 钉 v3.3.3 tag → commit 760038d8，Apache-2.0）——其自带上游夹具按
+ * file-viewer 钉 v3.3.3 tag → commit 760038d8，Apache-2.0）——**语料钉定仍是上游
+ * v3.3.3**，与已升到 3.3.7 的 npm 依赖非同版（改钉会变动 e2e 语料内容）——其自带上游夹具按
  * maxPerExtension=1 每扩展名取首个小体量文件，落 e2e/fixtures/corpus/file-viewer-
  * fixtures/（gitignore，本地/CI 由脚本先行拉取）。本 spec 静态声明所需夹具路径，
  * 逐用例 existsSync 守卫：语料未拉取时 skip（b-md-corpus-multisource 缺源容错同款），

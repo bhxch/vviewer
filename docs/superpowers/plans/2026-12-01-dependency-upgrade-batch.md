@@ -606,12 +606,16 @@ tauri 2.13.0 等。desktop 与 worker 的 CI 覆盖缺口已本地补验证。"
 |---|---|---|
 | 甲 | 旧兼容线整条消失 **且** 同名 crate 的其它线也全换掉 | **67** |
 | 乙 | 旧兼容线整条消失，但同名 crate 的其它线仍在 | **19** |
-| 丙 | 新增并行 major 线，旧线仍在 | **6** |
+| 丙 | 新增并行兼容线，旧线仍在（6 项中 5 项是 1.x major 线、`windows-link` 是 0.x-minor 线——见下方明细） | **6** |
 
 - 原报告的 66 = 甲档去掉 `system-deps` → 补入 11 项后为 **77**；
 - **完整机械口径 = 92 项**（= 77 + 另 15 项，见下表）；
-- 15 项 = 另 2 项新增并行 major 线（`jiff-tzdb-platform` 0.1.3→0.1.3+1.0.0、
-  `windows-link` 0.2.1→0.2.1+0.101.0，与上表 `jiff-tzdb` 同型）
+- 15 项 = 另 2 项新增并行兼容线（`jiff-tzdb-platform` 0.1.3→0.1.3+1.0.0、
+  `windows-link` 0.2.1→0.2.1+0.101.0）
+  ——**定性须分两种**（按上方钉死的兼容线口径「major（≥1.x）或 0.x 的 minor」）：
+  `jiff-tzdb-platform` 新增的是 **1.x 并行 major 线**（与上表 `jiff-tzdb` 同型）；
+  `windows-link` 新增的是**并行 0.x-minor 兼容线**（0.2.1 与 0.101.0 同为 0.x、
+  minor 不同，两条线并存），**不是** major 线。
   + 13 项「同名 crate 多版本共存下的次要版本退场」或 windows-only 目标线
   （`base64` 0.22.1、`bitflags` 1.3.2、`heck` 0.4.1、`png` 0.17.16、
   `proc-macro-crate` 1.3.1、`windows-targets` 0.53.5、
@@ -622,7 +626,7 @@ tauri 2.13.0 等。desktop 与 worker 的 CI 覆盖缺口已本地补验证。"
 
 **订正 2：`toml` 的「本体未动」只对 server 侧成立**
 
-原实现报告在 server 侧小节写「`reqwest` / `comrak` / `toml` **完全未被带走**」——
+原实现报告在 server 侧小节写「`reqwest` / `comrak` / `toml` **在 server lock 中完全未被带走**」——
 该表述**对 server lock 成立**（server 侧 `toml` 前后均为 `0.9.12+spec-1.1.0`，
 实测属实），**但对 desktop 侧不成立**：desktop lock 的 `toml` 被 `cargo update`
 从 `0.8.2` 带到了 `1.2.3+spec-1.1.0`（并连带移除 `toml_edit` 0.19/0.20 两条线、
@@ -749,9 +753,16 @@ FOM-CONFIRM-01 两条用例转红（外域渲染器附件体积标签断言）�
   ——1,100,000 B → `"1 MiB"`。
   （3.3.3 的 `dist/i18n/` 下无 `format.js`，只有 messages.*——口径确系本次新增。）
 
-**断言如何对齐**：e2e 侧新增 `formatBytesLikeForeign(page, bytes)`——逐字复刻上游
-`formatFileViewerBytes` 的单位表/指数/小数位/Intl 分组四要素（不复刻单个样例值，
-上游再改口径时该断言仍能暴露差异、作为升级复核点）；locale 取**浏览器的首选语言**
+**断言如何对齐**：e2e 侧新增 `formatBytesLikeForeign(page, bytes)`——**三要素复刻 +
+Intl 分组委派**（不是四要素逐字复刻）：逐字复刻上游 `formatFileViewerBytes` 的
+单位表/指数/小数位三要素（不复刻单个样例值，上游再改口径时该断言仍能暴露差异、
+作为升级复核点），而**数字分组一项是委派** core 导出的 `formatFileViewerNumber`
+（上游 `formatFileViewerBytes` 内部亦调它；本仓 eslint 禁裸 `Intl.*`，委派上游实现
+既过门禁又保证同参）。
+**委派与复刻的差别（须知情）**：Intl 分组一项随上游 `formatFileViewerNumber` 一同
+变动——上游改该函数时本仓 helper **跟着变、断言不会红**（该面丧失鉴别力）；单位表/
+指数/小数位三项是本仓自有实现，上游改这三项时断言会红。
+locale 取**浏览器的首选语言**
 候选、经 core 导出的 `normalizeFileViewerLocale` 解析——因**本仓装配外域渲染器时不
 传 locale**（`apps/web/src/lib/foreignRenderers.ts` 的 `pluginMount` 组装的 context
 只有 `filename`/`sourceFile`/`signal`/`renderNestedBuffer` 四个字段），上游按浏览器
@@ -826,6 +837,15 @@ git commit -m "chore(deps): toml 0.9→1.2.3——唯一使用点 config.rs 的 
 
 **为什么必须同批**：两者共用 digest 版本（sha2 0.11 → digest 0.11；hmac 0.13 → digest 0.11.2），
 单独升任一个会导致 `Hmac<Sha256>` 的 trait 不匹配 → 编译失败。
+
+**MSRV 事实（本批的实际下限由此决定）**：本批把依赖树的 MSRV 静默抬到了
+**rustc ≥1.88**——`sha2 0.11.3` 是 edition 2024 / `rust-version = "1.88"`，
+是本批四个新版本里要求最高的一个；`hmac 0.13` = 1.85、同批 `toml 1.2.3` = 1.85、
+`notify 9.0` = 1.91（edition 均为 2024）。
+**仓内无破口、CI 不会红**：仓内四个 `server/*/Cargo.toml`（`server/`、`server/core/`、
+`server/storage/`、`server/worker/`）**全是 edition 2021 且均未声明 `rust-version`**，
+仓内无 `rust-toolchain.toml`，CI 一律用 `dtolnay/rust-toolchain@stable`（跟随 stable，
+不受本批 MSRV 抬升影响）。故本批的实际下限由 `sha2` 的 1.88 决定，而非仓内声明值。
 
 - [ ] **Step 1: 改两个约束**
 

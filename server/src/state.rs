@@ -239,9 +239,16 @@ impl AppState {
     /// builder：注入 kroki 转发域整态（spec 2026-10-23 §8.2；测试经此注入
     /// mock KrokiHttp——与 with_runtime_transport 的 MockTransport 注入同款
     /// 缝）。host 语义见 [`AppState::with_kroki_host`]。
+    ///
+    /// **同时清掉 `kroki_init_error`**：本 builder 换掉的是整个 kroki 域整态
+    /// （含 http 接缝），故 `AppState::new()` 期间因 reqwest 客户端构造失败
+    /// （系统 CA 证书库不可用）而留下的启动期配置错误对注入后的态**已失效**——
+    /// 留着会让装配链继续按「TLS 信任源初始化失败」判启动期配置错误，与注入
+    /// 的可用接缝自相矛盾。
     #[cfg(feature = "native")]
     pub fn with_kroki(mut self, kroki: vviewer_core::kroki::KrokiState) -> Self {
         self.kroki = kroki;
+        self.kroki_init_error = None;
         self
     }
 

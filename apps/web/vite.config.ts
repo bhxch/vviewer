@@ -538,13 +538,14 @@ function diagramEngineChunk(): Plugin {
                       test: /[\\/]node_modules[\\/](@file-viewer[\\/]renderer-email|postal-mime|@kenjiuno[\\/](msgreader|decompressrtf)|iconv-lite)[\\/]/
                     },
                     {
-                      // pako 不入组：现树有三个 major（1.0.11 jszip 链 / 2.2.0 /
-                      // 3.0.3 render-diagram 侧），同名包目录 regex 无法区分版本——
-                      // 任一 major 入组都会连坐另两个。pako@2.2.0 实为 dicom/epub/
-                      // hangul/iwork/hwpxjs 五方消费（非 epub 独占），其 deflate 代码
-                      // 2026-12-04 实测 inline 在 4 个 foreign chunk（epub/dicom/
-                      // hangul/iwork 各一处），不在默认 chunk；pako@3.0.3 另成独立
-                      // chunk（~25KB，进 precache）。三者均留默认/foreign 分组现状。
+                      // pako 不入组：现树有四个 major（1.0.11 jszip 链 / 2.1.0
+                      // ag-psd 链 / 2.2.0 / 3.0.3 render-diagram 侧），同名包目录
+                      // regex 无法区分版本——任一 major 入组都会连坐另三个。pako@2.2.0
+                      // 实为 dicom/epub/hangul/iwork/hwpxjs 五方消费（非 epub 独占），
+                      // 其 deflate 代码 2026-12-04 实测 inline 在 4 个 foreign chunk
+                      //（epub/dicom/hangul/iwork 各一处），不在默认 chunk；pako@3.0.3
+                      // 另成独立 chunk（~25KB，进 precache）。四者均留默认/foreign
+                      // 分组现状。
                       name: 'foreign-epub',
                       test: /[\\/]node_modules[\\/]@file-viewer[\\/]renderer-epub[\\/]/
                     },
@@ -605,10 +606,11 @@ function diagramEngineChunk(): Plugin {
                     // - jszip 归 zip-shared 共享组（vviewer zip 路径共享铁律，见上，
                     //   非 foreign- 前缀仍进 precache）；pako 与 dompurify@3.4.17（drawing）同理不入组
                     //   ——后者与 vviewer-sanitize 的 dompurify@3.4.16 同名，组内会连坐 sanitize 面；
-                    //   pako 侧现树三个 major（1.0.11 jszip 链 / 2.2.0 dicom·epub·hangul·iwork·
-                    //   hwpxjs 五方 / 3.0.3 render-diagram），同名目录 regex 无法区分版本，
-                    //   任一 major 入组都会连坐另两个（2.2.0 的 deflate 代码 2026-12-04 实测
-                    //   inline 在 epub/dicom/hangul/iwork 四个 foreign chunk，非默认 chunk）；
+                    //   pako 侧现树四个 major（1.0.11 jszip 链 / 2.1.0 ag-psd 链 / 2.2.0
+                    //   dicom·epub·hangul·iwork·hwpxjs 五方 / 3.0.3 render-diagram），
+                    //   同名目录 regex 无法区分版本，任一 major 入组都会连坐另三个
+                    //   （2.2.0 的 deflate 代码 2026-12-04 实测 inline 在
+                    //   epub/dicom/hangul/iwork 四个 foreign chunk，非默认 chunk）；
                     // - events@3.3.0（renderer-dicom 声明依赖）已被其 dist 内联（esm 产物
                     //   自带 EventEmitter polyfill），不入组（不进 vite 图则零影响）。
                     {

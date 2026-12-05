@@ -28,7 +28,16 @@ vviewer 的**出站 HTTPS**（kroki 图渲染转发、kroki 上游、S3/WebDAV �
 - Alpine：`apk add ca-certificates`
 - RHEL/Fedora 系：`ca-certificates`（通常已预装）
 
-**缺 CA 证书包时服务直接拒绝启动**（不是静默降级），stderr 打印根因后以退出码 2 结束：
+**CA 信任源不可用时服务直接拒绝启动**（不是静默降级），stderr 打印根因后以退出码 2 结束。
+两种根因的处置面不同，**不要混为一谈**：
+
+- **镜像没装 CA 证书包**（`ca-certificates` 缺失）——装包即可（上面的三条命令）；
+- **包装了，但 CA 库为空 / 加载失败**（库目录为空、证书文件损坏、加载器报错等）——
+  装包解决不了，须排查系统信任库本身的内容与可读性，或改用 `SSL_CERT_FILE`
+  指定一份可用的 CA bundle。
+
+两条路径落到**同一句** stderr（服务侧不区分「没装」与「装了但库为空」——根因都表现为
+「加载不到任何信任锚」）。kroki 侧的形态（**展开 source 链**，含内层根因）：
 
 ```
 error: kroki http client init: TLS 信任源初始化失败（reqwest 0.13 起 TLS 信任源为系统信任库；
@@ -36,10 +45,15 @@ error: kroki http client init: TLS 信任源初始化失败（reqwest 0.13 起 T
 SSL_CERT_FILE 指定 CA bundle）：builder error ← unexpected error: No CA certificates were loaded from the system
 ```
 
+**storage 侧（静态挂载的 S3/WebDAV）的形态**：见下方「两处形态」段。
+
 用自签证书或内部 CA 的部署（如内网 kroki 上游、私有 S3 端点），把根证书装进系统
 信任库即可（`/usr/local/share/ca-certificates/` 下放 `.crt` 后执行
-`update-ca-certificates`）；也可用 `SSL_CERT_FILE` 指向自备的 CA bundle 文件，
-或 `SSL_CERT_DIR` 指向自备的哈希证书目录——两者都已被实测验证生效。
+`update-ca-certificates`）；也可用 `SSL_CERT_FILE` 指向自备的 CA bundle 文件。
+**`SSL_CERT_DIR` 指向自备哈希证书目录是上游 `rustls-native-certs` 声明支持的
+环境变量，但本仓实测并未单独验证过它**：实测中 `SSL_CERT_DIR` 指向的是**空目录**，
+实际生效的是 `SSL_CERT_FILE`（对照 C：改 `SSL_CERT_FILE` 指向私有 CA 后握手成功）。
+故**优先用 `SSL_CERT_FILE`**；若部署要依赖 `SSL_CERT_DIR`，须自行复测。
 
 ## 多数据根（--root 多值）
 

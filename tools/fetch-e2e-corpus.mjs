@@ -102,7 +102,8 @@ const SOURCES = [
   {
     id: 'file-viewer-fixtures',
     repo: 'flyfish-dev/file-viewer',
-    // v3.3.3 tag（git ls-remote 钉定 2026-11-06；与 npm 依赖 3.3.3 系同版）
+    // v3.3.3 tag（git ls-remote 钉定 2026-11-06）——**语料钉定仍是上游 v3.3.3**，
+    // 不随 npm 依赖升到 3.3.7（改钉会变动 e2e 语料内容，超出依赖升级范围）
     commit: '760038d88e9252bc746c04626b82b84226ef6948',
     // SAVE-FOREIGN 第一波 10 组桥接渲染器的格式面（spec §6.3）按扩展名圈定；
     // ppt/pptx 上游最小 6.7MB/1.9MB 超 maxBytes 不入选（渲染锚由错误卡/文档组锚覆盖），
@@ -120,7 +121,8 @@ const SOURCES = [
   {
     id: 'file-viewer-fixtures-2',
     repo: 'flyfish-dev/file-viewer',
-    // 与 file-viewer-fixtures 同 commit：v3.3.3 tag（git ls-remote 钉定 2026-11-06；npm 依赖 3.3.3 同版）
+    // 与 file-viewer-fixtures 同 commit：v3.3.3 tag（git ls-remote 钉定 2026-11-06）
+    // ——语料钉定仍是上游 v3.3.3，与已升到 3.3.7 的 npm 依赖**非同版**（改钉会变动语料内容）
     commit: '760038d88e9252bc746c04626b82b84226ef6948',
     // SAVE-FOREIGN-2 第二波 10 组桥接渲染器（spec §6.3 序 12-21）中上游有小体量夹具的
     // 19 扩展名（桶序按上游扩展名圈定清单序排列，纯确定性约定，无防误配语义）。

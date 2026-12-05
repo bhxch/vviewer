@@ -23,7 +23,7 @@
 //! `AppState::new` 无需 tokio runtime 也可构造（main 在进入 runtime 前构造
 //! state，测试在任意上下文构造）。
 //!
-//! 扫描不跟随 symlink（BUG-68）：notify 8.2 默认 `follow_symlinks=true` 会使
+//! 扫描不跟随 symlink（BUG-68）：notify 默认（8.2 / 9.0 均是）`follow_symlinks=true` 会使
 //! 递归扫描深入 root 外 symlink（如 → /etc），权限错误致建监听失败降级
 //! PollWatcher 后，周期重扫每轮对每个被拒路径刷 WARN（实测 ≈47GB/天）。
 //! `with_follow_symlinks(false)` 后两级后端都只在 root 内扫描；越界 symlink

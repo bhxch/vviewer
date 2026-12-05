@@ -309,7 +309,7 @@
   }
   /* 🔒 退役（设计系统 §6.1 修订版）：锁形字符删除，span 保留为 1×1 可见性钩子——
      e2e t-tab-actions.spec.ts:517-518 对本元素断言 toBeVisible()（Playwright 可见
-     = 非 empty bounding box，playwright-core@1.64 types.d.ts:17391），空 span 零
+     = 非 empty bounding box，playwright-core@1.65.1 types.d.ts:17397），空 span 零
      尺寸必红且测试不可改（红线）；pinned 语义由 span 的 title + 行名斜体承担 */
   .vv-wspanel-pin {
     display: inline-block;

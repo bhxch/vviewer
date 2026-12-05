@@ -30,8 +30,9 @@ import { openMenu, openSubmenu } from './tabbar-menu';
  * （e2e/settings-center.ts）；抽屉 openDrawerIfNarrow/closeDrawerIfOpened
  * （e2e/drawer.ts）；菜单 openMenu（e2e/tabbar-menu.ts，含 T13b 委托监听就绪锚）。
  * CDP 触摸模拟独立 test 隔离（计划探针实证 4：模拟有特征残留迹象，enable 不
- * disable、page 每 test 重建即隔离）；emulateMedia({pointer}) 通道弃用（1.64.0 翻不动
- * any-pointer，探针实证 3）。TP-08 的溢出装置（25 文件 + 25 tab）是
+ * disable、page 每 test 重建即隔离）；emulateMedia({pointer}) 通道弃用（playwright 的
+ * emulateMedia 选项面无 pointer 项——1.64.0 与 1.65.1 逐字相同，翻不动 any-pointer，
+ * 探针实证 3）。TP-08 的溢出装置（25 文件 + 25 tab）是
  * b-tabbar-scroll.spec.ts 的 openOverflowTabs 副本——该装置未导出且 spec 之间禁
  * 互导（计划 Task 38 的 eslint 守卫），故域内复制（见下）。
  */

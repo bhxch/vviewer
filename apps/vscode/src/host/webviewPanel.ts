@@ -132,7 +132,7 @@ export function buildAssetUris(params: AssetUrisParams): AssetUris {
 /**
  * 生成 CSP nonce（宿主内联样式块用）。
  *
- * 用全局 WebCrypto（Node 20+ / VSCode 1.90 的 Electron 32 恒有）而非 `node:crypto`
+ * 用全局 WebCrypto（Node 20+ 的宿主内建 `globalThis.crypto` 恒有）而非 `node:crypto`
  * 导入——后者在 esbuild 的 node 平台 bundle 里是 external 记录，会触「产物无未解析
  * import」门（唯一豁免是 host bundle 的 vscode）。
  */

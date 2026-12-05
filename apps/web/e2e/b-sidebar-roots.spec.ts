@@ -303,7 +303,8 @@ test.describe('侧栏多根测绘差距（SRC-05..08）', () => {
     await expect(removeBtn).toHaveCSS('opacity', '0');
     // ③ 触屏档案恒显（spec B §3.3.1 迁移后传导面）：desktop chromium 默认 fine
     //    pointer 不吃档案断言不到——emulateMedia({pointer}) 对 any-pointer 翻不动
-    //    （1.64.0 探针实证 3，弃用），触屏模拟通道 setTouchEmulationEnabled 全翻
+    //    （playwright 的 emulateMedia 选项面无 pointer 项——1.64.0 与 1.65.1 逐字
+    //    相同；探针实证 3，弃用），触屏模拟通道 setTouchEmulationEnabled 全翻
     //    any-pointer 特征（探针实证 2）；驱动信号自原 @media(hover:none)（FileTree
     //    媒介查询块已删）迁移为 touchProfile auto 档判定（any-pointer:coarse 且
     //    maxTouchPoints>0）打 html data-touch='on' → FileTree
