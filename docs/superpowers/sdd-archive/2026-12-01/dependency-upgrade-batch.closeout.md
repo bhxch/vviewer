@@ -30,10 +30,17 @@
 |---|---|---|---|
 | A | `56b9e9a` | `ae70b82` | `docs(batch): 收口档 A 的文本订正——锚点过期与口径混同` |
 | B | `130a3ad` | `56b9e9a` | `ci(batch): 补强门禁——tools/ 类型面入 check、precache 字节闸、worker wasm32 job` |
-| C | `（本 commit）` | `130a3ad` | `docs(batch): 收口报告与台账归档——档 A/B/C 三组处置与门禁留档` |
+| C | `f5c8f14` | `130a3ad` | `docs(batch): 收口报告与台账归档——档 A/B/C 三组处置与门禁留档` |
+| C′ | `d3d4114` | `f5c8f14` | `docs(batch): 订正收口报告的 cargo test 计数——原值取自被截断的日志`（C 组的后续订正，见下） |
 
-> C 组 commit 的 SHA **不可自引**（写入报告即改变 commit 内容 → SHA 随之改变），
-> 故此处留空；实际 SHA 见 `git log --oneline -3` 的第三条。
+**⚠ 收口期间与并行 agent 的交错**：本批收口全程与 **Task 10 的并行复审 agent** 在同一
+工作树作业。收口末尾我的一次 `git commit --amend` **误将并行 agent 的 commit 重写进本
+分支**（其 SHA 由 `24323fd` 变为 `a5b3288`）。已用 `git reset --soft 24323fd` **复原其
+原始 SHA 与全部内容**（progress.md 的 M-5 批注订正 + `server/core/src/compute/markdown.rs`
+的措辞订正**原样保留**），并另起 `d3d4114` 承载我自己的那一行订正（cargo test 计数）。
+
+**巧合佐证**：并行 agent 在其 M-5 批注订正中独立得出了与本报告 A-24 **相同的结论**
+（lockfile 恒为 **23 增 23 删**，「24 增 24 删」为评审误判）——两条独立路径互证。
 
 ---
 
@@ -328,7 +335,7 @@ B = `130a3ad`，C 组门禁跑在两者之后。
 | `pnpm test` | `.temp/e2e-gate/logs/closeout-test.log` | `Test Files 250 passed (250)` / `Tests 3785 passed (3785)` | ✅ 绿 |
 | `pnpm build` | `.temp/e2e-gate/logs/closeout-build.log` | `✔ done` + **新 precache 字节门**：`precache 184 条 / 12.02MiB（预算 20.00MiB）` | ✅ 绿 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | `.temp/e2e-gate/logs/closeout-clippy.log` | `Finished dev profile`，零 warning | ✅ 绿 |
-| `cargo test --workspace` | `.temp/e2e-gate/logs/closeout-cargo-test.log` | 7 个测试二进制全绿：`81 / 0 / 2 / 7 / 33 / 13 / 6` passed，**0 failed**（合计 **142**） | ✅ 绿 |
+| `cargo test --workspace` | `.temp/e2e-gate/logs/closeout-cargo-test.log` | **22 个测试二进制 + 4 个 doc-test 套件**全绿：`26` 条 `test result:` 行合计 **472 passed / 0 failed / 0 ignored** | ✅ 绿 |
 | `cargo check --workspace --all-targets --no-default-features` | `.temp/e2e-gate/logs/closeout-cargo-check-trimmed.log` | `Finished dev profile`（裁剪形态：worker 零 reqwest 编译成立） | ✅ 绿 |
 | `cargo build -p vviewer-worker --target wasm32-unknown-unknown` | `.temp/e2e-gate/logs/closeout-worker-wasm32.log` | `Finished dev profile` | ✅ 绿 |
 
@@ -577,7 +584,7 @@ FO2-04 由 `:268:3` → `:270:3`，FO-04 由 `:219:3` → `:220:3`）。
 | `tools/check-tools-typecheck.mjs`（新） | B-5 守卫 |
 | `tools/check-tools-typecheck/baseline.json`（新） | B-5 基线快照 |
 
-### C 组（2 文件，本 commit）
+### C 组（2 文件，`f5c8f14`；后续订正 `d3d4114`）
 
 C 组的可入库产物是**归档副本**——`.superpowers/` 被 `.gitignore:109` 排除，台账与本报告
 在工作区清理后即失（`0c3d6df` 的先例正是为此把台账恢复到
@@ -595,3 +602,9 @@ A-21…A-26 表内**，随本 commit 一并入库；`task-12-report.md` 原件�
 `.superpowers/` 下（未移动、未删——按硬约束，`.superpowers/` 下的产物不删不移）。
 
 C 组 commit 的 body 承载 §5 的两处 commit body 勘误。
+
+**C′（`d3d4114`）**：订正 §3 C-1 表的「cargo test --workspace」一栏——原写「合计
+**142**」是**读日志时被管道截断**的读数（`tail -12` 只截到日志尾部若干个
+`test result:` 行），落盘日志实为 **26 条 `test result:` 行合计 472 passed /
+0 failed / 0 ignored**（22 个测试二进制 + 4 个 doc-test 套件）。**门禁结论不变**
+（全绿）。
