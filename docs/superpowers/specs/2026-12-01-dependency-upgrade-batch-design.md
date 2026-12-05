@@ -407,9 +407,17 @@ const bytes = deflateRaw(new TextEncoder().encode(source), { level: 9 });
 
 **（二）运行时行为语义变化**（不只是改名）
 
-- `packages/vviewer-highlight/src/core-parse.ts:278` 明写「web-tree-sitter 0.25 超时语义：
+- `packages/vviewer-highlight/src/core-parse.ts` 原注释写「web-tree-sitter 0.25 超时语义：
   丢弃已收集结果、返回空数组」，并据此实现了「空区间 + 墙钟 ≥ 90% 预算 → 转失败走 hljs 兜底」
   的判据。0.27 的超时语义若不同，该判据需重新校准。
+  **（2026-12-03 订正：这条前提已被实测推翻）**——0.25 与 0.27 **两版都返回部分结果**：
+  0.25.10 的 `timeoutMicros`（1/10/100/1000 μs）返回 4/4/43/590 条、0.27.2 的
+  `progressCallback` 取消返回 100/200/550 条（全量 2000）→ **都不是空数组**。
+  上游 v0.25.10 `api.h` 里那句「returning NULL」指的是 `ts_query_cursor_set_timeout_micros`
+  的 **C 语义**，与 web-tree-sitter JS 绑定的 `timeoutMicros` **选项不是同一层**，不能据此
+  推断 JS 侧行为。→ 旧判据「空区间 + 墙钟 ≥ 90% 预算」之所以能兜住，只是因为该病态形态下
+  **恰好**产出的区间数为空，**并非语义保证** → 1.2.0 必须**显式跟踪 `cancelled`** 才能把
+  「部分结果」与「完整结果」区分开（否则半截高亮会被当成功交付）。
 - `packages/vviewer-highlight/test/local-grammars.test.ts:46` 记载了 0.25.10 下
   parse 首调抛 `TypeError: resolved is not a function`（`resolveSymbol` 闭包兜底缺失）。
   0.27.2 的 `resolveSymbol` 实现已变（`resolveGlobalSymbol` → `localScope` → `moduleExports`

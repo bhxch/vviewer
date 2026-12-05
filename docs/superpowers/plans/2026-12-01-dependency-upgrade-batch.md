@@ -1726,10 +1726,16 @@ node .temp/e2e-gate/run.mjs --label wts-027
 
 两处 0.25 特有语义需确认在 0.27 下的行为：
 
-1. **超时语义**：`packages/vviewer-highlight/src/core-parse.ts:278` 的注释写
+1. **超时语义**：`packages/vviewer-highlight/src/core-parse.ts` 的注释写
    「web-tree-sitter 0.25 超时语义：丢弃已收集结果、返回空数组」，据此实现了
    「空区间 + 墙钟 ≥ 90% 预算 → 转失败走 hljs 兜底」的判据。
    → 跑 `packages/vviewer-highlight/test/runtime.test.ts` 确认超时用例仍绿；
+   **（2026-12-03 订正：这条前提已被实测推翻）**——0.25 与 0.27 **两版都返回部分结果**
+   （0.25.10 `timeoutMicros` 1/10/100/1000 μs → 4/4/43/590 条；0.27.2 `progressCallback`
+   取消 → 100/200/550 条；全量 2000），**都不是空数组**；上游 v0.25.10 `api.h` 的
+   「returning NULL」指的是 C 层 `ts_query_cursor_set_timeout_micros`、与 JS 绑定的
+   `timeoutMicros` 选项不是同一层。→ 旧判据能兜住只是因为该形态**恰好**产出零区间、
+   **非语义保证** → 1.2.0 必须**显式跟踪 `cancelled`**。
    若 0.27 的超时语义不同（e.g. 抛异常），需调整该判据并**在 commit message 记录**。
 
 2. **`resolveSymbol` 闭包兜底**：`packages/vviewer-highlight/test/local-grammars.test.ts:46`
