@@ -499,7 +499,8 @@ mod tests {
         //   · 标签按**源书写**匹配（`[^&#97;]` 不再匹配 `[^a]`；`` [^`b`] `` 现在
         //     匹配 `` [^`b`] ``）；
         //   · 脚注**按阅读序编号**（v1.1.0「Footnotes are numbered in reading
-        //     order」；0.56.0 按**定义序**编号）；
+        //     order；references inside definitions are numbered after the
+        //     references thereto」；0.56.0 按**首次引用遭遇顺序**编号，见下）；
         //   · 空脚注定义的 <li> 后新增换行。
         // 归类 ① → 接受并锁定 1.2.0 的形态。
         //
@@ -510,13 +511,32 @@ mod tests {
         // ⚠️ 「脚注按阅读序编号」这条 bullet 的**所选样例**（`见[^b] 再[^a]` + 定义
         // `[^a]: 甲` / `[^b]: 乙`）在 0.56.0 与 1.2.0 **恰好一致**（两版都按正文首个
         // 被引用者编号），因而**掩盖**了同一条 bullet 的真实 diff——上游自己的形状
-        // （`[^a]: see[^b]` / `[^b]: bee` / 正文 `Text[^a].`）才暴露它：0.56.0 按
-        // 定义序（fn-b 先、fn-a 后，正文 `Text[^a]` 编号 2），1.2.0 按阅读序
-        // （fn-a 先、fn-b 后，正文 `Text[^a]` 编号 1）。该形状已补入下方断言。
-        // ⚠️ 本地 markdown-it-footnote 的编号序与 0.56.0 一致、与 1.2.0 **相反**
-        // （本地按**定义序**编号——实测本地 `fn1`→`bee`、`fn2`→`see[^b]`，正文
-        // `Text[^a]` 指向 `[^a]` 却显示 `[2]`，编号与定义序一致；不是「引用序」）
-        // → 该形状 remote/local 仍分叉，故**不进** e2e 四维夹具。
+        // （`[^a]: see[^b]` / `[^b]: bee` / 正文 `Text[^a].`）才暴露它。
+        //
+        // ⚠️ **编号序的准确口径**（fix 轮次 4 订正，勿再写成「定义序」）：
+        // 两版都**不是**按「定义在源码里的先后」编号，而是按**首次引用遭遇顺序**
+        // ——即「正文/定义体里第一次出现 `[^x]` 引用的那个 x 拿到 1 号」。
+        //   · 0.56.0：`find_footnote_references` 按 AST 遍历序给引用分配 ix
+        //     （comrak 0.56.0 src/parser/mod.rs），定义体里的引用与正文引用
+        //     混在同一次遍历里按遇见的先后分配。
+        //   · 1.2.0：`number_footnote_references`（comrak 1.2.0
+        //     src/parser/mod.rs）分两趟——先按**正文**阅读序排 `order`，再回头
+        //     展开各定义体里的引用（上游 CHANGELOG：「references inside
+        //     definitions are numbered after the references thereto」）。
+        // **决定性反例**（定义序为 a→b、正文依次引用 b、a）：本地与两版 comrak
+        // **都**给 b→1、a→2——若按「定义序」应给 a→1、b→2。故「定义序」这个标签
+        // 对本地**不成立**；本地实为「首次引用遭遇序」。
+        //   · 本地 markdown-it-footnote：`footnote_ref` 内联规则在**首次遇到**
+        //     某个 label 引用时把它压入 `env.footnotes.list` 并分配下标——与
+        //     0.56.0 同为「首次引用遭遇序」，故本地 ≡ 0.56.0。
+        //   · 上游那个形状（`[^a]: see[^b]` / `[^b]: bee` / 正文 `Text[^a].`）：
+        //     本地 `fn1`→`bee`（b 先遭遇）、`fn2`→`see[^b]`，正文 `Text[^a]`
+        //     指向 `[^a]` 却显示 `[2]`；0.56.0 同（b→1、a→2）；1.2.0 相反
+        //     （a→1、b→2，正文编号 1）→ 该形状 remote/local **仍分叉**，
+        //     故**不进** e2e 四维夹具。
+        //
+        // ⚠️ 另注：源码里 `[^a]` 的**定义**在前、在前的是 `[^b]` 的**引用**
+        // （不是「`[^b]` 的定义在前」）——措辞订正见 fix 轮次 4。
         assert_eq!(
             render("[^a]: see[^b]\n[^b]: bee\n\nText[^a].\n", false),
             concat!(
@@ -561,6 +581,12 @@ mod tests {
             )
         );
         // 同一条 bullet 的另一被改变体：「只有空格的行」也不再结束定义（顶层）
+        // ⚠️ **本条不是上游自带 example**（上游 footnotes.md 的 36 条 example 中
+        // 无「只有空格的行」的顶层形态——上游 ex16 只覆盖**容器内**的形态，见上方
+        // 断言）→ 它是**自选变体**，不是「上游被改变体」的覆盖缺口：同一条上游
+        // bullet 已被 ex16（容器内形态）覆盖。保留本断言的理由：实测两版对该顶层
+        // 变体**确有差异**（0.56.0 让空格行结束定义 → 第二段退化为 <pre><code>；
+        // 1.2.0 不结束 → 第二段成为该定义的第二段），断言有效且能守住这一位。
         assert_eq!(
             render("见[^d]\n\n[^d]: 第一段\n   \n    第二段\n", false),
             concat!(
@@ -844,9 +870,32 @@ mod tests {
             ),
         ),
         ];
+        // ⚠️ **不逐条 panic**：裸 `assert_eq!` 在循环里遇到首个不匹配即 panic，
+        // 该轮**后续 24 行不再求值** → 一处写错会掩盖其余（fix 轮次 4 评审 Minor 5）。
+        // 故改为**先收集全部 mismatch、再统一失败**：一行不匹配时，其余 24 行仍
+        // 全部求值，失败信息里逐条列出所有不符的 (name, 实际, 期望)。
+        //
+        // 取舍说明（为何不用「逐条 #[test]」）：逐条 `#[test]` 需要把 25 条数据
+        // 拆成 25 个独立测试函数（宏或手写），会让「25 条同属一次穷尽扫描」的
+        // 语义散开、也让报告里的「一条测试覆盖 25 条」这一口径失真；而
+        // 「收集全部 mismatch 再统一失败」保留了单一测试单元 + 单一数据表，
+        // 同时达到评审要求的「一处写错不掩盖其余」。
+        let mut mismatches: Vec<String> = Vec::new();
         for (name, src, expected) in CASES {
-            assert_eq!(render(src, false), *expected, "{name}");
+            let actual = render(src, false);
+            if actual != *expected {
+                mismatches.push(format!(
+                    "{name}:\n  expected: {expected:?}\n  actual:   {actual:?}"
+                ));
+            }
         }
+        assert!(
+            mismatches.is_empty(),
+            "{} / {} 条上游 example 形状的全串基线不匹配：\n{}",
+            mismatches.len(),
+            CASES.len(),
+            mismatches.join("\n")
+        );
     }
 
     #[test]

@@ -577,8 +577,11 @@ test(
       await expect(md.locator('dl pre code')).toHaveCount(1);
       // 含实体的邮箱不再自动链接（v1.0.0-rc.2）
       await expect(md.locator('a[href^="mailto:"]')).toHaveCount(0);
-      // 删除线分隔符不匹配不再中断行内处理 → 强调照常解析
-      await expect(md.locator('p em')).toHaveCount(1);
+      // 删除线分隔符不匹配不再中断行内处理 → 强调照常解析。
+      // 计数 2 = ① `~~a~ *b*` 的段落 1 个（<p>~~a~ <em>b</em></p>）
+      //        + ② `- [x]*foo*` 1 个（该列表项与相邻项之间有空行 → loose list
+      //          → 项内容被 <p> 包裹 → <li><p>[x]<em>foo</em></p></li>）
+      await expect(md.locator('p em')).toHaveCount(2);
       fingerprints.push(await readMarkdownFingerprint(page));
       await page.close();
     }
