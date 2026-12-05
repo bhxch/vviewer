@@ -37,7 +37,9 @@ vviewer 的**出站 HTTPS**（kroki 图渲染转发、kroki 上游、S3/WebDAV �
   指定一份可用的 CA bundle。
 
 两条路径落到**同一句** stderr（服务侧不区分「没装」与「装了但库为空」——根因都表现为
-「加载不到任何信任锚」）。kroki 侧的形态（**展开 source 链**，含内层根因）：
+「加载不到任何信任锚」）。**两处的形态不同，但都展开 source 链**（含内层根因）：
+
+kroki 侧（冠「TLS 信任源初始化失败」根因提示）：
 
 ```
 error: kroki http client init: TLS 信任源初始化失败（reqwest 0.13 起 TLS 信任源为系统信任库；
@@ -45,7 +47,18 @@ error: kroki http client init: TLS 信任源初始化失败（reqwest 0.13 起 T
 SSL_CERT_FILE 指定 CA bundle）：builder error ← unexpected error: No CA certificates were loaded from the system
 ```
 
-**storage 侧（静态挂载的 S3/WebDAV）的形态**：见下方「两处形态」段。
+storage 侧（静态挂载的 S3/WebDAV，冠 `http transport init:` 前缀）：
+
+```
+error: http transport init: http client build: builder error ← unexpected error: No CA certificates were loaded from the system
+```
+
+**两处的差异只是前缀与提示语**（kroki 侧多一句「装 ca-certificates / 设 SSL_CERT_FILE」
+的根因提示，storage 侧无）——**展开形态同款**（`顶层 ← 内层根因`，共用同一个展开
+helper）。此前 storage 侧**不展开** source 链（只印顶层笼统的 "builder error"、
+看不到内层根因），与 kroki 侧不一致；收口档 B-2 已把两处统一为同一展开实现。
+注意：带静态挂载的部署里 **storage 侧先失败**（挂载装配早于 kroki 装配），故先看到
+的是 storage 那一行。
 
 用自签证书或内部 CA 的部署（如内网 kroki 上游、私有 S3 端点），把根证书装进系统
 信任库即可（`/usr/local/share/ca-certificates/` 下放 `.crt` 后执行

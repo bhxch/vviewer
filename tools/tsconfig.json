@@ -1,0 +1,37 @@
+{
+  // tools/ 的独立类型检查工程（收口档 B-5）。
+  // 此前仓库 typecheck 门禁只跑 packages/* + apps/vscode + apps/web，**不覆盖 tools/**——
+  // tools/ 下的类型缺陷（如 tools/grammar-builder/test/build.test.ts 的
+  // `selection: string[]` vs build.mjs 的 `selection?: string`）永远不会被发现。
+  // 本工程把 tools/ 纳入类型检查面；**既有**类型错误不由本工程当场修（改动前就存在），
+  // 而是由 tools/check-tools-typecheck.mjs 按基线快照豁免（与
+  // tools/e2e-scenario-id-guard 的 baseline.json 同款：基线外新增即红）。
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    // 本工程只做检查面（不产声明/产物），故关掉 base 的 declaration/sourceMap。
+    "noEmit": true,
+    "declaration": false,
+    "sourceMap": false,
+    // **allowJs：必开**（否则本工程形同虚设）。tools/ 的被测实现体是 .mjs
+    // （build.mjs、check-*.mjs 等），不开 allowJs 时 TS7016「找不到 .mjs 的类型
+    // 声明」把该 import 打成 `any` ——**调用点的实参类型被彻底抹掉**，
+    // 台账点名的 `selection: string[]` vs `selection?: string` 不匹配即**测不出来**
+    // （实测：不开 allowJs 时 TS2345 计数 0，开后 3）。开 allowJs 后 .mjs 的
+    // **实现体**参与类型推导（checkJs 仍关，故 .mjs **自身**不报错），调用点的
+    // 实参/返回类型才真正被检查。
+    "allowJs": true
+  },
+  // 全量 tools/**\/*.ts（含各工具的 test/ 与 vitest-stubs）；排除项见 exclude。
+  "include": ["**/*.ts"],
+  "exclude": [
+    // 生成物：上游 grammar 源树（自带 node_modules 与独立 tsconfig，不属本仓类型面）
+    "grammar-builder/out/**",
+    // lint 自检样例：tools/lint-selfcheck/lint-fixtures/ 是**刻意写坏**的
+    // eslint 必命中/合法样例（引用不存在的 ./i18n/index.svelte 等，见 eslint.config.js
+    // 的 globalIgnores 注释与 tools/lint-selfcheck/test/lint-config.test.ts 的说明）——
+    // 它们由 eslint --no-ignore 驱动扫描，不是可编译的仓内源码，故不入类型面
+    // （与 eslint 侧的同款排除保持一致）。
+    "lint-selfcheck/lint-fixtures/**",
+    "**/node_modules/**"
+  ]
+}

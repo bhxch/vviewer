@@ -5,7 +5,7 @@
 // （url:"…" 键不带引号、cacheName:"vv-grammars-…"）——workbox 升级若改输出格式，
 // 本脚本会误报失败（fail-safe 方向：断言变严不会漏放坏产物）。m7.spec 的
 // caches 断言（precache 名 + 条目数，走真实 Cache API）作运行期兜底。
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const build = fileURLToPath(new URL('../build/', import.meta.url));
@@ -45,6 +45,48 @@ const precacheUrls = [...sw.matchAll(/url:"([^"]+)"/g)].map((m) => m[1]);
 if (precacheUrls.length <= 10) {
   fail(`工作箱 precache 条目应 > 10，实际 ${precacheUrls.length}`);
 }
+// B-1：precache **字节总量**闸。此前 precache 侧只有「条目数 > 10」与 workbox 的
+// 单文件 2MiB 上限，**无总量闸**——而 tools/diagram-budget.mjs 只统计
+// `diagram-engines*` / `git-engine*` 前缀的 chunk，其余进 precache 的 chunk
+// （含 pako 3 的独立 chunk BDC_IGj3.js，25,460 B）**不被任何字节门计入**：
+// 逐个都低于单文件上限，合起来却可无界膨胀。本条按 precache 清单逐条 stat
+// 产物求和（清单 URL 相对 build 根），断总量上限。
+//
+// 阈值口径：按**现状留足余量**定（不拍贴着现状的数）——现状 12.02MiB
+// （184 条），阈值 20MiB，余量约 1.66×。放宽理由：precache 是离线首装的
+// 实际下载量，膨胀直接抬升用户首次离线可用成本；但门禁也不该因常规依赖
+// 抖动（几个 chunk 换 hash）就红，故留约 2/3 余量。**不得放宽门禁**——
+// 真超限即处置 precache 闭包（补 globIgnores）或减依赖。
+const PRECACHE_TOTAL_BUDGET_BYTES = 20 * 1024 * 1024;
+// 清单 URL 相对 build 根（workbox 产物形如 "index.html" / "_app/immutable/..."）；
+// 以 '/' 开头者去掉前导斜杠（子路径托管 VV_BASE_PATH 下清单 URL 仍相对 sw.js 所在根）。
+const precacheSizes = precacheUrls.map((u) => {
+  const rel = u.replace(/^\/+/, '');
+  const file = `${build}/${rel}`;
+  if (!existsSync(file)) return { url: u, size: 0, missing: true };
+  return { url: u, size: statSync(file).size, missing: false };
+});
+const missingPrecache = precacheSizes.filter((e) => e.missing);
+if (missingPrecache.length > 0) {
+  // 清单条目在产物面上不存在 = 清单与产物不同步（workbox 装的 URL 取不到），
+  // 比总量超限更严重：离线取该资源直接 404。
+  fail(
+    `precache 清单有 ${missingPrecache.length} 条在产物面上不存在：\n` +
+      missingPrecache.slice(0, 5).map((e) => `  ${e.url}`).join('\n')
+  );
+}
+const precacheTotalBytes = precacheSizes.reduce((sum, e) => sum + e.size, 0);
+const mib = (n) => (n / 1024 / 1024).toFixed(2);
+if (precacheTotalBytes > PRECACHE_TOTAL_BUDGET_BYTES) {
+  const worst = [...precacheSizes].sort((a, b) => b.size - a.size).slice(0, 10);
+  console.error(
+    `[check-pwa-build] ✗ precache 字节总量 ${mib(precacheTotalBytes)}MiB 超预算 ${mib(PRECACHE_TOTAL_BUDGET_BYTES)}MiB（${precacheUrls.length} 条）`
+  );
+  console.error('  体积降序前 10 条：');
+  for (const e of worst) console.error(`  ${e.url} ${mib(e.size)}MiB`);
+  console.error('处置：收 precache 闭包（vite.config 的 globIgnores）或减依赖——不得放宽门禁。');
+  process.exit(1);
+}
 // BUG-15 硬断言：index.html 必须在 precache（NavigationRoute 的
 // createHandlerBoundToURL 要求），否则 sw.js 求值期抛 non-precached-url，
 // 导航兜底与运行时缓存路由全部静默丢失（离线 reload 落 chrome-error 的根因）
@@ -80,5 +122,5 @@ const revision = sw.match(/cacheName:"vv-grammars-([^"]+)"/)?.[1];
 if (!revision) fail('sw.js 运行时缓存 cacheName 缺少构建修订号');
 
 console.log(
-  `[check-pwa-build] ✓ sw.js + manifest.webmanifest + icons 齐全，precache ${precacheUrls.length} 条，运行时缓存 vv-grammars/vv-queries@${revision} 就位`
+  `[check-pwa-build] ✓ sw.js + manifest.webmanifest + icons 齐全，precache ${precacheUrls.length} 条 / ${mib(precacheTotalBytes)}MiB（预算 ${mib(PRECACHE_TOTAL_BUDGET_BYTES)}MiB），运行时缓存 vv-grammars/vv-queries@${revision} 就位`
 );

@@ -1,0 +1,54 @@
+{
+  "_comment": "tools/ 类型检查的既有错误基线快照。键 = `文件相对路径 :: 错误码`，值 = 该组合的错误条数。基线内条目只报告不判红；基线外的新增（或同键条数上升）即红。既有错误**不在**收口批次内清偿——清单与裁决见批次 closeout-report.md。重采：node tools/check-tools-typecheck.mjs baseline",
+  "project": "tools/tsconfig.json",
+  "entries": {
+    "tools/check-build-panic-msg/test/check-build-panic-msg.test.ts :: TS2532": {
+      "count": 7
+    },
+    "tools/check-foreign-deps/test/check-foreign-deps.test.ts :: TS2339": {
+      "count": 1
+    },
+    "tools/check-foreign-deps/test/check-foreign-deps.test.ts :: TS7053": {
+      "count": 2
+    },
+    "tools/check-workflow-schema/test/check-workflow-schema.test.ts :: TS2532": {
+      "count": 4
+    },
+    "tools/e2e-scenario-id-guard/test/e2e-scenario-id-guard.test.ts :: TS7053": {
+      "count": 1
+    },
+    "tools/grammar-builder/test/build.test.ts :: TS2322": {
+      "count": 5
+    },
+    "tools/grammar-builder/test/build.test.ts :: TS2345": {
+      "count": 3
+    },
+    "tools/grammar-builder/test/build.test.ts :: TS2352": {
+      "count": 2
+    },
+    "tools/grammar-builder/test/build.test.ts :: TS2353": {
+      "count": 2
+    },
+    "tools/grammar-builder/test/gen-sources.test.ts :: TS2322": {
+      "count": 10
+    },
+    "tools/grammar-builder/test/gen-sources.test.ts :: TS2339": {
+      "count": 2
+    },
+    "tools/grammar-builder/test/gen-sources.test.ts :: TS2532": {
+      "count": 6
+    },
+    "tools/grammar-builder/test/gen-sources.test.ts :: TS2538": {
+      "count": 7
+    },
+    "tools/grammar-builder/test/gen-sources.test.ts :: TS2769": {
+      "count": 1
+    },
+    "tools/grammar-builder/test/gen-sources.test.ts :: TS7053": {
+      "count": 7
+    },
+    "tools/grammar-builder/test/pack-npm.test.ts :: TS2532": {
+      "count": 11
+    }
+  }
+}

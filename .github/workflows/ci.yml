@@ -239,6 +239,48 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  worker-wasm:
+    name: worker（wasm32 构建 + 体积门禁）
+    runs-on: ubuntu-latest
+    # 收口档 B-3：此前 CI **无 worker 的 wasm32 构建覆盖**——worker crate 的
+    # wasm32 编译面只在 tag 触发的 deploy-worker.yml 里经 `npx wrangler deploy
+    # --dry-run` 间接跑到（且该 workflow 由 PUBLISH_GATE 变量把关，默认关）。
+    # 故 worker 的 wasm32 编译破坏在 PR 阶段**恒无门禁**。
+    #
+    # 本 job 补两条门：
+    #   ① wasm32 构建（`cargo build -p vviewer-worker --target wasm32-unknown-unknown`）
+    #      ——worker crate 以 default-features = false 进 core/storage，native 面
+    #      （compute/reqwest）整域裁剪，故**不需要 grammar 源**（core 的 build.rs
+    #      在非 native 形态直接 return），无需 setup-grammars 步。
+    #   ② worker 体积门（tools/worker-budget.mjs，<5MB）——本批 worker 0.9.0 新增
+    #      observability 模块使 wasm 略增（实测 0.90MB → 0.97MB，余量仍 ≈5.2×），
+    #      该门此前仅在 deploy-worker.yml 的发布链里跑（同样受 PUBLISH_GATE 关）。
+    #
+    # 体积门需要 worker-build 产物（wasm+js），故本 job 装 worker-build 并构建：
+    # `cargo install worker-build` 会拉 crates.io 索引（CI 有网）；worker-build
+    # 自供给 wasm-opt（binaryen）与 wasm-bindgen（worker-build 0.9 自带供给链）。
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      # ① worker 的 wasm32 构建覆盖（本 job 的主门）
+      - name: worker wasm32 构建
+        run: cargo build --manifest-path server/Cargo.toml -p vviewer-worker --target wasm32-unknown-unknown
+      # ② 体积门：先装 worker-build（版本钉 0.9：worker 0.9.0 要求 worker-build
+      #    >= 0.8.7，但 0.8.7 对 worker 0.9.0 的 [build] command 形态不兼容），
+      #    再构建产物（--release 出 wasm-opt 优化后的 wasm+js），最后跑体积门。
+      - name: 安装 worker-build（0.9.x）
+        run: cargo install worker-build --version "^0.9" --locked
+      - name: 构建 worker 产物（worker-build --release）
+        working-directory: server/worker
+        run: worker-build --release
+      - name: 体积门禁（wasm+js 产物 <5MB）
+        run: node tools/worker-budget.mjs
+
   e2e-prep:
     name: e2e-prep（构建 + 语料 + 生成物 + server 二进制，供分片共享）
     runs-on: ubuntu-latest

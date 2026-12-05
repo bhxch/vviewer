@@ -91,6 +91,26 @@ impl std::fmt::Debug for HttpResponse {
 
 // ---------- ReqwestTransport（native，feature 门控） ----------
 
+/// 展开错误的 **source 链**为「顶层 ← 内层 ← …」的单行文本。
+///
+/// reqwest 顶层 Display 对构造类失败只有笼统的 "builder error"（真因在 source
+/// 链里）——只取顶层文本会让运维看到「不可行动的笼统报错」。本函数是 **storage
+/// 侧与 kroki 侧共用**的唯一展开实现（收口档 B-2：两处此前形态不一致——kroki 侧
+/// 展开、storage 侧不展开，运维排障时看到的东西不同），故两处共用本函数以保证
+/// 形态一致。
+///
+/// 形态锁定（`server/src/routes/kroki.rs` 的同名回归锚）：顶层文本在前、内层根因
+/// 在后，中间以 " ← " 连接。
+pub fn describe_error_chain(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut chain = Vec::new();
+    let mut cur = Some(err);
+    while let Some(e) = cur {
+        chain.push(e.to_string());
+        cur = e.source();
+    }
+    chain.join(" ← ")
+}
+
 /// [`HttpTransport`] 的 native 实现（reqwest + rustls）：wasm 侧以
 /// `default-features = false` 构建本 crate 裁掉本实现，仅复用 trait。
 #[cfg(feature = "native")]
@@ -103,7 +123,10 @@ impl ReqwestTransport {
     pub fn new() -> Result<Self, StorageError> {
         let client = reqwest::Client::builder()
             .build()
-            .map_err(|e| StorageError::other(format!("http client build: {e}")))?;
+            // 展开 source 链（与 kroki 侧共用 describe_error_chain）：顶层
+            // "builder error" 笼统，真因（系统 CA 证书库缺失/为空/加载失败）在
+            // 链里——不展开则运维只看到不可行动的笼统文本。
+            .map_err(|e| StorageError::other(format!("http client build: {}", describe_error_chain(&e))))?;
         Ok(Self { client })
     }
 }
@@ -249,6 +272,47 @@ pub fn http_response(status: u16, headers: &[(&str, &str)], body: impl Into<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **链展开形态**的回归锁（收口档 B-2）：storage 侧此前只取 reqwest 顶层
+    /// Display（笼统的 "builder error"），不展开 source 链 → 运维只看到不可行动
+    /// 的笼统文本。本条锁「顶层 ← 内层」的展开形态（与 kroki 侧共用同一 helper，
+    /// 两处形态一致）。
+    #[test]
+    fn describe_error_chain_expands_source_chain() {
+        /// 顶层 Display 笼统、source 链里是真因的错误形态（复刻 reqwest 的
+        /// `Error::new(Kind::Builder, Some(cause))`）。
+        #[derive(Debug)]
+        struct ChainedError {
+            top: String,
+            inner: std::io::Error,
+        }
+        impl std::fmt::Display for ChainedError {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(&self.top)
+            }
+        }
+        impl std::error::Error for ChainedError {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.inner)
+            }
+        }
+
+        let err = ChainedError {
+            top: "builder error".to_string(),
+            inner: std::io::Error::other("No CA certificates were loaded from the system"),
+        };
+        let chain = describe_error_chain(&err);
+        // 顶层笼统文本与内层根因**同时**在串里（退化到只取顶层即红）
+        assert!(chain.contains("builder error"), "{chain}");
+        assert!(chain.contains("No CA certificates were loaded from the system"), "{chain}");
+        // 顺序：顶层在前、内层在后，中间以 " ← " 连接（展开的方向不可反）
+        let top = chain.find("builder error").expect("顶层文本在位");
+        let root = chain
+            .find("No CA certificates were loaded from the system")
+            .expect("根因在位");
+        assert!(top < root, "顶层应在前：{chain}");
+        assert!(chain[top..root].contains(" ← "), "顶层与根因之间应有展开连接符：{chain}");
+    }
 
     /// 谓词大小写不敏感；"*" 通配；按注册序取首个命中。
     #[tokio::test]

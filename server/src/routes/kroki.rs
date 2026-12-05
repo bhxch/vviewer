@@ -100,18 +100,16 @@ impl vviewer_core::kroki::KrokiHttp for UnavailableKrokiHttp {
 /// system")` 一类）。此函数展开整条 source 链，并冠以「系统 CA 证书库」根因
 /// 提示，使启动期错误面能看出是**信任库/证书加载**问题，而非泛泛的构建失败
 /// （部署侧对策：镜像装 `ca-certificates`，或用 `SSL_CERT_FILE` 指定 CA bundle）。
+///
+/// 展开动作**委派** storage 侧的 [`vviewer_storage::transport::describe_error_chain`]
+/// ——收口档 B-2：kroki 侧与 storage 侧此前形态不一致（此处展开、storage 侧不展开），
+/// 运维排障时看到的东西不同；两处现共用同一个展开函数，形态一致。
 fn describe_client_build_error(err: &(dyn std::error::Error + 'static)) -> String {
-    let mut chain = Vec::new();
-    let mut cur = Some(err);
-    while let Some(e) = cur {
-        chain.push(e.to_string());
-        cur = e.source();
-    }
     format!(
         "TLS 信任源初始化失败（reqwest 0.13 起 TLS 信任源为系统信任库；常见根因为系统 \
          CA 证书库缺失/为空/加载失败——运行镜像需安装 ca-certificates，或用 SSL_CERT_FILE \
          指定 CA bundle）：{}",
-        chain.join(" ← ")
+        vviewer_storage::transport::describe_error_chain(err)
     )
 }
 
