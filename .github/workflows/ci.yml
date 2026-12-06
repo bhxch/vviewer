@@ -251,7 +251,18 @@ jobs:
     #   ① wasm32 构建（`cargo build -p vviewer-worker --target wasm32-unknown-unknown`）
     #      ——worker crate 以 default-features = false 进 core/storage，native 面
     #      （compute/reqwest）整域裁剪，故**不需要 grammar 源**（core 的 build.rs
-    #      在非 native 形态直接 return），无需 setup-grammars 步。
+    #      在非 native 形态直接 return）；
+    #      但**仍需要 languages.json**——这是与 grammar 源**不同类**的依赖，不得
+    #      与「不需要 grammar 源」混为一谈：
+    #        · grammar 源 = build.rs 的编译期输入，**受 native feature 门控**
+    #          （非 native 形态直接 return）→ worker 形态确实不需要；
+    #        · languages.json = core 的 detect 模块（`pub mod detect`，**不受任何
+    #          feature 门控**）以 `include_str!` 在**编译期**内嵌的语言清单
+    #          （server/core/src/detect.rs:19）→ **编译期**依赖，与 feature 无关。
+    #      该文件是**gitignore 的生成物**（.gitignore:43），缺件即编译失败
+    #      （couldn't read `.../languages.json`: No such file or directory）。
+    #      取法与发布链 deploy-worker.yml 逐字同款（pnpm install + setup-grammars），
+    #      见下步注。
     #   ② worker 体积门（tools/worker-budget.mjs，<5MB）——本批 worker 0.9.0 新增
     #      observability 模块使 wasm 略增（实测 0.90MB → 0.97MB，余量仍 ≈5.2×），
     #      该门此前仅在 deploy-worker.yml 的发布链里跑（同样受 PUBLISH_GATE 关）。
@@ -261,6 +272,25 @@ jobs:
     # 自供给 wasm-opt（binaryen）与 wasm-bindgen（worker-build 0.9 自带供给链）。
     steps:
       - uses: actions/checkout@v7
+      # languages.json（detect.rs 编译期内嵌清单，生成物不入库）——取法与发布链
+      # deploy-worker.yml 逐字同款（pnpm install + setup-grammars(languages: lite)）：
+      # setup-grammars 的缓存面含 packages/vviewer-highlight/assets/languages.json，
+      # 键与 vscode job 同款（languages: lite）→ 命中即秒级还原；未命中则
+      # gen-sources 从 helix pin 再生（需联网，与其余 job 同一供给链）。
+      # 注：pnpm install 的 postinstall **不写** languages.json（只写
+      # packages/vviewer-core/src/registry/generated-extensions.ts 占位）——
+      # languages.json 的唯一产出者是 tools/grammar-builder/gen-sources.mjs。
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-grammars
+        with:
+          languages: lite
+      # 在位自检：缺件即在 cargo 步之前红（错误直指生成物缺失，而不是让 cargo 报
+      # include_str! 的 os error 2）
+      - name: languages.json 在位自检（detect.rs 编译期内嵌清单）
+        run: test -f packages/vviewer-highlight/assets/languages.json
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
