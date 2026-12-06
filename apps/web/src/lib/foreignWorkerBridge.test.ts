@@ -101,4 +101,19 @@ describe('ForeignBridgedWorker', () => {
     expect(sentOf(w)).toEqual(['direct']);
     expect(blobs).toHaveLength(0);
   });
+
+  // 2026-12-06（@file-viewer/pptx 3.3.7 回归修复）：上游 @file-viewer/pptx 的
+  // `dist/module-worker.js` 自包「静态 import 跨源脚本」的 blob 引导体（外来 blob），
+  // 其模块图含被导入模块 → 浏览器自带排队语义（消息不会早于 CDN 脚本求值投递），
+  // 且不发本桥的就绪标记 → 旧判据（blob: 前缀 + module）会把外来 blob 判为
+  // 「已桥接」而缓冲首帧 → 首帧永被吞 → foreign 演示文稿渲染挂死（卡在
+  // 「Parsing PPTX...」，幻灯片与错误卡均不出现）。
+  it('外来 blob 引导体（上游自包）零缓冲：首帧直通，等浏览器模块图排队语义', () => {
+    const Bridged = install();
+    const upstreamBlob = `blob:${location.origin}/upstream-1`;
+    const w = new Bridged(upstreamBlob, { type: 'module' });
+    w.postMessage('first-frame');
+    expect(sentOf(w)).toEqual(['first-frame']);
+    expect(blobs).toHaveLength(0); // 外来 blob 不经本桥引导体
+  });
 });

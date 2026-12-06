@@ -33,6 +33,24 @@
 /** 已包装标记（防测试/热更下的二次包装叠加） */
 const BRIDGED = '__vvForeignWorkerBridged';
 
+/** 本桥**自建**的引导体 blob URL 集（缓冲只对本集生效）。
+ *
+ * 2026-12-06（@file-viewer/pptx 3.3.7 回归修复）：缓冲的必要性**只对本桥自建的
+ * 引导体成立**——本桥的引导体用**动态** `import()` 拉 CDN 脚本，动态 import 不在
+ * worker 的模块图内 → blob 模块求值完成（worker 就绪、浏览器开始投递消息）时
+ * CDN 脚本的 `self.onmessage` 尚未挂 → 首帧必丢 → 故须等就绪标记再放行。
+ *
+ * 而**外来** blob（如 @file-viewer/pptx 3.3.7 的 `dist/module-worker.js` 自包的
+ * `import "<CDN 绝对地址>"` 引导体）用**静态** import——被导入模块**属于 worker 的
+ * 模块图** → 浏览器在模块图求值完成前**自带排队语义**（消息不会早于 CDN 脚本
+ * 求值投递）→ 无需本桥缓冲。
+ *
+ * 旧判据 `blob: 前缀 + module` 会把外来 blob 一并判为「已桥接」→ 缓冲首帧并等
+ * **永不到来的就绪标记**（外来引导体不发本桥的标记）→ 首帧被吞 → 渲染 promise
+ * 永不落定（foreign 演示文稿引擎卡在「Parsing PPTX...」，错误卡与幻灯片均不出现）。
+ * 故判据收紧为「本桥自建 blob 集命中」。 */
+const bridgedBlobUrls = new Set<string>();
+
 /** 引导体→主线程的就绪标记（postMessage 数据形状；CDP 端标记仅作 flush 信号） */
 const READY_MARKER = '__vvForeignWorkerBridgeReady';
 
@@ -82,13 +100,17 @@ function bridgeWorkerUrl(url: string | URL, kind: 'module' | 'classic'): string 
   if (parsed.origin === location.origin) return url; // 同源直通
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return url; // blob:/data: 等原样
   if (kind === 'module') {
-    return URL.createObjectURL(new Blob([moduleBootstrap(parsed.href)], { type: 'text/javascript' }));
+    const blobUrl = URL.createObjectURL(new Blob([moduleBootstrap(parsed.href)], { type: 'text/javascript' }));
+    bridgedBlobUrls.add(blobUrl);
+    return blobUrl;
   }
   // classic 备案：importScripts 引导（CDN 脚本内相对 importScripts 以 blob 为基会
   // 失基——@file-viewer 全族均为 module 构造，此路径现网不可达）
-  return URL.createObjectURL(
+  const blobUrl = URL.createObjectURL(
     new Blob([`importScripts(${JSON.stringify(parsed.href)});`], { type: 'text/javascript' })
   );
+  bridgedBlobUrls.add(blobUrl);
+  return blobUrl;
 }
 
 export function installForeignWorkerBridge(): void {
@@ -104,11 +126,14 @@ export function installForeignWorkerBridge(): void {
       const kind = options?.type === 'module' ? 'module' : 'classic';
       const bridged = bridgeWorkerUrl(url, kind);
       super(bridged, options);
-      // 缓冲仅对「实际被桥」的 module worker 生效（跨域 → blob 引导 → 等就绪标记）；
-      // 同源直通与 classic 引导零缓冲——同源 worker 不经引导体，就绪标记永不到来，
-      // 缓冲会把首请求吞掉（FO2-02 binary.worker 实证：hex 解析挂死、状态栏清空）
+      // 缓冲仅对「**本桥自建引导体**」的 module worker 生效（跨域 → blob 引导 → 等
+      // 就绪标记）；同源直通、classic 引导与**外来 blob**（上游 @file-viewer/pptx
+      // 3.3.7 `dist/module-worker.js` 自包的静态 import 引导体）零缓冲——外来 blob
+      // 的模块图含被导入模块，浏览器自带排队语义（消息不会早于 CDN 脚本求值投递），
+      // 而其就绪标记永不到来，缓冲会把首请求吞掉（同源 worker 不经引导体同理，
+      // FO2-02 binary.worker 实证：hex 解析挂死、状态栏清空）。
       const isBridged =
-        typeof bridged === 'string' && bridged.startsWith('blob:') && kind === 'module';
+        typeof bridged === 'string' && bridgedBlobUrls.has(bridged) && kind === 'module';
       this.__ready = !isBridged;
       if (this.__ready) return;
       // 就绪标记拦截（本监听先于页面任何监听注册，stopImmediatePropagation 即对
