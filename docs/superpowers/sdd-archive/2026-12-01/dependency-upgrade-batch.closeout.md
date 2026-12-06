@@ -506,16 +506,25 @@ FO2-04 由 `:268:3` → `:270:3`，FO-04 由 `:219:3` → `:220:3`）。
    清偿路径三选一见 §2。
 2. **`npx wrangler deploy --dry-run --outdir=build` 在本机失败**（wrangler 报
    「Refusing to overwrite input file "build/index.js"」）——本机 wrangler 4.171.0 与
-   worker-build 0.9.0 的 outdir 形态冲突，**非本批引入**（worker-build 直跑正常）。
+   worker-build 0.9.0 的 outdir 形态冲突，**未取证，推测非本批引入**（worker-build 直跑正常；
+   但**缺对照物证**：既无「同样形态在 worker-build 0.8.7 上不报同错」的复跑记录，也无
+   历史成功日志，故「非本批引入」只是推测而非已证事实）。
    `deploy-worker.yml` 走的是这条形态 → **该 workflow 的构建步在本机不可跑**；
-   本批**未改**（超范围），登记待下一批裁决（候选：wrangler 侧改 `--outdir`、
-   或 `worker-build` 侧改 `--out-dir`）。
+   本批**未改**（超范围），登记待下一批裁决。**可立即执行的下一步（与依赖升级无关，
+   是独立小修）**：把 `deploy-worker.yml` 的 `--outdir` 与 `wrangler.toml` 的 `[build]`
+   输出目录**错开**（或改用 `worker-build --out-dir`）——两处输出目录撞在同一目录才触发
+   wrangler 的「Refusing to overwrite input file」。
 3. **A-24 与台账不符**（§1 A-24）：台账称 lockfile「实为 24 增 24 删」，实测恒为
    **23/23**（三法互证），且台账自身给出的「46 行变更」= 23+23 → 台账该条**数字有误**，
    报告原值 23 是对的。本次只补出处、未改数字。
 4. **`docs/deploy.md` 的 storage 侧 stderr 样例**是按代码路径推导的形态（`http transport
    init: http client build: builder error ← unexpected error: …`）——**未经本机实跑复现**
    （复现需制造「系统 CA 库为空」的环境态）。kroki 侧的样例是实测抄录的。
+   → **【已消解】（2026-12-06 整批评审 I-1）**：本条的事实前提已被**本机实跑复现**取代——
+   把 `SSL_CERT_FILE`/`SSL_CERT_DIR` 指向**不存在**的路径即可制造「加载不到任何信任锚」
+   的环境态（无需清空系统 CA 库）：kroki 侧与 storage 侧**两条 stderr 逐字复现**（与
+   `docs/deploy.md` 所记样例逐字相同）、**退出码均为 2**。`docs/deploy.md` 已补「已实测复现」
+   标注（2026-12-06），本条**不再作为遗留疑虑**。
 5. **`build:vscode` 体积门在本机恒红**（C-3）——预存在环境口径差，按任务书不追修；本机
    无法验证 CI 的 `languages: lite` 形态是否仍绿。
 6. **`.superpowers/` 下的任务报告不入版本控制**（台账档 C 第 36 条）——A-21…A-26 的报告

@@ -15,6 +15,20 @@ PlantUML 官方服务器 URL 编码。自 render-text markdown 管线迁出的�
 - 全部第三方引擎为动态 import（mermaid/@viz-js/viz/nomnoml/katex/pako 惰性加载），
   对消费方主 bundle 零增量。
 
+## pako 类型面（树内 `@types/pako` 与 pako 3 自带类型并存）
+
+- 本包自用 **pako 3**（`package.json` 的 `pako: ^3.0.3`），其**自带类型**（`pako 3.x` 的
+  `dist/*.d.ts`），本仓**未**声明 `@types/pako` 依赖。
+- 但树内**仍存在 `@types/pako@2.0.4`**——它来自**上游传递依赖**
+  `@file-viewer/renderer-text@3.3.7` 的 `dependencies`（`pnpm-lock.yaml` 的
+  `'@file-viewer/renderer-text@3.3.7'` 条目），**不是**本包的依赖。
+- 因此 pako 3 的自带类型与 pako-2 的 `@types/pako` 声明**在树内并存**。当前**无冲突**
+  （本仓不消费 `@types/pako` 的类型面——本包只 import pako 3 的运行时函数）。
+- **不得**用 `pnpm.overrides` 强压 `@types/pako`：会与上游 `renderer-text@3.3.7` 的 pin
+  冲突，等于**扩大上游传递依赖面**（登记为「上游传递依赖面扩大」的既有面）。
+- 若将来从 `renderer-text` 侧 import pako 类型，需注意拿到的是 **2.x 声明**而运行时是
+  **3.0.3**（二者 API 面不同：pako 3 无 default 导出）。
+
 ## 安装
 
 ```bash

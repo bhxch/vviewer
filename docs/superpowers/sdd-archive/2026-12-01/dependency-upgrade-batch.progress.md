@@ -777,16 +777,35 @@ CMP-05/2 一条用例显式断言它们**；既有 CMP-05 仍只断言 `structur
   `server/Cargo.lock` 只动 comrak 一个包条目 4 行，另两个独立 lock 未碰；桌面壳的 lock
   内无 comrak 条目 → 不存在双版本分裂；`:smile:` 与空标题**同根因**（上游
   `collect_text_append` 只收 Text/Code/Math，`NodeValue::ShortCode` 无子节点 → 贡献空串）。
-- **评审还纠正了控制器一处**：上游 `is_letter()` 走 Alphabetic 派生属性，前端 `\p{L}`
-  走 General_Category=Letter → U+24B6「Ⓐ」这类 Other_Alphabetic 字符两端会分叉
-  （既有面，不影响任何现实空-slug 触发点）。
+- **评审还纠正了控制器一处**（**2026-12-06 整批评审 I-3 再订正：此处原描述与事实不符，
+  机制实为 Unicode 表版本差**）：上游 comrak 的字母判定走
+  `finl_unicode::categories::CharacterCategories::is_letter`——**就是 General_Category=L**
+  （`comrak-1.2.0/src/html/anchorizer.rs:52`，0.56.0 同款），与前端 `\p{L}` **同源**，
+  **不存在**「Alphabetic 派生属性 vs General_Category」的属性差异；原举例的 U+24B6「Ⓐ」
+  实测**两端一致**（JS 侧 `GC=So` 非 Letter → 两端都剔除），**不是分叉样例**。
+  真正的分叉机制是**两套 Unicode 表的版本差**：`finl_unicode` 1.5.x 的表为 **Unicode 18.0**，
+  前端 V8/ICU（Node 26.14.0 / ICU 78.3）为 **Unicode 17.0** → **当前 5 个码位分叉**
+  （U+0558/058B/058C/05C8/05C9，在 Unicode 18.0 才被赋予 Letter/Mark 语义，17.0 侧仍是
+  未分配码位 → 前端 `\p{L}`/`\p{M}` 两侧判定不一）。**该分叉集在 comrak 0.56.0 与 1.2.0
+  之间逐项相同**（新增 0 / 移除 0，两版同用 finl 1.5.x 表）→ 结论「**既有面、本批未加重**」
+  成立；**可判定触发条件：升级任一侧的 Unicode 数据源（finl_unicode / V8·ICU）时须重跑分叉
+  扫描**。
 - 实现者同时登记了一项**既有 D8 分歧**（与本次升级无关）：本地引擎不装 emoji 短码插件
   → `# :smile:` 本地出字面（id `user-content-smile`）而远程出 `😄`（id `user-content--1`）
   → CMP-05/2 夹具刻意不含 shortcode；此项**登记留待收口**，不在本任务修。
 - Task 10 minor (deferred)：指纹 `ids` 只覆盖 h1-h4 而 `anchors` 覆盖全部 `a.anchor`，
   与两个锚化器实例的作用域不一致（既有面）→ 收口时**维持**并登记。
+  → **【已消解】（2026-12-06 整批评审 I-2）**：富化侧 `assignHeadingIds` 的 id 赋值范围
+  已放宽到 **h1-h6**（与 comrak 全文单一 Anchorizer 的计序集合对齐），D8 的 `ids` 维度
+  取样范围同步放宽到 h1-h6，夹具补入「h5/h6 + 被 h5 打断计序的重名标题」样本。
 - Task 10 minor (deferred)：字母白名单的 Alphabetic vs General_Category 理论偏差
   （既有面）→ 收口时**维持**并登记。
+  → **【已订正】（2026-12-06 整批评审 I-3）**：机制描述与事实不符——上游
+  `finl_unicode::CharacterCategories::is_letter` **就是 General_Category=L**，与前端
+  `\p{L}` 同源；真因是**两套 Unicode 表版本差**（finl 1.5.x = Unicode 18.0 vs V8/ICU 78.3 =
+  Unicode 17.0 → **5 个码位**分叉：U+0558/058B/058C/05C8/05C9），且 0.56.0 与 1.2.0 的分叉集
+  **逐项相同** → 「**既有面、本批未加重**」结论**维持**（经 2752 码位扫描核实）；
+  **可判定触发条件：升级任一侧的 Unicode 数据源时须重跑分叉扫描**。
 
 ### Task 10 的 e2e 证据（实现者补齐）
 
@@ -1901,6 +1920,13 @@ playwright 按 browsers.json 的 revision 精确寻址、缺失即硬失败、**
     CA 实际来自 `SSL_CERT_FILE` → 改正。
 14. `docs/deploy.md`：storage 侧 `http transport init: builder error` **不展开 source 链**，与文中引用的
     kroki 形态不同 → 表述收敛（或**挂 CI**：见档 B）。
+    → **【已消解】（2026-12-06 整批评审 I-1）**：两处已收敛为**同一展开实现**
+    （`vviewer_storage::transport::describe_error_chain`，收口档 B-2），`docs/deploy.md` 的
+    「两处形态」段随之改写；且**两段 stderr 样例均已本机实跑复现**（把 `SSL_CERT_FILE`/
+    `SSL_CERT_DIR` 指向**不存在**的路径即可制造「加载不到任何信任锚」的环境态，无需清空
+    系统 CA 库 → kroki 侧与 storage 侧**两条 stderr 逐字复现**、**退出码均为 2**）→
+    `docs/deploy.md` 已补「已实测复现（2026-12-06）」标注，归档收口报告 §4 #4 同步标为
+    **已消解**。本条**不再是遗留项**。
 15. `.gitignore:66` + `.zcodeignore:22`：仍列旧名 `apps/web/static/tree-sitter.wasm`
     → **已由 Task 13 的 `f9e0d68` 处置**（改名 + 澄清真正排除机制是全局 `*.wasm`）→ **已闭环**。
 16. `docs/e2e/code-highlight-degrade.md:151`、`docs/e2e/pwa-mobile-performance.md`、
@@ -1951,6 +1977,25 @@ playwright 按 browsers.json 的 revision 精确寻址、缺失即硬失败、**
 29. **指纹维度不对称**（`ids` 只覆盖 h1-h4、`anchors` 覆盖全部 `a.anchor`）与**字母白名单偏差**
     （上游 `char::is_letter()` 走 Alphabetic 派生属性 vs 前端 `\p{L}` 走 General_Category=Letter
     → U+24B6「Ⓐ」类字符两端分叉）——均为**既有面**，本批未加重。
+    → **【I-2 已消解 / I-3 已订正】（2026-12-06 整批评审）**：
+    - **指纹维度不对称**已修：富化侧 `assignHeadingIds` 的 id 赋值范围由 h1-h4 **放宽到
+      h1-h6**（与 comrak 全文**单一** Anchorizer 对 h1-h6 一视同仁的计序集合对齐；
+      `comrak-1.2.0/src/html.rs:820`），D8 的 `ids` 维度取样范围同步放宽，夹具补入
+      「h5/h6 + 被 h5 打断计序的重名标题」样本（修前必红、修后逐字相等）。
+    - **字母白名单偏差的机制描述订正**：上游 comrak 用的是
+      `finl_unicode::categories::CharacterCategories::is_letter`——**就是 General_Category=L**
+      （`comrak-1.2.0/src/html/anchorizer.rs:52`；0.56.0 同款），与前端 `\p{L}` **同源**，
+      **不存在**「Alphabetic 派生属性 vs General_Category」的属性差异；原举例 U+24B6「Ⓐ」
+      实测**两端一致**（JS 侧 `GC=So` → 两端都剔除），**不是分叉样例**。真正的分叉机制是
+      **两套 Unicode 表的版本差**：`finl_unicode` 1.5.x 的表为 **Unicode 18.0**，前端
+      V8/ICU（Node 26.14.0 / ICU 78.3）为 **Unicode 17.0** → **5 个码位分叉**
+      （U+0558/058B/058C/05C8/05C9——Unicode 18.0 才赋予 Letter/Mark 语义，17.0 侧仍是
+      未分配码位）。
+    - **结论「既有面、本批未加重」维持**——经 **2752 码位扫描**（U+0000..U+0ABF）核实分叉集
+      恰为 5 个码位，且 **comrak 0.56.0 与 1.2.0 的分叉集逐项相同**（新增 0 / 移除 0，
+      两版同用 finl 1.5.x 表）→ 本批升级**未加重**该面。
+    - **可判定触发条件**：**升级任一侧的 Unicode 数据源（`finl_unicode` / V8·ICU）时须重跑
+      分叉扫描**——两侧表版本差一变，分叉集即变，旧结论不可直接沿用。
 30. **MSRV 被静默抬到 rustc ≥1.88**（sha2 0.11.3）——仓内未声明 `rust-version`、CI 用 stable →
     无破口；事实记入档 A 的第 5 条。
 31. **Task 10 的 15/25 处上游被改变体仍与本地分叉**（脚注域深层不等同构 / 本地 deflist 的 loose

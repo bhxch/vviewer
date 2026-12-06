@@ -6,6 +6,9 @@
 
 ### 扩展面（spec H）
 
+- **最低宿主版本提至 VS Code 1.146**（随 `@types/vscode` 1.146 同步）——`engines.vscode`
+  由 1.90 抬到 `^1.146.0`；这是 vsce 打包门禁的机械后果（`engines.vscode` 的 minor 不得
+  高于 `@types/vscode` 所声明的宿主版本），**非缺陷**，但会拒装在 1.90–1.145 宿主上。
 - 扩展工程骨架：workspace 包 `@bhxch/vviewer-vscode` + esbuild 构建链
   （host CJS / webview ESM code splitting / worker IIFE×2）。
 - Custom editor 注册：`contributes.customEditors`（viewType `vviewer.viewer`）——
