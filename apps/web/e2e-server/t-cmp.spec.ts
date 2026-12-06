@@ -135,6 +135,29 @@ test.beforeAll(async () => {
   writeFileSync(
     join(FIXTURE, 'tcmp-md-desc-heading.md'),
     [
+      // ── I-2 新增样本（h5/h6 的 id 覆盖 + 计序集合一致性）──
+      // 置于夹具**最前**：其一，下面 h1-h4 样本的**前置块上下文**（`## 子标题`
+      // 紧邻首个 dl）保持逐字不变——dl 族对「块前空行 ⇒ item 变 loose」敏感
+      // （0.56.0/1.2.0/本地三方语义各异，见上方「刻意排除」条目），把标题样本
+      // 插在 dl 块**之间**会给 dl 引入无关变量。
+      //   · `###### 六级标题`——**唯一**标题名的 h6：修复前本地富化侧只给 h1-h4
+      //     赋 id → h6 拿不到 id → 其 a.anchor 的 href 指向**不存在的目标**
+      //     （死链），ids 维度取到空串；远程 comrak 是**全文一个** Anchorizer
+      //     （h1-h6 一视同仁，`comrak-1.2.0/src/html.rs:820`）→ 给
+      //     `user-content-六级标题` → 两端 id 序列分叉。
+      //   · `# A` / `##### A` / `# A`——**同名组 + 中间那个 h5**：h5 与 h1 同名时
+      //     参与同一 base 的计序。修复前本地富化侧跳过 h5 → 第三个标题得
+      //     `user-content-a-1`；远程 comrak 全文计序 → `user-content-a-2`
+      //     → 两端 id 序列分叉（引擎侧锚化器本就覆盖 h1-h6，两端**富化侧**的
+      //     计序集合才是分叉源）。
+      '# A',
+      '',
+      '##### A',
+      '',
+      '# A',
+      '',
+      '###### 六级标题',
+      '',
       '# 中文标题',
       '',
       '# 中文标题',
@@ -454,12 +477,17 @@ test('CMP-03/2: 路由矩阵重锚定——原「hljs 兜底·本地」组 rs/go
  * 抓 .vv-markdown 的 DOM 指纹：
  * - structure：tag+类名结构序列（类名排序归一化）
  * - text：空白规范化全文
- * - ids：h1-h4 的 id 属性序列（**D8 的 id 维度**）
+ * - ids：h1-h6 的 id 属性序列（**D8 的 id 维度**）
  * - anchors：标题内 `a.anchor` 的 href 序列（**D8 的 href 维度**）
  *
  * ids/anchors 两维是 2026-12-02 补的：原指纹只比「结构 + 文本」，**不比较 id/href
  * 属性** → 空标题的 id 分叉（远程 comrak 1.2.0 `user-content--1` vs 本地
  * `user-content-`）根本不会让 CMP-05 变红，D8 在 id 维度上实际没被守住。
+ *
+ * **ids 维度的取样范围是 h1-h6（2026-12-06 I-2 修）**：此前取 h1-h4，恰与
+ * 「富化侧只给 h1-h4 赋 id」这一缺陷**同形对齐** → 死链（h5/h6 的 a.anchor
+ * href 指向不存在的目标）落在取样范围外，守卫失效。取样范围须覆盖**两端计序
+ * 集合的全集**（comrak 的 Anchorizer 对 h1-h6 一视同仁）。
  */
 type MdFingerprint = { structure: string[]; text: string; ids: string[]; anchors: string[] };
 
@@ -475,7 +503,7 @@ async function readMarkdownFingerprint(page: Page): Promise<MdFingerprint> {
       return el.tagName.toLowerCase() + cls;
     });
     const text = (root.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const ids = Array.from(root.querySelectorAll('h1,h2,h3,h4')).map((el) => el.id);
+    const ids = Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,h6')).map((el) => el.id);
     const anchors = Array.from(root.querySelectorAll('a.anchor')).map(
       (el) => el.getAttribute('href') ?? ''
     );
@@ -566,9 +594,17 @@ test(
 
       // 关键结构护栏先行（等待渲染管线含 enrich 落定再采指纹）
       const md = page.locator('.vv-markdown');
-      await expect(md.locator('h1')).toHaveCount(3);
+      // h1 计数 5（**I-2 新增样本带来的变化**）：原 3 个（`# 中文标题` ×2 + 空标题）
+      // + 新增的 `# A` ×2 = 5。
+      await expect(md.locator('h1')).toHaveCount(5);
       await expect(md.locator('h2')).toHaveCount(1);
-      await expect(md.locator('a.anchor')).toHaveCount(4);
+      // **I-2 新增样本带来的变化**：h5 ×1（`##### A`）+ h6 ×1（`###### 六级标题`）
+      // ——修复前本地 h5/h6 拿不到 id，其 a.anchor 的 href 指向不存在的目标（死链）。
+      await expect(md.locator('h5')).toHaveCount(1);
+      await expect(md.locator('h6')).toHaveCount(1);
+      // a.anchor 计数 8（**I-2 新增样本带来的变化**）：原 4 个（3×h1 + 1×h2）
+      // + 新增 4 个标题（2×h1 + 1×h5 + 1×h6）= 8。
+      await expect(md.locator('a.anchor')).toHaveCount(8);
       // 描述列表：紧贴形态 + 「`:` 单独成行」形态（后者 0.56.0 走普通段落）
       await expect(md.locator('dl')).toHaveCount(4);
       await expect(md.locator('dl > dt')).toHaveCount(7);
@@ -591,8 +627,19 @@ test(
     expect(fingerprints[1]!.structure).toEqual(fingerprints[0]!.structure);
     expect(fingerprints[1]!.text).toBe(fingerprints[0]!.text);
     // id 维度：重名中文标题 -1 去重 + **空标题 -1 后缀**（comrak 1.2.0 预占空串语义）
+    // + **I-2 新增样本**：h5/h6 也参与计序且必须拿到 id。
+    //
+    // 计序语义（两端同源）：comrak 的 Anchorizer 是**全文一个**、对 h1-h6 一视同仁
+    // （`comrak-1.2.0/src/html.rs:820`），本地富化侧 `assignHeadingIds` 的计序集合
+    // 必须同为 h1-h6——否则同名标题的 -N 后缀两端分叉：
+    //   · `# A` / `##### A` / `# A` → `a` / `a-1` / `a-2`（h5 参与中间的 -1 槽位）
+    //   · `# `（空标题）→ base 空串被 comrak 1.2.0 预占 → `-1` 后缀
     expect(fingerprints[1]!.ids).toEqual(fingerprints[0]!.ids);
     expect(fingerprints[0]!.ids).toEqual([
+      'user-content-a',
+      'user-content-a-1',
+      'user-content-a-2',
+      'user-content-六级标题',
       'user-content-中文标题',
       'user-content-中文标题-1',
       'user-content--1',
@@ -601,6 +648,10 @@ test(
     // href 维度：标题内锚 href 与 heading id 自一致（BUG-39 语义）
     expect(fingerprints[1]!.anchors).toEqual(fingerprints[0]!.anchors);
     expect(fingerprints[0]!.anchors).toEqual([
+      '#user-content-a',
+      '#user-content-a-1',
+      '#user-content-a-2',
+      '#user-content-六级标题',
       '#user-content-中文标题',
       '#user-content-中文标题-1',
       '#user-content--1',

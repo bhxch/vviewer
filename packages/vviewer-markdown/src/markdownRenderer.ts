@@ -309,7 +309,7 @@ export function slugifyHeading(text: string): string {
 }
 
 /**
- * 为 h1-h4 确保元素 id（BUG-39 裁决：双引擎统一 user-content- 前缀命名空间，GitHub
+ * 为 h1-h6 确保元素 id（BUG-39 裁决：双引擎统一 user-content- 前缀命名空间，GitHub
  * 同款）：无 id 的标题生成 `user-content-` + GFM anchorize（comrak Anchorizer 同款
  * 算法与去重序列，与远程 comrak 预填 id、本地引擎锚 href 同一方案）；有 id 的标题
  * （远程 comrak 输出 / 作者 raw HTML）保留原值。used 预置灯箱 overlay id 与全部
@@ -321,14 +321,30 @@ export function slugifyHeading(text: string): string {
  * class="anchor"）的 href 改写为最终 id——内嵌锚 href 与 heading id 自一致由构造
  * 保证（BUG-39「comrak 自产 anchor href 自不一致」的收口点；引擎侧 href 只是
  * 净化前形态）。
+ *
+ * **赋 id 的层级范围必须是 h1-h6（不可只做 h1-h4）**：两端各有一个独立的锚化器实例，
+ * 两侧计序集合必须一致，否则 id 序列分叉——
+ * ① 引擎侧（`packages/vviewer-markdown-engine/src/engine.ts` 的 `installHeadingAnchors`，
+ *    按 `heading_close` 规则逐个标题触发）：对 h1-h6 **全部**标题计序，产出 `a.anchor`
+ *    的 href；comrak 侧同理（`context.anchorizer` 是全文一个 Anchorizer，
+ *    `comrak-1.2.0/src/html.rs:820` 对 h1-h6 一视同仁）。
+ * ② 本函数（富化侧）：只做 h1-h4 时，**本地**渲染出的 h5/h6 拿不到 id（远程 comrak
+ *    自产 id，两端本就不同形）→ 其 `a.anchor` 的 href 或指向**不存在的目标**（标题名
+ *    唯一时，死链）、或**误指别的标题**（与同名标题撞 id 时）；且后续 h1 的 id 后缀与
+ *    两端分叉（`# A` / `##### A` / `# A` 时本地第三个 h1 得 `user-content-a-1`、
+ *    远程得 `user-content-a-2`）。
+ * ③ 故本函数与引擎侧的计序集合必须同为 h1-h6。
+ *
+ * 注：TOC 的层级范围是**产品决定**（`extractToc` 仍取 h1-h4），与本函数的 id 覆盖
+ * 范围无关——两者本就不是同一维度。
  */
 export function assignHeadingIds(root: Document): void {
   const used = new Set<string>([LIGHTBOX_OVERLAY_ID]);
   for (const el of Array.from(root.querySelectorAll('[id]'))) {
-    if (!el.matches('h1, h2, h3, h4')) used.add(el.id);
+    if (!el.matches('h1, h2, h3, h4, h5, h6')) used.add(el.id);
   }
   const anchorizer = new GfmAnchorizer();
-  const headings = Array.from(root.querySelectorAll('h1, h2, h3, h4'));
+  const headings = Array.from(root.querySelectorAll('h1, h2, h3, h4, h5, h6'));
   for (const h of headings) {
     if (h.id) {
       // 预填 id 注册避让集与锚化器（后续生成不与之撞车）
@@ -384,7 +400,13 @@ export function remapHeadingHashLinks(root: Document): void {
   }
 }
 
-/** 从挂载后的 DOM 提取 TOC（h1-h4，文档序；id 由 assignHeadingIds 保证存在） */
+/**
+ * 从挂载后的 DOM 提取 TOC（h1-h4，文档序；id 由 assignHeadingIds 保证存在）。
+ *
+ * TOC 的**层级范围是产品决定**（只取 h1-h4），与 `assignHeadingIds` 的 id 覆盖范围
+ * （h1-h6）不是同一维度——后者是**双引擎一致性**要求（见该函数注释），前者是**产品
+ * 功能范围**要求。故本函数**不得**因 id 覆盖到 h1-h6 而放宽。
+ */
 export function extractToc(scope: ParentNode): TocEntry[] {
   return Array.from(scope.querySelectorAll('h1, h2, h3, h4')).map((h) => ({
     level: Number(h.tagName[1]),
