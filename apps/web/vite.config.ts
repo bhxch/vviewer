@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { cssPresetFontPackExclusions } from './src/lib/fontPresets.ts';
+import { readGitInfo } from './vite.gitInfo.ts';
 
 // 子路径托管（GitHub Pages 项目站点 /<repo>/ 等）：VV_BASE_PATH 注入（如 /vviewer）。
 // 默认空 = 根路径，本地 dev/e2e/自建服务器部署行为不变。同名值供下方 sveltekit()
@@ -36,6 +37,13 @@ const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('./package.json', impo
 const CSS_FONT_PACKS = cssPresetFontPackExclusions();
 
 const BUILD_REVISION = `${pkg.version}-${Math.floor(Date.now() / 60_000).toString(36)}`;
+
+// 构建点 git 身份（关于节构建信息块）：短 hash + HEAD 精确命中的 tag。
+// 环境变量优先（e2e 需固定注入值才能对 tag 行做恒真断言——CI 浅克隆不带 tag 引用）。
+// 探测不可得（无 git / 非仓库）→ 空串，读取层归 null，UI 不渲染构建块。
+const GIT_INFO = readGitInfo(fileURLToPath(new URL('../..', import.meta.url)));
+const BUILD_COMMIT = process.env.VV_BUILD_COMMIT ?? GIT_INFO.commit;
+const BUILD_TAG = process.env.VV_BUILD_TAG ?? GIT_INFO.tag;
 
 // 残余 A8：foreign 资产 env 镜像域（VV_FOREIGN_ASSETS，构建期定型——SW 规则在
 // generateSW 阶段由本配置生成，读 process.env 即构建期值，无需运行时常量）。语义
@@ -998,6 +1006,9 @@ export default defineConfig({
     // 前端版本（settings center spec §2.1 关于分节）：package.json version 单独
     // 注入（不含修订时间戳，与服务端 CARGO_PKG_VERSION 直接可比）
     __APP_VERSION__: JSON.stringify(pkg.version),
+    // 构建点 git 身份（关于节构建信息块；不可得为空串）
+    __BUILD_COMMIT__: JSON.stringify(BUILD_COMMIT),
+    __BUILD_TAG__: JSON.stringify(BUILD_TAG),
     // P2 资产三层解析链：CDN 层 base（grammar 资产目录前缀，以 / 结尾；空 = 不启用）。
     // highlightClient.ts 读 import.meta.env.VV_GRAMMAR_CDN——vite 默认不注入任意
     // 自定义 env，需在此显式静态替换（构建期定型，e2e/CI 以同名 env 控制）。
