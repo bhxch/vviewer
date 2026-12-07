@@ -478,6 +478,14 @@ export const messages = {
   'settings.about.persistGranted': '已授予持久化存储：字体/主题/会话快照/离线缓存不再被磁盘压力驱逐',
   'settings.about.persistDenied':
     '未获授予：浏览器按启发式判定（站点互动/通知/装为 PWA 可提高授予率）——安装为 PWA 通常自动持久化',
+  // —— 构建信息块（settings.about.build*：commit 短 hash 与精确命中 tag）——
+  'settings.about.buildLabel': '构建信息',
+  'settings.about.commitKey': '提交',
+  'settings.about.tagKey': '标签',
+  'settings.about.commitLinkAria': '提交 {hash}',
+  'settings.about.tagLinkAria': '发布 {tag}',
+  'settings.about.sourceSuffix': '（源码）',
+  'settings.about.sourceLinkAria': '（源码）{tag}',
   // —— 网络资源节（spec C §3.2，Task 3）：三作用面 CDN 档位 ——
   'settings.cdn.grammarsLabel': '语法高亮（grammar CDN）',
   'settings.cdn.enginesLabel': '图表引擎（CDN 直链）',

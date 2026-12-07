@@ -513,6 +513,14 @@ export const messages = {
     'Persistent storage granted: fonts/themes/session snapshots/offline cache are no longer evicted under disk pressure',
   'settings.about.persistDenied':
     'Not granted: the browser decides heuristically (site engagement/notifications/installing as a PWA raise the grant rate) — installing as a PWA usually persists automatically',
+  // —— Build info block (settings.about.build*: commit short hash and exactly matched tag) ——
+  'settings.about.buildLabel': 'Build info',
+  'settings.about.commitKey': 'Commit',
+  'settings.about.tagKey': 'Tag',
+  'settings.about.commitLinkAria': 'Commit {hash}',
+  'settings.about.tagLinkAria': 'Release {tag}',
+  'settings.about.sourceSuffix': '(source)',
+  'settings.about.sourceLinkAria': '(source) {tag}',
   // —— Network resources (spec C §3.2, Task 3): CDN profiles for three surfaces ——
   'settings.cdn.grammarsLabel': 'Syntax highlighting (grammar CDN)',
   'settings.cdn.enginesLabel': 'Diagram engines (CDN direct)',

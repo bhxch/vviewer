@@ -3,10 +3,11 @@
   // 项目信息（应用名/前端构建版本与服务端 health 版本并列+不一致注记/health 摘要/
   // 仓库/许可/第三方致谢）+ 存储用量与配额（estimate 聚合+usageDetails 细分+本地
   // 估算+IndexedDB 分 store 计数，进入分节加载+手动刷新）+ 持久化存储（persist
-  // 状态行+用户手势申请按钮）。只读健康视图——操作面在「存储与数据」节，互链跳转；
+  // 状态行+用户手势申请按钮）+ 构建信息（commit 短 hash 与精确命中 tag，构建期
+  // 注入，不可得则不渲染）。只读健康视图——操作面在「存储与数据」节，互链跳转；
   // 两节共享 storageHealth 用量计算模块（spec §2.1/§2.2 关系）。
   import { onMount } from 'svelte';
-  import { appVersion } from '../buildInfo';
+  import { appVersion, buildCommit, buildTag } from '../buildInfo';
   import { loadServerHealth } from '../serverHealthCache';
   import {
     collectStorageInfo,
@@ -24,13 +25,16 @@
 
   const navTo = useSettingsNav();
 
-  // 三条外链均写完整字面量：svelte/no-navigation-without-resolve 靠字面量识别绝对 URL，
-  // 不解析模板串里的标识符——`${REPO_URL}/...` 会被当成内部链接要求 resolve()
+  // 外链均写完整字面量：svelte/no-navigation-without-resolve 靠字面量识别绝对 URL，
+  // 不解析模板串里的标识符——`${REPO_URL}/...` 会被当成内部链接要求 resolve()；
+  // 构建块三链接同法：字面量前缀整段写死在模板串里，运行时值只插在路径段内
   const REPO_URL = 'https://github.com/bhxch/vviewer';
   const LICENSE_URL = 'https://github.com/bhxch/vviewer/blob/main/LICENSE';
   const NOTICES_URL = 'https://github.com/bhxch/vviewer/blob/main/THIRD_PARTY_NOTICES.md';
 
   const frontendVersion = appVersion(); // 构建期定型；vitest 降级 null →「开发构建」
+  const buildCommitValue = buildCommit(); // 构建期定型；不可得 → null（不渲染构建块）
+  const buildTagValue = buildTag(); // HEAD 精确命中才非 null
   const health = loadServerHealth(); // 会话缓存；无记录 = 未连接（降级显示）
   const versionMismatch = $derived(
     frontendVersion !== null && health !== null && frontendVersion !== health.version
@@ -188,6 +192,40 @@
   </div>
   {#if persistNote}
     <div class="vv-settings-note" role="status">{persistNote}</div>
+  {/if}
+
+  {#if buildCommitValue !== null}
+    <div class="vv-settings-label">{t('settings.about.buildLabel')}</div>
+    <div class="vv-about-row">
+      <span class="vv-about-key">{t('settings.about.commitKey')}</span>
+      <span>
+        <a
+          href={`https://github.com/bhxch/vviewer/commit/${buildCommitValue}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={t('settings.about.commitLinkAria', { hash: buildCommitValue })}
+        >{buildCommitValue}</a>
+      </span>
+    </div>
+    {#if buildTagValue !== null}
+      <div class="vv-about-row">
+        <span class="vv-about-key">{t('settings.about.tagKey')}</span>
+        <span>
+          <a
+            href={`https://github.com/bhxch/vviewer/releases/tag/${buildTagValue}`}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={t('settings.about.tagLinkAria', { tag: buildTagValue })}
+          >{buildTagValue}</a>
+          <a
+            href={`https://github.com/bhxch/vviewer/tree/${buildTagValue}`}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={t('settings.about.sourceLinkAria', { tag: buildTagValue })}
+          >{t('settings.about.sourceSuffix')}</a>
+        </span>
+      </div>
+    {/if}
   {/if}
 </section>
 

@@ -489,6 +489,20 @@ describe('Task 4 新节组件契约', () => {
     expect(src).toMatch(/navTo\('storage'\)/);
     // usageDetails 细分行存在性由数据驱动（details 非 null 渲染）
     expect(src).toMatch(/detailEntries/);
+    // 构建信息块（commit 短 hash + 精确命中 tag；构建期注入，运行时可能不可得）
+    expect(src).toMatch(/buildCommit\(\)/);
+    expect(src).toMatch(/buildTag\(\)/);
+    expect(src).toContain("t('settings.about.buildLabel')");
+    expect(src).toContain("t('settings.about.commitLinkAria'");
+    expect(src).toContain("t('settings.about.tagLinkAria'");
+    expect(src).toContain("t('settings.about.sourceSuffix')");
+    expect(src).toContain('github.com/bhxch/vviewer/commit/');
+    expect(src).toContain('github.com/bhxch/vviewer/releases/tag/');
+    expect(src).toContain('github.com/bhxch/vviewer/tree/');
+    expect(zhSettings['settings.about.buildLabel']).toBe('构建信息');
+    expect(zhSettings['settings.about.commitKey']).toBe('提交');
+    expect(zhSettings['settings.about.tagKey']).toBe('标签');
+    expect(zhSettings['settings.about.sourceSuffix']).toBe('（源码）');
   });
 });
 

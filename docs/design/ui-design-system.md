@@ -270,7 +270,7 @@ vviewer 是「只读文件查看器」：阅读面积最大化、chrome 极薄�
 | **default** | app.css:43 全局规则原样（side-bg 底 + border） | — | 次要操作 |
 | **ghost** | `background: none; border: none;` + hover `--ui-hover-bg` 或提色 | tabctx-item（app.css:510-512）、ws-act（:416-417）、status-picker-item | 菜单项、行内微操作；`background:none` 零散重置（rg 实测 31 处）不再新增——ghost 形态由全局 `.vv-btn-ghost`? **否**：红线禁新增类名体系，继续就地写，但值按本表 |
 | **danger** | `color: var(--ui-danger); border-color: var(--ui-danger); background: none;` | `.vv-storage-danger`（StorageSection.svelte:297-301 现法） | 删除/清空类终钮 |
-| **linklike** | `background:none; border:0; padding:0; color: var(--ui-accent); text-decoration: underline;` | `.vv-sc-linklike`（AboutSection.svelte:205-214 现法） | 设置页内链式动作 |
+| **linklike** | `background:none; border:0; padding:0; color: var(--ui-accent); text-decoration: underline;` | `.vv-sc-linklike`（AboutSection.svelte:252-261 现法） | 设置页内链式动作 |
 
 尺寸两档：md = 全局 `padding: 4px 10px`（app.css:43 现值）；sm = `padding: 2px 8px; font-size: var(--vv-fs-xs)`（12px 小钮现值群）。禁第三档。
 
