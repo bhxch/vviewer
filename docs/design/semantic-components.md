@@ -120,7 +120,7 @@
 | FontsSection.svelte:479 / :501 / :537 | 字体操作提示（note）/ css 字体载入状态徽标（异步回写 loadState → 徽标文案翻转）/ 网络字体错误行 |
 | CdnSection.svelte:100 / :144 / :169 | 网络资源节 custom 地址实时校验错误行（grammars / engines / foreign 三处同文案双用） |
 | StorageSection.svelte:285 / :295 | 清除操作提示 / 用量统计中 |
-| AboutSection.svelte:100 / :178 / :194 | 版本不一致警示 / 用量行 / 持久化结果 |
+| AboutSection.svelte:100 / :178 / :194 | 版本不一致警示 / 持久化状态行 / 持久化结果 |
 | LayoutSection.svelte:117 | 布局 zen 说明（note） |
 | MarkdownSection.svelte:88 | 外链图片白名单非法条目提示（spec D 评审 minor：非法条目此前静默丢弃、用户零反馈） |
 
