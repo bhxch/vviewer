@@ -9,18 +9,39 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readGitInfo, resolveBuildIdentity, type GitInfo } from './vite.gitInfo';
 
-/** 在 cwd 里跑一条 git 命令（作者/提交者身份写死，避开机器上的全局 git 配置依赖） */
+/**
+ * fixture 子进程用的 env：继承当前环境，但剔除会把 git 指向**另一个仓库**的变量
+ * （GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE）——它们存在时 fixture 的 git 会去
+ * 操作被指向的仓，产出的 commit 与被测仓无关。与实现侧 `vite.gitInfo.ts` 的 env
+ * 处理保持一致（见该文件 gitEnv 注释），保证 oracle 与实现同口径。
+ */
+function fixtureEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  delete env.GIT_INDEX_FILE;
+  return env;
+}
+
+/**
+ * 在 cwd 里跑一条 git 命令（作者/提交者身份写死，避开机器上的全局 git 配置依赖）。
+ *
+ * 前置 `-c` 隔离另两处全局 git 配置（否则本机开发机上的全局设置会让用例**报错**
+ * 而非降级——降级路径正是本文件要验的契约）：
+ * - `commit.gpgsign=false`：全局 `commit.gpgsign=true` 时 `git commit` 退出 128。
+ * - `core.hooksPath=/dev/null`：全局 hook（如 pre-commit）拦截时 commit 失败。
+ *   /dev/null 在 POSIX 上存在且**不是目录**——git 在其中找不到 hook 文件，故不执行。
+ */
 function git(cwd: string, args: string[]): void {
-  execFileSync('git', args, {
+  execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], {
     cwd,
     stdio: 'ignore',
-    env: {
-      ...process.env,
+    env: fixtureEnv({
       GIT_AUTHOR_NAME: 't',
       GIT_AUTHOR_EMAIL: 't@t',
       GIT_COMMITTER_NAME: 't',
       GIT_COMMITTER_EMAIL: 't@t'
-    }
+    })
   });
 }
 
@@ -29,7 +50,8 @@ function gitOut(cwd: string, args: string[]): string {
   return execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore']
+    stdio: ['ignore', 'pipe', 'ignore'],
+    env: fixtureEnv()
   }).trim();
 }
 
