@@ -162,7 +162,10 @@ describe('readGitInfo（构建期 git 身份探测）', () => {
     try {
       expect(readGitInfo(dir)).toEqual({ commit: '', tag: '' });
     } finally {
-      process.env.PATH = savedPath;
+      // Node 把 `process.env.X = undefined` 转成字符串 "undefined"——若 PATH 本就
+      // 未定义，复原后 PATH 变字面量 "undefined"，同 worker 内后续 git 调用全废。
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
     }
   });
 });
