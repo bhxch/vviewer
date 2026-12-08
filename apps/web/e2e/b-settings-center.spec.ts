@@ -31,7 +31,8 @@ import { readSettingsGroupIds, SETTINGS_GROUP_IDS } from './settings-groups';
  * - SC-06 存储管理分类清除：字体清除 UI 回退（实时回落+列表空态）；设置清除
  *   重载回落默认；挂载配置禁用态（Spec 5 前向兼容裁决的骨架核验）；I-2 外部
  *   变更显脏 + 应用不复活已删引用（mergeDraftOnto 防护的端到端证明）
- * - SC-07 关于分节：estimate mock 用量+刷新、persist 状态行、health 摘要注入
+ * - SC-07 关于分节：estimate mock 用量+刷新、persist 状态行、health 摘要注入、
+ *   构建信息块（commit 短 hash + tag 双链接目标；构建期注入固定值 → tag 行恒在场）
  * - SC-08 常驻条精简回归：代码主题/计算策略两下拉迁出、⋯ 菜单「设置」指向设置中心、
  *   亮暗快切保留（双写同字段）
  * - SC-09 恢复出厂（**本文件最后**；且跑在独立 origin——spawn release server :4183，
@@ -377,6 +378,29 @@ test.describe('b-settings-center 统一设置中心', () => {
     await expect(page.locator('.vv-about-row', { hasText: '能力' })).toContainText('file-server');
     await expect(page.locator('.vv-about-row', { hasText: '搜索引擎' })).toContainText('rg');
     await expect(page.locator('.vv-about-row', { hasText: '数据根' })).toContainText('2 个');
+
+    // 构建信息块（构建期注入的 git 身份；e2e 构建注入固定值 → tag 行恒在场）
+    await expect(page.locator('.vv-settings-label', { hasText: '构建信息' })).toBeVisible();
+    const commitRow = page.locator('.vv-about-row', { hasText: '提交' });
+    await expect(commitRow.locator('a')).toHaveAttribute(
+      'href',
+      'https://github.com/bhxch/vviewer/commit/abc1234'
+    );
+    await expect(commitRow.locator('a')).toHaveText('abc1234');
+    // aria-label 须含可见文本（axe label-content-name-mismatch 口径）
+    await expect(commitRow.locator('a')).toHaveAttribute('aria-label', /abc1234/);
+    const tagRow = page.locator('.vv-about-row', { hasText: '标签' });
+    await expect(tagRow.locator('a').first()).toHaveAttribute(
+      'href',
+      'https://github.com/bhxch/vviewer/releases/tag/v9.9.9-e2e'
+    );
+    await expect(tagRow.locator('a').first()).toHaveAttribute('aria-label', /v9\.9\.9-e2e/);
+    await expect(tagRow.locator('a').nth(1)).toHaveAttribute(
+      'href',
+      'https://github.com/bhxch/vviewer/tree/v9.9.9-e2e'
+    );
+    await expect(tagRow.locator('a').nth(1)).toHaveText('（源码）');
+    await expect(tagRow.locator('a').nth(1)).toHaveAttribute('aria-label', /（源码）/);
 
     // estimate 聚合 + usageDetails 细分（formatBytes：1_334_567→1.3 MB / 67_890_123→64.7 MB）
     const usageRow = page.locator('.vv-about-row', { hasText: '已用 / 配额' });
