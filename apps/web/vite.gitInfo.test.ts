@@ -45,7 +45,13 @@ function git(cwd: string, args: string[]): void {
   });
 }
 
-/** 跑一条 git 命令并取 stdout（trim 后）——用于断言 git 自身的输出基准 */
+/**
+ * 跑一条 git 命令并取 stdout（trim 后）——用于断言 git 自身的输出基准。
+ *
+ * 与实现侧 `vite.gitInfo.ts` 的同名函数**刻意保持差异**：本函数是 oracle，
+ * 命令失败必须**抛错**（用例红）；实现侧则吞异常降级为空串（降级契约本身被测）。
+ * 两者若合并成一份，oracle 会变成恒真断言，判别力尽失——勿做此 DRY 化。
+ */
 function gitOut(cwd: string, args: string[]): string {
   return execFileSync('git', args, {
     cwd,
