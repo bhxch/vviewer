@@ -28,8 +28,10 @@ function gitOut(cwd: string, args: string[]): string {
  * - tag：`git tag --points-at HEAD` 的首行——**精确命中**口径；HEAD 落后于某 tag 时返回
  *   空串（不用 `git describe --tags` 的带距离串冒充 tag 名）。
  *
- * 前置守卫：`<cwd>/.git` 不存在（目录 / worktree 皆为该形态）→ 直接返回空串，
+ * 前置守卫：`<cwd>/.git` 不存在（普通目录 / 被拷贝的源码树皆为该形态）→ 直接返回空串，
  * 不执行 git——否则 git 会向上层目录找仓库，可能命中**无关的父仓**并报出错的 commit。
+ * worktree 的 `.git` 是**文件**而非目录，但 `existsSync` 对二者同判为「在」→ 守卫同样
+ * 放行，worktree 正常支持。
  */
 export function readGitInfo(cwd: string): GitInfo {
   if (!existsSync(join(cwd, '.git'))) return { commit: '', tag: '' };
