@@ -57,7 +57,9 @@ function gitOut(cwd: string, args: string[]): string {
 export function readGitInfo(cwd: string): GitInfo {
   if (!existsSync(join(cwd, '.git'))) return { commit: '', tag: '' };
   const tagLines = gitOut(cwd, ['tag', '--points-at', 'HEAD']);
-  const tag = tagLines === '' ? '' : (tagLines.split('\n')[0] ?? '').trim();
+  // `gitOut` 已 trim，空串 split 首元素即 ''；`?? ''` 保留（noUncheckedIndexedAccess
+  // 使下标取值为 string | undefined）。
+  const tag = tagLines.split('\n')[0] ?? '';
   return { commit: gitOut(cwd, ['rev-parse', '--short', 'HEAD']), tag };
 }
 
