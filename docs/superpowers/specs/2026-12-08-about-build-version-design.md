@@ -1,6 +1,6 @@
 # 关于节构建版本信息（commit 短 hash + tag）— 设计
 
-日期：2026-12-07
+日期：2026-12-08
 范围：`apps/web`（设置中心「关于」节）
 状态：待实施
 
@@ -173,7 +173,7 @@ fixture** 直测（`tools/grammar-builder/test/build.test.ts` 的本地 git fixt
 | `buildInfo` 读取层 | 新增 `apps/web/src/lib/buildInfo.test.ts`：vitest 根无 define → `buildCommit()` / `buildTag()` 恒 `null`（可测形态）。 |
 | 组件契约 | `settingsCenter.test.ts` 的 AboutSection 源码锚用例增补：断言组件引用 `buildCommit()` / `buildTag()`，且 tag 链接与「（源码）」两个跳转目标都在场。 |
 | i18n 聚合 | 既有 `catalogs.aggregate.test.ts` 四断言自动覆盖新增键（zh/en 同键集 + 占位符集合相等）。 |
-| e2e | `apps/web/e2e/b-settings-center.spec.ts` 的 SC-07 增补断言：构建信息块在场、提交行链接指向 GitHub commit 页、tag 行两个链接目标正确。**tag 行经 `VV_BUILD_TAG` 环境变量固定注入**（e2e 构建脚本注入 `v0.1.4`）→ 断言恒真。 |
+| e2e | `apps/web/e2e/b-settings-center.spec.ts` 的 SC-07 增补断言：构建信息块在场、提交行链接指向 GitHub commit 页、tag 行两个链接目标正确。**tag 行经 `VV_BUILD_TAG` 环境变量固定注入**（e2e 构建注入 `v9.9.9-e2e`）→ 断言恒真。 |
 | 门禁 | `pnpm lint` / `pnpm typecheck` / `pnpm vitest run` + 定向 e2e（`.temp/e2e-gate/run.mjs`）。 |
 
 ## 6. 文档
