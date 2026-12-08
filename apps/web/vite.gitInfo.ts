@@ -39,3 +39,29 @@ export function readGitInfo(cwd: string): GitInfo {
   const tag = tagLines === '' ? '' : (tagLines.split('\n')[0] ?? '').trim();
   return { commit: gitOut(cwd, ['rev-parse', '--short', 'HEAD']), tag };
 }
+
+/**
+ * 构建身份解析：env 优先，缺的项才走 git 探测。
+ *
+ * - **env 优先**：env 值取 `.trim()`（纯空白 env 归空串——原样注入会渲染出「看似空白
+ *   的 commit」）。
+ * - **`??` 语义保留**：env **显式设成空串**表示「显式不可得」，**不**回退到 git 探测
+ *   （trim 后空串仍是空串）；只有 env **未设**（undefined）的项才由探测补位。
+ * - **惰性探测**：两项 env 都给定时不执行 git（否则每次 config 加载白 fork 两个 git
+ *   子进程、结果被丢弃）；缺任一项才探测**一次**（两项都缺时也只探一次）。
+ *
+ * 返回值恒为 string（不可得为空串）——`define` 通道要求字符串字面量，
+ * `JSON.stringify(undefined)` 会得到 undefined（而非字符串）静默废掉 define。
+ */
+export function resolveBuildIdentity(
+  cwd: string,
+  envCommit: string | undefined,
+  envTag: string | undefined,
+  probe: (cwd: string) => GitInfo = readGitInfo
+): GitInfo {
+  const commit = envCommit === undefined ? undefined : envCommit.trim();
+  const tag = envTag === undefined ? undefined : envTag.trim();
+  const probed: GitInfo =
+    commit === undefined || tag === undefined ? probe(cwd) : { commit: '', tag: '' };
+  return { commit: commit ?? probed.commit, tag: tag ?? probed.tag };
+}

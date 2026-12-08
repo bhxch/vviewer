@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readGitInfo } from './vite.gitInfo';
+import { readGitInfo, resolveBuildIdentity, type GitInfo } from './vite.gitInfo';
 
 /** 在 cwd 里跑一条 git 命令（作者/提交者身份写死，避开机器上的全局 git 配置依赖） */
 function git(cwd: string, args: string[]): void {
@@ -127,5 +127,89 @@ describe('readGitInfo（构建期 git 身份探测）', () => {
     } finally {
       process.env.PATH = savedPath;
     }
+  });
+});
+
+describe('resolveBuildIdentity（env 优先 + 惰性探测 + trim）', () => {
+  it('两项 env 都给 → 原值返回且**不探测** git（惰性：省掉两个 git 子进程）', () => {
+    let calls = 0;
+    const probe = (): GitInfo => {
+      calls += 1;
+      return { commit: 'probed', tag: 'v-probed' };
+    };
+    const info = resolveBuildIdentity('/nonexistent', 'abc1234', 'v9.9.9-e2e', probe);
+    expect(info).toEqual({ commit: 'abc1234', tag: 'v9.9.9-e2e' });
+    expect(calls).toBe(0);
+  });
+
+  it('env 缺一项 → 只探测**一次**，缺项由探测补位、已给项保持 env 值', () => {
+    let calls = 0;
+    const probe = (): GitInfo => {
+      calls += 1;
+      return { commit: 'probed', tag: 'v-probed' };
+    };
+    expect(resolveBuildIdentity('/nonexistent', 'abc1234', undefined, probe)).toEqual({
+      commit: 'abc1234',
+      tag: 'v-probed'
+    });
+    expect(calls).toBe(1);
+    expect(resolveBuildIdentity('/nonexistent', undefined, 'v9.9.9-e2e', probe)).toEqual({
+      commit: 'probed',
+      tag: 'v9.9.9-e2e'
+    });
+    expect(calls).toBe(2);
+  });
+
+  it('两项 env 都缺 → 探测一次，两项皆取探测值', () => {
+    let calls = 0;
+    const probe = (): GitInfo => {
+      calls += 1;
+      return { commit: 'probed', tag: 'v-probed' };
+    };
+    expect(resolveBuildIdentity('/nonexistent', undefined, undefined, probe)).toEqual({
+      commit: 'probed',
+      tag: 'v-probed'
+    });
+    expect(calls).toBe(1);
+  });
+
+  it('env 纯空白 → trim 后为空串（显式不可得，不回退探测）', () => {
+    let calls = 0;
+    const probe = (): GitInfo => {
+      calls += 1;
+      return { commit: 'probed', tag: 'v-probed' };
+    };
+    expect(resolveBuildIdentity('/nonexistent', '   ', '\t\n', probe)).toEqual({
+      commit: '',
+      tag: ''
+    });
+    expect(calls).toBe(0);
+  });
+
+  it('env 显式空串 → 空串（`??` 语义：显式不可得，不回退探测）', () => {
+    let calls = 0;
+    const probe = (): GitInfo => {
+      calls += 1;
+      return { commit: 'probed', tag: 'v-probed' };
+    };
+    expect(resolveBuildIdentity('/nonexistent', '', '', probe)).toEqual({ commit: '', tag: '' });
+    expect(calls).toBe(0);
+  });
+
+  it('env 带首尾空白 → trim 后取值（注入值不含空白）', () => {
+    const info = resolveBuildIdentity('/nonexistent', '  abc1234 ', '\tv9.9.9-e2e\n', () => ({
+      commit: 'probed',
+      tag: 'v-probed'
+    }));
+    expect(info).toEqual({ commit: 'abc1234', tag: 'v9.9.9-e2e' });
+  });
+
+  it('返回值恒为 string（不可得为空串，不产出 undefined——define 通道要求字符串字面量）', () => {
+    const info = resolveBuildIdentity('/nonexistent', undefined, undefined, () => ({
+      commit: '',
+      tag: ''
+    }));
+    expect(typeof info.commit).toBe('string');
+    expect(typeof info.tag).toBe('string');
   });
 });

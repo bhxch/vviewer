@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { cssPresetFontPackExclusions } from './src/lib/fontPresets.ts';
-import { readGitInfo } from './vite.gitInfo.ts';
+import { resolveBuildIdentity } from './vite.gitInfo.ts';
 
 // 子路径托管（GitHub Pages 项目站点 /<repo>/ 等）：VV_BASE_PATH 注入（如 /vviewer）。
 // 默认空 = 根路径，本地 dev/e2e/自建服务器部署行为不变。同名值供下方 sveltekit()
@@ -41,9 +41,13 @@ const BUILD_REVISION = `${pkg.version}-${Math.floor(Date.now() / 60_000).toStrin
 // 构建点 git 身份（关于节构建信息块）：短 hash + HEAD 精确命中的 tag。
 // 环境变量优先（e2e 需固定注入值才能对 tag 行做恒真断言——CI 浅克隆不带 tag 引用）。
 // 探测不可得（无 git / 非仓库）→ 空串，读取层归 null，UI 不渲染构建块。
-const GIT_INFO = readGitInfo(fileURLToPath(new URL('../..', import.meta.url)));
-const BUILD_COMMIT = process.env.VV_BUILD_COMMIT ?? GIT_INFO.commit;
-const BUILD_TAG = process.env.VV_BUILD_TAG ?? GIT_INFO.tag;
+// env 值 trim（纯空白 env 归空串）+ 惰性探测（两项 env 都给定时不 fork git 子进程）；
+// env 显式设空串 = 显式不可得，不回退探测——语义见 resolveBuildIdentity 注释。
+const { commit: BUILD_COMMIT, tag: BUILD_TAG } = resolveBuildIdentity(
+  fileURLToPath(new URL('../..', import.meta.url)),
+  process.env.VV_BUILD_COMMIT,
+  process.env.VV_BUILD_TAG
+);
 
 // 残余 A8：foreign 资产 env 镜像域（VV_FOREIGN_ASSETS，构建期定型——SW 规则在
 // generateSW 阶段由本配置生成，读 process.env 即构建期值，无需运行时常量）。语义
