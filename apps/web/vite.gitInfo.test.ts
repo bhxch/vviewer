@@ -87,7 +87,13 @@ describe('readGitInfo（构建期 git 身份探测）', () => {
 
     const info = readGitInfo(dir);
     expect(info.tag).toBe('v1.2.3');
-    expect(info.commit).toMatch(/^[0-9a-f]{7,}$/);
+    // 短 hash 的长度由全局 core.abbrev 决定（git rev-parse --short 遵守它，
+    // core.abbrev=4 时得到 4 字符；下限为 4）——故与 git 自身输出比对，
+    // 而非写死 7 位（否则开发者设了 core.abbrev 的机器上本用例会假红）。
+    const expected = gitOut(dir, ['rev-parse', '--short', 'HEAD']);
+    expect(expected).not.toBe('');
+    expect(info.commit).toBe(expected);
+    expect(info.commit).toMatch(/^[0-9a-f]{4,}$/);
   });
 
   it('HEAD 落后于 tag → tag 为空串（不给带距离的 describe 串），commit 仍为短 hash', () => {
@@ -99,7 +105,10 @@ describe('readGitInfo（构建期 git 身份探测）', () => {
 
     const info = readGitInfo(dir);
     expect(info.tag).toBe('');
-    expect(info.commit).toMatch(/^[0-9a-f]{7,}$/);
+    const expected = gitOut(dir, ['rev-parse', '--short', 'HEAD']);
+    expect(expected).not.toBe('');
+    expect(info.commit).toBe(expected);
+    expect(info.commit).toMatch(/^[0-9a-f]{4,}$/);
   });
 
   it('非 git 目录 → 两项皆空串且不抛错', () => {
