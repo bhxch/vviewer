@@ -492,7 +492,15 @@ describe('Task 4 新节组件契约', () => {
     // 构建信息块（commit 短 hash + 精确命中 tag；构建期注入，运行时可能不可得）
     expect(src).toMatch(/buildCommit\(\)/);
     expect(src).toMatch(/buildTag\(\)/);
+    // 降级门控（spec 目标 4「无 git → 不显示构建块」）：构建块整体挂在 commit 门控内，
+    // tag 行再挂一层 tag 门控——两处门控被删时（构建块恒在场）本组断言即红，
+    // 堵住「只有人工阅读担保」的空洞
+    expect(src).toContain('{#if buildCommitValue !== null}');
+    expect(src).toContain('{#if buildTagValue !== null}');
     expect(src).toContain("t('settings.about.buildLabel')");
+    // 两行键名文案（「提交」「标签」）的唯一来源——消费点锚死，防改键后行标题静默失配
+    expect(src).toContain("t('settings.about.commitKey')");
+    expect(src).toContain("t('settings.about.tagKey')");
     expect(src).toContain("t('settings.about.commitLinkAria'");
     expect(src).toContain("t('settings.about.tagLinkAria'");
     expect(src).toContain("t('settings.about.sourceSuffix')");
