@@ -381,7 +381,11 @@ test.describe('b-settings-center 统一设置中心', () => {
 
     // 构建信息块（构建期注入的 git 身份；e2e 构建注入固定值 → tag 行恒在场）
     await expect(page.locator('.vv-settings-label', { hasText: '构建信息' })).toBeVisible();
-    const commitRow = page.locator('.vv-about-row', { hasText: '提交' });
+    // 两行按行内键 span 精确定位（键名「提交」「标签」+ 锚定正则）：行级 hasText 是
+    // 子串语义，将来任一行取值含「提交」/「标签」即多命中 → strict-mode 断言红
+    const commitRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^提交$/ })
+    });
     await expect(commitRow.locator('a')).toHaveAttribute(
       'href',
       'https://github.com/bhxch/vviewer/commit/abc1234'
@@ -389,7 +393,9 @@ test.describe('b-settings-center 统一设置中心', () => {
     await expect(commitRow.locator('a')).toHaveText('abc1234');
     // aria-label 须含可见文本（axe label-content-name-mismatch 口径）
     await expect(commitRow.locator('a')).toHaveAttribute('aria-label', /abc1234/);
-    const tagRow = page.locator('.vv-about-row', { hasText: '标签' });
+    const tagRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^标签$/ })
+    });
     await expect(tagRow.locator('a').first()).toHaveAttribute(
       'href',
       'https://github.com/bhxch/vviewer/releases/tag/v9.9.9-e2e'
