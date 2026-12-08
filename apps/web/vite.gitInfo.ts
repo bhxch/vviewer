@@ -13,10 +13,28 @@ export interface GitInfo {
   tag: string;
 }
 
+/**
+ * git 子进程用的 env：继承当前环境，但剔除会把 git 指向**另一个仓库**的三个变量
+ * （GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE）——构建机恰设了它们时，git 会去操作
+ * 被指向的仓、报出错的 commit，正是下方 `.git` 守卫要防的那类失败。
+ */
+function gitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  delete env.GIT_INDEX_FILE;
+  return env;
+}
+
 /** 执行一条 git 命令并取 stdout（trim 后）；命令不可用/失败 → 空串 */
 function gitOut(cwd: string, args: string[]): string {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: gitEnv()
+    }).trim();
   } catch {
     return '';
   }
