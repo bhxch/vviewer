@@ -50,6 +50,9 @@ function gitOut(cwd: string, args: string[]): string {
  * 不执行 git——否则 git 会向上层目录找仓库，可能命中**无关的父仓**并报出错的 commit。
  * worktree 的 `.git` 是**文件**而非目录，但 `existsSync` 对二者同判为「在」→ 守卫同样
  * 放行，worktree 正常支持。
+ *
+ * **调用前提**：cwd 必须是**仓库根**——守卫只看 `<cwd>/.git` 是否存在，传子目录会落
+ * 空串（探测不到，而非报出父仓的值）。
  */
 export function readGitInfo(cwd: string): GitInfo {
   if (!existsSync(join(cwd, '.git'))) return { commit: '', tag: '' };
