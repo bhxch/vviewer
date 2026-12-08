@@ -19,6 +19,8 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * 状态矩阵（≥7 态，设计 §4.3）：空壳 / markdown 样例 / code 语料 / 设置中心 /
  * 设置中心「语言与辅助功能」组（Task 6 补扫，域 C 抽取的 aria 复核面）/
  * 设置中心「网络资源」组（spec C Task 5 新节态，A11Y-09 同法）/
+ * 设置中心「Markdown」组（spec D 新增节态，A11Y-11）/
+ * 设置中心「关于」组（A11Y-14：含构建信息块三外链，aria 可见文字包含关系由 axe 裁决）/
  * QuickOpen / 目录管理 / 全局搜索 / TabBarMenu 融合菜单展开 /
  * 文件树 + 展开的错误详情（A11Y-12：源级错误常驻面——徽标 + 行内详情块）/
  * 文件树 + 节点级展开失败详情（A11Y-13：L8 节点级常驻面——徽标 + 行内详情块，
@@ -277,6 +279,22 @@ test.describe('b-a11y-axe 全页可达性扫描（wcag2a+wcag21a 零违规）', 
     // spec D 新增「Markdown」组（外链图片三档 + 白名单 chip 编辑），此前无 axe 扫描态
     // （评审 minor：仓内有「每个新增设置组各补一态」的先例）
     await gotoGroup(page, 'Markdown');
+    await expect(page.locator('.vv-sc-section').first()).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test('A11Y-14 设置中心「关于」组（A11Y-09/10/11 同法的组态扩展位；构建信息块三外链在此组）', async ({
+    page
+  }) => {
+    await page.goto('/');
+    await waitAppMounted(page);
+    await openSettings(page);
+    // 「关于」组此前从未被 axe 扫过（A11Y-04 只扫默认激活组「外观」；A11Y-09/10/11 分别
+    // 切「语言与辅助功能」「网络资源」「Markdown」）。本组含**构建信息块**的三个外链
+    // （commit 页 / release 页 / tree 页），其 aria-label 的**可见文字包含关系**由 axe
+    // label-content-name-mismatch（wcag21a 档，在本文件扫描规则集内）裁决——此前只有
+    // e2e 的正则代验（/abc1234/、/（源码）/），未由 axe 本身裁决。
+    await gotoGroup(page, '关于');
     await expect(page.locator('.vv-sc-section').first()).toBeVisible();
     await expectNoAxeViolations(page);
   });
