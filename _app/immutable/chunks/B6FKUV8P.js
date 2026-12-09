@@ -1,0 +1,1 @@
+function e(e,n,r){return t(e,n,r)}function t(e,t,n){let r=n===void 0?Error(e):Error(e,{cause:n});return r.code=e,r.params=t,r}export{e as t};
