@@ -31,6 +31,10 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  *   噪声 fulfill（b-corpus-code-text mockExternalNoise 收敛到本域两条——build:e2e
  *   注入 VV_GRAMMAR_CDN，每次页面加载发 CDN manifest 请求，ICON-07/表外的「零
  *   console error」断言前提）；vendor woff 缺失整组容错 skip（语料 fs.existsSync 口径）。
+ * - ICON-10 主题 JSON 导入校验失败面（颜色主题导入口，同「外观」组）：type 越界 →
+ *   失败清单经 codedTextOf 求值 errors.highlight.theme-type-invalid 的 zh 译文
+ *   （裸码不上屏），计数「已导入 0 个，失败 1 个」；失败清单落 note 的 title
+ *   tooltip 载体（非可见文本——断言用 toHaveAttribute 而非 toContainText）。
  */
 
 /** Mini 夹具生成器：单字体（默认复用 vendor seti.woff 字节）+ folder 回退键 +
@@ -548,4 +552,41 @@ test.describe('ICON-06..09 匹配链三面与手动 vsix 直导（SW block + CDN
     await expect(treeRowByName(page, 'app.ts').locator('.vv-file-icon')).toHaveCount(1);
     await expect(treeRowByName(page, 'app.ts').locator('.vv-file-icon')).toHaveText('\ue6d1');
   });
+});
+
+test('ICON-10：主题 JSON 导入校验失败——type 越界进失败清单（码译文非裸码），计数「已导入 0 个，失败 1 个」', async ({ page }) => {
+  await page.goto('/');
+  await openSettings(page);
+  await gotoGroup(page, '外观');
+
+  // 颜色主题导入口：accept 精确匹配 .json,.vsix——图标主题 input 的 accept 含 .json，
+  // 泛选会 strict 撞双元素（t-theme.spec.ts:555 同款判别）
+  await page.locator('.vv-sc-section input[type="file"][accept=".json,.vsix"]').setInputFiles({
+    name: 'neon.json',
+    mimeType: 'application/json',
+    // 合法 JSON + 合法 name + 合法 colors，仅 type 越界——validateVscodeTheme 校验序
+    // name → type → colors（vscode.ts:90-99），失败点唯一落在 type 白名单
+    buffer: Buffer.from(
+      JSON.stringify({ name: 'Neon', type: 'neon', colors: { 'editor.background': '#101010' } })
+    )
+  });
+
+  // 正向：失败提示面在位（note 面由 importNote 驱动渲染，AppearanceSection.svelte:479-483）
+  const note = page.locator('.vv-settings-center .vv-settings-note');
+  await expect(note).toHaveCount(1);
+  await expect(note).toBeVisible();
+  // 逐字节：失败计数文案（settings.appearance.importedPartial = '已导入 {ok} 个，失败 {failed} 个'）
+  await expect(note).toHaveText('已导入 0 个，失败 1 个');
+
+  // 失败清单落 note 的 title 属性（tooltip 载体，非可见文本——AppearanceSection.svelte:480
+  // `title={importErrors.length > 0 ? importErrors.join('\n') : undefined}`）：
+  // 'neon.json: ' 前缀（importThemeText 的 displayName）+ errors.highlight.theme-type-invalid
+  // 的 zh 译文（codedTextOf 按码求值，vsixImport.ts:141）
+  await expect(note).toHaveAttribute('title', 'neon.json: type 须为 dark/light/hc-black/hc-light，收到 neon');
+  // 负断言：裸码不上屏（码经 codedTextOf 求值译文，标题与可见文本均无码本体）
+  await expect(note).not.toHaveAttribute('title', /highlight\.theme-type-invalid/);
+  await expect(note).not.toContainText('highlight.theme-type-invalid');
+
+  // 计数 0 的旁证面：失败主题未入库（导入列表仍空——计数文案非空洞）
+  await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
 });
