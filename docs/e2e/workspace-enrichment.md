@@ -25,7 +25,7 @@
 公共环境分两套：
 
 - **server 套件**（`apps/web/playwright.server.config.ts`：release 二进制 :4174 同源伺服，chromium 单 project，workers 1）。API 级场景直接 node fetch；UI 级场景（WSX-03/04 徽标）在 :4174 页面经连接表单跨源连辅助实例（辅助实例带 `--cors-origin http://127.0.0.1:4174`，精确回显）。spec 内 `beforeAll` 另起四个辅助实例（重试安全复用，`ensureServe` 同 b-compute 先例）：**:4396** 双根（互不相交 mkdtemp，MRF 同款约束）；**:4397** 单根 + `PATH=<仅含 grep 符号链接的临时目录>`（rg 缺失注入）；**:4398** 单根 + `PATH=<空临时目录>`（双缺注入）；**:4399** 双根 + `--compute`。
-- **default 套件**（`apps/web/playwright.config.ts`：vite preview :4173，chromium + mobile 375×667 双 project）。spec 内 node:http 假双根 vviewer 服务器（t-workspace startFakeServer 扩展：health 宣告 roots/rootPaths、tree/file 携 `root` 参数路由、可配置 token 门与运行期轮换、SSE 持挂；全响应带 ACAO:*）。树行点击经 `openDrawerIfNarrow` 适配窄视口；切换器断言经下拉活动行（≤600px 触发钮恒显「工作区 ▾」）。
+- **default 套件**（`apps/web/playwright.config.ts`：vite preview :4173，chromium + mobile 375×667 双 project）。spec 内 node:http 假双根 vviewer 服务器（t-workspace startFakeServer 扩展：health 宣告 roots/rootPaths、tree/file 携 `root` 参数路由、可配置 token 门与运行期轮换、SSE 持挂、路由前缀 `pathPrefix` 整段挂载（WSX-15「服务地址带路径后缀」档：全部 API 路由只挂 `<prefix>/api/...`，无前缀请求 404）；全响应带 ACAO:*）。树行点击经 `openDrawerIfNarrow` 适配窄视口；切换器断言经下拉活动行（≤600px 触发钮恒显「工作区 ▾」）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -43,6 +43,7 @@
 | WSX-12 | default 套件；纯前端；三组各 drop 一枚文件 tab（默认/`wsx-d0`、甲组/`wsx-d1`、乙组/`wsx-d2`）；切换顺序 甲→默认→乙（活动=乙组） | ① 直读 IndexedDB `workspaces` 快照（组序/活动 id/tabs 归属）；② `reload()`；③ 读恢复后切换器组序与活动组；④ 逐组切换读组内活动 tab | ① 快照组序 = 登记序 [默认, 甲组, 乙组]、activeId=乙组、三枚 tab 各归各组（多组切换后快照保序——replaceAll 按 `list` 序写、activeId 独立）；③ 恢复后活动组=乙组（快照 activeId 还原）、下拉组序与快照一致（插入序不因切换重排）；④ 乙组活动 tab=`wsx-d2`（占位错误卡「需要重新打开」——single 源不跨刷新）、切甲组=`wsx-d1`、切默认=`wsx-d0`（tab→组归属逐组还原） | WS-04 扩展面（三组 + 保序 + 逐组归属） |
 | WSX-13 | default 套件；假单根服务器（rootPaths=`['/r0']`、`hello.txt`+`second.txt`）；快照注入缺陷形态（IndexedDB 直写：文件 tab storeId 加 `placeholder:` 前缀 + 占位目录条目 `path===''`/前缀 storeId——`snapshot()` 无过滤的真实产物）；活动锚 = 回点 `hello.txt`（tab 序 [hello, second]、activeTabId=hello） | ① 连接 → 树中开 `hello.txt`/`second.txt` → 回点 hello 锚活动 → 快照落盘；② 注入前缀化 storeId 与占位目录条目；③ `reload()`（服务器存活） | ③ 文件 tab 复活：内容渲染、`.vv-error-card` 恒 0；活动 tab 还原 = 快照记录的 `hello.txt`（alignActiveOfGroup 剥前缀匹配路，非恢复循环组末位）；目录条目复活：快照 `path===''` 条目 storeId 无前缀（恰一条 `^remote:`——dirSnap/查表剥前缀命中，真实目录 tab 重建） | 终审新增候选 C1（restore 查表剥占位前缀） |
 | WSX-14 | 同 WSX-13 前置；`page.route('**/api/health*')` 掐断 health（来源不可达，BUG-08 通道） | ① 同 WSX-13 注入前缀化 storeId（不注入目录条目）；② `reload()` | ② 落占位（`.vv-error-card` 在场）且快照 storeId 保持单层前缀（`^placeholder:(?!placeholder:)`——addPlaceholderTab 剥前缀防线，不叠双前缀的幂等锚） | 同 C1（幂等护栏面） |
+| WSX-15 | default 套件；两台假服务器同款 400（错误体 detail 同为 `wsx-15 canary`）：A 带路由前缀 `/sub`（全部 API 路由只挂 `<prefix>/api/...`，health/ticket 一并放行——前缀不放行则连接直接失败退化成「无法连接」面，假绿）、B 无前缀（对照档） | ① 以 `http://127.0.0.1:PORT/sub` 连接 A（连接成立：health + ticket 均带前缀放行）；② 树源行源级错误徽标在场 → 点徽标展开行内详情（首次失败详情不自动展开，C5 契约）；③ 新建工作区 → 后端路径…（浏览层探针同样走带前缀路由：health 放行、tree 恒 400）；④ 以 B 的无前缀地址连接 → 同款 400 的树源行内详情 | ② 树源行内详情 `.vv-error-card--inline .vv-error-detail` 逐字节含「服务器请求失败: HTTP 400: wsx-15 canary（服务地址带有路径后缀，请确认未把 API 端点误粘贴为地址）」（`tree.remote-http-failed-path-hint` 目录值 zh 逐字节）、含该码独有的提示段「服务地址带有路径后缀，请确认未把 API 端点误粘贴为地址」、**不含裸码** `tree.remote-http-failed-path-hint`；③ 浏览层 `.vv-remotesrc-error` 含「服务器请求失败: HTTP 400: wsx-15 canary」（状态码 + detail 透传）；④ 对照档同款 400 的详情**不含**路径后缀提示段（无后缀档 = `tree.remote-http-failed` 形态）——判别点成立 | 簇 1 缺口 2（误粘贴提示码零覆盖） |
 
 ## 3. 关联缺陷的验收行为
 
@@ -96,6 +97,16 @@
 1. 来源重建成功：前缀快照的文件 tab 与占位目录条目双双复活——内容渲染、目录 tab 以无前缀 `remote:` storeId 落快照、多 tab 会话的活动 tab 还原为快照记录（对齐按剥前缀 id 匹配）（WSX-13）。
 2. 来源不可达：落占位且快照 storeId 保持单层前缀不叠加（restore 侧 addPlaceholderTab 与 openFlow.addPlaceholder 同款 `originStoreIdOf` 防线，幂等）（WSX-14）。
 
+### 误粘贴提示分码的上屏面（`tree.remote-http-failed-path-hint`，无缺陷号——簇 1 缺口 2）
+
+**现状**：core `createRemoteStore` 在 base 归一后仍带非根 path 时（`packages/vviewer-core/src/tree/remote.ts:231-235`：`baseHasPath ? 'tree.remote-http-failed-path-hint' : 'tree.remote-http-failed'`）走「误粘贴提示」分码；码经 `codedMessageOf` 求值落 `errors.tree.remote-http-failed-path-hint` 目录值（zh：`'服务器请求失败: HTTP {status}{detail}（服务地址带有路径后缀，请确认未把 API 端点误粘贴为地址）'`）。该码此前 e2e 侧零覆盖。
+
+**上屏面（WSX-15 实测）**：码译文只落在**树源行的行内错误详情**（`.vv-error-card--inline .vv-error-detail`——FileTree catch → `codedMessageOf` → `setSourceError` 留痕 → 徽标点开详情；首次失败详情不自动展开，C5 契约）。浏览层 `RemoteSourceModal` 的探针是自有 fetch（`apps/web/src/lib/RemoteSourceModal.svelte:134-145`），文案取 `mounts.remote.treeFailed` 目录值——与 `errors.tree.remote-http-failed` **逐字节同形**（zh 同为 `服务器请求失败: HTTP {status}{detail}`）、**不含**路径后缀提示段：两面的 400 文案在浏览层不可区分，提示段只在树面出现（WSX-15 实测：浏览层文案 = `服务器请求失败: HTTP 400: wsx-15 canary 重试`）。
+
+**验收判据**：WSX-15（带路径后缀地址 → 树源行内详情逐字节含提示段 + 不含裸码；同款 400 的无前缀对照档不含提示段——判别点成立）。
+
+**待裁决（留待主会话/用户）**：浏览层错误面是否也补「路径后缀」提示段。属产品行为裁决——涉及 i18n 键归属（`mounts.remote.*` 组件域 vs `errors.*` 码化消费域）与浏览层探针是否改走 core 码化通道，须走设计评审；本批只改 spec 与文档，未改产品代码（批次约束 8）。
+
 ## 4. 环境与数据
 
 ### 4.1 套件与实例矩阵
@@ -117,6 +128,7 @@
 | 假双根服务器 rootPaths | `['/wsx-fake-root-0','/wsx-fake-root-1']`（根选择按钮文案断言面） | WSX-07/08/09B |
 | 假服务器 root0/`decoy-r0.txt`、root1/`hello-r1.txt` | 根归属判异件（不串根负面断言 + 恢复内容载体） | WSX-07/08 |
 | 假服务器 C 的 token 门 | tree/ticket 校验 `Bearer <current>`，current 运行期可写（轮换注入） | WSX-10 |
+| 假服务器 A 的路由前缀 `/sub` + 双台同款 400（detail `wsx-15 canary`） | 带前缀档全部 API 路由只挂 `<prefix>/api/...`（无前缀请求 404——防漏带前缀退化成「无法连接」面假绿）；两台同款 400 且 detail 相同，供文案对照（带前缀档带提示段、无前缀档不带） | WSX-15 |
 | 主实例夹具 | 复用 :4174 fixtures.mjs 既有 `hello.js`（`greet`） | WSX-02⑥ |
 
 ### 4.3 边界与注意事项
@@ -131,7 +143,7 @@
 8. headless 边界（README §3.1.4）：本域不涉及 FS Access 原生对话框与真实触摸；localfs 权限重确认恢复链因此不在本域布点（沿用既有「真机补测」口径）。
 9. 右键固定目录 tab 在窄视口（mobile 375px）的一个坑：TabContextMenu 对**任意滚动**（window capture，TabContextMenu.svelte:49-51「scroll 不冒泡」）即关——双 tab + 管理钮溢出 tabbar 时，右键自带的自动滚动尾随 scroll 事件会把刚弹出的菜单立即关掉。脚本须先 `scrollIntoViewIfNeeded` + 短暂等待滚动安静再右键（WSX-08 实跑发现的确定性失败，单 tab 的 WS-06 无溢出故不触发）；手工执行同理：先把目标 tab 滚到可见再右键。
 10. 多源 workspace 下文件 tab 也带来源徽标文本（`.vv-tab-src` 渲染 storeLabel，如「host · 根1/」）——按 tab 名定位目录 tab 时须排除文件 tab（如 `filter({ hasNotText: 'hello-r1.txt' })`），否则 strict violation。
-
+11. WSX-15 的带前缀假服务器（`pathPrefix: '/sub'`）形态：health/ticket/tree 全部只挂 `<prefix>/api/...`，无前缀请求 404——前缀若漏放行，连接直接失败退化成「无法连接」面（假绿），故前缀档的 health/ticket 必须一并放行；用例另起一台无前缀同款 400 的服务器作对照档，判别点 = 提示段「服务地址带有路径后缀，请确认未把 API 端点误粘贴为地址」只在带前缀档出现。
 ## 勘误（2026-10-16）
 
 2026-10-13 报告所称「源级折叠」在 UI 中不存在（文件树仅目录级展开/折叠，无源级

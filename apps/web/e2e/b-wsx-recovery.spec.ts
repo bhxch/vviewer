@@ -20,12 +20,18 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * - WSX-13/14 补占位前缀快照（snapshot 写侧无过滤的历史产物）restore 查表剥
  *   prefix 后的复活面与单层前缀幂等锚（终审新增候选 C1，编号对照同上）；
  *   WSX-14 另锚「前缀快照 + 来源仍不可达」组合下活动 tab 按快照 activeTabId
- *   锚定（alignActiveOfGroup 的 M-4 实证面，双 tab 判别编排）。
+ *   锚定（alignActiveOfGroup 的 M-4 实证面，双 tab 判别编排）；
+ * - WSX-15 补服务地址带路径后缀（base=http://host:port/sub）时 core 侧
+ *   tree.remote-http-failed-path-hint 误粘贴提示码上屏面：码值译文在树源行内
+ *   错误详情（.vv-error-card--inline .vv-error-detail）逐字节可读，且与无后缀档
+ *   tree.remote-http-failed 的文案形态可判别（对照组：同款 400 + 无前缀地址）。
  *
  * 通道：目录/文件注入走 drop（t-shell SHELL-03① 先例）；远端用 spec 内假双根
  * vviewer 服务器（t-workspace startFakeServer 扩展：health roots/rootPaths、
  * tree/file 携 root 参数路由、token 门可运行期轮换、指定 root 恒 400 注入、
- * events SSE 持挂；页面源 :4173 跨源 → 全响应带 ACAO:*，带 Authorization 头的
+ * events SSE 持挂、路由前缀 pathPrefix 整段挂载（WSX-15「服务地址带路径后缀」
+ * 档——无前缀请求 404，防漏带前缀退化成「无法连接」面而假绿）；
+ * 页面源 :4173 跨源 → 全响应带 ACAO:*，带 Authorization 头的
  * 请求回显 Access-Control-Request-Headers 放行预检）。
  * 双 project（chromium + mobile 375×667）：树行经 openDrawerIfNarrow 适配；
  * 切换器断言经 expectActiveWorkspace（触发钮恒显「组名 ▾」，narrow 分支随融合菜单退役）。
@@ -195,10 +201,18 @@ interface FakeOptions {
   /** 指定 root 的 /api/tree 恒 400（treeFailDetail 为错误体 detail） */
   treeFailRoot?: number;
   treeFailDetail?: string;
+  /**
+   * 路由前缀（反向代理式路径后缀）：非空时全部 API 路由只挂在 `<prefix>/api/...`
+   * 下，无前缀请求一律 404——WSX-15「服务地址带路径后缀」档的服务器形态
+   * （防客户端漏带前缀时退化成「无法连接」面而假绿）。
+   */
+  pathPrefix?: string;
 }
 
 interface FakeHandle {
   base: string;
+  /** 带 pathPrefix 的基址（prefix 为空时 = base）——WSX-15 的连接地址 */
+  prefixedBase: string;
   host: string;
   /** /api/file 请求记录（rootIndex 透传断言：query 的 root 参数） */
   fileRequests: Array<{ path: string; root: string | null }>;
@@ -208,6 +222,7 @@ interface FakeHandle {
 async function startWsxFakeServer(opts: FakeOptions): Promise<FakeHandle> {
   const fileRequests: Array<{ path: string; root: string | null }> = [];
   const roots = opts.rootPaths;
+  const prefix = opts.pathPrefix ?? '';
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const cors: Record<string, string> = { 'Access-Control-Allow-Origin': '*' };
@@ -220,12 +235,22 @@ async function startWsxFakeServer(opts: FakeOptions): Promise<FakeHandle> {
       res.end();
       return;
     }
+    // 路径前缀（WSX-15）：带前缀档的全部 API 路由只在 `<prefix>/api/...` 下——
+    // 无前缀请求 404（客户端漏带前缀时不得退化成「无法连接」面而假绿）
+    const rawPath = url.pathname;
+    const routePath =
+      prefix === '' ? rawPath : rawPath.startsWith(prefix) ? rawPath.slice(prefix.length) : null;
+    if (routePath === null) {
+      res.writeHead(404, cors);
+      res.end();
+      return;
+    }
     const auth = req.headers.authorization ?? '';
     const tokenOk =
       opts.tokenHolder === undefined ||
       opts.tokenHolder.current === null ||
       auth === `Bearer ${opts.tokenHolder.current}`;
-    if (url.pathname === '/api/health') {
+    if (routePath === '/api/health') {
       res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
@@ -235,7 +260,7 @@ async function startWsxFakeServer(opts: FakeOptions): Promise<FakeHandle> {
       );
       return;
     }
-    if (url.pathname === '/api/ticket') {
+    if (routePath === '/api/ticket') {
       if (!tokenOk) {
         res.writeHead(401, { ...cors, 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'invalid token' }));
@@ -245,11 +270,11 @@ async function startWsxFakeServer(opts: FakeOptions): Promise<FakeHandle> {
       res.end(JSON.stringify({ ticket: 'e2e' }));
       return;
     }
-    if (url.pathname === '/api/events') {
+    if (routePath === '/api/events') {
       res.writeHead(200, { ...cors, 'Content-Type': 'text/event-stream' });
       return; // 保持打开、无数据帧：SSE 挂起即可（测试结束统一断连）
     }
-    if (url.pathname === '/api/tree' || url.pathname === '/api/file') {
+    if (routePath === '/api/tree' || routePath === '/api/file') {
       if (!tokenOk) {
         res.writeHead(401, { ...cors, 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'invalid token' }));
@@ -257,19 +282,19 @@ async function startWsxFakeServer(opts: FakeOptions): Promise<FakeHandle> {
       }
       const p = (url.searchParams.get('path') ?? '').replace(/^\/+|\/+$/g, '');
       const root = Number(url.searchParams.get('root') ?? '0');
-      if (url.pathname === '/api/file') fileRequests.push({ path: p, root: url.searchParams.get('root') });
+      if (routePath === '/api/file') fileRequests.push({ path: p, root: url.searchParams.get('root') });
       if (!Number.isInteger(root) || root < 0 || root >= roots.length) {
         res.writeHead(400, { ...cors, 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: `root index out of range: ${root}` }));
         return;
       }
-      if (url.pathname === '/api/tree' && opts.treeFailRoot === root) {
+      if (routePath === '/api/tree' && opts.treeFailRoot === root) {
         res.writeHead(400, { ...cors, 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: opts.treeFailDetail ?? `root index out of range: ${root}` }));
         return;
       }
       const table = opts.files[root] ?? {};
-      if (url.pathname === '/api/tree') {
+      if (routePath === '/api/tree') {
         const entries = new Map<string, 'dir' | 'file'>();
         const prefix = p === '' ? '' : `${p}/`;
         for (const key of Object.keys(table)) {
@@ -308,6 +333,7 @@ async function startWsxFakeServer(opts: FakeOptions): Promise<FakeHandle> {
   const base = `http://127.0.0.1:${port}`;
   return {
     base,
+    prefixedBase: `${base}${prefix}`,
     host: `127.0.0.1:${port}`,
     fileRequests,
     close: async () => {
@@ -989,4 +1015,125 @@ test('WSX-14: 占位快照在来源仍不可达时保持单层前缀（幂等，
       expect.stringMatching(/^placeholder:(?!placeholder:).*$/),
       expect.stringMatching(/^placeholder:(?!placeholder:).*$/)
     ]); // 双文件 tab 各自单层前缀（second.txt 条目 id 与 activeTabId 不冲突）
+});
+
+// ---------------------------------------------------------------- WSX-15
+
+/**
+ * 树源行按源标签精确定位（标签 = host:port）：正则整锚——子串匹配会让
+ * 「127.0.0.1:4523」命中「127.0.0.1:45231」行（同机双假服务器端口前缀互串）。
+ */
+function sourceRow(page: Page, label: string) {
+  const esc = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return page.locator('.vv-tree-src').filter({
+    has: page.locator('.vv-tree-src-label', { hasText: new RegExp(`^${esc}$`) })
+  });
+}
+
+/**
+ * WSX-15：服务地址带路径后缀 → tree.remote-http-failed-path-hint 误粘贴提示上屏
+ * （zh 逐字节）。
+ *
+ * 链路事实：core `createRemoteStore` 归一后的 base 带非根 path 时（remote.ts:231-235
+ * `baseHasPath ? 'tree.remote-http-failed-path-hint' : 'tree.remote-http-failed'`）
+ * 走「误粘贴提示」分码；码经 `codedMessageOf` 求值落 `errors.tree.remote-http-failed-path-hint`
+ * 目录值（zh：'服务器请求失败: HTTP {status}{detail}（服务地址带有路径后缀，请确认未把
+ * API 端点误粘贴为地址）'），最终在**树源行的行内错误详情**（.vv-error-card--inline
+ * .vv-error-detail）上屏——裸码不得上屏。
+ *
+ * 装置：两台假服务器同款 400（detail 同为 'wsx-15 canary'）——
+ * A 带 `/sub` 前缀（全部 API 路由只挂 `<prefix>/api/...`，health/ticket 一并放行：
+ * 前缀不放行则连接直接失败退化成「无法连接」面，假绿）、B 无前缀（对照档）。
+ * 断言分两面：① 码译文面（树源行内详情，逐字节 + 提示段 + 裸码负断言）；
+ * ② 浏览层错误面（RemoteSourceModal 自有探针：状态码 + detail 透传）。
+ */
+test('WSX-15：服务地址带路径后缀 → tree.remote-http-failed-path-hint 误粘贴提示上屏（zh 逐字节）', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  // 假服务器 A：/sub 前缀（health/ticket 放行 → 连接成立；tree 恒 400 → 错误面上屏）
+  const fakeA = await startWsxFakeServer({
+    rootPaths: ['/wsx-15-root-a'],
+    files: { 0: {} },
+    pathPrefix: '/sub',
+    treeFailRoot: 0,
+    treeFailDetail: 'wsx-15 canary'
+  });
+  // 假服务器 B：无前缀同款 400（对照档 → tree.remote-http-failed 形态，无提示段）
+  const fakeB = await startWsxFakeServer({
+    rootPaths: ['/wsx-15-root-b'],
+    files: { 0: {} },
+    treeFailRoot: 0,
+    treeFailDetail: 'wsx-15 canary'
+  });
+  try {
+    await waitAppMounted(page);
+
+    // ---- A：base 带路径后缀（http://127.0.0.1:PORT/sub）----
+    await connectForm(page, fakeA.prefixedBase);
+    // 连接成立（health + ticket 均带前缀放行——前缀漏放行则本用例会退化成
+    // 「无法连接」面而非 400 面）
+    await expect(page.locator('.vv-tab', { hasText: fakeA.host })).toBeVisible({ timeout: 15_000 });
+
+    // 树源行 + 源级错误徽标（tree 恒 400 → 留痕；首次失败详情不自动展开——C5 契约）
+    const drawerA = await openDrawerIfNarrow(page);
+    const rowA = sourceRow(page, fakeA.host);
+    await expect(rowA).toBeVisible({ timeout: 15_000 });
+    await expect(rowA.locator('.vv-tree-src-badge')).toBeVisible({ timeout: 15_000 });
+    await rowA.locator('.vv-tree-src-badge').click();
+    const detailA = rowA.locator('.vv-error-card--inline .vv-error-detail');
+    await expect(detailA).toBeVisible({ timeout: 15_000 });
+    const textA = (await detailA.textContent()) ?? '';
+    // ① 码译文逐字节：状态码 + 服务端错误体 detail
+    expect(textA).toContain('服务器请求失败: HTTP 400: wsx-15 canary');
+    // ② 该码独有的提示段（与无后缀档 tree.remote-http-failed 的判别点）
+    expect(textA).toContain('服务地址带有路径后缀，请确认未把 API 端点误粘贴为地址');
+    // ③ 整段逐字节（含全角括号与标点，不靠 contains 分段拼凑）
+    expect(textA).toContain(
+      '服务器请求失败: HTTP 400: wsx-15 canary（服务地址带有路径后缀，请确认未把 API 端点误粘贴为地址）'
+    );
+    // ④ 负断言：裸码不得上屏（码已求值为目录值）
+    expect(textA).not.toContain('tree.remote-http-failed-path-hint');
+    await closeDrawerIfOpened(page, drawerA);
+
+    // ---- 浏览层错误面（RemoteSourceModal 自有探针，同一带前缀地址）----
+    // 浏览层的 health/tree 探针同样走带前缀路由：health 放行（连通成立）、
+    // tree 恒 400 → .vv-remotesrc-error 面（状态码 + detail 透传）
+    await openSubmenu(page, '工作区');
+    await page.getByRole('button', { name: '＋ 新建工作区…' }).click();
+    const modal = page.locator('.vv-wscreate');
+    await expect(modal).toBeVisible();
+    await modal.getByRole('button', { name: '后端路径…' }).click();
+    const browse = page.locator('.vv-remotesrc');
+    await expect(browse).toBeVisible();
+    const err = browse.locator('.vv-remotesrc-error');
+    await expect(err).toBeVisible({ timeout: 15_000 });
+    await expect(err).toContainText('服务器请求失败: HTTP 400: wsx-15 canary', { timeout: 15_000 });
+    await expect(err).not.toContainText('tree.remote-http-failed-path-hint');
+    await page.keyboard.press('Escape');
+    await expect(browse).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+
+    // ---- B：无路径后缀的同款 400（对照档）----
+    await connectForm(page, fakeB.base);
+    await expect(page.locator('.vv-tab', { hasText: fakeB.host })).toBeVisible({ timeout: 15_000 });
+    const drawerB = await openDrawerIfNarrow(page);
+    const rowB = sourceRow(page, fakeB.host);
+    await expect(rowB).toBeVisible({ timeout: 15_000 });
+    await expect(rowB.locator('.vv-tree-src-badge')).toBeVisible({ timeout: 15_000 });
+    await rowB.locator('.vv-tree-src-badge').click();
+    const detailB = rowB.locator('.vv-error-card--inline .vv-error-detail');
+    await expect(detailB).toBeVisible({ timeout: 15_000 });
+    const textB = (await detailB.textContent()) ?? '';
+    // 正向先立（防空断言）：无后缀档 = 状态码 + detail
+    expect(textB).toContain('服务器请求失败: HTTP 400: wsx-15 canary');
+    // 判别：同款 400 在无后缀地址下不带路径后缀提示段
+    expect(textB).not.toContain('服务地址带有路径后缀');
+    expect(textB).not.toContain('tree.remote-http-failed-path-hint');
+    await closeDrawerIfOpened(page, drawerB);
+  } finally {
+    await fakeA.close();
+    await fakeB.close();
+  }
 });
