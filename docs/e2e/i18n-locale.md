@@ -1,4 +1,4 @@
-# i18n 语言与 chrome 面域（语言切换管线 + en locale 无汉字扫描）— e2e 场景（I18N-01~17）
+# i18n 语言与 chrome 面域（语言切换管线 + en locale 无汉字扫描）— e2e 场景（I18N-01~21）
 
 ## 1. 目的与来源
 
@@ -9,6 +9,9 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 （hex / pdf / xlsx·pptx / jsonl / html·diagram 切钮 / markdown 组件 / 灯箱 / sanitize
 拦截 title / av 错误卡 / code 视图超限提示条）纳入 en locale 无汉字扫描（显示面 +
 属性面双扫描），见 §3.1「L1-b 收口」。
+2026-12-11 补测批补：**I18N-21**——错误卡动作钮的**逐字节英文**（`errors.card.retry` /
+`openAsPlainText` / `openAsHex` 三键；同 I18N-08 载体，增量在钮文案本身——「无汉字」
+不证明钮文案取的是 en 目录值）。
 
 - 来源 spec/plan：spec
   `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.4
@@ -76,6 +79,7 @@ DOM（I18N-11..15）+ code 超限提示条（I18N-17）+ av 错误卡（I18N-16�
 | I18N-15 | 切 en + **SW 阻断**（`serviceWorkers: 'block'`，防 SW fetch 绕过 route 真实 DNS）+ 外域域名 route mock | md 载体（代码块 + mermaid 图 + 相对链接像素图 + 外域 mp4 图片语法）+ 像素图同目录注入；末尾切 auto 档（设置中心 Markdown 组）开 `clip2.md` | ① copy 徽标 title = `Click to copy code`、切钮 `Source`、AV 占位钮 `Load video` + aria `Load video: media.example.com`（en 目录值）；② 显示面 + 属性面零汉字；③ 放行后 video title 继承占位拦截提示 `External image blocked: media.example.com`（title 继承语义）；④ 灯箱：count = `1/2`（img + mermaid svg 入列，5-4 契约）、6 个控制钮 aria 全英文、属性面零汉字；⑤ 导出 HTML 含 `Table of contents` 且剥 `<style>` 后全文零汉字（导出 CSS 注释是包内固定中文、非显示面）；⑥ auto 档载体 video title = `External media: media.example.com (click to play to start the request)`（applyExternalMediaGuard 面，src 在场路径） |
 | I18N-16 | 切 en（不断外网：artplayer/hls.js 是 npm 依赖 bundle 内联） | 单次注入并依次打开伪 `.m3u8` 与伪 `.flv` | ① 本地 HLS 守卫卡（BUG-01 直抛 `media.local-hls-unsupported`）含 `Playing local HLS (m3u8) files is not supported`，卡片整面零汉字；② 伪 flv → video error 面（BUG-54）错误卡含 `MEDIA_ERR_SRC_NOT_SUPPORTED`，整面零汉字。ArtPlayer notice 面（族③缝①）在本环境不可达（触发条件 = loader 装配同步 throw：chromium 恒支持 MSE、依赖内联）——av.test.ts 单测兜底，见 §2.2 |
 | I18N-17 | 切 en（用例级 120s 预算：21MB 页内构造 + 窗口首屏） | 页内构造 21MB `.js`（>HLJS_MAX_BYTES=20MB、≤PLAIN_MAX_BYTES=200MB → strategy='lazy'；I18N-09 openBigText 同款行结构化语料，t-hl HL-07 同形态） | ① `.vv-code-oversize-card` 可见（横幅常驻非一次性 toast）；② title 取 en 目录值 `text.code.lazyNotice`（含 `20MB`（{mb} 代入）与 `lazy highlighting`）；③ 横幅整面零汉字。setCodeUiTexts 七键中其余四键豁免登记见 §2.2 |
+| I18N-21 | 切 en | 同 I18N-08 载体（截断 SVG → `sanitizeSvg` 解析失败 → dispatcher 级错误卡） | ① `.vv-error-card` 可见 + `.vv-error-actions` 在场 + **动作钮恰三支**（防空断言：动作面为空则「无汉字」恒真）；② 三钮逐字节 `Retry` / `Open as plain text` / `Open as hex`（en 目录 `errors.card.retry` / `errors.card.openAsPlainText` / `errors.card.openAsHex`）；③ detail 含 `SVG parsing failed`（有码 `media.svg-parse-failed` 经 `errors.media.svg-parse-failed` 求值——正断译文在场）；④ 卡面不含裸码（`errors.card.*` 键形态与 `media.svg-parse-failed` 码本体均不上屏）；⑤ 整卡零汉字 |
 
 ### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
 
@@ -100,6 +104,7 @@ I18N-01~05 的翻红路径见各用例断言本身（值 / 属性 / 文案三类
 | I18N-15 markdown 六面 | T12 缝回退中文 → copy title/切钮/占位钮/aria/灯箱 aria/导出 TOC 标题任一含汉字或失配 → 红；导出产物出现非 CSS 注释的中文（漏翻 `md.ui.*`）→ 剥 style 后 HAN 命中 → 红 |
 | I18N-16 av 错误卡族 | av 域码译文回退中文（`errors.media.*` 注入缺失）→ 守卫卡/伪流卡含汉字 → 红 |
 | I18N-17 code 超限提示条 | T11 缝回退包内中文缺省 / 目录键漏注入（`text.code.lazyNotice`）→ 横幅 title 含汉字或不含 `lazy highlighting` → 红；横幅承载元素挪位/改类名（`.vv-code-oversize-card`）→ 扫描面空 → `cjkLines()` 抛错 → 红；触发档位破坏（>20MB 不再出横幅）→ toContainText 前置超时 → 红 |
+| I18N-21 动作钮逐字节三键 + detail 译文 + 裸码负断言 | 三钮任一文案回退（`errors.card.retry` / `openAsPlainText` / `openAsHex` 漏注入 → 落包内英文缺省，**逐字节文本相同 → 不红**）——故本用例的真实红点是：locale 未真切 en（仍 zh → 钮文案为「重试/以纯文本打开/以 hex 打开」）→ 逐字节失配 → 红；按钮集合变化（code/hex 渲染器未注册 → 少钮；多出候选渲染器 → 多钮）→ 计数断言红；detail 未求值（裸码 `media.svg-parse-failed` 上屏）→ 正断失配 + 负断言红；键形态 `errors.card.*` 裸键上屏 → 负断言红 |
 | I18N-11..15 属性面非空前置（防空断言） | 容器内一个 placeholder/aria-label/title 属性都没有 → `cjkAttrLines()` 抛错 → 用例红（属性面退化为空的恒真防护）；无属性承载面的容器（diagram 视图）不跑属性面（跑即恒真） |
 
 **翻红路径实测**（2026-11-21，本机注入探针跑 `.temp/i18n-probe/probe3.spec.ts`，不入库）：
@@ -266,6 +271,14 @@ pdf 工具条 aria、沙箱 iframe title、md copy 徽标 title、懒加载 aria
   （本域外网依赖恒零），不引新依赖。
 - **错误卡 meta 行含文件名**：meta 行 = `文件名 · 扩展名片段 [· 二进制标记]` → 载体文件名用
   ASCII（`broken.svg` / `big.html` / `broken.docx`），文件名若含中文属**数据值**（非文案）。
+- **I18N-21 的动作钮集合 = 恰三支**（`dispatcher.ts:283-311` `buildRenderErrorActions`
+  的生成逻辑，`.svg` 载体）：① `Retry`（渲染失败卡的「重试」**恒在**）；② `Open as plain
+  text`（需 `registry.byId('code')` 命中——apps/web 恒注册 code 渲染器）；③ `Open as hex`
+  （需 `registry.byId('hex')` 命中**且**失败渲染器非 hex——此载体失败者是 image）。
+  **不含**「以 `<渲染器 label>` 打开」支：`.svg` 只被 image 认领（无 altExtensions 声明
+  svg）且失败者即它本身 → 同扩展名候选循环里被跳过（与 I18N-10 的 `.docx` 载体对照）。
+  三钮顺序 = 重试 → 候选（无）→ 纯文本 → hex（纯文本支排前因 head 全 ASCII →
+  `looksTextual` 判文本，`dispatcher.ts:302-310` 的动态排序）。
 
 ### 3.5 E11 前置：切 en 后必须关闭并重开面板
 
@@ -300,7 +313,7 @@ pdf 工具条 aria、沙箱 iframe title、md copy 徽标 title、懒加载 aria
 
 | 数据 | 规格 | 用于场景 |
 | --- | --- | --- |
-| 截断 SVG 字节 | 256B：`<svg xmlns="http://www.w3.org/2000/svg">\n` + 0x78 填充（根元素未闭合）→ `sanitizeSvg` 解析失败 | I18N-08 |
+| 截断 SVG 字节 | 256B：`<svg xmlns="http://www.w3.org/2000/svg">\n` + 0x78 填充（根元素未闭合）→ `sanitizeSvg` 解析失败 | I18N-08 / I18N-21 |
 | 超大 HTML 字节 | **页内构造** 21MB（> `MARKUP_MAX_BYTES` 20MB），每 40 字节一行 → html 渲染器降级为源码视图 + 降级卡 | I18N-09 |
 | 伪 ZIP 的 .docx | 8B：`50 4b 03 04 00 00 00 00` → 选路到 foreign-word（.docx 默认所有者）→ 渲染失败 → 错误卡 + core docx 候选动作钮 | I18N-10 |
 | 目录注入 | `__vvOpenDirImpl` 页内钩子（`apps/web/src/lib/openFlow.svelte.ts:385`）注入文件（webkitRelativePath 首段 = `i18n`）→ 树行点击打开 | I18N-08/09/10 |

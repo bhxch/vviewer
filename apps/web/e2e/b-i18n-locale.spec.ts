@@ -39,6 +39,9 @@ import { goodPng } from './png-fixture';
  * - I18N-17 en locale code 视图超限提示条无汉字（lazyNotice——setCodeUiTexts 面的
  *   可达键；plainNotice/streamLimitNotice/扫描进度三键/errorMetaName 豁免登记见域
  *   文档 §2.2 与用例注）
+ * - I18N-21 en locale 错误卡动作钮**逐字节**英文（errors.card.retry /
+ *   openAsPlainText / openAsHex 三键——与 I18N-08 同载体，增量在钮文案本身：
+ *   「无汉字」不证明钮文案是英文目录值）
  *
  * I18N-11..17 的「无汉字」判据同 06/07/08：`\p{Han}` 负断言 helper（cjkLines 显示面
  * + cjkAttrLines 属性面）复用不重写；每个新面先实开对应 UI 态（样例文件/页内构造
@@ -524,6 +527,51 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
       'Open as Word document (simplified view)'
     );
     expect(await cjkLines(card, [], '错误卡动作钮'), '错误卡动作钮含汉字').toEqual([]);
+  });
+
+  test('I18N-21 · en locale 错误卡动作钮逐字节英文（errors.card.retry / openAsPlainText / openAsHex 三键）', async ({ page }) => {
+    // 载体与 I18N-08 同（截断 SVG → sanitizeSvg 解析失败 → dispatcher 级错误卡）；
+    // 增量 = **动作钮逐字节**（I18N-08 只断「整卡无汉字」，不断钮文案本身）。
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    await openDirBytes(page, 'i18n', 'broken.svg', makeBrokenSvgBytes());
+    await openFile(page, 'broken.svg');
+
+    const card = page.locator('.vv-error-card');
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    // 标题非空（防空断言：卡片在场但标题空 → 扫描面为空即恒绿）
+    await expect(card.locator('.vv-error-title')).not.toBeEmpty();
+
+    // 动作组在场（防空断言：动作钮面为空 → 下面的逐字节与「无汉字」断言皆恒真）
+    const actions = card.locator('.vv-error-actions');
+    await expect(actions).toBeVisible();
+    const buttons = card.locator('.vv-error-action');
+    // 按钮集合 = 三支（dispatcher.ts:283-311 buildRenderErrorActions 的生成逻辑）：
+    // ① errorCardRetryText() —— 渲染失败卡的「重试」恒在；
+    // ② 「以纯文本打开」—— 需 registry.byId('code') 命中（apps/web 恒注册 code 渲染器）；
+    // ③ 「以 hex 打开」—— 需 registry.byId('hex') 命中且失败渲染器非 hex（此处失败者是 image）。
+    // **不在场**：「以 <渲染器 label> 打开」—— .svg 仅 image 认领且失败者即它本身，
+    //   同扩展名候选循环里 alt.id === renderer.id 被跳过（域文档 §3.4 同款裁决；
+    //   I18N-10 的载体 .docx 才有那一支）。
+    await expect(buttons).toHaveCount(3);
+    // 逐字节：三钮各取 en 目录值（errors.card.retry / openAsPlainText / openAsHex；
+    // apps/web/src/lib/viewer.ts:131-134 注入）。顺序 = 重试 → 候选（无）→ 纯文本 → hex
+    // （纯文本支排前因 head 全 ASCII → looksTextual 判文本，dispatcher.ts:302-310）。
+    await expect(buttons.nth(0)).toHaveText('Retry');
+    await expect(buttons.nth(1)).toHaveText('Open as plain text');
+    await expect(buttons.nth(2)).toHaveText('Open as hex');
+
+    // detail 面：有码错误（media.svg-parse-failed）经有码缝求值为目录译文 —— 正断译文
+    // 在场，为下面的裸码负断言配正锚（码若未求值，detail 会显示码本体）。
+    await expect(card.locator('.vv-error-detail')).toContainText('SVG parsing failed');
+    // 负断言：卡面不含裸码 —— 「errors.card.*」派生的键形态与有码错误的码本体均不得上屏。
+    const cardText = await card.innerText();
+    expect(cardText, '卡面漏出 errors.card.* 裸键形态').not.toContain('errors.card.');
+    expect(cardText, '卡面漏出 media.svg-parse-failed 码本体').not.toContain('media.svg-parse-failed');
+
+    // 整卡零汉字（错误卡族已全量 i18n 化 → 本面无白名单）
+    expect(await cjkLines(card, [], '错误卡'), '错误卡含汉字').toEqual([]);
   });
 
   // ─────────────── 本轮 i18n 化 DOM 面（I18N-11..14，T9/T10/T11 面） ───────────────
