@@ -44,6 +44,8 @@ import { goodPng } from './png-fixture';
  *   「无汉字」不证明钮文案是英文目录值）
  * - I18N-18 en locale 主题导入失败清单无汉字（errors.highlight.theme-* 译文面——
  *   失败清单落 note 的 **title 属性**载体，可见文本只给计数文案）
+ * - I18N-20 en locale 全局搜索非法正则状态行无汉字（errors.search.invalid-regex
+ *   译文面——状态行载体；码上行后未接翻译缝即落裸码字面）
  *
  * I18N-11..17 的「无汉字」判据同 06/07/08：`\p{Han}` 负断言 helper（cjkLines 显示面
  * + cjkAttrLines 属性面）复用不重写；每个新面先实开对应 UI 态（样例文件/页内构造
@@ -1001,5 +1003,94 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     // 属性面零汉字：失败清单在 title 属性上 → 扫外观组的属性面（cjkAttrLines 扫
     // placeholder/aria-label/title 三属性；note 的 title 失败清单在本扫描面内）
     expect(await cjkAttrLines(section, '外观组属性面'), '外观组属性面含汉字').toEqual([]);
+  });
+
+  /**
+   * I18N-20：en locale 全局搜索非法正则状态行无汉字（errors.search.invalid-regex 译文面）
+   *
+   * 链路（源码核实）：core 的 matchRanges（packages/vviewer-core/src/compute/search.ts:97）
+   * 在 regex 档用 `new RegExp(query)` 构造失败时抛**有码**错误
+   * `search.invalid-regex`（params = { query } = 用户原始输入）→ 纯前端 grep 路径
+   * （无服务器 → router 判 local → grepStoreLocal 逐行 matchRanges）→ router 折叠面
+   * 扩帧穿透 code/params（packages/vviewer-core/src/compute/router.ts 的 codedFrameOf）
+   * → runGlobalSearch 重抛带码 Error（apps/web/src/lib/globalSearch.ts:275-285）→
+   * 面板 catch 经 codedMessageOf 求 `errors.search.invalid-regex` 目录值
+   * （apps/web/src/lib/codedErrors.ts:18；en 目录值 = 'Invalid regular expression: {query}'，
+   * apps/web/src/lib/i18n/catalogs/en/errors.ts:201）→ 状态行上屏英文译文。
+   *
+   * 与 CMP-13（zh 侧同链路的逐字节断言）互补：I18N-20 钉 **en 侧零汉字 + 裸码不上屏**
+   * ——码上行后若未接翻译缝，面板落的是码本体（ASCII，无汉字 → 「无汉字」断言抓不到，
+   * 只有裸码负断言能钉住）。
+   *
+   * 载体：本地文件夹注入（__vvOpenDirImpl → localfiles store）——纯前端 grep 通道
+   * （无服务器连接 → router 判 local）。非法正则只在 grepStoreLocal 真扫到**文本扩展名
+   * 白名单**文件的行时触发 matchRanges 的构造失败（core 的 TEXT_EXTS 白名单含 txt），
+   * 故夹具必须给到含内容的 .txt 文件（空文件夹 → 不进该分支 → 状态行落「无结果」）。
+   */
+  test('I18N-20：en locale 全局搜索非法正则状态行无汉字（errors.search.invalid-regex 译文面）', async ({
+    page
+  }) => {
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 夹具：含 .txt 的本地文件夹（纯前端 grep 通道——无服务器 → router 判 local；
+    // .txt 在 core 的文本扩展名白名单内 → grepStoreLocal 真读到文件行）
+    await openDirMany(page, [
+      { name: 'notes.txt', type: 'text/plain', bytes: new TextEncoder().encode('i18nneedle alpha\nbeta\n') }
+    ]);
+
+    // 焦点归位到 body：AppShell 的键位分派在 inField 判定**之后**（焦点落在输入域
+    // 时 Ctrl+Shift+F 被吞——AppShell.svelte 的 inField 分支）→ 设置中心关闭后的
+    // 焦点归位不保证落在 body，显式 blur 一次
+    await page.evaluate(() => {
+      const el = document.activeElement;
+      if (el instanceof HTMLElement) el.blur();
+    });
+    // 打开全局搜索面板（Ctrl+Shift+F）
+    await page.keyboard.press('Control+Shift+F');
+    const panel = page.locator('.vv-gsearch');
+    await expect(panel).toBeVisible();
+    const input = panel.locator('.vv-gsearch-input');
+
+    // 正向基线（防空断言）：夹具真被本地 grep 扫到（结果分组在场）——否则后续的
+    // 「非法正则报错」可能只是「根本没扫到文件」的另一种表现（状态行落「No results」）
+    await input.fill('i18nneedle');
+    await expect(panel.locator('.vv-gsearch-file-path')).toHaveCount(1, { timeout: 30_000 });
+    await expect(panel.locator('.vv-gsearch-file-path')).toHaveText('notes.txt');
+
+    // 正则开关：按钮字面量 '.*' / 'Aa' 是**非翻译锚**（locale 无关）；title 逐字节
+    // 断 en 目录值（catalogs/en/search.ts 的 search.regexTitle / search.caseTitle）——
+    // 两个 aria-pressed 按钮同形，字面量 + title 两条合起来钉死「点的确是正则开关」
+    const regexToggle = panel.locator('.vv-gsearch-btn', { hasText: '.*' });
+    const caseToggle = panel.locator('.vv-gsearch-btn', { hasText: 'Aa' });
+    await expect(regexToggle).toHaveAttribute('title', 'Regular expression');
+    await expect(caseToggle).toHaveAttribute('title', 'Match case');
+    await expect(regexToggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(caseToggle).toHaveAttribute('aria-pressed', 'false');
+    await regexToggle.click();
+    await expect(regexToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(caseToggle).toHaveAttribute('aria-pressed', 'false');
+
+    // 填非法正则 '['（未闭合字符类 → new RegExp 构造失败 → core 抛
+    // search.invalid-regex → 折叠面穿透 → 面板 catch 求 en 目录译文）
+    await input.fill('[');
+
+    const status = panel.locator('.vv-gsearch-status');
+    await expect(status).toBeVisible();
+    // 逐字节 en 目录值（errors.search.invalid-regex = 'Invalid regular expression: {query}'，
+    // {query} 代入用户原始输入 '['）
+    await expect(status).toContainText('Invalid regular expression: [', { timeout: 30_000 });
+    // 防空断言：状态行文本非空（扫描面为空则后续「无汉字」恒真）
+    const statusText = (await status.innerText()).trim();
+    expect(statusText.length, '全局搜索状态行文本非空').toBeGreaterThan(0);
+    // 负断言：不得落裸码字面（码上行后未接翻译缝即为此形态——codedError 的 message
+    // 兜底即码本体；该形态是 ASCII → 上面的「无汉字」断言抓不到，只有本条能钉住）
+    await expect(status).not.toContainText('search.invalid-regex');
+    // 与「无结果」互斥（search.noResults 的 en 值）——非法正则若被吞成空结果即红
+    await expect(status).not.toContainText('No results');
+    // 显示面零汉字（状态行容器整面：状态文案 + 可能的引擎徽标/降级提示条）
+    expect(await cjkLines(status, [], '全局搜索状态行'), '全局搜索状态行含汉字').toEqual([]);
+    // 错误路径清空上轮结果（matches 归零 → 结果区不渲染），旧命中不留屏
+    await expect(panel.locator('.vv-gsearch-results')).toHaveCount(0);
   });
 });

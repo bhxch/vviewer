@@ -11,7 +11,10 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 属性面双扫描），见 §3.1「L1-b 收口」。
 2026-12-11 补测批补：**I18N-21**——错误卡动作钮的**逐字节英文**（`errors.card.retry` /
 `openAsPlainText` / `openAsHex` 三键；同 I18N-08 载体，增量在钮文案本身——「无汉字」
-不证明钮文案取的是 en 目录值）；**I18N-18**——主题导入失败清单的 en 译文面
+不证明钮文案取的是 en 目录值）；**I18N-20**——全局搜索非法正则状态行的 en 译文面
+（`errors.search.invalid-regex` 码译文；载体 = 全局搜索面板状态行 `.vv-gsearch-status`，
+码上行后未接翻译缝即落 ASCII 裸码 → 「无汉字」断言抓不到，只有裸码负断言能钉住）；
+**I18N-18**——主题导入失败清单的 en 译文面
 （`errors.highlight.theme-type-invalid` 码译文；失败清单落 note 的 **title 属性**载体，
 可见文本只给「已导入 N 个，失败 M 个」计数——故「无汉字」判据走属性面）。
 
@@ -84,6 +87,7 @@ DOM（I18N-11..15）+ code 超限提示条（I18N-17）+ av 错误卡（I18N-16�
 | I18N-17 | 切 en（用例级 120s 预算：21MB 页内构造 + 窗口首屏） | 页内构造 21MB `.js`（>HLJS_MAX_BYTES=20MB、≤PLAIN_MAX_BYTES=200MB → strategy='lazy'；I18N-09 openBigText 同款行结构化语料，t-hl HL-07 同形态） | ① `.vv-code-oversize-card` 可见（横幅常驻非一次性 toast）；② title 取 en 目录值 `text.code.lazyNotice`（含 `20MB`（{mb} 代入）与 `lazy highlighting`）；③ 横幅整面零汉字。setCodeUiTexts 七键中其余四键豁免登记见 §2.2 |
 | I18N-21 | 切 en | 同 I18N-08 载体（截断 SVG → `sanitizeSvg` 解析失败 → dispatcher 级错误卡） | ① `.vv-error-card` 可见 + `.vv-error-actions` 在场 + **动作钮恰三支**（防空断言：动作面为空则「无汉字」恒真）；② 三钮逐字节 `Retry` / `Open as plain text` / `Open as hex`（en 目录 `errors.card.retry` / `errors.card.openAsPlainText` / `errors.card.openAsHex`）；③ detail 含 `SVG parsing failed`（有码 `media.svg-parse-failed` 经 `errors.media.svg-parse-failed` 求值——正断译文在场）；④ 卡面不含裸码（`errors.card.*` 键形态与 `media.svg-parse-failed` 码本体均不上屏）；⑤ 整卡零汉字 |
 | I18N-18 | 切 en（切完**重开面板**——组名是挂载期取值，组定位走 `data-gid="appearance"` 稳定标识符） | 设置中心「外观」组 → 颜色主题 file input（`accept=".json,.vsix"`）导入内存构造的非法主题 JSON（`type='neon'`，name/colors 合法 → 失败点唯一落在 type 白名单） | ① `.vv-settings-note` 可见 + 可见文本逐字节 `Imported 0, 1 failed`（en 目录 `settings.appearance.importedPartial`）；② 失败清单落 note 的 **title 属性**，逐字节含 `type must be dark/light/hc-black/hc-light, got neon`（en 目录 `errors.highlight.theme-type-invalid`；前缀 `neon.json: ` = 文件名）；③ 标题与可见文本均不含裸码 `highlight.theme-type-invalid`；④ 外观组**属性面**（placeholder/aria-label/title）零汉字 |
+| I18N-20 | 切 en（无服务器 → 全局搜索走**纯前端 grep 通道**；焦点须不在输入域——AppShell 键位分派在 `inField` 判定之后） | 注入含 `.txt` 的本地文件夹（core 的文本扩展名白名单含 txt → grep 本地扫描真读到文件行）→ `Ctrl+Shift+F` 开全局搜索面板 → 正则开关（按钮字面量 `.*` 非翻译锚）→ 查询填非法正则 `[` | ① **正向基线**（防空）：合法查询 `i18nneedle` 出结果分组恰 1 条且路径逐字节 `notes.txt`——证明夹具真被 grep 扫到（否则「报错」可能只是「没扫到文件」）；② 正则开关 `title` 逐字节 `Regular expression`（en 目录 `search.regexTitle`）+ 大小写开关 `title` 逐字节 `Match case`，aria-pressed `false`→`true` 且大小写开关不受影响（钉死「点的确是正则开关」）；③ 状态行 `.vv-gsearch-status` 逐字节含 `Invalid regular expression: [`（en 目录 `errors.search.invalid-regex` = `Invalid regular expression: {query}`，{query} 代入用户原始输入）；④ 状态行文本非空（防空：扫描面为空则「无汉字」恒真）；⑤ 状态行不含裸码 `search.invalid-regex`（码上行后未接翻译缝即为此 ASCII 裸码形态——**「无汉字」断言抓不到，只有本条能钉住**）；⑥ 与 `No results`（`search.noResults` 的 en 值）互斥；⑦ 状态行**显示面零汉字**；⑧ 错误路径清空上轮结果（旧命中不留屏） |
 
 ### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
 
@@ -111,6 +115,7 @@ I18N-01~05 的翻红路径见各用例断言本身（值 / 属性 / 文案三类
 | I18N-21 动作钮逐字节三键 + detail 译文 + 裸码负断言 | 三钮任一文案回退（`errors.card.retry` / `openAsPlainText` / `openAsHex` 漏注入 → 落包内英文缺省，**逐字节文本相同 → 不红**）——故本用例的真实红点是：locale 未真切 en（仍 zh → 钮文案为「重试/以纯文本打开/以 hex 打开」）→ 逐字节失配 → 红；按钮集合变化（code/hex 渲染器未注册 → 少钮；多出候选渲染器 → 多钮）→ 计数断言红；detail 未求值（裸码 `media.svg-parse-failed` 上屏）→ 正断失配 + 负断言红；键形态 `errors.card.*` 裸键上屏 → 负断言红 |
 | I18N-18 主题导入失败清单（属性面） | ① locale 未真切 en（`codedTextOf` 按 `errors.highlight.theme-type-invalid` 求值 zh 译文 → 「type 须为 …，收到 neon」）→ title 逐字节失配 → 红；② 该码在 en 目录缺失（`codedTextOf` 回落**码本体** `highlight.theme-type-invalid`）→ 逐字节失配 + 裸码负断言双红；③ 失败清单改挂可见文本 / 改类名（`.vv-settings-note` → 别处）→ note 定位失败 → 红；④ 校验 reason 顺序改（name/type/colors 校验序变化 → 失败点不唯一落在 type）→ title 文案换 → 逐字节失配 → 红；⑤ 属性面（title/aria-label/placeholder）回退中文 → `cjkAttrLines()` 命中 → 红；⑥ 属性面退化为空（note 的 title 移除且外观组无其它三属性元素）→ `cjkAttrLines()` 抛错 → 红（防空断言） |
 | I18N-11..15 属性面非空前置（防空断言） | 容器内一个 placeholder/aria-label/title 属性都没有 → `cjkAttrLines()` 抛错 → 用例红（属性面退化为空的恒真防护）；无属性承载面的容器（diagram 视图）不跑属性面（跑即恒真） |
+| I18N-20 全局搜索非法正则状态行 | ① locale 未真切 en（`codedMessageOf` 按 `errors.search.invalid-regex` 求值 zh 译文 → 「无效正则表达式: [」）→ 逐字节失配 + 「无汉字」命中 → 红；② 该码在 en 目录缺失（`codedMessageOf` 回落 **message 兜底** = 码本体 `search.invalid-regex`）→ 逐字节失配 + 裸码负断言双红；③ 码上行后折叠面扩帧失效（router 不再穿透 code/params → 面板拿不到码 → 落 `search.failed` 或 `Error` 文本）→ 逐字节失配 → 红；④ core 不再抛有码错误（非法正则被吞成空结果 → 状态行落 `No results`）→ 逐字节失配 + 互斥断言双红；⑤ 触发档位破坏（core 的 `matchRanges` 不再对非法正则构造 `RegExp` → 不抛错）→ 同 ④ → 红；⑥ 承载面改类名（`.vv-gsearch-status` → 别处）→ 定位失败 → 红；⑦ 开关点错（点到大小写开关而非正则开关）→ 非法正则不生效 → 状态行落 `No results` → 逐字节失配 + 互斥断言红；⑧ 状态行退化为空 → 防空断言（文本非空）红；⑨ 状态行回退中文 → `cjkLines()` 命中 → 红 |
 
 **翻红路径实测**（2026-11-21，本机注入探针跑 `.temp/i18n-probe/probe3.spec.ts`，不入库）：
 
@@ -301,6 +306,39 @@ pdf 工具条 aria、沙箱 iframe title、md copy 徽标 title、懒加载 aria
 - 若将来任何一处回退成中文（漏翻键、硬编码、包内默认值漏注入），本域即红——**红即修产品**，
   不是回退断言。
 
+### 3.7 全局搜索非法正则状态行（I18N-20）的链路与载体边界
+
+**链路**（源码核实，逐环）：
+
+1. **抛码**：`packages/vviewer-core/src/compute/search.ts:97` —— `matchRanges` 在 regex 档
+   用 `new RegExp(query, ...)` 构造；构造失败 → `searchError('search.invalid-regex', { query })`
+   （**有码**错误，`params.query` = 用户原始输入）。
+2. **折叠面扩帧**：`packages/vviewer-core/src/compute/router.ts:117` —— `codedFrameOf` 把
+   `code`/`params` 原样挂到失败帧（无码错误两字段缺省，消费面回落 message 原逻辑）。
+3. **重抛**：`apps/web/src/lib/globalSearch.ts:275` —— `runGlobalSearch` 造带码 Error 抛出。
+4. **求值**：`apps/web/src/lib/codedErrors.ts:18` —— `codedMessageOf` → `errors.<code>` 目录
+   译文（**键缺回落 message = 码本体**——即 `search.invalid-regex` 裸码字面）。
+5. **呈现面**：`apps/web/src/lib/GlobalSearchPanel.svelte:257` —— `.vv-gsearch-status` 状态行
+   的 `{status}` 槽；正则开关在 `:249-253`（`button.vv-gsearch-btn[aria-pressed]` +
+   `title={t('search.regexTitle')}`）。
+6. **en 目录值**：`apps/web/src/lib/i18n/catalogs/en/errors.ts:201` ——
+   `errors.search.invalid-regex` = `Invalid regular expression: {query}`（{query} 代入用户
+   原始输入 → 逐字节 `Invalid regular expression: [`）。
+
+**载体边界**：
+
+- **纯前端 grep 通道**：本用例无服务器连接 → router 判 `local` → `grepStoreLocal` 逐行
+  `matchRanges`。远程通道（服务器 ripgrep）的非法正则由服务端处理，不经本链路。
+- **夹具须含 .txt 内容**：非法正则只在 `grepStoreLocal` 真扫到**文本扩展名白名单**文件的行时
+  触发 `matchRanges` 的构造失败（core 的 `TEXT_EXTS` 含 `txt`）。空文件夹 / 非文本扩展名
+  → 不进该分支 → 状态行落「无结果」而非错误文案。
+- **面板须真开**：`Ctrl+Shift+F` 的键位分派在 AppShell 的 `inField` 判定**之后**（焦点落在
+  输入域时被吞）→ 用例先显式 `blur` 归位焦点再按键。
+- **与 zh 侧同链路的用例分工**：CMP-13（`b-compute-global-search-pureweb.spec.ts`）钉 zh
+  译文逐字节；I18N-20 钉 en 侧零汉字 + 裸码不上屏。**「无汉字」断言单独不足以钉住本面**——
+  码本体 `search.invalid-regex` 是 ASCII（无汉字），翻译缝失效时「无汉字」仍恒绿 → 只有
+  裸码负断言（+ 逐字节 en 译文正断）能钉住。
+
 ## 4. 环境与数据
 
 ### 4.1 环境
@@ -322,6 +360,7 @@ pdf 工具条 aria、沙箱 iframe title、md copy 徽标 title、懒加载 aria
 | 超大 HTML 字节 | **页内构造** 21MB（> `MARKUP_MAX_BYTES` 20MB），每 40 字节一行 → html 渲染器降级为源码视图 + 降级卡 | I18N-09 |
 | 伪 ZIP 的 .docx | 8B：`50 4b 03 04 00 00 00 00` → 选路到 foreign-word（.docx 默认所有者）→ 渲染失败 → 错误卡 + core docx 候选动作钮 | I18N-10 |
 | 非法主题 JSON | **内存构造**（`setInputFiles` 传 buffer，非仓库样例文件）：`{ name: 'Neon', type: 'neon', colors: { 'editor.background': '#101010' } }` → `validateVscodeTheme` 校验序 name → type → colors，失败点唯一落在 type 白名单（`type` 须 ∈ dark/light/hc-black/hc-light）→ 失败清单一条。文件名 `neon.json`（ASCII，且是失败清单的行前缀——`{displayName}: {译文}` 形态） | I18N-18 |
+| 本地 .txt 文件夹 | **页内构造**（`openDirMany` → `__vvOpenDirImpl` 钩子）：`notes.txt`，内容 `i18nneedle alpha\nbeta\n`（ASCII；`.txt` 在 core 的 `TEXT_EXTS` 文本扩展名白名单内 → grep 本地扫描真读到文件行 → 非法正则在 `matchRanges` 触发）。**须含内容**：空文件夹不进 `matchRanges` 分支 → 非法正则不抛错，状态行会落「No results」 | I18N-20 |
 | 目录注入 | `__vvOpenDirImpl` 页内钩子（`apps/web/src/lib/openFlow.svelte.ts:385`）注入文件（webkitRelativePath 首段 = `i18n`）→ 树行点击打开 | I18N-08/09/10 |
 | 外网拦截 | `page.route('**/*')`：非 `http://127.0.0.1:4173` 的请求一律 abort（桥接渲染器的 CDN 资产取不到 → 渲染必失败） | I18N-10 |
 | locale 切换 | 设置中心 UI 管线：「语言与辅助功能」组下拉选 `en` → 「应用」→ 落盘（`saveSettings` 订阅链） | I18N-06/07/08/09/10 |
