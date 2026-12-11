@@ -16,6 +16,7 @@ import { goodPng } from './png-fixture';
  * - MEDIA-06 EXIF Orientation=6 按 90° 应用（natural 200×400）
  * - MEDIA-07 6 页 PDF 翻页页码随动 + 200% 缩放 + canvas 懒渲染
  * - MEDIA-11 / BUG-14 截断 mp4/pdf 统一错误卡片（含重试/降级按钮）+ 不阻塞其他 tab
+ * - MEDIA-12 伪 docx（非 OOXML 字节）→ errors.doc.docx-not-ooxml 错误卡（zh 逐字节）
  * 通道同 m4：页面内构造 File 经 __vvOpenDirImpl 注入（纯前端本地 store）。
  * Reconnect 计数不作断言（场景文档 §4.4 第 4 条仲裁备注）。
  *
@@ -528,4 +529,44 @@ test('MEDIA-11/BUG-14：截断 mp4 与截断 PDF 出统一错误卡片（含重�
   // ⑤ 切回截断 mp4 tab：错误卡片仍在（错误只作用于该 tab）
   await page.locator('.vv-tab', { hasText: 'broken.mp4' }).click();
   await expect(page.locator('.vv-error-card')).toBeVisible({ timeout: 10_000 });
+});
+
+test('MEDIA-12：伪 docx（非 OOXML 字节）→ errors.doc.docx-not-ooxml 错误卡（zh 逐字节）', async ({
+  page
+}) => {
+  test.setTimeout(90_000);
+  // .docx 的内置默认渲染器是 file-viewer 桥接的 foreign-word（版式还原），core docx
+  // 渲染器（mammoth）只是 altExtensions 候选——须经「打开方式」设置偏好把 .docx 拨回
+  // core docx 渲染器，否则到不了 docx-not-ooxml 分支（偏好面 = settings.rendererDefaults，
+  // 键为小写扩展名；t-media/m4/b-foreign-office-3 同款 seed）。
+  await page.addInitScript(() => {
+    localStorage.setItem('vviewer:settings', JSON.stringify({ rendererDefaults: { docx: 'docx' } }));
+  });
+  await page.goto('/');
+  // 伪 docx：字节非 ZIP 头（'not a zip' 明文 ASCII）→ core docx 渲染器的 OOXML 签名
+  // 预检（ooxml.ts assertZipSignature）早失败 → 有码错误 doc.docx-not-ooxml 上行。
+  // 注意：若字节以 PK 开头会被当作合法 ZIP 容器（嗅探签名面），断言面即失效。
+  await openDir(page, [
+    {
+      name: 'not-ooxml.docx',
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      bytes: new TextEncoder().encode('not a zip')
+    }
+  ]);
+  await openFile(page, 'not-ooxml.docx');
+
+  // 错误卡落在渲染宿主内（dispatcher 的 showErrorCard 目标 = .vv-viewer-host）——限定宿主
+  // 作用域，避免与其他错误卡面（树节点行内卡等）撞 strict mode
+  const card = page.locator('.vv-viewer-host .vv-error-card');
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  // 防空断言：detail 面在场且非空（否则下面的逐字节断言在空面上恒真）
+  const detail = card.locator('.vv-error-detail');
+  await expect(detail).toBeVisible();
+  const detailText = (await detail.textContent()) ?? '';
+  expect(detailText.trim().length).toBeGreaterThan(0);
+  // 逐字节：doc 域码 doc.docx-not-ooxml 的 zh 目录译文（errors.doc.docx-not-ooxml）
+  expect(detailText).toContain('不是有效的 docx（Word）文件');
+  expect(detailText).toContain('缺少 OOXML（ZIP）签名');
+  // 负断言：不得回落裸码（码面经 setCodedErrorText 缝求值为目录译文）
+  expect(detailText).not.toContain('doc.docx-not-ooxml');
 });

@@ -37,7 +37,7 @@
 
 ## 2. 场景清单
 
-所有场景的公共环境（构造方式见第 4 节）：测试服务器以 `vviewer serve --root .temp/e2e-data --web-dist apps/web/build --port 8391 --compute` 启动（报告 §2.2），浏览器经 agent-browser 独立会话连接首页，文件经文件树点击打开。场景编号沿用报告测试点编号 MEDIA-01~MEDIA-11（报告编号齐全，无续编点）。
+所有场景的公共环境（构造方式见第 4 节）：测试服务器以 `vviewer serve --root .temp/e2e-data --web-dist apps/web/build --port 8391 --compute` 启动（报告 §2.2），浏览器经 agent-browser 独立会话连接首页，文件经文件树点击打开。场景编号沿用报告测试点编号 MEDIA-01~MEDIA-11（报告编号齐全）；MEDIA-12 为 2026-12-11 补测批续编点（见 §2.1，非报告内容）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -52,6 +52,24 @@
 | MEDIA-09 | 连接服务器；数据集含 ≥2 个 sheet 的 xlsx 与含 250 行数据的 xlsx（构造见第 4 节，报告未记录文件名） | ① 打开多 sheet xlsx，在 sheet 页签间切换，核对各 sheet 内容；② 打开 250 行 xlsx，统计实际渲染行数并查找截断提示 | 多 sheet 页签切换正常；250 行数据仅渲染前 200 行且出现截断提示（域内实测；报告未记录提示原文） | — |
 | MEDIA-10 | 连接服务器；数据集含 2 张 slide 的 pptx（构造见第 4 节，报告未记录文件名） | ① 文件树打开 pptx；② 清点 slide 提纲卡片数与各卡片页码；③ 将卡片文本与源 pptx 内 slide XML 文本对照 | 文本提纲卡片呈现：2 张 slide 卡片、页码齐全、文本与源一致 | — |
 | MEDIA-11 | 连接服务器；数据集含 `head -c 3000` 截断的真 mp4、`head -c 500` 截断的真 PDF，另备一份正常 mp4 作不阻塞对照（构造见第 4 节） | ① 打开截断 mp4，观察 main 区域错误呈现：有无错误卡片、video `error` code、有无「Reconnect: N」计数及其存续时长；② 打开截断 PDF，观察错误卡片文案与卡片内可交互元素（按钮）；③ 保持损坏文件 tab 打开，另开正常 mp4，验证其正常播放、currentTime 推进；④ curl 直打 `/api/file` 对照服务端对损坏文件的响应 | 两类损坏文件均出现统一错误卡片，含明确错误信息与重试/降级提示（卡片内含可交互按钮）；损坏 tab 不阻塞其他 tab（正常 mp4 播放推进） | BUG-14（现状 partial：截断 mp4 video error code=4（MEDIA_ELEMENT_ERROR: Format error）但无任何错误卡片，仅黑色播放器（00:00/00:00）+ 瞬时「Reconnect: N」计数数秒后消失，无明确文案、无重试/降级；截断 PDF 有统一错误卡片（「无法预览此文件 / Invalid PDF structure.」）但卡片内无任何按钮（interactive=[]）；「不阻塞其他 tab」一项现状已达成） |
+
+### 2.1 续编：MEDIA-12（2026-12-11 e2e 补测批，簇 1「错误码化与 i18n 注入缝」）
+
+> 续编点：报告 §8.6 附录只到 MEDIA-11，本行为首轮黑盒评测之后的补测批新增（非报告内容，报告口径不变）。编号沿用 MEDIA- 段续编。现状脚本：`apps/web/e2e/b-media-office-viewer.spec.ts`（本域既有 spec 文件续编，未新建 spec 文件——用户裁决 4「破例续进既有 spec 文件，域完整性优先」同款）。
+>
+> 覆盖的变更面：`packages/vviewer-render-doc/src/errors.ts:27` 的 `doc.docx-not-ooxml` 码（L6 错误码化批 2026-11-28 新增）此前在 e2e 零覆盖——码经 `core dispatch/errors.ts` 的 `setCodedErrorText` 有码缝求值为目录译文 `errors.doc.docx-not-ooxml`（zh `apps/web/src/lib/i18n/catalogs/zh-CN/errors.ts:307`），裸码不上屏。此行锚该链路的**译文面**（非码面本身）。
+>
+> 前置（关键）：`.docx` 的内置默认渲染器是 file-viewer 桥接的 `foreign-word`（版式还原），core docx 渲染器（mammoth）只是 `altExtensions` 候选——须经「打开方式」设置偏好（`settings.rendererDefaults`，键为小写扩展名）把 `.docx` 拨回 core docx 渲染器，否则到不了 `doc.docx-not-ooxml` 分支（偏好面：`apps/web/src/lib/rendererDefaults.ts`，消费面 `viewer.ts` 的 `registry.setPreferenceResolver`；seed 手法同 `t-media.spec.ts` / `m4.spec.ts` / `b-foreign-office-3.spec.ts` FOM-NEST-05）。
+
+| 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
+| --- | --- | --- | --- | --- |
+| MEDIA-12 | localStorage seed `vviewer:settings` = `{"rendererDefaults":{"docx":"docx"}}`（goto 前 `addInitScript`）；数据集含一个**伪 docx**（字节非 ZIP 头，如明文 ASCII `not a zip`） | ① 文件树打开伪 docx；② 读错误卡 detail 文案 | ① `.vv-error-card` 可见、`.vv-error-detail` 非空（防空断言）；② detail 逐字节含「不是有效的 docx（Word）文件」与「缺少 OOXML（ZIP）签名」（`errors.doc.docx-not-ooxml` 的 zh 目录值）；③ detail **不含**裸码 `doc.docx-not-ooxml`（码面经有码缝求值为译文，不回落裸码） | —（新增覆盖，非缺陷复现；对应簇 1 缺口 #5「`errors.doc.docx-not-ooxml` 零覆盖」） |
+
+夹具构造与注意：
+
+- 伪 docx 字节**不得以 `PK` 开头**——`PK\x03\x04` 会被嗅探签名面判为合法 ZIP 容器（`vviewer-detect` 的 `sniffSignature`），进 archive 路径而非 docx 路径，断言面失效（故用明文 ASCII `not a zip`）。
+- `.docx` 扩展名经文件名字段参与路由（`detect` 的 `extractExtension`），字节内容只决定 ZIP 签名嗅探与 OOXML 预检。
+- 错误卡 DOM 面：`.vv-error-card` / `.vv-error-detail`（`packages/vviewer-core/src/dispatch/errorRenderer.ts:136-176` 的 `buildErrorCard` / `showErrorCard`）。
 
 ## 3. 关联缺陷的验收行为
 
