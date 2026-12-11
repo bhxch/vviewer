@@ -21,9 +21,11 @@
   - BUG-21（low）——全局搜索 glob 限定无任何 UI 入口（仅 API 层支持），对应 CMP-07；
   - BUG-22（low）——auto 策略执行位置指示不符期望路由，对应 CMP-03。
 
+- **2026-12-11 补测批续编（CMP-13）**：错误码化批（design 2026-11-28 L1-M22/M23）后 `errors.search.invalid-regex` 码的**面板译文面**此前 e2e 零覆盖——本域补 CMP-13（纯前端通道，非法正则 → 状态行上屏 zh 译文「无效正则表达式: [」逐字节）。链路事实与判据来源见 §2.1；本域场景数由 12 增至 13（`docs/e2e/README.md` §2.1 索引表随收口批统一同步）。
+
 ## 2. 场景清单表
 
-编号沿用报告测试点编号 CMP-01~12；本域无续编点（5 条关联缺陷均有对应测试点）。
+编号沿用报告测试点编号 CMP-01~12；**CMP-13 为续编点**（2026-12-11 补测批新增——报告未单列测试点，取自错误码化批的 `errors.search.invalid-regex` 码上行面；编号续用 CMP- 段下一空号，CMP-12 已被 `e2e-server/b-compute-global-search-server.spec.ts` 的「取消与重发」占用，跨 spec 文件重号违反 `tools/e2e-scenario-id-guard.mjs`）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -39,6 +41,24 @@
 | CMP-10（pass） | 纯前端环境：静态服务器（`python3 http.server` 等）提供 build 产物、无任何 /api 后端（本轮 8395 通道）；本地文件夹含若干文本文件、至少 1 个 >2MB 文件与 1 个二进制文件；headless 无法驱动原生 picker，须经 `window.__vvOpenDirImpl`（项目 e2e 调试钩子，与真实 input change 同路径）注入 | ① 浏览器打开纯前端页（网络面板确认全程零 /api/ 请求）；② 经钩子/OPFS stub 打开本地文件夹；③ Ctrl+Shift+F 搜索文件夹内关键词；④ 检查命中分组、<2MB 上限与二进制文件过滤 | ② OPFS stub 打开成功；③ 命中按文件分组展示；④ 超 2MB 文件与二进制文件被过滤、不进搜索（证据 cmp10-pureweb-search.png：5 命中按文件分组、过滤 ✓） | — |
 | CMP-11（partial） | 同 CMP-10 纯前端环境；本地文件夹已写入 bulk2/ 共 2050 个文件、其中 41 个含关键词 bulkword（须保证第 2001 个含关键词文件存在，用于验证截断止点，见 4.2） | ① Ctrl+Shift+F 搜 bulkword，轮询至终态；② 核对命中清单止点与全部提示文案；③ 观察搜索全程状态栏文案变化（含扫描起始阶段） | 期望（修复后验收判据）：提示超限（truncated）并建议改用服务器模式（spec L257）。实测现状：② 2000 文件扫描上限与截断提示正常生效——「40 个命中（结果不完整，已达上限）」恰止于第 2000 个文件、第 2001 个含关键词文件缺席，但全程无任何服务器/切换后端引导文案；③ 附带发现：状态栏从「已扫描 2 个文件…」起即过早携带上次搜索遗留的「（结果不完整，已达上限）」（证据 cmp11-final-truncated.png；复核截图 cmp11-verify-06-final-truncated.png） | BUG-11 |
 | CMP-12（pass） | 已连接服务器（rg 可用实例） | ① 发起全局搜索并在进行中取消；② 连续重发多次搜索；③ 检查网络面板全部 POST /api/search 的状态与 console 报错；④ 服务器侧检查 rg 进程残留 | 全部 POST /api/search 返回 200、无 canceled/failed 请求堆积、无 rg 进程残留（报告为间接验证口径） | — |
+| CMP-13（续编） | 纯前端环境（同 CMP-10 通道：静态服务器提供页面、零 `/api/` 请求）；本地文件夹含 .txt 文件（非法正则只在 grepStoreLocal 扫到文件行时才触发 RegExp 构造失败，无文本文件则不进该分支） | ① 注入含 .txt 的本地文件夹；② Ctrl+Shift+F 开全局搜索面板，合法查询确认面板与状态行在场且能出结果；③ 开 `.*` 正则开关（`aria-pressed` 翻为 `true`）；④ 查询改为非法正则 `[` | ① 状态行 `.vv-gsearch-status` 文本含「无效正则表达式: [」（zh 目录值逐字节，`errors.search.invalid-regex` + `{query}` 插值）；② 状态行**不含**「无结果」（`search.noResults` 的 zh 值）——两者互斥，防「非法正则被吞成无结果」的假绿；③ 状态行**不含**裸码字面 `search.invalid-regex`（码上行后未接翻译缝即为此形态——本用例钉的回归）；④ 错误路径清空上轮结果（`matches` 归零 → `.vv-gsearch-results` 不渲染），旧命中不留屏 | — |
+
+### 2.1 CMP-13 链路事实（码上行 → 译文上屏）
+
+本场景钉的是**有码错误在 UI 面的求值缝**，链路逐段（行号为 2026-12-11 现状）：
+
+| 段 | 锚 | 事实 |
+| --- | --- | --- |
+| 码产生 | `packages/vviewer-core/src/compute/search.ts:97` | `matchRanges` 构造 RegExp 失败 → `throw searchError('search.invalid-regex', { query })`——`query` 为用户原始输入（非法正则本体），随 `params` 透传 |
+| 折叠面穿透 | `packages/vviewer-core/src/compute/router.ts:107`（`codedFrameOf`）、`:136` | 路由失败帧携带 `code` + `params` 原样穿透（`runRouted` 为进程内折叠，非 worker 通道） |
+| 面板求值 | `apps/web/src/lib/globalSearch.ts`（`runGlobalSearch` 失败帧 rethrow 携码）、`apps/web/src/lib/GlobalSearchPanel.svelte:157` | 面板 catch 经 `codedMessageOf(err)` 求值 `errors.<domain>.<code>` 目录值；无码错误回落 `message` 原提取链 |
+| 求值 helper | `apps/web/src/lib/codedErrors.ts:18`（`codedMessageOf`） | 键缺时 `translate` 抛错 → 回落 `errorMessageOf`（此回落路径即「裸码上屏」的形态来源） |
+| 目录值 | `apps/web/src/lib/i18n/catalogs/zh-CN/errors.ts:228` | `'errors.search.invalid-regex': '无效正则表达式: {query}'`——半角冒号 + 空格（逐字节断言面）；en 侧 `catalogs/en/errors.ts:201` 为 `Invalid regular expression: {query}`（en locale 零汉字面归 I18N-20） |
+| DOM 锚 | `apps/web/src/lib/GlobalSearchPanel.svelte:257` | 状态行 `.vv-gsearch-status`（`aria-live="polite"`）；正则开关 `:249-253`（`button.vv-gsearch-btn` + `aria-pressed={regex}`，`title={t('search.regexTitle')}`） |
+
+**编号与「无结果」互斥的判据来源**：`search.noResults` 的 zh 值为「无结果」（`catalogs/zh-CN/search.ts:20`）——与「无效正则表达式: [」字符集不相交，故「状态行不含『无结果』」是可证伪的负断言（非法正则若被吞成空结果，本负断言即红）。
+
+**现状单测已覆盖同链**：`apps/web/src/lib/globalSearch.test.ts:470`（本地 grep 无效正则 → 抛错携 `search.invalid-regex` + `params`，`codedMessageOf` 还原 zh 译文逐字节）。CMP-13 补的是该链的**黑盒面**（面板 DOM 逐字节上屏 + 与「无结果」互斥 + 不落裸码），单测不覆盖 DOM 面。
 
 ## 3. 关联缺陷的验收行为
 
@@ -124,6 +144,7 @@
 | >1000 命中文件组 | CMP-08 | 程序化生成足够多含同一关键词行的文本文件使总命中 >1000（报告未记录本轮样例的具体文件构成，仅记录提示口径「1000 个命中」与 NDJSON truncated 终帧） |
 | bulk2/（2050 个文件） | CMP-11 | 程序化写入 2050 个小文件、其中 41 个含 bulkword；须保证第 2001 个文件含关键词以验证截断止点（复核重建同口径） |
 | 本地文件夹（OPFS 注入） | CMP-10、CMP-11 | headless 无法驱动原生 picker，经 `window.__vvOpenDirImpl`（项目 e2e 调试钩子，与真实 input change 同路径）注入；CMP-10 文件夹另需 ≥1 个 >2MB 文件与 ≥1 个二进制文件验证过滤 |
+| cgre/regex-a.txt（1 行含本用例专属关键词 + 1 行 filler） | CMP-13 | 页内构造经 `__vvOpenDirImpl` 注入（同 CMP-10 通道）；关键词取用例专属串（避免与其它用例残留语料串扰命中计数）。**须为 .txt**：非法正则只在 `grepStoreLocal` 扫到文本扩展名文件的行时才进 `matchRanges` 的 RegExp 构造分支——空文件夹/无文本文件则不进该分支，用例将退化为「无结果」而假绿 |
 
 ### 4.3 边界与环境限制（报告 §2.4、§3.1、§5、§6、§7.1）
 

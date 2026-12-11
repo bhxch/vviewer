@@ -13,6 +13,9 @@ import { test, expect, type Page } from '@playwright/test';
  *   个文件的命中在列、第 2001 个含关键词文件缺席）；终态出现「建议改用服务器模式」
  *   引导（SERVER_SEARCH_HINT，BUG-11 修复主体）；新一轮搜索进度阶段不携带上轮遗留
  *   的「已达上限」字样（BUG-11 验收 3）
+ * - CMP-13：非法正则（'['）→ 状态行上屏 errors.search.invalid-regex 的 zh 译文
+ *   「无效正则表达式: [」——码上行后接翻译缝（codedMessageOf）的黑盒护栏；与
+ *   「无结果」互斥、且不落裸码字面
  */
 
 /** 页内构造 File（带 webkitRelativePath）经 __vvOpenDirImpl 注入（同 b-app-shell-sources 通道） */
@@ -137,4 +140,51 @@ test('CMP-11/BUG-11：2050 文件触达 2000 上限——止点正确、出现�
   // 第二轮终态：无结果但同样触达上限 → 截断提示与引导均在
   await expect(status).toContainText('无结果（结果不完整，已达上限）');
   await expect(page.locator('.vv-gsearch-hint')).toContainText('建议在标签栏连接服务器');
+});
+
+test('CMP-13：全局搜索非法正则 → errors.search.invalid-regex 有码译文上屏（zh 逐字节）', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+
+  // 夹具：含 .txt 的本地文件夹。非法正则只在 grepStoreLocal 扫到文件行时才触发
+  // matchRanges 的 RegExp 构造失败（无文本文件则不进该分支，故必须给到内容文件）；
+  // 关键词取本用例专属串，避免与其它用例的残留语料串扰命中计数
+  await injectDir(
+    page,
+    'cgre',
+    `
+    make('regex-a.txt', 'cgregexhit one\\nplain\\n')
+    `
+  );
+  await expect(page.locator('.vv-tree-row', { hasText: 'regex-a.txt' })).toBeVisible({ timeout: 10_000 });
+
+  // ① 正向基线（防空断言）：面板在场、状态行在场、合法查询能出结果
+  await openGlobalSearch(page, 'cgregexhit');
+  const status = page.locator('.vv-gsearch-status');
+  await expect(status).toContainText('1 个命中', { timeout: 30_000 });
+  await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(1);
+
+  // ② 正则开关：按钮字面量 '.*' 为非翻译锚（locale 无关），aria-pressed 表开合态
+  //    （GlobalSearchPanel.svelte:249-253）。大小写开关（Aa）同为 aria-pressed 按钮，
+  //    故另断言其不受影响——两条合起来钉死「点的确是正则开关」
+  const regexToggle = page.locator('.vv-gsearch-btn', { hasText: '.*' });
+  const caseToggle = page.locator('.vv-gsearch-btn', { hasText: 'Aa' });
+  await expect(regexToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(caseToggle).toHaveAttribute('aria-pressed', 'false');
+  await regexToggle.click();
+  await expect(regexToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(caseToggle).toHaveAttribute('aria-pressed', 'false');
+
+  // ③ 非法正则 '[' → 码上行的 zh 译文上屏（catalogs/zh-CN/errors.ts:228 逐字节）
+  await page.getByLabel('全局搜索内容').fill('[');
+  await expect(status).toContainText('无效正则表达式: [', { timeout: 30_000 });
+
+  // ④ 负断言：不得退化为「无结果」（search.noResults 的 zh 值）——两者互斥
+  await expect(status).not.toContainText('无结果');
+  // ⑤ 负断言：不得落裸码字面（码上行后未接翻译缝即为此形态——本用例钉的回归）
+  await expect(status).not.toContainText('search.invalid-regex');
+  // 附带：错误路径清空上轮结果（matches 归零 → 结果区不渲染），旧命中不留屏
+  await expect(page.locator('.vv-gsearch-results')).toHaveCount(0);
 });
