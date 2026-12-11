@@ -42,6 +42,8 @@ import { goodPng } from './png-fixture';
  * - I18N-21 en locale 错误卡动作钮**逐字节**英文（errors.card.retry /
  *   openAsPlainText / openAsHex 三键——与 I18N-08 同载体，增量在钮文案本身：
  *   「无汉字」不证明钮文案是英文目录值）
+ * - I18N-18 en locale 主题导入失败清单无汉字（errors.highlight.theme-* 译文面——
+ *   失败清单落 note 的 **title 属性**载体，可见文本只给计数文案）
  *
  * I18N-11..17 的「无汉字」判据同 06/07/08：`\p{Han}` 负断言 helper（cjkLines 显示面
  * + cjkAttrLines 属性面）复用不重写；每个新面先实开对应 UI 态（样例文件/页内构造
@@ -937,5 +939,67 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
       await expect(notice.locator('.vv-error-title')).toContainText('lazy highlighting');
       expect(await cjkLines(notice, [], 'code 超限提示条'), 'code 超限提示条含汉字').toEqual([]);
     });
+  });
+
+  /**
+   * I18N-18：en locale 主题导入失败清单无汉字（errors.highlight.theme-* 译文面）
+   *
+   * 载体与 ICON-10 同族（内存构造 type 越界的 theme JSON 经颜色主题 file input 导入），
+   * 断言面不同：ICON-10 钉 zh 逐字节译文，本用例钉 en 侧零汉字 + 裸码不上屏。
+   *
+   * 呈现载体（源码确认）：失败清单落 `.vv-settings-note` 的 **title 属性**
+   * （AppearanceSection.svelte:480 —— importErrors.join('\n')），可见文本只有计数
+   * 文案（importNote = settings.appearance.importedPartial）。故「无汉字」判据走
+   * **属性面**（cjkAttrLines），可见文本面另以计数文案逐字节断言兜住。
+   */
+  test('I18N-18：en locale 主题导入失败清单无汉字（errors.highlight.theme-* 译文面）', async ({ page }) => {
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 组名是**挂载期**取值（SettingsCenter 组注册表在组件初始化时 t() 求值）——切 en
+    // 后必须**重开面板**组名才翻英（spec E11）；组名随 locale 变，定位走 data-gid
+    // 稳定标识符（不改用组名文案锚）。
+    await openSettings(page);
+    const nav = page.locator('.vv-sc-navitem[data-gid="appearance"]');
+    await nav.click();
+    await expect(nav).toHaveAttribute('aria-current', 'true');
+    const section = page.locator('.vv-sc-section').first();
+    await expect(section).toBeVisible();
+
+    // 颜色主题导入口：accept 精确匹配 .json,.vsix（图标主题 input 的 accept 含 .json，
+    // 泛选会 strict 撞双元素——t-theme.spec.ts:555 同款判别）
+    await page.locator('.vv-sc-section input[type="file"][accept=".json,.vsix"]').setInputFiles({
+      name: 'neon.json',
+      mimeType: 'application/json',
+      // 合法 JSON + 合法 name + 合法 colors，仅 type 越界——validateVscodeTheme 校验序
+      // name → type → colors（packages/vviewer-highlight/src/vscode.ts:90-99），失败点
+      // 唯一落在 type 白名单（vviewer-highlight 的校验 reason 是**码**，非文案）
+      buffer: Buffer.from(
+        JSON.stringify({ name: 'Neon', type: 'neon', colors: { 'editor.background': '#101010' } })
+      )
+    });
+
+    const note = section.locator('.vv-settings-note');
+    await expect(note).toBeVisible();
+    // 正向（防空断言）：失败面在位且走 en 目录值——可见文本只有失败计数
+    // （settings.appearance.importedPartial = 'Imported {ok}, {failed} failed'）
+    await expect(note).toHaveText('Imported 0, 1 failed');
+    // 失败清单本体落 title 属性：逐字节断 en 目录值（含文件名前缀——
+    // vsixImport.ts importThemeText 的 displayName 形态）
+    // （errors.highlight.theme-type-invalid = 'type must be dark/light/hc-black/hc-light, got {type}'，
+    //  {type} 代入 neon）
+    await expect(note).toHaveAttribute(
+      'title',
+      'neon.json: type must be dark/light/hc-black/hc-light, got neon'
+    );
+    const failureList = await note.getAttribute('title');
+    expect((failureList ?? '').trim().length, '失败清单 title 属性非空').toBeGreaterThan(0);
+    // 负断言：裸码不上屏（码经 codedTextOf 求值 errors.* 目录译文，标题与可见文本均无码本体）
+    await expect(note).not.toHaveAttribute('title', /highlight\.theme-type-invalid/);
+    await expect(note).not.toContainText('highlight.theme-type-invalid');
+
+    // 属性面零汉字：失败清单在 title 属性上 → 扫外观组的属性面（cjkAttrLines 扫
+    // placeholder/aria-label/title 三属性；note 的 title 失败清单在本扫描面内）
+    expect(await cjkAttrLines(section, '外观组属性面'), '外观组属性面含汉字').toEqual([]);
   });
 });

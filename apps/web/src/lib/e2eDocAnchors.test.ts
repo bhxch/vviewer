@@ -186,7 +186,30 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
     spec: '251',
     token: /settings\.fonts\.preset\.sourceHanSans/
   },
-  { file: 'apps/web/src/lib/fontPresets.ts', spec: '77', token: /LXGW WenKai/ }
+  { file: 'apps/web/src/lib/fontPresets.ts', spec: '77', token: /LXGW WenKai/ },
+  // theme 校验族失败清单（I18N-18）——docs/e2e/i18n-locale.md §1.1 末行同源
+  {
+    file: 'packages/vviewer-highlight/src/vscode.ts',
+    spec: '94',
+    token: /highlight\.theme-type-invalid/
+  },
+  { file: 'packages/vviewer-highlight/src/errors.ts', spec: '' },
+  {
+    file: 'apps/web/src/lib/vsixImport.ts',
+    spec: '141',
+    token: /codedTextOf\(v\.reason, v\.params\)/
+  },
+  { file: 'apps/web/src/lib/codedErrors.ts', spec: '36', token: /codedTextOf/ },
+  {
+    file: 'apps/web/src/lib/settings/AppearanceSection.svelte',
+    spec: '480',
+    token: /importErrors\.join/
+  },
+  {
+    file: 'apps/web/src/lib/i18n/catalogs/en/errors.ts',
+    spec: '300',
+    token: /errors\.highlight\.theme-type-invalid/
+  }
 ];
 
 /** 取锚定行文本：区间取并集（单行取该行）。 */

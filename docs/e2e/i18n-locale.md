@@ -11,7 +11,9 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 属性面双扫描），见 §3.1「L1-b 收口」。
 2026-12-11 补测批补：**I18N-21**——错误卡动作钮的**逐字节英文**（`errors.card.retry` /
 `openAsPlainText` / `openAsHex` 三键；同 I18N-08 载体，增量在钮文案本身——「无汉字」
-不证明钮文案取的是 en 目录值）。
+不证明钮文案取的是 en 目录值）；**I18N-18**——主题导入失败清单的 en 译文面
+（`errors.highlight.theme-type-invalid` 码译文；失败清单落 note 的 **title 属性**载体，
+可见文本只给「已导入 N 个，失败 M 个」计数——故「无汉字」判据走属性面）。
 
 - 来源 spec/plan：spec
   `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.4
@@ -51,6 +53,7 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 | 「打开方式」组的渲染器 label | `apps/web/src/lib/settings/RenderersSection.svelte:33-34`（`t('settings.renderers.builtinOption', { label: f.owner.label })` + `{a.label}`）；label 现由目录派生：`apps/web/src/lib/rendererLabels.ts`（内置渲染器 → `get label()` getter 读 `viewer.renderer.*`）+ `apps/web/src/lib/foreignRenderers.ts`（foreign 组 → 既有 `FOREIGN_LABEL_KEYS`）；包内 label 字面量（`packages/vviewer-render-text/src/code/index.ts` 的 `'代码/文本'`、`packages/vviewer-render-doc/src/docx.ts` 的 `'Word 文档（简化视图）'` 等）保留为**包独立消费的缺省** |
 | 降级卡的视图标签 {mode} | 包内只传稳定标识：`packages/vviewer-render-text/src/code/index.ts`（`DegradedViewMode = 'source' \| 'plainText'`）+ `packages/vviewer-render-text/src/html.ts`（`mode: 'source'`）；显示词派生：`apps/web/src/lib/degradedViewLabels.ts`（→ `errors.card.viewSource` / `errors.card.viewPlainText`），注入点 `apps/web/src/lib/viewer.ts`（`setDegradedCardDetailText`） |
 | en 目录里的中文专名 | `apps/web/src/lib/i18n/catalogs/en/settings.ts:192`（`settings.language.zhCN` = `简体中文`）、`:248`（`settings.fonts.preset.microsoftYaHei` = `微软雅黑 Microsoft YaHei`）、`:251`（`settings.fonts.preset.sourceHanSans` = `思源黑体 Source Han Sans`）；`apps/web/src/lib/fontPresets.ts:77`（`霞鹜文楷 LXGW WenKai`） |
+| theme 校验族失败清单（I18N-18） | 校验序（码上行）`packages/vviewer-highlight/src/vscode.ts:94`（`themeValidateFailure('highlight.theme-type-invalid')`）；码单源 `packages/vviewer-highlight/src/errors.ts`；消费面 `apps/web/src/lib/vsixImport.ts:141`（`errors.push(\`${displayName}: ${codedTextOf(v.reason, v.params)}\`)`）；求值 `apps/web/src/lib/codedErrors.ts:36`（`codedTextOf` → `errors.<code>` 目录译文，键缺回落码本体）；呈现面 `apps/web/src/lib/settings/AppearanceSection.svelte:480`（`.vv-settings-note` 的 **title 属性** = `importErrors.join('\n')`——可见文本只有计数文案）；en 译文 `apps/web/src/lib/i18n/catalogs/en/errors.ts:300`（`errors.highlight.theme-type-invalid` = `type must be dark/light/hc-black/hc-light, got {type}`） |
 | 本轮新扫描面（L1 族③④ UI 文案缝，I18N-11..17） | hex：`packages/vviewer-render-binary/src/hex.ts:873`（`setHexUiTexts`）；pdf/xlsx/pptx：`packages/vviewer-render-doc/src/pdf.ts:189`（`setPdfUiTexts`）/ `packages/vviewer-render-doc/src/xlsx.ts:42`（`setXlsxUiTexts`）/ `packages/vviewer-render-doc/src/pptx.ts:41`（`setPptxUiTexts`）；jsonl/切钮：`packages/vviewer-render-text/src/jsonl/index.ts:172`（`setJsonlUiTexts`）/ `packages/vviewer-render-text/src/html.ts:50`（`setHtmlViewToggleLabel`）+ `:62`（`setHtmlFrameTitle`）/ `packages/vviewer-render-text/src/diagramFile.ts:260`（`setDiagramViewToggleLabel`）；code 超限提示条（I18N-17）：`packages/vviewer-render-text/src/code/uiTexts.ts:59`（`setCodeUiTexts`，七键单缝）+ 消费点 `packages/vviewer-render-text/src/code/renderCodeWindowed.ts:149/153`（streamLimit/lazy 两分支）+ `packages/vviewer-render-text/src/code/renderCode.ts:112-115`（全量路径 plain/lazy 分支）；markdown（copy/切钮/外域媒体/懒加载/导出 TOC）：`packages/vviewer-markdown/src/pipeline.ts:153`（`setMarkdownUiTexts`）；灯箱 aria：`packages/vviewer-lightbox/src/lightbox.ts:114`（`setLightboxUiTexts`）；外域拦截 title：`packages/vviewer-sanitize/src/sanitize.ts:128`（`blockedExternalImageTitle`）；av 面码化见「错误卡文案目录」行的 `errors.media.*` 域段；code 七键中 e2e 未扫的四键豁免登记见 §2.2 |
 
 ## 2. 场景清单
@@ -80,6 +83,7 @@ DOM（I18N-11..15）+ code 超限提示条（I18N-17）+ av 错误卡（I18N-16�
 | I18N-16 | 切 en（不断外网：artplayer/hls.js 是 npm 依赖 bundle 内联） | 单次注入并依次打开伪 `.m3u8` 与伪 `.flv` | ① 本地 HLS 守卫卡（BUG-01 直抛 `media.local-hls-unsupported`）含 `Playing local HLS (m3u8) files is not supported`，卡片整面零汉字；② 伪 flv → video error 面（BUG-54）错误卡含 `MEDIA_ERR_SRC_NOT_SUPPORTED`，整面零汉字。ArtPlayer notice 面（族③缝①）在本环境不可达（触发条件 = loader 装配同步 throw：chromium 恒支持 MSE、依赖内联）——av.test.ts 单测兜底，见 §2.2 |
 | I18N-17 | 切 en（用例级 120s 预算：21MB 页内构造 + 窗口首屏） | 页内构造 21MB `.js`（>HLJS_MAX_BYTES=20MB、≤PLAIN_MAX_BYTES=200MB → strategy='lazy'；I18N-09 openBigText 同款行结构化语料，t-hl HL-07 同形态） | ① `.vv-code-oversize-card` 可见（横幅常驻非一次性 toast）；② title 取 en 目录值 `text.code.lazyNotice`（含 `20MB`（{mb} 代入）与 `lazy highlighting`）；③ 横幅整面零汉字。setCodeUiTexts 七键中其余四键豁免登记见 §2.2 |
 | I18N-21 | 切 en | 同 I18N-08 载体（截断 SVG → `sanitizeSvg` 解析失败 → dispatcher 级错误卡） | ① `.vv-error-card` 可见 + `.vv-error-actions` 在场 + **动作钮恰三支**（防空断言：动作面为空则「无汉字」恒真）；② 三钮逐字节 `Retry` / `Open as plain text` / `Open as hex`（en 目录 `errors.card.retry` / `errors.card.openAsPlainText` / `errors.card.openAsHex`）；③ detail 含 `SVG parsing failed`（有码 `media.svg-parse-failed` 经 `errors.media.svg-parse-failed` 求值——正断译文在场）；④ 卡面不含裸码（`errors.card.*` 键形态与 `media.svg-parse-failed` 码本体均不上屏）；⑤ 整卡零汉字 |
+| I18N-18 | 切 en（切完**重开面板**——组名是挂载期取值，组定位走 `data-gid="appearance"` 稳定标识符） | 设置中心「外观」组 → 颜色主题 file input（`accept=".json,.vsix"`）导入内存构造的非法主题 JSON（`type='neon'`，name/colors 合法 → 失败点唯一落在 type 白名单） | ① `.vv-settings-note` 可见 + 可见文本逐字节 `Imported 0, 1 failed`（en 目录 `settings.appearance.importedPartial`）；② 失败清单落 note 的 **title 属性**，逐字节含 `type must be dark/light/hc-black/hc-light, got neon`（en 目录 `errors.highlight.theme-type-invalid`；前缀 `neon.json: ` = 文件名）；③ 标题与可见文本均不含裸码 `highlight.theme-type-invalid`；④ 外观组**属性面**（placeholder/aria-label/title）零汉字 |
 
 ### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
 
@@ -105,6 +109,7 @@ I18N-01~05 的翻红路径见各用例断言本身（值 / 属性 / 文案三类
 | I18N-16 av 错误卡族 | av 域码译文回退中文（`errors.media.*` 注入缺失）→ 守卫卡/伪流卡含汉字 → 红 |
 | I18N-17 code 超限提示条 | T11 缝回退包内中文缺省 / 目录键漏注入（`text.code.lazyNotice`）→ 横幅 title 含汉字或不含 `lazy highlighting` → 红；横幅承载元素挪位/改类名（`.vv-code-oversize-card`）→ 扫描面空 → `cjkLines()` 抛错 → 红；触发档位破坏（>20MB 不再出横幅）→ toContainText 前置超时 → 红 |
 | I18N-21 动作钮逐字节三键 + detail 译文 + 裸码负断言 | 三钮任一文案回退（`errors.card.retry` / `openAsPlainText` / `openAsHex` 漏注入 → 落包内英文缺省，**逐字节文本相同 → 不红**）——故本用例的真实红点是：locale 未真切 en（仍 zh → 钮文案为「重试/以纯文本打开/以 hex 打开」）→ 逐字节失配 → 红；按钮集合变化（code/hex 渲染器未注册 → 少钮；多出候选渲染器 → 多钮）→ 计数断言红；detail 未求值（裸码 `media.svg-parse-failed` 上屏）→ 正断失配 + 负断言红；键形态 `errors.card.*` 裸键上屏 → 负断言红 |
+| I18N-18 主题导入失败清单（属性面） | ① locale 未真切 en（`codedTextOf` 按 `errors.highlight.theme-type-invalid` 求值 zh 译文 → 「type 须为 …，收到 neon」）→ title 逐字节失配 → 红；② 该码在 en 目录缺失（`codedTextOf` 回落**码本体** `highlight.theme-type-invalid`）→ 逐字节失配 + 裸码负断言双红；③ 失败清单改挂可见文本 / 改类名（`.vv-settings-note` → 别处）→ note 定位失败 → 红；④ 校验 reason 顺序改（name/type/colors 校验序变化 → 失败点不唯一落在 type）→ title 文案换 → 逐字节失配 → 红；⑤ 属性面（title/aria-label/placeholder）回退中文 → `cjkAttrLines()` 命中 → 红；⑥ 属性面退化为空（note 的 title 移除且外观组无其它三属性元素）→ `cjkAttrLines()` 抛错 → 红（防空断言） |
 | I18N-11..15 属性面非空前置（防空断言） | 容器内一个 placeholder/aria-label/title 属性都没有 → `cjkAttrLines()` 抛错 → 用例红（属性面退化为空的恒真防护）；无属性承载面的容器（diagram 视图）不跑属性面（跑即恒真） |
 
 **翻红路径实测**（2026-11-21，本机注入探针跑 `.temp/i18n-probe/probe3.spec.ts`，不入库）：
@@ -316,6 +321,7 @@ pdf 工具条 aria、沙箱 iframe title、md copy 徽标 title、懒加载 aria
 | 截断 SVG 字节 | 256B：`<svg xmlns="http://www.w3.org/2000/svg">\n` + 0x78 填充（根元素未闭合）→ `sanitizeSvg` 解析失败 | I18N-08 / I18N-21 |
 | 超大 HTML 字节 | **页内构造** 21MB（> `MARKUP_MAX_BYTES` 20MB），每 40 字节一行 → html 渲染器降级为源码视图 + 降级卡 | I18N-09 |
 | 伪 ZIP 的 .docx | 8B：`50 4b 03 04 00 00 00 00` → 选路到 foreign-word（.docx 默认所有者）→ 渲染失败 → 错误卡 + core docx 候选动作钮 | I18N-10 |
+| 非法主题 JSON | **内存构造**（`setInputFiles` 传 buffer，非仓库样例文件）：`{ name: 'Neon', type: 'neon', colors: { 'editor.background': '#101010' } }` → `validateVscodeTheme` 校验序 name → type → colors，失败点唯一落在 type 白名单（`type` 须 ∈ dark/light/hc-black/hc-light）→ 失败清单一条。文件名 `neon.json`（ASCII，且是失败清单的行前缀——`{displayName}: {译文}` 形态） | I18N-18 |
 | 目录注入 | `__vvOpenDirImpl` 页内钩子（`apps/web/src/lib/openFlow.svelte.ts:385`）注入文件（webkitRelativePath 首段 = `i18n`）→ 树行点击打开 | I18N-08/09/10 |
 | 外网拦截 | `page.route('**/*')`：非 `http://127.0.0.1:4173` 的请求一律 abort（桥接渲染器的 CDN 资产取不到 → 渲染必失败） | I18N-10 |
 | locale 切换 | 设置中心 UI 管线：「语言与辅助功能」组下拉选 `en` → 「应用」→ 落盘（`saveSettings` 订阅链） | I18N-06/07/08/09/10 |
