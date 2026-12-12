@@ -5,7 +5,7 @@
 > `apps/web/build/vv-sw-cleanup.js`）。残余 A7（worker 图同源 wasm 路由）与残余 A8
 > （env `VV_FOREIGN_ASSETS` 跨域镜像域路由）的 e2e 补强。
 >
-> 脚本：`apps/web/e2e/b-sw-runtime-cache.spec.ts`（SWR-ROUTE-01~13 / SWR-TABLE-01~02 /
+> 脚本：`apps/web/e2e/b-sw-runtime-cache.spec.ts`（SWR-ROUTE-01~16 / SWR-TABLE-01~02 /
 > SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03）。共享 helper（非 spec 文件）：
 > `apps/web/e2e/sw-route-helpers.ts`（产物层路由解析器，见 §4.1）。既有锚（相邻域，未改动）：
 > `m7.spec.ts:30`、`fix-pwa.spec.ts:59,87,107`、`t-pwa.spec.ts:206,230,251,263,303,352,550,649,736`。
@@ -13,7 +13,7 @@
 > **落库形态**：SWR-CLEAN-01/02 两条缺陷锚**已修产品侧并转正式断言**（清理正则补入
 > `vv-worker-wasm` 族，见 §3.1）；SWR-ROUTE-07 亦**已转正式断言**（服务端 fallback 收窄后
 > 未知资产 404 不入缓存；cargo 集成锚守服务端契约，见 §3.2）；SWR-ROUTE-11 随 **L9 修复**
-> 翻转为「同源 + 跨域三组 CDN 档全命中 vv-grammars- 族」（见 §1.2 缺口 6 终态）；其余 17 条
+> 翻转为「同源 + 跨域三组 CDN 档全命中 vv-grammars- 族」（见 §1.2 缺口 6 终态）；其余 18 条
 > 为常规断言。
 
 ## 1. 目的与来源
@@ -83,6 +83,13 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
    直取不入缓存」既有拍板边界）。断言面三件套：SWR-ROUTE-11 翻转为「同源 + 三组跨域档全
    命中同族」、SWR-ROUTE-12 补 grammars custom 负对照、SWR-ROUTE-13 零外网活体（M41 spike
    实证 `context.route` 可拦 SW 回源请求，喂假 CDN + 断网取回）。
+   **负向补强（SWR-ROUTE-16，2026-12-13）**：三件套只钉「wasm 命中」这一正面，`.wasm`
+   **判别后缀**的负面此前零锚——`vite.config.ts:113-116` 明写「unpkg/npmmirror 上他包
+   （含 unpkg 版本解析的 package.json / manifest.json 请求）不误收」，但后缀一旦被写宽
+   （去掉 `\.wasm$` 或改成 `[^?#]*$`），manifest.json 会被当 grammar wasm 收进
+   `vv-grammars-` 族（maxEntries 500 的 LRU 配额被清单文件挤占），**既有全部 e2e 断言仍绿**。
+   SWR-ROUTE-16 补该形态的**运行期**负向锚：同 host 同包路径下的非 .wasm 资源
+   （manifest.json / package.json）不被任何 `vv-*` 族收走（caches API 断言，零外网）。
 
 ## 2. 场景清单
 
@@ -109,6 +116,7 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-ROUTE-11 | `apps/web/build/sw.js` 存在（**纯产物层**：无浏览器、无网络；**L9 修复后翻转**——原锚钉「跨域不入缓存」旧事实，随 3bb4ab9 翻转） | 按 workbox `RegExpRoute` 语义解析四形态 URL：同源 `${origin}/grammars/bash.wasm`；跨域 unpkg 档 wasm URL（`@bhxch/vviewer-grammars-full-p1/grammars/bash.wasm`）；跨域 cn 档 wasm URL（`registry.npmmirror.com/.../latest/files/grammars/bash.wasm`）；default 档 env 镜像基（从产物 define 字面读 `VV_GRAMMAR_CDN`，多基 `\|` 逐基） | 同源：**命中** grammar 路由且族为 `vv-grammars-*`（同源只要求命中，match.index 允许非 0）；跨域两档 + env 逐基：**命中锚 host 专用路由**且族为 `vv-grammars-*`（与同源同族计账），且命中行 `source` 必为 `^https://` 锚 host 形态（绕过跨域 index===0 门槛的机制本身——误删专用路由此断言红）；env 空构建无该路由（循环体自然零次，非失败） | 缺口 6（**L9 已修**：命题由「跨域不命中」翻转为「跨域命中同族」） |
 | SWR-ROUTE-12 | 同上 | 解析 custom 档自定义域的**三条** URL（engines custom：`https://cdn.example.com/npm/<pkg>@<ver>/<path>/+esm`；foreign custom：`https://cdn.example.com/<资产路径>`；**grammars custom（L9 新增负对照）**：`https://cdn.example.com/grammars/bash.wasm`）＋三条对照（缺省档 jsdelivr 的 engines / foreign 两条 URL、同源 `/grammars/bash.wasm`） | custom 三条：**不命中任何路由**（在线直取不入运行时缓存——L9 锚 host 路由只覆盖 unpkg/npmmirror/env base 三组 host，自定义域必须漏网，防规则写宽成「unpkg 全站缓存」）；对照：缺省档 engines 归 `vv-cdn-engines-*`、缺省档 foreign 归 `vv-foreign-assets-*`、同源 grammar 归 `vv-grammars-*`（对照组防「null 断言恒空」——路由整体消失也会绿） | 缺口 6（custom 档在线直取语义） |
 | SWR-ROUTE-13 | 假静态服务器伺服 `apps/web/build`；SW activated；`context.route` 喂假 CDN（`**/cdn.grammars.test/**` 本地 fulfill 200 wasm；default 档 base 由 build:e2e / ci.yml 同参注入 `https://cdn.grammars.test/grammars/`，真网不可碰）；**零外网** | 页面 fetch 假 CDN wasm URL `https://cdn.grammars.test/grammars/swrlive.wasm` 首取一次；随后撤喂（unroute）+ `setOffline(true)` 再 fetch 同 URL | 首取 200、请求归属 SW（`route.request().serviceWorker()` 非空——CacheFirst 由 SW 回源，M41 spike 结论的用例内自证）且 URL 恰被 1 个 `vv-grammars-*` 缓存持有；断网 + 撤喂后仍 200（**只可能来自运行时缓存**——L9「CDN 档 grammar 有离线能力」的活体证明） | **L9 已修**（M41 活体） |
+| SWR-ROUTE-16 | 假静态服务器伺服 `apps/web/build`；SW activated；**多 host 假 CDN**（`context.route` 按 URL 谓词喂假应答：三档 host 由**产物路由表派生**——unpkg 逐包 / cn 逐包 / default env 逐基，逐包数与 scope 随构建变，锚不写死 host）；**零外网**（真网不可碰）；断言面一律 caches API | 每档 base 下 fetch 三种形态：`swr-route-16.wasm`（正向对照）、`manifest.json` 与 `package.json`（**同包路径**、与 wasm 只差后缀）、包根一层 `package.json`（unpkg「版本解析」请求形态） | ① 每档的 `.wasm` 恰好被 1 个 `vv-grammars-*` 族持有（**防空断言**：该档路由与族在场）；② 非 .wasm 探针**真的取到 200** 且正文为本地合成标记（证请求确实发出、未回源——否则「不入族」是空面恒真）；③ **manifest.json 形态的 URL 不出现在任何 `vv-*` 族**（遍历 `caches.keys()` 族名 + 各族条目 URL 集合）；④ CDN base 下的**非 .wasm** 条目零条；⑤ 逐个非 .wasm 探针**零持有者** | **`.wasm` 判别后缀被写宽**（`vite.config.ts:134` `grammarWasmPattern` 的 `[^?#]*\.wasm$` → `[^?#]*$`）时 manifest.json 被当 grammar wasm 收进 `vv-grammars-` 族（LRU 配额被挤占）→ ③④⑤ 红；grammar CDN 档路由整体消失 → ① 红（防负向断言恒空）；非 .wasm 请求未落地 → ② 红；族名/归属错位 → ① 红 |
 | SWR-TABLE-01 | `apps/web/build/sw.js` 存在（CI 由 e2e-prep job 的 `pnpm --filter web build` 步产出并随 `e2e-web-static` artifact 下发到分片 runner，`.github/workflows/ci.yml:167-169`） | 解析产物 `registerRoute` 调用表（含 plugins 段与 method 参数），按 workbox 匹配语义（正则对完整 URL 匹配；**跨域且**须从头匹配——同源不要求 index===0）解析 9 条代表 URL | 每条 URL 首个命中路由：族归属符合预期（先匹配先赢）、处理器为 `CacheFirst`、方法为 `GET`、`statuses` 恰为 `[200]`、配 `maxEntries>0` 与 `purgeOnQuotaError`；`vv-runtime` 族两条路由共用同一 cacheName 且同一 maxEntries | 缺口 2/3（离线可验面）+ 路由表全参契约 |
 | SWR-TABLE-02 | 同上 | 解析产物 `importScripts` 路径与 `manifest.webmanifest` 的 scope；解析客户端产物的 SW 注册 URL/scope | 清理脚本 importScripts 目录与 manifest scope 目录一致（base 接线正确）；importScripts 目标为 `vv-sw-cleanup.js`；SW 注册 URL 为相对路径或带 base 前缀、scope 为 `./` 或与 manifest scope 一致 | VV_BASE_PATH 子路径部署面 |
 | SWR-MIRROR-01 | 同上；从构建产物注入字面量读出构建期 `VV_FOREIGN_ASSETS` 值 | 解析产物路由表，按 env 值推导期望的绝对 URL 路由条数（env 空⇒2、env 非空且 http(s)⇒3） | 绝对 URL 路由条数 == env 推导值；每条绝对 URL 路由：字面前缀可命中 + 元字符已转义（按字面匹配）+ 归属 foreign 族或 cdn-engines 族；env 非空时镜像路由字面前缀恰为 env base 且归 foreign 族；env 空时跨域主机集合恰为 `{cdn.jsdelivr.net}` | 残余 A8 零锚（双态） |
@@ -127,6 +135,8 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
   **纯产物层**（读 `build/sw.js`，无浏览器、无网络）；SWR-ROUTE-13 是**零外网活体**
   （假 CDN URL 经 `context.route` 本地 fulfill，真网不可碰——default 档 base 用构建期
   注入的保留域 `cdn.grammars.test`）。
+  **SWR-ROUTE-16 同为零外网活体**（假 CDN 覆盖三档 host，全部经 `context.route`
+  本地 fulfill；档位 host 由产物路由表派生，不写死）。
 - **SWR-ROUTE-08 当前恒 skip（已知状态，非缺陷）**：其真网 URL 已于 2026-11-21 订正为拆包档形态
   （`https://unpkg.com/@bhxch/vviewer-grammars-full-p1/grammars/bash.wasm`，`-p1` 后缀、无版本段，
   对齐 `cdnProfiles.ts` 的 `unpkgGrammarsBases`），而拆包子包**尚未发布** → unpkg 回 404 且不带
@@ -151,6 +161,7 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-ROUTE-11 同源命中 + 跨域三组档命中同族（**L9 翻转后**） | 专用路由被删/改形（跨域 URL 退回「正则能匹配但位置非 0 不接管」→「应命中锚 host 专用路由」与「`^https://` 形态」两条断言红）；包数 env（`VV_GRAMMAR_PACK_COUNT`）展开面与产物 define 脱钩（env 基 URL 断言红）；env 构建注入被移除（`VV_GRAMMAR_CDN` 字面量非空断言红）；helper 的跨域门槛被收紧成**无条件** index===0（同源 `/grammars/` 不再命中，第一条断言红）；族名改写（`vv-grammars-` 前缀断言红） |
 | SWR-ROUTE-12 custom 三档不入缓存 + 对照组命中 | 锚 host 路由写宽（如通配整个 unpkg 域或漏 `.wasm` 判别后缀 → grammars custom 误命中，「不命中任何路由」断言红）；新增覆盖任意自定义域的通配规则（custom 三条不再为 null）；或缺省档 engines / foreign 路由被删（对照组两条归族断言红——防 null 断言恒空）；或同源 grammar 路由被改（同源对照红） |
 | SWR-ROUTE-13 首取入缓存 + 断网取回（L9 活体） | 专用 CacheFirst 改 NetworkFirst / 缓存族改名（首取持有者断言红）；cacheableResponse 放宽含非 200（假 CDN 404 噪声入缓存）；路由置于 jsdelivr 通配之后被截胡（族断言红）；离线取回路径断（二次 200 断言红——这是 L9 离线承诺的直接判据） |
+| SWR-ROUTE-16 非 .wasm 不入任何 `vv-*` 族（运行期负向） | 判别后缀被写宽（`[^?#]*\.wasm$` → `[^?#]*$`）→ manifest.json 被收进 `vv-grammars-` 族（③④⑤ 红）；grammar CDN 档路由整体消失/族不存在 → ①「.wasm 入族」红（防负向断言恒空）；非 .wasm 请求根本没落地（② 合成标记正文断言红）；族被改名或路由归属错位 → ① 族名断言红 |
 | SWR-TABLE-01 族归属/handler/method/statuses/过期配额 | 任一 urlPattern 改动；handler 由 CacheFirst 改为其它策略；method 改为 POST；statuses 放宽到 [0,200] 或 [200,404]；删 ExpirationPlugin 或去掉 purgeOnQuotaError；两条 vv-runtime 路由族分裂 |
 | SWR-TABLE-02 base 接线 | importScripts 路径与 scope 脱钩（base 接错 → 清理脚本 404）；SW 注册 URL 改为不带 base 的绝对路径；注册 scope 与 manifest scope 不一致 |
 | SWR-MIRROR-01 条数 + 字面匹配 + 族归属 | env 为空时仍生成镜像路由（条数多一条）；env 非空时不生成镜像路由（条数少一条）；镜像路由 base 未转义（`re.test(mutated)` 转真）；镜像路由归错族；jsdelivr 规则族归属错位 |
@@ -246,6 +257,9 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 - SWR-ROUTE-11/12/13（**L9 终态**）：unpkg/cn/default env 三组跨域 CDN 档的 grammar wasm
   仍命中锚 host 专用路由、与同源共享 `vv-grammars-<REV>` 族；engines/foreign/grammars
   custom 档的自定义域仍不入任何运行时缓存（在线直取）；CDN 档 wasm 断网后仍可取回。
+  SWR-ROUTE-16：grammar CDN 档路由的 `.wasm` 判别后缀仍**收窄**——同 host 同包路径下的
+  非 .wasm 资源（manifest.json / package.json）不被任何 `vv-*` 族收走（后缀写宽则本条红，
+  而其余锚仍全绿）。
   注意：workbox 的跨域门槛（`RegExpRoute` 对跨域 URL 要求 match.index === 0）是**workbox
   既定语义**——L9 的绕行方式是新增 `^https://` 锚 host 路由（匹配位置为 0 天然接管），
   不是放宽 helper 的门槛语义；日后改产品语义（增删 CDN 档路由 / 改族）须同步改锚与
@@ -261,7 +275,7 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 | 合成探针（同源，200） | `/grammars/swr-probe.wasm`、`/queries/swr-probe/highlight.scm`、`/_app/immutable/assets/svgbob_wasm_bg.swrprobe.wasm`、`/_app/immutable/workers/assets/swr-probe.wasm`、`/file-viewer-assets/swr-probe.wasm`（均为最小 wasm 头 8 字节 / 文本） | SWR-ROUTE-01~04 / SWR-CLEAN-01 |
 | 合成探针（同源，404） | `/file-viewer-assets/swr-missing.wasm`；`/file-viewer-assets/swr-spa.js`（模拟**修复后**服务端契约：非导航 fetch 的未知资产路径 404——server/src/lib.rs `serve_index` Accept 收窄） | SWR-ROUTE-03 / SWR-ROUTE-07 |
 | vv-runtime 族探针 | `/y1..y3/libarchive/libarchive.wasm`（走 libarchive 路由）、`/z1..z3/web-tree-sitter.wasm`（走 tree-sitter 路由）——两条**不同路由**写入同一族，用于验证共用配额互相挤占 | SWR-EXP-01 |
-| 假 CDN 装置（零外网） | Playwright `context.route('**/cdn.grammars.test/**')` 本地 fulfill：目标 URL 回 200 最小 wasm 头 + ACAO `*`，其余路径回 404——**必须用 context 级**（M41 spike 实证：L9 后 CDN wasm 首取由 SW 回源，页面级 `page.route` 拦不到，handler 0 触发；`context.route` 可拦可 fulfill 且离线态可用，`request.serviceWorker()` 归属可证）；`cdn.grammars.test` 为构建期注入的保留域（build:e2e / ci.yml 同参），真网不可碰 | SWR-ROUTE-13 |
+| 假 CDN 装置（零外网） | Playwright `context.route('**/cdn.grammars.test/**')` 本地 fulfill：目标 URL 回 200 最小 wasm 头 + ACAO `*`，其余路径回 404——**必须用 context 级**（M41 spike 实证：L9 后 CDN wasm 首取由 SW 回源，页面级 `page.route` 拦不到，handler 0 触发；`context.route` 可拦可 fulfill 且离线态可用，`request.serviceWorker()` 归属可证）；`cdn.grammars.test` 为构建期注入的保留域（build:e2e / ci.yml 同参），真网不可碰。**SWR-ROUTE-16 用同一装置的多 host 形态**：`context.route` 接 URL 谓词（`hosts.includes(url.hostname)`），把三档 grammar CDN host（由产物路由表派生）一并接管，wasm 回 200 最小头、其余回 200 合成 JSON 标记（带 ACAO `*`） | SWR-ROUTE-13 / SWR-ROUTE-16 |
 | 产物层解析器 | **共享 helper `apps/web/e2e/sw-route-helpers.ts`**（2026-11-21 抽出；非 spec 文件，可跨 spec 导入）：解析 `build/sw.js` 的 `registerRoute` 调用表（含 `CacheableResponsePlugin.statuses`、`ExpirationPlugin.maxEntries/purgeOnQuotaError` 与 method 参数；压缩产物的命名空间字母随打包变化，按 `new <ns>.<Ctor>(` 形态匹配不写死字母）；按 workbox `RegExpRoute` 语义解析首个命中路由（正则对完整 URL 匹配；**跨域且** match.index≠0 不接管——**同源不要求 index===0**，该限定不得收紧）；另解析 `importScripts` 路径与客户端产物的 SW 注册 URL/scope | SWR-TABLE-01~02 / SWR-MIRROR-01 / SWR-CLEAN-02~03 / **SWR-ROUTE-11~12** |
 
 > **产物层解析器的加固（2026-11-21）**：`parseRoutes` 依赖产物里的三种字面量形态
@@ -300,6 +314,7 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 
 ### 4.4 已知状态与未覆盖项
 
+- **SWR-ROUTE-16 为 2026-12-13 新增**（`.wasm` 判别后缀的**运行期**负向锚，与 SWR-ROUTE-11 的产物层正面互补）：本机未复跑 playwright（批量补测批约定不并行占用 4173 端口），实跑待 CI/实机复核；断言面为零外网活体（假 CDN 本地 fulfill）+ caches API，无外网与时序风险。
 - **SWR-CLEAN-01/02 已修**（真实产品缺陷已定位并修复，见 §3.1）：`genSwCleanup` 的 activate
   删除正则补入 `vv-worker-wasm` 族（`apps/web/vite.config.ts:307`），与 `current` 清单
   （`:282-290`）逐族对齐；两条锚已由 `test.fixme` 转正式断言（断言原文未弱化）。
