@@ -226,6 +226,176 @@ test('MD-12/渲染视图: 重复搜索恒无结果（沙箱 iframe 不做跨文�
   await expect(page.locator('.vv-viewer-host')).toBeVisible();
 });
 
+test('MD-14: 本地管线 h1-h6 标题 id 全覆盖——同名组计数与远程一致 + 锚 href 自一致 + id 唯一 + 无死链', async ({
+  page
+}) => {
+  // MD-14（2026-12-13 补测批，plan docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md
+  // §2.2 簇 4 候选裁决表）：标题 id 覆盖到 h1-h6 的**浏览器面**守卫。
+  // 缺口：6552e6a 把 assignHeadingIds 的 id 覆盖从 h1-h4 扩到 h1-h6（修本地 h5/h6 死链与
+  // 双引擎计序分叉），此前只在 apps/web/e2e-server/t-cmp.spec.ts 的 D8 双引擎对拍里被守住，
+  // 而该文件需 --compute 同源实例 + release 二进制（CI 只产 debug → 该对拍在 CI 实际
+  // 从未执行）→ **把 assignHeadingIds 退回 h1-h4，apps/web/e2e 主套件仍全绿**
+  // （h5/h6 此前无任何黑盒断言）。
+  // 契约（packages/vviewer-markdown/src/markdownRenderer.ts）：
+  //  - assignHeadingIds(:341) 的 id 覆盖范围必须是 h1-h6（:344 避让集 + :347 计序集合），
+  //    且其计序集合须与引擎侧同为 h1-h6（engine.ts:117 installHeadingAnchors 按 heading_close
+  //    对 h1-h6 一视同仁计序）——两端集合不一致则同名标题的 id 序列分叉（6552e6a 根因②）；
+  //  - 标题内引擎自产锚（a.anchor）的 href 被收口为最终 id（:365-369，自一致由构造保证）；
+  //  - remapHeadingHashLinks(:380) 把作者页内链接 [x](#slug) 的 hash 映射到 user-content- 命名空间。
+  // 断言面（纯客户端、零 server 依赖、零外网；chromium/mobile 双 project）：
+  //  ① h1~h6 每级标题元素在场（防空断言：标题没渲染出来则后续断言恒真）；
+  //  ② 7 个标题逐个有非空 id 且全在 user-content- 命名空间（h5/h6 退化为无 id 即红）；
+  //  ③ id 序列逐字锚定——同名组按 comrak Anchorizer 同款序列（首现无后缀、重名 -1 起、
+  //    跨 h1-h6 统一计序），即本地与远程逐字一致（远程侧由 e2e-server 的 D8 对拍守住）；
+  //  ④ 每个标题内 a.anchor 的 href === '#' + 该标题 id（自一致）；
+  //  ⑤ 7 个标题 id 互不重复（防重复 DOM id）；
+  //  ⑥ 页内锚零死链 + 作者页内锚点击后落点进入滚动容器可视带（可达）。
+  test.setTimeout(60_000);
+  // 夹具：h1~h6 每级一个标题 + 一组同名标题（h2「同名标题」/ h5「同名标题」/ h2「同名标题」）。
+  // h5 刻意夹在两个同名 h2 之间——同名组计序集合若退回 h1-h4，第三个标题的 id 会拿到
+  // -1 而非 -2（与远程 comrak 分叉），故此面是「同名组计数与远程一致」的核心可证伪点。
+  // 60 段填充顶在 h5 与 h6 之间：把锚点落点（h6）顶出滚动容器可视带，点击页内锚后可观测滚到位。
+  const filler = Array.from({ length: 60 }, (_, i) => `填充段落 ${i + 1}，用于把落点标题顶出可视带。`);
+  const content = [
+    '# 一级标题',
+    '',
+    '跳转：[到六级标题](#六级标题)。',
+    '',
+    '## 同名标题',
+    '',
+    '### 三级标题',
+    '',
+    '#### 四级标题',
+    '',
+    '##### 同名标题',
+    '',
+    ...filler,
+    '',
+    '###### 六级标题',
+    '',
+    '## 同名标题',
+    ''
+  ].join('\n');
+  await injectDir(page, [{ name: 'md14-heading-ids.md', content }]);
+  await openTreeFile(page, 'md14-heading-ids.md');
+  const md = page.locator('.vv-markdown');
+  await expect(md).toBeVisible({ timeout: 20_000 });
+
+  // ① 正向在场（防空断言基线）：h1~h6 每级都有标题元素——h2 为 2 个是夹具设计（同名组是
+  //    去重计数的主体），其余各级各 1 个，合计 7 个标题。
+  await expect(md.locator('h1')).toHaveCount(1);
+  await expect(md.locator('h2')).toHaveCount(2);
+  await expect(md.locator('h3')).toHaveCount(1);
+  await expect(md.locator('h4')).toHaveCount(1);
+  await expect(md.locator('h5')).toHaveCount(1);
+  await expect(md.locator('h6')).toHaveCount(1);
+  await expect(md.locator('h1, h2, h3, h4, h5, h6')).toHaveCount(7);
+
+  const snapshot = await page.evaluate(() => {
+    const md = document.querySelector('.vv-markdown')!;
+    const headings = Array.from(md.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+    const rows = headings.map((h) => {
+      const anchor = h.querySelector('a.anchor');
+      return {
+        level: h.tagName.toLowerCase(),
+        text: (h.textContent ?? '').trim(),
+        id: h.id,
+        anchorCount: h.querySelectorAll('a.anchor').length,
+        anchorHref: anchor?.getAttribute('href') ?? null
+      };
+    });
+    const inPageAnchors = Array.from(md.querySelectorAll('a[href^="#"]'));
+    const dead: string[] = [];
+    for (const a of inPageAnchors) {
+      const raw = a.getAttribute('href') ?? '';
+      let frag = raw.slice(1);
+      try {
+        frag = decodeURIComponent(frag);
+      } catch {
+        // 非法百分号序列：保留原串继续（与 markdownRenderer.ts:391-392 同口径）
+      }
+      if (frag !== '' && md.querySelector(`[id="${CSS.escape(frag)}"]`) === null) dead.push(raw);
+    }
+    const authorLink = md.querySelector('a[href^="#"]:not(.anchor)');
+    return {
+      rows,
+      ids: rows.map((r) => r.id),
+      inPageAnchorCount: inPageAnchors.length,
+      dead,
+      authorHref: authorLink?.getAttribute('href') ?? null,
+      authorText: (authorLink?.textContent ?? '').trim()
+    };
+  });
+
+  // ② 每个标题都带非空 id 且落在 user-content- 命名空间（h5/h6 退化即红）
+  for (const row of snapshot.rows) {
+    expect(row.id, `标题 ${row.level}「${row.text}」应带 id`).not.toBe('');
+    expect(row.id.startsWith('user-content-')).toBe(true);
+  }
+
+  // ③ 同名组计数与远程一致：id 序列逐字锚定（comrak Anchorizer 同款——首现无后缀、
+  //    重名 -1 起顺延、跨 h1-h6 统一计序；h5 夹在两个同名 h2 之间打断计序）
+  expect(snapshot.ids).toEqual([
+    'user-content-一级标题',
+    'user-content-同名标题',
+    'user-content-三级标题',
+    'user-content-四级标题',
+    'user-content-同名标题-1',
+    'user-content-六级标题',
+    'user-content-同名标题-2'
+  ]);
+
+  // ④ 锚 href 自一致：标题内引擎自产锚（a.anchor）的 href === '#' + 该标题 id
+  for (const row of snapshot.rows) {
+    expect(row.anchorCount, `标题 ${row.level}「${row.text}」应恰有 1 个引擎自产锚`).toBe(1);
+    expect(row.anchorHref).toBe(`#${row.id}`);
+  }
+
+  // ⑤ 全文档标题 id 唯一（防重复 DOM id）
+  expect(new Set(snapshot.ids).size).toBe(snapshot.ids.length);
+
+  // ⑥ 无死链：页内锚共 8 个（7 个标题自产锚 + 1 个作者页内链接），全部命中场内 id。
+  //    正向计数先立（防空断言：页内锚没渲染出来则「零死链」恒真）。
+  expect(snapshot.inPageAnchorCount).toBe(8);
+  expect(snapshot.dead).toEqual([]);
+  // 作者页内链接经 remapHeadingHashLinks 收口到 user-content- 命名空间（目标存在）
+  expect(snapshot.authorText).toBe('到六级标题');
+  expect(snapshot.authorHref).toBe('#user-content-六级标题');
+
+  // ⑦ 锚可达：点击作者页内锚 → hash 落到目标标题 id，且落点标题进入滚动容器可视带
+  //    （.vv-viewer-scroll 是 ViewerPane 的定高滚动容器：ViewerPane.svelte:1228/:1353 overflow:auto）
+  const bandState = (): Promise<{ inBand: boolean; hash: string; scrollable: boolean }> =>
+    page.evaluate(() => {
+      const host = document.querySelector('.vv-viewer-scroll') as HTMLElement | null;
+      const target = document.getElementById('user-content-六级标题');
+      let hash = location.hash.slice(1);
+      try {
+        hash = decodeURIComponent(hash);
+      } catch {
+        // 非法百分号序列：保留原串继续（与 markdownRenderer.ts:391-392 同口径）
+      }
+      if (!host || !target) return { inBand: false, hash, scrollable: false };
+      const hr = host.getBoundingClientRect();
+      const tr = target.getBoundingClientRect();
+      return {
+        inBand: tr.bottom > hr.top && tr.top < hr.bottom,
+        hash,
+        scrollable: host.scrollHeight > host.clientHeight
+      };
+    });
+  const before = await bandState();
+  expect(before.scrollable, '滚动容器应可滚动（正文高于容器）').toBe(true);
+  expect(before.inBand, '落点标题初始应在可视带外（否则后置断言恒真）').toBe(false);
+  await md.locator('a[href^="#"]:not(.anchor)').click();
+  await expect
+    .poll(async () => (await bandState()).hash, { timeout: 5_000 })
+    .toBe('user-content-六级标题');
+  await expect.poll(async () => (await bandState()).inBand, { timeout: 5_000 }).toBe(true);
+
+  // 无错误卡片（渲染管线未降级）
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+});
+
 test('MD-15: 空标题与纯标点标题的 id 后缀序列（--1 / --2）', async ({ page }) => {
   // MD-15（2026-12-13 补测批，plan docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md
   // §2.2 簇 4 候选裁决表）：标题 id 的**空 base slug 家族**浏览器面守卫。
