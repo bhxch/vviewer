@@ -35,6 +35,8 @@ import { readSettingsGroupIds, SETTINGS_GROUP_IDS } from './settings-groups';
  *   构建信息块（commit 短 hash + tag 双链接目标；构建期注入固定值 → tag 行恒在场）
  * - SC-24 关于节构建块三外链 aria-label 逐字等值（含 {hash}/{tag} 插值）：补
  *   SC-07 正则子串判据的洞——丢插值（如 sourceLinkAria 退化为「（源码）」）即红
+ * - SC-26 关于节构建块三外链 target="_blank" / rel 含 noreferrer 契约：外链开新标签
+ *   且不带 Referer（缺 rel → 来源页 URL 泄漏给 github + opener 可回访本页）
  * - SC-08 常驻条精简回归：代码主题/计算策略两下拉迁出、⋯ 菜单「设置」指向设置中心、
  *   亮暗快切保留（双写同字段）
  * - SC-09 恢复出厂（**本文件最后**；且跑在独立 origin——spawn release server :4183，
@@ -513,6 +515,63 @@ test.describe('b-settings-center 统一设置中心', () => {
     await page.locator(MENU_POP).getByRole('button', { name: '亮' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'light');
     await expect.poll(() => savedSettings(page)).toEqual(expect.objectContaining({ themeMode: 'light' }));
+  });
+
+  test('SC-26：关于节构建块三外链的 target="_blank" / rel 含 noreferrer 契约', async ({ page }) => {
+    // 观测面：关于节「构建信息」块的三条外链（commit 页 / release 页 / tree 源码页）
+    // 全部以 target="_blank" 开新标签，且 rel 含 noreferrer。
+    //
+    // 契约含义（读 apps/web/src/lib/settings/AboutSection.svelte 确认现状：构建块
+    // :197-229，三链接的 target/rel 落在 :204-205 / :216-217 / :222-223）：
+    //  - rel 缺 noreferrer → 跨站导航把本页 URL 作为 Referer 交给 github（来源页泄漏面）；
+    //  - target="_blank" 下新页默认可经 window.opener 回访本页（现代浏览器里
+    //    rel="noreferrer" 同时隐含 noopener，两条一并覆盖）。
+    // 现状：三条链的 rel 均写作 rel="noreferrer"（**单 token**，非
+    // 'noreferrer noopener'）——故本用例对 rel 用**正则**而非等值：rel 是无序
+    // token 列表，追加 noopener 或调换顺序与 'noreferrer' 语义等价，不该假红；
+    // 而缺 noreferrer（含 rel=""）必须红。target 则**逐字等值** '_blank'
+    // （'_self' / '_blank ' / 大小写变体都要被区分）。
+    //
+    // 前置：构建期注入的 git 身份（e2e 构建注入 VV_BUILD_COMMIT=abc1234 /
+    // VV_BUILD_TAG=v9.9.9-e2e → 构建块恒在场；无注入构建下整块不渲染，本用例
+    // 首条正向断言即红——不静默跳过）
+    await page.goto('/');
+    await openSettings(page);
+    await gotoGroup(page, '关于');
+
+    // 两行按行内键 span 精确定位（键名「提交」「标签」+ 锚定正则）：行级 hasText 是
+    // 子串语义，将来任一行取值含「提交」/「标签」即多命中 → strict-mode 断言红
+    const commitRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^提交$/ })
+    });
+    const tagRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^标签$/ })
+    });
+
+    // ① 正向（防空断言）：构建块恒在场 + 三条外链在场
+    await expect(page.locator('.vv-settings-label', { hasText: '构建信息' })).toBeVisible();
+    await expect(commitRow.locator('a')).toHaveCount(1);
+    await expect(tagRow.locator('a')).toHaveCount(2); // release 页链 + 「（源码）」tree 页链
+    const links = [commitRow.locator('a'), tagRow.locator('a').first(), tagRow.locator('a').nth(1)];
+
+    for (const link of links) {
+      // ② target 逐字等值 '_blank'（等值而非包含：'_self'、'_blank '（带尾空格）、
+      //    '_BLANK' 都必须红）
+      await expect(link).toHaveAttribute('target', '_blank');
+      // ③ rel 含 noreferrer（**正则**而非等值——理由见上：rel 是无序 token 列表，
+      //    'noreferrer noopener' / 'noopener noreferrer' 与 'noreferrer' 语义等价；
+      //    属性缺失时 Playwright 的 toHaveAttribute 直接判不匹配 → 红）
+      await expect(link).toHaveAttribute('rel', /noreferrer/);
+    }
+
+    // ④ 负断言：rel 非空（属性缺失取 null、空串同样算「无 rel」→ 契约退化为
+    //    「不带 rel 跳转」）。与 ③ 分工：③ 判「值含 noreferrer」，④ 单独把
+    //    「属性在 / 属性非空」拎出来（失败信息更直白，且防空断言已证链接在场）
+    for (const link of links) {
+      const rel = await link.getAttribute('rel');
+      expect(rel).not.toBeNull(); // 属性在
+      expect((rel ?? '').trim()).not.toBe(''); // 属性非空
+    }
   });
 
   // 恢复出厂（spec §2.2 最高危动作）：**本文件最后** + 独立 origin（spawn release
