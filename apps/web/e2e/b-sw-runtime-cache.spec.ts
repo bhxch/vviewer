@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { parseRoutes, resolveRoute, literalPrefix, type RouteRow } from './sw-route-helpers';
 
 /**
- * b-sw-runtime-cache —— SW 运行时缓存路由域（SWR-ROUTE-01~16 / SWR-TABLE-01~02 /
+ * b-sw-runtime-cache —— SW 运行时缓存路由域（SWR-ROUTE-01~16 / SWR-TABLE-01~03 /
  * SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03）。
  *
  * 覆盖对象：apps/web/vite.config.ts 的 workbox `runtimeCaching` 路由表（先匹配先赢，
@@ -83,6 +83,11 @@ import { parseRoutes, resolveRoute, literalPrefix, type RouteRow } from './sw-ro
  * - check-pwa-build.mjs:67-77 拥有「cacheName 族存在」；foreignAssets.test.ts:126-139
  *   拥有「源码文本序」；本域 SWR-TABLE-01 拥有「产物层按 workbox 匹配语义解析首个命中
  *   路由」的运行语义面（含 method / statuses / 过期配额）。
+ * - **注册序**（grammar CDN 展开区 vs jsdelivr 通配路由）此前零锚——e2e/CI 构建注入的
+ *   VV_GRAMMAR_CDN 是 cdn.grammars.test 域，与 jsdelivr 通配不冲突 → 把展开区移到
+ *   通配之后 e2e 与 CI 全绿，而 release 形态（default 档 base 在 jsdelivr 域）会把
+ *   grammar wasm 截进 vv-cdn-engines 的 48 条配额（而非 vv-grammars 的 500 条）。
+ *   本域 SWR-TABLE-03 钉该**注册序不变量**（产物层索引序 + 逐基首个命中族）。
  */
 
 /** 构建产物目录（apps/web/build）——SW 产物与运行时缓存路由的来源 */
@@ -1247,6 +1252,105 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
       registerScope === './' || registerScope === scope,
       `SW 注册 scope 应为 './' 或与 manifest scope 一致（实际 ${registerScope ?? '缺失'}，manifest=${scope}）`
     ).toBe(true);
+  });
+
+  test('SWR-TABLE-03: 产物路由表注册序锚——grammar CDN 展开区必须先于 jsdelivr 通配路由（先匹配先赢）', async () => {
+    const sw = await readFile(join(BUILD_DIR, 'sw.js'), 'utf8');
+    const rows = parseRoutes(sw);
+    const origin = 'http://127.0.0.1:4173';
+    /** 产物里正则的 `/` 被转义为 `\/`（RegExp.prototype.source 语义）——归一后再做前缀判定 */
+    const normalizedSource = (s: string): string => s.replaceAll('\\/', '/');
+    const indexed = rows.map((row, index) => ({ row, index }));
+
+    // ① 正向（防空断言）：grammar CDN 展开区在产物路由表里在场且可解析。展开区 =
+    //    vv-grammars-<REV> 族中「源为绝对 URL（^http）」的跨域档路由（vite.config.ts
+    //    GRAMMAR_CDN_RUNTIME_CACHING：unpkg/cn 逐包 + default 档 env 逐基）；同源
+    //    路径型路由（/\/grammars\/.*\.wasm$/）不属展开区——它不与 jsdelivr 通配竞争。
+    //    unpkg/cn 逐包恒在（包数 ≥ 1），故展开区恒非空。
+    const grammarCdnRows = indexed.filter(
+      ({ row }) =>
+        row.kind === 'cache' &&
+        (row.cacheName ?? '').startsWith('vv-grammars-') &&
+        normalizedSource(row.source).startsWith('^http')
+    );
+    expect(
+      grammarCdnRows.length,
+      '产物路由表应含 grammar CDN 展开区的跨域路由（unpkg/cn 逐包恒在，vite.config.ts GRAMMAR_CDN_RUNTIME_CACHING）'
+    ).toBeGreaterThan(0);
+    const grammarBases = grammarCdnRows.map((g) => literalPrefix(g.row.source) ?? '');
+    expect(
+      grammarBases.some((p) => p.startsWith('https://unpkg.com/')),
+      'grammar CDN 展开区应含 unpkg 档逐包路由（恒在）'
+    ).toBe(true);
+    expect(
+      grammarBases.some((p) => p.startsWith('https://registry.npmmirror.com/')),
+      'grammar CDN 展开区应含 cn 档（npmmirror）逐包路由（恒在）'
+    ).toBe(true);
+
+    // ② 正向（防空断言）：jsdelivr 通配路由在产物路由表里在场且唯一（族前缀 +
+    //    恰好一个持有者——本域断言纪律），其源锚 jsdelivr 域且能匹配任一 jsdelivr
+    //    npm 直链（证明它确为「通配」而非某窄匹配）。
+    const wildcardRows = indexed.filter(
+      ({ row }) => row.kind === 'cache' && (row.cacheName ?? '').startsWith('vv-cdn-engines-')
+    );
+    expect(
+      wildcardRows.length,
+      '产物路由表应恰含一条 jsdelivr 通配路由（vv-cdn-engines-* 族的唯一持有者）'
+    ).toBe(1);
+    const wildcard = wildcardRows[0] as { row: RouteRow; index: number };
+    // 源判别走 literalPrefix（转义感知扫描：产物里 `\.` 仍是转义形态，直接做
+    // 子串判定会漏判——`cdn\.jsdelivr\.net` ≠ `cdn.jsdelivr.net`）
+    const wildcardPrefix = literalPrefix(wildcard.row.source);
+    expect(wildcardPrefix, 'vv-cdn-engines 族的路由应锚绝对 URL 前缀').not.toBeNull();
+    expect(
+      wildcardPrefix ?? '',
+      'vv-cdn-engines 族的路由应锚 jsdelivr 域（jsdelivr 通配路由）'
+    ).toContain('cdn.jsdelivr.net');
+    expect(
+      new RegExp(wildcard.row.source).test(
+        'https://cdn.jsdelivr.net/npm/lodash@4.17.21/package.json'
+      ),
+      'jsdelivr 通配路由应匹配任一 jsdelivr npm 直链（证明它确为通配而非窄匹配）'
+    ).toBe(true);
+
+    // ③ 核心断言（注册序不变量）：grammar CDN 展开区的**每一条**路由的注册序都严格
+    //    先于 jsdelivr 通配路由——workbox 先匹配先赢，runtimeCaching 数组顺序即
+    //    优先级（vite.config.ts：…GRAMMAR_CDN_RUNTIME_CACHING 在 CDN_ENGINES_PATTERN
+    //    之前展开）。展开区若后注册，release 形态（default 档 base 在 jsdelivr 域）
+    //    的 grammar wasm 会被通配截进 vv-cdn-engines 的 48 条 LRU 配额，而非
+    //    vv-grammars 的 500 条。
+    for (const g of grammarCdnRows) {
+      expect(
+        g.index,
+        `grammar CDN 展开区路由（${normalizedSource(g.row.source)}）的索引应严格小于 jsdelivr 通配路由索引（${wildcard.index}）——展开区若后注册，release 形态（default 档 base 在 jsdelivr 域）的 grammar wasm 会被通配截进 vv-cdn-engines 的 48 条 LRU 配额（而非 vv-grammars 的 500 条）`
+      ).toBeLessThan(wildcard.index);
+    }
+
+    // ④ 负向：两者索引相等即红（注册序被改成同位——同位时命中归属取决于 workbox
+    //    的同位实现细节，不受「先匹配先赢」保护）。
+    for (const g of grammarCdnRows) {
+      expect(
+        g.index,
+        'grammar CDN 展开区路由与 jsdelivr 通配路由不得注册在同一位次（注册序被改成同位）'
+      ).not.toBe(wildcard.index);
+    }
+
+    // ⑤ 顺序不变量的可观测后果（逐基首个命中）：每个 grammar CDN base 下的 wasm
+    //    首个命中路由必须归 vv-grammars-* 族。release 形态（default 档 base 在
+    //    cdn.jsdelivr.net 域）下 jsdelivr 通配**同样匹配**该 URL，本断言即成为
+    //    顺序敏感断言（须靠注册序取胜）；e2e/CI 构建形态（base 在 cdn.grammars.test
+    //    域）与通配不冲突，本断言退化为「展开区路由未被更早注册的路由截胡」的护栏。
+    for (const g of grammarCdnRows) {
+      const prefix = literalPrefix(g.row.source);
+      expect(prefix, 'grammar CDN 展开区路由应锚绝对 URL 前缀').not.toBeNull();
+      const probeUrl = `${prefix ?? ''}swr-table-03.wasm`;
+      const hit = resolveRoute(rows, probeUrl, origin);
+      expect(hit, `grammar CDN base ${prefix} 下的 wasm 应命中展开区路由`).not.toBeNull();
+      expect(
+        hit?.cacheName ?? '',
+        `grammar CDN base ${prefix} 下的 wasm 应归 vv-grammars-* 族（不得被 jsdelivr 通配截进 vv-cdn-engines 配额）`
+      ).toMatch(/^vv-grammars-/);
+    }
   });
 
   test('SWR-MIRROR-01: 跨域路由的字面匹配与族归属（路由条数由构建期 env 推导；元字符按字面匹配）', async () => {
