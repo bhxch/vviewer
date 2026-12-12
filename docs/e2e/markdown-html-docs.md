@@ -168,3 +168,13 @@
 | HLD 批量+深断言 | hljs-detect 120 文件（实为 .txt/.js 扩展名，定档时"无扩展名"前提经实测勘误） | ≤10 文件/例批量打开：`.vv-code-pre` 容器出现 + 不落 hex/错误卡 + 零 pageerror；深断言锚状态栏「代码/文本 +（txt）」+ hljs highlightAuto 按内容探测高亮 span（txt 不在语言表→lang=null 通道） | dispatcher.ts:326 + code.ts:2513-2519/1070-1072 |
 | LCD 批量+深断言 | linguist-samples 100 文件按 18 白名单扩展名分组 | 代码/配置扩展名→代码渲染器容器、md→`.vv-markdown`；每组首文件「语言: <lang>」扩展名精确表；深断言 ×4（py/rs/go span、yaml/toml 容器不锚 span、csv 语言 csv、md 管线就绪「渲染: 本地」） | detectLanguage 扩展表（languages.json 17 项映射 node 直查实证）；code.ts:2514 扩展表 + csv grammar 在打包清单 |
 | CJL 批量+深断言 | cookbook-jsonl 5 文件（maxBytes=5MB 先滤后截，实测 27KB~549KB） | jsonl 渲染器接管（`.vv-jsonl`）+ 行数指示 `[1-9]\d*`（排除「已加载 0 行」初始瞬态占位卡，jsonl/index.ts:373-377 设计内）+ 首卡 body 非空 + 打开方式「JSON Lines」+ 不落 code/hex；深断言：最大 549KB 样本 `.vv-code-pre` 恒零（未委托 code）；折叠初始恰 40 行（JSONL_COLLAPSE_LINES）→展开收敛至权威解析 350 行且展开钮消失 | parse.ts:52-72 权威解析算法镜像（离线复演选定 drone_training.jsonl） |
+
+## 9. 标题 id 补强场景（MD-15，2026-12-13 补测批）
+
+标题 id 分配的浏览器面守卫。与第 2 节分工：第 2 节 MD-01~MD-13 是源报告测试点的忠实转写，本表只补「报告无依据、按产品改动补的守卫」；编号沿用 MD- 系列（plan `docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md` §2.2 簇 4 候选裁决表）。载体 `apps/web/e2e/t-md.spec.ts`（本批新增用例）。通道与第 5 节一致（injectDir + openTreeFile，chromium/mobile 双 project；纯客户端断言，零 server 依赖）。时序契约：`.vv-markdown` 类名在管线完成后才加、id 分配先于 `replaceChildren` 挂载（`packages/vviewer-markdown/src/markdownRenderer.ts:678` 起的固定顺序），故标题计数断言 3 即无假绿窗口。
+
+| 编号 | 场景 | 期望（用户可见结果） | 契约依据 |
+| --- | --- | --- | --- |
+| MD-15 | 空标题（`# `）×2 + 纯标点标题（`# !!!`）×1 | 三个 h1 各带非空 id；三 id 同属「空 base slug 家族」（去数字后缀后基名同为 `user-content-`，各带 `--N` 数字后缀）；三 id 互不相同（集合大小 = 3）；无「未预占空串」的裸形态 `user-content-`；标题内 `a.anchor` href 与所在标题 id 自一致；无错误卡片 | `GfmAnchorizer` ids 初始集预占空串（`packages/vviewer-markdown-engine/src/engine.ts:84`）+ baseSlug 仅保留空白/连字符/字母/附标/数字/连接标点（`:89`，`'!!!'` 被滤空）+ anchorize 的 uniq 顺延（`:97`）；富化侧 `assignHeadingIds`（`packages/vviewer-markdown/src/markdownRenderer.ts:341`，调用点 `:678`）同款分配并把 `a.anchor` href 收口为最终 id |
+
+> 注：MD-15 的断言**不写死具体序号**（`--1`/`--2`/`--3` 随实现演化），只锚「同族 + 数字后缀 + 互不相同」；核心可证伪点是三 id 互不相同——空串预占失效时首个空标题退化为裸形态 `user-content-`（负断言转红），去重逻辑失效时出现重复 id（集合大小 ≠ 3 转红）。远程 comrak 1.2.0 侧同形态（`user-content--1`）由 `apps/web/e2e-server/t-cmp.spec.ts` 的 CMP-05/2 双引擎对拍覆盖（e2e-server 套件需 `--compute` 同源实例）；本场景只锚本地管线形态，不依赖 server。

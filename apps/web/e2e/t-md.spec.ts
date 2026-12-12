@@ -226,6 +226,71 @@ test('MD-12/渲染视图: 重复搜索恒无结果（沙箱 iframe 不做跨文�
   await expect(page.locator('.vv-viewer-host')).toBeVisible();
 });
 
+test('MD-15: 空标题与纯标点标题的 id 后缀序列（--1 / --2）', async ({ page }) => {
+  // MD-15（2026-12-13 补测批，plan docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md
+  // §2.2 簇 4 候选裁决表）：标题 id 的**空 base slug 家族**浏览器面守卫。
+  // 载体：两个空标题（'# ' 井号+空格+行尾，CommonMark 认作 h1 但无文本）+ 一个纯标点标题
+  // （'# !!!'）。GFM 基名变换（packages/vviewer-markdown-engine/src/engine.ts:89 baseSlug）只保留
+  // 空白/连字符/字母/附标/数字/连接标点（Pc），'!!!' 被滤空 → 三个标题的 base slug **同为
+  // 空串**，落进同一个 base slug 家族。
+  // 契约：GfmAnchorizer（engine.ts:77）的 ids 初始集**预占空串**（engine.ts:84
+  // `new Set<string>([''])`，对齐 comrak 1.2.0 `Anchorizer::new()` 的 `HashSet::from([String::new()])`），
+  // 故空串候选首现即不中 → 走 '-N' 后缀（engine.ts:97 anchorize 的 uniq 顺延序列），
+  // 三个标题依次拿 user-content--1 / --2 / --3（不预占空串则首个空标题会拿裸形态
+  // 'user-content-'）。富化侧 assignHeadingIds（packages/vviewer-markdown/src/markdownRenderer.ts:341，
+  // 调用点 :678）用同一 GfmAnchorizer 分配标题 id 并把标题内 a.anchor 的 href 收口为最终 id。
+  // 断言口径：**不写死具体序号**（序号随实现演化，只断言「同族 + 数字后缀 + 互不相同」），
+  // 核心可证伪点是三个 id 互不相同（预占/去重逻辑失效 → 同 id 重复即红）。
+  test.setTimeout(60_000);
+  const content = ['# ', '', '# ', '', '# !!!', ''].join('\n');
+  await injectDir(page, [{ name: 'md15-empty-slug.md', content }]);
+  await openTreeFile(page, 'md15-empty-slug.md');
+  const md = page.locator('.vv-markdown');
+  await expect(md).toBeVisible({ timeout: 20_000 });
+
+  // ① 场景面在场（防空断言基线）：三个 h1 —— 两个空标题 + 一个纯标点标题
+  const headings = md.locator('h1');
+  await expect(headings).toHaveCount(3);
+  const texts: string[] = [];
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    texts.push((await headings.nth(i).textContent()) ?? '');
+    ids.push((await headings.nth(i).getAttribute('id')) ?? '');
+  }
+  // 正文形态：前两个空标题无文本，第三个标题文本恰为纯标点 '!!!'（载体渲染符合预期）
+  expect(texts).toEqual(['', '', '!!!']);
+
+  // ② 每个标题都带非空 id（id 缺失即红——后续负断言的前提，防「无 id」时空断言恒真）
+  expect(ids).toHaveLength(3);
+  for (const id of ids) expect(id).not.toBe('');
+
+  // ③ 同一 base slug 家族：三个 id 的「去数字后缀基名」集合恰为 {'user-content-'}
+  //    （前缀相同 + base slug 同为空串；纯标点标题与两个空标题同族）
+  const families = new Set(ids.map((id) => id.replace(/-\d+$/, '')));
+  expect([...families]).toEqual(['user-content-']);
+
+  // ④ 空 base slug 家族的编号后缀形态（--N；不钉具体序号，只钉「数字后缀」这一形态）
+  for (const id of ids) expect(id).toMatch(/^user-content--\d+$/);
+
+  // ⑤ 核心可证伪点：三个 id 互不相同（集合大小 = 3）——预占/去重逻辑失效即红
+  expect(new Set(ids).size).toBe(3);
+
+  // ⑥ 负断言：不得出现「未预占空串」的裸形态 'user-content-'
+  //    （预占生效 ⇒ 首个空标题落到 '-N' 后缀；预占失效即退化为裸形态，本条转红）
+  expect(ids).not.toContain('user-content-');
+
+  // ⑦ 标题内锚 href 与最终 id 自一致（id 落位后 a.anchor href 被收口为 '#<id>'）
+  const anchorHrefs = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.vv-markdown h1 a.anchor')).map((a) =>
+      a.getAttribute('href')
+    )
+  );
+  expect(anchorHrefs).toEqual(ids.map((id) => `#${id}`));
+
+  // 无错误卡片（渲染管线未降级）
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+});
+
 // ── 探索复核确认缺陷回归占位（README §3.2.4：修复合入前 test.fixme 落位，修复 PR 转正） ──
 // 来源：探索期候选缺陷独立复核确认（2026-10-10 轮）。标题以缺陷库编号开头、[探索] 标注
 // 来源；各用例注释给出最小复现步骤、证据路径与源码定位。
