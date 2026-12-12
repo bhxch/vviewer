@@ -33,6 +33,8 @@ import { readSettingsGroupIds, SETTINGS_GROUP_IDS } from './settings-groups';
  *   变更显脏 + 应用不复活已删引用（mergeDraftOnto 防护的端到端证明）
  * - SC-07 关于分节：estimate mock 用量+刷新、persist 状态行、health 摘要注入、
  *   构建信息块（commit 短 hash + tag 双链接目标；构建期注入固定值 → tag 行恒在场）
+ * - SC-24 关于节构建块三外链 aria-label 逐字等值（含 {hash}/{tag} 插值）：补
+ *   SC-07 正则子串判据的洞——丢插值（如 sourceLinkAria 退化为「（源码）」）即红
  * - SC-08 常驻条精简回归：代码主题/计算策略两下拉迁出、⋯ 菜单「设置」指向设置中心、
  *   亮暗快切保留（双写同字段）
  * - SC-09 恢复出厂（**本文件最后**；且跑在独立 origin——spawn release server :4183，
@@ -425,6 +427,64 @@ test.describe('b-settings-center 统一设置中心', () => {
     await page.getByRole('button', { name: '刷新', exact: true }).click();
     await expect(usageRow).not.toHaveText(before ?? '');
     await expect(usageRow).toContainText('1.4 MB');
+  });
+
+  test('SC-24 关于节构建块三外链 aria-label 逐字等值（含 {hash}/{tag} 插值，防插值丢失退化）', async ({
+    page
+  }) => {
+    // 观测面：关于节「构建信息」块的三条外链，其 aria-label 是**逐字等值**于
+    // zh 目录文案（各含 commit 短 hash / tag 值的插值），而非仅「包含」该值。
+    //
+    // 补的洞：SC-07 只用**正则子串**断 aria-label（/abc1234/、/v9\.9\.9-e2e/、
+    // /（源码）/）→ 把 sourceLinkAria 的目录值改成「（源码）」（丢掉 {tag} 插值），
+    // SC-07 仍绿、axe label-content-name-mismatch 也仍绿（可见文本未变）。
+    // 本用例把判据升到逐字等值 → 丢插值即红。
+    //
+    // 前置：构建期注入的 git 身份（e2e 构建注入 VV_BUILD_COMMIT=abc1234 /
+    // VV_BUILD_TAG=v9.9.9-e2e → 构建块恒在场；无注入构建下整块不渲染，本用例
+    // 首条正向断言即红——不静默跳过）
+    await page.goto('/');
+    await openSettings(page);
+    await gotoGroup(page, '关于');
+
+    // 两行按行内键 span 精确定位（键名「提交」「标签」+ 锚定正则）：行级 hasText 是
+    // 子串语义，将来任一行取值含「提交」/「标签」即多命中 → strict-mode 断言红
+    const commitRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^提交$/ })
+    });
+    const tagRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^标签$/ })
+    });
+
+    // ① 正向（防空断言）：构建块三链接均在场
+    await expect(page.locator('.vv-settings-label', { hasText: '构建信息' })).toBeVisible();
+    await expect(commitRow.locator('a')).toHaveCount(1);
+    await expect(tagRow.locator('a')).toHaveCount(2); // release 页链 + 「（源码）」链
+    const commitLink = commitRow.locator('a');
+    const releaseLink = tagRow.locator('a').first();
+    const sourceLink = tagRow.locator('a').nth(1);
+
+    // ②③④ 逐字等值（zh 目录值 + 插值后的完整串；目录值见
+    // apps/web/src/lib/i18n/catalogs/zh-CN/settings.ts：
+    // settings.about.commitLinkAria='提交 {hash}' / tagLinkAria='发布 {tag}' /
+    // sourceLinkAria='（源码）{tag}'——全角括号，sourceSuffix='（源码）' 只是可见文本）
+    await expect(commitLink).toHaveAttribute('aria-label', '提交 abc1234');
+    await expect(releaseLink).toHaveAttribute('aria-label', '发布 v9.9.9-e2e');
+    await expect(sourceLink).toHaveAttribute('aria-label', '（源码）v9.9.9-e2e');
+
+    // ⑤ 负断言：三条 aria-label 均不含裸码形态——既不含未求值的目录键字面
+    // （settings.about.*LinkAria 上屏 = 有码缝失守），也不含未插值的占位符残留
+    // （{hash}/{tag} 未替换 = 插值参数漏传 / 键名写错的退化形态）
+    const labels = await Promise.all(
+      [commitLink, releaseLink, sourceLink].map(
+        async (link) => (await link.getAttribute('aria-label')) ?? ''
+      )
+    );
+    for (const label of labels) {
+      expect(label).not.toBe(''); // 防空：属性在且非空
+      expect(label).not.toMatch(/settings\.about\.(?:commitLinkAria|tagLinkAria|sourceLinkAria)/);
+      expect(label).not.toMatch(/\{(?:hash|tag)\}/);
+    }
   });
 
   test('SC-08 常驻条精简回归：两下拉迁出、⋯ 菜单「设置」指向设置中心、亮暗快切保留', async ({

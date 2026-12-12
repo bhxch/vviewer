@@ -1,4 +1,4 @@
-# 设置中心（SC 域：十四组导航 / 草稿双视图 / 导入导出 / 存储管理 / 组序守恒）— e2e 场景（SC-01~21）
+# 设置中心（SC 域：十四组导航 / 草稿双视图 / 导入导出 / 存储管理 / 组序守恒）— e2e 场景（SC-01~24）
 
 > 来源 spec `docs/superpowers/specs/2026-10-19-settings-center-design.md`（设置中心：全屏页 + 草稿语义 + 分组导航 + 导入导出 + 存储管理 + 关于分节）+ spec `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.3（P3 组一：SC-20/21 设置中心组序守恒，用户裁决 6）+ plan `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 19（`data-gid` 落地）/ Task 20（SC-20/21）。
 >
@@ -17,7 +17,7 @@
 3. **应用链与订阅链**（SC-03/12/17）：草稿 → `mergeDraftOnto` → `commit` → `saveSettings` 订阅链；应用时打开期间的**外部直写**不被整体写回覆盖；导出往返以文件为准重建未应用草稿。
 4. **导入导出**（SC-04/11/14）：合并 / 替换两路径、字段级 diff、高版本 `schemaVersion` 尽力合并告警、`settings` 缺失报错弹层。
 5. **脏态关闭三选**（SC-05/18）：Esc 与头部 ✕ 同一 `requestClose` 通道，脏态弹确认条（继续编辑 / 放弃并关闭 / 应用并关闭）。
-6. **存储管理与组序守恒**（SC-06/06-2/07/15/16 + **SC-20/21**）：存储七分类矩阵、关于分节的用量 / 持久化 / health 摘要；左导航 `data-gid` 序列与 e2e 期望清单一一对应。
+6. **存储管理与组序守恒**（SC-06/06-2/07/15/16/24 + **SC-20/21**）：存储七分类矩阵、关于分节的用量 / 持久化 / health 摘要 / 构建块外链 `aria-label` 逐字等值；左导航 `data-gid` 序列与 e2e 期望清单一一对应。
 
 ### 1.1 链路源码锚
 
@@ -25,6 +25,7 @@
 | --- | --- |
 | 设置中心组件 | `apps/web/src/lib/SettingsCenter.svelte`：`:60-69` 组序与稳定 id 注释、`:70-85` 十四组组表（`groups`）、`:87-88` `activeId` / `activeGroup`、`:96-101` `applied` / `draftBase` / `draft` 三快照、`:179-198` `doApply`（`mergeDraftOnto` → `commit` → `saveSettings` 订阅链）、`:200-202` `doDiscard`、`:210` `requestClose`、`:233` 导出文件构造、`:259` 导入 diff、`:263-273` 导入确认 → `doApply`、`:313` `onNavKeydown`、`:373-375` 应用 / 放弃 / 关闭钮、`:381-393` 左导航（`data-gid={g.id}` 在 `:387`）、`:614-648` 布局 CSS（`.vv-sc-body` / `.vv-sc-nav` / `.vv-sc-navitem`）、`:816-819` ≤600px 段导航宽 116px |
 | 分组导航 context | `apps/web/src/lib/settings/nav.ts:1-13`（`SETTINGS_NAV_KEY` / `useSettingsNav`；「关于 ↔ 存储与数据」两节互链） |
+| 关于节组件 | `apps/web/src/lib/settings/AboutSection.svelte`（构建信息块三外链的 `aria-label` 绑定：`settings.about.commitLinkAria` / `tagLinkAria` / `sourceLinkAria`，各带 `{hash}` / `{tag}` 插值参数；构建期注入的 git 身份经 `apps/web/src/lib/buildInfo.ts` 的 `buildCommit()` / `buildTag()` 取值） |
 | 组名目录值 | `apps/web/src/lib/i18n/catalogs/zh-CN/settings.ts:15-28` / `catalogs/en/settings.ts:14-27`（`settings.nav.*` 十四项，两侧同序） |
 | e2e 装置 | `apps/web/e2e/settings-center.ts`：`:20` `SETTINGS_ROOT`、`:23-27` `openSettings`、`:38-40` `gotoGroup`（**按组名**定位，仅供 zh locale 用例）、`:43-46` `applySettings`、`:49-52` `closeSettings` |
 | e2e 期望清单 | `apps/web/e2e/settings-groups.ts`：`:19-34` `SETTINGS_GROUP_IDS`（十四项，**独立于产品实现**）、`:40-44` `readSettingsGroupIds`（读 `.vv-sc-navitem` 的 `data-gid` 序列；`data-gid` 缺失兜底空串） |
@@ -60,6 +61,7 @@
 | SC-19 | 预置 2000 条排除规则（大 draft） | 开面板 → 九组逐组切换 → JSON 视图 → 回表单 | ① 打开 <2s；② 九组逐组切换整轮 <4s（每步断言激活项文本）；③ JSON 视图序列化全量文本（>50000 字符）+ 行号栏 >2000 行，回切表单 <4s（**宽松上界冒烟**，非性能承诺） |
 | **SC-20** | 开设置中心（zh 态） | 读 `data-gid` 序列 → 切四组 → 语言组切 en → 应用 → 关闭 → **重开面板** → 再读序列 | ① 首次序列 = 期望清单；② 切组不改变分组项集合；③ 重开后组名翻英（`Language & accessibility`）+ `html[lang]=en`（**证明面板确实以 en 重新挂载**）；④ 两次序列**相等**且都等于期望清单 |
 | **SC-21** | 开设置中心 | 读 `data-gid` 序列 → 与 e2e 期望清单对账 → 读期望清单模块源码 | ① 严格相等（顺序 + 内容）；② 两侧各自无重复 id；③ 双向包含（产品多出的 / 期望多出的均为空）；④ 无空 id（`data-gid` 缺失兜底空串）；⑤ **期望清单来源独立于产品实现**（模块 import 面不含产品侧、期望数组以字面量声明） |
+| **SC-24** | 开设置中心 → 关于组（e2e 注入构建恒在场构建信息块） | 读构建块三条外链的 `aria-label` | ① 三链接在场（防空）；② commit 链 `aria-label` **逐字等值** `提交 abc1234`；③ release 页链逐字等值 `发布 v9.9.9-e2e`；④ 「（源码）」链逐字等值 `（源码）v9.9.9-e2e`（**含 tag 值 → 丢 `{tag}` 插值即红**）；⑤ 三条 `aria-label` 均不含裸码形态（未求值目录键字面 / 未插值占位符残留） |
 
 ### 2.1 恒真性自查（关键断言对应的「产品改动会打红」）
 
@@ -77,6 +79,7 @@
 | SC-21 无缺漏（双向包含） | 产品多出未登记分组 / 期望清单多写了不存在的分组 → 对应侧非空 → 红 |
 | SC-21 无空 id | 产品漏挂 `data-gid` → 读取兜底空串 → 红 |
 | SC-21 期望清单来源独立 | 期望清单模块改为从产品侧 import 组表（或期望数组改由产品推导）→ import 面 / 字面量声明两条断言红 |
+| SC-24 `aria-label` 逐字等值 | ① 目录值退化为不含插值（`sourceLinkAria` 改成「（源码）」——**SC-07 的正则子串判据与 axe label-content-name-mismatch 均仍绿**，本用例红）；② 组件漏传插值参数（`t()` 无 params → `aria-label` 落「（源码）{tag}」原文）→ 逐字等值红 + 负断言红；③ 插值参数键名写错（`{tag}` 写成 `{tagx}`）→ 同 ② 红；④ 换用 en 目录值渲染（locale 未真切 zh）→ 逐字等值红；⑤ `aria-label` 属性整体移除 → 取值为 null → 逐字等值红 |
 
 ## 3. 验收行为
 
@@ -112,11 +115,11 @@
 
 | 项 | 值 |
 | --- | --- |
-| 套件 | `apps/web/e2e/b-settings-center.spec.ts`（SC-01~09）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21） |
+| 套件 | `apps/web/e2e/b-settings-center.spec.ts`（SC-01~09 + SC-24）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21） |
 | project | chromium（桌面 1280）+ mobile（375×667 hasTouch）；**SC-09 限 chromium**（自起独立 origin 实例，且需 release 二进制），其余双 project 跑 |
 | 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`） |
 | 外网依赖 | **零**（SC-06 的网络字体经 `page.route` 拦截返本地 WOFF2 base64；SC-10 的 kroki.io 全量 abort；SC-09 自起本地 release server :4183） |
-| 用例规模 | 22 个场景（SC-01~09 十条 + SC-10~21 十二条）× 2 project = 44 个 test；定向门禁实测 **43 passed / 1 skipped**（唯一的 skip 是 SC-09 的 project 级取舍：mobile 不跑独立 origin 实例） |
+| 用例规模 | 23 个场景（SC-01~09 十条 + SC-10~21 十二条 + SC-24 一条）× 2 project = 46 个 test；原 22 场景面定向门禁实测 **43 passed / 1 skipped**（唯一的 skip 是 SC-09 的 project 级取舍：mobile 不跑独立 origin 实例），SC-24 为纯 DOM 断言（无时序面）待补跑 |
 | 装置 | `e2e/settings-center.ts`（开页 / 切组 / 应用 / 关闭）、`e2e/settings-groups.ts`（期望清单 + `data-gid` 序列读取）、`e2e/tabbar-menu.ts`（融合菜单）、`e2e/b-markdown-html-docs-helpers.ts`（`injectDir` / `openTreeFile`，SC-10 注入 md 源） |
 | 定向门禁 | `node .temp/e2e-gate/run.mjs --label p3-sc --spec e2e/b-settings-center.spec.ts --spec e2e/b-settings-center-deep.spec.ts --no-build`（门禁执行器为本机工具，不入库——`.temp/` 在 `.gitignore`） |
 
@@ -129,7 +132,7 @@
 | kv 直构种子 | `workspaces` / `tabs` / `dirHandle` 三键（`seedKv` 自带五 store 幂等补建） | SC-15 |
 | `navigator.storage` mock | `estimate` 递增 + `persisted=true` + `persist=true` | SC-07 |
 | `sessionStorage.vv:server-health` | `{version, capabilities, searchEngine, roots}` 注入 | SC-07 |
-| 构建期注入的 git 身份 | `VV_BUILD_COMMIT=abc1234` / `VV_BUILD_TAG=v9.9.9-e2e`（本地 `build:e2e` 脚本与 CI e2e-prep 构建步**两处同值**）→ 构建信息块的 commit/tag 断言成恒真面 | SC-07 |
+| 构建期注入的 git 身份 | `VV_BUILD_COMMIT=abc1234` / `VV_BUILD_TAG=v9.9.9-e2e`（本地 `build:e2e` 脚本与 CI e2e-prep 构建步**两处同值**）→ 构建信息块的 commit/tag 断言成恒真面 | SC-07 / SC-24 |
 | 伪运行时缓存 | `caches.open('vv-sc16-runtime')` + `workbox-precache-sc16-fake` 两类名 | SC-16 |
 | 导入文件 | `{schemaVersion, exportedAt, settings}` 形（`exportFile` 局部构造，`schemaVersion` 可调） | SC-04/11/13/14/16/17 |
 
@@ -140,3 +143,4 @@
 3. **期望清单是人工同步点**：新增 / 删除 / 换序分组必须同步 `apps/web/e2e/settings-groups.ts`，否则 SC-01 与 SC-20 同时红（这是**设计意图**，不是缺陷）。
 4. **SC-09 的独立 origin**：自起 release server 于 :4183 并用独立临时目录，避免 SW 注销 / 清缓存波及 4173 共享源的并行用例；无 release 二进制时跳过（HL-04/2 先例）。
 5. **本域零产品改动面（2026-11-21，SC-20/21）**：本轮只新增用例与文档，`data-gid` 的产品改动在 Task 19 已落地（commit `8a372e9`）→ 不新增 UI 元素、不改类名（`.vv-*` e2e 锚不动），无需语义清单新登记条目。
+6. **SC-24 的零产品改动面（2026-12-13）**：只新增 e2e 用例与文档行；断言面全在既有 DOM（`.vv-about-row` 的 `aria-label` 属性）→ 不动产品代码、不动目录值。**判据升到「逐字等值」的后果**：zh 目录文案若被改写（如 `settings.about.commitLinkAria` 从「提交 {hash}」改成别的措辞），本用例即红——这是**设计意图**（SC-07 的正则子串判据放过了这类漂移），改文案时须同步本用例的期望串。
