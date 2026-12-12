@@ -1,4 +1,4 @@
-# 源级错误常驻留痕域（树源行错误徽标 + 行内详情块 + 挂载行状态列常驻）— e2e 场景（TSE-01~08）
+# 源级错误常驻留痕域（树源行错误徽标 + 行内详情块 + 挂载行状态列常驻）— e2e 场景（TSE-01~08 + TSE-12）
 
 ## 1. 目的与来源
 
@@ -42,6 +42,7 @@
 | 重试钮（L3 + C5） | `FileTree.svelte:184-199`（`retrySource`：`:197` `markRetryFollow` 置跟随信号 + `:198` `tabStore.refreshPaths(storeId, [])`）；`:257-271` actions 段重试置首 |
 | 复制详情 | `FileTree.svelte:154-175`（文案走 `t()`：复制/已复制/复制失败；1.5s 复原，连点重置计时）+ `apps/web/src/lib/clipboard.ts:13-22`（`copyText`：`navigator.clipboard?.writeText` 可选链；API 不存在或 reject → 返回 `false`，**不做 execCommand 兜底**） |
 | 徽标样式 | `FileTree.svelte:288-293`（`.vv-tree-src` 加 `flex-wrap: wrap`——否则详情块被压在同一行内，「行内展开」不成立，spec M18）、`:308-334`（徽标：danger 边框/文字 + 字形；钮盒 24px 触控档 WCAG 2.2 AA 2.5.8，视觉环 16px 由 `::before` 承担）、`:339-350`（`.vv-error-card--inline`：`flex: 0 0 100%` + `box-sizing: border-box` + `align-self: flex-start`） |
+| 节点行错误徽标（节点级常驻面，L8） | `TreeNodeRow.svelte:177-184`（`<button class="vv-tree-node-badge">` + 内层 `<span aria-hidden="true">!</span>` 字形通道 + `aria-label={t('tree.node.badgeFailedAria', { name: node.name })}` 可读名称通道 + `aria-expanded` / `aria-controls`）、`:190-197`（行内详情块 `.vv-error-card--inline` 作 **li 的子元素**、`aria-live="polite"`；actions 段仅「复制详情」——节点级不设重试钮；展开守卫 `:185-199`）、`:228-245`（`.vv-tree-node-badge` 样式：**固定 `width: 24px; height: 24px`**（`:234-235`）触控档 WCAG 2.2 AA 2.5.8——**非 min-* 写法**，故 `min-width`/`min-height` 计算值恒 `auto`；视觉环 16px 由 `::before`（`:246-253`，`inset: 4px`）承担）、`:260-275`（节点级 `.vv-error-card--inline` 副本） |
 | 挂载行状态列 | `apps/web/src/lib/MountsManager.svelte:719-741`：`.vv-mm-state[data-state={row.state.code}]`；error 态渲染 `.vv-mm-state-badge`（「测试失败」+ `aria-label` 含挂载名，展开触发钮）；`:762-778` 挂载行内详情块（同一 `.vv-error-card--inline`，落在 `.vv-mm-item` 内） |
 | 探测与落盘 | `MountsManager.svelte:378-384`（`testRow` → `probeRecord`）、`:364-376`（`persistRowProbe` → `saveDirectMountProbe` → `reloadRecords`）；`apps/web/src/lib/mountsSync.ts:197`（`lastProbe?: { ok, message, at }`）、`:392-399`（`saveDirectMountProbe`：**先读后写**合并 `lastProbe` 再 put，不覆盖并发编辑） |
 | 状态派生与复位 | `apps/web/src/lib/mountsManager.ts:514-518`：`lastProbe?.ok === false` → `{ code: 'error', message }`，否则 `{ code: 'direct' }`（**一次成功探测即复位**）；旧记录无 `lastProbe` = 从未探测（不默认当成功） |
@@ -63,6 +64,7 @@
 | TSE-06（**L3 补入**，commit c1b2926） | mock 清单恒 500；建直连挂载并开进树；源行徽标展开详情块 | mock 切 200 → 点详情块「**重试**」钮 | ① 源真重列成功（`a.txt` 行可见 + 清单请求计数 +1——正向基线先立，防「树还没重建」的空白态恒真假象）；② 源行恰一个 + 该源行零徽标（留痕已清）；③ 全树 `.vv-tree-src-badge` 计数 0 + `.vv-error-card--inline` 计数 0（详情块随 `{#key}` 整树重建关闭）。**通道**：`retrySource → tabStore.refreshPaths(storeId, []) → storeRevisions 自增 → treeKey 变 → 整树重建 → 源加载 effect 重跑 → 成功 clearSourceError`——不扩 TreeStore 接口 |
 | TSE-07（**L8 补入**，commit 615e150+0215f0c，id 订正 b894dcb） | prefix 分流 mock（根 prefix=`''` 恒 200；`sub/` 随开关切 500/200——MMX-06 先例形态，本文件内自备）；建挂载开进树 | 展开子目录 `sub`（500）→ 点节点行徽标 → mock 转 200 → 重新展开 | ① 失败面只在子目录：源级徽标零计数（**node 留痕不上溢源级**——`nodeErrorOf` 与 `sourceErrorOf` 键域分野）；② 节点行徽标在场：字形 `!` + aria-label 含节点名 + `aria-expanded=false` 收起态（源级三通道同构）；③ `sub` 行 treeitem `aria-expanded=false`（BUG-24 展开回滚语义保留）；④ 失败后子树不渲染（`inner.txt` 不在场）；⑤ 状态栏一次性提示仍在（「目录 sub 加载失败」+ 「S3请求失败: HTTP 500」——「刚刚发生」面双写不互替）；⑥ 点徽标 → 行内详情块展开（含 HTTP 500 / boom / sub），详情块是**节点行 li 的子元素**（源级同构）；⑦ 徽标 `aria-controls` = 详情块 id；id 形态钉死：`vv-tree-node-detail-` 前缀 + 裸 `:` 恰 1 个（分隔符）+ 以 `:sub` 结尾（encodeURIComponent 产物段内无裸 `:`——`'-'` 分隔的 store/path 可碰撞形态由此钉死）；⑧ **零重试钮**（裁决钉明：重试 = 折叠后重新展开——children 保持 null，toggle 再入加载分支天然重触发；防未来误加重试钮绕过天然通道），actions 恰一个（复制详情）；⑨ mock 转 200 重新展开 → 子树可列 + 请求真重发 + 节点徽标与详情块归零（清除契约） |
 | TSE-08（**C5 补入**，2026-11-29 候选 5） | mock 清单恒 500（`boom`）；建直连挂载并开进树；源行徽标展开详情块 | mock 切 502（`retry-boom`）→ 点详情块「**重试**」→ 失败；随后显式关闭详情（徽标 toggle）→ 徽标重开 → mock 切 503（`third-boom`）→ 再点重试 → 再失败 | ① 重试请求真重发（清单请求计数 +1——refreshPaths 通道，不是缓存假象）；② **详情自动重开**（`.vv-error-card--inline` 可见 + 徽标 `aria-expanded="true"`）且内容为**新留痕 message**（含 `HTTP 502` / `retry-boom` ≠ 首轮 `HTTP 500` / `boom`——「自动重开」非恒真）；③ 显式关闭后（详情计数 0）再重试失败**仍自动重开**（跟随最新失败：含 `HTTP 503` / `third-boom`）。**通道**：`retrySource → markRetryFollow（模块域信号，过整树重建存活）→ refreshPaths → treeKey 变 → 整树重建 → 新实例源加载 effect 失败分支 consumeRetryFollow 命中 → 局部 detailOpen 跟随写新留痕 at`——isDetailOpen「记留痕时刻」判据零改动；节点级不涉（无重试动作面，范围裁决 TreeNodeRow 不动） |
+| TSE-12（**2026-12-13 补测批**） | prefix 分流 mock（同 TSE-07 形态，本文件内自备）：根（`prefix=''`）恒 200 → 根条目可列；`sub/`（`prefix='sub/'`）恒 500 → 展开子目录触发节点级失败留痕 | 展开子目录 `sub`（500）→ 节点级徽标在场 | ① **正向基线先立**：根清单成功、`a.txt`/`sub` 行可列、源级徽标零计数（失败面只在子目录；防「树还没列出来」的空白态恒真假象）；② 节点徽标在场：`sub` 行内恰一枚（`-1` 哨兵防「行不在场」零计数恒真）+ 全树 `.vv-tree-node-badge` 恰一枚（被量对象唯一，不与源级徽标混淆）；③ 徽标可见且归属 `sub` 行 li（`closest('li')` 内含 `.vv-tree-name` = `sub`——防误量到别的元素）；④ **渲染盒 `boundingBox` 宽/高各 ≥24px**（声明对但被外层样式压扁同样要红）；⑤ **声明值 `toHaveCSS('width','24px')` + `toHaveCSS('height','24px')`**（**按源码实际写法**：`TreeNodeRow.svelte:228-245` 用的是固定 `width/height: 24px`，**非 `min-*` 写法** → `min-width`/`min-height` 计算值恒 `auto`，断言 `'24px'` 必假红；固定宽高 ≥24px 不弱于 min-* 下限） |
 
 ### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
 
@@ -83,6 +85,7 @@
 | TSE-06 重试钮真重发 + 留痕清（**L3**） | 重试钮改走缓存假象（请求计数不增断言红）；refreshPaths 通道断（树不重建，`a.txt` 不可见红）；成功后 `clearSourceError` 丢失（徽标零计数断言红）；`{#key}` 整树重建改局部重渲（详情块不复位——计数 0 断言红） |
 | TSE-08 重试失败详情自动重开显新 message + 显式关闭后再失败仍重开（**C5**） | `retrySource` 丢 `markRetryFollow`（失败后详情保持关闭——`toBeVisible` 断言红，**本用例先红即此形态**）；跟随信号改组件局部态（过不了 `{#key}` 重建——同红）；信号成功分支不弃位（后续无关失败凭空自开——显式关闭轮的「重试失败仍重开」仍绿但首次失败自开，由 TSE-01 `aria-expanded=false` 收起态断言钉住）；自动重开显示旧留痕内容（`HTTP 502`/`retry-boom` 文案断言红）；显式关闭永久抑制后续重试失败的自动重开（503 轮 `toBeVisible` 红） |
 | TSE-07 节点级徽标/详情/清除契约（**L8**） | node 留痕上溢源级（源级徽标零计数断言红）；节点徽标字形/aria-label/aria-expanded 三通道任一退化（对应断言红）；详情块不挂节点行 li 下（父子断言红）；id 分隔符回退 `'-'` 可碰撞形态（裸 `:` 计数断言红）；误加重试钮（零重试钮断言红）；重新展开成功不清留痕（徽标归零断言红） |
+| TSE-12 节点级徽标触控目标 ≥24×24（`boundingBox` + `toHaveCSS` width/height 24px） | 节点徽标钮盒回退到 16×16（WCAG 2.2 AA 2.5.8 底线不达——**节点级此前只断言字形/aria，对尺寸完全不敏感，升档产品变更零断言承载**）；或外层样式把 24px 钮盒压扁（渲染盒断言红）；或声明值与渲染值脱钩（双读互证）；或徽标改挂到别的行（归属断言红） |
 
 ## 3. 验收行为
 
@@ -128,6 +131,16 @@
   TSE-04 通道无信号，失败维持关闭，语义不变）/ 源移除随在场清理剪除（直连挂载 id 是目标指纹
   「凭据轮换/改名不换 id」，同挂载重开 id 复活，陈旧信号必须随移除剪掉）。节点级不涉：无重试
   动作面（重试 = 重新展开天然重触发），范围裁决 TreeNodeRow 不动。
+- **TSE-12（节点级尺寸护栏 = 源级 TSE-01 的对称面）**：判据是**渲染盒 + 声明值双读**——
+  `boundingBox`（渲染盒：声明值对但被外层样式压扁同样要红）与 `toHaveCSS`（声明值）互证，
+  缺任一读数都留盲区。**声明值按源码实际写法断言**：`TreeNodeRow.svelte:228-245` 的
+  `.vv-tree-node-badge` 用的是**固定 `width: 24px; height: 24px`**（非 `min-*` 写法，与源级
+  `.vv-tree-src-badge` 同构）→ 未声明的 `min-width`/`min-height` 计算值恒为 `auto`，断言
+  `'24px'` 必假红；固定宽高 ≥24px 不弱于 `min-*` 下限，故按实际声明形态断言。前置**必须先立
+  正向基线**（根清单成功、根条目可列、源级徽标零计数 → 失败面只在子目录；节点徽标行内恰一枚
+  + 全树恰一枚 → 被量对象唯一），否则「徽标不在场 → 量不到元素」会让尺寸断言空转；徽标归属
+  `sub` 行 li 一层断言防误量到别的元素。移动端（≤900px）树收抽屉 → 量盒前经
+  `openDrawerIfNarrow` 开抽屉、量完 `closeDrawerIfOpened` 还原（与 TSE-01 同款适配）。
 - **回归护栏**：本域零外网、零产品改动面（只读既有常驻面）；`b-mounts-direct-stores.spec.ts`
   MMX-01（一次性提示面）与本域（常驻面）互补——任一被改成「只有其中一面」都会红。
   `b-a11y-axe.spec.ts` 另立一态扫「文件树 + 展开的错误详情」（A11Y 域，Task 15）——本域不重复
@@ -144,7 +157,7 @@
 | 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`） |
 | 外网依赖 | **零**。直连源 endpoint `http://127.0.0.1:9161` 经 `page.route` mock（同域其余 URL 兜底 404） |
 | SW | 不屏蔽（与 `b-mounts-direct-stores.spec.ts` 同款环境——mock 走页面网络栈，SW 的运行时缓存路由不覆盖该 origin） |
-| 桌面跳过 | 无（8 场景在 chromium 与 mobile 双 project 同参执行） |
+| 桌面跳过 | 无（9 场景在 chromium 与 mobile 双 project 同参执行——2026-12-13 补测批加入 TSE-12） |
 | 用例时限 | 场景均 `test.setTimeout(60_000)`（TSE-08 两轮失败重试 90_000）；落定轮询上限 20s（徽标出现 / 状态列 error 态 / 状态栏历史命中 / 树行可见 / 详情重开） |
 
 ### 4.2 夹具与 mock 数据
@@ -153,7 +166,7 @@
 | --- | --- | --- |
 | S3 清单失败态 | 500 + CORS 头 + 体 `boom`（`access-control-allow-origin: *` + `allow-headers` 含 SigV4 头——页面 origin :4173 与 mock 端口跨域且带 authorization → 触发预检，OPTIONS 单独放行 200） | TSE-01~03、TSE-04（失败段）、TSE-05、TSE-06（失败段）、TSE-07（`sub/` 段）、TSE-08（首轮；其 502/`retry-boom`、503/`third-boom` 轮同装置改 status/body——message 随失败轮次换是「新留痕」内容的判据面） |
 | S3 清单成功态 | 200 + `content-type: application/xml` + 体 `S3_LIST_XML`（1 文件 `a.txt` + 1 目录前缀 `sub/`） | TSE-04（恢复段）、TSE-06（恢复段）、TSE-07（根段） |
-| prefix 分流 mock（TSE-07 专属） | 同一 S3Mock 按 `prefix` 查询参数分流：根 `''` 恒 200、`sub/` 随 `subListFails` 开关切 500（`boom`）/ 200（`SUB_LIST_XML`，1 文件 `inner.txt`）——MMX-06 先例形态，本文件内自备（spec 互导禁令不破） | TSE-07 |
+| prefix 分流 mock（TSE-07 / TSE-12 复用） | 同一 S3Mock 按 `prefix` 查询参数分流：根 `''` 恒 200、`sub/` 随 `subListFails` 开关切 500（`boom`）/ 200（`SUB_LIST_XML`，1 文件 `inner.txt`）——MMX-06 先例形态，本文件内自备（spec 互导禁令不破；TSE-12 只用 500 段，`subListFails` 恒真） | TSE-07、TSE-12 |
 | 直连挂载记录 | 后端 s3、label「失败桶」、endpoint `http://127.0.0.1:9161`、bucket `bkt`、username `AK`、secret `SK`、path-style 缺省（表单勾选态默认勾选 → `pathStyle` 缺省 true → 请求基址 `{endpoint}/{bucket}`） | 全部 |
 | 状态栏历史 | init script 装的 `MutationObserver` 采集 `.vv-statusbar` 文本变化（4s 一次性提示的可靠读法——`b-mounts-direct-stores.spec.ts:118-137` 同款装置） | TSE-01 |
 | 剪贴板落点 | 页内 hook `navigator.clipboard.writeText`（成功路径记录到 `window.__vvCopied`）；失败路径把 `navigator.clipboard` 以 getter 遮蔽为 `undefined` | TSE-03 |

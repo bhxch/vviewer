@@ -45,6 +45,9 @@ import { waitAppMounted } from './helpers';
  *   节点行徽标 + 行内详情 + 状态栏 notice（双写两面）→ mock 转 200 → 重新展开
  *   → 徽标消失（展开成功清留痕）；节点级**零重试钮**断言钉明（重试 = 折叠后
  *   重新展开——children 保持 null，toggle 再入加载分支天然重触发）。
+ * - TSE-12 节点级徽标触控目标 ≥24×24（与源级 TSE-01 对称的尺寸护栏）：展开子目录
+ *   失败 → 节点徽标在场 → 渲染盒 boundingBox（宽/高 ≥24）+ 声明值 toHaveCSS
+ *   双读；节点级此前只断言字形/aria（对尺寸完全不敏感）→ 尺寸回退零断言承载。
  *
  * 失败装置（不新造）：复用 `b-mounts-direct-stores.spec.ts` 的 MMX-01 S3-500 mock
  * 形态（**本文件内独立副本——spec 之间不得互相 import**）：让某个直连源的清单
@@ -76,7 +79,11 @@ import { waitAppMounted } from './helpers';
  *   ':' 分隔段内无裸 ':' → 裸 ':' 恰为分隔符一枚、切分可逆不碰撞；兼消毒文件名
  *   非法 id 字符））+ 行内详情块 `.vv-error-card--inline`
  *   :185-199（li 子元素、aria-live=polite；actions 段仅「复制详情」——节点级
- *   重试 = 折叠后重新展开，天然重触发，不设独立重试钮））；
+ *   重试 = 折叠后重新展开，天然重触发，不设独立重试钮））+ 徽标样式
+ *   TreeNodeRow.svelte:228-245（`.vv-tree-node-badge`：**固定 `width: 24px;
+ *   height: 24px`** 触控档（WCAG 2.2 AA 2.5.8，设计系统 §6.4）——非 min-* 写法，
+ *   故 min-width/min-height 计算值恒 'auto'，TSE-12 按实际声明形态断言
+ *   width/height）+ :246-253（::before 视觉环 16px，inset 4px））；
  * - apps/web/src/lib/MountsManager.svelte:378-384（行内「测试」→ probeRecord）、
  *   :364-376（探测结果落盘 saveDirectMountProbe → reloadRecords）、
  *   :719-741（状态列 .vv-mm-state[data-state]；error 态渲染 .vv-mm-state-badge
@@ -697,6 +704,72 @@ test.describe('b-source-error-surface 源级/节点级错误留痕域', () => {
     await expect(page.locator('.vv-tree-node-badge')).toHaveCount(0);
     await expect(page.locator('.vv-error-card--inline')).toHaveCount(0);
     await closeDrawerIfOpened(page, drawer2);
+  });
+
+  test('TSE-12：节点级徽标触控目标 ≥24×24（与源级 TSE-01 对称的尺寸护栏）', async ({ page }) => {
+    test.setTimeout(60_000);
+    // prefix 分流装置（同 TSE-07 形态，本文件内自备）：根（prefix=''）恒 200 →
+    // 根条目可列；sub/（prefix='sub/'）恒 500 → 展开子目录触发节点级失败留痕，
+    // 徽标在场（本用例的前置：尺寸护栏必须在徽标真在场时量，否则量不到元素）。
+    const mock: S3Mock = {
+      list: (_n, url) => {
+        const prefix = new URL(url).searchParams.get('prefix') ?? '';
+        if (prefix === 'sub/') return { status: 500, body: 'boom' };
+        return { status: 200, body: S3_LIST_XML };
+      },
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+    await openMountInTree(page);
+
+    // 正向基线先立：根清单成功 → 根条目可列（防「树还没列出来」的空白态恒真假象；
+    // 也证明失败面只在子目录——根级成功不产生任何徽标）
+    await expectTreeRow(page, 'a.txt');
+    await expectTreeRow(page, 'sub');
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL)).toBe(0);
+
+    // 展开子目录 sub → list(prefix=sub/) 500 → 节点级留痕 → 节点徽标在场
+    const drawer = await openDrawerIfNarrow(page);
+    await treeRow(page, 'sub').click();
+    await expect.poll(() => nodeBadgeCountInRow(page, 'sub'), { timeout: 20_000 }).toBe(1);
+    // 全树节点徽标恰一枚（DOM count 口径——移动端树收抽屉，可见性口径不适用；
+    // 「行内恰一枚」+「全树恰一枚」双读 → 被量对象唯一，不与源级徽标混淆）
+    await expect(page.locator('.vv-tree-node-badge')).toHaveCount(1);
+
+    const badge = page.locator('.vv-tree-node-badge');
+    await expect(badge).toBeVisible();
+    // 被量的是**节点级**徽标（挂在 sub 行的 li 内、与该行 .vv-tree-name 同 li）——
+    // 防误量到别的元素（源级徽标 class 不同，此处再钉一层归属关系）
+    const inSubLi = await badge.evaluate((el) => {
+      const li = el.closest('li');
+      if (li === null) return false;
+      return Array.from(li.querySelectorAll('.vv-tree-name')).some(
+        (n) => (n.textContent ?? '').trim() === 'sub'
+      );
+    });
+    expect(inSubLi).toBe(true);
+
+    // 触控目标 ≥24×24（WCAG 2.2 AA 2.5.8 底线，设计系统 §6.4「指针环境 ≥24px」）：
+    // 渲染盒双读——boundingBox（渲染盒：声明值对但被外层样式压扁同样要红）+
+    // toHaveCSS（声明值）。**尺寸回退可翻红**：节点级徽标此前只断言字形/aria
+    // （对尺寸完全不敏感）→ 钮盒回退到 16×16 不会让任何用例翻红，本用例补上该护栏。
+    // 声明值口径说明（**按源码实际写法断言**）：TreeNodeRow.svelte:228-245 的
+    // .vv-tree-node-badge 用的是**固定 `width: 24px; height: 24px`**（非 min-* 写法，
+    // 与源级 .vv-tree-src-badge 同构）→ 未声明的 min-width/min-height 计算值恒为
+    // 'auto'，断言 '24px' 必假红；固定宽高 ≥24px 不弱于 min-* 下限，故按实际声明
+    // 形态断言 width/height（视觉环仍 16px，由 ::before 承担——钮盒 24px 不变视觉）。
+    const box = await badge.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(24);
+    expect(box!.height).toBeGreaterThanOrEqual(24);
+    await expect(badge).toHaveCSS('width', '24px');
+    await expect(badge).toHaveCSS('height', '24px');
+    await closeDrawerIfOpened(page, drawer);
   });
 
   test('TSE-08：重试失败 → 详情自动重开显新留痕 message；显式关闭后再重试失败仍自动重开（C5）', async ({
