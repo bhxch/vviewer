@@ -84,7 +84,46 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
 
 ## 2. 后续簇（测绘进行中，结论回来后追加本节）
 
-待补：簇 5 `highlight-engine` / 簇 7 `mounts-git-tree`。
+待补：无（8 簇全交，共 **76 缺口 / 67 候选**）。
+
+### 2.5 簇 5「代码高亮引擎与 tree-sitter 升级」测绘结论（7 缺口 / 6 候选）
+
+**最有价值的缺口**——**CDN 直链版本段与实装版本的一致性零锚**：`DEFAULT_RUNTIME_DIR` 只是字符串常量（`packages/vviewer-markdown/src/highlightDefault.ts:57`），无任何断言校准其版本段与实装的 web-tree-sitter 版本一致，也无断言该 URL 真网可达。0.25→0.27 这次改名正是此类静默失效的原型——版本段与文件名一旦脱钩，外部消费者会在 `createEngine` 的 catch 里**静默降级 hljs**，仓内无人察觉（既有 SWR-ROUTE-05/06/08..13 的真网锚只覆盖 grammar/引擎/foreign 资产，不含运行时自身）。
+
+**其余缺口**：运行时 wasm 的「旧名残留」负向面无锚（CI 缓存事故原型：旧 key restore 会把 0.25 的 `tree-sitter.wasm` 放回 `apps/web/static/`，SvelteKit 静态目录自动拷贝 → 产物里新旧两个 runtime 并存）；运行时 wasm 404 的 init 失败诊断无锚（e2e 只毒化 worker chunk `/ts-worker*`，无一处把运行时 wasm 拦成 404）；「部分结果转失败」只有 vitest 层证据、浏览器侧无黑盒锚（半截高亮的用户可见形态无断言）；护栏契约（progressCallback 的 bool 取消语义，`.d.ts` 误声明为 void）浏览器侧无锚；vscode 侧 tree-sitter 档位零 e2e（`apps/vscode/e2e` 只跑 `highlightEngine:'plain'`，不起 worker、零 wasm 依赖）；0.27 运行时下 scanner 语法（vue/cpp）实际渲染形态无端到端锚（vue/cpp 不在 CI web 侧 11 语集内 → 依赖它们的断言在 CI 与本地形态不同）。
+
+**候选裁决**
+
+| 编号 | 落点 | 观测行为 | 裁决 |
+|---|---|---|---|
+| WTS-01 | 新建 `b-highlight-runtime-upgrade.spec.ts` | 默认围栏高亮的 CDN 直链版本段与实装 web-tree-sitter 版本一致，0.27 配对 URL 真网命中、跨版错配 404 | ✅ 做（**最高价值**：静默降级的唯一防线） |
+| WTS-02 | 同上 | 运行时 wasm 404 → worker init 失败诊断点名更名后的 `/web-tree-sitter.wasm`，渲染端退化为 hljs 兜底而非卡死 | ✅ 做 |
+| WTS-03 | 同上 | 旧名 `tree-sitter.wasm` 不再以 wasm 形态对外提供（构建产物与 SW 路由表均只认新名） | ✅ 做（纯产物层，零外网） |
+| WTS-04 | 同上 | 病态查询下护栏生效——要么整文件转失败走 hljs 兜底、要么交付完整高亮，**绝不出现半截高亮** | ✅ 做（部分结果转失败的浏览器侧锚） |
+| WTS-05 | 同上 | 0.27 运行时下 C/C++ scanner 语法（vue）在场时的实际渲染形态（缺席则跳过） | ⚠️ 缺席即 skip，CI 与本地形态不同 |
+| WVS-01 | 新建 `apps/vscode/e2e/webview-tree-sitter.spec.ts` | vscode webview 走 tree-sitter 档位时更名后的 runtime wasm 被命中，引擎徽标为 tree-sitter 而非降级 | ⚠️ 需 vscode 套件独立产物面，本批降级 |
+
+### 2.6 簇 7「挂载与 Git 直连树的错误结构化与凭据面」测绘结论（14 缺口 / 10 候选）
+
+**最有价值的缺口**——**en locale 下 tree/直连族 38 个目录键的「渲染」零 e2e 断言**：`'request failed: HTTP'` / `'S3 request failed'` / `'WebDAV request failed'` / `'Virtual-host addressing'` 等在 `apps/web/e2e/*.spec.ts` **全域 0 命中**（I18N-08/10/18/19/20/21 覆盖的是 dispatcher/主题/归档/搜索族，不含 tree/直连族）。而 `apps/web/src/lib/i18n/core.ts` 的 `lookupMessage` 在 en 缺键时**静默回落 zh-CN**——en 侧目录键被删/改错/漏翻译，界面回落中文而零 e2e 报警。
+
+**其余缺口**：直连族（git/s3/dav）「裸码不得上屏」负断言缺席（全仓仅 WSX-15 对一码做了 `not.toContain(code)`；message 兜底 = code 是 c5eda4a 的核心契约，目前只有前缀级正向断言兜底）；`s3.virtual-host-invalid`（二级守卫）零 e2e（4 类 endpoint 走此码，e2e 只覆盖一级守卫 `s3.virtual-host-ip`）；`dav.cors-failure` / `git.github-cors-failure` 零 e2e；直连族文案只断言到前缀、尾部可操作引导段改错不翻红；挂载行行内详情块零 e2e（与 TSE-03 的树源级复制钮是**不同目录键、不同 DOM 宿主、不同 id 段**）；凭据**落库键**的归一形态直读缺席（GITX-44 只断言老形态不迁移，归一形态新建条目的落库 id 与 `credentialKey` 无直读断言）；通配凭据的**跨拼写**命中零 e2e；quickOpen 对**直连族**源的失败文案零 e2e（QO-01..04 全是成功路径）；quickOpen **外层** catch 仍用裸 `err.message`（与 3f032f3 的内层 seam 化口径不一致，无黑盒锚）；超时族零 e2e（30s 真实等待成本高）；`git.not-found` 的 `{platform}` 槽英文值零断言、「漏传 platform 时 interpolate 保留 `{platform}` 字面」这一可观测不变量无负断言。
+
+**候选裁决**
+
+| 编号 | 落点 | 观测行为 | 裁决 |
+|---|---|---|---|
+| GITX-45 | `b-git-direct-stores.spec.ts` | GitLab 凭据「落库键归一 / 展示面原文 / 直连记录 credentialKey」三面一致（直读 IndexedDB） | ✅ 做 |
+| GITX-46 | 同上 | 通配凭据跨拼写命中（条目 `gitlab.test` + owner=`*` ↔ 挂载 `https://gitlab.test/`） | ✅ 做 |
+| GITX-47 | 同上 | GitHub 直连网络不可达 → `git.github-cors-failure` 特征化文案（整段逐字节 + 裸码负断言） | ✅ 做 |
+| MMX-18 | `b-mounts-direct-stores.spec.ts` | S3 virtual-host 非法主机名（4 类 endpoint）→ 寻址配置错误、请求从未发出、非 CORS 文案 | ✅ 做 |
+| MMX-19 | 同上 | WebDAV 直连网络不可达 → `dav.cors-failure` 特征化文案（不误报 401、不出裸码） | ✅ 做 |
+| MMX-20 | `b-source-error-surface.spec.ts` | 挂载行行内详情块（探测失败留痕）+「复制详情」钮反馈链 | ✅ 做（**补上第二批未覆盖的挂载行详情块面**） |
+| MMX-21 | 同上 | 挂载行详情块「新的失败留痕不自动重开」（留痕时刻语义，与树源级自动重开刻意分歧） | ⚠️ 低优先，与 MMX-20 同批落 |
+| QO-05 | `b-quickopen-multisource.spec.ts` | quickOpen 对直连源的失败降级文案（`errors.git.*` 译文 + `{count}` 槽 + 非裸码） | ✅ 做 |
+| I18N-22 | `b-i18n-locale.spec.ts` | en locale 直连族错误卡英文渲染（GitLab 404 / S3 403 逐字节 + 无汉字 + 非裸码） | ✅ 做（**直连族 38 键 en 侧零守卫的系统性缺口**） |
+| I18N-23 | 同上 | en locale 挂载面板探测面 + 行内详情块 + 复制钮无汉字（`mounts.probe.*` 族） | ✅ 做 |
+
 
 ### 2.3 簇 3「树源错误常驻面与节点级展开失败」测绘结论（13 缺口 / 10 候选）
 
