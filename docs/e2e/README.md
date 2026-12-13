@@ -16,12 +16,12 @@
 | 应用外壳与文件来源（M1） | [app-shell-sources.md](app-shell-sources.md) | 14（SHELL-01~14，含续编 SHELL-14） | BUG-03、BUG-04、BUG-05、BUG-07、BUG-08、BUG-19、BUG-25 |
 | 代码查看与高亮降级链（M2） | [code-highlight-degrade.md](code-highlight-degrade.md) | 11（HL-01~11） | BUG-04、BUG-06、BUG-07、BUG-20 |
 | 主题三层与外观（M2/M7） | [theme-system.md](theme-system.md) | 7（THEME-01~07） | BUG-06（佐证观察，非本域缺陷） |
-| Markdown 与 HTML 文档渲染（M3） | [markdown-html-docs.md](markdown-html-docs.md) | 13（MD-01~13） | BUG-06（现象归属）、BUG-17 |
+| Markdown 与 HTML 文档渲染（M3） | [markdown-html-docs.md](markdown-html-docs.md) | 15（MD-01~13、MD-14~15） | BUG-06（现象归属）、BUG-17 |
 | 文件内搜索（M3/M4） | [in-file-search.md](in-file-search.md) | 7（FSEARCH-01~07） | BUG-18、BUG-23 |
-| 图片、音视频、PDF 与 Office（M4） | [media-office-viewer.md](media-office-viewer.md) | 11（MEDIA-01~11） | BUG-01、BUG-14 |
+| 图片、音视频、PDF 与 Office（M4） | [media-office-viewer.md](media-office-viewer.md) | 12（MEDIA-01~12） | BUG-01、BUG-14 |
 | hex/结构树与压缩包（M4） | [binary-hex-archive.md](binary-hex-archive.md) | 10（BIN-01~10） | BUG-12、BUG-13、BUG-16（跨域） |
 | 后端档 1 文件服务（M5） | [server-file-service.md](server-file-service.md) | 13（SRV-01~13） | BUG-02、BUG-04、BUG-05 |
-| 后端档 2 计算卸载与全局搜索（M6） | [compute-global-search.md](compute-global-search.md) | 12（CMP-01~12） | BUG-09、BUG-10、BUG-11、BUG-21、BUG-22 |
+| 后端档 2 计算卸载与全局搜索（M6） | [compute-global-search.md](compute-global-search.md) | 13（CMP-01~13） | BUG-09、BUG-10、BUG-11、BUG-21、BUG-22 |
 | PWA、移动端与性能预算（M7） | [pwa-mobile-performance.md](pwa-mobile-performance.md) | 9（PWA-01~09） | BUG-06、BUG-15、BUG-16、BUG-24、BUG-26 |
 | **合计** | 10 份 | **107**（报告 106 测试点 + 续编 SHELL-14） | BUG-01~BUG-26 全部 26 条 |
 
@@ -35,14 +35,14 @@
 | --- | --- | --- | --- |
 | 渲染器自选与内容探测（更多渲染器/签名改派/编码精判） | [renderer-picker-signature-encoding.md](renderer-picker-signature-encoding.md) | OWM-01~07、SIG-01~04、ENC-01~02 | 2026-10-28-renderer-picker-signature-encoding-design.md |
 | 侧栏多根与壳层动作（源头行/空态引导/徽标消歧） | [sidebar-shell-actions.md](sidebar-shell-actions.md) | SRC-01~08（FTSRC-01~04 既有域另收） | 2026-10-31-sidebar-roots-design.md |
-| 图标主题与 Open VSX 通道 | [icon-themes-openvsx.md](icon-themes-openvsx.md) | ICON-01~09、OVX-01~05 | 2026-10-31-icon-themes-design.md |
+| 图标主题与 Open VSX 通道 | [icon-themes-openvsx.md](icon-themes-openvsx.md) | ICON-01~10、OVX-01~05 | 2026-10-31-icon-themes-design.md |
 | 代码大纲与右面板切换 | [code-outline-panel-switch.md](code-outline-panel-switch.md) | OUT-01~10 | 2026-10-31-code-outline-panel-switch-design.md |
 | Git 信息面板 | [git-panel.md](git-panel.md) | GIT-01~12 | 2026-10-31-git-panel-design.md |
 | 图表官方服务器档与 kroki 回落（diagram 域续编） | [diagram-server-kroki.md](diagram-server-kroki.md)（既有文档补节，不新建） | DSV-07a/07b、08~10、DM-13（07 = DM-11/12 落库承接拆行；DM-13 = DIA-CHAIN-01 md 围栏 math 失败终态） | 2026-10-23-renderer-lang-override-markpad-alignment-design.md §8 + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §9.3 |
 | file-viewer 桥接渲染器跨边界（嵌套附件回流/远端 R1/确认门/归档条目/CDN 资产失败收口） | [file-viewer-foreign-bridge.md](file-viewer-foreign-bridge.md) | FOM-NEST-01~05、FOM-REMOTE-01、FOM-CONFIRM-01、FOM-ZIP-01、FOM-CDN-01（9） | 2026-11-04-file-viewer-integration-design.md §6.1/§6.3/§6.4 + 计划 3/4（fv-plan3-foreign-wave1、fv-plan4-foreign-wave2） |
 | 另存为管线与下载确认门（picker-first 顺序/无 FS Access 降级/取消语义/tee 降级面） | [save-as-pipeline.md](save-as-pipeline.md) | SAV-PROBE-02、SAV-DONE-CLOSE-01、SAV-CANCEL-PUMP-01、SAV-CANCEL-RENDER-01、SAV-PICKER-CANCEL-01、SAV-PICKER-FIRST-01、SAV-NOFSA-01、SAV-NOFSA-CONF-01、SAV-LOCAL-NOFSA-01、SAV-NORANGE-01、SAV-CONF-EQ-01、SAV-CONF-EQ-CTRL-01、SAV-CONF-UNKNOWN-01、SAV-CONF-LOCAL-01、SAV-CONF-KEY-01、SAV-CONF-KEY-02、SAV-MENU-CONF-01、SAV-MENU-CONF-02、SAV-MENU-STATUS-01、SAV-DISABLED-DIR-01、SAV-DISABLED-ERR-01、SAV-DEGRADE-WRITABLE-01、SAV-DEGRADE-WRITE-01（23） | 2026-11-04-file-viewer-integration-design.md §6.4 + 计划 2（fv-plan2-bridge-datasource） |
 | pdf Range transport 补强（本地 1MB 阈值两侧读形态/memo 记忆/进度卡缺席断言/M1 失败收口） | [pdf-range-transport.md](pdf-range-transport.md) | PDFX-LOCAL-01~02、PDFX-MEMO-01~05、PDFX-CARD-01~02、PDFX-M1-01~02、PDFX-FIX-01（12） | 2026-11-04-file-viewer-integration-design.md §6.6（决策⑫）+ 计划 5（fv-plan5-pdf-range） |
-| SW 运行时缓存路由与换版清理（URL→缓存族归属/产物层路由表/配额逐出/旧 REV 清理/同源与跨域 CDN 档 grammar 均命中 vv-grammars- 族——L9 已修，原「跨域不命中」锚随 3bb4ab9 翻转） | [sw-runtime-cache.md](sw-runtime-cache.md) | SWR-ROUTE-01~13、SWR-TABLE-01~02、SWR-MIRROR-01、SWR-EXP-01、SWR-CLEAN-01~03（20） | 残余 A7/A8（2026-11-07，commit 5694d93）+ L9 CDN 档 grammar 入缓存（2026-11-29，commit 3bb4ab9）+ `apps/web/vite.config.ts` runtimeCaching/genSwCleanup + `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §10.2（P5 组三 SW 产物层） |
+| SW 运行时缓存路由与换版清理（URL→缓存族归属/产物层路由表/配额逐出/旧 REV 清理/同源与跨域 CDN 档 grammar 均命中 vv-grammars- 族——L9 已修，原「跨域不命中」锚随 3bb4ab9 翻转） | [sw-runtime-cache.md](sw-runtime-cache.md) | SWR-ROUTE-01~16、SWR-TABLE-01~03、SWR-MIRROR-01、SWR-EXP-01、SWR-CLEAN-01~03（23） | 残余 A7/A8（2026-11-07，commit 5694d93）+ L9 CDN 档 grammar 入缓存（2026-11-29，commit 3bb4ab9）+ `apps/web/vite.config.ts` runtimeCaching/genSwCleanup + `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §10.2（P5 组三 SW 产物层） |
 | SSE 变更后 size 回填（≤1MB 失效域/回填失败回落/多 tab 分组/缩小面/手动刷新通道） | [sse-size-backfill.md](sse-size-backfill.md) | STR-NEST-01、STR-BACKFILL-01~03、STR-SHRINK-01、STR-CHANNEL-01（6） | 残余 A1（2026-11-07，commit e8bbdd6）+ plan-e2e-strengthen 工作流 STR 域 focus 段 |
 | 图表文件渲染器 29 型铺开（本地/npm/wasm/CDN/kroki/官方各档 + 大小门/单跳失败文案/sanitize） | [diagram-file-renderers.md](diagram-file-renderers.md) | DIA-LOCAL-01、DIA-KROKI-01~02、DIA-C4-01、DIA-CDN-01、DIA-SIZE-01、DIA-SRC-01、DIA-SAN-01、DIA-SERVER-01、DIA-OFFICIAL-01（10 场景编号 → 35 个 test） | 2026-11-04-file-viewer-integration-design.md §5.1/§5.2 + 计划 1（fv-plan1-hygiene-diagram-file） |
 | 扩展名绑定与抢占秩序（绑定清单一致性/签名改派绕行/探测链尾兜底/补空位扩展名/嵌套归档深度门） | [extension-bindings.md](extension-bindings.md) | BND-01~10（10） | 2026-11-04-file-viewer-integration-design.md §4（批次一卫生批）+ 计划 1（fv-plan1-hygiene-diagram-file） |
@@ -56,11 +56,11 @@
 | S3/DAV 直连挂载链（失败重试、path-style 与虚拟主机、prefix 语义、三族错误文案、prefix 变更清理、分页页数上限、无续传 token 静默终止、DAV 记录删除链） | [mounts-direct-stores.md](mounts-direct-stores.md) | MMX-01~09、MMX-10~16（16 编号） | 2026-11-19-e2e-strengthening.md §3.6 + 2026-10-19-directory-mounting-design.md §4/§5 |
 | zen 非 toggleZen 退出路径与 601–900px / ≤600px 断点几何 | [shell-zen-breakpoints.md](shell-zen-breakpoints.md) | LZ-16/17/19/21/22/23、LZ-24~29（12 编号，续 LZ- 段） | 2026-11-19-e2e-strengthening.md §3.7 + 2026-11-12-shell-toc-and-collapse-design.md |
 | 字体预设源矩阵（npmmirror 中文源一键添加、403 失败形态的自然语义、源矩阵契约、LXGW URL 形态） | [fonts-preset-sources.md](fonts-preset-sources.md) | FNT-12~15、FNT-16~20（9 编号，续 FNT- 段） | 2026-11-19-e2e-strengthening.md §3.8 + 2026-11-12-cdn-packages-and-presets-design.md §3.3 |
-| 源级错误常驻留痕面（树源行错误徽标 + 行内详情块可复制、恢复后徽标消失、挂载行状态列常驻；源级重试钮 L3 与节点级常驻面 L8 已并入——TSE-06/07；重试失败详情自动重开 C5 已并入——TSE-08） | [source-error-surface.md](source-error-surface.md) | TSE-01~08（8） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §7（P2 常驻错误面）+ 计划 Task 14 + L1-L9 收官批 L3（commit c1b2926）/ L8（commit 615e150+0215f0c）+ 候选 1-6 批 C5（2026-11-29 计划 Task 5） |
+| 源级错误常驻留痕面（树源行错误徽标 + 行内详情块可复制、恢复后徽标消失、挂载行状态列常驻；源级重试钮 L3 与节点级常驻面 L8 已并入——TSE-06/07；重试失败详情自动重开 C5 已并入——TSE-08） | [source-error-surface.md](source-error-surface.md) | TSE-01~09、TSE-12、TSE-15（11） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §7（P2 常驻错误面）+ 计划 Task 14 + L1-L9 收官批 L3（commit c1b2926）/ L8（commit 615e150+0215f0c）+ 候选 1-6 批 C5（2026-11-29 计划 Task 5） |
 | 壳层目录视图（左栏树\|目录切换器、目录视图装配件、zen 目录入口、目录视图零污染） | [shell-toc.md](shell-toc.md) | TOC-01~07、TOC-08~11、mTOC-01~03（14 编号，续 TOC- 段） | 2026-11-12-shell-toc-and-collapse-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.1（P3 组一壳层缺口）+ 计划 Task 16 |
 | 触屏适配档案（auto/touch/desktop 三态、档案常显与加大目标、中缝把手热区升档 24px、滚动箭头 24×24） | [touch-profile.md](touch-profile.md) | TP-01~07、TP-08~09（9 编号） | 2026-11-12-touch-profile-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.2（P3 组一壳层缺口）+ 计划 Task 18 |
-| 设置中心（十四组导航与组序守恒、草稿双视图、导入导出、存储管理、关于分节） | [settings-center.md](settings-center.md) | SC-01~09、SC-10~19、SC-20~21（22 编号，含 SC-06/2） | 2026-10-19-settings-center-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.3（P3 组一壳层缺口）+ 计划 Task 19/20 |
-| i18n 语言与 chrome 面（locale 切换管线 + en locale 无汉字扫描：设置中心 14 组逐组扫（含「打开方式」组）/ 融合菜单 + tab 管理面板 / 错误卡 + 降级卡） | [i18n-locale.md](i18n-locale.md) | I18N-01~10（10 编号，含既有 I18N-01~05 收册） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.4（P3 组一 i18n 缺口）+ 计划 Task 25 |
+| 设置中心（十四组导航与组序守恒、草稿双视图、导入导出、存储管理、关于分节） | [settings-center.md](settings-center.md) | SC-01~09、SC-10~19、SC-20~21、SC-24、SC-26（24 编号，含 SC-06/2） | 2026-10-19-settings-center-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.3（P3 组一壳层缺口）+ 计划 Task 19/20 |
+| i18n 语言与 chrome 面（locale 切换管线 + en locale 无汉字扫描：设置中心 14 组逐组扫（含「打开方式」组）/ 融合菜单 + tab 管理面板 / 错误卡 + 降级卡） | [i18n-locale.md](i18n-locale.md) | I18N-01~21（21 编号，含既有 I18N-01~05 收册） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.4（P3 组一 i18n 缺口）+ 计划 Task 25 |
 | VSCode 扩展 webview 侧冒烟（产物 chunk 全 200 / 就绪握手 / 渲染面与动态令牌 / 目录面板 / 引擎徽标 / 相对链接与外链往返 / 大文件闸） | [vscode-webview-smoke.md](vscode-webview-smoke.md) | VSW-01~08（8 编号） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §11.2（P6 组四 vscode e2e）+ 计划 Task 35 |
 
 上表 file-viewer 五计划流水线与 2026-11-07 残余批的八行来自两个来源批次：2026-11-04/07 的 file-viewer 五计划流水线（计划 1~5，spec `2026-11-04-file-viewer-integration-design.md`），以及 2026-11-07 残余批的新特性补强（残余 A1/A2/A4/A7/A8 等已落库修复的回归锚）；两批文档编号自成体系、与首轮测试点编号不连续，各文档第 1 节载明 spec/plan 出处与现状脚本。
