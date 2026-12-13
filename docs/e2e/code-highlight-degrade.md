@@ -259,3 +259,55 @@ highlight 包（vviewer-highlight）错误结构化的枚举结论钉档——**
 **worker.ts:39,119 错误帧裁决：维持 string 形态不扩帧**（gitWorker `code?/params?` 形态不引入）——worker 执行面经 rg 全量枚举后无「进 DOM 错误面」对象（循环继承被 prepare 边界吞并、配置断言属开发期面），扩帧无消费方；worker 帧透传的其余 message（Language.load/Query 编译第三方英文、core-parse 固定串）照旧。
 
 连带订正：apps/vscode `highlight.ts` 降级分类器判别锚随超时串英文化由 `reason.includes('超时')` 换为 `reason.includes('timed out')`（分类行为不变——init-timeout/worker-failed 两档判定语义保持）。
+
+## 8. WTS 运行时直链版本一致性（2026-12-14）
+
+> 第 1-5 节为 M2 报告转写（历史口径保留不改动），第 6-7 节为后续模型与错误码化更新。
+> 本节记录 2026-12-11 补测批新增的 WTS-01 场景——**默认围栏高亮运行时直链的版本段/
+> 文件名段与仓库实装的 web-tree-sitter 版本是否一致**。这是 0.25 → 0.27 更名所暴露的
+> 「静默降级 hljs」原型的唯一防线：直链一旦 404，引擎初始化抛错 → `createEngine` 外层
+> catch 吞掉并回 null → 围栏高亮静默降级 hljs，仓内此前零校准面（既有真网锚只覆盖
+> grammar / 引擎 / foreign 资产，不含运行时自身）。
+
+### 8.1 场景
+
+| 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
+| --- | --- | --- | --- | --- |
+| WTS-01 | 仓库源码在位（**不依赖构建产物、不依赖本地 grammar 资产、不启浏览器**）；真网段另需能访问 `cdn.jsdelivr.net` | ① 读 `packages/vviewer-markdown/src/highlightDefault.ts` 的 `DEFAULT_RUNTIME_DIR`（目录常量，含版本段）与 `packages/vviewer-highlight/src/core-parse.ts` 的 `RUNTIME_WASM_FILE`（文件名常量），拼出运行时直链 URL；② 读 `packages/vviewer-highlight/package.json` 的 `dependencies['web-tree-sitter']`（声明范围）与 `pnpm-lock.yaml` importers 段 `packages/vviewer-highlight → web-tree-sitter → version`（实装版本）；③ 真网请求配对直链与两个错配直链 | ① 直链可解析出「包名 / 版本段 / 文件名」三段，版本段与文件名两段非空；② 版本段与实装版本**同版本线**（major.minor 一致、实装版本落在版本段区间内、声明范围与实装版本不漂移），文件名段为更名后的 `web-tree-sitter.wasm` 且与版本线的文件名规则相符；③ 配对直链真网命中 200 且响应体是 wasm 字节（魔数 `0061736d`），两个错配直链（版本段换成不存在的版本 / 换成真实旧版本线 `0.25`）均 404 | 0.25 → 0.27 更名的静默降级原型 |
+
+### 8.2 读法（三面同源、防自证）
+
+三面各自独立取数，**不得互相推导**（否则断言自证、恒绿）：
+
+| 面 | 来源 | 角色 |
+| --- | --- | --- |
+| 被测常量 | `packages/vviewer-markdown/src/highlightDefault.ts` 的 `DEFAULT_RUNTIME_DIR` + `packages/vviewer-highlight/src/core-parse.ts` 的 `RUNTIME_WASM_FILE`（**读源码文本，不 import 模块**——两者经 `@bhxch/vviewer-highlight` 拖起 web-tree-sitter 原生运行时，Node 侧 import 会引入构建产物依赖） | 版本段 + 文件名段 |
+| 声明面 | `packages/vviewer-highlight/package.json` 的 `dependencies['web-tree-sitter']`（当前 `~0.27.2`） | 版本范围 |
+| 实装面 | `pnpm-lock.yaml` importers 段 `packages/vviewer-highlight → web-tree-sitter → version`（当前 `0.27.2`；取不到时回退 packages 段 `web-tree-sitter@版本` 解析条目） | 确切版本 |
+
+直链由两处常量拼成（**两处都要校准——只校一处即漏掉另一半的脱钩面**）：
+
+- 目录常量 `DEFAULT_RUNTIME_DIR` = `https://cdn.jsdelivr.net/npm/web-tree-sitter@0.27/` ——版本段在「包名@」之后。
+- 文件名常量 `RUNTIME_WASM_FILE` = `web-tree-sitter.wasm` ——文件名段（`Parser.init` 经 `locateFile` 于 runtimeDir 下取用该名）。
+
+### 8.3 判定链
+
+**本地段（纯本地、零外网、恒绿——本用例的价值主体）**
+
+1. 防空基线：直链可解析出三段（包名 / 版本段 / 文件名），版本段与文件名两段非空、包名为 `web-tree-sitter`、版本段为版本号形态。
+2. 声明面 ↔ 实装面不漂移（清单 `~0.27.2` ↔ 锁 `0.27.2`）。
+3. **核心**：版本段与实装版本同版本线——major.minor 一致、实装版本落在版本段区间内（partial 版本段 `0.27` 记为 `>=0.27.0 <0.28.0`；版本段钉死 patch 时 patch 也须一致）。
+4. 文件名段为更名后的新名 `web-tree-sitter.wasm`，且满足「包名 + `.wasm`」的更名后命名规则。
+5. 文件名段与版本线配套：版本线 `0.25` 的运行时文件名为旧名 `tree-sitter.wasm`，`0.26+` 线为新名（真网实测：`0.25/0.25.10` 的 `web-tree-sitter.wasm` 恒 404，`0.26/0.27/0.27.2` 的 `tree-sitter.wasm` 恒 404——两套命名互不兼容且无别名）。
+
+**真网段（可 skip，不判红）**
+
+- 配对直链必须命中 200，且响应体带 wasm 魔数 `0061736d`（防 jsdelivr 的 200 text/html 兜底页）。
+- 错配直链必须 404，两个口径：版本段换成**不存在的版本**（`0.0.0-wts01-missing`）；版本段换成**真实存在的旧版本线** `0.25`（其运行时文件名为旧名，配新名即 404——这正是 0.25 → 0.27 脱钩原型的反面）。
+- 真网不可达（DNS/超时/代理拒绝）或 CDN 限流（429/503）→ **skip 并注明原因**，不得因真网抖动把整例判红；本地段不受真网影响。
+
+### 8.4 落点与已知边界
+
+- 落点：`apps/web/e2e/b-highlight-runtime-upgrade.spec.ts`（纯链路用例，与视口无关 → 仅 chromium project 执行，避免真网请求在双 project 重复打）。
+- 已知边界一：版本段允许 partial 形态（当前 `0.27` 由 jsdelivr 解析为该版本线的最新补丁），故本地段断言「同版本线 + 实装版本落在区间内」而非「逐字节等于实装版本」；若直链改钉精确版本，断言自动收紧到 patch 相等。
+- 已知边界二：真网段只验「URL 形态可达/不可达」，不验 jsdelivr 把 `0.27` 解析到的具体补丁版本（补丁间 ABI 兼容，且解析结果随发布漂移——不作断言以免假红）。
