@@ -48,12 +48,20 @@ import { waitAppMounted } from './helpers';
  * - TSE-12 节点级徽标触控目标 ≥24×24（与源级 TSE-01 对称的尺寸护栏）：展开子目录
  *   失败 → 节点徽标在场 → 渲染盒 boundingBox（宽/高 ≥24）+ 声明值 toHaveCSS
  *   双读；节点级此前只断言字形/aria（对尺寸完全不敏感）→ 尺寸回退零断言承载。
+ * - TSE-09 同源两个子目录各自失败 → **两枚节点徽标并存互不覆盖**；其一恢复不影响
+ *   另一（615e150 复合键 `${storeId}\u0000${path}` 的 **path 段隔离**判别面）：根清单
+ *   含 subA/ 与 subB/ 两个目录前缀 → 各自 list 500（**失败体不同**：boom-subA /
+ *   boom-subB）→ 两枚徽标同存且各归其主（行 li 归属 + 详情 id 末段 :subA / :subB
+ *   互不相同 + 两条留痕内容互不串）→ 只把 subA 切回 200 重新展开 → subA 留痕清、
+ *   **subB 留痕仍在**（clearNodeError 按 path 清，不得按 store 连坐清）。
  *
  * 失败装置（不新造）：复用 `b-mounts-direct-stores.spec.ts` 的 MMX-01 S3-500 mock
  * 形态（**本文件内独立副本——spec 之间不得互相 import**）：让某个直连源的清单
  * 请求返回 500 → 树源行徽标出现。端口取 9161（与既有 e2e mock 端口不撞）。
  * TSE-07 另备 **prefix 分流**形态（MMX-06:844 先例——list 请求按 `prefix` 查询参数
  * 分流）：根 list 恒 200、`sub/` list 先 500 后可切 200，本文件内自备。
+ * TSE-09 沿用该形态扩展为**双子目录**（`subA/` 与 `subB/` 各自独立开关 + 各自不同
+ * 的失败体——失败体相同则「两条留痕内容互不相同」的内容级判据退化为恒真）。
  *
  * 链路源码锚：
  * - apps/web/src/lib/sourceErrors.svelte.ts（状态域：setSourceError / clearSourceError
@@ -84,6 +92,11 @@ import { waitAppMounted } from './helpers';
  *   height: 24px`** 触控档（WCAG 2.2 AA 2.5.8，设计系统 §6.4）——非 min-* 写法，
  *   故 min-width/min-height 计算值恒 'auto'，TSE-12 按实际声明形态断言
  *   width/height）+ :246-253（::before 视觉环 16px，inset 4px））；
+ * - apps/web/src/lib/sourceErrors.svelte.ts:114-135（节点级留痕的**按 path 分段**：
+ *   setNodeError :118-120 写 `errorKey(storeId, path)`、clearNodeError :123-125 按
+ *   path 精确删键（**不得按 store 连坐清**）、nodeErrorOf :133-135 按 path 精确读；
+ *   键构造 :64-66 = `${storeId}\u0000${path}`——path 段是同源多节点的隔离维度，
+ *   键形态说明见文件头 :13-17。TSE-09 的判别面即此）；
  * - apps/web/src/lib/MountsManager.svelte:378-384（行内「测试」→ probeRecord）、
  *   :364-376（探测结果落盘 saveDirectMountProbe → reloadRecords）、
  *   :719-741（状态列 .vv-mm-state[data-state]；error 态渲染 .vv-mm-state-badge
@@ -152,13 +165,6 @@ const S3_LIST_TWO_SUBS_XML =
 const SUB_A_LIST_XML =
   '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
   '<Contents><Key>subA/innerA.txt</Key><Size>19</Size></Contents>' +
-  '</ListBucketResult>';
-
-/** 子目录 subB 的 ListObjectsV2 响应（prefix=subB/ 的 list 回包——1 文件，供
- *  TSE-09「subB 恢复」后的子树可列正向基线）。 */
-const SUB_B_LIST_XML =
-  '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
-  '<Contents><Key>subB/innerB.txt</Key><Size>19</Size></Contents>' +
   '</ListBucketResult>';
 
 /** S3 mock 端口（与仓内既有 e2e mock 端口不撞）。 */
