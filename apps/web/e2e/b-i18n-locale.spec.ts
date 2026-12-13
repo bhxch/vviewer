@@ -46,6 +46,8 @@ import { goodPng } from './png-fixture';
  *   失败清单落 note 的 **title 属性**载体，可见文本只给计数文案）
  * - I18N-20 en locale 全局搜索非法正则状态行无汉字（errors.search.invalid-regex
  *   译文面——状态行载体；码上行后未接翻译缝即落裸码字面）
+ * - I18N-19 en locale 归档加密条目读取失败卡无汉字（errors.archive.entry-encrypted
+ *   译文面——归档域码；码未接翻译缝时 detail 落码本体 ASCII，「无汉字」抓不到）
  *
  * I18N-11..17 的「无汉字」判据同 06/07/08：`\p{Han}` 负断言 helper（cjkLines 显示面
  * + cjkAttrLines 属性面）复用不重写；每个新面先实开对应 UI 态（样例文件/页内构造
@@ -303,6 +305,21 @@ async function openBigText(page: Page, name: string, mime: string): Promise<void
     { n: name, m: mime }
   );
 }
+
+/**
+ * 加密 zip 夹具（ZipCrypto 混合包：明文条目 plain/open.txt + 加密条目 secret/locked.txt）
+ * —— base64 内联常量（本机 zip CLI 两阶段产出：plain/open.txt not encrypted、
+ * secret/locked.txt encrypted(traditional PKWARE)，zipinfo -v 核对过）。
+ *
+ * 域内副本自备：**spec 之间不得互相 import**（eslint no-restricted-imports 拦
+ * spec 文件通配），故本域自带一份与 binary-hex-archive 域 BIN-08 同形态的夹具
+ * （同款字节、base64 内联——350B zip，无需外部文件）。
+ */
+const ENCRYPTED_ZIP_B64 =
+  'UEsDBAoAAAAAAJwiSV0gt/KOEAAAABAAAAAOAAAAcGxhaW4vb3Blbi50eHRwbGFpbiBvcGVuIHRleHQKUEsDBAoACQAAAJwiSV1B3lP+HgAAABIAAAARABwAc2VjcmV0L2xvY2tlZC50eHRVVAkAAyj7x2oo+8dqdXgLAAEE7AMAAATpAwAAnjfYs5V1FyjCcLehdbDzMkxzpVHwhxsQ56XafbiFUEsHCEHeU/4eAAAAEgAAAFBLAQIeAwoAAAAAAJwiSV0gt/KOEAAAABAAAAAOAAAAAAAAAAEAAACkgQAAAABwbGFpbi9vcGVuLnR4dFBLAQIeAwoACQAAAJwiSV1B3lP+HgAAABIAAAARABgAAAAAAAEAAACkgTwAAABzZWNyZXQvbG9ja2VkLnR4dFVUBQADKPvHanV4CwABBOwDAAAE6QMAAFBLBQYAAAAAAgACAJMAAAC1AAAAAAA=';
+
+/** base64 → 字节（atob 逐字符取码位；Node 与浏览器两侧同款语义）。 */
+const b64Bytes = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
 test.describe('b-i18n-locale 语言与减少动效', () => {
   test('I18N-01 · 默认 zh-CN：html[lang]=zh-CN + 节标签中文', async ({ page }) => {
@@ -1003,6 +1020,57 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     // 属性面零汉字：失败清单在 title 属性上 → 扫外观组的属性面（cjkAttrLines 扫
     // placeholder/aria-label/title 三属性；note 的 title 失败清单在本扫描面内）
     expect(await cjkAttrLines(section, '外观组属性面'), '外观组属性面含汉字').toEqual([]);
+  });
+
+  /**
+   * I18N-19：en locale 归档加密条目读取失败卡无汉字（errors.archive.entry-encrypted 译文面）
+   *
+   * 链路（源码核实）：归档渲染器（packages/vviewer-render-archive）打开加密条目时
+   * 抛**有码**错误 `archive.entry-encrypted`（码单源 packages/vviewer-render-archive/src/errors.ts:31）
+   * → 经 core 的 errorMessageOf 缝求 `errors.archive.entry-encrypted` 目录值
+   * （en 目录值 = 'Encryption not supported for preview: this entry is encrypted'，
+   * apps/web/src/lib/i18n/catalogs/en/errors.ts:226）→ 错误卡 detail 上屏英文译文。
+   *
+   * 与 BIN-08（zh 侧同链路的逐字节断言「加密不支持」）互补：本条钉 **en 侧零汉字
+   * + 裸码不上屏**——码上行后若未接翻译缝，卡面落的是码本体
+   * `archive.entry-encrypted`（ASCII → 「无汉字」断言抓不到），故必须叠加裸码负断言。
+   *
+   * 载体：ZipCrypto 混合包（明文条目 plain/open.txt + 加密条目 secret/locked.txt），
+   * 与 binary-hex-archive 域 BIN-08 同款字节（域内副本自备——spec 之间不得互相
+   * import，eslint no-restricted-imports 拦 spec 文件通配）。
+   */
+  test('I18N-19：en locale 归档加密条目错误卡无汉字（errors.archive.entry-encrypted 译文面）', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 夹具：加密混合包（base64 内联常量，本文件上方）
+    await openDirBytes(page, 'i18n', 'encrypted-entries.zip', b64Bytes(ENCRYPTED_ZIP_B64));
+    await openFile(page, 'encrypted-entries.zip');
+
+    // 归档面板在位 → 展开加密目录 → 点加密条目 → 错误卡
+    const pane = page.locator('.vv-archive');
+    await expect(pane).toBeVisible({ timeout: 30_000 });
+    await pane.locator('summary.vv-tree-row', { hasText: 'secret' }).click();
+    const lockedRow = pane.locator('.vv-tree-row', { hasText: 'locked.txt' });
+    await expect(lockedRow).toBeVisible();
+    await expect(lockedRow).toContainText('🔒');
+    await lockedRow.click();
+
+    const card = page.locator('.vv-error-card');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    // 正向基线（防空断言）：detail 面在场且非空——否则「零汉字」在空扫描面上恒真
+    const detail = card.locator('.vv-error-detail');
+    await expect(detail).toBeVisible();
+    await expect(detail).not.toBeEmpty();
+    // 逐字节：en 目录译文上屏
+    await expect(detail).toContainText('Encryption not supported for preview');
+    // 负断言：裸码不上屏（码未接缝时的形态）
+    await expect(detail).not.toContainText('archive.entry-encrypted');
+    // 零汉字（\\p{Han} 负断言 helper —— cjkLines 是本文件局部 helper，不跨文件 import）
+    expect(await cjkLines(card, [], '归档加密条目错误卡')).toEqual([]);
   });
 
   /**

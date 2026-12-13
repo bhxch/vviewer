@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 import { openMenu } from './tabbar-menu';
 import { waitAppMounted } from './helpers';
@@ -135,6 +135,30 @@ const S3_LIST_XML =
 const SUB_LIST_XML =
   '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
   '<Contents><Key>sub/inner.txt</Key><Size>19</Size></Contents>' +
+  '</ListBucketResult>';
+
+/** 双子目录根清单（TSE-09）：1 文件 + **两个**目录前缀（subA/ 与 subB/）——同源
+ *  两个子目录各自失败的载体（复合键 path 段隔离的判别面：两个节点的留痕必须
+ *  按 path 分键并存，而非单键互相覆盖）。 */
+const S3_LIST_TWO_SUBS_XML =
+  '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
+  '<Contents><Key>a.txt</Key><Size>19</Size></Contents>' +
+  '<CommonPrefixes><Prefix>subA/</Prefix></CommonPrefixes>' +
+  '<CommonPrefixes><Prefix>subB/</Prefix></CommonPrefixes>' +
+  '</ListBucketResult>';
+
+/** 子目录 subA 的 ListObjectsV2 响应（prefix=subA/ 的 list 回包——1 文件，供
+ *  TSE-09「subA 恢复」后的子树可列正向基线）。 */
+const SUB_A_LIST_XML =
+  '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
+  '<Contents><Key>subA/innerA.txt</Key><Size>19</Size></Contents>' +
+  '</ListBucketResult>';
+
+/** 子目录 subB 的 ListObjectsV2 响应（prefix=subB/ 的 list 回包——1 文件，供
+ *  TSE-09「subB 恢复」后的子树可列正向基线）。 */
+const SUB_B_LIST_XML =
+  '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
+  '<Contents><Key>subB/innerB.txt</Key><Size>19</Size></Contents>' +
   '</ListBucketResult>';
 
 /** S3 mock 端口（与仓内既有 e2e mock 端口不撞）。 */
@@ -353,6 +377,38 @@ async function nodeBadgeCountInRow(page: Page, name: string): Promise<number> {
     if (row === undefined) return -1;
     return row.parentElement?.querySelectorAll('.vv-tree-node-badge').length ?? 0;
   }, name);
+}
+
+/** 全树节点级徽标数（DOM count 口径——移动端树收抽屉，可见性口径不适用）。
+ *  与「行内计数」互补：行内计数钉归属、全树计数钉「共存枚数」（单键覆盖实现下
+ *  两枚会退化成一枚 → 全树计数断言恰 2 即判别点）。 */
+async function nodeBadgeCount(page: Page): Promise<number> {
+  return page.evaluate(() => document.querySelectorAll('.vv-tree-node-badge').length);
+}
+
+/** 节点级徽标 → 归属行名 + aria-controls 详情 id（徽标与行钮同 li——行级作用域判据；
+ *  详情 id 末段 = node.path（encodeURIComponent 后的路径段）——复合键 path 段的 DOM 投影）。 */
+async function nodeBadgeOwners(page: Page): Promise<{ name: string; controls: string }[]> {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll('.vv-tree-node-badge')).map((b) => {
+      const li = b.closest('li');
+      const name = li === null ? '' : (li.querySelector('.vv-tree-name')?.textContent ?? '').trim();
+      return { name, controls: b.getAttribute('aria-controls') ?? '' };
+    })
+  );
+}
+
+/** 某节点路径（node.path）的节点级徽标（按 aria-controls 详情 id 末段定位——详情 id
+ *  = `vv-tree-node-detail-<encodeURIComponent(storeId)>:<encodeURIComponent(node.path)>`，
+ *  路径段恒以 `:<path>` 结尾；TSE-07 已钉该 id 形态）。两枚徽标并存时全树 locator
+ *  会歧义，本定位器按路径段唯一命中。 */
+function nodeBadgeOfPath(page: Page, path: string): Locator {
+  return page.locator(`.vv-tree-node-badge[aria-controls$=":${path}"]`);
+}
+
+/** 某节点路径（node.path）的行内详情块（按详情块 id 末段定位——同 nodeBadgeOfPath）。 */
+function nodeDetailOfPath(page: Page, path: string): Locator {
+  return page.locator(`.vv-error-card--inline[id$=":${path}"]`);
 }
 
 // ---------- 剪贴板装置 ----------
@@ -772,6 +828,106 @@ test.describe('b-source-error-surface 源级/节点级错误留痕域', () => {
     await closeDrawerIfOpened(page, drawer);
   });
 
+  test('TSE-09：同源两个子目录各自失败 → 两枚节点徽标并存互不覆盖；其一恢复不影响另一（615e150 复合键 path 段隔离）', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    // 双子目录 prefix 分流 mock（TSE-07 prefix 分流形态的扩展：两个子目录各自独立
+    // 开关 + 各自独立的失败体）。**失败体不同是「互不覆盖」的内容级判据**：若实现
+    // 按单键覆盖（同 store 同一键），两枚徽标的详情会显示同一条 message（后写覆盖
+    // 先写）——「两枚并存 + 内容各归其主」合起来才钉死「按 path 分键」。
+    let subAFails = true;
+    const mock: S3Mock = {
+      list: (_n, url) => {
+        const prefix = new URL(url).searchParams.get('prefix') ?? '';
+        if (prefix === 'subA/') {
+          return subAFails ? { status: 500, body: 'boom-subA' } : { status: 200, body: SUB_A_LIST_XML };
+        }
+        if (prefix === 'subB/') return { status: 500, body: 'boom-subB' };
+        return { status: 200, body: S3_LIST_TWO_SUBS_XML };
+      },
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await installStatusRecorder(page);
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+    await openMountInTree(page);
+
+    // 正向基线先立：根清单成功 → 根条目可列（两个子目录行都在场）+ 源级零徽标
+    // （失败面只在子目录；源级徽标零计数是「node 留痕不上溢源级」的判据面）
+    await expectTreeRow(page, 'a.txt');
+    await expectTreeRow(page, 'subA');
+    await expectTreeRow(page, 'subB');
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL)).toBe(0);
+    await expect.poll(() => nodeBadgeCount(page)).toBe(0);
+
+    // 依次展开两个子目录 → 各自 list 500 → 两条节点级留痕（复合键 path 段 = 'subA' /
+    // 'subB'，与源级 path='' 分域）
+    const drawer = await openDrawerIfNarrow(page);
+    await treeRow(page, 'subA').click();
+    await expect.poll(() => nodeBadgeCountInRow(page, 'subA'), { timeout: 20_000 }).toBe(1);
+    // 双写之「刚刚发生」面：subA 的失败提示在状态栏历史里（录制器读历史，不赌瞬时可见；
+    // 紧跟其后断言 → 状态栏文本尚未被 subB 的提示顶掉）
+    await expectStatusSeen(page, 'boom-subA');
+    await treeRow(page, 'subB').click();
+    await expect.poll(() => nodeBadgeCountInRow(page, 'subB'), { timeout: 20_000 }).toBe(1);
+    await expectStatusSeen(page, 'boom-subB');
+
+    // 判别点①：两枚节点徽标**同时在场**（全树恰 2 枚）——单键覆盖实现下这里只会有 1 枚
+    await expect(page.locator('.vv-tree-node-badge')).toHaveCount(2);
+    // 判别点②：两枚徽标各自落在**自己的节点行**内（行级作用域，不混行），且各自的
+    // 详情 id 带自己的 path 段且互不相同（复合键 path 段的 DOM 投影：同键实现下
+    // 两枚的 aria-controls 会指向同一个 id）
+    const owners = await nodeBadgeOwners(page);
+    expect(owners.map((o) => o.name).sort()).toEqual(['subA', 'subB']);
+    const controlsByName = new Map(owners.map((o) => [o.name, o.controls]));
+    expect(controlsByName.get('subA') ?? '').toMatch(/:subA$/);
+    expect(controlsByName.get('subB') ?? '').toMatch(/:subB$/);
+    expect(controlsByName.get('subA')).not.toBe(controlsByName.get('subB'));
+    // 判别点③：两条留痕的**内容**互不相同——subA 详情载自己的失败体，subB 详情载
+    // 自己的（若共用一键，两边会显示同一条 message → 本断言翻红）
+    const badgeA = nodeBadgeOfPath(page, 'subA');
+    const badgeB = nodeBadgeOfPath(page, 'subB');
+    await expect(badgeA).toHaveAttribute('aria-label', /subA/);
+    await expect(badgeB).toHaveAttribute('aria-label', /subB/);
+    await badgeA.click();
+    await expect(nodeDetailOfPath(page, 'subA')).toBeVisible({ timeout: 20_000 });
+    await expect(nodeDetailOfPath(page, 'subA')).toContainText('boom-subA');
+    await expect(nodeDetailOfPath(page, 'subA')).not.toContainText('boom-subB');
+    await badgeB.click();
+    await expect(nodeDetailOfPath(page, 'subB')).toBeVisible({ timeout: 20_000 });
+    await expect(nodeDetailOfPath(page, 'subB')).toContainText('boom-subB');
+    await expect(nodeDetailOfPath(page, 'subB')).not.toContainText('boom-subA');
+    await closeDrawerIfOpened(page, drawer);
+
+    // —— 恢复段：只把 subA 的 mock 切回 200 → 重新展开 subA → 其留痕被清 ——
+    subAFails = false;
+    const subAUrls = () =>
+      mock.listUrls.filter((u) => new URL(u).searchParams.get('prefix') === 'subA/').length;
+    const before = subAUrls();
+    const drawer2 = await openDrawerIfNarrow(page);
+    await treeRow(page, 'subA').click();
+    // 正向基线：subA 真重列成功（子树可列 + 请求真重发）——不是「徽标恰好消失」的假象
+    await expectTreeRow(page, 'innerA.txt');
+    await expect.poll(subAUrls).toBe(before + 1);
+    // subA 留痕已清（行内零徽标）· subB 留痕不受牵连（行内仍恰一枚）——「一个节点的
+    // 恢复不影响另一个节点的留痕」正是按 path 分键的语义面
+    await expect.poll(() => nodeBadgeCountInRow(page, 'subA'), { timeout: 20_000 }).toBe(0);
+    await expect.poll(() => nodeBadgeCountInRow(page, 'subB'), { timeout: 20_000 }).toBe(1);
+    await expect(page.locator('.vv-tree-node-badge')).toHaveCount(1);
+    // 残留的那一枚仍是 subB 的（归属不漂移）
+    const ownersAfter = await nodeBadgeOwners(page);
+    expect(ownersAfter.map((o) => o.name)).toEqual(['subB']);
+    // 负断言：树源行徽标计数 0（node 留痕不上溢源级——源级 path='' 与节点级 path 分域）
+    await expect.poll(() => badgeCountInSource(page, MOUNT_LABEL)).toBe(0);
+    await expect(page.locator('.vv-tree-src-badge')).toHaveCount(0);
+    await closeDrawerIfOpened(page, drawer2);
+  });
+
   test('TSE-08：重试失败 → 详情自动重开显新留痕 message；显式关闭后再重试失败仍自动重开（C5）', async ({
     page
   }) => {
@@ -871,5 +1027,66 @@ test.describe('b-source-error-surface 源级/节点级错误留痕域', () => {
     // 会话内回显面（组件内存 rowProbes）已随面板关闭消失——状态列仍在即证明
     // 常驻来自记录面落盘（lastProbe），不是组件内存
     await expect(reopened.locator('.vv-mm-probe')).toHaveCount(0);
+  });
+
+  /**
+   * TSE-15：挂载行「一次成功探测即复位」——失败探测后探测成功 → 状态列回落
+   *
+   * 链路（源码核实）：apps/web/src/lib/mountsManager.ts:515-518 —— 状态派生读
+   * `record.lastProbe`：`lastProbe?.ok === false` → `{ code: 'error' }`，
+   * 否则（缺省=从未探测 / ok=true=最近一次成功）→ `{ code: 'direct' }`。
+   * 即**一次成功探测即复位**，不留陈旧 error 态。
+   *
+   * 与 TSE-05（失败探测后常驻）互补：TSE-05 钉「失败态常驻」，本条钉「成功探测
+   * 把它复位」——复位逻辑此前只由 mountsManager.test.ts 单测承担（黑盒零覆盖）。
+   *
+   * 载体：直连 S3 挂载；mock 的 list 响应按「前 N 次失败、之后成功」切形态
+   * （mock 的 list 回调带请求序号 n —— 场景内切失败/成功形态即靠它）。
+   */
+  test('TSE-15：挂载行一次成功探测即复位——失败探测 → 探测成功 → 状态列回落 direct 态、徽标消失', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    // mock：第一次 list（探测）恒 500 → 探测失败；其后成功
+    const mock: S3Mock = {
+      list: (n) =>
+        n <= 1
+          ? { status: 500, body: 'boom' }
+          : { status: 200, body: '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>' },
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    // 建挂载（面板在位）
+    await openMountsPanel(page);
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillDirectForm(page, {
+      label: MOUNT_LABEL,
+      endpoint: `http://127.0.0.1:${MOCK_PORT}`,
+      bucket: 'bkt',
+      username: 'AK',
+      secret: 'SK'
+    });
+    await saveForm(page);
+    await expect(mountRow(page, MOUNT_LABEL)).toBeVisible();
+
+    // ① 探测失败 → 状态列 error 态 + 徽标在场（防空断言）
+    await mountRow(page, MOUNT_LABEL).getByRole('button', { name: '测试', exact: true }).click();
+    const state = mountRow(page, MOUNT_LABEL).locator('.vv-mm-state');
+    await expect(state).toHaveAttribute('data-state', 'error', { timeout: 20_000 });
+    await expect(mountRow(page, MOUNT_LABEL).locator('.vv-mm-state-badge')).toHaveText('测试失败');
+
+    // ② 再探测一次（此时 mock 已切成功形态）→ 状态列复位 direct 态
+    await mountRow(page, MOUNT_LABEL).getByRole('button', { name: '测试', exact: true }).click();
+    await expect(state).toHaveAttribute('data-state', 'direct', { timeout: 20_000 });
+
+    // ③ 状态徽标消失（error 态专属徽标不再渲染）
+    await expect(mountRow(page, MOUNT_LABEL).locator('.vv-mm-state-badge')).toHaveCount(0);
+
+    // ④ 负断言：面板内不留陈旧 error 态行
+    await expect(page.locator('.vv-mm-state[data-state="error"]')).toHaveCount(0);
   });
 });
