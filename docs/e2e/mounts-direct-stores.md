@@ -214,6 +214,11 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
   **未构造出** `bkt.{authority}` 形态 URL（fetch 构造 URL 录制器——连 fetch 入口
   都没走到；vhost URL 串一旦被构造即说明提前抛错被绕过）。
   附：源行仍在、该源下无任何子行（失败隔离：空列表而非非空目录假象）。
+  两面断言口径：正文**一次读取**（`textContent()`）后再跑正向基线与负断言——
+  负断言不落在「元素可能不在场 → 空断言恒真」的口径上；详情块展开走
+  `expect(async () => …).toPass()` **幂等重试**（整树 effect 重跑会给留痕换时刻、
+  详情块随之收起——收起即重点徽标再展开；徽标 `aria-expanded` 与详情块在场同态），
+  不写固定 sleep。
 - **MMX-19 DAV 网络不可达面的特征化文案**：`directDav.ts:182` 把域码
   `dav.cors-failure` 交给 `rawFetch`——`rawFetch`（`directS3.ts:515-537`）在 fetch
   抛 **TypeError**（网络层不可达 / CORS 未配置的特征）时抛该码错误，与

@@ -1668,12 +1668,17 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
 
       // 正向基线（防空断言）：探测回显面在场且非空，且逐字节是寻址配置错误
       const probe = page.locator('.vv-mm-form .vv-mm-probe');
-      await expect(probe).toHaveText(`连接失败：${coded}`, { timeout: 30_000 });
+      await expect(probe).toBeVisible({ timeout: 30_000 });
+      // 文本**一次读取**再断言：正向基线与两条负断言同源一份字符串——负断言不落在
+      // 「元素可能不在场 → 空断言恒真」的口径上
+      const probeText = ((await probe.textContent()) ?? '').trim();
+      expect(probeText.length, `探测回显为空：${probeText}`).toBeGreaterThan(0);
+      expect(probeText).toBe(`连接失败：${coded}`);
       // 负断言（判别点①）：不得是 CORS 泛化文案（缺陷本相——请求从未发出，与 CORS 无关）
-      await expect(probe).not.toContainText('CORS');
-      await expect(probe).not.toContainText('网络不可达');
+      expect(probeText).not.toContain('CORS');
+      expect(probeText).not.toContain('网络不可达');
       // 负断言（判别点②）：不得是一级守卫（IP 型）的专属文案——二级守卫须可区分
-      await expect(probe).not.toContainText('不支持 IP 型 endpoint');
+      expect(probeText).not.toContain('不支持 IP 型 endpoint');
 
       // ---------- 面②：树源级常驻错误卡（保存 → 打开挂载） ----------
       await saveForm(page);
@@ -1686,13 +1691,22 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
       const drawer = await openDrawerIfNarrow(page);
       const srcRow = treeSourceRow(page, f.label);
       await expect(srcRow.locator('.vv-tree-src-badge')).toHaveCount(1);
-      await srcRow.locator('.vv-tree-src-badge').click();
       const detail = srcRow.locator('.vv-error-detail');
-      await expect(detail).toHaveText(`来源 ${f.label} 加载失败：${coded}`, { timeout: 30_000 });
+      const expectedTreeText = `来源 ${f.label} 加载失败：${coded}`;
+      // 展开详情块（幂等重试：整树 effect 重跑会给留痕换时刻、详情块随之收起——
+      // 收起即重点徽标再展开；徽标 aria-expanded 与详情块在场同态，不写固定 sleep）
+      await expect(async () => {
+        if ((await detail.count()) === 0) await srcRow.locator('.vv-tree-src-badge').click();
+        await expect(detail).toHaveText(expectedTreeText, { timeout: 5_000 });
+      }).toPass({ timeout: 30_000 });
+      // 留痕详情文本一次读取 → 正向基线与两条负断言同源（防空断言恒真）
+      const detailText = ((await detail.textContent()) ?? '').trim();
+      expect(detailText.length, `留痕详情为空：${detailText}`).toBeGreaterThan(0);
+      expect(detailText).toBe(expectedTreeText);
       // 负断言（判别点①/② 同款，两面各自独立成立）
-      await expect(detail).not.toContainText('CORS');
-      await expect(detail).not.toContainText('网络不可达');
-      await expect(detail).not.toContainText('不支持 IP 型 endpoint');
+      expect(detailText).not.toContain('CORS');
+      expect(detailText).not.toContain('网络不可达');
+      expect(detailText).not.toContain('不支持 IP 型 endpoint');
       await closeDrawerIfOpened(page, drawer);
       // 失败隔离：源行仍在、该源下无任何子行（空列表而非非空目录假象）
       await expect.poll(() => sourceChildRowCount(page, f.label)).toBe(0);
