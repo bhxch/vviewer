@@ -220,3 +220,26 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
 3. 行为门禁：`node .temp/e2e-gate/run.mjs --label <label> --spec e2e/<file>.spec.ts` 逐文件跑（**串行**——端口与构建目录独占）。
 4. 分诊：失败用例区分「产品缺陷」与「用例缺陷」——产品缺陷自主修复并复测；用例缺陷改用例。
 5. 收口：域文档 + `docs/e2e/README.md` §2.1 索引同步；全量门禁复跑；提交与推送。
+
+### 3.1 第一批实跑结果（2026-12-13）
+
+| 批次 | 用例 | 编号 | 落点 |
+|---|---|---|---|
+| 一 | 8 | ICON-10、CMP-13、WSX-15、I18N-18、MEDIA-12、I18N-20、I18N-21 | 5 个 spec 文件 |
+| 二 | 9 | TSE-09、TSE-12、TSE-15、MD-14、MD-15、SWR-ROUTE-16、SWR-TABLE-03、SC-24、SC-26 | 5 个 spec 文件 |
+
+- **用例总数**：2116 → **2152**（+36 = 17 条 × chromium/mobile 双 project），文件数 110 不变。
+- **改动面**：9 个 spec 文件 +1502 行、4 份域文档 + 1 份 plan。
+- **门禁**：9 个受影响 spec 文件整跑 **204 passed / 12 skipped / 0 failed**（skip 均为既有条件跳过——BUG-39 依赖 release 二进制）。
+- **实现期发现并修复的缺陷**（非产品缺陷，属用例实现错误）：
+  1. `b-i18n-locale.spec.ts` 的 JSDoc 注释内嵌 spec 文件通配序列 → 该序列含 `*/`，**提前闭合块注释**，其后整段被当代码解析 → 改为文字描述（措辞避开该序列）。
+  2. `b-source-error-surface.spec.ts` 的辅助函数漏 `import type { Locator }`。
+  3. 两处 **en 目录值被误改成中文**（`errors.highlight.theme-type-invalid` / `errors.search.invalid-regex`）——**已回退**。这处误改暴露了一个体系性盲区，故在 §Global Constraints 增补第 9 条纪律。
+
+### 3.2 已知遗留（待裁决）
+
+- **重复 DOM id 缺陷**（簇 4 发现）：作者 raw HTML 标题自带 id 与生成 id 撞名时出现两个同名 id（远程 comrak 同形态）→ `getElementById` 指向不确定、锚落点不确定。可达的文档级缺陷，**本批只登记不修**（改生成策略 vs 加去重属产品裁决）。
+- **CI 盲区**（簇 4 发现）：`t-md.spec.ts` 的 BUG-39 依赖 `server/target/release/vviewer`，而 CI e2e-prep 只产 debug 产物 → 该用例在 CI 中恒 skip，即唯一在浏览器里跑的双引擎 heading-id 比对**实际从未在 CI 执行**。
+- **worker crate 测试基建缺口**（簇 6 发现）：`server/worker/src/` 六个文件零 `#[test]`；CF worker 路由面（`/api/health|tree|file|mounts/kroki`、Range 206、asset fallback、鉴权门）无任何 e2e 或集成测试。属服务端测试基建缺口，另立专项。
+- **构建块降级态黑盒锚未补**（簇 2 的 SC-22/SC-23）：构建块「整体缺席态」与「标签行缺席态」需**非注入构建**（裸 build）——与「H11 铁律：禁裸 build」冲突（裸 build 冲掉注入 env 使 SC-07 类断言恒红）。解法是另目录另端口的独立构建产物，本批未落。
+
