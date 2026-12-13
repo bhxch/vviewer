@@ -42,7 +42,10 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   Git 侧 prefix 变更 → storeId 变更 → 旧记录清理、组④「更新既有凭据」标题、
   GitHub 凭据库主机归一匹配），以及 **L5 匹配面归一批两面**（GITX-43~44，2026-11-29：
   GitLab 双表单落库归一同键同一凭据、老形态原文键失配即作废——用户拍板翻转 d1
-  「维持现状」，无迁移无兼容读），以及**补测批的 GitHub 网络不可达面**（GITX-47：
+  「维持现状」，无迁移无兼容读），以及**补测批的通配跨拼写面**（GITX-46：通配条目
+  `gitlab.test` + owner=`*` 与挂载 `https://gitlab.test/` 跨拼写命中——既有 GITX-13/16
+  的通配条目与挂载侧**拼写相同**、GITX-42/43 的跨拼写只覆盖**精确 owner** 档，本条补
+  「通配 owner 档 × 跨拼写」这一未覆盖组合），以及**补测批的 GitHub 网络不可达面**（GITX-47：
   `git.github-cors-failure` 特征化文案整段逐字节 + GitLab 侧同码文案片段负断言 +
   裸码不得上屏——GitHub 侧此前零断言，GitLab 侧只有 GIT-04b 的前缀级断言）。
 
@@ -70,7 +73,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 场景编号与 spec 内 test 一一对应（test 标题形如 `GITX-01：<中文说明>`；子情形写成
 `GITX-28/A`、`GITX-28/B`、`GITX-30/A`、`GITX-30/B`、`GITX-34/A`、`GITX-34/B`、
 `GITX-37/A`、`GITX-37/B`）——一个场景编号可含多个 test 子情形；本域共
-**45 个场景编号 / 49 个 test**。
+**46 个场景编号 / 50 个 test**。
 
 | 编号 | 前置 | 步骤 | 期望 |
 | --- | --- | --- | --- |
@@ -122,6 +125,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GITX-42 | 组④加 **host=`https://github.com`** 的 `alice` 条目；挂载 owner=alice（挂载侧恒按 `github.com` 匹配） | 建挂载 → 打开 → 读文件 | 凭据库主机**归一匹配**（L5 翻转原「逐字比对不归一恒匿名」口径，2026-11-29 用户拍板）：条目落库键归一为 `https://github.com:alice`，与挂载侧 `github.com` 归一后**同键命中** → 读请求带 `Bearer T1`；行显示「凭据已存」 |
 | GITX-43 | 组④先以 host=`gitlab.test`（无 scheme）加 `grp` 条目=T1，再以 host=`https://gitlab.test/`（带 scheme + 尾斜杠）重提同 owner=T2；挂载 host=`gitlab.test`、项目=`grp/rp`（token 留空） | 读组④行数与覆盖标题 → 建挂载 → 打开 → 读文件 | 重提时标题为 `更新既有凭据`（归一后同键命中既有条目）；组④**恒 1 行**（双表单落库收敛为同一条目）；挂载行显示「凭据已存」（归一命中）；读请求带 `PRIVATE-TOKEN: T2`（命中的是**重提后**的同一条目） |
 | GITX-44 | IndexedDB 直写 L5 前老形态条目（id=`gitcred:gitlab.test:grp` 原文键、host=`gitlab.test`、token=T1）；挂载 host=`gitlab.test`、项目=`grp/rp`（token 留空） | 建挂载 → 打开 → 读文件 → 直读 `mounts` store | 老形态原文键与归一查询键（`gitcred:https://gitlab.test:grp`）不相交 → **失配即作废**：挂载行**不显示**「凭据已存」（存在性锚先行）、读请求**无** `PRIVATE-TOKEN`（匿名）；**无迁移**：老条目仍按原 id 原形态在库（键不改写、不生成归一键副本，gitcred 记录恰 1 条） |
+| GITX-46 | 组④加三条：host=`gitlab.test` + owner=`*`（token=`GLT`）、host=`gitlab.test` + owner=`other`（token=`OTHERT`，干扰）、host=`other.test` + owner=`*`（token=`FOREIGN`，干扰）；挂载 host=`https://gitlab.test/`、项目=`grp/rp`（token 留空） | 读组④行 → 建挂载 → 打开 → 读文件 | ①**防空基线**：组④恰 3 行、通配行在场且带通配徽标（`.vv-mm-badge[data-kind="wildcard"]`）、目标 owner 的精确条目 `gitlab.test:grp` **缺席**（缺席才使命中只可能来自通配分支）；②挂载行显示「凭据已存」（归一后跨拼写命中）；③**判别点**：读请求头带 `PRIVATE-TOKEN: GLT`（读只落在目标文件上、去重后恰 1 个 URL、条数 ≥2）；④**负断言**：两个干扰条目的 token 均**不上**任何请求头，全部请求只带 `GLT`（通配不误取别的条目） |
 | GITX-47 | `api.github.com` 全请求 `route.abort`（网络层不可达——fetch 抛 `TypeError`；GitHub 域名固定，只能拦真实域名形态） | 建 GitHub 挂载 → 「测试连接」→ 保存 → 打开（树源级 listChildren 失败） | ①**探测面** `.vv-mm-probe` **逐字节**等于 `连接失败：GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）`（`errors.git.github-cors-failure` 的 zh 译文整段）；②**状态栏**出现 `来源 e2e github 加载失败：GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）`；③**树源级常驻详情块**（点徽标展开）`.vv-error-detail` 逐字节等于同一译文（`tree.src.loadFailed` 前缀 + 该译文）；④**负断言（判别点）**：两面均**不含** GitLab 侧同码文案片段（`GitLab` / `实例 CORS 未配置`——两版共享片段仅「网络不可达」）；⑤**负断言**：两面均不含裸码（`git.github-cors-failure` 与目录键形态 `errors.git.github-cors-failure` 都不得上屏——message 兜底 = code 是核心契约）；⑥**防空基线**：错误面在场且文本非空；⑦网络层形态锚：确有 `api.github.com` 请求被拦下且第一跳是 `/commits/`（ref 解析） |
 
 ## 3. 验收行为
@@ -217,6 +221,15 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
     是 credentialKey 精确键查库、**不经匹配面归一**——已携老形态 credentialKey 的
     既有记录在老条目仍在库时照常取到 token（mountsSync.test directConfigOf 锚钉死），
     本条只钉「新挂载匹配面」的失配语义。
+  - **通配凭据跨拼写命中（46）**：判据分三层——**命中存在性**（挂载行「凭据已存」
+    在场，跨拼写经 normalizeGitHost 归一后与通配条目同键）、**读请求鉴权头**
+    （`PRIVATE-TOKEN: GLT`——通配条目 token 真正上头，非仅徽标在场）、**负断言**
+    （同主机另一 owner 的精确条目与另一主机的通配条目之 token 均不上任何请求头）。
+    命中分支的判别锚是「目标 owner 的精确条目**缺席**」——`resolveGitCredential`
+    先查精确 owner 再回落通配 `*`，精确条目缺席才使命中只可能来自通配分支（否则
+    本条会退化成 GITX-36 的精确命中面）。既有 GITX-13/16 的通配条目与挂载侧**拼写
+    相同**、GITX-42/43 的跨拼写只覆盖**精确 owner** 档——本条补「通配 owner 档 ×
+    跨拼写」这一未覆盖组合。
   - **网络不可达 → CORS 特征化文案（47）**：判据分三层——**逐字节**（探测面
     `.vv-mm-probe` 与树源级常驻详情块 `.vv-error-detail` 各等于
     `errors.git.github-cors-failure` 的 zh 译文整段，前缀分别为 `mounts.probe.fail`
@@ -299,7 +312,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | 外网依赖 | **零**。GitHub 目标经 `page.route` 拦 `api.github.com` + `raw.githubusercontent.com`（真实域名形态——GitHub 域名固定无法指 fake host）；GitLab 目标经 `page.route` 拦自建域 `https://gitlab.test/**`（route 在网络栈前拦截，不解析 DNS） |
 | SW | **不 block**（沿用 `b-git-remote-mounts` / `b-mounts-direct-stores` 口径）：mock 目标为 `api.github.com` / `raw.githubusercontent.com` / `gitlab.test`，不在 SW 运行时缓存路由表内（`apps/web/vite.config.ts` 的 runtimeCaching 只覆盖 grammars wasm / jsdelivr npm / file-viewer 资产等窄模式），请求不经 SW 缓存路由，`page.route` 可见 |
 | 桌面跳过 | 无（双 project 均跑；本域无桌面专属断言面） |
-| 用例时限 | 绝大多数 `test.setTimeout(60_000)`；GITX-10 `120_000`（200 页 × 100 条目串行拉取）；**GITX-03 `180_000`**（1000 次串行 route 往返不可忽略，与兄弟域 MMX-07 对齐取 180s）；GITX-13/14/15/16/21 `90_000`（多轮挂载打开/读/刷新链）；状态条历史轮询上限 20s；全域 45 个场景编号 / 49 个 test × 2 project = 98 次执行 |
+| 用例时限 | 绝大多数 `test.setTimeout(60_000)`；GITX-10 `120_000`（200 页 × 100 条目串行拉取）；**GITX-03 `180_000`**（1000 次串行 route 往返不可忽略，与兄弟域 MMX-07 对齐取 180s）；GITX-13/14/15/16/21 `90_000`（多轮挂载打开/读/刷新链）；状态条历史轮询上限 20s；全域 46 个场景编号 / 50 个 test × 2 project = 100 次执行 |
 
 ### 4.2 数据清单
 
@@ -318,7 +331,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GitLab files/raw 响应 | 按解码后的仓库相对 path 分发（`sub/a.txt`、`a.txt`）；URL 恒含 `%2F` 编码；错误态：恒 404 / 恒 401（读取面错误族） | GITX-12/16/17/30/32/33 |
 | 直连挂载表单字段 | `#vv-mm-backend`(select: github/gitlab) / `#vv-mm-label` / `#vv-mm-owner`（github） / `#vv-mm-endpoint`（gitlab host） / `#vv-mm-repo`（repo 或项目） / `#vv-mm-ref` / `#vv-mm-secret`（PAT，可空） / `#vv-mm-prefix` | 全部场景 |
 | 挂载记录面读回 | IndexedDB `mounts` store 直读（`getAll`）——Git 侧配置变更的旧记录清理链用（旧 id 缺席 / 新 id 在场 / direct 记录恰 1 条） | GITX-40 |
-| 组④凭据表单字段 | `#vv-mm-cred-host` / `#vv-mm-cred-owner`（`*` 通配） / `#vv-mm-cred-token` / 「＋ 添加凭据」「保存凭据」「删除」 | GITX-13/14/15/16/19 |
+| 组④凭据表单字段 | `#vv-mm-cred-host` / `#vv-mm-cred-owner`（`*` 通配） / `#vv-mm-cred-token` / 「＋ 添加凭据」「保存凭据」「删除」 | GITX-13/14/15/16/19/41/43/46 |
 | IndexedDB 装置 | 直写 `mounts` store（`githubdirect:` 记录）与 kv `workspaces` 快照（tab 的 path = `ghost.txt`）；库打开走免版本 open + 五 store 幂等补建 | GITX-21 |
 | 页内录制器 | 状态条历史（MutationObserver 采 `.vv-statusbar` 文本变化，4s 一次性提示通道的可靠读法） | GITX-01/02/03/10/24/28/29/47 |
 

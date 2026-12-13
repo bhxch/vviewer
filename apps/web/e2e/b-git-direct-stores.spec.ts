@@ -7,7 +7,7 @@ import { waitAppMounted } from './helpers';
  * b-git-direct-stores Git 远端直连 store 与凭据库（域「Git 远端直连 store 与凭据库」，
  * slug=git-direct-stores；计划 docs/superpowers/plans/2026-11-28-l1-l9-closure Task 21
  * （L5 匹配面归一），31 场景 GITX-01..31 + 复核补入 11 场景 GITX-32..42 + L5 归一批
- * 2 场景 GITX-43..44 + 补测批 1 场景 GITX-47 = 45 场景 / 49 test）。
+ * 2 场景 GITX-43..44 + 补测批 2 场景 GITX-46..47 = 46 场景 / 50 test）。
  *
  * 编号段说明：既有 b-git-panel.spec.ts 占 GIT-01..12（本地 Git 面板）、
  * b-git-remote-mounts.spec.ts 占 GIT-01..06（含 04b，Git 直连）——GIT- 段双域并存，
@@ -62,6 +62,9 @@ import { waitAppMounted } from './helpers';
  *   同一凭据条目，两形态挂载均命中
  * - GITX-44 老形态（原文键）凭据条目失配即作废——新挂载匿名、条目不迁移（L5 无迁移
  *   无兼容读，用户拍板）
+ * - GITX-46 通配凭据跨拼写命中（条目 host='gitlab.test' + owner='*' ↔ 挂载
+ *   host='https://gitlab.test/'）——归一后的通配条目跨拼写命中，读请求带
+ *   PRIVATE-TOKEN，且不误取同主机另一 owner 的精确条目 / 另一主机的通配条目
  * - GITX-47 GitHub 直连网络不可达（fetch 抛 TypeError）→ git.github-cors-failure
  *   特征化文案整段逐字节（探测面 + 树源级常驻详情块两处），且不出 GitLab 侧同码
  *   文案片段、不出裸码（码形态与目录键形态均不得上屏）
@@ -2641,6 +2644,72 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
     const legacy = recs.find((r) => r.kind === 'gitcred');
     expect(legacy).toMatchObject({ id: 'gitcred:gitlab.test:grp', host: 'gitlab.test', token: 'T1' });
     expect(recs.filter((r) => r.kind === 'gitcred')).toHaveLength(1);
+  });
+
+  test('GITX-46：通配凭据跨拼写命中（条目 host=gitlab.test + owner=\'*\' ↔ 挂载 host=https://gitlab.test/）', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    const apiCalls: MockCall[] = [];
+    await mockGitlab(page, {
+      host: 'https://gitlab.test',
+      apiCalls,
+      treePages: () => [{ id: 'fid1', name: 'a.txt', type: 'blob', path: 'a.txt' }],
+      files: { 'a.txt': 'gl wildcard cross body\n' }
+    });
+    await installStatusProbe(page);
+    await waitAppMounted(page);
+
+    await openMountsPanel(page);
+    // ① 通配条目以「无 scheme」拼写落库（owner='*'）——落库键经 normalizeGitHost 归一
+    //    为 'gitcred:https://gitlab.test:*'（展示面仍是原文 'gitlab.test:*'）
+    await addCredential(page, { host: 'gitlab.test', owner: '*', token: 'GLT' });
+    // ② 干扰条目两个：同主机**另一 owner** 的精确条目 + **另一主机**的通配条目——
+    //    通配分支命中的是本 host 的 '*' 条目，两者都不该被取（负断言的对象）
+    await addCredential(page, { host: 'gitlab.test', owner: 'other', token: 'OTHERT' });
+    await addCredential(page, { host: 'other.test', owner: '*', token: 'FOREIGN' });
+
+    // ③ 防空基线：组④恰 3 行（正向在场锚——负断言不得空断言）
+    await expect(page.locator('section[aria-label="Git 凭据"] .vv-mm-item')).toHaveCount(3);
+    await expect(credRow(page, 'gitlab.test:*')).toBeVisible();
+    // 通配徽标在场（证明它是 owner='*' 的通配条目而非精确条目）
+    await expect(
+      credRow(page, 'gitlab.test:*').locator('.vv-mm-badge[data-kind="wildcard"]')
+    ).toBeVisible();
+    // 目标 owner（挂载项目路径剥末段派生出的 namespace='grp'）的**精确**条目缺席
+    // ——缺席才使「命中」只可能来自通配分支（精确分支先查且无此条目）
+    await expect(credRow(page, 'gitlab.test:grp')).toHaveCount(0);
+
+    // ④ 挂载以「带 scheme + 尾斜杠」拼写建（token 留空 → 走凭据库匹配面）
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillGitlabForm(page, {
+      label: 'gl wildcard cross',
+      host: 'https://gitlab.test/',
+      project: 'grp/rp',
+      ref: 'main'
+    });
+    await saveMountForm(page);
+    // 挂载行在场（存在性锚先行——徽标缺席才只可能由「未命中」造成）
+    await expect(mountRow(page, 'gl wildcard cross')).toBeVisible();
+    // 命中成立：徽标在场（credentialKey 命中归一后的通配条目 → 实时查库命中）
+    await expect(mountRow(page, 'gl wildcard cross').getByText('凭据已存')).toBeVisible();
+
+    // ⑤ 判别点：读请求头带上**该通配条目**的 token（GitLab 侧走 PRIVATE-TOKEN 头）
+    await openMountRow(page, 'gl wildcard cross');
+    await seeTreeRow(page, 'a.txt');
+    expect(apiCalls.length).toBe(2); // projects + tree（精确计数非恒真）
+    await clickTreeRow(page, 'a.txt');
+    await expect(page.locator('.vv-code-pre')).toContainText('gl wildcard cross body', {
+      timeout: 20_000
+    });
+    const reads = gitlabReadCalls(apiCalls);
+    expect(new Set(reads.map((c) => c.url)).size).toBe(1); // 读只落在目标文件上
+    expect(reads.length).toBeGreaterThanOrEqual(2); // head 探测 + 全量补拉两段读
+    expect(reads.every((c) => c.auth === 'GLT')).toBe(true); // 读请求带通配条目的 PRIVATE-TOKEN
+    // 负断言（判别点）：通配不得误取别的条目——两个干扰条目的 token 均不上请求头
+    expect(apiCalls.some((c) => c.auth === 'OTHERT')).toBe(false);
+    expect(apiCalls.some((c) => c.auth === 'FOREIGN')).toBe(false);
+    expect(apiCalls.every((c) => c.auth === 'GLT')).toBe(true); // 全部请求只带通配条目的 token
   });
 
   test('GITX-47：GitHub 直连网络不可达 → git.github-cors-failure 特征化文案（整段逐字节 + 裸码负断言）', async ({
