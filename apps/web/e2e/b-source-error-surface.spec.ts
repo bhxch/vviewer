@@ -54,6 +54,12 @@ import { waitAppMounted } from './helpers';
  *   boom-subB）→ 两枚徽标同存且各归其主（行 li 归属 + 详情 id 末段 :subA / :subB
  *   互不相同 + 两条留痕内容互不串）→ 只把 subA 切回 200 重新展开 → subA 留痕清、
  *   **subB 留痕仍在**（clearNodeError 按 path 清，不得按 store 连坐清）。
+ * - MMX-20 挂载行行内详情块（探测失败留痕）+「复制详情」钮反馈链：点「测试」探测失败
+ *   → 状态徽标在场 → **点开徽标** → 行内详情块（.vv-error-card--inline，落在
+ *   .vv-mm-item 内，id 段 `vv-mm-probe-detail-`）展开，文本含「挂载「{label}」最近一次
+ *   测试失败：{message}」句式 + 失败 message 原文 → 详情块内「复制详情」钮 →
+ *   文案变「已复制」→ 1.5s 后复原为「复制详情」；负断言：详情块不含目录键形态 /
+ *   有码错误码本体 / 未填槽位。
  *
  * 失败装置（不新造）：复用 `b-mounts-direct-stores.spec.ts` 的 MMX-01 S3-500 mock
  * 形态（**本文件内独立副本——spec 之间不得互相 import**）：让某个直连源的清单
@@ -1094,5 +1100,102 @@ test.describe('b-source-error-surface 源级/节点级错误留痕域', () => {
 
     // ④ 负断言：面板内不留陈旧 error 态行
     await expect(page.locator('.vv-mm-state[data-state="error"]')).toHaveCount(0);
+  });
+
+  /**
+   * MMX-20：挂载行行内详情块（探测失败留痕）+「复制详情」钮反馈链
+   *
+   * 链路（源码核实）：apps/web/src/lib/MountsManager.svelte:741-748（error 态渲染
+   *   `.vv-mm-state-badge` 按钮——可见文本「测试失败」+ aria-label「挂载「{label}」测试失败，
+   *   点击查看详情」+ aria-expanded/aria-controls）、:771-787（行内详情块
+   *   `.vv-error-card--inline`，id = `vv-mm-probe-detail-<recordId>`，落在 `.vv-mm-item`
+   *   内；详情文案走目录键 `mounts.probe.failedDetail` =「挂载「{label}」最近一次测试失败：
+   *   {message}」；actions 段恰一个「复制详情」钮）、:399-403（展开判据记**留痕时刻**
+   *   at——挂载级与树源级「新的失败留痕自动重开」刻意分歧，MMX-21 覆盖）、:435-447
+   *   （复制反馈链：`copyText` → 文案改「已复制」/「复制失败」→ 1.5s 后复原）。
+   *
+   * 与 TSE-05 的分工：TSE-05 钉「状态列常驻」（面板关再开仍在）；本条钉「点开状态徽标
+   *   之后的行内详情块本体」——TSE-05 从未点开状态徽标，挂载级详情块面此前零 e2e 覆盖
+   *   （与树源级 TSE-02/TSE-03 是**不同目录键、不同 DOM 宿主、不同 id 段**）。
+   *
+   * 失败体与错误 message 的来源：探测走 S3 list（`probeRecord` → `probeWith` →
+   *   `store.listChildren('')` → `ensureOk(res,'S3')` → 有码错误 `s3.http-failed`）→
+   *   `codedMessageOf` 求值 `errors.s3.http-failed` =「S3请求失败: HTTP 500{detail}」，
+   *   detail = 错误体采样（「 boom」）→ 落盘 `lastProbe.message` → 详情块 `{message}` 槽。
+   *   故详情块全文 =「挂载「失败桶」最近一次测试失败：S3请求失败: HTTP 500 boom」。
+   */
+  test('MMX-20：挂载行行内详情块（探测失败留痕）+「复制详情」钮反馈链', async ({ page }) => {
+    test.setTimeout(60_000);
+    const mock: S3Mock = {
+      list: () => ({ status: 500, body: 'boom' }),
+      files: {},
+      listUrls: [],
+      getUrls: []
+    };
+    await mockS3(page, MOCK_PORT, mock);
+    await waitAppMounted(page);
+
+    await createFailingMount(page);
+
+    // ① 正向基线（防空断言的锚）：点「测试」→ 探测失败 → 状态列 error 态 + 徽标「测试失败」
+    const row = mountRow(page, MOUNT_LABEL);
+    await row.getByRole('button', { name: '测试', exact: true }).click();
+    await expect(row.locator('.vv-mm-state')).toHaveAttribute('data-state', 'error', { timeout: 20_000 });
+    const badge = row.locator('.vv-mm-state-badge');
+    await expect(badge).toHaveText('测试失败');
+    // 展开触发钮三通道（与树源级同构）：可读名称含挂载名 + 默认收起态
+    await expect(badge).toHaveAttribute('aria-label', new RegExp(MOUNT_LABEL));
+    await expect(badge).toHaveAttribute('aria-expanded', 'false');
+
+    // ② 点状态徽标 → 行内详情块展开（错误卡 inline 变体）
+    await badge.click();
+    const detail = row.locator('.vv-error-card--inline');
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    await expect(badge).toHaveAttribute('aria-expanded', 'true');
+    // 详情块是**挂载行 .vv-mm-item 的后代**（行内展开，不浮层化、不移出宿主行）——
+    // 且与状态徽标同宿主行（`closest('.vv-mm-item')` 内含 `.vv-mm-state-badge`）
+    const hostOk = await detail.evaluate((el) => {
+      const host = el.closest('.vv-mm-item');
+      return host !== null && host.querySelector('.vv-mm-state-badge') !== null;
+    });
+    expect(hostOk).toBe(true);
+    // 徽标 aria-controls 指向详情块 id；id 形态钉死（`vv-mm-probe-detail-<recordId>` 段与
+    // 树源级 `vv-tree-src-detail-` / 节点级 `vv-tree-node-detail-` 三段互不撞）
+    const controls = await badge.getAttribute('aria-controls');
+    const detailId = await detail.getAttribute('id');
+    expect(detailId).not.toBeNull();
+    expect(detailId!.startsWith('vv-mm-probe-detail-')).toBe(true);
+    expect(controls).toBe(detailId);
+
+    // ③ 详情块文本含句式与失败 message 原文（探测失败体逐字节上屏）
+    await expect(detail).toContainText('最近一次测试失败');
+    await expect(detail).toContainText(MOUNT_LABEL);
+    await expect(detail).toContainText('HTTP 500');
+    await expect(detail).toContainText('boom');
+
+    // ④ 「复制详情」钮 → 文案变「已复制」→ 1.5s 后复原为「复制详情」
+    // 动作钮按**类锚**定位（文案过滤定位会在反馈态失配：'复制详情' → '已复制'）；
+    // 挂载级详情块恰一个动作钮（无「重试」——挂载级的重试通道是行内「测试」钮）
+    await expect(detail.locator('.vv-error-action')).toHaveCount(1);
+    const copyBtn = detail.locator('.vv-error-action').first();
+    await expect(copyBtn).toHaveText('复制详情');
+    // 成功路径：hook clipboard.writeText（不依赖浏览器权限授予状态）
+    await installClipboardSpy(page);
+    await copyBtn.click();
+    await expect(copyBtn).toHaveText('已复制');
+    // 复制落点 = 挂载级详情文案（含句式 + 挂载名 + 失败 message 原文）
+    const copied = await copiedTexts(page);
+    expect(copied).toHaveLength(1);
+    expect(copied[0]).toContain('最近一次测试失败');
+    expect(copied[0]).toContain(MOUNT_LABEL);
+    expect(copied[0]).toContain('boom');
+    // 1.5s 后复原（反馈态不留常驻「已复制」）——用 expect 重试表达，不写死 sleep
+    await expect(copyBtn).toHaveText('复制详情', { timeout: 10_000 });
+
+    // ⑤ 负断言：详情块不含裸码形态（目录键形态 / 有码错误码本体）+ 无未填槽位
+    await expect(detail).not.toContainText('mounts.probe.');
+    await expect(detail).not.toContainText('s3.http-failed');
+    await expect(detail).not.toContainText('{message}');
+    await expect(detail).not.toContainText('{label}');
   });
 });
