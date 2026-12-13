@@ -46,6 +46,9 @@ import { waitAppMounted } from './helpers';
  * - MMX-16 prefix 前后斜杠归一（表单输入 /sub/ → 列表前缀与读路径均按 sub/）；
  * - MMX-17 virtual-host 寻址 + IP 型 endpoint → 明确寻址配置错误（请求从未发出，
  *   不误报成「CORS 未配置或网络不可达」）。
+ * - MMX-18 virtual-host 寻址 + **非 IP 型**非法主机名（4 类 endpoint：越界数字段 /
+ *   十六进制段 / 尾点 / 末段数字主机名）→ 二级守卫（URL 解析器判定 new URL(vhost)
+ *   抛错）抛寻址配置错误（请求从未发出；不误报 CORS 文案、不误报 IP 型专属文案）。
  * - MMX-19 WebDAV 直连网络不可达 → dav.cors-failure 特征化文案（探测回显面 +
  *   树源留痕面两处逐字节；**不误报 401 认证失败**、**不出裸码**）。
  *
@@ -65,7 +68,11 @@ import { waitAppMounted } from './helpers';
  *   :818-823（Range 被无视 → 切窗交付）、
  *   :824-836（206 窗不符 → 重取全量切窗）、:559-562（normalizeMountPrefix）、
  *   :603-621（isIpAuthority：IP 型 endpoint 判定——IPv4/IPv6 形态）、
- *   （vhost IP 型 / 截断两形态 T2 起码上行——s3.virtual-host-ip / s3.truncated /
+ *   :602-612（bucketBase 的**两级**守卫：①isIpAuthority 快路径 → s3.virtual-host-ip；
+ *   ②URL 解析器判定（isValidVhostUrl：new URL(vhost) 抛 → s3.virtual-host-invalid——
+ *   越界数字段 / 十六进制段 / 尾点 / 末段数字主机名四类形态，MMX-18 覆盖））、
+ *   （vhost 两形态 / 截断两形态 T2 起码上行——s3.virtual-host-ip /
+ *   s3.virtual-host-invalid / s3.truncated /
  *   s3.pagination-limit 码单源 tree/errors.ts，注入缝已废除）；
  * - packages/vviewer-core/src/tree/directDav.ts:149-158（collectionUrl / resourceUrl）、
  *   :161-171（ensureDavOk：401 → dav.auth-failed 码——T2 码上行）、:201（目录双信号：collection 或尾斜杠）、
@@ -434,6 +441,15 @@ async function expectTreeRow(page: Page, name: string): Promise<void> {
   const drawer = await openDrawerIfNarrow(page);
   await expect(treeRow(page, name)).toBeVisible({ timeout: 20_000 });
   await closeDrawerIfOpened(page, drawer);
+}
+
+/** 树源行定位（.vv-tree-src + 标签**精确**匹配——多源在场时按 label 精确选中，
+ * 避免 hasText 子串误命中别的源行；源行内含错误徽标与行内错误卡详情块）。 */
+function treeSourceRow(page: Page, label: string) {
+  const exact = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  return page.locator('.vv-tree-src').filter({
+    has: page.locator('.vv-tree-src-label', { hasText: exact })
+  });
 }
 
 /** 该源（.vv-tree-src 标签匹配）下的条目行数（页内取数：DOM 邻接读，不依赖 XPath
@@ -1601,6 +1617,98 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
     );
     // 不是 CORS 泛化文案（缺陷本相：误报「CORS 未配置或网络不可达」）
     expect((await statusTexts(page)).some((t) => t.includes('CORS'))).toBe(false);
+  });
+
+  test('MMX-18：S3 virtual-host 非法主机名（4 类 endpoint）→ 寻址配置错误、请求从未发出、非 CORS 文案', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    // 4 类「桶名拼接后不是合法主机名」的 endpoint——全部落到 bucketBase 的**二级
+    // 守卫**（URL 解析器判定：new URL(vhost) 抛错 → s3.virtual-host-invalid）：
+    // 越界数字段 / 十六进制段 / 尾点 / 末段数字主机名。
+    // 一级守卫 isIpAuthority（端点本身是 IP 字面量）对这 4 类恒判 false——它们是
+    // 二级守卫的专属形态（MMX-17 覆盖的是一级守卫的 IP 型，诊断文案不同）。
+    // 覆盖形态数：4 类全跑（表驱动），逐类走「管理页探测面 + 树源错误卡面」双面。
+    const makeMock = (): S3Mock => ({
+      list: () => ({ status: 200, body: S3_LIST_XML }),
+      files: {},
+      listUrls: [],
+      getUrls: [],
+      rangeLog: []
+    });
+    const forms: Array<{ label: string; port: number; authority: string; mock: S3Mock }> = [
+      { label: '越界数字段桶', port: 9135, authority: '999.1.1.1', mock: makeMock() },
+      { label: '十六进制段桶', port: 9136, authority: '0x7f.0.0.1', mock: makeMock() },
+      { label: '尾点主机名桶', port: 9137, authority: '127.0.0.1.', mock: makeMock() },
+      { label: '末段数字主机名桶', port: 9138, authority: 's3.internal.1', mock: makeMock() }
+    ];
+    await installStatusRecorder(page);
+    await installFetchRecorder(page);
+    for (const f of forms) await mockS3(page, f.port, f.mock);
+    await waitAppMounted(page);
+
+    for (const f of forms) {
+      const endpoint = `http://${f.authority}:${f.port}`;
+      // s3.virtual-host-invalid 的 zh 译文逐字节（zh-CN/errors.ts:185）——含
+      // endpoint 与桶名两个占位符的实参形态。
+      const coded = `S3 虚拟主机寻址配置错误：${endpoint}（桶 bkt）——桶名拼接后的地址不合法，请改用路径式寻址`;
+
+      // ---------- 面①：管理页探测回显（表单内「测试连接」） ----------
+      await openMountsPanel(page);
+      await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+      await fillDirectForm(page, {
+        label: f.label,
+        endpoint,
+        bucket: 'bkt',
+        username: 'AK',
+        secret: 'SK',
+        pathStyle: false // virtual-host 寻址（path-style 不勾）
+      });
+      await page.getByRole('button', { name: '测试连接' }).click();
+
+      // 正向基线（防空断言）：探测回显面在场且非空，且逐字节是寻址配置错误
+      const probe = page.locator('.vv-mm-form .vv-mm-probe');
+      await expect(probe).toHaveText(`连接失败：${coded}`, { timeout: 30_000 });
+      // 负断言（判别点①）：不得是 CORS 泛化文案（缺陷本相——请求从未发出，与 CORS 无关）
+      await expect(probe).not.toContainText('CORS');
+      await expect(probe).not.toContainText('网络不可达');
+      // 负断言（判别点②）：不得是一级守卫（IP 型）的专属文案——二级守卫须可区分
+      await expect(probe).not.toContainText('不支持 IP 型 endpoint');
+
+      // ---------- 面②：树源级常驻错误卡（保存 → 打开挂载） ----------
+      await saveForm(page);
+      await page.locator('.vv-mm-item', { hasText: f.label }).getByRole('button', { name: '打开', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
+
+      // 正向基线：源行在场 + 错误徽标在场（徽标是详情块的展开触发钮）
+      await expect.poll(() => treeSourceCount(page, f.label)).toBe(1);
+      const drawer = await openDrawerIfNarrow(page);
+      const srcRow = treeSourceRow(page, f.label);
+      await expect(srcRow.locator('.vv-tree-src-badge')).toHaveCount(1);
+      await srcRow.locator('.vv-tree-src-badge').click();
+      const detail = srcRow.locator('.vv-error-detail');
+      await expect(detail).toHaveText(`来源 ${f.label} 加载失败：${coded}`, { timeout: 30_000 });
+      // 负断言（判别点①/② 同款，两面各自独立成立）
+      await expect(detail).not.toContainText('CORS');
+      await expect(detail).not.toContainText('网络不可达');
+      await expect(detail).not.toContainText('不支持 IP 型 endpoint');
+      await closeDrawerIfOpened(page, drawer);
+      // 失败隔离：源行仍在、该源下无任何子行（空列表而非非空目录假象）
+      await expect.poll(() => sourceChildRowCount(page, f.label)).toBe(0);
+      // 状态栏通道（4s 一次性提示 → 录制器读历史）
+      await expectStatusSeen(page, `来源 ${f.label} 加载失败：${coded}`);
+
+      // ---------- 请求从未发出 ----------
+      // ① mock 侧零 list 请求（构造阶段抛错 → 请求根本没发出去）
+      expect(f.mock.listUrls.length, `实际 list 请求：${JSON.stringify(f.mock.listUrls)}`).toBe(0);
+      // ② 应用未构造出 vhost 形态 URL（fetch 构造 URL 录制器：连 fetch 入口都没走到）
+      const urls = await fetchUrls(page);
+      expect(
+        urls.some((u) => u.includes(`bkt.${f.authority}`)),
+        `实际 fetch URL：${JSON.stringify(urls)}`
+      ).toBe(false);
+    }
   });
 
   test('MMX-19：WebDAV 直连网络不可达 → dav.cors-failure 特征化文案（不误报 401、不出裸码）', async ({

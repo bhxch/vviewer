@@ -26,11 +26,13 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
     `/api/mounts` DELETE + `root=2`，非直连记录面）；
   - `b-git-remote-mounts.spec.ts` GIT-01~06 —— Git 直连族（GIT-06 是 git 记录的
     删除链，与本域 MMX-09 的 DAV 直连记录删除链不同族）。
-- 本域覆盖的空白面（18 个场景编号 / 22 个 test）：失败/重试链、双基址形态、prefix
+- 本域覆盖的空白面（19 个场景编号 / 23 个 test）：失败/重试链、双基址形态、prefix
   语义、三族错误文案、prefix 变更清理、prefix 变更时的旧实例释放、分页页数上限、
   无续传 token 形态、DAV 直连记录删除链、S3 越层防御、S3 read 的 Range 两分支、
   DAV 目录双信号判定、刷新面的重列范围、畸形响应的报错/静默两形态、prefix 归一、
   virtual-host 寻址遇 IP 型 endpoint 的寻址配置错误（请求从未发出）、
+  **virtual-host 寻址遇非 IP 型非法主机名（4 类 endpoint）的二级守卫文案**
+  （`s3.virtual-host-invalid`——与一级守卫的 IP 型文案、CORS 泛化文案三者可区分）、
   **DAV 直连网络不可达面的特征化文案**（`dav.cors-failure`——与 401 认证失败面
   逐字节可区分）。
 
@@ -44,7 +46,7 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
 | DAV 错误文案 | `directDav.ts:161-171`（`ensureDavOk`：401 附 `davAuthHintText()`） |
 | DAV 网络不可达文案 | `directDav.ts:182`（`request` → `rawFetch(url, …, davError('dav.cors-failure'))`——域码由调用方传入）、`directS3.ts:515-537`（`rawFetch`：fetch 抛 TypeError（网络不可达 / CORS 未配置的特征）→ 抛传入的域码错误对象；超时另走 `s3.direct-timeout`，取消原样透传）、`apps/web/src/lib/i18n/catalogs/zh-CN/errors.ts`（`errors.dav.cors-failure` = `WebDAV 直连失败：服务器 CORS 未配置或网络不可达`）、`apps/web/src/lib/codedErrors.ts`（`codedMessageOf`：有码错误 → `errors.<code>` 目录值求值） |
 | 基址形态 | `directS3.ts`（`bucketBase`：path-style `${endpoint}/${bucket}`；virtual-host `${scheme}://${bucket}.${authority}`，无尾 `/`；**virtual-host + 拼不出合法主机名的 endpoint 在此提前抛错**——D-6 两级判据：IP 快路径 + URL 解析器判定）、`isIpAuthority`（IP 型 endpoint 判定，IPv4 四段点分 / IPv6 方括号或裸形态）、`isValidVhostUrl`（URL 解析器口径的主机名合法性判定） |
-| 寻址配置错误文案 | `directS3.ts`（`setS3VirtualHostIpText` / `setS3VirtualHostInvalidText` 两个注入缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts`（`mounts.err.s3VirtualHostIp` / `mounts.err.s3VirtualHostInvalid`） |
+| 寻址配置错误文案 | `packages/vviewer-core/src/tree/errors.ts`（码单源 `S3_ERROR_CODES`：`s3.virtual-host-ip` / `s3.virtual-host-invalid`——**注入缝已废除**，码上行后由消费面按码求目录值）、`apps/web/src/lib/codedErrors.ts`（`codedMessageOf`：有码错误 → `errors.<code>` 目录值求值，键缺回落原 message）、`apps/web/src/lib/i18n/catalogs/zh-CN/errors.ts:184-185`（`errors.s3.virtual-host-ip` = `S3 虚拟主机寻址不支持 IP 型 endpoint：{endpoint}（桶 {bucket}）——请改用路径式寻址` / `errors.s3.virtual-host-invalid` = `S3 虚拟主机寻址配置错误：{endpoint}（桶 {bucket}）——桶名拼接后的地址不合法，请改用路径式寻址`） |
 | 截断两形态文案 | `directS3.ts:125-144`（`setS3TruncatedText` 缝 + 包内英文缺省）、`:146-162`（`setS3PaginationLimitText` 缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts:70-73`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:186-187`（`mounts.err.s3Truncated` / `mounts.err.s3PaginationLimit`） |
 | prefix 语义 | `directS3.ts:732-741`（`objectKey` / `listPrefixOf`，挂载前缀回补）、`directDav.ts:149-158`（`collectionUrl` / `resourceUrl`） |
 | storeId 身份 | `directS3.ts:570-573`（`s3DirectStoreId`：endpoint/bucket/prefix/pathStyle 入 hash，不含凭据与 label）、`directDav.ts:124-127`（`davDirectStoreId`：endpoint/prefix） |
@@ -88,6 +90,7 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
 | MMX-15/DAV | mock PROPFIND 返回畸形 XML | 保存 → 「打开」 | **静默**：源行在场、条目组空、无失败提示、无错误卡（与 S3 侧解析失败面对照） |
 | MMX-16 | 表单 prefix 填 `/sub/`（带首尾斜杠） | 保存 → 「打开」 → 点文件 | 列表前缀参数归一为 `sub/`；读路径按归一后前缀回补（`/sub/a.txt`，不出现 `/sub//a.txt` 形态） |
 | MMX-17 | S3 表单 path-style **不勾**（virtual-host 寻址）+ endpoint 为 IP 型 `http://127.0.0.1:9134` | 保存 → 「打开」 | 状态栏出现 `来源 IP桶 加载失败：S3 虚拟主机寻址不支持 IP 型 endpoint：http://127.0.0.1:9134（桶 bkt）——请改用路径式寻址`（寻址配置错误，**非** CORS 泛化文案）；源行仍在、该源下无任何子行；**list 请求计数恰 0**（请求从未发出——`bucketBase` 构造 URL 阶段即抛错）；应用未构造出 `bkt.127.0.0.1` 形态 URL |
+| MMX-18 | S3 表单 path-style **不勾**（virtual-host 寻址）+ endpoint 为 4 类**非 IP 型**非法主机名（越界数字段 `http://999.1.1.1:9135` / 十六进制段 `http://0x7f.0.0.1:9136` / 尾点 `http://127.0.0.1.:9137` / 末段数字主机名 `http://s3.internal.1:9138`） | 表单「测试连接」→ 保存 → 「打开」（逐类跑，**共 4 类**） | 探测回显面逐字节 `连接失败：S3 虚拟主机寻址配置错误：http://999.1.1.1:9135（桶 bkt）——桶名拼接后的地址不合法，请改用路径式寻址`（`s3.virtual-host-invalid` 的 zh 译文——**二级守卫**专属文案）；树面同款（状态栏一次性提示 + 源级常驻留痕逐字节同文案）；**不含** `CORS` / `网络不可达`（负断言·判别点①）；**不含** `不支持 IP 型 endpoint`（负断言·判别点②——与 MMX-17 的一级守卫逐字节可区分）；源行仍在、该源下无任何子行；**list 请求计数恰 0** 且应用未构造出 `bkt.<authority>` 形态 URL（请求从未发出） |
 | MMX-19 | endpoint 指向**网络不可达**的 WebDAV 主机（`http://dav-cors-fail.test/dav`，请求经 route.abort 打断——网络层失败特征，与 `b-git-remote-mounts` GIT-04b 的 gitlab CORS 失败面同款装置） | WebDAV 表单 → 「测试连接」 → 保存 → 「打开」 | 探测回显逐字节 `连接失败：WebDAV 直连失败：服务器 CORS 未配置或网络不可达`（`dav.cors-failure` 的 zh 译文，**网络层不可达 / CORS 未配置**的特征化文案）；**不含** `401` 与 `认证失败`（不误报成 `dav.auth-failed` 面）；**不含**裸码 `dav.cors-failure` / 目录键形态 `errors.dav.cors-failure`；树面同款文案：状态栏 `来源 dav 不可达 加载失败：WebDAV 直连失败：服务器 CORS 未配置或网络不可达` + 源级常驻留痕（点徽标展开的行内详情块逐字节同文案、同样不含 401/裸码）；源行仍在、该源下无任何子行 |
 
 ## 3. 验收行为
@@ -184,6 +187,33 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
   错误」）。两级均在构造阶段抛 → 请求从未发出（list 请求计数 0、无 CORS 字样）。
   core 单测锚见 `packages/vviewer-core/test/directS3.test.ts`「virtual-host + 非 IP
   但拼不出合法主机的 endpoint」组（四形态逐个断言 + fetch 零调用）。
+- **MMX-18 二级守卫（URL 解析器判定）的黑盒覆盖**：MMX-17 只钉一级守卫
+  （`isIpAuthority` 快路径 → `s3.virtual-host-ip`）——**一级守卫判 false 的形态**
+  （越界数字段 `999.1.1.1` / 十六进制段 `0x7f.0.0.1` / 尾点 `127.0.0.1.` /
+  末段数字主机名 `s3.internal.1`）此前仍会落到 TypeError → CORS 泛化文案
+  （D-6 要消除的误导原样留存）。现 `bucketBase()` 的第二级判据用 **URL 解析器
+  本身**（`isValidVhostUrl`：`new URL(vhost)` 抛 → `s3.virtual-host-invalid`）——
+  判据取解析器而非手写 IP 正则（正则窄于真实失效条件）。
+  覆盖形态数：**4 类全跑**（表驱动，逐类走「管理页探测面 + 树源错误卡面」双面）。
+  判据五条（负断言前必先立正向基线——错误面在场且非空，防「面根本没渲染」让
+  负断言恒真）：
+  ①**探测回显面**（`.vv-mm-form .vv-mm-probe`）逐字节 =
+  `连接失败：S3 虚拟主机寻址配置错误：{endpoint}（桶 bkt）——桶名拼接后的地址不合法，请改用路径式寻址`
+  （`errors.s3.virtual-host-invalid` 的 zh 译文；含 endpoint 与桶名两个占位符实参）；
+  ②**树面同款**：状态栏一次性提示（录制器读历史）+ 源级**常驻留痕**
+  （点 `.vv-tree-src-badge` 展开的行内详情块 `.vv-error-card--inline .vv-error-detail`）
+  逐字节 = `来源 {label} 加载失败：{同上译文}`——两条错误面分属两条消费链
+  （管理页 `mountsManager.ts` 的 `codedMessageOf` / 树面 `FileTree.svelte` 的
+  `codedMessageOf`），判别点两面各立一次；
+  ③**负断言·判别点①**：两面均**不含** `CORS`、**不含** `网络不可达`
+  （缺陷本相——请求从未发出，与 CORS 无关；`s3.cors-failure` 的 zh 译文为
+  `S3 直连失败：bucket CORS 未配置或网络不可达`）；
+  ④**负断言·判别点②**：两面均**不含** `不支持 IP 型 endpoint`
+  （`s3.virtual-host-ip` 的专属文案——二级守卫须与一级守卫逐字节可区分）；
+  ⑤**请求从未发出**：mock 侧 **list 请求计数恰 0**（构造阶段抛错）+ 应用
+  **未构造出** `bkt.{authority}` 形态 URL（fetch 构造 URL 录制器——连 fetch 入口
+  都没走到；vhost URL 串一旦被构造即说明提前抛错被绕过）。
+  附：源行仍在、该源下无任何子行（失败隔离：空列表而非非空目录假象）。
 - **MMX-19 DAV 网络不可达面的特征化文案**：`directDav.ts:182` 把域码
   `dav.cors-failure` 交给 `rawFetch`——`rawFetch`（`directS3.ts:515-537`）在 fetch
   抛 **TypeError**（网络层不可达 / CORS 未配置的特征）时抛该码错误，与
@@ -283,7 +313,7 @@ core 包内英文缺省供独立消费。
 | 外网依赖 | **零**。全部 S3/DAV 目标经 `page.route` 按端口谓词 mock（`127.0.0.1:9111~9134` 与主机名 `s3.mmx.test:9112` / `bkt.s3.mmx.test:9112`）；主机名形态不解析 DNS（route 在网络栈前拦截）；MMX-19 的不可达目标 `dav-cors-fail.test` 同样以 route 拦截 + `route.abort()` 造网络层失败 |
 | SW | **不 block**（沿用 `b-mounts-manager` / `b-mounts-deep` 口径）：本域 mock 目标是 `127.0.0.1:91xx` 与 `*.mmx.test`，不在 SW 运行时缓存路由表内（`apps/web/vite.config.ts` 的 runtimeCaching 只覆盖 grammars wasm / jsdelivr npm / file-viewer 资产等窄模式），请求不经 SW 缓存路由，`page.route` 可见；既有 `b-mounts-manager` MM-06/MM-07 同款形态已实证 |
 | 桌面跳过 | 无（双 project 均跑；本域无桌面专属断言面） |
-| 用例时限 | MMX-01/02/03(S3,DAV)/04/05/05长体/06/08/09/10/11/12(两子情形)/13/14/15(S3,DAV)/16/17/19 `test.setTimeout(60_000)`；**MMX-07 `test.setTimeout(180_000)`**（1000 次串行 ListObjectsV2，每次含 SigV4 异步签名 `signedFetch`——比 GITX-03 的纯 GET 更重，与 GITX-03 对齐取 180s）；状态栏轮询上限 150s |
+| 用例时限 | MMX-01/02/03(S3,DAV)/04/05/05长体/06/08/09/10/11/12(两子情形)/13/14/15(S3,DAV)/16/17/19 `test.setTimeout(60_000)`；**MMX-07 / MMX-18 `test.setTimeout(180_000)`**（MMX-07：1000 次串行 ListObjectsV2，每次含 SigV4 异步签名 `signedFetch`——比 GITX-03 的纯 GET 更重，与 GITX-03 对齐取 180s；MMX-18：4 类形态表驱动，每类走「探测面 + 树面」双轮面板交互，60s 不足）；状态栏轮询上限 150s |
 
 ### 4.2 数据清单
 
@@ -304,9 +334,10 @@ core 包内英文缺省供独立消费。
 | 对象实体 | `const aDirect = 1;\n`(19B) / `const aPrefixed = 1;\n`(21B) / `const davPrefixed = 1;\n`(23B) / `const davDeleted = 1;\n`(22B) / `const davStillThere = 2;\n`(25B) / `const aOld = 1;\n`(18B) / `const aNew = 1;\n`(18B) / `HEAD-TAIL`(9B，Range 两分支的哨兵体) | MMX-01/03/06/09/10/12/16 |
 | 直连挂载表单字段 | `#vv-mm-backend`(select: s3/webdav/github/gitlab) / `#vv-mm-label` / `#vv-mm-endpoint` / `#vv-mm-bucket`（仅 S3） / `#vv-mm-pathstyle`（checkbox，仅 S3，缺省 true） / `#vv-mm-prefix` / `#vv-mm-username` / `#vv-mm-secret` | 全部场景 |
 | IP 型 endpoint 挂载 | endpoint `http://127.0.0.1:9134` + bucket `bkt` + **path-style 不勾**（virtual-host 寻址）——mock 装置在位但**预期零请求**（提前抛错面） | MMX-17 |
+| 非 IP 型非法主机名 endpoint（4 类） | `http://999.1.1.1:9135`（越界数字段）/ `http://0x7f.0.0.1:9136`（十六进制段）/ `http://127.0.0.1.:9137`（尾点）/ `http://s3.internal.1:9138`（末段数字主机名）+ bucket `bkt` + **path-style 不勾**——每个端口各挂一只 mock 装置但**预期零请求**（二级守卫提前抛错面） | MMX-18 |
 | 不可达 WebDAV 挂载 | endpoint `http://dav-cors-fail.test/dav`（**无端口、无真实服务**）+ username/secret 任意值——`page.route` 匹配该主机后 `route.abort()`（请求从未成功过 → fetch TypeError → `dav.cors-failure`）；主机名不解析 DNS，拦截发生在网络栈之前 | MMX-19 |
 | IndexedDB 装置 | 直读 `mounts` store（`getAll`）与 kv `workspaces` 快照（`get('workspaces')`）；库打开走免版本 open + 五 store 幂等补建（产品建库异步，先到的读需自带补建，否则 `transaction('mounts')` 抛 NotFoundError） | MMX-02、MMX-06、MMX-09、MMX-10 |
-| 页内录制器 | 状态条历史（MutationObserver 采 `.vv-statusbar` 文本变化）；fetch 构造 URL（包裹 `window.fetch` 记录入参） | MMX-01/02/07/08/10/15/17 |
+| 页内录制器 | 状态条历史（MutationObserver 采 `.vv-statusbar` 文本变化）；fetch 构造 URL（包裹 `window.fetch` 记录入参） | MMX-01/02/07/08/10/15/17/18 |
 
 ### 4.3 mock 纪律
 
