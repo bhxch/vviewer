@@ -48,6 +48,10 @@ import { goodPng } from './png-fixture';
  *   译文面——状态行载体；码上行后未接翻译缝即落裸码字面）
  * - I18N-19 en locale 归档加密条目读取失败卡无汉字（errors.archive.entry-encrypted
  *   译文面——归档域码；码未接翻译缝时 detail 落码本体 ASCII，「无汉字」抓不到）
+ * - I18N-23 en locale 挂载面板探测面 + 行内详情块 + 复制钮无汉字（mounts.probe.* 族
+ *   ——直连挂载行「测试」探测失败的三承载面：回显 .vv-mm-probe（role=status）、
+ *   常驻状态徽标 .vv-mm-state-badge、行内详情块 .vv-error-card--inline 及其复制钮
+ *   .vv-error-action）
  *
  * I18N-11..17 的「无汉字」判据同 06/07/08：`\p{Han}` 负断言 helper（cjkLines 显示面
  * + cjkAttrLines 属性面）复用不重写；每个新面先实开对应 UI 态（样例文件/页内构造
@@ -212,6 +216,47 @@ async function openDirMany(
 async function mockExternalHost(page: Page, host: string): Promise<void> {
   await page.route(`**${host}/**`, (route) => route.fulfill({ status: 200, body: '' }));
 }
+
+/**
+ * S3 mock（域内副本自备——spec 之间不得互相 import，eslint no-restricted-imports
+ * 拦 spec 文件通配）：I18N-23 直连挂载「测试」探测的**失败载体**——ListObjectsV2
+ * 恒 500。
+ *
+ * 形态与源级错误面域的 S3 mock 同款（跨源 CORS 头 + OPTIONS 预检放行；页面 origin
+ * :4173 → mock 端口跨域 fetch，SigV4 带 authorization/x-amz-* 头触发预检），
+ * 差异是本域只需「恒失败」一种形态（不切成功/失败开关）。
+ */
+const S3_MOCK_CORS_HEADERS: Record<string, string> = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization,content-type,depth,x-amz-content-sha256,x-amz-date,range',
+  'access-control-allow-methods': 'GET,POST,DELETE,PROPFIND,OPTIONS',
+  'access-control-expose-headers': 'content-range,content-length,etag'
+};
+
+/** S3 mock 端口（与仓内既有 e2e mock 端口不撞）。 */
+const S3_MOCK_PORT = 9163;
+
+/** S3 mock：所有请求恒 500（body 'boom'）→ 直连探测必失败，且失败体可断言。 */
+async function mockS3AlwaysFailing(page: Page, port: number): Promise<void> {
+  await page.route(
+    (url) => url.port === String(port),
+    (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') {
+        return void route.fulfill({ status: 200, headers: S3_MOCK_CORS_HEADERS, body: '' });
+      }
+      return void route.fulfill({
+        status: 500,
+        headers: { ...S3_MOCK_CORS_HEADERS, 'content-type': 'application/xml' },
+        body: 'boom'
+      });
+    }
+  );
+}
+
+/** 直连挂载的显示名（ASCII——挂载名是**数据值**，但它进详情句式与徽标 aria-label，
+ *  故取 ASCII 以便「零汉字」判据只落文案面、不被数据值污染）。 */
+const I18N_MOUNT_LABEL = 'FailBucket';
 
 /**
  * 设置中心的**未扫组**登记（显式登记，非白名单糊弄——见域文档
@@ -1160,5 +1205,118 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     expect(await cjkLines(status, [], '全局搜索状态行'), '全局搜索状态行含汉字').toEqual([]);
     // 错误路径清空上轮结果（matches 归零 → 结果区不渲染），旧命中不留屏
     await expect(panel.locator('.vv-gsearch-results')).toHaveCount(0);
+  });
+
+  /**
+   * I18N-23：en locale 挂载面板探测面 + 行内详情块 + 复制钮无汉字（mounts.probe.* 族）
+   *
+   * 链路（源码核实，逐环）：
+   * 1. **探测**：直连挂载行「测试」→ MountsManager.svelte 的 testRow → probeRecord
+   *    （mountsManager.ts）→ probeWith → core 直连 S3 store 的 ListObjectsV2 → 本域
+   *    mock 恒 500 → 有码错误 `s3.http-failed` → codedMessageOf 求
+   *    `errors.s3.http-failed` 目录值（en = '{label} request failed: HTTP {status}{detail}'）。
+   * 2. **探测回显面**：`.vv-mm-probe`（role=status）——formatProbeResult → 目录键
+   *    `mounts.probe.fail`（en = 'Connection failed: {error}'）。
+   * 3. **常驻留痕**：persistRowProbe → saveDirectMountProbe → 记录面 lastProbe.ok===false
+   *    → 直连行状态列 error 态 → `.vv-mm-state-badge`（可见文本 `mounts.state.probeFailed`
+   *    = 'Test failed'；aria-label `mounts.state.probeFailedAria`）。
+   * 4. **行内详情块**：点状态徽标 → `.vv-error-card--inline`（落在 `.vv-mm-item` 内），
+   *    detail 面 = `mounts.probe.failedDetail`（en = 'Mount "{label}" failed its latest
+   *    test: {message}'），复制钮 `.vv-error-action` = `mounts.probe.detailCopy`
+   *    （en = 'Copy details'）。
+   *
+   * 与 MMX-20（zh 侧同面 + 复制钮「已复制 / 复制失败」反馈链）分工：本用例只断 en 侧
+   * **零汉字 + 逐字节 + 裸码不上屏**；复制钮的 1.5s 反馈态属 MMX-20 职责，此处不断
+   * （同一断言面不在两个用例重复断言）。
+   */
+  test('I18N-23：en locale 挂载面板探测面 + 行内详情块 + 复制钮无汉字（mounts.probe.* 族）', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    // 探测失败载体：S3 mock 恒 500（域内副本自备，不跨文件 import）
+    await mockS3AlwaysFailing(page, S3_MOCK_PORT);
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 挂载面板（融合菜单「Mounts」条目——aria-label 取 en 目录值 tabs.menu.mounts）
+    await openMenu(page);
+    await page.locator(`${MENU_POP} button[aria-label="Mounts"]`).click();
+    const panel = page.locator('.vv-mounts-manager');
+    await expect(panel).toBeVisible();
+
+    // 建一条直连 S3 挂载（端点指向 mock → 清单请求恒 500 → 行内「测试」探测必失败）
+    await panel.locator('.vv-mm-add').click();
+    await page.locator('#vv-mm-backend').selectOption('s3');
+    await page.locator('#vv-mm-label').fill(I18N_MOUNT_LABEL);
+    await page.locator('#vv-mm-endpoint').fill(`http://127.0.0.1:${S3_MOCK_PORT}`);
+    await page.locator('#vv-mm-bucket').fill('bkt');
+    await page.locator('#vv-mm-username').fill('AK');
+    await page.locator('#vv-mm-secret').fill('SK');
+    await panel
+      .locator('.vv-mm-form', { has: page.locator('#vv-mm-label') })
+      .locator('button[type="submit"]')
+      .click();
+    await expect(page.locator('.vv-mm-form')).toHaveCount(0);
+
+    const row = page.locator('.vv-mm-item', { hasText: I18N_MOUNT_LABEL });
+    await expect(row).toBeVisible({ timeout: 20_000 });
+
+    // 行内「测试」→ 探测失败（en 侧回显 + 常驻 error 态状态徽标）
+    await row.locator('.vv-mm-actions').getByRole('button', { name: 'Test', exact: true }).click();
+
+    // ① 正向基线（防空断言）：探测回显面在场且非空——否则「零汉字」在空扫描面上恒真
+    const probe = row.locator('.vv-mm-probe');
+    await expect(probe).toBeVisible({ timeout: 30_000 });
+    await expect(probe).not.toBeEmpty();
+    await expect(probe).toHaveAttribute('role', 'status');
+    // 逐字节：回显句式取 en 目录值（mounts.probe.fail = 'Connection failed: {error}'；
+    // {error} = errors.s3.http-failed 的 en 译文 '{label} request failed: HTTP {status}{detail}'）
+    await expect(probe).toContainText('Connection failed: S3 request failed: HTTP 500');
+
+    // ② 探测失败态：常驻状态徽标——可见文本逐字节取 en 目录值（mounts.state.probeFailed
+    //    = 'Test failed'）；aria-label 逐字节取 en 目录值（mounts.state.probeFailedAria
+    //    = 'Mount "{label}": Test failed, click for details'——a11y 基线 A6：
+    //    可见文本 ⊂ 可访问名）；默认收起态
+    const badge = row.locator('.vv-mm-state-badge');
+    await expect(badge).toBeVisible({ timeout: 20_000 });
+    await expect(row.locator('.vv-mm-state')).toHaveAttribute('data-state', 'error');
+    await expect(badge).toHaveText('Test failed');
+    await expect(badge).toHaveAttribute(
+      'aria-label',
+      `Mount "${I18N_MOUNT_LABEL}": Test failed, click for details`
+    );
+    await expect(badge).toHaveAttribute('aria-expanded', 'false');
+
+    // ③ 行内详情块（点状态徽标展开）：句式逐字节 + 复制钮 label 逐字节
+    await badge.click();
+    const detail = row.locator('.vv-error-card--inline');
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    await expect(badge).toHaveAttribute('aria-expanded', 'true');
+    // 详情块落在 .vv-mm-item 内（行内常驻面，非浮层）
+    const insideRow = await detail.evaluate(
+      (el) => el.parentElement?.classList.contains('vv-mm-item') ?? false
+    );
+    expect(insideRow).toBe(true);
+    const detailText = detail.locator('.vv-error-detail');
+    await expect(detailText).not.toBeEmpty();
+    await expect(detailText).toContainText(
+      `Mount "${I18N_MOUNT_LABEL}" failed its latest test: S3 request failed: HTTP 500`
+    );
+    const copyBtn = detail.locator('.vv-error-action');
+    await expect(copyBtn).toHaveCount(1);
+    await expect(copyBtn).toHaveText('Copy details');
+
+    // ④ 零汉字：显示面（回显 + 详情块）+ 属性面（徽标 aria-label / 挂载名 title）双扫描
+    expect(await cjkLines(probe, [], '挂载探测回显面'), '挂载探测回显面含汉字').toEqual([]);
+    expect(await cjkLines(detail, [], '挂载行内详情块'), '挂载行内详情块含汉字').toEqual([]);
+    expect(await cjkAttrLines(row, '挂载行属性面'), '挂载行属性面含汉字').toEqual([]);
+
+    // ⑤ 负断言：裸码不得上屏（码上行后未接翻译缝即落码本体 ASCII——「无汉字」抓不到，
+    //    只有本条能钉住）；键形态与码本体均不上屏
+    const rowText = await row.innerText();
+    expect(rowText, '挂载行漏出 s3.http-failed 码本体').not.toContain('s3.http-failed');
+    expect(rowText, '挂载行漏出 errors.* 键形态').not.toContain('errors.s3.');
+    expect(rowText, '挂载行漏出 mounts.probe.* 键形态').not.toContain('mounts.probe.');
+    expect(rowText, '挂载行漏出 mounts.state.* 键形态').not.toContain('mounts.state.');
   });
 });

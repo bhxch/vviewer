@@ -1,4 +1,4 @@
-# i18n 语言与 chrome 面域（语言切换管线 + en locale 无汉字扫描）— e2e 场景（I18N-01~21）
+# i18n 语言与 chrome 面域（语言切换管线 + en locale 无汉字扫描）— e2e 场景（I18N-01~23）
 
 ## 1. 目的与来源
 
@@ -17,6 +17,12 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 **I18N-18**——主题导入失败清单的 en 译文面
 （`errors.highlight.theme-type-invalid` 码译文；失败清单落 note 的 **title 属性**载体，
 可见文本只给「已导入 N 个，失败 M 个」计数——故「无汉字」判据走属性面）。
+**I18N-23**——挂载面板**探测面**的 en 译文面（`mounts.probe.*` 族 + `mounts.state.probeFailed*`）：
+直连挂载行「测试」探测失败后的三承载面——回显 `.vv-mm-probe`（role=status）、
+常驻状态徽标 `.vv-mm-state-badge`（可见文本 + aria-label）、行内详情块
+`.vv-error-card--inline` 及其复制钮 `.vv-error-action`；载体 = 域内 S3 mock 恒 500
+（探测失败），判定 = 逐字节 en 目录值 + 显示面/属性面双扫描零汉字 + 裸码不上屏
+（明细见 §3.8）。
 
 - 来源 spec/plan：spec
   `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.4
@@ -63,8 +69,10 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 
 公共环境：default 套件（vite preview :4173）；断言面 = 设置中心节 DOM / 融合菜单浮层 DOM /
 tab 管理面板 DOM / 错误卡 DOM / hex·pdf·xlsx·pptx·jsonl·html·diagram·markdown·灯箱渲染器
-DOM（I18N-11..15）+ code 超限提示条（I18N-17）+ av 错误卡（I18N-16）——本域 L1 收官批扩面；**零外网**（失败渲染载体为
-页内构造的字节；I18N-15 外域域名走 route mock 回空体、I18N-10 断外网）。
+DOM（I18N-11..15）+ code 超限提示条（I18N-17）+ av 错误卡（I18N-16）+ 挂载面板探测面
+（I18N-23）——本域 L1 收官批扩面；**零外网**（失败渲染载体为
+页内构造的字节；I18N-15 外域域名走 route mock 回空体、I18N-10 断外网、I18N-23 的 S3 mock
+走 route 拦截恒 500）。
 
 | 编号 | 前置 | 步骤 | 期望 |
 | --- | --- | --- | --- |
@@ -88,6 +96,7 @@ DOM（I18N-11..15）+ code 超限提示条（I18N-17）+ av 错误卡（I18N-16�
 | I18N-21 | 切 en | 同 I18N-08 载体（截断 SVG → `sanitizeSvg` 解析失败 → dispatcher 级错误卡） | ① `.vv-error-card` 可见 + `.vv-error-actions` 在场 + **动作钮恰三支**（防空断言：动作面为空则「无汉字」恒真）；② 三钮逐字节 `Retry` / `Open as plain text` / `Open as hex`（en 目录 `errors.card.retry` / `errors.card.openAsPlainText` / `errors.card.openAsHex`）；③ detail 含 `SVG parsing failed`（有码 `media.svg-parse-failed` 经 `errors.media.svg-parse-failed` 求值——正断译文在场）；④ 卡面不含裸码（`errors.card.*` 键形态与 `media.svg-parse-failed` 码本体均不上屏）；⑤ 整卡零汉字 |
 | I18N-18 | 切 en（切完**重开面板**——组名是挂载期取值，组定位走 `data-gid="appearance"` 稳定标识符） | 设置中心「外观」组 → 颜色主题 file input（`accept=".json,.vsix"`）导入内存构造的非法主题 JSON（`type='neon'`，name/colors 合法 → 失败点唯一落在 type 白名单） | ① `.vv-settings-note` 可见 + 可见文本逐字节 `Imported 0, 1 failed`（en 目录 `settings.appearance.importedPartial`）；② 失败清单落 note 的 **title 属性**，逐字节含 `type must be dark/light/hc-black/hc-light, got neon`（en 目录 `errors.highlight.theme-type-invalid`；前缀 `neon.json: ` = 文件名）；③ 标题与可见文本均不含裸码 `highlight.theme-type-invalid`；④ 外观组**属性面**（placeholder/aria-label/title）零汉字 |
 | I18N-20 | 切 en（无服务器 → 全局搜索走**纯前端 grep 通道**；焦点须不在输入域——AppShell 键位分派在 `inField` 判定之后） | 注入含 `.txt` 的本地文件夹（core 的文本扩展名白名单含 txt → grep 本地扫描真读到文件行）→ `Ctrl+Shift+F` 开全局搜索面板 → 正则开关（按钮字面量 `.*` 非翻译锚）→ 查询填非法正则 `[` | ① **正向基线**（防空）：合法查询 `i18nneedle` 出结果分组恰 1 条且路径逐字节 `notes.txt`——证明夹具真被 grep 扫到（否则「报错」可能只是「没扫到文件」）；② 正则开关 `title` 逐字节 `Regular expression`（en 目录 `search.regexTitle`）+ 大小写开关 `title` 逐字节 `Match case`，aria-pressed `false`→`true` 且大小写开关不受影响（钉死「点的确是正则开关」）；③ 状态行 `.vv-gsearch-status` 逐字节含 `Invalid regular expression: [`（en 目录 `errors.search.invalid-regex` = `Invalid regular expression: {query}`，{query} 代入用户原始输入）；④ 状态行文本非空（防空：扫描面为空则「无汉字」恒真）；⑤ 状态行不含裸码 `search.invalid-regex`（码上行后未接翻译缝即为此 ASCII 裸码形态——**「无汉字」断言抓不到，只有本条能钉住**）；⑥ 与 `No results`（`search.noResults` 的 en 值）互斥；⑦ 状态行**显示面零汉字**；⑧ 错误路径清空上轮结果（旧命中不留屏） |
+| I18N-23 | 切 en（挂载面板的组名/按钮文案亦随 locale 变——面板本身是挂载期挂载的组件，切 en 后**重开面板**即见英文） | 融合菜单「Mounts」条目开挂载面板 → 新增直连 S3 挂载（端点指向**域内 S3 mock**（端口 9163，ListObjectsV2 恒 500）→ 保存）→ 行内「测试」→ 探测失败 | ① **正向基线**（防空）：`.vv-mm-probe`（role=status）在场且非空；② 回显逐字节含 `Connection failed: S3 request failed: HTTP 500`（en 目录 `mounts.probe.fail` = `Connection failed: {error}`；`{error}` = `errors.s3.http-failed` 的 en 译文 `{label} request failed: HTTP {status}{detail}`）；③ 常驻状态徽标 `.vv-mm-state-badge` 可见文本逐字节 `Test failed`（en 目录 `mounts.state.probeFailed`）+ aria-label 逐字节 `Mount "FailBucket": Test failed, click for details`（en 目录 `mounts.state.probeFailedAria`——a11y 基线 A6：可见文本 ⊂ 可访问名）+ 默认收起态 `aria-expanded="false"`；④ 点徽标 → 行内详情块 `.vv-error-card--inline` 展开（落在 `.vv-mm-item` 内，非浮层）+ `aria-expanded="true"`；⑤ 详情句式逐字节 `Mount "FailBucket" failed its latest test: S3 request failed: HTTP 500`（en 目录 `mounts.probe.failedDetail`）；⑥ 复制钮 `.vv-error-action` 恰一支且逐字节 `Copy details`（en 目录 `mounts.probe.detailCopy`）；⑦ **零汉字**：回显面 + 详情块显示面（`cjkLines`）+ 挂载行属性面（`cjkAttrLines`：徽标 aria-label + 挂载名 title）双扫描；⑧ 负断言：挂载行不含裸码 `s3.http-failed` 与 `errors.*` / `mounts.probe.*` / `mounts.state.*` 键形态 |
 | I18N-19 | 切 en | 注入 ZipCrypto 混合包（明文条目 `plain/open.txt` + 加密条目 `secret/locked.txt`，traditional PKWARE；base64 内联常量，域内副本自备——spec 之间不得互相 import）→ 打开 → 归档面板 `.vv-archive` 展开 `secret/` → 点 `locked.txt`（带 `🔒` 标记）→ 归档条目读取失败 | ① **正向基线**（防空）：`.vv-archive` 可见 + `secret/` 目录行可见 + 加密条目行可见且含 `🔒`；② 错误卡 `.vv-error-card` 可见 + `.vv-error-detail` **非空**（防空：扫描面为空则「零汉字」恒真）；③ detail 逐字节含 `Encryption not supported for preview`（en 目录 `errors.archive.entry-encrypted` = `Encryption not supported for preview: this entry is encrypted`）——**逐字节断的是「逐条拦截」而非「整包拒绝」**（整包拒绝的 detail 是 jszip 原文 `Encrypted zip are not supported`，非码化、非本译文 → 断言即红）；④ detail 不含裸码 `archive.entry-encrypted`（码上行后未接翻译缝即为此 ASCII 裸码形态——**「无汉字」断言抓不到，只有本条能钉住**）；⑤ 整卡零汉字 |
 
 ### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
@@ -117,6 +126,7 @@ I18N-01~05 的翻红路径见各用例断言本身（值 / 属性 / 文案三类
 | I18N-18 主题导入失败清单（属性面） | ① locale 未真切 en（`codedTextOf` 按 `errors.highlight.theme-type-invalid` 求值 zh 译文 → 「type 须为 …，收到 neon」）→ title 逐字节失配 → 红；② 该码在 en 目录缺失（`codedTextOf` 回落**码本体** `highlight.theme-type-invalid`）→ 逐字节失配 + 裸码负断言双红；③ 失败清单改挂可见文本 / 改类名（`.vv-settings-note` → 别处）→ note 定位失败 → 红；④ 校验 reason 顺序改（name/type/colors 校验序变化 → 失败点不唯一落在 type）→ title 文案换 → 逐字节失配 → 红；⑤ 属性面（title/aria-label/placeholder）回退中文 → `cjkAttrLines()` 命中 → 红；⑥ 属性面退化为空（note 的 title 移除且外观组无其它三属性元素）→ `cjkAttrLines()` 抛错 → 红（防空断言） |
 | I18N-11..15 属性面非空前置（防空断言） | 容器内一个 placeholder/aria-label/title 属性都没有 → `cjkAttrLines()` 抛错 → 用例红（属性面退化为空的恒真防护）；无属性承载面的容器（diagram 视图）不跑属性面（跑即恒真） |
 | I18N-20 全局搜索非法正则状态行 | ① locale 未真切 en（`codedMessageOf` 按 `errors.search.invalid-regex` 求值 zh 译文 → 「无效正则表达式: [」）→ 逐字节失配 + 「无汉字」命中 → 红；② 该码在 en 目录缺失（`codedMessageOf` 回落 **message 兜底** = 码本体 `search.invalid-regex`）→ 逐字节失配 + 裸码负断言双红；③ 码上行后折叠面扩帧失效（router 不再穿透 code/params → 面板拿不到码 → 落 `search.failed` 或 `Error` 文本）→ 逐字节失配 → 红；④ core 不再抛有码错误（非法正则被吞成空结果 → 状态行落 `No results`）→ 逐字节失配 + 互斥断言双红；⑤ 触发档位破坏（core 的 `matchRanges` 不再对非法正则构造 `RegExp` → 不抛错）→ 同 ④ → 红；⑥ 承载面改类名（`.vv-gsearch-status` → 别处）→ 定位失败 → 红；⑦ 开关点错（点到大小写开关而非正则开关）→ 非法正则不生效 → 状态行落 `No results` → 逐字节失配 + 互斥断言红；⑧ 状态行退化为空 → 防空断言（文本非空）红；⑨ 状态行回退中文 → `cjkLines()` 命中 → 红 |
+| I18N-23 挂载探测面 + 行内详情块 + 复制钮 | ① locale 未真切 en（徽标落 zh「测试失败」、回显落「连接失败：」、详情落「挂载「FailBucket」最近一次测试失败：」、复制钮落「复制详情」）→ 四处逐字节失配 + 「无汉字」命中 → 红；② `mounts.probe.failedDetail` / `mounts.probe.fail` / `mounts.probe.detailCopy` / `mounts.state.probeFailed*` 任一键在 en 目录缺失或错拼 → `lookupMessage` 静默回落 zh-CN → 逐字节失配 → 红；③ 错误码 `s3.http-failed` 在 en 目录缺失（`codedMessageOf` 回落 **message 兜底** = 码本体）→ 回显/详情含 ASCII 裸码 → 裸码负断言红（**「无汉字」抓不到**——码本体是 ASCII）；④ 探测未触发（行内「测试」点错/按钮改文案）→ `.vv-mm-probe` 不在场 → 防空断言（可见 + 非空）红；⑤ 留痕未落盘（`persistRowProbe` 断链）→ 状态列不回 error 态 → 徽标定位失败 → 红；⑥ 详情块改宿主（移出 `.vv-mm-item` → 浮层）→ 归属断言红；⑦ 详情块退化为空（detail 面无文本）→ 防空断言红；⑧ 复制钮文案回退中文（`mounts.probe.detailCopy` 未接缝）→ 逐字节失配 + 「无汉字」命中 → 红；⑨ 回显/详情/属性面任一回退中文 → `cjkLines()` / `cjkAttrLines()` 命中 → 红；⑩ 属性面退化为空（徽标 aria-label 与挂载名 title 同时消失）→ `cjkAttrLines()` 抛错 → 红 |
 | I18N-19 归档加密条目错误面 | ① locale 未真切 en（`codedMessageOf` 按 `errors.archive.entry-encrypted` 求值 zh 译文 → 「加密不支持…」）→ 逐字节失配 + 「零汉字」命中 → 红；② 该码在 en 目录缺失（回落 **message 兜底** = 码本体 `archive.entry-encrypted`）→ 逐字节失配 + 裸码负断言双红；③ 归档渲染器不再逐条拦截加密条目（改整包拒绝 → detail 落 jszip 原文 `Encrypted zip are not supported`）→ 逐字节失配 → 红；④ 错误卡不渲染（`showErrorCard` 路径断）→ detail 定位失败 → 红；⑤ 承载元素改类名（`.vv-error-detail` → 别处）→ 定位失败 → 红；⑥ detail 退化为空 → 防空断言（文本非空）红；⑦ 归档面板/条目树不渲染（`.vv-archive` 或 `🔒` 标记缺）→ 正向基线断言红 |
 
 **翻红路径实测**（2026-11-21，本机注入探针跑 `.temp/i18n-probe/probe3.spec.ts`，不入库）：
@@ -341,6 +351,62 @@ pdf 工具条 aria、沙箱 iframe title、md copy 徽标 title、懒加载 aria
   码本体 `search.invalid-regex` 是 ASCII（无汉字），翻译缝失效时「无汉字」仍恒绿 → 只有
   裸码负断言（+ 逐字节 en 译文正断）能钉住。
 
+### 3.8 挂载面板探测面（I18N-23）的链路与载体边界
+
+**链路**（源码核实，逐环）：
+
+1. **触发**：直连挂载行的「测试」动作 → `MountsManager.svelte` 的 `testRow`（行内
+   `rowProbes` 组件内存态 + 落盘 `persistRowProbe`）。
+2. **探测**：`probeRecord` → `probeWith` → core 直连 S3 store 的 `listChildren('')` →
+   ListObjectsV2 请求 → 本域 S3 mock 恒 500 → `ensureOk` 抛**有码**错误
+   `s3.http-failed`（params = `{label:'S3', status:500, detail:' boom'}`）。
+3. **求值**：`codedMessageOf` → `errors.s3.http-failed` 目录值（en =
+   `'{label} request failed: HTTP {status}{detail}'`；**键缺回落 message = 码本体**——
+   与 I18N-20 同款兜底口径，裸码负断言即为此设）。
+4. **回显面**：`formatProbeResult` → 目录键 `mounts.probe.fail`（en =
+   `'Connection failed: {error}'`）→ `.vv-mm-probe`（`role="status"`，会话内回显面，
+   面板一关即失）。
+5. **常驻留痕**：落盘 `lastProbe.ok===false` → 直连行状态列 error 态 →
+   `.vv-mm-state-badge`（可见文本 `mounts.state.probeFailed` = `'Test failed'`；
+   `aria-label` `mounts.state.probeFailedAria` =
+   `'Mount "{label}": Test failed, click for details'`——a11y 基线 A6：可见文本 ⊂
+   可访问名）。
+6. **行内详情块**：点状态徽标 → `.vv-error-card--inline`（落在 `.vv-mm-item` 内，
+   非浮层）→ detail 面 `mounts.probe.failedDetail`（en =
+   `'Mount "{label}" failed its latest test: {message}'`）+ 复制钮 `.vv-error-action`
+   （`mounts.probe.detailCopy` = `'Copy details'`；反馈态 `mounts.probe.detailCopied` /
+   `detailCopyFailed` = `'Copied'` / `'Copy failed'`）。
+
+**en 目录值逐字节对照**（`apps/web/src/lib/i18n/catalogs/en/mounts.ts`；zh 侧同名键在
+`catalogs/zh-CN/mounts.ts`，zh 值含汉字 → locale 未真切 en 时「无汉字」断言即红）：
+
+| 目录键 | en 值 | 承载面 |
+| --- | --- | --- |
+| `mounts.probe.fail` | `Connection failed: {error}` | `.vv-mm-probe` |
+| `mounts.probe.failedDetail` | `Mount "{label}" failed its latest test: {message}` | 详情块 `.vv-error-detail` |
+| `mounts.probe.detailCopy` | `Copy details` | 复制钮 `.vv-error-action` |
+| `mounts.probe.detailCopied` | `Copied` | 复制钮反馈态（**本用例不断**——属 MMX-20 zh 侧职责） |
+| `mounts.probe.detailCopyFailed` | `Copy failed` | 同上 |
+| `mounts.state.probeFailed` | `Test failed` | 状态徽标可见文本 |
+| `mounts.state.probeFailedAria` | `Mount "{label}": Test failed, click for details` | 状态徽标 aria-label |
+| `errors.s3.http-failed` | `{label} request failed: HTTP {status}{detail}` | 回显与详情块的 `{error}` / `{message}` 槽 |
+
+**载体边界**：
+
+- **零外网**：探测目标端点指向**域内 S3 mock**（端口 9163，`page.route` 拦截该端口的
+  全部请求；OPTIONS 预检单独放行 CORS 头，实质请求恒 500）——不连任何真实主机。
+- **须为直连挂载**：只有 `kind === 'direct'` 的行才有「测试」动作与探测回显；代理挂载
+  无此面。
+- **path-style 寻址**：表单默认勾选 path-style（`emptyDraft` 的 `pathStyle: true`）——
+  IP 型 endpoint 在虚拟主机寻址下会被 `s3.virtual-host-ip` 提前拦截（请求根本发不出，
+  错误面不同），故本载体必须走 path-style（默认值即满足）。
+- **挂载名取 ASCII**：`FailBucket`——挂载名是**数据值**，但它进详情句式与徽标
+  aria-label 两个**文案面**，故取 ASCII 以免「零汉字」判据被数据值污染。
+
+**与 MMX-20（zh 侧同面）的分工**：MMX-20 钉 zh 侧行内详情块 + 复制钮反馈链
+（「复制详情 → 已复制 → 1.5s 复原 → clipboard 不可用 → 复制失败」）；I18N-23 只钉
+en 侧**零汉字 + 逐字节 + 裸码不上屏**，**不断反馈态**——同一断言面不在两个用例重复断言。
+
 ## 4. 环境与数据
 
 ### 4.1 环境
@@ -350,9 +416,9 @@ pdf 工具条 aria、沙箱 iframe title、md copy 徽标 title、懒加载 aria
 | 套件 | `apps/web/e2e/b-i18n-locale.spec.ts`（playwright `testDir: apps/web/e2e`，`b-<域slug>` 命名） |
 | project | `chromium` + `mobile`（375×667）**双 project 全跑**（无 desktop-only skip） |
 | 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`） |
-| 外网依赖 | **零**（失败渲染载体为页内构造字节，不读仓库样例文件；I18N-10 额外拦截非预览服务器请求） |
-| 桌面跳过 | 无（10 场景在 chromium 与 mobile 双 project 同参执行） |
-| 用例时限 | 走 playwright 缺省 30s；错误卡出现等待 20s（降级卡/断网载体 60s） |
+| 外网依赖 | **零**（失败渲染载体为页内构造字节，不读仓库样例文件；I18N-10 额外拦截非预览服务器请求；I18N-23 的 S3 mock 为 `page.route` 拦截——不连任何真实主机） |
+| 桌面跳过 | 无（22 场景在 chromium 与 mobile 双 project 同参执行） |
+| 用例时限 | 走 playwright 缺省 30s；错误卡出现等待 20s（降级卡/断网载体 60s；I18N-23 用例级 120s——建挂载 + 探测 + 留痕落盘 + 详情展开） |
 
 ### 4.2 夹具与 mock 数据
 
@@ -365,6 +431,8 @@ pdf 工具条 aria、沙箱 iframe title、md copy 徽标 title、懒加载 aria
 | 本地 .txt 文件夹 | **页内构造**（`openDirMany` → `__vvOpenDirImpl` 钩子）：`notes.txt`，内容 `i18nneedle alpha\nbeta\n`（ASCII；`.txt` 在 core 的 `TEXT_EXTS` 文本扩展名白名单内 → grep 本地扫描真读到文件行 → 非法正则在 `matchRanges` 触发）。**须含内容**：空文件夹不进 `matchRanges` 分支 → 非法正则不抛错，状态行会落「No results」 | I18N-20 |
 | 目录注入 | `__vvOpenDirImpl` 页内钩子（`apps/web/src/lib/openFlow.svelte.ts:385`）注入文件（webkitRelativePath 首段 = `i18n`）→ 树行点击打开 | I18N-08/09/10 |
 | 外网拦截 | `page.route('**/*')`：非 `http://127.0.0.1:4173` 的请求一律 abort（桥接渲染器的 CDN 资产取不到 → 渲染必失败） | I18N-10 |
+| S3 mock（域内副本） | `page.route` 拦截端口 **9163** 的全部请求：OPTIONS 预检放行（CORS 头 + `access-control-allow-headers` 含 `authorization` 等 SigV4 头），实质请求恒 **500**（body `boom`）→ 直连挂载探测必失败且错误体可断言。**域内副本自备**：spec 之间不得互相 import（eslint `no-restricted-imports` 拦 spec 文件通配） | I18N-23 |
+| 直连挂载记录 | **页内构造**（挂载面板表单）：显示名 `FailBucket`（ASCII）、endpoint `http://127.0.0.1:9163`、bucket `bkt`、凭据 `AK`/`SK`、path-style 寻址（表单缺省勾选） | I18N-23 |
 | locale 切换 | 设置中心 UI 管线：「语言与辅助功能」组下拉选 `en` → 「应用」→ 落盘（`saveSettings` 订阅链） | I18N-06/07/08/09/10 |
 
 ### 4.3 边界与注意事项
