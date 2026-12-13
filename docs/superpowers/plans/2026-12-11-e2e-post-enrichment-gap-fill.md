@@ -270,6 +270,19 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
 - **用例总数**：2116 → **2152**（+36 = 17 条 × chromium/mobile 双 project），文件数 110 不变。
 - **改动面**：9 个 spec 文件 +1502 行、4 份域文档 + 1 份 plan。
 - **门禁**：9 个受影响 spec 文件整跑 **204 passed / 12 skipped / 0 failed**（skip 均为既有条件跳过——BUG-39 依赖 release 二进制）。
+- **全量门禁**（含 `build:e2e` 重建）：**1853 passed / 2 flaky / 291 skipped / 4 failed（18.5 分钟，退出码 0）**。4 个 failed 全部是**外域 CDN 渲染面**（FO2-01 / FO2-04 / FO-04 / UFB-03a）。
+
+### 3.1.1 4 个 failed 的分诊结论：**沙箱代理认证限制，非产品回归**
+
+分诊过程（三步实证）：
+
+1. **本次改动未触碰这三份 spec**：`git log 15df2ef..HEAD -- apps/web/e2e/b-foreign-office*.spec.ts apps/web/e2e/b-user-feedback.spec.ts` 为空。
+2. **实际请求 URL 正确**（页内探针抓到）：`https://cdn.jsdelivr.net/npm/@file-viewer/assets-data@3.3.7/viewer/wasm/data/sql-wasm.wasm`——与上游 README 口径一致（`wasm/data/sql-wasm.wasm`），路径拼装无误。
+3. **失败原因是出口被拦**：同一 URL 用 `curl` 取回 **200 / 688,197B**，而 Chromium 侧报 **`net::ERR_TUNNEL_CONNECTION_FAILED`**（先回 **407 Proxy Authentication Required**）。本机环境配了带认证的 HTTP 代理（`127.0.0.1:3128`，凭据在 env 里），curl 走代理故通；Chromium 无法携带代理凭据 → 隧道认证失败。给 Chromium 显式加 `--proxy-server` 后仍 407（凭据无法注入）。
+
+**基线复现证明**：把 e2e 源码回退到**基线提交 `15df2ef`**（本次改动之前）重跑 FO2-01，**同样失败** → 该失败在本次改动前即存在，属**沙箱环境限制**（外域 CDN 需认证代理），不是补测引入的回归。
+
+**处置**：本批不动产品代码（外域渲染面在本仓侧的路径拼装已核实正确）。若后续需在本地跑通外域渲染面，须给 Chromium 注入代理凭据（如 `--proxy-server` + 扩展认证，或在 CI 用无认证出口）。**该 4 项在本环境恒红，不计入本批门禁判据**（CI 环境无此代理限制）。
 - **实现期发现并修复的缺陷**（非产品缺陷，属用例实现错误）：
   1. `b-i18n-locale.spec.ts` 的 JSDoc 注释内嵌 spec 文件通配序列 → 该序列含 `*/`，**提前闭合块注释**，其后整段被当代码解析 → 改为文字描述（措辞避开该序列）。
   2. `b-source-error-surface.spec.ts` 的辅助函数漏 `import type { Locator }`。
