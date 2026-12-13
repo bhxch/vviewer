@@ -4,7 +4,7 @@ import { openMenu } from './tabbar-menu';
 import { waitAppMounted } from './helpers';
 
 /**
- * b-mounts-direct-stores S3/DAV 直连挂载链（域 mounts-direct-stores，编号段 MMX-01~17）。
+ * b-mounts-direct-stores S3/DAV 直连挂载链（域 mounts-direct-stores，编号段 MMX-01~19）。
  *
  * 与既有覆盖的分工（不重复）：
  * - b-mounts-manager.spec.ts MM-01~10：直连主链（S3 全链 MM-06 / dav 全链 MM-07）、
@@ -46,6 +46,8 @@ import { waitAppMounted } from './helpers';
  * - MMX-16 prefix 前后斜杠归一（表单输入 /sub/ → 列表前缀与读路径均按 sub/）；
  * - MMX-17 virtual-host 寻址 + IP 型 endpoint → 明确寻址配置错误（请求从未发出，
  *   不误报成「CORS 未配置或网络不可达」）。
+ * - MMX-19 WebDAV 直连网络不可达 → dav.cors-failure 特征化文案（探测回显面 +
+ *   树源留痕面两处逐字节；**不误报 401 认证失败**、**不出裸码**）。
  *
  * 来源 spec/plan：目录挂载 spec §4 阶段三（直连 store）+ §5 阶段四（管理页）+
  * 终审 I-1/I-3（watch 降级 / 凭据轮换释放）；plan Task 1（core 直连工厂）+
@@ -67,7 +69,11 @@ import { waitAppMounted } from './helpers';
  *   s3.pagination-limit 码单源 tree/errors.ts，注入缝已废除）；
  * - packages/vviewer-core/src/tree/directDav.ts:149-158（collectionUrl / resourceUrl）、
  *   :161-171（ensureDavOk：401 → dav.auth-failed 码——T2 码上行）、:201（目录双信号：collection 或尾斜杠）、
- *   :70-72（畸形 XML → 静默空数组）；
+ *   :70-72（畸形 XML → 静默空数组）、
+ *   :182（request → rawFetch 传 davError('dav.cors-failure')——网络层 TypeError 的
+ *   特征化码入口；与 :161-171 的状态码分码互斥：不可达面不得误报 401 面）；
+ * - packages/vviewer-core/src/tree/directS3.ts:515-537（rawFetch：fetch 的 TypeError
+ *   ——网络不可达/CORS 未配置的特征——→ 传域码错误对象；超时另走 s3.direct-timeout）；
  * - apps/web/src/lib/FileTree.svelte:31-57（源级加载失败 → 状态栏一次性提示，失败源
  *   空列表不拖垮其他源）；
  * - apps/web/src/lib/ViewerPane.svelte:1076 → apps/web/src/lib/git/gitProbe.ts:60/68-70
@@ -1595,5 +1601,76 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
     );
     // 不是 CORS 泛化文案（缺陷本相：误报「CORS 未配置或网络不可达」）
     expect((await statusTexts(page)).some((t) => t.includes('CORS'))).toBe(false);
+  });
+
+  test('MMX-19：WebDAV 直连网络不可达 → dav.cors-failure 特征化文案（不误报 401、不出裸码）', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    // 网络层失败特征：route.abort（请求从未成功过——与 b-git-remote-mounts 的
+    // GIT-04b「gitlab CORS 失败面」同款装置；主机名不解析 DNS，拦截发生在网络栈
+    // 之前 → fetch 以 TypeError 收场 → rawFetch 特征化成域码 dav.cors-failure）
+    await page.route('**dav-cors-fail.test/**', (route) => void route.abort());
+    await installStatusRecorder(page);
+    await waitAppMounted(page);
+
+    await openMountsPanel(page);
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillDirectForm(page, {
+      backend: 'webdav',
+      label: 'dav 不可达',
+      endpoint: 'http://dav-cors-fail.test/dav',
+      username: 'davuser',
+      secret: 'davpass'
+    });
+    await page.getByRole('button', { name: '测试连接' }).click();
+
+    // ① 正向基线（防空断言的前置）：探测错误面在场且非空
+    const probe = page.locator('.vv-mm-form .vv-mm-probe');
+    await expect(probe).toBeVisible({ timeout: 20_000 });
+    const probeText = ((await probe.textContent()) ?? '').trim();
+    expect(probeText.length, `探测回显为空：${probeText}`).toBeGreaterThan(0);
+
+    // ② 逐字节：dav.cors-failure 的 zh 译文（网络层不可达 / CORS 未配置）
+    expect(probeText).toContain('WebDAV 直连失败：服务器 CORS 未配置或网络不可达');
+
+    // ③ 负断言（判别点）：不误报成 dav.auth-failed（401 认证失败面）
+    expect(probeText).not.toContain('401');
+    expect(probeText).not.toContain('认证失败');
+    expect(probeText).not.toContain('检查用户名/密码');
+
+    // ④ 负断言（判别点）：不出裸码（码本体与目录键两种形态都不得上屏）
+    expect(probeText).not.toContain('dav.cors-failure');
+    expect(probeText).not.toContain('errors.dav.cors-failure');
+
+    // 树面：保存并打开挂载 → 源级加载失败（状态栏一次性提示 + 常驻留痕详情块）
+    await saveForm(page);
+    await page.locator('.vv-mm-item', { hasText: 'dav 不可达' }).getByRole('button', { name: '打开', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
+
+    // 状态栏一次性提示（4s 通道——经录制器读历史，不赌瞬时可见）
+    await expectStatusSeen(
+      page,
+      '来源 dav 不可达 加载失败：WebDAV 直连失败：服务器 CORS 未配置或网络不可达'
+    );
+    // 失败隔离：源行仍在、该源下无任何子行
+    await expect.poll(() => treeSourceCount(page, 'dav 不可达')).toBe(1);
+    await expect.poll(() => sourceChildRowCount(page, 'dav 不可达')).toBe(0);
+
+    // 常驻留痕：点源级徽标 → 行内详情块逐字节含同一特征化文案（判别点同样成立）
+    const drawer = await openDrawerIfNarrow(page);
+    const srcRow = page.locator('.vv-tree-src', { hasText: 'dav 不可达' });
+    await expect(srcRow).toHaveCount(1);
+    await srcRow.locator('.vv-tree-src-badge').click();
+    const detail = srcRow.locator('.vv-error-card--inline .vv-error-detail');
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    const detailText = ((await detail.textContent()) ?? '').trim();
+    expect(detailText.length, `留痕详情为空：${detailText}`).toBeGreaterThan(0);
+    expect(detailText).toContain('WebDAV 直连失败：服务器 CORS 未配置或网络不可达');
+    expect(detailText).not.toContain('401');
+    expect(detailText).not.toContain('认证失败');
+    expect(detailText).not.toContain('dav.cors-failure');
+    await closeDrawerIfOpened(page, drawer);
   });
 });

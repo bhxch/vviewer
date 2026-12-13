@@ -7,7 +7,8 @@ import { waitAppMounted } from './helpers';
  * b-git-direct-stores Git 远端直连 store 与凭据库（域「Git 远端直连 store 与凭据库」，
  * slug=git-direct-stores；计划 docs/superpowers/plans/2026-11-28-l1-l9-closure Task 21
  * （L5 匹配面归一），31 场景 GITX-01..31 + 复核补入 11 场景 GITX-32..42 + L5 归一批
- * 2 场景 GITX-43..44 + 补测批 2 场景 GITX-46..47 = 46 场景 / 50 test）。
+ * 2 场景 GITX-43..44 + 归一三面批 1 场景 GITX-45 + 补测批 2 场景 GITX-46..47
+ * = 47 场景 / 51 test）。
  *
  * 编号段说明：既有 b-git-panel.spec.ts 占 GIT-01..12（本地 Git 面板）、
  * b-git-remote-mounts.spec.ts 占 GIT-01..06（含 04b，Git 直连）——GIT- 段双域并存，
@@ -62,6 +63,11 @@ import { waitAppMounted } from './helpers';
  *   同一凭据条目，两形态挂载均命中
  * - GITX-44 老形态（原文键）凭据条目失配即作废——新挂载匿名、条目不迁移（L5 无迁移
  *   无兼容读，用户拍板）
+ * - GITX-45 GitLab 凭据三面一致（直读 IndexedDB）：落库键**归一形态**（id =
+ *   'gitcred:https://gitlab.test:grp'）/ 展示面**原文**（行显示 'gitlab.test:grp'，
+ *   不含带 scheme 的归一串）/ 直连记录 credentialKey **归一形态**
+ *   （'https://gitlab.test:grp'）——GITX-44 只钉老形态不迁移面，本条钉归一形态
+ *   新建条目的三面一致
  * - GITX-46 通配凭据跨拼写命中（条目 host='gitlab.test' + owner='*' ↔ 挂载
  *   host='https://gitlab.test/'）——归一后的通配条目跨拼写命中，读请求带
  *   PRIVATE-TOKEN，且不误取同主机另一 owner 的精确条目 / 另一主机的通配条目
@@ -2644,6 +2650,93 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
     const legacy = recs.find((r) => r.kind === 'gitcred');
     expect(legacy).toMatchObject({ id: 'gitcred:gitlab.test:grp', host: 'gitlab.test', token: 'T1' });
     expect(recs.filter((r) => r.kind === 'gitcred')).toHaveLength(1);
+  });
+
+  test('GITX-45：GitLab 凭据三面一致（落库键归一 / 展示面原文 / 直连记录 credentialKey 归一——直读 IndexedDB）', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    const apiCalls: MockCall[] = [];
+    await mockGitlab(page, {
+      host: 'https://gitlab.test',
+      apiCalls,
+      treePages: () => [{ id: 'fid1', name: 'a.txt', type: 'blob', path: 'a.txt' }],
+      files: { 'a.txt': 'gl three-face body\n' }
+    });
+    await installStatusProbe(page);
+    await waitAppMounted(page);
+
+    await openMountsPanel(page);
+    // ① 组④表单新建凭据（host 原文 'gitlab.test'——无 scheme、owner 'grp'、token T1）：
+    //    落库键经 normalizeGitHost 归一（MountsManager.svelte:594-601），而 rec.host
+    //    保留表单原文（仅展示面用）——本条把这两面与直连记录面一并直读钉死
+    await page.getByRole('button', { name: '＋ 添加凭据' }).click();
+    await page.locator('#vv-mm-cred-host').fill('gitlab.test');
+    await page.locator('#vv-mm-cred-owner').fill('grp');
+    await page.locator('#vv-mm-cred-token').fill('T1');
+    await page.locator('.vv-mm-form').getByRole('button', { name: '保存凭据' }).click();
+
+    // ② 展示面：组④该行在场（防空基线——否则「直读不到」与「不存在」同形），
+    //    且显示**原文** host（'gitlab.test'）。判别点：展示面若被改成归一形态
+    //    （'https://gitlab.test:grp'）则本负断言翻红——credRow 用 hasText 子串
+    //    匹配（'https://gitlab.test:grp' 亦含 'gitlab.test:grp' 子串 → 行仍能定位，
+    //    故负断言才是真正的判别面，不能只靠行可见）
+    const credItem = credRow(page, 'gitlab.test:grp');
+    await expect(credItem).toBeVisible();
+    await expect(credItem).toContainText('gitlab.test:grp');
+    await expect(credItem).not.toContainText('https://gitlab.test');
+
+    // ③ 落库键：直读 IndexedDB `mounts` store → gitcred 条目 id **逐字**等于归一形态
+    //    （'gitlab.test' → normalizeGitHost → 'https://gitlab.test'；id = gitcred:<host>:<owner>）
+    await expect
+      .poll(
+        async () => {
+          const recs = await readMountRecords(page);
+          return recs
+            .filter((r) => r.kind === 'gitcred')
+            .map((r) => r.id)
+            .join('|');
+        },
+        { timeout: 20_000 }
+      )
+      .toBe('gitcred:https://gitlab.test:grp');
+
+    // ④ 建直连挂载（host 原文 'gitlab.test'、项目 'grp/rp' → namespace 'grp'、token 留空
+    //    → 走凭据库匹配面）：匹配面 resolveGitCredential 双侧归一后同键命中
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillGitlabForm(page, {
+      label: 'gl three-face',
+      host: 'gitlab.test',
+      project: 'grp/rp',
+      ref: 'main'
+    });
+    await saveMountForm(page);
+    // 挂载行在场（存在性锚先行——徽标缺席才只可能由「凭据未命中」造成）
+    await expect(mountRow(page, 'gl three-face')).toBeVisible();
+    // 徽标在场 = credentialKey 真解析到凭据条目（recordHasCredential 实时查库命中）
+    await expect(mountRow(page, 'gl three-face').getByText('凭据已存')).toBeVisible();
+
+    // ⑤ 直连记录面：直读 IndexedDB → 该挂载记录的 credentialKey **逐字**等于归一形态串
+    //    （直连记录 id/storeId 与 host 原文无关——凭据引用面才是归一形态的载体）
+    await expect
+      .poll(
+        async () => {
+          const recs = await readMountRecords(page);
+          const direct = recs.find((r) => r.kind === 'direct' && r.label === 'gl three-face');
+          return direct?.credentialKey ?? '';
+        },
+        { timeout: 20_000 }
+      )
+      .toBe('https://gitlab.test:grp');
+
+    // ⑥ 引用链闭合：打开挂载读文件 → 读请求带该条目的 PRIVATE-TOKEN: T1
+    //    （credentialKey 真解析到条目而非仅字符串落库）；请求数 > 0 防「零命中恒真」
+    await openMountRow(page, 'gl three-face');
+    await seeTreeRow(page, 'a.txt');
+    expect(apiCalls.length).toBeGreaterThanOrEqual(2); // projects + tree（防零请求恒真）
+    await clickTreeRow(page, 'a.txt');
+    await expect(page.locator('.vv-code-pre')).toContainText('gl three-face body', { timeout: 20_000 });
+    expect(apiCalls.every((c) => c.auth === 'T1')).toBe(true); // 全部请求只带该条目的 token
   });
 
   test('GITX-46：通配凭据跨拼写命中（条目 host=gitlab.test + owner=\'*\' ↔ 挂载 host=https://gitlab.test/）', async ({

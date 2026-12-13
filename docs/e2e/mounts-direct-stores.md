@@ -1,4 +1,4 @@
-# S3/DAV 直连挂载链域（MMX-01~17）
+# S3/DAV 直连挂载链域（MMX-01~19）
 
 ## 1. 目的与来源
 
@@ -26,11 +26,13 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
     `/api/mounts` DELETE + `root=2`，非直连记录面）；
   - `b-git-remote-mounts.spec.ts` GIT-01~06 —— Git 直连族（GIT-06 是 git 记录的
     删除链，与本域 MMX-09 的 DAV 直连记录删除链不同族）。
-- 本域覆盖的空白面（17 个场景编号 / 21 个 test）：失败/重试链、双基址形态、prefix
+- 本域覆盖的空白面（18 个场景编号 / 22 个 test）：失败/重试链、双基址形态、prefix
   语义、三族错误文案、prefix 变更清理、prefix 变更时的旧实例释放、分页页数上限、
   无续传 token 形态、DAV 直连记录删除链、S3 越层防御、S3 read 的 Range 两分支、
   DAV 目录双信号判定、刷新面的重列范围、畸形响应的报错/静默两形态、prefix 归一、
-  virtual-host 寻址遇 IP 型 endpoint 的寻址配置错误（请求从未发出）。
+  virtual-host 寻址遇 IP 型 endpoint 的寻址配置错误（请求从未发出）、
+  **DAV 直连网络不可达面的特征化文案**（`dav.cors-failure`——与 401 认证失败面
+  逐字节可区分）。
 
 ### 1.1 链路源码锚
 
@@ -40,6 +42,7 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
 | 无续传 token 截断 | `directS3.ts:790-797`（**D-7 起抛明确错误** `s3TruncatedText()`——此前是静默 `break` 只给半份清单，红线「绝不静默截断」） |
 | 错误文案与体采样 | `directS3.ts:666-675`（`ensureOk`：非 2xx → `httpFailedText(label, status, detail)`，体采样 `slice(0, 512)`（`:67-68` `ERROR_BODY_SNIPPET`）） |
 | DAV 错误文案 | `directDav.ts:161-171`（`ensureDavOk`：401 附 `davAuthHintText()`） |
+| DAV 网络不可达文案 | `directDav.ts:182`（`request` → `rawFetch(url, …, davError('dav.cors-failure'))`——域码由调用方传入）、`directS3.ts:515-537`（`rawFetch`：fetch 抛 TypeError（网络不可达 / CORS 未配置的特征）→ 抛传入的域码错误对象；超时另走 `s3.direct-timeout`，取消原样透传）、`apps/web/src/lib/i18n/catalogs/zh-CN/errors.ts`（`errors.dav.cors-failure` = `WebDAV 直连失败：服务器 CORS 未配置或网络不可达`）、`apps/web/src/lib/codedErrors.ts`（`codedMessageOf`：有码错误 → `errors.<code>` 目录值求值） |
 | 基址形态 | `directS3.ts`（`bucketBase`：path-style `${endpoint}/${bucket}`；virtual-host `${scheme}://${bucket}.${authority}`，无尾 `/`；**virtual-host + 拼不出合法主机名的 endpoint 在此提前抛错**——D-6 两级判据：IP 快路径 + URL 解析器判定）、`isIpAuthority`（IP 型 endpoint 判定，IPv4 四段点分 / IPv6 方括号或裸形态）、`isValidVhostUrl`（URL 解析器口径的主机名合法性判定） |
 | 寻址配置错误文案 | `directS3.ts`（`setS3VirtualHostIpText` / `setS3VirtualHostInvalidText` 两个注入缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts`（`mounts.err.s3VirtualHostIp` / `mounts.err.s3VirtualHostInvalid`） |
 | 截断两形态文案 | `directS3.ts:125-144`（`setS3TruncatedText` 缝 + 包内英文缺省）、`:146-162`（`setS3PaginationLimitText` 缝 + 包内英文缺省）、`apps/web/src/lib/mountsSync.ts:70-73`（装配注入）、`apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:186-187`（`mounts.err.s3Truncated` / `mounts.err.s3PaginationLimit`） |
@@ -85,6 +88,7 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
 | MMX-15/DAV | mock PROPFIND 返回畸形 XML | 保存 → 「打开」 | **静默**：源行在场、条目组空、无失败提示、无错误卡（与 S3 侧解析失败面对照） |
 | MMX-16 | 表单 prefix 填 `/sub/`（带首尾斜杠） | 保存 → 「打开」 → 点文件 | 列表前缀参数归一为 `sub/`；读路径按归一后前缀回补（`/sub/a.txt`，不出现 `/sub//a.txt` 形态） |
 | MMX-17 | S3 表单 path-style **不勾**（virtual-host 寻址）+ endpoint 为 IP 型 `http://127.0.0.1:9134` | 保存 → 「打开」 | 状态栏出现 `来源 IP桶 加载失败：S3 虚拟主机寻址不支持 IP 型 endpoint：http://127.0.0.1:9134（桶 bkt）——请改用路径式寻址`（寻址配置错误，**非** CORS 泛化文案）；源行仍在、该源下无任何子行；**list 请求计数恰 0**（请求从未发出——`bucketBase` 构造 URL 阶段即抛错）；应用未构造出 `bkt.127.0.0.1` 形态 URL |
+| MMX-19 | endpoint 指向**网络不可达**的 WebDAV 主机（`http://dav-cors-fail.test/dav`，请求经 route.abort 打断——网络层失败特征，与 `b-git-remote-mounts` GIT-04b 的 gitlab CORS 失败面同款装置） | WebDAV 表单 → 「测试连接」 → 保存 → 「打开」 | 探测回显逐字节 `连接失败：WebDAV 直连失败：服务器 CORS 未配置或网络不可达`（`dav.cors-failure` 的 zh 译文，**网络层不可达 / CORS 未配置**的特征化文案）；**不含** `401` 与 `认证失败`（不误报成 `dav.auth-failed` 面）；**不含**裸码 `dav.cors-failure` / 目录键形态 `errors.dav.cors-failure`；树面同款文案：状态栏 `来源 dav 不可达 加载失败：WebDAV 直连失败：服务器 CORS 未配置或网络不可达` + 源级常驻留痕（点徽标展开的行内详情块逐字节同文案、同样不含 401/裸码）；源行仍在、该源下无任何子行 |
 
 ## 3. 验收行为
 
@@ -180,6 +184,28 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
   错误」）。两级均在构造阶段抛 → 请求从未发出（list 请求计数 0、无 CORS 字样）。
   core 单测锚见 `packages/vviewer-core/test/directS3.test.ts`「virtual-host + 非 IP
   但拼不出合法主机的 endpoint」组（四形态逐个断言 + fetch 零调用）。
+- **MMX-19 DAV 网络不可达面的特征化文案**：`directDav.ts:182` 把域码
+  `dav.cors-failure` 交给 `rawFetch`——`rawFetch`（`directS3.ts:515-537`）在 fetch
+  抛 **TypeError**（网络层不可达 / CORS 未配置的特征）时抛该码错误，与
+  `ensureDavOk`（`:161-171`）按**状态码**分码的路径互斥：**401 才走
+  `dav.auth-failed`，其余非 2xx 走 `dav.http-failed`，网络层失败走
+  `dav.cors-failure`**。判据四条（负断言前必先立正向基线——错误面在场且非空，
+  防「面根本没渲染」让负断言恒真）：
+  ①**探测回显面**（`.vv-mm-form .vv-mm-probe`）逐字节含
+  `WebDAV 直连失败：服务器 CORS 未配置或网络不可达`（`errors.dav.cors-failure`
+  的 zh 译文）；
+  ②**不误报 401 面**：回显不含 `401`、不含 `认证失败`、不含 `检查用户名/密码`
+  （与 MMX-04 的 `dav.auth-failed` 逐字节可区分）；
+  ③**不出裸码**：回显不含码本体 `dav.cors-failure`、不含目录键形态
+  `errors.dav.cors-failure`（有码错误须经 `codedMessageOf` 求值为目录值）；
+  ④**树面同款**：状态栏一次性提示（经状态条录制器读历史）+ 源级**常驻留痕**
+  （点 `.vv-tree-src-badge` 展开的行内详情块 `.vv-error-card--inline
+  .vv-error-detail`）逐字节含同一译文，且同样不含 401/裸码——两条错误面
+  （探测回显 + 树源留痕）分属两条消费链（`mountsManager.ts` 的 `codedMessageOf` /
+  `FileTree.svelte` 的 `codedMessageOf`），判别点两面各立一次。
+  不可达面的造法：`page.route` + `route.abort()`（请求从未成功过——与
+  `b-git-remote-mounts` GIT-04b 的 gitlab CORS 失败面同款装置；主机名不解析 DNS，
+  拦截发生在网络栈之前，fetch 以 TypeError 收场）。
 
 ### 3.2 截断面统一（两条合起来的口径）
 
@@ -254,10 +280,10 @@ core 包内英文缺省供独立消费。
 | 套件 | `apps/web/e2e/b-mounts-direct-stores.spec.ts`（playwright `testDir: apps/web/e2e`，`b-<域slug>` 命名） |
 | project | `chromium` + `mobile` **双 project 均跑**（本域断言与视口无关；移动端 ≤900px 文件树收抽屉，树行点击经 `openDrawerIfNarrow`/`closeDrawerIfOpened` 适配，树源/条目计数一律走页内 evaluate） |
 | 预览面 | `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`（playwright.config `webServer` 自动拉起，`baseURL=http://127.0.0.1:4173`） |
-| 外网依赖 | **零**。全部 S3/DAV 目标经 `page.route` 按端口谓词 mock（`127.0.0.1:9111~9134` 与主机名 `s3.mmx.test:9112` / `bkt.s3.mmx.test:9112`）；主机名形态不解析 DNS（route 在网络栈前拦截） |
+| 外网依赖 | **零**。全部 S3/DAV 目标经 `page.route` 按端口谓词 mock（`127.0.0.1:9111~9134` 与主机名 `s3.mmx.test:9112` / `bkt.s3.mmx.test:9112`）；主机名形态不解析 DNS（route 在网络栈前拦截）；MMX-19 的不可达目标 `dav-cors-fail.test` 同样以 route 拦截 + `route.abort()` 造网络层失败 |
 | SW | **不 block**（沿用 `b-mounts-manager` / `b-mounts-deep` 口径）：本域 mock 目标是 `127.0.0.1:91xx` 与 `*.mmx.test`，不在 SW 运行时缓存路由表内（`apps/web/vite.config.ts` 的 runtimeCaching 只覆盖 grammars wasm / jsdelivr npm / file-viewer 资产等窄模式），请求不经 SW 缓存路由，`page.route` 可见；既有 `b-mounts-manager` MM-06/MM-07 同款形态已实证 |
 | 桌面跳过 | 无（双 project 均跑；本域无桌面专属断言面） |
-| 用例时限 | MMX-01/02/03(S3,DAV)/04/05/05长体/06/08/09/10/11/12(两子情形)/13/14/15(S3,DAV)/16/17 `test.setTimeout(60_000)`；**MMX-07 `test.setTimeout(180_000)`**（1000 次串行 ListObjectsV2，每次含 SigV4 异步签名 `signedFetch`——比 GITX-03 的纯 GET 更重，与 GITX-03 对齐取 180s）；状态栏轮询上限 150s |
+| 用例时限 | MMX-01/02/03(S3,DAV)/04/05/05长体/06/08/09/10/11/12(两子情形)/13/14/15(S3,DAV)/16/17/19 `test.setTimeout(60_000)`；**MMX-07 `test.setTimeout(180_000)`**（1000 次串行 ListObjectsV2，每次含 SigV4 异步签名 `signedFetch`——比 GITX-03 的纯 GET 更重，与 GITX-03 对齐取 180s）；状态栏轮询上限 150s |
 
 ### 4.2 数据清单
 
@@ -278,6 +304,7 @@ core 包内英文缺省供独立消费。
 | 对象实体 | `const aDirect = 1;\n`(19B) / `const aPrefixed = 1;\n`(21B) / `const davPrefixed = 1;\n`(23B) / `const davDeleted = 1;\n`(22B) / `const davStillThere = 2;\n`(25B) / `const aOld = 1;\n`(18B) / `const aNew = 1;\n`(18B) / `HEAD-TAIL`(9B，Range 两分支的哨兵体) | MMX-01/03/06/09/10/12/16 |
 | 直连挂载表单字段 | `#vv-mm-backend`(select: s3/webdav/github/gitlab) / `#vv-mm-label` / `#vv-mm-endpoint` / `#vv-mm-bucket`（仅 S3） / `#vv-mm-pathstyle`（checkbox，仅 S3，缺省 true） / `#vv-mm-prefix` / `#vv-mm-username` / `#vv-mm-secret` | 全部场景 |
 | IP 型 endpoint 挂载 | endpoint `http://127.0.0.1:9134` + bucket `bkt` + **path-style 不勾**（virtual-host 寻址）——mock 装置在位但**预期零请求**（提前抛错面） | MMX-17 |
+| 不可达 WebDAV 挂载 | endpoint `http://dav-cors-fail.test/dav`（**无端口、无真实服务**）+ username/secret 任意值——`page.route` 匹配该主机后 `route.abort()`（请求从未成功过 → fetch TypeError → `dav.cors-failure`）；主机名不解析 DNS，拦截发生在网络栈之前 | MMX-19 |
 | IndexedDB 装置 | 直读 `mounts` store（`getAll`）与 kv `workspaces` 快照（`get('workspaces')`）；库打开走免版本 open + 五 store 幂等补建（产品建库异步，先到的读需自带补建，否则 `transaction('mounts')` 抛 NotFoundError） | MMX-02、MMX-06、MMX-09、MMX-10 |
 | 页内录制器 | 状态条历史（MutationObserver 采 `.vv-statusbar` 文本变化）；fetch 构造 URL（包裹 `window.fetch` 记录入参） | MMX-01/02/07/08/10/15/17 |
 
@@ -298,3 +325,10 @@ core 包内英文缺省供独立消费。
   （`get` 钩子），并单独采集 Range 头（`rangeLog`，与 `getUrls` 同序 push，索引
   一一对应）——206 窗段不符分支需要「声明窗 ≠ 请求窗」且 `content-range` 经
   `access-control-expose-headers` 放行（否则 JS 读不到该头 → 走不到不符分支）。
+- **网络层失败面的造法（MMX-19）**：不可达面**不建 mock server**——`page.route`
+  匹配主机名后 `route.abort()`（与 `b-git-remote-mounts` GIT-04b 同款装置）。
+  口径：`route.abort` 使 fetch 以 **TypeError** 收场（浏览器网络层失败特征），
+  `rawFetch` 据此抛域码错误（DAV 侧 `dav.cors-failure`）——与「服务端返回非 2xx」
+  的状态码分码路径（`dav.auth-failed` / `dav.http-failed`）互斥，两条路径的文案
+  判别点正是 MMX-19 的负断言（不含 401 / 不出裸码）。主机名不解析 DNS，拦截发生
+  在网络栈之前，**不依赖外网也不依赖本机端口占用**。
