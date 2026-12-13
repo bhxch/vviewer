@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import { parseRoutes, resolveRoute, literalPrefix, type RouteRow } from './sw-ro
 
 /**
  * b-sw-runtime-cache —— SW 运行时缓存路由域（SWR-ROUTE-01~16 / SWR-TABLE-01~03 /
- * SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03）。
+ * SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03 / WTS-03）。
  *
  * 覆盖对象：apps/web/vite.config.ts 的 workbox `runtimeCaching` 路由表（先匹配先赢，
  * 数组顺序即优先级）与 `genSwCleanup` 跨版本清理脚本（构建期生成 static/vv-sw-cleanup.js
@@ -88,10 +88,28 @@ import { parseRoutes, resolveRoute, literalPrefix, type RouteRow } from './sw-ro
  *   通配之后 e2e 与 CI 全绿，而 release 形态（default 档 base 在 jsdelivr 域）会把
  *   grammar wasm 截进 vv-cdn-engines 的 48 条配额（而非 vv-grammars 的 500 条）。
  *   本域 SWR-TABLE-03 钉该**注册序不变量**（产物层索引序 + 逐基首个命中族）。
+ * - **运行时 wasm 更名的旧名残留**（web-tree-sitter 0.25 → 0.27，commit 2be93a1：运行时
+ *   wasm 文件名 tree-sitter.wasm → web-tree-sitter.wasm）此前零锚——CI 缓存旧 key restore
+ *   会把 0.25 的 tree-sitter.wasm 放回 apps/web/static/（该文件被 gitignore 的 wasm 通配
+ *   排除，git status 看不见）→ SvelteKit 静态目录自动拷贝 → 产物里新旧两个 runtime 并存。
+ *   本域 WTS-03 钉该**只认新名**的不变量（产物层路由表 + 三个目录面的文件存在性）。
  */
 
 /** 构建产物目录（apps/web/build）——SW 产物与运行时缓存路由的来源 */
 const BUILD_DIR = fileURLToPath(new URL('../build', import.meta.url));
+
+/**
+ * 源码静态目录（apps/web/static）——构建期 static/ 拷贝的**输入面**。
+ * 运行时 wasm（web-tree-sitter.wasm）由 gen:grammars 从 node_modules 拷入此处
+ * （不入库），SvelteKit 构建期再自动拷进 client 树与部署产物。
+ */
+const STATIC_DIR = fileURLToPath(new URL('../static', import.meta.url));
+
+/**
+ * kit client 树（apps/web/.svelte-kit/output/client）——preview 伺服面（wasm 拷贝物在内）。
+ * 与部署产物目录同源于一次构建，两面并列可覆盖「产物面已更名、client 树仍是旧名」的形态。
+ */
+const CLIENT_TREE_DIR = fileURLToPath(new URL('../.svelte-kit/output/client', import.meta.url));
 
 /** 合成 wasm 字节（最小 wasm 头，路由判定不消费内容） */
 const WASM_BYTES = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
@@ -1351,6 +1369,100 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
         `grammar CDN base ${prefix} 下的 wasm 应归 vv-grammars-* 族（不得被 jsdelivr 通配截进 vv-cdn-engines 配额）`
       ).toMatch(/^vv-grammars-/);
     }
+  });
+
+  test('WTS-03：旧名 tree-sitter.wasm 不再以 wasm 形态对外提供（构建产物与 SW 路由表均只认新名）', async () => {
+    const sw = await readFile(join(BUILD_DIR, 'sw.js'), 'utf8');
+    const rows = parseRoutes(sw);
+    const origin = 'http://127.0.0.1:4173';
+    /** 运行时 wasm 的旧名（web-tree-sitter 0.25 时代文件名）与新名（0.27 起随包更名） */
+    const OLD_RUNTIME_WASM = 'tree-sitter.wasm';
+    const NEW_RUNTIME_WASM = 'web-tree-sitter.wasm';
+    /**
+     * 产物里的正则源是**转义形态**（`\/` 与 `\.`）——文本判据（源里点名哪个名字）须先
+     * 归一再比对：直接对 `web-tree-sitter.wasm` 做子串判定会因 `\.` 落空（假阴性），
+     * 直接对 `tree-sitter.wasm` 做子串判定又会被 `web-tree-sitter.wasm` 吞掉（假阳性）。
+     */
+    const plainSource = (s: string): string => s.replaceAll('\\/', '/').replaceAll('\\.', '.');
+
+    // ① 正向（防空断言）：vv-runtime 族路由在产物路由表里在场且可解析——族路由整体
+    //    消失时，下面的负向断言会退化为「无对象即绿」，故先把「在场」钉住。
+    const runtimeRows = rows.filter(
+      (r) => r.kind === 'cache' && (r.cacheName ?? '').startsWith('vv-runtime-')
+    );
+    expect(
+      runtimeRows.length,
+      '产物路由表应含 vv-runtime 族路由（web-tree-sitter runtime 与 libarchive 共族）'
+    ).toBeGreaterThanOrEqual(1);
+
+    // ② 正向：新名路径的首个命中路由在位、归 vv-runtime 族、且源文本点名新名
+    //    （负向断言的对照面：没有在场的对照面时，「旧名不命中」无意义）。
+    const newUrl = `${origin}/${NEW_RUNTIME_WASM}`;
+    const oldUrl = `${origin}/${OLD_RUNTIME_WASM}`;
+    const newHit = resolveRoute(rows, newUrl, origin);
+    expect(newHit, `产物路由表应能解析新名路径 ${newUrl}`).not.toBeNull();
+    expect(newHit?.cacheName ?? '', '新名路径应归 vv-runtime-* 族').toMatch(/^vv-runtime-/);
+    const runtimeRow = newHit as RouteRow;
+    expect(
+      plainSource(runtimeRow.source),
+      `运行时路由的源应点名新名 /${NEW_RUNTIME_WASM}（产物路由表只认新名）`
+    ).toContain(`/${NEW_RUNTIME_WASM}`);
+    expect(
+      plainSource(runtimeRow.source),
+      `运行时路由的源不得点名旧名 /${OLD_RUNTIME_WASM}（源文本层面只认新名）`
+    ).not.toContain(`/${OLD_RUNTIME_WASM}`);
+
+    // ③ 核心断言：命中该路由的 urlPattern **不匹配**旧名路径（旧名不再由运行时路由接管），
+    //    且**匹配**新名路径（workbox 匹配语义——正则对完整 URL 匹配，同源只要求命中）。
+    const runtimeRe = new RegExp(runtimeRow.source);
+    expect(
+      runtimeRe.test(newUrl),
+      `运行时路由应匹配新名路径 ${newUrl}`
+    ).toBe(true);
+    expect(
+      runtimeRe.test(oldUrl),
+      `运行时路由不得匹配旧名路径 ${oldUrl}（0.27 更名后旧名不再由运行时路由接管）`
+    ).toBe(false);
+
+    // ④ 族级负向：vv-runtime 族内没有任何一条路由匹配旧名路径（族内另一条路由
+    //    libarchive 也不得把旧名收进来）。
+    for (const r of runtimeRows) {
+      expect(
+        new RegExp(r.source).test(oldUrl),
+        `vv-runtime 族路由（${r.source}）不得匹配旧名路径 ${oldUrl}`
+      ).toBe(false);
+    }
+
+    // ⑤ 全表负向：产物路由表里没有任何一条路由接管旧名路径（旧名在 SW 面上完全无人认领）。
+    const oldHit = resolveRoute(rows, oldUrl, origin);
+    expect(
+      oldHit?.cacheName ?? '',
+      `旧名路径 ${oldUrl} 不得被任何运行时路由接管（产物面已无旧名 wasm，无路由应认领它）`
+    ).toBe('');
+
+    // ⑥ 产物面：旧名 wasm 文件不存在（更名事故原型——CI 缓存旧 key restore 会把 0.25 的
+    //    tree-sitter.wasm 放回 apps/web/static/，SvelteKit 静态目录自动拷贝 → 产物里
+    //    新旧两个 runtime 并存）。「新名在场」的正向断言只施加于**产物面**（构建输入目录
+    //    在新名 wasm 尚未拷入的环境里本就没有该文件，强断言会把「环境未构建」误判成缺陷）。
+    const productFaces = [
+      { label: '部署产物目录（apps/web/build，对外提供面）', dir: BUILD_DIR },
+      { label: 'kit client 树（apps/web/.svelte-kit/output/client，preview 伺服面）', dir: CLIENT_TREE_DIR }
+    ];
+    for (const f of productFaces) {
+      expect(
+        existsSync(join(f.dir, NEW_RUNTIME_WASM)),
+        `${f.label} 应存在新名运行时 wasm ${NEW_RUNTIME_WASM}（防空断言：新名在场才谈得上旧名缺席）`
+      ).toBe(true);
+      expect(
+        existsSync(join(f.dir, OLD_RUNTIME_WASM)),
+        `${f.label} 不得存在旧名运行时 wasm ${OLD_RUNTIME_WASM}（旧名残留 → 产物里新旧两个 runtime 并存）`
+      ).toBe(false);
+    }
+    // 构建输入面（事故回灌点）：旧名文件不得留在 static/ 目录里。
+    expect(
+      existsSync(join(STATIC_DIR, OLD_RUNTIME_WASM)),
+      '源码静态目录（apps/web/static，构建输入面 / 更名事故回灌点）不得残留旧名运行时 wasm tree-sitter.wasm'
+    ).toBe(false);
   });
 
   test('SWR-MIRROR-01: 跨域路由的字面匹配与族归属（路由条数由构建期 env 推导；元字符按字面匹配）', async () => {

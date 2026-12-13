@@ -6,7 +6,7 @@
 > （env `VV_FOREIGN_ASSETS` 跨域镜像域路由）的 e2e 补强。
 >
 > 脚本：`apps/web/e2e/b-sw-runtime-cache.spec.ts`（SWR-ROUTE-01~16 / SWR-TABLE-01~03 /
-> SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03）。共享 helper（非 spec 文件）：
+> SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03 / **WTS-03**）。共享 helper（非 spec 文件）：
 > `apps/web/e2e/sw-route-helpers.ts`（产物层路由解析器，见 §4.1）。既有锚（相邻域，未改动）：
 > `m7.spec.ts:30`、`fix-pwa.spec.ts:59,87,107`、`t-pwa.spec.ts:206,230,251,263,303,352,550,649,736`。
 >
@@ -42,6 +42,11 @@
 
 外加 workbox `NavigationRoute`（导航兜底，`navigateFallback: index.html`）与
 `precacheAndRoute`（workbox precache 族 `workbox-precache-*`，非 vv-* 运行时族）。
+
+**运行时 wasm 的更名（0.25 → 0.27）**：web-tree-sitter 0.27 的运行时 wasm 文件名由
+`tree-sitter.wasm` 改为 `web-tree-sitter.wasm`（commit `2be93a1`）——序 2 的
+`urlPattern` 与序 3 同族的 `static/` 静态资产随之改名，**路由表与产物面都只认新名**
+（**WTS-03** 钉该不变量：旧名既不被任何运行时路由接管，产物面也不存在旧名 wasm 文件）。
 
 **默认构建实有 11 条运行时路由**（序 8 的 env 镜像路由在 `VV_FOREIGN_ASSETS` 为空时不生成、
 序 12 的 env 基路由在 `VV_GRAMMAR_CDN` 为空时不生成，`vite.config.ts:45-54,115-119`；
@@ -101,6 +106,13 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
    的注册索引严格小于 jsdelivr 通配路由的索引）+ **逐基首个命中族**（每个 grammar CDN base
    下的 wasm 首个命中路由归 `vv-grammars-*`；release 形态下 jsdelivr 通配同样匹配该 URL，
    该断言即成为顺序敏感断言）。
+8. **运行时 wasm 更名的旧名残留零锚**（2026-12-14 补，WTS-03）：web-tree-sitter 0.25 → 0.27
+   （commit `2be93a1`）把运行时 wasm 文件名由 `tree-sitter.wasm` 改为 `web-tree-sitter.wasm`
+   ——**产物面与 SW 路由表都应只认新名**，但此前无任何断言守这条不变量。事故原型：CI 缓存
+   旧 key restore 会把 0.25 的 `tree-sitter.wasm` 放回 `apps/web/static/`（该文件被
+   `.gitignore` 的 `*.wasm` 通配排除，`git status` **看不见**），SvelteKit 静态目录自动拷贝
+   → 产物里新旧两个 runtime 并存；产物侧与路由侧此前都无人报警。WTS-03 补该锚：
+   **产物层**（路由表只认新名 + 三个目录面无旧名文件），零浏览器、零外网。
 
 ## 2. 场景清单
 
@@ -136,6 +148,7 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-CLEAN-01 | 假静态服务器 + 产物内 REV 全量替换（部署换版模拟） | 预热旧 REV 的 `vv-grammars-*` 与 `vv-worker-wasm-*` 缓存 → 改写 REV 并 reload → 等新 REV 缓存出现、旧 REV 的 grammars 缓存被清理 | **旧 REV 的 `vv-worker-wasm-*` 缓存被清理**（产品侧已修：删除正则补族）；当前 REV 的同族缓存须保留（不过度清理）；控制组：旧 REV 的 `vv-grammars-*` 确实被清理（证清理动作执行过） | **已修**（`vite.config.ts:307` 删除正则补 `vv-worker-wasm`，与 `:287` current 清单对齐） |
 | SWR-CLEAN-02 | `apps/web/build/vv-sw-cleanup.js` 存在 | 解析产物的 current 清单与删除过滤正则 | **正向**：current 清单里的每个缓存名都被删除正则覆盖（漏族 → 旧 REV 缓存永久残留）——产品侧已修（漏 `vv-worker-wasm` 已补） | **已修**（同上，产物层正向不变量转为回归护栏） |
 | SWR-CLEAN-03 | 同上；`apps/web/build/sw.js` 存在 | 解析产物路由表的每条 cacheName，与 current 清单双向比对 | **反向**：每条运行时路由的 cacheName 都在 current 清单里（新增族忘进清单 → 静默泄漏）；清单亦无多余条目 | 同上（产物层反向不变量） |
+| WTS-03 | 同上（**纯产物层**：无浏览器、无网络、无外网、无 skip 分支）；`apps/web/build/`、`apps/web/.svelte-kit/output/client/`、`apps/web/static/` 三个目录面 | ① 解析产物路由表；② 按 workbox 匹配语义（正则对完整 URL 匹配）分别用**新名** `/web-tree-sitter.wasm` 与**旧名** `/tree-sitter.wasm` 两个同源 URL 求首个命中路由；③ 查三个目录面下旧名 wasm 文件是否存在 | ① **防空**：`vv-runtime` 族路由在场可解析；新名 URL 的首个命中路由归 `vv-runtime-*` 族、其源（转义归一后）点名新名且**不点名旧名**；② **核心**：该路由的 `urlPattern` **匹配新名**、**不匹配旧名**；③ **族级负向**：`vv-runtime` 族内**无任何一条**路由匹配旧名；④ **全表负向**：旧名路径**不被任何**运行时路由接管；⑤ **产物面**：三个目录面均**不存在**旧名 `tree-sitter.wasm` 文件（部署产物面与 kit client 树另附「新名在场」正向断言防空） | **运行时更名旧名残留零锚**（0.25→0.27 更名，`2be93a1`；CI 缓存旧 key restore 把旧名文件放回 `apps/web/static/` → 产物里新旧两个 runtime 并存，且该文件被 `*.wasm` 通配 gitignore → `git status` 看不见） |
 
 ### 2.1 skipIf 策略
 
@@ -152,6 +165,9 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
   **SWR-TABLE-03 亦为纯产物层**（读 `build/sw.js` 路由表取注册索引，无浏览器、无网络、
   无 skip 分支——注册序不变量与构建形态无关：展开区恒在（unpkg/cn 逐包），jsdelivr 通配
   恒在，索引序断言在任何构建形态下都是可执行断言）。
+  **WTS-03 同为纯产物层**（读 `build/sw.js` 路由表 + 三个目录面的文件存在性，无浏览器、
+  无网络、无 skip 分支——「旧名不再被认领 / 不再被提供」与构建形态无关：新名恒在
+  （web-tree-sitter 0.27 随包提供）、旧名恒不在场）。
 - **SWR-ROUTE-08 当前恒 skip（已知状态，非缺陷）**：其真网 URL 已于 2026-11-21 订正为拆包档形态
   （`https://unpkg.com/@bhxch/vviewer-grammars-full-p1/grammars/bash.wasm`，`-p1` 后缀、无版本段，
   对齐 `cdnProfiles.ts` 的 `unpkgGrammarsBases`），而拆包子包**尚未发布** → unpkg 回 404 且不带
@@ -183,6 +199,7 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-MIRROR-01 条数 + 字面匹配 + 族归属 | env 为空时仍生成镜像路由（条数多一条）；env 非空时不生成镜像路由（条数少一条）；镜像路由 base 未转义（`re.test(mutated)` 转真）；镜像路由归错族；jsdelivr 规则族归属错位 |
 | SWR-EXP-01 配额与逐出 | 删 ExpirationPlugin / maxEntries 放宽 → 族内条数超配额；逐出逻辑改为清空族 → 本用例写入条目全灭 |
 | SWR-CLEAN-01/02/03 清理不变量 | 删除正则漏族（正向红）；新增族忘进 current 清单（反向红）；current 清单含多余条目（反向红）；当前 REV 缓存被误删（护栏红） |
+| WTS-03 只认新名（路由面 + 产物面） | `vv-runtime` 族路由整体消失 → ① 红；运行时路由改名回旧名（`/\/tree-sitter\.wasm$/`）→ ②「新名可解析 / 归族」红、③「不匹配旧名」红；运行时路由放宽成 `/\/.*tree-sitter\.wasm$/` → ②「源点名新名」红、③ 红；新增一条认领旧名的路由 → ③ 族级负向 + ④ 全表负向红；产物面残留旧名 `tree-sitter.wasm` 文件（CI 缓存旧 key restore 事故原型）→ ⑤ 红；产物面连新名都没有（运行时 wasm 未随包提供）→ ⑤「新名在场」红（防空断言） |
 
 ### 2.3 与既有锚的边界（复核要求写清）
 
@@ -280,6 +297,11 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
   既定语义**——L9 的绕行方式是新增 `^https://` 锚 host 路由（匹配位置为 0 天然接管），
   不是放宽 helper 的门槛语义；日后改产品语义（增删 CDN 档路由 / 改族）须同步改锚与
   本文档，不得只改一侧。
+- WTS-03：运行时 wasm 的**更名不变量**仍成立——产物路由表只认新名 `/web-tree-sitter.wasm`
+  （旧名不被任何运行时路由接管），且三个目录面（`apps/web/static` 构建输入面、
+  `apps/web/build` 部署产物面、`apps/web/.svelte-kit/output/client` preview 伺服面）
+  都不存在旧名 `tree-sitter.wasm` 文件。注：该文件被 `.gitignore` 的 `*.wasm` 通配排除，
+  **残留时 `git status` 看不见**——故只能由本锚（文件存在性断言）兜住。
 
 ## 4. 环境与数据
 
@@ -292,7 +314,8 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 | 合成探针（同源，404） | `/file-viewer-assets/swr-missing.wasm`；`/file-viewer-assets/swr-spa.js`（模拟**修复后**服务端契约：非导航 fetch 的未知资产路径 404——server/src/lib.rs `serve_index` Accept 收窄） | SWR-ROUTE-03 / SWR-ROUTE-07 |
 | vv-runtime 族探针 | `/y1..y3/libarchive/libarchive.wasm`（走 libarchive 路由）、`/z1..z3/web-tree-sitter.wasm`（走 tree-sitter 路由）——两条**不同路由**写入同一族，用于验证共用配额互相挤占 | SWR-EXP-01 |
 | 假 CDN 装置（零外网） | Playwright `context.route('**/cdn.grammars.test/**')` 本地 fulfill：目标 URL 回 200 最小 wasm 头 + ACAO `*`，其余路径回 404——**必须用 context 级**（M41 spike 实证：L9 后 CDN wasm 首取由 SW 回源，页面级 `page.route` 拦不到，handler 0 触发；`context.route` 可拦可 fulfill 且离线态可用，`request.serviceWorker()` 归属可证）；`cdn.grammars.test` 为构建期注入的保留域（build:e2e / ci.yml 同参），真网不可碰。**SWR-ROUTE-16 用同一装置的多 host 形态**：`context.route` 接 URL 谓词（`hosts.includes(url.hostname)`），把三档 grammar CDN host（由产物路由表派生）一并接管，wasm 回 200 最小头、其余回 200 合成 JSON 标记（带 ACAO `*`） | SWR-ROUTE-13 / SWR-ROUTE-16 |
-| 产物层解析器 | **共享 helper `apps/web/e2e/sw-route-helpers.ts`**（2026-11-21 抽出；非 spec 文件，可跨 spec 导入）：解析 `build/sw.js` 的 `registerRoute` 调用表（含 `CacheableResponsePlugin.statuses`、`ExpirationPlugin.maxEntries/purgeOnQuotaError` 与 method 参数；压缩产物的命名空间字母随打包变化，按 `new <ns>.<Ctor>(` 形态匹配不写死字母）；按 workbox `RegExpRoute` 语义解析首个命中路由（正则对完整 URL 匹配；**跨域且** match.index≠0 不接管——**同源不要求 index===0**，该限定不得收紧）；另解析 `importScripts` 路径与客户端产物的 SW 注册 URL/scope；`literalPrefix` 给出绝对 URL 路由的**转义感知字面前缀**（源判别须走它——产物里 `\.` 仍是转义形态，直接做 `cdn.jsdelivr.net` 子串判定会漏判） | SWR-TABLE-01~03 / SWR-MIRROR-01 / SWR-CLEAN-02~03 / **SWR-ROUTE-11~12** |
+| 产物层解析器 | **共享 helper `apps/web/e2e/sw-route-helpers.ts`**（2026-11-21 抽出；非 spec 文件，可跨 spec 导入）：解析 `build/sw.js` 的 `registerRoute` 调用表（含 `CacheableResponsePlugin.statuses`、`ExpirationPlugin.maxEntries/purgeOnQuotaError` 与 method 参数；压缩产物的命名空间字母随打包变化，按 `new <ns>.<Ctor>(` 形态匹配不写死字母）；按 workbox `RegExpRoute` 语义解析首个命中路由（正则对完整 URL 匹配；**跨域且** match.index≠0 不接管——**同源不要求 index===0**，该限定不得收紧）；另解析 `importScripts` 路径与客户端产物的 SW 注册 URL/scope；`literalPrefix` 给出绝对 URL 路由的**转义感知字面前缀**（源判别须走它——产物里 `\.` 仍是转义形态，直接做 `cdn.jsdelivr.net` 子串判定会漏判） | SWR-TABLE-01~03 / SWR-MIRROR-01 / SWR-CLEAN-02~03 / **SWR-ROUTE-11~12** / **WTS-03** |
+| 运行时 wasm 目录面（**WTS-03 专用**，产物层） | 三个目录：`apps/web/static`（构建输入面，gen:grammars 从 node_modules 拷入新名 wasm 的落点，亦是 CI 缓存旧 key restore 把旧名文件放回的**事故回灌点**）、`apps/web/build`（adapter-static 部署产物，对外提供面）、`apps/web/.svelte-kit/output/client`（kit client 树，preview 伺服面）；每个目录面上做「新名文件在场 / 旧名文件不在场」的存在性断言（`node:fs` 的 `existsSync`，零外网、零浏览器） | **WTS-03** |
 
 > **产物层解析器的加固（2026-11-21）**：`parseRoutes` 依赖产物里的三种字面量形态
 > （`registerRoute(` / `cacheName:"` / `CacheableResponsePlugin({statuses:[`）——workbox 升级改压缩形态时
@@ -307,6 +330,10 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
   `pnpm --filter web build` 步产出，随 `e2e-web-static` artifact 下发到分片 runner，
   `.github/workflows/ci.yml:167-169`）。产物陈旧时
   SWR-TABLE-01/02、SWR-MIRROR-01、SWR-CLEAN-02/03 会因产物与源码不同步而红——先重跑 build。
+  **WTS-03 另依赖 `apps/web/.svelte-kit/output/client/`**（kit client 树，随 `e2e-web-build`
+  artifact 下发，是 `tools/check-e2e-surfaces.mjs` 的消费面之一）——两面须同源于一次构建，
+  否则「新名在场」的正向断言会因产物不同步而红。`apps/web/static/` 侧只断言旧名**不在场**
+  （该目录在新名 wasm 尚未拷入的环境里本就没有新名文件，强断言会把「环境未构建」误判成缺陷）。
 - **网络依赖**：仅 SWR-ROUTE-05/06 需要真网 jsdelivr（不可达即 skip，见 §2.1）。
 - **SW 默认开启**：本域不设 `serviceWorkers: 'block'`（阻断 SW 会使运行时缓存路由整体失效，
   与本域被测对象相悖）；跨域请求不可用 `page.route` 计数，故 SW 缓存断言一律走
@@ -329,6 +356,15 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 | 全域 20 场景（**L9 修复后**，SWR-ROUTE-11 翻转 / ROUTE-12 负对照扩展 / ROUTE-13 新增） | **passed**（2026-11-29 全量门禁实跑：20 场景 × chromium + mobile 两 project = **40 条全绿**，0 failed；全量套件 `node .temp/e2e-gate/run.mjs --label l1l9-final --no-build`，1831 passed 汇总内）——1 skipped×2 project = SWR-ROUTE-08 软锚（拆包子包仍未发布，同上不变）；SWR-ROUTE-13 活体两 project 各 1.5s（context.route 喂假 CDN + 断网取回全链走通）；SWR-ROUTE-11 翻转后 243ms 级（纯产物层） | L9 终态实证：跨域 unpkg/cn/default env 三组档 wasm 入 `vv-grammars-` 族且断网可取回（离线承诺活体成立）；custom 三档在线直取负对照成立；T22 报告 §3 的三条变异核验（host 锚定 / 新增 CDN grammar 路由 / jsdelivr 主机改写）在此前红绿咬合中已证可证伪 |
 
 ### 4.4 已知状态与未覆盖项
+
+- **WTS-03 为 2026-12-14 新增**（运行时 wasm 更名的旧名残留锚）：本机未复跑 playwright
+  （批量补测批约定不并行占用 4173 端口），实跑待 CI/实机复核；断言面为**纯产物层**
+  （读 `apps/web/build/sw.js` 路由表 + 三个目录面的文件存在性，零浏览器、零网络、零时序），
+  已用**产物层等价模拟 + 四组变异**核验可证伪（基线 15/15 全绿；① 运行时路由改名回旧名
+  → 4 条红；② 运行时路由放宽成 `/\/.*tree-sitter\.wasm$/` → 4 条红；③ 新增一条认领旧名的
+  路由 → 族级与全表两条负向红；④ 产物面残留旧名 wasm 文件 → 文件存在性断言红）。
+  **注**：`.gitignore` 的 `*.wasm` 通配使旧名残留文件**不进版本控制**（`git status` 看不见），
+  故本锚是该形态的唯一兜底——日后若调整 `apps/web/static/` 的排除规则，须同步复核本锚。
 
 - **SWR-ROUTE-16 为 2026-12-13 新增**（`.wasm` 判别后缀的**运行期**负向锚，与 SWR-ROUTE-11 的产物层正面互补）：本机未复跑 playwright（批量补测批约定不并行占用 4173 端口），实跑待 CI/实机复核；断言面为零外网活体（假 CDN 本地 fulfill）+ caches API，无外网与时序风险。
 - **SWR-TABLE-03 为 2026-12-13 新增**（grammar 展开区 vs jsdelivr 通配的**注册序不变量**锚）：本机未复跑 playwright（同上，批量补测批不并行占用 4173 端口），实跑待 CI/实机复核；断言面为**纯产物层**（读 `apps/web/build/sw.js` 路由表，零浏览器、零网络、零时序），已用**产物层等价模拟 + 四组变异**核验可证伪（基线全绿；通配前移 → 索引序断言红；删 unpkg 逐包路由 → 防空断言红；通配族名改写 → 「恰一条持有者」红；release 形态（default 档 base 落到 jsdelivr 域）+ 通配前移 → 「逐基首个命中归 `vv-grammars-*`」红）。**注**：e2e/CI 构建注入的 `VV_GRAMMAR_CDN` 落在 `cdn.grammars.test` 域（与 jsdelivr 通配不冲突），故「逐基首个命中」在 CI 形态下退化为护栏、真正的顺序敏感面由**索引序断言**承担——这正是该锚必须落在产物层的原因（运行期面在 CI 形态下恒绿）。
