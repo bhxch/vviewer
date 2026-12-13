@@ -1,4 +1,4 @@
-# Git 远端直连 store 与凭据库域（GITX-01~44）
+# Git 远端直连 store 与凭据库域（GITX-01~47）
 
 ## 1. 目的与来源
 
@@ -42,7 +42,9 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   Git 侧 prefix 变更 → storeId 变更 → 旧记录清理、组④「更新既有凭据」标题、
   GitHub 凭据库主机归一匹配），以及 **L5 匹配面归一批两面**（GITX-43~44，2026-11-29：
   GitLab 双表单落库归一同键同一凭据、老形态原文键失配即作废——用户拍板翻转 d1
-  「维持现状」，无迁移无兼容读）。
+  「维持现状」，无迁移无兼容读），以及**补测批的 GitHub 网络不可达面**（GITX-47：
+  `git.github-cors-failure` 特征化文案整段逐字节 + GitLab 侧同码文案片段负断言 +
+  裸码不得上屏——GitHub 侧此前零断言，GitLab 侧只有 GIT-04b 的前缀级断言）。
 
 ### 1.1 链路源码锚
 
@@ -56,18 +58,19 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GitLab 读取面 | `directGit.ts:997-1013`（`read`：`files/{encodeURIComponent(全路径)}/raw?ref=`，`/` → `%2F`）、`:536-539`（项目响应缺数字 id → 形态异常文案）、`:1064-1068`（commits 缺 id → 形态异常文案）、`:947-950`（tree 非数组 → 形态异常文案） |
 | 错误族与文案缝 | `directGit.ts:426-445`（`ensureGitOk`：限速优先（429 / 403 且 `x-ratelimit-remaining===0`）→ 401 → 404 共用 notFound → 其余 + 体采样 ≤512）、`:613-615`（`githubNotFoundText`）、`:104-124`（`normalizeGitHost`：trim → 补 https → 剥尾 `/`；原名 `gitlabHostNormalize`，L5 泛化导出——凭据匹配面与落库键同权归一）、`:137-148`（`gitlabDirectStoreId`：hash 输入内归一） |
 | 截断文案缝 | `directGit.ts:300-348`（四个注入缝：`githubDirTruncatedText` / `githubBfsLimitText` / `gitlabTruncatedText` / `gitNotFoundHintText`），常量 `:88`（`GITLAB_MAX_ENTRIES=20_000`）、`:86`（`GITLAB_PER_PAGE=100`）、`:90`（`GITHUB_MAX_BFS_REQUESTS=1000`） |
+| 网络不可达面（CORS 特征化，GITX-47 锚） | `packages/vviewer-core/src/tree/directS3.ts:515-537`（`rawFetch`：fetch 抛 `TypeError` → 抛调用方给定的 CORS 码——网络层不可达的唯一特征化转换点；`TimeoutError` 另走 `s3.direct-timeout`）、`directGit.ts:343-350`（`githubResolveRef` 的 rawFetch 传码点 `git.github-cors-failure`——直连链第一跳即 commits 请求）、`:367-374`（`githubFetchTree` 同码）、`apps/web/src/lib/codedErrors.ts:18-27`（`codedMessageOf`：有码错误 → `errors.<code>` 目录值，键缺回落 message 提取链）、`apps/web/src/lib/mountsSync.ts:45-52`（`setCodedErrorText` 注入缝——core 侧 `errorMessageOf` 的求值口）、`apps/web/src/lib/FileTree.svelte:97-117`（源级失败 → 状态栏一次性提示 + 源级留痕 + 行内详情块）、`apps/web/src/lib/mountsManager.ts:660-666`（探测面 catch → `codedMessageOf` → `formatProbeResult` 回显） |
 | 装配面（凭据） | `apps/web/src/lib/mountsSync.ts:71-90`（12 个文案注入缝 → 目录 zh 值）、`:415-435`（`resolveGitCredential`：精确 owner → 通配 `*` → 未命中匿名；host 双侧 normalizeGitHost 归一——L5 匹配面归一，老形态原文键失配即作废）、`:447-462`（`gitCredentialTokenByKey` / `gitTokenOf`：显式 secret 优先 → 库条目 → 匿名；**精确键查库不经匹配面**） |
 | 装配面（表单/记录） | `apps/web/src/lib/mountsManager.ts:185-234`（`draftToDirectRecord`：github `resolveGitCredential('github.com', owner)`；gitlab `namespace = 项目路径剥末段`（数字 id 项目 → `''`））、`:295-346`（`draftFromRecord`：git 字段回填、PAT 不回填）、`:446-458`（`recordHasCredential`：`secret` 非空恒在；git direct 的 `credentialKey` 只作候选——**实时查凭据库**命中才在，D-8）、`:469-505`（`assembleMountRows` 行装配，`:489` 取 `recordHasCredential`）、`:652-659`（`formatProbeResult`：`okGit` + `probe.truncated` 注记） |
 | 装配面（生命周期） | `apps/web/src/lib/MountsManager.svelte:483-520`（`submitCredForm`：重提同键覆盖 → 遍历记录 `releaseDirectMountStore`）、`:526-547`（`removeCredential`：删除条目 → **释放引用该凭据的存活实例**（D-8：`:540-545` 遍历 `credentialKey` 命中的直连记录 `releaseDirectMountStore`））、`:298-312`（direct 分支保存 → 释放实例）、`:667-676`（mode select 禁用 + `gitProxyBlock` 提示）、`apps/web/src/lib/openFlow.svelte.ts:289-291`（`openDirectMount`：存活实例复用）、`:302-309`（`releaseDirectMountStore`：关闭持有 tab + 状态栏提示）、`apps/web/src/lib/tabsModel.svelte.ts`（`unregisterStore`：无持有者才摘除） |
 | 呈现面 | `apps/web/src/lib/FileTree.svelte:31-57`（源级 `listChildren` 失败 → 状态栏一次性提示 + 该源空列表）、`apps/web/src/lib/TreeNodeRow.svelte:47-66`（子目录展开失败 → 状态栏 + 展开态回滚）、`packages/vviewer-core/src/dispatch/dispatcher.ts:615` + `dispatch/errorRenderer.ts:41`（读失败 → `.vv-error-card` / `.vv-error-detail`）、`apps/web/src/lib/serverConnect.svelte.ts:56`（`showStatusNotice` 默认 4s 自动消失） |
-| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:192`（`GitHub 请求失败: HTTP {status}{detail}`）、`:193`（`GitLab 请求失败: HTTP {status}{detail}`）、`:194-195`（双平台认证提示）、`:196`（404 共用 `gitNotFound` 单键）、`:197-198`（GitHub 限速）、`:199`（GitLab 限速）、`:203`（目录级 truncated）、`:204`（BFS 超限）、`:205`（GitLab 2 万上限）、`:208-211`（四缝形态异常）、`:215-216`（探测回显 + 截断注记）、`:228`（`gitProxyBlock`）、`:242-243`（凭据删除确认）；`zh-CN/notice.ts:13`（`已关闭 {n} 个标签页（挂载已释放）`）、`zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`） |
+| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/mounts.ts:192`（`GitHub 请求失败: HTTP {status}{detail}`）、`:193`（`GitLab 请求失败: HTTP {status}{detail}`）、`:194-195`（双平台认证提示）、`:196`（404 共用 `gitNotFound` 单键）、`:197-198`（GitHub 限速）、`:199`（GitLab 限速）、`:203`（目录级 truncated）、`:204`（BFS 超限）、`:205`（GitLab 2 万上限）、`:208-211`（四缝形态异常）、`:215-216`（探测回显 + 截断注记）、`:228`（`gitProxyBlock`）、`:242-243`（凭据删除确认）；`zh-CN/notice.ts:13`（`已关闭 {n} 个标签页（挂载已释放）`）、`zh-CN/tree.ts:11`（`来源 {label} 加载失败：{message}`）；网络不可达特征化文案（seam 废除后错误族文案在 errors 域目录）：`zh-CN/errors.ts:172`（`errors.git.github-cors-failure` = `GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）`）、`:173`（`errors.git.gitlab-cors-failure` = `GitLab 直连失败：实例 CORS 未配置或网络不可达（自建实例需管理员放行本站来源与 GET 方法）`） |
 
 ## 2. 场景清单
 
 场景编号与 spec 内 test 一一对应（test 标题形如 `GITX-01：<中文说明>`；子情形写成
 `GITX-28/A`、`GITX-28/B`、`GITX-30/A`、`GITX-30/B`、`GITX-34/A`、`GITX-34/B`、
 `GITX-37/A`、`GITX-37/B`）——一个场景编号可含多个 test 子情形；本域共
-**44 个场景编号 / 48 个 test**。
+**45 个场景编号 / 49 个 test**。
 
 | 编号 | 前置 | 步骤 | 期望 |
 | --- | --- | --- | --- |
@@ -119,6 +122,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GITX-42 | 组④加 **host=`https://github.com`** 的 `alice` 条目；挂载 owner=alice（挂载侧恒按 `github.com` 匹配） | 建挂载 → 打开 → 读文件 | 凭据库主机**归一匹配**（L5 翻转原「逐字比对不归一恒匿名」口径，2026-11-29 用户拍板）：条目落库键归一为 `https://github.com:alice`，与挂载侧 `github.com` 归一后**同键命中** → 读请求带 `Bearer T1`；行显示「凭据已存」 |
 | GITX-43 | 组④先以 host=`gitlab.test`（无 scheme）加 `grp` 条目=T1，再以 host=`https://gitlab.test/`（带 scheme + 尾斜杠）重提同 owner=T2；挂载 host=`gitlab.test`、项目=`grp/rp`（token 留空） | 读组④行数与覆盖标题 → 建挂载 → 打开 → 读文件 | 重提时标题为 `更新既有凭据`（归一后同键命中既有条目）；组④**恒 1 行**（双表单落库收敛为同一条目）；挂载行显示「凭据已存」（归一命中）；读请求带 `PRIVATE-TOKEN: T2`（命中的是**重提后**的同一条目） |
 | GITX-44 | IndexedDB 直写 L5 前老形态条目（id=`gitcred:gitlab.test:grp` 原文键、host=`gitlab.test`、token=T1）；挂载 host=`gitlab.test`、项目=`grp/rp`（token 留空） | 建挂载 → 打开 → 读文件 → 直读 `mounts` store | 老形态原文键与归一查询键（`gitcred:https://gitlab.test:grp`）不相交 → **失配即作废**：挂载行**不显示**「凭据已存」（存在性锚先行）、读请求**无** `PRIVATE-TOKEN`（匿名）；**无迁移**：老条目仍按原 id 原形态在库（键不改写、不生成归一键副本，gitcred 记录恰 1 条） |
+| GITX-47 | `api.github.com` 全请求 `route.abort`（网络层不可达——fetch 抛 `TypeError`；GitHub 域名固定，只能拦真实域名形态） | 建 GitHub 挂载 → 「测试连接」→ 保存 → 打开（树源级 listChildren 失败） | ①**探测面** `.vv-mm-probe` **逐字节**等于 `连接失败：GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）`（`errors.git.github-cors-failure` 的 zh 译文整段）；②**状态栏**出现 `来源 e2e github 加载失败：GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）`；③**树源级常驻详情块**（点徽标展开）`.vv-error-detail` 逐字节等于同一译文（`tree.src.loadFailed` 前缀 + 该译文）；④**负断言（判别点）**：两面均**不含** GitLab 侧同码文案片段（`GitLab` / `实例 CORS 未配置`——两版共享片段仅「网络不可达」）；⑤**负断言**：两面均不含裸码（`git.github-cors-failure` 与目录键形态 `errors.git.github-cors-failure` 都不得上屏——message 兜底 = code 是核心契约）；⑥**防空基线**：错误面在场且文本非空；⑦网络层形态锚：确有 `api.github.com` 请求被拦下且第一跳是 `/commits/`（ref 解析） |
 
 ## 3. 验收行为
 
@@ -213,6 +217,16 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
     是 credentialKey 精确键查库、**不经匹配面归一**——已携老形态 credentialKey 的
     既有记录在老条目仍在库时照常取到 token（mountsSync.test directConfigOf 锚钉死），
     本条只钉「新挂载匹配面」的失配语义。
+  - **网络不可达 → CORS 特征化文案（47）**：判据分三层——**逐字节**（探测面
+    `.vv-mm-probe` 与树源级常驻详情块 `.vv-error-detail` 各等于
+    `errors.git.github-cors-failure` 的 zh 译文整段，前缀分别为 `mounts.probe.fail`
+    与 `tree.src.loadFailed`）、**判别负断言**（GitLab 侧同码文案片段缺席——两版
+    共享片段仅「网络不可达」，故判别锚取平台词与 CORS 引导段）、**裸码负断言**
+    （码形态与目录键形态均不得上屏）。GitLab 侧此前只有 GIT-04b 的**前缀级**断言
+    （`连接失败：GitLab 直连失败：实例 CORS 未配置或网络不可达`——尾部可操作引导段
+    改错不翻红），本条把 GitHub 侧从零断言补到整段逐字节，并补齐两侧共有的裸码
+    负断言。三个呈现面（探测面 / 状态栏 / 常驻详情块）同文案，判别力来自**负断言**
+    而非正面文案（正面文案两平台共享前缀，负断言才钉住「GitHub 侧专属面」）。
 
 ### 3.2 已知口径与边界（现状记录，非缺陷）
 
@@ -285,7 +299,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | 外网依赖 | **零**。GitHub 目标经 `page.route` 拦 `api.github.com` + `raw.githubusercontent.com`（真实域名形态——GitHub 域名固定无法指 fake host）；GitLab 目标经 `page.route` 拦自建域 `https://gitlab.test/**`（route 在网络栈前拦截，不解析 DNS） |
 | SW | **不 block**（沿用 `b-git-remote-mounts` / `b-mounts-direct-stores` 口径）：mock 目标为 `api.github.com` / `raw.githubusercontent.com` / `gitlab.test`，不在 SW 运行时缓存路由表内（`apps/web/vite.config.ts` 的 runtimeCaching 只覆盖 grammars wasm / jsdelivr npm / file-viewer 资产等窄模式），请求不经 SW 缓存路由，`page.route` 可见 |
 | 桌面跳过 | 无（双 project 均跑；本域无桌面专属断言面） |
-| 用例时限 | 绝大多数 `test.setTimeout(60_000)`；GITX-10 `120_000`（200 页 × 100 条目串行拉取）；**GITX-03 `180_000`**（1000 次串行 route 往返不可忽略，与兄弟域 MMX-07 对齐取 180s）；GITX-13/14/15/16/21 `90_000`（多轮挂载打开/读/刷新链）；状态条历史轮询上限 20s；全域 42 个场景编号 / 46 个 test × 2 project = 92 次执行 |
+| 用例时限 | 绝大多数 `test.setTimeout(60_000)`；GITX-10 `120_000`（200 页 × 100 条目串行拉取）；**GITX-03 `180_000`**（1000 次串行 route 往返不可忽略，与兄弟域 MMX-07 对齐取 180s）；GITX-13/14/15/16/21 `90_000`（多轮挂载打开/读/刷新链）；状态条历史轮询上限 20s；全域 45 个场景编号 / 49 个 test × 2 project = 98 次执行 |
 
 ### 4.2 数据清单
 
@@ -298,6 +312,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GitHub 非递归 trees（drill/BFS 面） | **条目数组在响应体的 `tree` 键下**（core 读 `t.tree`）——mock 的 map 值支持「条目数组」与「完整响应体」两形态，数组形态自动包成 `{sha,truncated:false,tree:[…]}`；GITX-02 形：带 ghost 条目 `ghost.txt`（防线失效则它落成树行）；GITX-29 形：`aaaa1111` → `{truncated:true,tree:[]}`（中间树截断）；GITX-38 形：drill 子树清单截断 → BFS 从子树 sha 起展开 | GITX-01/02/04/22/28/29/31/37/38 |
 | GitHub blobs 响应 | `{content:'YmxvYiBib2R5', encoding:'base64'}`（= `blob body`）；sha 段恒取自清单里的 blob sha | GITX-05/20 |
 | GitHub raw 响应 | 正常：按仓库相对 path 分发（`docs/guide.md`、`a.txt`、`a/b/g.md`、`alice.txt`/`bob.txt`/`carol.txt`）；异常态：恒 401 / 恒 403（可带 `x-ratelimit-remaining:0`）/ 恒 404 | GITX-01/04/05/06/08/13/14/15/20/21/22 |
+| GitHub 网络不可达响应 | `api.github.com` 全请求 `route.abort()`（网络层失败——fetch 抛 `TypeError`；mock 装置先装、abort 路由**后**注册以覆盖其 fulfill 处置）；被拦请求的 URL 收进数组作形态锚（判第一跳是 `/commits/`） | GITX-47 |
 | GitLab 项目/提交响应 | `/projects/{enc}`→`{id:42}`（缺 id 形→`{}`）；`/repository/commits/main`→`{id:'e'×40}`（缺 id 形→`{}`） | GITX-10/11/12/16/17/24/25/26/27/30 |
 | GitLab tree 响应 | 满页形：每页 100 条唯一条目（`f{page}_{i}.txt`）、**不带 Link 头**（退化 page 参数路径）；短页形：首页 100 条 + `page=2` 3 条；prefix 形：条目 `path='sub/a.txt'`（仓库相对）或 `path='a.txt'`（相对 prefix）；非数组形：`{"message":"login"}`；错误态：tree 恒 401 / 恒 429（打开面清单层） | GITX-10/11/12/16/17/24/30/34 |
 | GitLab files/raw 响应 | 按解码后的仓库相对 path 分发（`sub/a.txt`、`a.txt`）；URL 恒含 `%2F` 编码；错误态：恒 404 / 恒 401（读取面错误族） | GITX-12/16/17/30/32/33 |
@@ -305,7 +320,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | 挂载记录面读回 | IndexedDB `mounts` store 直读（`getAll`）——Git 侧配置变更的旧记录清理链用（旧 id 缺席 / 新 id 在场 / direct 记录恰 1 条） | GITX-40 |
 | 组④凭据表单字段 | `#vv-mm-cred-host` / `#vv-mm-cred-owner`（`*` 通配） / `#vv-mm-cred-token` / 「＋ 添加凭据」「保存凭据」「删除」 | GITX-13/14/15/16/19 |
 | IndexedDB 装置 | 直写 `mounts` store（`githubdirect:` 记录）与 kv `workspaces` 快照（tab 的 path = `ghost.txt`）；库打开走免版本 open + 五 store 幂等补建 | GITX-21 |
-| 页内录制器 | 状态条历史（MutationObserver 采 `.vv-statusbar` 文本变化，4s 一次性提示通道的可靠读法） | GITX-01/02/03/10/24/28/29 |
+| 页内录制器 | 状态条历史（MutationObserver 采 `.vv-statusbar` 文本变化，4s 一次性提示通道的可靠读法） | GITX-01/02/03/10/24/28/29/47 |
 
 ### 4.3 mock 纪律
 
@@ -335,3 +350,14 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   （`b-git-remote-mounts.spec.ts:589` 同款）。
 - **GitLab 恒不发 Link 头**：本域 GitLab mock 不下发 `link` 响应头，分页恒走
   `page` 参数退化路径（GITX-10/11 的判据即建立在此）。
+- **网络不可达用 abort 模拟，且 abort 路由须后注册**：GitHub 域名固定无法指 fake
+  host（只能拦 `api.github.com` 真实域名形态），网络层不可达以 `route.abort()`
+  表达——浏览器网络栈失败 → fetch 抛 `TypeError` → `rawFetch` 转 CORS 特征化码
+  （`directS3.ts:528-534`）。Playwright 的路由匹配是「**后注册者先命中**」（RouteHandler
+  以 `unshift` 入队，命中即 return）——故 mock 装置先装、`abort` 路由后注册才能覆盖
+  mock 的 fulfill 处置（与 GITX-07 逐次换 mock 的依赖同源）。若误序（abort 在先），
+  mock 会正常应答、探测面回显「连接成功：…」——逐字节断言立即翻红，无静默假绿。
+- **跨平台同码文案必须作判别负断言**：GitHub/GitLab 的 CORS 特征化文案**两版不同**
+  （`api.github.com 恒支持 CORS` ↔ `实例 CORS 未配置…自建实例需管理员放行`），但
+  **共享片段**为「网络不可达」——故正面文案相同片段不能作判别锚，判别必须落在
+  平台词与平台专属引导段上（负断言），否则「两平台串味」不翻红。

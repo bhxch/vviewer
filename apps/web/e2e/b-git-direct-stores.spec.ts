@@ -7,7 +7,7 @@ import { waitAppMounted } from './helpers';
  * b-git-direct-stores Git 远端直连 store 与凭据库（域「Git 远端直连 store 与凭据库」，
  * slug=git-direct-stores；计划 docs/superpowers/plans/2026-11-28-l1-l9-closure Task 21
  * （L5 匹配面归一），31 场景 GITX-01..31 + 复核补入 11 场景 GITX-32..42 + L5 归一批
- * 2 场景 GITX-43..44 = 44 场景 / 48 test）。
+ * 2 场景 GITX-43..44 + 补测批 1 场景 GITX-47 = 45 场景 / 49 test）。
  *
  * 编号段说明：既有 b-git-panel.spec.ts 占 GIT-01..12（本地 Git 面板）、
  * b-git-remote-mounts.spec.ts 占 GIT-01..06（含 04b，Git 直连）——GIT- 段双域并存，
@@ -62,6 +62,9 @@ import { waitAppMounted } from './helpers';
  *   同一凭据条目，两形态挂载均命中
  * - GITX-44 老形态（原文键）凭据条目失配即作废——新挂载匿名、条目不迁移（L5 无迁移
  *   无兼容读，用户拍板）
+ * - GITX-47 GitHub 直连网络不可达（fetch 抛 TypeError）→ git.github-cors-failure
+ *   特征化文案整段逐字节（探测面 + 树源级常驻详情块两处），且不出 GitLab 侧同码
+ *   文案片段、不出裸码（码形态与目录键形态均不得上屏）
  *
  * 来源 spec/plan：docs/superpowers/plans/2026-11-19-e2e-strengthening.md §3.1
  * （GITX- 段 31 场景 + mock 纪律）；既有直连域脚本 apps/web/e2e/b-git-remote-mounts.spec.ts
@@ -2638,5 +2641,91 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
     const legacy = recs.find((r) => r.kind === 'gitcred');
     expect(legacy).toMatchObject({ id: 'gitcred:gitlab.test:grp', host: 'gitlab.test', token: 'T1' });
     expect(recs.filter((r) => r.kind === 'gitcred')).toHaveLength(1);
+  });
+
+  test('GITX-47：GitHub 直连网络不可达 → git.github-cors-failure 特征化文案（整段逐字节 + 裸码负断言）', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    // 网络层不可达形态：route.abort = 浏览器网络栈失败（fetch 抛 TypeError）——
+    // b-git-remote-mounts GIT-04b 同款（GitHub 域名固定无法指 fake host，只能拦
+    // 真实域名形态，route 先于网络零出网）。请求落在 api.github.com 上——直连链的
+    // 第一跳是 ref 解析的 commits 请求（directGit.ts githubResolveRef → rawFetch）。
+    const aborted: string[] = [];
+    await mockGithub(page, {}); // 先装本文件既有 GitHub mock 装置（形态齐备）
+    // Playwright 的路由匹配是「后注册者先命中」（RouteHandler 以 unshift 入队，
+    // 命中即 return）——故 abort 路由须**后**注册才能覆盖 mock 的 fulfill 处置
+    // （GITX-07 逐次换 mock 同款依赖）。若误序（abort 在先），mock 会正常应答，
+    // 探测面将回显「连接成功：…」——逐字节断言立即翻红（无静默假绿）。
+    await page.route('**api.github.com/**', (route) => {
+      aborted.push(route.request().url());
+      return void route.abort();
+    });
+    await installStatusProbe(page);
+    await waitAppMounted(page);
+
+    await openMountsPanel(page);
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillGithubForm(page, { label: 'e2e github', owner: 'octo', repo: 'repo', ref: 'main' });
+
+    // ── 面一：探测面（测试连接回显；GIT-04b 的 GitHub 侧对偶——GitLab 侧此前
+    //      只有前缀级断言，GitHub 侧零断言，本条补齐）──
+    const probe = page.locator('.vv-mm-form .vv-mm-probe');
+    await page.getByRole('button', { name: '测试连接' }).click();
+    // 正向基线（防空断言）：错误面在场且非空
+    await expect(probe).toBeVisible();
+    expect(((await probe.textContent()) ?? '').trim().length).toBeGreaterThan(0);
+    // 逐字节：GitHub 侧特征化文案**整段**（目录值取自
+    // apps/web/src/lib/i18n/catalogs/zh-CN/errors.ts 的 errors.git.github-cors-failure
+    // =「GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）」；前缀
+    // 「连接失败：」来自 mounts.probe.fail = 「连接失败：{error}」）
+    await expect(probe).toHaveText(
+      '连接失败：GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）'
+    );
+    // 负断言（判别点）：GitLab 侧同码文案片段不得出现（两版文案不同——目录值
+    // errors.git.gitlab-cors-failure =「GitLab 直连失败：实例 CORS 未配置或网络不可达
+    // （自建实例需管理员放行本站来源与 GET 方法）」；两版共享片段仅「网络不可达」，
+    // 故判别锚取平台词「GitLab」与 CORS 引导段「实例 CORS 未配置」——本条钉的是
+    // GitHub 侧专属面）
+    await expect(probe).not.toContainText('GitLab');
+    await expect(probe).not.toContainText('实例 CORS 未配置');
+    // 负断言：裸码不得上屏（码形态与目录键形态均不得出现——message 兜底 = code
+    // 是本仓核心契约，码一旦上屏即回落暴露）
+    await expect(probe).not.toContainText('git.github-cors-failure');
+    await expect(probe).not.toContainText('errors.git.github-cors-failure');
+
+    // ── 面二：树源级常驻错误面（打开挂载 → 源级 listChildren 失败 → 留痕 + 徽标
+    //      + 行内详情块；详情块是常驻承载，不与状态栏 4s 窗口赛跑）──
+    await saveMountForm(page); // direct 挂载纯本地保存（不经网络）
+    await openMountRow(page, 'e2e github');
+    await seeSourceRow(page, 'e2e github'); // 源行在场（存在性锚先行）
+    // 状态栏（一次性提示通道，4s 自动消失——用页内录制器读历史，不与窗口赛跑）：
+    // 与常驻详情块同文案，两面互补
+    await expectStatusContains(
+      page,
+      '来源 e2e github 加载失败：GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）'
+    );
+    const drawer = await openDrawerIfNarrow(page);
+    const srcRow = page.locator('.vv-tree-src', { hasText: 'e2e github' });
+    await expect(srcRow.locator('.vv-tree-src-badge')).toBeVisible(); // 源级留痕在场
+    await srcRow.locator('.vv-tree-src-badge').click();
+    const detail = srcRow.locator('.vv-error-detail');
+    await expect(detail).toBeVisible();
+    expect(((await detail.textContent()) ?? '').trim().length).toBeGreaterThan(0);
+    // 逐字节：详情块文案 = 目录键 tree.src.loadFailed（「来源 {label} 加载失败：{message}」）
+    // + errors.git.github-cors-failure 的 zh 译文
+    await expect(detail).toHaveText(
+      '来源 e2e github 加载失败：GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）'
+    );
+    await expect(detail).not.toContainText('GitLab');
+    await expect(detail).not.toContainText('实例 CORS 未配置');
+    await expect(detail).not.toContainText('git.github-cors-failure');
+    await expect(detail).not.toContainText('errors.git.github-cors-failure');
+    await closeDrawerIfOpened(page, drawer);
+
+    // 网络层形态锚：确有 api.github.com 请求被拦下，且第一跳是 ref 解析的
+    // commits 请求（不可达发生在 rawFetch 的 TypeError → CORS 码转换面）
+    expect(aborted.length).toBeGreaterThan(0);
+    expect(aborted.some((u) => u.includes('/commits/'))).toBe(true);
   });
 });
