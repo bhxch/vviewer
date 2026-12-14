@@ -54,6 +54,11 @@ import { waitAppMounted } from './helpers';
  *   boom-subB）→ 两枚徽标同存且各归其主（行 li 归属 + 详情 id 末段 :subA / :subB
  *   互不相同 + 两条留痕内容互不串）→ 只把 subA 切回 200 重新展开 → subA 留痕清、
  *   **subB 留痕仍在**（clearNodeError 按 path 清，不得按 store 连坐清）。
+ * - TSE-15 挂载行「一次成功探测即复位」：探测失败 → 状态列 error 态 + 「测试失败」徽标
+ *   → mock 切成功形态 → **再点一次「测试」** → 状态列回落 direct 态（逐字节等值，非
+ *   「不等于 error」的弱判据）+ 徽标消失 + 面板内零陈旧 error 态行 + 探测回显
+ *   （.vv-mm-probe role=status）的失败修饰类撤除（证明第二次探测**真的成功**，
+ *   而非仅状态列重算）；复位语义此前只由 mountsManager.test.ts 单测承担，黑盒零覆盖；
  * - MMX-20 挂载行行内详情块（探测失败留痕）+「复制详情」钮反馈链：点「测试」探测失败
  *   → 状态徽标在场 → **点开徽标** → 行内详情块（.vv-error-card--inline，落在
  *   .vv-mm-item 内，id 段 `vv-mm-probe-detail-`）展开，文本含「挂载「{label}」最近一次
