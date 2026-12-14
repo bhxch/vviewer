@@ -1229,6 +1229,204 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
    * **零汉字 + 逐字节 + 裸码不上屏**；复制钮的 1.5s 反馈态属 MMX-20 职责，此处不断
    * （同一断言面不在两个用例重复断言）。
    */
+
+/**
+ * GitLab mock（域内副本自备——spec 之间不得互相 import，eslint no-restricted-imports
+ * 拦 spec 文件通配）：I18N-22 直连族 en 侧错误渲染的**失败载体**——清单层恒 401。
+ *
+ * 形态与 Git 直连域的 mock 同款（跨源 CORS 头 + OPTIONS 预检放行；页面 origin
+ * :4173 → mock host 跨域 fetch，PRIVATE-TOKEN 头触发预检），差异是本域只需
+ * 「清单层 401」一种形态。
+ */
+const GIT_CORS_HEADERS: Record<string, string> = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'private-token,content-type',
+  'access-control-allow-methods': 'GET,HEAD,OPTIONS',
+  'access-control-expose-headers': 'x-total,link'
+};
+
+/** GitLab mock host（与仓内既有 e2e mock host 不撞——mock 靠 page.route 拦截，不占端口）。 */
+const GITLAB_MOCK_HOST = 'https://gitlab.test';
+
+/** GitLab mock：项目探测 200（取 id）→ commit 探测 200（取 sha）→ **清单层恒 401**。 */
+async function mockGitlabTreeUnauthorized(page: Page): Promise<void> {
+  await page.route(`**${GITLAB_MOCK_HOST}/**`, (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') {
+      return void route.fulfill({ status: 200, headers: GIT_CORS_HEADERS, body: '' });
+    }
+    const path = new URL(req.url()).pathname;
+    if (/^\/api\/v4\/projects\/[^/]+$/.test(path)) {
+      return void route.fulfill({
+        status: 200,
+        headers: GIT_CORS_HEADERS,
+        body: JSON.stringify({ id: 7 })
+      });
+    }
+    if (/^\/api\/v4\/projects\/[^/]+\/repository\/commits\/[^/]+$/.test(path)) {
+      return void route.fulfill({
+        status: 200,
+        headers: GIT_CORS_HEADERS,
+        body: JSON.stringify({ id: 'e'.repeat(40) })
+      });
+    }
+    // 清单层（tree）恒 401 → ensureGitOk 走 401 分支 → errors.git.auth-failed-gitlab
+    return void route.fulfill({
+      status: 401,
+      headers: GIT_CORS_HEADERS,
+      body: JSON.stringify({ message: 'unauthorized' })
+    });
+  });
+}
+
+/**
+ * 状态栏一次性提示**历史捕获**探针（addInitScript + MutationObserver）：状态栏提示
+ * 4s 自动消失（apps/web/src/lib/serverConnect.svelte.ts:56）——「提示曾出现」是本域
+ * 断言口径，不能与消失窗口赛跑。
+ */
+async function installStatusHistoryProbe(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __vvStatusHistory?: string[] };
+    w.__vvStatusHistory = [];
+    const scan = (): void => {
+      const el = document.querySelector('.vv-statusbar');
+      if (el !== null) {
+        const text = (el.textContent ?? '').trim();
+        if (text.length > 0) w.__vvStatusHistory?.push(text);
+      }
+    };
+    new MutationObserver(scan).observe(document, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    });
+  });
+}
+
+/** 「状态栏曾出现某文案」断言（轮询探针历史）。 */
+async function expectStatusHistoryContains(page: Page, needle: string): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        await page.evaluate((n: string) =>
+          (window as unknown as { __vvStatusHistory?: string[] }).__vvStatusHistory?.some((t) =>
+            t.includes(n)
+          ) ?? false
+        , needle),
+      { timeout: 30_000 }
+    )
+    .toBe(true);
+}
+
+  /**
+   * I18N-22：en locale 直连族错误卡英文渲染（GitLab 清单层 401 → 状态栏英文逐字节
+   * + 零汉字 + 非裸码）
+   *
+   * 链路（源码核实，逐环）：
+   *
+   * 1. **载体**：直连 GitLab 挂载（backend='gitlab'）→ 清单层 tree 请求恒 401
+   *    （域内 mock 自备，不跨文件 import）→ core 的 ensureGitOk 走 **401 分支** →
+   *    抛有码错误 `git.auth-failed-gitlab`（packages/vviewer-core/src/tree/directGit.ts
+   *    的错误面；限速分支在 429，不在本条）。
+   * 2. **上屏**：源级加载失败 → 状态栏一次性提示（4s 自动消失）→ 模板
+   *    `tree.src.loadFailed`（zh: '来源 {label} 加载失败：{message}'；en:
+   *    'Failed to load source {label}: {message}'）→ {message} = 有码错误的
+   *    **译文**（codedMessageOf → 目录键 `errors.git.auth-failed-gitlab`）。
+   * 3. **en 目录值**：apps/web/src/lib/i18n/catalogs/en/errors.ts:146
+   *    'GitLab request failed: HTTP {status} (authentication failed: check token
+   *    validity and access scope)'（{status} 代入 401）。
+   *
+   * **本用例的守卫价值**：apps/web/src/lib/i18n/core.ts 的 lookupMessage 在 en 侧
+   * 缺键时**静默回落 zh-CN**——en 键被删/改错/漏翻译 → 界面回落中文，而聚合机检
+   * （apps/web/src/lib/i18n/catalogs.aggregate.test.ts）只查 key 集与占位符集合，
+   * **不查 zh/en 文本差异** → 该类误改只能靠本用例的「零汉字」负断言兜住。
+   *
+   * 与 zh 侧同链路断言（GITX-34/A，在 Git 直连域）互补：那条钉 zh 逐字节，本条钉
+   * **en 侧渲染**（逐字节英文 + 零汉字 + 不出裸码）。
+   */
+  test('I18N-22：en locale 直连族错误英文渲染（GitLab 401 → 状态栏逐字节英文 + 零汉字 + 非裸码）', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    await mockGitlabTreeUnauthorized(page);
+    await installStatusHistoryProbe(page);
+    await waitAppMounted(page);
+    await switchToEnglish(page);
+
+    // 挂载面板（融合菜单「Mounts」条目——aria-label 取 en 目录值 tabs.menu.mounts）
+    await openMenu(page);
+    await page.locator(`${MENU_POP} button[aria-label="Mounts"]`).click();
+    const panel = page.locator('.vv-mounts-manager');
+    await expect(panel).toBeVisible();
+
+    // 建一条直连 GitLab 挂载（endpoint=实例 host、repo=项目路径、ref 公共）
+    // 「＋ Add mount」按钮：面板内 .vv-mm-add 有三支（加挂载 / 授权文件夹 / 加凭据）
+    // → 按 accessible name 限定，避免 strict mode 冲突
+    await panel.getByRole('button', { name: '＋ Add mount' }).click();
+    await page.locator('#vv-mm-backend').selectOption('gitlab');
+    await page.locator('#vv-mm-label').fill(I18N_MOUNT_LABEL);
+    await page.locator('#vv-mm-endpoint').fill(GITLAB_MOCK_HOST);
+    await page.locator('#vv-mm-repo').fill('grp/rp');
+    await page.locator('#vv-mm-ref').fill('main');
+    await panel
+      .locator('.vv-mm-form', { has: page.locator('#vv-mm-label') })
+      .locator('button[type="submit"]')
+      .click();
+    await expect(page.locator('.vv-mm-form')).toHaveCount(0);
+
+    const row = page.locator('.vv-mm-item', { hasText: I18N_MOUNT_LABEL });
+    await expect(row).toBeVisible({ timeout: 20_000 });
+
+    // 行内「测试」→ 探测失败（清单层 401 → 有码错误 auth-failed-gitlab）
+    await row.locator('.vv-mm-actions').getByRole('button', { name: 'Test', exact: true }).click();
+
+    // ① 正向基线（防空断言）：探测回显面在场且非空——否则「零汉字」在空扫描面上恒真
+    const probe = row.locator('.vv-mm-probe');
+    await expect(probe).toBeVisible({ timeout: 30_000 });
+    await expect(probe).not.toBeEmpty();
+    // 逐字节：回显句式取 en 目录值（mounts.probe.fail = 'Connection failed: {error}'；
+    // {error} = errors.git.auth-failed-gitlab 的 en 译文）
+    await expect(probe).toContainText(
+      'Connection failed: GitLab request failed: HTTP 401 (authentication failed: check token validity and access scope)'
+    );
+
+    // 探测面文本 + 汉字扫描**先做完再关面板**（Escape 后探测回显面随面板卸载而消失）
+    const probeText = ((await probe.textContent()) ?? '').trim();
+    expect(await cjkLines(probe, [], '直连族探测回显面'), '直连族探测回显面含汉字').toEqual([]);
+    expect(HAN.test(probeText), '直连族探测回显面含汉字').toBe(false);
+    // 裸码负断言（探测面）：码上行后未接翻译缝 → 落的是码本体或目录键形态
+    // （两者均为 ASCII，**「无汉字」抓不到** → 只有本组负断言能钉住）
+    expect(probeText, '探测回显面漏出裸码形态').not.toContain('git.auth-failed-gitlab');
+    expect(probeText, '探测回显面漏出目录键形态').not.toContain('errors.git.');
+
+    // ② 状态栏：源级加载失败提示取 en 目录值（tree.src.loadFailed）——**须先打开该
+    //    挂载源**（挂载面板的「Open」钮 → 源入树 → 树源加载清单层失败 → 状态栏
+    //    提示；只点行内「测试」走的是探测面，不触状态栏）。状态栏 4s 自动消失，
+    //    故断「探针历史曾出现」而非当前 DOM。
+    await row.getByRole('button', { name: 'Open', exact: true }).click();
+    // 关挂载面板（Escape）——面板开着时源入树路径不触发清单层加载
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
+    await expectStatusHistoryContains(
+      page,
+      `Failed to load source ${I18N_MOUNT_LABEL}: GitLab request failed: HTTP 401 (authentication failed: check token validity and access scope)`
+    );
+
+    // ③ 零汉字：状态栏历史全量扫描——en 缺键回落 zh-CN 时命中
+    const statusHistory = await page.evaluate(
+      () => (window as unknown as { __vvStatusHistory?: string[] }).__vvStatusHistory ?? []
+    );
+    expect(statusHistory.length, '状态栏探针历史为空（防空：提示曾出现的断言需真实捕获）').toBeGreaterThan(0);
+    const hanInStatus = statusHistory.filter((t) => HAN.test(t));
+    expect(hanInStatus, `状态栏历史含汉字：${JSON.stringify(hanInStatus)}`).toEqual([]);
+
+    // ④ 裸码负断言（状态栏历史面）
+    for (const t of statusHistory) {
+      expect(t, '状态栏历史漏出裸码形态').not.toContain('git.auth-failed-gitlab');
+      expect(t, '状态栏历史漏出目录键形态').not.toContain('errors.git.');
+    }
+  });
+
   test('I18N-23：en locale 挂载面板探测面 + 行内详情块 + 复制钮无汉字（mounts.probe.* 族）', async ({
     page
   }) => {
@@ -1245,7 +1443,9 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     await expect(panel).toBeVisible();
 
     // 建一条直连 S3 挂载（端点指向 mock → 清单请求恒 500 → 行内「测试」探测必失败）
-    await panel.locator('.vv-mm-add').click();
+    // 「＋ Add mount」按钮：面板内 .vv-mm-add 有三支（加挂载 / 授权文件夹 / 加凭据）
+    // → 按 accessible name 限定，避免 strict mode 冲突
+    await panel.getByRole('button', { name: '＋ Add mount' }).click();
     await page.locator('#vv-mm-backend').selectOption('s3');
     await page.locator('#vv-mm-label').fill(I18N_MOUNT_LABEL);
     await page.locator('#vv-mm-endpoint').fill(`http://127.0.0.1:${S3_MOCK_PORT}`);
