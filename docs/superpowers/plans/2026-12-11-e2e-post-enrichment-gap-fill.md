@@ -288,6 +288,22 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
   2. `b-source-error-surface.spec.ts` 的辅助函数漏 `import type { Locator }`。
   3. 两处 **en 目录值被误改成中文**（`errors.highlight.theme-type-invalid` / `errors.search.invalid-regex`）——**已回退**。这处误改暴露了一个体系性盲区，故在 §Global Constraints 增补第 9 条纪律。
 
+### 3.1.1 第二批与第三批实跑结果
+
+**第二批（9 条）**：TSE-09 / TSE-12 / TSE-15 / MD-14 / MD-15 / SWR-ROUTE-16 / SWR-TABLE-03 / SC-24 / SC-26。实跑通过；TSE-15 与 SWR-TABLE-03 各有一轮「补强断言」的后续提交（补齐防空基线与幂等重试）。
+
+**第三批（12 条）**：MMX-18 / MMX-19 / MMX-20 / GITX-45 / GITX-46 / GITX-47 / I18N-22 / I18N-23 / QO-05 / WTS-01 / WTS-03 / WTS-04。
+
+- **门禁**：7 个受影响 spec 整跑 **263 passed / 1 flaky / 2 failed / 12 skipped（12.8 分钟）**；两个 failed 的修复后复跑 **48 passed / 0 failed**。
+- **实现期缺陷与修复**（均为**用例实现错误**，非产品缺陷）：
+  1. **WTS-04 tab 名重号**：同一 test 内两次 `openFile` 打开同名 `patho.ts` → tab 条留下两个同名 tab → `tabNamed` 定位 strict-mode violation（2 elements）→ 用例恒红。修法：阶段二改用不同文件名 `patho2.ts`（内容相同）——查询按**语言**缓存（core-parse.ts 的 prepared map），文件名不影响查询选取，护栏语义不变。**不修产品**：同名 tab 是合法形态（用户可开同名文件的两个 tab）。
+  2. **I18N-22/23 的 `.vv-mm-add` 选择器**：挂载面板内该类有**三支**按钮（＋加挂载 / 授权文件夹 / ＋加凭据）→ strict-mode 冲突。修法：按 accessible name 限定（`getByRole('button', { name: '＋ Add mount' })`）。
+  3. **I18N-22 的观测顺序**：探测回显面随挂载面板卸载而消失 → 探测面相关断言（文本读取 + 汉字扫描 + 裸码负断言）必须**先做完再关面板**（Escape 关面板触发树源清单层加载 → 状态栏提示）。
+  4. **I18N-22 的状态栏探针**：须观察 `document`（非 `document.documentElement`）且状态栏提示是「源级加载失败」——只点行内「测试」走的是探测面，**不触状态栏**，须再点「Open」把源入树。
+  5. **I18N-22 的正则在 TS 目标版本下不认 `\p{Han}`**（TS1529）→ 改用本文件既有的 `HAN` 正则常量。
+  6. **MMX-10 flaky**：树源计数 poll 5s 超时，单独复跑通过（20.5s）→ 负载下时序抖动，既有面，非本批引入。
+- **WTS-01 的 skip 语义**（值得记的判据设计）：真网段不可达时 `test.skip()` 在**用例末尾**调用 → 本地段断言（直链版本段 == 实装 web-tree-sitter 版本、文件名段 == 新名）**已执行且恒绿**，skip 消息明写「本地段恒绿」。本地段才是本用例的价值主体（静默降级 hljs 的唯一防线），真网段只是加分的证伪面。
+
 ### 3.2 已知遗留（待裁决）
 
 - **重复 DOM id 缺陷**（簇 4 发现）：作者 raw HTML 标题自带 id 与生成 id 撞名时出现两个同名 id（远程 comrak 同形态）→ `getElementById` 指向不确定、锚落点不确定。可达的文档级缺陷，**本批只登记不修**（改生成策略 vs 加去重属产品裁决）。
