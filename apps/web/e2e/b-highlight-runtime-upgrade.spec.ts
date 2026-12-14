@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { openDirText, openFile, waitAppMounted } from './helpers';
 
 /**
  * b-highlight-runtime-upgrade —— 围栏高亮运行时（web-tree-sitter）直链一致性用例。
@@ -399,5 +400,221 @@ test.describe('b-highlight-runtime-upgrade 运行时直链版本一致性', () =
     if (outcome.skip !== null) {
       test.skip(true, outcome.skip);
     }
+  });
+});
+
+/**
+ * ---------- WTS-04：病态查询护栏的浏览器侧锚 ----------
+ *
+ * 观测对象：web-tree-sitter 0.27 唯一的查询侧取消通道（progressCallback 返回 true 即中止
+ * 本次查询）触发护栏后，**渲染面**要么整体转失败走 hljs 兜底、要么交付**完整**高亮——
+ * **绝不出现「部分行有 ts-* 覆盖、部分行是纯文本」的半截高亮**。
+ *
+ * 护栏与「部分结果转失败」的实现出处：packages/vviewer-highlight/src/core-parse.ts
+ * （queryBudgetGuard → cancelled 判定 → ok:false + 'partial result discarded for hljs
+ * fallback' 文案）。取消语义（0.27.2 与 0.25.10 两版实测一致）：中止时**返回已收集的
+ * 部分结果**，不是空数组——故「区间是否为空」判不出超时，半截结果必须显式转失败，
+ * 否则调用方拿到 ok:true + 部分区间，静默少高亮且不走兜底。
+ *
+ * 病态查询形态**据实构造**（不臆造）：沿用上游单测
+ * packages/vviewer-highlight/test/runtime.test.ts 的同款形态——根级双兄弟、无锚点，
+ * 触发 O(n²) 兄弟配对扫描：
+ *   (
+ *     (comment) @comment
+ *     [ (string (string_fragment) @string) (template_string (string_fragment) @string) ]
+ *   )
+ * 该形态在真实 helix 查询里本就存在（ecma/injections.scm 的 graphql pattern）；
+ * 本用例把它搬到**主高亮查询**面——只有主查询面转失败才会走整文件 hljs 兜底，
+ * 注入面转失败只丢注入（core-parse.ts collectInjections 的 cancelled 分支）。
+ *
+ * 取数面（浏览器侧可观测）：
+ * - 探针 window.__vvLastHighlightOk / __vvLastHighlightLang
+ *   （apps/web/src/lib/highlightClient.ts 的 withDebug 写入；E2E 性能断言同款读法）；
+ * - 状态栏「高亮: tree-sitter」/「高亮: hljs 兜底」；
+ * - 渲染面 .vv-code-pre 下的 ts-* / hljs-* span 与 .vv-code-line 的行覆盖。
+ *
+ * 装置：同源 /queries/typescript/highlights.scm 经 page.route 喂病态查询。
+ * serviceWorkers: 'block'——PWA SW 对查询资产注册 CacheFirst，page.route 拦不到经 SW
+ * 的请求，SW 激活时机会使 mock 随机失效；屏蔽 SW 求确定性（注册失败被 workbox-window
+ * 捕获，页面功能不受影响，b-grammar-spa-fallback 同款已知边界）。
+ */
+
+/** 病态载体的行数（整文件 ≤2MiB → 走整文件 tree-sitter 路径，非 lazy chunk） */
+const WTS04_SOURCE_LINES = 16;
+
+/** 每行的语句数（语句与块注释各一个 → 根级兄弟节点共 2× 行数×语句数） */
+const WTS04_STATEMENTS_PER_LINE = 500;
+
+/**
+ * 病态载体源码：每行 500 条语句（每条形如 `const vv = 1;` 后跟一个块注释）→ 8000 条语句
+ * + 8000 个块注释 = 16000 个根级兄弟节点（病态扫描的成本面）。行宽刻意取长（每行 500 条
+ * 语句）——行数少、全文行数都在 DOM 内，行覆盖数（coveredRows）才是「半截高亮」的可观测量。
+ */
+const WTS04_SOURCE = Array.from({ length: WTS04_SOURCE_LINES }, () =>
+  Array.from({ length: WTS04_STATEMENTS_PER_LINE }, () => 'const vv = 1; /* c */').join(' ')
+).join('\n');
+
+/**
+ * 病态查询（主高亮查询面）：identifier 捕获在前（保证取消时区间**非空**——半截高亮
+ * 的可观测前提），根级双兄弟、无锚点的 O(n²) 兄弟配对扫描在后。
+ * 注：`(comment) @comment` 与后面的 `[ ... ]` 是**兄弟序列**——文本里没有字符串字面量，
+ * 故该 pattern 永不命中，但它的「无锚点兄弟配对扫描」成本真实存在（与真实 helix
+ * injections.scm 的 graphql pattern 同形态）。
+ */
+const WTS04_PATHOLOGICAL_QUERY = `(identifier) @variable
+(
+  (comment) @comment
+  [
+    (string (string_fragment) @string)
+    (template_string (string_fragment) @string)
+  ]
+)`;
+
+/** 完整高亮的期望捕获数（病态查询只捕获 identifier → 捕获数 == 语句数） */
+const WTS04_EXPECTED_IDENTIFIERS = WTS04_SOURCE_LINES * WTS04_STATEMENTS_PER_LINE;
+
+/** 高亮探针（最近一次高亮的落定值；apps/web/src/lib/highlightClient.ts withDebug 写入） */
+async function wts04LastHighlight(page: Page): Promise<{ ok?: boolean; lang?: string }> {
+  return page.evaluate(() => {
+    const dbg = window as unknown as {
+      __vvLastHighlightOk?: boolean;
+      __vvLastHighlightLang?: string;
+    };
+    return { ok: dbg.__vvLastHighlightOk, lang: dbg.__vvLastHighlightLang };
+  });
+}
+
+/**
+ * 探针：per-language 准备失败 warn（查询编译失败 → 静默整语言降级 hljs）+ 未捕获异常。
+ * 前者是「本用例验的是编译失败兜底而非护栏语义」的排除面——病态查询必须编译成功。
+ */
+interface Wts04Probe {
+  langPrepFail: string[];
+  pageErrors: string[];
+}
+
+function attachWts04Probe(page: Page): Wts04Probe {
+  const probe: Wts04Probe = { langPrepFail: [], pageErrors: [] };
+  page.on('console', (msg) => {
+    if (msg.type() !== 'warning') return;
+    if (msg.text().includes('grammar/query preparation failed')) probe.langPrepFail.push(msg.text());
+  });
+  page.on('pageerror', (err) => probe.pageErrors.push(String(err)));
+  return probe;
+}
+
+/**
+ * 拦截同源 typescript 主高亮查询，喂病态查询；返回命中计数（场景确证面——
+ * 命中数为 0 说明 mock 没生效，本用例会退化成「真实查询的完整高亮」恒绿）。
+ */
+async function mockWts04PathologicalQuery(page: Page): Promise<() => number> {
+  let hits = 0;
+  await page.route(/\/queries\/typescript\/highlights\.scm$/, (route) => {
+    hits++;
+    return route.fulfill({
+      status: 200,
+      contentType: 'text/plain; charset=utf-8',
+      body: WTS04_PATHOLOGICAL_QUERY
+    });
+  });
+  return () => hits;
+}
+
+test.describe('b-highlight-runtime-upgrade 病态查询护栏（半截高亮不得当成功交付）', () => {
+  // SW 屏蔽：PWA SW 对查询资产注册 CacheFirst，page.route 拦不到经 SW 的请求
+  test.use({ serviceWorkers: 'block' });
+
+  test('WTS-04：病态查询下护栏生效——要么整文件转失败走 hljs 兜底、要么交付完整高亮，绝不出现半截高亮', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    const probe = attachWts04Probe(page);
+
+    // ---------- 阶段一：基线（真实查询）——防空：渲染面与探针读法有效 ----------
+    await waitAppMounted(page);
+    await openDirText(page, 'wts04', 'patho.ts', WTS04_SOURCE);
+    await openFile(page, 'patho.ts');
+
+    await expect(page.locator('.vv-statusbar')).toContainText('高亮: tree-sitter', { timeout: 90_000 });
+    await expect
+      .poll(() => wts04LastHighlight(page), { timeout: 90_000, message: '等待基线高亮落定' })
+      .toEqual({ ok: true, lang: 'typescript' });
+
+    const baselineRows = await page.locator('.vv-code-line').count();
+    const baselineTs = await page.locator('.vv-code-pre span[class^="ts-"]').count();
+    const baselineCovered = await page.locator('.vv-code-line:has(span[class^="ts-"])').count();
+    // 防空断言（正向基线）：真实查询产出 ts-* span，且每一行都被覆盖（无半截）——
+    // 这是阶段二「既非零覆盖也非全覆盖 → 红」的判据来源。
+    expect(baselineRows, '基线：文件应整份在 DOM（行数小于视口高度，虚拟滚动整份可见）').toBe(
+      WTS04_SOURCE_LINES
+    );
+    expect(baselineTs, '基线：真实查询必须产出 ts-* span（防空——渲染面与探针读法有效）').toBeGreaterThan(
+      0
+    );
+    expect(baselineCovered, '基线：真实查询下每一行都应有 ts-* 覆盖').toBe(baselineRows);
+
+    // ---------- 阶段二：病态查询（拦截同源主高亮查询） ----------
+    const queryHits = await mockWts04PathologicalQuery(page);
+    // 查询资产按语言缓存在引擎侧（core-parse.ts 的 prepared map），同会话内换查询不生效
+    // → 必须换页（换会话）后病态查询才真的被编译使用。
+    await waitAppMounted(page);
+    await openDirText(page, 'wts04', 'patho.ts', WTS04_SOURCE);
+    await openFile(page, 'patho.ts');
+
+    // 等落定：探针 lang 落定 + 状态栏引擎段离开「解析中…」
+    // （状态栏的引擎段由 250ms 轮询读引擎状态（ViewerPane watchEngine），而引擎状态
+    //  的切换与渲染面刷新在同一同步段内完成 → 状态栏落定即渲染面终态）
+    await expect
+      .poll(async () => (await wts04LastHighlight(page)).lang, {
+        timeout: 120_000,
+        message: '等待病态查询的高亮落定'
+      })
+      .toBe('typescript');
+    await expect
+      .poll(async () => (await page.locator('.vv-statusbar').textContent()) ?? '', {
+        timeout: 120_000,
+        message: '等待状态栏引擎段落定'
+      })
+      .toMatch(/高亮:\s*(tree-sitter|hljs 兜底)/);
+
+    // 场景确证：病态查询真的被取用（命中数 0 → mock 未生效，本用例会退化成恒绿）
+    expect(queryHits(), '病态 highlights.scm 必须真的被取用（route 命中计数 ≥ 1）').toBeGreaterThanOrEqual(
+      1
+    );
+    // 编译面排除：查询编译失败会静默整语言降级 hljs（per-language warn）——必须为零，
+    // 否则本用例验的是「查询编译失败兜底」而非护栏语义。
+    expect(probe.langPrepFail, '病态查询必须编译成功（不得落 per-language 准备失败降级面）').toEqual(
+      []
+    );
+
+    const rows = await page.locator('.vv-code-line').count();
+    const tsCount = await page.locator('.vv-code-pre span[class^="ts-"]').count();
+    const hljsCount = await page.locator('.vv-code-pre span[class^="hljs-"]').count();
+    const coveredRows = await page.locator('.vv-code-line:has(span[class^="ts-"])').count();
+
+    // 核心断言（写成「既非零覆盖、也非全覆盖 → 红」的形式）：
+    // - 分支一（整文件转失败走 hljs 兜底）：ts-* 覆盖计数 == 0，**且 hljs 兜底产物在场**
+    //   （hljs 计数必须 > 0——ts-* 为 0 且 hljs 也为 0 是「ok:true + 空区间」的静默
+    //   无高亮态：那同样是缺陷，不得被「ts-* == 0」当成兜底放过）；
+    // - 分支二（交付完整高亮）：每一行都被 ts-* 覆盖，且 ts-* 计数达到完整捕获数
+    //   （护栏未触发时交付全量，不许截断）。
+    const fellBackToHljs = tsCount === 0 && hljsCount > 0;
+    const deliveredFull = coveredRows === rows && tsCount >= WTS04_EXPECTED_IDENTIFIERS;
+    expect(
+      fellBackToHljs || deliveredFull,
+      `半截高亮（部分行有 ts-* 覆盖、部分行是纯文本）：ts-*=${tsCount} / hljs-*=${hljsCount} / 覆盖行=${coveredRows} / 总行=${rows}`
+    ).toBe(true);
+
+    // 护栏旁证：探针的 ok 标志与状态栏文案同向（失败即转失败 → 兜底；成功即全量）
+    const hl = await wts04LastHighlight(page);
+    const statusText = (await page.locator('.vv-statusbar').textContent()) ?? '';
+    if (/高亮:\s*hljs 兜底/.test(statusText)) {
+      expect(hl.ok, 'hljs 兜底态：探针 ok 必须为 false（护栏转失败）').toBe(false);
+      expect(fellBackToHljs, 'hljs 兜底态：渲染面必须落 hljs 兜底产物（ts-* 计数为 0）').toBe(true);
+    } else {
+      expect(hl.ok, 'tree-sitter 态：探针 ok 必须为 true').toBe(true);
+      expect(deliveredFull, 'tree-sitter 态：必须是完整高亮（不得半截）').toBe(true);
+    }
+    expect(probe.pageErrors, '页面不得有未捕获异常').toEqual([]);
   });
 });
