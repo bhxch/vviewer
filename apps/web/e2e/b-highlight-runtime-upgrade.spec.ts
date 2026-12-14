@@ -558,8 +558,11 @@ test.describe('b-highlight-runtime-upgrade 病态查询护栏（半截高亮不�
     // 查询资产按语言缓存在引擎侧（core-parse.ts 的 prepared map），同会话内换查询不生效
     // → 必须换页（换会话）后病态查询才真的被编译使用。
     await waitAppMounted(page);
-    await openDirText(page, 'wts04', 'patho.ts', WTS04_SOURCE);
-    await openFile(page, 'patho.ts');
+    // 阶段二用**不同文件名**（内容相同）：阶段一已开过 'patho.ts' → 同名再开
+    // 会在 tab 条上留下两个同名 tab → tabNamed 定位 strict-mode 冲突。
+    // 查询按**语言**缓存（prepared map），文件名不影响查询选取。
+    await openDirText(page, 'wts04', 'patho2.ts', WTS04_SOURCE);
+    await openFile(page, 'patho2.ts');
 
     // 等落定：探针 lang 落定 + 状态栏引擎段离开「解析中…」
     // （状态栏的引擎段由 250ms 轮询读引擎状态（ViewerPane watchEngine），而引擎状态
