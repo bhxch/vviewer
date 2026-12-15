@@ -310,6 +310,6 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
 
 - **重复 DOM id 缺陷**（簇 4 发现）：作者 raw HTML 标题自带 id 与生成 id 撞名时出现两个同名 id（远程 comrak 同形态）→ `getElementById` 指向不确定、锚落点不确定。可达的文档级缺陷，**本批只登记不修**（改生成策略 vs 加去重属产品裁决）。
 - **CI 盲区**（簇 4 发现）：`t-md.spec.ts` 的 BUG-39 依赖 `server/target/release/vviewer`，而 CI e2e-prep 只产 debug 产物 → 该用例在 CI 中恒 skip，即唯一在浏览器里跑的双引擎 heading-id 比对**实际从未在 CI 执行**。
-- **worker crate 测试基建缺口**（簇 6 发现）：`server/worker/src/` 六个文件零 `#[test]`；CF worker 路由面（`/api/health|tree|file|mounts/kroki`、Range 206、asset fallback、鉴权门）无任何 e2e 或集成测试。属服务端测试基建缺口，另立专项。
+- **worker crate 路由分发面零测试**（簇 6 发现；**2026-12-15 复核订正**：原登记「六个文件零 `#[test]`」不准确——`server/worker/src/` 实际有 **13 个 `#[test]`**（mounts.rs 4 / env.rs 5 / http.rs 4），覆盖 mounts 归一、env 解析、base-path 剥离三类辅助层。**真正的缺口是 `dispatch.rs` 的路由分发面零测试**：`/api/health`（免鉴权）/`/api/tree`/`/api/file`/`/api/kroki` 的方法+路径匹配分支、Bearer 鉴权分组（health 豁免 vs 其余全入组）、Range 206、asset fallback（`not_found_handling="none"`）均无任何单测或集成测试——现有 13 个单测全在辅助层，**一条也没走到 dispatch 的路由分支**。属服务端测试基建缺口，另立专项。
 - **构建块降级态黑盒锚未补**（簇 2 的 SC-22/SC-23）：构建块「整体缺席态」与「标签行缺席态」需**非注入构建**（裸 build）——与「H11 铁律：禁裸 build」冲突（裸 build 冲掉注入 env 使 SC-07 类断言恒红）。解法是另目录另端口的独立构建产物，本批未落。
 
