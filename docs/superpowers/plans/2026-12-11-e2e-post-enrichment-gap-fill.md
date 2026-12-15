@@ -267,7 +267,9 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
 | 一 | 8 | ICON-10、CMP-13、WSX-15、I18N-18、MEDIA-12、I18N-20、I18N-21 | 5 个 spec 文件 |
 | 二 | 9 | TSE-09、TSE-12、TSE-15、MD-14、MD-15、SWR-ROUTE-16、SWR-TABLE-03、SC-24、SC-26 | 5 个 spec 文件 |
 
-- **用例总数**：2116 → **2152**（+36 = 17 条 × chromium/mobile 双 project），文件数 110 不变。
+- **用例总数**（第一批口径）：2116 → **2152**（+36 = 17 条 × chromium/mobile 双 project），文件数 110 不变。
+- **用例总数**（三批收官口径）：2116 → **2174**（+58 = **29 条**新用例 × 双 project），文件数 110 → **111**（新建 `b-highlight-runtime-upgrade.spec.ts`）。
+- **全量门禁**（三批收官，`build:e2e` 重建后）：**1877 passed / 4 failed / 293 skipped / 0 flaky（20.9 分钟）**——4 个 failed 即 §3.1 已分诊的沙箱代理限制项（FO2-01 / FO2-04 / FO-04 / UFB-03a），与本批无关且在基线提交同样失败。
 - **改动面**：9 个 spec 文件 +1502 行、4 份域文档 + 1 份 plan。
 - **门禁**：9 个受影响 spec 文件整跑 **204 passed / 12 skipped / 0 failed**（skip 均为既有条件跳过——BUG-39 依赖 release 二进制）。
 - **全量门禁**（含 `build:e2e` 重建）：**1853 passed / 2 flaky / 291 skipped / 4 failed（18.5 分钟，退出码 0）**。4 个 failed 全部是**外域 CDN 渲染面**（FO2-01 / FO2-04 / FO-04 / UFB-03a）。
