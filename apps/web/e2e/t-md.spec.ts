@@ -1,12 +1,13 @@
 import { menuConnectServer } from './tabbar-menu';
 import { readFileSync } from 'node:fs';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
+import { SERVER_BIN, SERVER_BIN_INFO } from './e2eServerBin';
 import { assertPortFree, stopServer, waitHealthy } from './serverHarness';
 import { setComputePolicy } from './settings-center';
 
@@ -641,15 +642,44 @@ test('BUG-39 [探索]: 远程档 heading id 双引擎方案统一 user-content- 
   //   - 前端 remapHeadingHashLinks（markdownRenderer.ts）：作者页内链接 [x](#标题)
   //     直连目标不存在且 user-content-<hash> 存在时改写 href（GitHub hash→前缀
   //     映射的渲染期确定性等价形态；作者自锚/脚注/已直达链接不动）。
-  // 拓扑（HL-10/3 先例）：远程半需 --compute 同源实例——用例内自起 release server
+  // 拓扑（HL-10/3 先例）：远程半需 --compute 同源实例——用例内自起 server
   // （:4182，避开 e2e 套件 t-hl 的 :4181 与 e2e-server 的 :4178-4180）；本地半走
   // :4173 注入通道同文档对照双引擎 id 同型。转正判据：正文页内锚点击 scrollTop
   // 变化 + deadLinkCheck 0 死链 + 双引擎 heading id 序列一致。
+  // 二进制解析统一走 ./e2eServerBin（2026-12-20 修 CI 盲区）：CI 由 job env
+  // VV_E2E_SERVER_BIN 指向 e2e-prep 下发的 debug 产物（artifact e2e-server-bin），
+  // 本地回落为 debug/release 两档中 mtime 较新者——不再硬编码 release（CI 只产
+  // debug → 此前该用例在 CI 恒 skip）。CI 下缺件直接抛错红，不许 skip；mobile
+  // project 的 skip 保持在二进制守卫之前（CI 下 mobile 维持 skipped 而非 failed）。
   test.skip(testInfo.project.name !== 'chromium', '自起 --compute 实例仅桌面基准跑（HL-10/3 前例）');
   const specDir = dirname(fileURLToPath(import.meta.url));
-  const BIN = resolve(specDir, '../../../server/target/release/vviewer');
-  test.skip(!existsSync(BIN), 'release server 未构建（cargo build --release 后可用）');
-  test.setTimeout(180_000);
+  const BIN = SERVER_BIN;
+  const binHint = `server 二进制 ${BIN}（来源：${SERVER_BIN_INFO.source}；${SERVER_BIN_INFO.reason}）`;
+  if (!existsSync(BIN)) {
+    if (process.env.CI) {
+      throw new Error(
+        `BUG-39 远程半缺 server 二进制：${binHint}。CI 侧应由 e2e-prep 的 ` +
+          'cargo build --manifest-path server/Cargo.toml 产出 debug 产物，经 artifact ' +
+          'e2e-server-bin 下发到 server/target/debug/vviewer，并由 e2e job 的 ' +
+          'VV_E2E_SERVER_BIN 指向它——缺件即断言面破损，不许 skip。'
+      );
+    }
+    test.skip(
+      true,
+      `server 二进制未构建：${binHint}；cargo build --manifest-path server/Cargo.toml（或 cargo build --release --manifest-path server/Cargo.toml）后可用`
+    );
+  }
+  try {
+    accessSync(BIN, fsConstants.X_OK);
+  } catch {
+    throw new Error(
+      `BUG-39 远程半的 server 二进制无执行位：${binHint}；chmod +x 或重新 cargo build 后重试`
+    );
+  }
+  test.setTimeout(300_000);
+  console.debug(
+    `[BUG-39] 选中 ${binHint}，mtime=${SERVER_BIN_INFO.mtimeMs === null ? 'n/a' : new Date(SERVER_BIN_INFO.mtimeMs).toISOString()}`
+  );
 
   // 载体：重名标题（-1 去重序列）、CJK/英文标题、作者页内链接（裸 slug + 重名后缀
   // 形态）；链接置顶部、填充段在后——保证点击时目标在视口外（scrollTop 可观测增长）
@@ -669,7 +699,7 @@ test('BUG-39 [探索]: 远程档 heading id 双引擎方案统一 user-content- 
     ''
   ].join('\n');
 
-  // ── 远程半：自起 --compute 同源实例（:4182） ──
+  // ── 远程半：自起 --compute 同源实例（:4182；BIN 来自 ./e2eServerBin 解析） ──
   const root = mkdtempSync(join(tmpdir(), 'tmd-bug39-'));
   writeFileSync(join(root, 'tmd39-anchors.md'), content);
   const REMOTE = 'http://127.0.0.1:4182';
@@ -685,7 +715,9 @@ test('BUG-39 [探索]: 远程档 heading id 双引擎方案统一 user-content- 
   );
   let remoteIds: string[];
   try {
-    await waitHealthy(REMOTE);
+    // waitHealthy 缺省 30s 不够全量 301 语 debug 二进制冷启动（本机实测空载 ~40s、
+    // 满载 ~51s）；CI 侧 17 语 partial 构建秒级就绪，抬到 180s 两端都稳
+    await waitHealthy(REMOTE, 180_000);
     const rpage = await browser.newPage();
     await rpage.goto(`${REMOTE}/`);
     await menuConnectServer(rpage);
@@ -701,6 +733,8 @@ test('BUG-39 [探索]: 远程档 heading id 双引擎方案统一 user-content- 
     await expect(rpage.locator('.vv-statusbar')).toContainText('渲染: 远程', { timeout: 30_000 });
     const rmd = rpage.locator('.vv-markdown');
     await expect(rmd).toBeVisible({ timeout: 30_000 });
+    // 远程半零错误卡片（渲染管线降级即红——与本地半末尾的同口径断言对应）
+    await expect(rpage.locator('.vv-error-card')).toHaveCount(0);
 
     // deadLinkCheck 0：全部页内锚（comrak 自产 anchor + 作者页内链接）目标 id 均存在
     const deadRemote = await rpage.evaluate(() => {

@@ -205,7 +205,7 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
 
 **最有价值的缺口**——**主套件 110 个文件里没有任何一条断言标题元素的 id 属性值或 `a.anchor` 的 href 值**（除 h2 wikilink 收口外）：`6552e6a`（标题 id 覆盖 h1-h6）与 `9b970f8`（空标题 id 预占）的产品改动只在 `apps/web/e2e-server/t-cmp.spec.ts` 的双引擎对拍里被守住，而该文件需 `--compute` 实例 + 同源连接 → **把 `assignHeadingIds` 退回 h1-h4，`apps/web/e2e` 主套件全绿**。
 
-**其余缺口**：空标题 id 后缀序列（`--1`/`--2`/`--3`）无浏览器面断言；纯标点标题（`# !!!`）与空标题争抢同一 `--1` 槽无固定；`t-md.spec.ts` 的 BUG-39 依赖 `server/target/release/vviewer` 而 CI 只产 debug → **CI 中被 skip**，唯一在浏览器里跑的双引擎 heading-id 比对实际从未在 CI 执行过；远程 comrak 1.2.0 脚注语义五组变更（重名标签只渲染一个 `li#fn-x`、`[^&#97;]` 不再匹配 `[^a]`、未引用定义被丢弃、空脚注定义 li 后换行）无黑盒断言；描述列表 item-loose 分歧与裸 www 自动链接分歧两端都不断言；仅含图片的标题两端 id 必分叉（本地 `--1` vs 远程 `user-content-alt`）无固定；作者 raw HTML 标题自带 id 与生成 id 撞名产生**重复 DOM id**（可达的文档级缺陷，无修复裁决）；「id 覆盖 h1-h6 但 TOC 仍只收 h1-h4」这一产品决定无守卫（`extractToc` 被误放宽不会红）。
+**其余缺口**：空标题 id 后缀序列（`--1`/`--2`/`--3`）无浏览器面断言；纯标点标题（`# !!!`）与空标题争抢同一 `--1` 槽无固定；`t-md.spec.ts` 的 BUG-39 依赖 `server/target/release/vviewer` 而 CI 只产 debug → **CI 中被 skip**，唯一在浏览器里跑的双引擎 heading-id 比对实际从未在 CI 执行过（**2026-12-20 订正/收口**：`apps/web/e2e-server/t-cmp.spec.ts` CMP-05/2 的 D8 对拍自 `902cad1` 起已在 CI e2e-server job 真跑；BUG-39 的不可替代增量是作者页内链接 remap / 零死链 / 跳转可达三个面，已收口，见 §3.2）；远程 comrak 1.2.0 脚注语义五组变更（重名标签只渲染一个 `li#fn-x`、`[^&#97;]` 不再匹配 `[^a]`、未引用定义被丢弃、空脚注定义 li 后换行）无黑盒断言；描述列表 item-loose 分歧与裸 www 自动链接分歧两端都不断言；仅含图片的标题两端 id 必分叉（本地 `--1` vs 远程 `user-content-alt`）无固定；作者 raw HTML 标题自带 id 与生成 id 撞名产生**重复 DOM id**（可达的文档级缺陷，无修复裁决）；「id 覆盖 h1-h6 但 TOC 仍只收 h1-h4」这一产品决定无守卫（`extractToc` 被误放宽不会红）。
 
 **候选裁决**
 
@@ -222,7 +222,7 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
 
 **新增缺口登记**（非 e2e 补测项）：
 - **重复 DOM id 缺陷**：作者 raw HTML 标题自带 id 与生成 id 撞名时出现两个同名 id（远程 comrak 亦同形态）→ `getElementById` 指向不确定、锚落点不确定。**可达的文档级缺陷，需产品裁决**（改生成策略 or 加去重）——本批登记不修。
-- `t-md.spec.ts` BUG-39 在 CI 被 skip（依赖 release 二进制，CI 只产 debug）→ 双引擎 heading-id 比对在 CI 实际从未执行。
+- `t-md.spec.ts` BUG-39 在 CI 被 skip（依赖 release 二进制，CI 只产 debug）→ 双引擎 heading-id 比对在 CI 实际从未执行。（**2026-12-20 已收口**，见 §3.2）
 
 
 ### 2.1 簇 6「file-viewer 外域桥与 worker」测绘结论（11 缺口 / 9 候选）
@@ -271,7 +271,7 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
 - **用例总数**（三批收官口径）：2116 → **2174**（+58 = **29 条**新用例 × 双 project），文件数 110 → **111**（新建 `b-highlight-runtime-upgrade.spec.ts`）。
 - **全量门禁**（三批收官，`build:e2e` 重建后）：**1877 passed / 4 failed / 293 skipped / 0 flaky（20.9 分钟）**——4 个 failed 即 §3.1 已分诊的沙箱代理限制项（FO2-01 / FO2-04 / FO-04 / UFB-03a），与本批无关且在基线提交同样失败。
 - **改动面**：9 个 spec 文件 +1502 行、4 份域文档 + 1 份 plan。
-- **门禁**：9 个受影响 spec 文件整跑 **204 passed / 12 skipped / 0 failed**（skip 均为既有条件跳过——BUG-39 依赖 release 二进制）。
+- **门禁**：9 个受影响 spec 文件整跑 **204 passed / 12 skipped / 0 failed**（skip 均为既有条件跳过——BUG-39 依赖 release 二进制；2026-12-20 已收口：BUG-39 改走 `apps/web/e2e/e2eServerBin.ts`，缺 release 时回落 debug，见 §3.2）。
 - **全量门禁**（含 `build:e2e` 重建）：**1853 passed / 2 flaky / 291 skipped / 4 failed（18.5 分钟，退出码 0）**。4 个 failed 全部是**外域 CDN 渲染面**（FO2-01 / FO2-04 / FO-04 / UFB-03a）。
 
 ### 3.1.1 4 个 failed 的分诊结论：**沙箱代理认证限制，非产品回归**
@@ -309,7 +309,9 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
 ### 3.2 已知遗留（待裁决）
 
 - **重复 DOM id 缺陷**（簇 4 发现）：作者 raw HTML 标题自带 id 与生成 id 撞名时出现两个同名 id（远程 comrak 同形态）→ `getElementById` 指向不确定、锚落点不确定。可达的文档级缺陷，**本批只登记不修**（改生成策略 vs 加去重属产品裁决）。
-- **CI 盲区**（簇 4 发现）：`t-md.spec.ts` 的 BUG-39 依赖 `server/target/release/vviewer`，而 CI e2e-prep 只产 debug 产物 → 该用例在 CI 中恒 skip，即唯一在浏览器里跑的双引擎 heading-id 比对**实际从未在 CI 执行**。
+- **CI 盲区**（簇 4 发现；**2026-12-20 已收口**）：`t-md.spec.ts` 的 BUG-39 依赖 `server/target/release/vviewer`，而 CI e2e-prep 只产 debug 产物 → 该用例在 CI 中恒 skip，即唯一在浏览器里跑的双引擎 heading-id 比对**实际从未在 CI 执行**。
+  - **收口（2026-12-20）**：新增 `apps/web/e2e/e2eServerBin.ts`（主套件 server 二进制唯一解析入口：env `VV_E2E_SERVER_BIN` 绝对路径 → 本地 debug/release 两档按 mtime 取较新；import 期不做存在性 throw，守卫在用例体内）；BUG-39 改用 `SERVER_BIN`——CI 下缺件直接抛错红（不再 skip）、本地缺件仍 skip，`waitHealthy` 抬到 180s、`setTimeout` 抬到 300s（全量 301 语 debug 冷启动 ~40-51s），并补远程半零错误卡片断言；e2e job 增 job 级 env `VV_E2E_SERVER_BIN`（绝对路径指向 `server/target/debug/vviewer`）+ 排在 `chmod` 步之后的 `test -x "$VV_E2E_SERVER_BIN"` 在位自检。零新增构建步 / artifact / 缓存键。域文档 `docs/e2e/markdown-html-docs.md` §3 增 BUG-39 回归验收 + 恒真性自查（并订正 §10「t-cmp 在 CI 从未执行」的过期表述——t-cmp 自 `902cad1` 起已在 CI e2e-server job 真跑 D8）。
+  - **同族遗留**（本项不改，仅登记）：`apps/web/e2e/t-hl.spec.ts:474`（HL-10/3，:4181）与 `apps/web/e2e/b-settings-center.spec.ts:584`（SC-09，:4183）同样硬编码 `server/target/release/vviewer` → CI 恒 skip；后续各复用 `e2eServerBin.ts` 约 3 行即可，但 HL-10/3 是跨源连接（页面在 :4173）还须按 `m6.spec.ts:64-70` 补 `--token` + `--cors-origin http://127.0.0.1:4173`，且两用例 `waitHealthy` 缺省 30s 均须抬高（debug 二进制启动耗时同 BUG-39）。
 - **worker crate 路由分发面零测试**（簇 6 发现；**2026-12-15 复核订正**：原登记「六个文件零 `#[test]`」不准确——`server/worker/src/` 实际有 **13 个 `#[test]`**（mounts.rs 4 / env.rs 5 / http.rs 4），覆盖 mounts 归一、env 解析、base-path 剥离三类辅助层。**真正的缺口是 `dispatch.rs` 的路由分发面零测试**：`/api/health`（免鉴权）/`/api/tree`/`/api/file`/`/api/kroki` 的方法+路径匹配分支、Bearer 鉴权分组（health 豁免 vs 其余全入组）、Range 206、asset fallback（`not_found_handling="none"`）均无任何单测或集成测试——现有 13 个单测全在辅助层，**一条也没走到 dispatch 的路由分支**。属服务端测试基建缺口，另立专项。**2026-12-20 部分落地**：路由分发判定面已抽至 host 恒编译的 `server/worker/src/route.rs`（`dispatch.rs` 只按 `DispatchDecision` 执行 handler/响应构造），补齐 host 单测——覆盖：①完整决策次序「资产面 → 鉴权门 → 路由匹配」（组合用例：未匹配 `/api/*` 无头 401 / 合法 Bearer 404、OPTIONS 放行鉴权仍 404、`/api/health` POST 无头 404、mounts 非法 index 在鉴权之后才判、非 `/api` 无头必走 Assets）；②每条路径 × `worker::Method::all()` 全 10 变体路由矩阵与近邻路径（`/api/health/`、`/api//health`、`/api/mounts/+1` 等）；③`needs_auth_header` 头读取门与 `requires_auth` 仅限 `/api/*` 非 health；④Bearer 校验语义与 base-path 剥离串联；⑤`file_pre_reject`/`file_range_plan`（If-Range 优先 / 多区间忽略 / 越界 416 的判定编排）与 `fallback_plan`（资产扩展名 404 先于 binding 判定）。**残余（仍无自动化覆盖，wasm 绑定面，需 workerd 运行时而 CI 无此 job）**：各响应构造（401 体与 `www-authenticate` 头、416 `content-range` 头、404/400 JSON 包装）、`Authorization`/`Range` 头读取错误面、`assets.fetch` 与 index.html 响应重建、file 流式 `ReadableStream` 直通、`mounts_register`/`kroki_proxy` 的 Content-Length 先拒与 serde 400 映射、`query_tree` 查询解析。**待裁决的两端行为差异**：除已记的「未匹配 `/api/*` 鉴权次序（native 404 不经鉴权 vs worker 401）」外，已挂路径的错误方法 native axum 回 405 而 worker 落 404（`route::match_route` → `NotFound`）——后续一致性比对前须裁决。
 - **构建块降级态黑盒锚未补**（簇 2 的 SC-22/SC-23）：构建块「整体缺席态」与「标签行缺席态」需**非注入构建**（裸 build）——与「H11 铁律：禁裸 build」冲突（裸 build 冲掉注入 env 使 SC-07 类断言恒红）。解法是另目录另端口的独立构建产物，本批未落。**2026-12-20 已出方案并落地**：`docs/superpowers/plans/2026-12-20-about-build-info-degraded-anchor.md`（`VV_BUILD_VARIANT` 构建变体 + 显式空串注入 + spec 内自起静态伺服；实现见 `apps/web/e2e/b-about-build-info.spec.ts` 与 `build:e2e:variants` 接线）。
 

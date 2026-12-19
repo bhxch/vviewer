@@ -72,6 +72,40 @@
 
 > 注：本节仅覆盖该缺陷在本域场景的验收面；完整验收（sample.rs 独立文件、9 语言缓存矩阵、离线打开代码文件等）见 code-highlight-degrade 域场景文档。
 
+### BUG-39【medium · verified → 已修复（2026-10-17）】双引擎 heading id 方案不一致：远程 comrak 统一 user-content- 前缀而前端无 hash→前缀映射，远程档页内锚大量死链
+
+**缺陷现状**（报告第 5 节 BUG-39；已于 2026-10-17 清偿，以下为修复前实测存档）：
+
+- 修复前：本地 slugifyHeading 无前缀、重名 `-2` 起、全标点回退 `section`；远程 comrak 0.56.0 统一 `user-content-` 前缀、重名 `-1` 起，且自产内嵌 anchor「id 带前缀、href 不带」自不一致。报告实测远程档页内锚 16 条中 13 条死链、comrak 自产 anchor 11/12 指向不存在 id；纯远程档作者页内锚 hash 变而 scrollTop 不动。
+- 修法（方向裁决：统一 `user-content-` 前缀命名空间，GitHub 同款）：server 开 comrak `header_id_prefix_in_href`（`server/core/src/compute/markdown.rs:74-80`）；本地引擎 `GfmAnchorizer` 同款分配 id 并把标题内 `a.anchor` href 收口为最终 id；前端 `remapHeadingHashLinks`（`packages/vviewer-markdown/src/markdownRenderer.ts`）把作者无前缀页内链接映射到命名空间 id。
+
+**回归验收行为**（现状正确行为的回归保护；用例 `apps/web/e2e/t-md.spec.ts` BUG-39，chromium project）：
+
+1. 远程半真跑（非本地兜底）：状态栏含「渲染: 远程」（BUG-39 内 `.vv-statusbar` 断言）——远程引擎未被降级成本地。
+2. 远程半 heading id 序列逐字为 `['user-content-中文标题一', 'user-content-中文标题一-1', 'user-content-english-title-here']`（`expect(remoteIds).toEqual([...])`）——comrak 侧命名空间 + 重名 `-1` 序列 + 英文 slug 形态。
+3. 远程标题内自产锚 href 与所在标题 id 自一致（`expect(anchorHref.href).toBe('#' + anchorHref.id)`）。
+4. 远程半零死链：正文内全部 `a[href^="#"]` 的目标 id 均存在（`expect(deadRemote).toEqual([])`）。
+5. 远程半页内锚点击后 scrollTop 增长（`expect.poll(scrollOf).toBeGreaterThan(beforeRemote)`）。
+6. 双引擎同型：本地半 heading id 序列逐字等于远程半序列（`expect(localIds).toEqual(remoteIds)`）。
+7. 本地半页内锚点击后 scrollTop 增长（`expect.poll(scrollLocal).toBeGreaterThan(beforeLocal)`）。
+8. 两端均零错误卡片（远程半 `rpage.locator('.vv-error-card')` 计数 0、本地半 `page.locator('.vv-error-card')` 计数 0）——渲染管线未降级。
+9. CI 面（2026-12-20 收口 CI 盲区）：e2e job 设 job 级 env `VV_E2E_SERVER_BIN` 指向 e2e-prep 下发的 debug 产物 + `test -x "$VV_E2E_SERVER_BIN"` 在位自检（排在 `chmod` 步之后）；BUG-39 在 CI 下缺件直接抛错红（不再 skip）。chromium 的 BUG-39 应计入 passed；mobile 的 BUG-39 仍 skipped（`testInfo.project.name !== 'chromium'` 守卫在二进制守卫之前，属预期）。
+
+**恒真性自查（每条断言对应的「产品改动会打红」）**：
+
+| 断言 | 什么产品改动会让它变红 |
+| --- | --- |
+| 状态栏「渲染: 远程」 | 远程渲染降级回本地引擎（状态栏不再显示「渲染: 远程」；后续 id 断言也失去「远程」意义） |
+| 远程 id 序列逐字 `user-content-中文标题一` / `-1` / `user-content-english-title-here`（`expect(remoteIds).toEqual([...])`） | 服务端 comrak 的 `header_id_prefix` / `header_id_prefix_in_href` 关闭或前缀改变；Anchorizer 重名去重序列变化（`-1` 起改 `-2` 起）；英文 slug 规则变化 |
+| 远程标题内锚 href === `#` + id（`anchorHref.href === '#' + anchorHref.id`） | 富化侧 href 收口失效或 comrak `header_id_prefix_in_href` 关闭（自产锚回到无前缀 href） |
+| 远程半零死链 `expect(deadRemote).toEqual([])` | `remapHeadingHashLinks` 失效；富化侧生成 id 与作者页内 hash 不同型（作者链接目标 id 不存在） |
+| 远程页内锚点击 scrollTop 增长（`expect.poll(scrollOf).toBeGreaterThan(beforeRemote)`） | 锚目标不在滚动容器内 / hash 路由失效 / 滚动定位未触发 |
+| 双引擎同型 `expect(localIds).toEqual(remoteIds)` | 任一引擎锚化器在计序集合（h1-h4 vs h1-h6）、baseSlug、去重序列上任一处不同型 |
+| 本地页内锚点击 scrollTop 增长（`expect.poll(scrollLocal).toBeGreaterThan(beforeLocal)`） | 本地渲染管线 hash 路由失效 / 锚目标缺失 |
+| 两端零错误卡片（远程半 `rpage` / 本地半 `page` 各 `locator('.vv-error-card')` 计数 0） | 渲染管线降级出错误卡（远程或本地任一半） |
+
+> 注：BUG-39 的远程半在 CI 真跑依赖 `apps/web/e2e/e2eServerBin.ts` 的二进制解析（解析序：`VV_E2E_SERVER_BIN` 绝对路径 → 本地 debug/release 两档按 mtime 取较新）。该用例不再依赖「release 二进制存在」——CI e2e-prep 只产 debug（`cargo build --manifest-path server/Cargo.toml`），经 artifact `e2e-server-bin` 下发到 `server/target/debug/vviewer`，e2e job 以 job 级 env 指向它。本地全量 301 语 debug 二进制冷启动实测约 40-51s，故用例内 `waitHealthy(REMOTE, 180_000)` + `test.setTimeout(300_000)`。
+
 ## 4. 测试数据与边界
 
 **运行前置**（报告 2.1/2.2 节）：
@@ -181,13 +215,13 @@
 
 ## 10. 标题 id 覆盖 h1-h6 补强场景（MD-14，2026-12-13 补测批）
 
-标题 id **覆盖范围**的浏览器面守卫（与第 9 节的「id 取值形态」分工）。缺口来源（plan `docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md` §2.2 簇 4 候选裁决表）：`6552e6a` 把 `assignHeadingIds` 的 id 覆盖从 h1-h4 扩到 h1-h6（修本地 h5/h6 死链与双引擎计序分叉），此前只在 `apps/web/e2e-server/t-cmp.spec.ts` 的 D8 双引擎对拍里被守住，而该文件需 `--compute` 同源实例 + release 二进制（CI 只产 debug → 该对拍在 CI 实际从未执行）→ **把 `assignHeadingIds` 退回 h1-h4，`apps/web/e2e` 主套件全绿**（h5/h6 此前无任何黑盒断言）。载体 `apps/web/e2e/t-md.spec.ts`（与 MD-15 同文件、同通道：injectDir + openTreeFile，chromium/mobile 双 project；纯客户端断言，零 server 依赖、零外网）。时序契约同第 9 节：id 分配先于 `replaceChildren` 挂载（`packages/vviewer-markdown/src/markdownRenderer.ts:678` 起的固定顺序），`.vv-markdown` 类名在管线完成后才加 → 标题计数断言无假绿窗口。
+标题 id **覆盖范围**的浏览器面守卫（与第 9 节的「id 取值形态」分工）。缺口来源（plan `docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md` §2.2 簇 4 候选裁决表）：`6552e6a` 把 `assignHeadingIds` 的 id 覆盖从 h1-h4 扩到 h1-h6（修本地 h5/h6 死链与双引擎计序分叉），当时只在 `apps/web/e2e-server/t-cmp.spec.ts` 的 D8 双引擎对拍里被守住——该文件自 `902cad1`（2026-11-21 e2e-server 接 CI）起经 `VV_E2E_SERVER_BIN` 取 CI 下发的 debug 产物，D8 对拍在 CI e2e-server job 真跑；而 `apps/web/e2e` 主套件里的标题 id 对拍（BUG-39）当时硬编码 release 二进制 → **CI 恒 skip**（2026-12-20 已收口：主套件统一走 `apps/web/e2e/e2eServerBin.ts` 解析，e2e job 设 `VV_E2E_SERVER_BIN` 指向 debug 产物，见 §3 BUG-39 小节）→ **此前把 `assignHeadingIds` 退回 h1-h4，`apps/web/e2e` 主套件全绿**（h5/h6 无任何主套件黑盒断言）。载体 `apps/web/e2e/t-md.spec.ts`（与 MD-15 同文件、同通道：injectDir + openTreeFile，chromium/mobile 双 project；纯客户端断言，零 server 依赖、零外网）。时序契约同第 9 节：id 分配先于 `replaceChildren` 挂载（`packages/vviewer-markdown/src/markdownRenderer.ts:678` 起的固定顺序），`.vv-markdown` 类名在管线完成后才加 → 标题计数断言无假绿窗口。
 
 | 编号 | 场景 | 期望（用户可见结果） | 契约依据 |
 | --- | --- | --- | --- |
 | MD-14 | 本地管线 h1-h6 标题 id 全覆盖：同名组计数与远程一致 + 锚 href 自一致 + id 唯一 + 无死链 | 夹具含 h1~h6 每级一个标题 + 同名组（h2「同名标题」/ h5「同名标题」/ h2「同名标题」，h5 刻意夹在两个同名 h2 之间以打断计序）：① h1~h6 每级标题元素在场（h2 因同名组为 2 个，合计 7 个）；② 7 个标题逐个有非空 id 且全在 `user-content-` 命名空间（h5/h6 退化为无 id 即红）；③ id 序列逐字为 `user-content-一级标题` / `user-content-同名标题` / `user-content-三级标题` / `user-content-四级标题` / `user-content-同名标题-1` / `user-content-六级标题` / `user-content-同名标题-2`——同名组按 comrak Anchorizer 同款序列（首现无后缀、重名 -1 起顺延、跨 h1-h6 统一计序），即本地与远程逐字一致；④ 每个标题内引擎自产锚 `a.anchor` 恰 1 个且 href === `#` + 该标题 id（自一致由构造保证）；⑤ 7 个标题 id 互不重复（Set 大小 == 数组长度，防重复 DOM id）；⑥ 页内锚共 8 个（7 个标题自产锚 + 1 个作者页内链接）全部命中场内 id（零死链），作者链接经 `remapHeadingHashLinks` 收口为 `#user-content-六级标题`；⑦ 点击作者页内锚后 hash 落到该 id 且落点标题进入滚动容器可视带（锚可达）；⑧ 无错误卡片 | `assignHeadingIds`（`packages/vviewer-markdown/src/markdownRenderer.ts:341`）：id 覆盖必须为 h1-h6（避让集 `:344` + 计序集合 `:347`），且计序集合须与引擎侧同为 h1-h6（`packages/vviewer-markdown-engine/src/engine.ts:117` `installHeadingAnchors` 按 `heading_close` 对 h1-h6 一视同仁计序——两端集合不一致则同名标题的 id 序列与远程分叉，6552e6a 根因②）；`a.anchor` href 收口为最终 id（`:365-369`）；`remapHeadingHashLinks`（`:380`）把作者页内锚 hash 映射到 `user-content-` 命名空间；`GfmAnchorizer`（`engine.ts:77`，comrak Anchorizer 同款：`baseSlug` `:89` / `anchorize` 去重 `:97`） |
 
-> 注：MD-14 的「与远程一致」在本地面的可观测形态是 **id 序列逐字锚定**——远程 comrak 1.2.0 侧由 `apps/web/e2e-server/t-cmp.spec.ts` 的 D8 双引擎对拍守住（需 `--compute` 同源实例 + release 二进制），本用例只锚本地管线形态、不依赖 server。断言面**不含 TOC 层级**：`extractToc` 仍只收 h1-h4 是**产品决定**（`markdownRenderer.ts:404-411` 注释明写不得因 id 覆盖到 h1-h6 而放宽），不在本用例范围。
+> 注：MD-14 的「与远程一致」在本地面的可观测形态是 **id 序列逐字锚定**——远程 comrak 1.2.0 侧由 `apps/web/e2e-server/t-cmp.spec.ts` 的 D8 双引擎对拍守住（需 `--compute` 同源实例；CI 侧经 `VV_E2E_SERVER_BIN` 用 e2e-prep 下发的 debug 产物，本地缺省 debug/release 按 mtime 取较新），本用例只锚本地管线形态、不依赖 server。断言面**不含 TOC 层级**：`extractToc` 仍只收 h1-h4 是**产品决定**（`markdownRenderer.ts:404-411` 注释明写不得因 id 覆盖到 h1-h6 而放宽），不在本用例范围。
 
 ## 11. 重复 DOM id 撞名收口场景（MD-16，2026-12-20 缺陷修复批）
 

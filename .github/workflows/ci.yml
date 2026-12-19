@@ -582,6 +582,14 @@ jobs:
     name: e2e（Playwright chromium ${{ matrix.shard }}）
     runs-on: ubuntu-latest
     needs: [web, e2e-prep]
+    env:
+      # server 二进制绝对路径（**必须绝对路径**，同 e2e-server job 口径：CI 的 run: 步骤
+      # cwd 是仓库根，`pnpm --filter web exec` 进程 cwd 是 apps/web——相对路径两侧解析
+      # 不一致）。指向 e2e-prep `cargo build --manifest-path server/Cargo.toml` 产出、
+      # 经 artifact e2e-server-bin 下发的 debug 产物；t-md.spec.ts BUG-39 远程半经
+      # apps/web/e2e/e2eServerBin.ts 读取本 env（此前该用例硬编码 release 路径 → CI 恒
+      # skip → 双引擎 heading id 对拍在 CI 从未执行；2026-12-20 收口）。
+      VV_E2E_SERVER_BIN: ${{ github.workspace }}/server/target/debug/vviewer
     strategy:
       fail-fast: false
       matrix:
@@ -641,6 +649,12 @@ jobs:
       # artifact 打包可能丢 unix mode 位——显式补可执行位（spawn 直依赖）
       - name: server 二进制可执行位
         run: chmod +x server/target/debug/vviewer
+      # 可执行位自检（**必须排在 chmod 步之后**：artifact 打包可能丢 unix mode 位，
+      # chmod 前 test -x 必假红）。check-e2e-surfaces 的 checkSurface 只查存在与
+      # isFile、不查可执行位，故独立一步；与 job env VV_E2E_SERVER_BIN 同一绝对路径，
+      # 缺件/丢位即在跑用例前红（BUG-39 用例体内另有 CI 缺件即抛错的第二道守卫）。
+      - name: server 二进制在位自检
+        run: test -x "$VV_E2E_SERVER_BIN"
       - uses: actions/download-artifact@v8
         with:
           name: e2e-list-baseline
