@@ -461,6 +461,99 @@ test('MD-15: 空标题与纯标点标题的 id 后缀序列（--1 / --2）', asy
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
 });
 
+test('MD-16: 作者 raw HTML 标题自带 id 与生成 id 撞名——作者 id 原样保留、引擎侧让位、全文档 id 唯一、锚 href 自一致、零死链', async ({
+  page
+}) => {
+  // MD-16（2026-12-20 重复 DOM id 缺陷修复，plan docs/superpowers/plans/2026-12-15-dup-dom-id-heading-author-id.md）：
+  // 作者 raw HTML 标题自带 id 与引擎为 markdown 标题生成的 id 撞名的**浏览器面**守卫。
+  // 缺陷：作者 `<h2 id="user-content-撞名标题">` 位于文档后部时，本地档第二轮生成 h1 id 尚不知
+  // 作者 id → 两元素同名 id（远程档 comrak 看不见 raw HTML 的 id——HTML block 分支——服务端
+  // 产出即撞名，与文档序无关）。修法位于共享富化管线
+  // packages/vviewer-markdown/src/markdownRenderer.ts 的 assignHeadingIds 第三轮「撞名收口」：
+  // 作者/外部显式 id 优先原样保留，引擎侧（第二轮生成的 id 或含引擎自产锚
+  // a.anchor[data-heading-content] 的 h1-h6）让位改名 `<原 id>-N`。修法位于共享富化管线，
+  // 本地档与远程档同一函数、同一判别式，双端同步生效；远程档（comrak 1.2.0 预填 id 形态）
+  // 由单测 packages/vviewer-markdown/test/headingIds.test.ts 覆盖，本用例走注入通道本地管线
+  // （injectDir → auto 策略落本地管线；纯客户端断言，chromium/mobile 双 project）。
+  // 编号：markdown 域续编 MD-16（旧计划表 :216 的 MD-16 候选「仅含图片的标题本地取
+  // user-content--1」未落地，本项占用 MD-16，该候选顺延 MD-17；brief 建议的 SC-27 在旧计划表
+  // :199 已分配给设置中心域（未落地、不占用），且本项属 markdown 域，故不用 SC 段）。
+  // 断言面（不变量，不写死 h1 名后缀具体序号——MD-15 同款口径）：
+  //  ① 正向在场：.vv-markdown 内 h1/h2 各 1，h2 文本锚定「撞名标题」；
+  //  ② 作者 id 原样保留（h2 id = user-content-撞名标题）；
+  //  ③ 引擎侧 h1 id 非空且与作者 id 不同；
+  //  ④ .vv-markdown 内 [id] 全局唯一（先立正向计数 ids.length >= 2 防「面为空则无重复」恒真）；
+  //  ⑤ 引擎自产锚 href 与所在标题 id 自一致（h1 恰 1 个 a.anchor 且 href === '#' + h1.id），
+  //     作者 raw HTML 标题无锚（h2 a.anchor 计数 0）；
+  //  ⑥ 页内锚零死链（先立 inPageAnchorCount >= 1）；
+  //  ⑦ 无错误卡片。
+  // 打红映射：删撞名收口轮 / 判别式写错 / 漏 generated 分支 → ④ 红（重复 DOM id）；
+  // 改名改到作者侧 / 覆盖作者显式 id → ② 红；引擎未让位 → ③ 红；
+  // 改名发生在锚 href 收口之后（次序错）→ ⑤ 自一致红；引擎锚规则失效或误给作者标题塞锚 → ⑤ 计数红；
+  // 渲染崩溃/降级 → ⑦ 红。⑥ 仅作不变量守卫：它抓不到「href 先写、改名在后」的次序错——
+  // 旧 id user-content-撞名标题 仍由作者 h2 持有、仍可命中，次序错由 ⑤ 抓。
+  test.setTimeout(60_000);
+  const content = ['# 撞名标题', '', '<h2 id="user-content-撞名标题">撞名标题</h2>', ''].join('\n');
+  await injectDir(page, [{ name: 'md16-dup-id.md', content }]);
+  await openTreeFile(page, 'md16-dup-id.md');
+  const md = page.locator('.vv-markdown');
+  await expect(md).toBeVisible({ timeout: 20_000 });
+
+  // ① 正向在场（防空断言基线）
+  await expect(md.locator('h1')).toHaveCount(1);
+  await expect(md.locator('h2')).toHaveCount(1);
+  await expect(md.locator('h2')).toHaveText('撞名标题');
+
+  const snapshot = await page.evaluate(() => {
+    const root = document.querySelector('.vv-markdown')!;
+    const h1 = root.querySelector('h1');
+    const h2 = root.querySelector('h2');
+    const ids = Array.from(root.querySelectorAll('[id]')).map((el) => el.id);
+    const h1Anchor = h1?.querySelector('a.anchor');
+    const inPageAnchors = Array.from(root.querySelectorAll('a[href^="#"]'));
+    const dead: string[] = [];
+    for (const a of inPageAnchors) {
+      const raw = a.getAttribute('href') ?? '';
+      let frag = raw.slice(1);
+      try {
+        frag = decodeURIComponent(frag);
+      } catch {
+        // 非法百分号序列：保留原串继续（与 markdownRenderer.ts remapHeadingHashLinks 同口径）
+      }
+      if (frag !== '' && root.querySelector(`[id="${CSS.escape(frag)}"]`) === null) dead.push(raw);
+    }
+    return {
+      h1Id: h1?.getAttribute('id') ?? '',
+      h1AnchorCount: h1 ? h1.querySelectorAll('a.anchor').length : 0,
+      h1AnchorHref: h1Anchor?.getAttribute('href') ?? null,
+      h2Id: h2?.getAttribute('id') ?? '',
+      h2AnchorCount: h2 ? h2.querySelectorAll('a.anchor').length : 0,
+      ids,
+      inPageAnchorCount: inPageAnchors.length,
+      dead
+    };
+  });
+
+  // ② 作者 id 原样保留（裁决 A 语义锚：作者 raw HTML 显式 id 优先）
+  expect(snapshot.h2Id).toBe('user-content-撞名标题');
+  // ③ 引擎侧让位：h1 id 非空且不等于作者 id（不写死 -1 后缀具体序号）
+  expect(snapshot.h1Id).not.toBe('');
+  expect(snapshot.h1Id).not.toBe(snapshot.h2Id);
+  // ④ 文档内 id 全局唯一：正向计数先立（ids.length >= 2）+ 无重复
+  expect(snapshot.ids.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(snapshot.ids).size).toBe(snapshot.ids.length);
+  // ⑤ 引擎自产锚与标题 id 自一致：h1 恰 1 个 a.anchor 且 href === '#' + h1.id；作者 h2 无锚
+  expect(snapshot.h1AnchorCount).toBe(1);
+  expect(snapshot.h1AnchorHref).toBe(`#${snapshot.h1Id}`);
+  expect(snapshot.h2AnchorCount).toBe(0);
+  // ⑥ 页内锚零死链（正向计数先立：.vv-markdown 内至少 h1 自产锚 1 个）——不变量守卫
+  expect(snapshot.inPageAnchorCount).toBeGreaterThanOrEqual(1);
+  expect(snapshot.dead).toEqual([]);
+
+  // ⑦ 无错误卡片（渲染管线未降级）
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+});
+
 // ── 探索复核确认缺陷回归占位（README §3.2.4：修复合入前 test.fixme 落位，修复 PR 转正） ──
 // 来源：探索期候选缺陷独立复核确认（2026-10-10 轮）。标题以缺陷库编号开头、[探索] 标注
 // 来源；各用例注释给出最小复现步骤、证据路径与源码定位。

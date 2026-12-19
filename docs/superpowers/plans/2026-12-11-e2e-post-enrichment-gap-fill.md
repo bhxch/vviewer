@@ -213,7 +213,7 @@ zh 侧双平台均已守住。残余增量仅 en 侧（并入缺口 6）。
 |---|---|---|---|
 | MD-14 | `t-md.spec.ts` | 本地管线 h1-h6 标题 id 全覆盖：同名组计数与远程一致 + 锚 href 自一致 + 无死链 + id 唯一 | ✅ 做（纯客户端，零 server 依赖） |
 | MD-15 | `t-md.spec.ts` | 空标题与纯标点标题的 id 后缀序列（`--1`/`--2`） | ✅ 做 |
-| MD-16 | `t-md.spec.ts` | 仅含图片的标题本地取 `user-content--1` | ⚠️ 期望值依赖实现选择，注释写明「锚当前本地形态」 |
+| MD-16 | `t-md.spec.ts` | 仅含图片的标题本地取 `user-content--1` | ⚠️ 期望值依赖实现选择，注释写明「锚当前本地形态」。**2026-12-20 订正**：MD-16 编号已改用途——被重复 DOM id 撞名收口场景占用（plan `2026-12-15-dup-dom-id-heading-author-id.md`，`apps/web/e2e/t-md.spec.ts` MD-16）；本「仅含图片标题」候选顺延为 **MD-17**（全仓未占用），落地时按 MD-17 编号写 |
 | TOC-12 | `b-shell-toc.spec.ts` | 标题 id 覆盖到 h6 但 TOC 仍只收 h1-h4（产品决定不得随 id 覆盖放宽） | ✅ 做 |
 | CMP-14 | `e2e-server/t-cmp.spec.ts` | 远程 comrak 1.2.0 脚注语义四组变更 | ⚠️ 随 comrak 版本变动，钉当前行为；e2e-server 套件需 `--timeout=120000` |
 | CMP-15 | `e2e-server/t-cmp.spec.ts` | 远程描述列表 item-loose 形态（每 dd 多包一层 p） | ⚠️ 形状随 comrak 版本变动；只落远程侧，不得进 D8 对拍 |

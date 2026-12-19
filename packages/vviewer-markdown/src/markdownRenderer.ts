@@ -308,6 +308,9 @@ export function slugifyHeading(text: string): string {
   return slug === '' || slug === '-' ? 'section' : slug;
 }
 
+/** 标题元素选择器（赋 id 的层级范围 h1-h6——理由见 assignHeadingIds 注释） */
+const HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
+
 /**
  * 为 h1-h6 确保元素 id（BUG-39 裁决：双引擎统一 user-content- 前缀命名空间，GitHub
  * 同款）：无 id 的标题生成 `user-content-` + GFM anchorize（comrak Anchorizer 同款
@@ -315,8 +318,36 @@ export function slugifyHeading(text: string): string {
  * （远程 comrak 输出 / 作者 raw HTML）保留原值。used 预置灯箱 overlay id 与全部
  * 非 heading 元素 id：生成结果撞车时沿 GFM 后缀序列避让（overlay/作者 id 不被标题
  * 占用；前缀命名空间下常规撞车已不可能，避让为防御性保留）。
- * 幂等：有 id 的 heading 保留原值（预填排除 heading 自身，否则会被自己的 id 判为
- * 冲突而改名）。
+ *
+ * 三轮职责（顺序固定：撞名收口必须早于锚 href 收口轮，否则锚 href 指向改名前的旧 id）：
+ * ① 避让集：灯箱 overlay id + 全部非 heading 元素 id；
+ * ② 生成/保留：无 id 标题生成 `user-content-` + GFM anchorize 并按 used 避让；
+ *    有 id 标题（远程 comrak 预填 / 作者 raw HTML）保留原值并 reserve（后续生成避让）；
+ * ③ 撞名收口（2026-12-20 重复 DOM id 修复）。
+ *
+ * **第三轮「撞名收口」为什么需要、为什么不在第一轮预收 heading id**：
+ * 前两轮之后仍可能留下重复 DOM id：
+ * - 作者 raw HTML 标题自带 id 与引擎标题撞名：作者标题在文档后部时，本地档第二轮
+ *   生成时还不知作者 id；远程档 comrak 看不见 raw HTML 的 id（HTML block 分支），
+ *   服务端产出即已撞名（与文档序无关）。
+ * - 无 id 的 raw HTML 标题在第二轮获生成 id 后，与文档后部的作者显式 id 撞名。
+ * 所以不能只在第一轮「预收全部 heading id 进 used」：远程档所有 markdown 标题已由
+ * comrak 预填 id，第二轮全部走保留分支、根本不生成，预收 used 改名不了任何元素
+ * （远程档重复 id 依旧）。收口只能放在共享富化管线的第三轮：能改已有 id，且双端
+ * （本地/远程同过本函数）同步生效。
+ * 撞名裁决：**作者/外部显式 id 优先、原样保留**；引擎侧让位，改名为 `<原 id>-N`
+ * （N 从 1 起取首个既未被 claimed 又不在文档现存 id 中的候选）。「引擎侧」判别：
+ * - 第二轮本函数生成的 id（generated 集）；或
+ * - 引擎产物标题：h1-h6 且标题内部含引擎自产锚 `a.anchor[data-heading-content]`
+ *   （本地 heading_close 规则 / 远程 comrak 1.2.0 同款产出；既有锚收口轮即按
+ *   `a.anchor` 判别）。`matches(HEADING_SELECTOR)` 前置不可省：querySelector 是
+ *   后代搜索，作者 raw HTML 包裹容器（如 div 内含 h1 引擎标题 + 锚，远程 comrak
+ *   输出可达）会被误判为引擎产物；也不收紧为「直接子代」：未闭合行内 raw HTML
+ *   标题（如 `# A <span>`）的锚落在 span 内，直接子代会把真实 markdown 标题误判
+ *   为作者侧。
+ * 幂等：第二次调用时所有标题已有 id（第二轮全走保留分支、generated 为空），引擎
+ * 标题仍能由锚识别且已不撞名 → 不改任何 id、锚 href 不变。
+ *
  * 收尾把标题内引擎自产锚（comrak header anchors / 本地 heading_close 规则，均
  * class="anchor"）的 href 改写为最终 id——内嵌锚 href 与 heading id 自一致由构造
  * 保证（BUG-39「comrak 自产 anchor href 自不一致」的收口点；引擎侧 href 只是
@@ -341,10 +372,13 @@ export function slugifyHeading(text: string): string {
 export function assignHeadingIds(root: Document): void {
   const used = new Set<string>([LIGHTBOX_OVERLAY_ID]);
   for (const el of Array.from(root.querySelectorAll('[id]'))) {
-    if (!el.matches('h1, h2, h3, h4, h5, h6')) used.add(el.id);
+    if (!el.matches(HEADING_SELECTOR)) used.add(el.id);
   }
   const anchorizer = new GfmAnchorizer();
-  const headings = Array.from(root.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+  const headings = Array.from(root.querySelectorAll(HEADING_SELECTOR));
+  // 第二轮生成过 id 的标题（第三轮据此认「引擎侧」；远程 comrak 预填 id 的标题
+  // 不经生成路径、不进本集，由第三轮的锚判别识别）
+  const generated = new Set<Element>();
   for (const h of headings) {
     if (h.id) {
       // 预填 id 注册避让集与锚化器（后续生成不与之撞车）
@@ -359,8 +393,36 @@ export function assignHeadingIds(root: Document): void {
       id = `${id}-${n}`;
     }
     h.id = id;
+    generated.add(h);
     used.add(id);
     anchorizer.reserve(id);
+  }
+  // 第三轮：撞名收口（作者/外部显式 id 优先，引擎侧让位改名）
+  const isEngineHeading = (el: Element): boolean =>
+    el.matches(HEADING_SELECTOR) &&
+    el.querySelector('a.anchor[data-heading-content]') !== null;
+  const isEngineOwned = (el: Element): boolean => generated.has(el) || isEngineHeading(el);
+  const claimed = new Set<string>([LIGHTBOX_OVERLAY_ID]);
+  const domIds = new Set<string>();
+  for (const el of Array.from(root.querySelectorAll('[id]'))) {
+    domIds.add(el.id);
+    if (!isEngineOwned(el)) claimed.add(el.id);
+  }
+  for (const h of headings) {
+    if (!h.id || !isEngineOwned(h)) continue; // 作者标题保留原 id，不改名
+    if (!claimed.has(h.id)) {
+      claimed.add(h.id);
+      continue;
+    }
+    let n = 1;
+    let cand = `${h.id}-${n}`;
+    while (claimed.has(cand) || domIds.has(cand)) {
+      n += 1;
+      cand = `${h.id}-${n}`;
+    }
+    h.id = cand;
+    claimed.add(cand);
+    domIds.add(cand);
   }
   for (const h of headings) {
     if (!h.id) continue;

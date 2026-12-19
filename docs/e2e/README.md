@@ -16,7 +16,7 @@
 | 应用外壳与文件来源（M1） | [app-shell-sources.md](app-shell-sources.md) | 14（SHELL-01~14，含续编 SHELL-14） | BUG-03、BUG-04、BUG-05、BUG-07、BUG-08、BUG-19、BUG-25 |
 | 代码查看与高亮降级链（M2） | [code-highlight-degrade.md](code-highlight-degrade.md) | 15（HL-01~11、WTS-01、WTS-03、WTS-04） | BUG-04、BUG-06、BUG-07、BUG-20 |
 | 主题三层与外观（M2/M7） | [theme-system.md](theme-system.md) | 7（THEME-01~07） | BUG-06（佐证观察，非本域缺陷） |
-| Markdown 与 HTML 文档渲染（M3） | [markdown-html-docs.md](markdown-html-docs.md) | 15（MD-01~13、MD-14~15） | BUG-06（现象归属）、BUG-17 |
+| Markdown 与 HTML 文档渲染（M3） | [markdown-html-docs.md](markdown-html-docs.md) | 16（MD-01~13、MD-14~16） | BUG-06（现象归属）、BUG-17 |
 | 文件内搜索（M3/M4） | [in-file-search.md](in-file-search.md) | 7（FSEARCH-01~07） | BUG-18、BUG-23 |
 | 图片、音视频、PDF 与 Office（M4） | [media-office-viewer.md](media-office-viewer.md) | 12（MEDIA-01~12） | BUG-01、BUG-14 |
 | hex/结构树与压缩包（M4） | [binary-hex-archive.md](binary-hex-archive.md) | 10（BIN-01~10） | BUG-12、BUG-13、BUG-16（跨域） |

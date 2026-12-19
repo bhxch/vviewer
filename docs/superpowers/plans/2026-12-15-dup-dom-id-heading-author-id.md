@@ -56,10 +56,10 @@
 **结论（方案选型的决定性依据）：** 修法必须能区分「**引擎产物标题**」与「**作者/外部 id**」，并只让**引擎侧**让位。本方案用**引擎自产锚 `a.anchor[data-heading-content]`** 作判别标记：
 
 - 本地档 markdown-it 引擎为每个 markdown 标题产出自产锚：`packages/vviewer-markdown-engine/src/engine.ts:135`（`class="anchor"` + `data-heading-content`）。
-- 远程档 comrak 同样产出自产锚：comrak-1.2.0 `src/html.rs:846-853`（`class="anchor"` + `data-heading-content`）。
+- 远程档 comrak 同样产出自产锚：comrak-1.2.0 `src/html.rs:845-858`（`class="anchor"` + `data-heading-content`，锚块）。
 - 作者 raw HTML 标题**没有**这个自产锚。
 
-→ 判别式 `el.querySelector('a.anchor[data-heading-content]') !== null` 在**两端一致地**区分「引擎产物」与「作者/外部产物」。既有代码已在同文件用 `h.querySelector('a.anchor')` 作同类判别（`packages/vviewer-markdown/src/markdownRenderer.ts:367`），本方案沿用同一标记族，不引入新约定。
+→ 判别式（2026-12-20 评审订正）`el.matches('h1, h2, h3, h4, h5, h6') && el.querySelector('a.anchor[data-heading-content]') !== null` 在**两端一致地**区分「引擎产物」与「作者/外部产物」；再与第二轮生成集 `generated` 取或。`matches` 前置不可省（防包裹容器误判，见 §0.5），标题内保持**后代选择器**（不收紧为直接子代，见 §3.1/§4）。既有代码已在同文件用 `h.querySelector('a.anchor')` 作同类判别，本方案沿用同一标记族，不引入新约定。
 
 ### 0.4 双端一致性验收（实测矩阵）
 
@@ -72,8 +72,16 @@
 | 两同名标题 + 作者 id | `H1#user-content-a-2` `H2#user-content-a` `H1#user-content-a-1` | 同左 | ✅ | 无 |
 | 作者 id + 非标题元素 id 同名 | `DIV#user-content-a` `H1#user-content-a-1` | 同左 | ✅ | 无 |
 | 无作者 id（回归） | `H1#user-content-a` `H2#user-content-a-1` `H1#user-content-a-2` | 同左 | ✅ | 无 |
+| 无 id raw HTML 标题 + 作者显式 id（两序） | `H2#user-content-foo-1` `H2#user-content-foo`（作者在前则 `foo` / `foo-1`） | 同左 | ✅ | 无 |
 
 **要点**：作者在前 / 在后**归一**到同一形态（`user-content-a` / `user-content-a-1`），消除文档序依赖；两端逐字一致。
+
+### 0.5 评审反例（2026-12-20 实测）与修订后的判别式
+
+- **包裹容器（远程）**：`<div id="user-content-a">\n\n# A\n\n</div>` 经 comrak 输出 `<div id="user-content-a"><h1 id="user-content-a">A<a … data-heading-content="A" class="anchor"></a></h1></div>`。若判别式不限定 heading，div 的 `querySelector` 命中内部 h1 的锚 → div 被当引擎产物 → h1 不改名 → 仍重复。修订后（`matches(heading)` 前置）：div 保留 `user-content-a`，h1 改名 `user-content-a-1`。本地档同文档走第一轮避让（div id 进 used）已得 `DIV#a` / `H1#a-1`（改前已绿，非回归守卫）。
+- **无 id 的 raw HTML 标题撞文档后部作者显式 id**：`<h2>Foo</h2>\n\n<h2 id="user-content-foo">Bar</h2>` 修订前得两个 `user-content-foo`；修订后（`generated` 集认引擎侧）得 `H2#user-content-foo-1` / `H2#user-content-foo`，交换两序得 `foo` / `foo-1`（归一）。
+- **未闭合行内 HTML 标题**：`# A <span>` 的引擎自产锚在 DOM 中落在 `span` 内（非 h1 直接子代）——判别式必须保持标题内后代选择器，不得收紧为直接子代。
+- 随机 100 例碰撞偏向 fuzz：仅锚判别版漏 6 例，修订版 0 例。
 
 ---
 
@@ -84,21 +92,27 @@
 在 `assignHeadingIds` 现有两轮之后、锚 href 收口轮（`:365-369`）之前，插入一轮：
 
 ```
-第三轮（撞名收口）：
+第三轮（撞名收口；第二轮另建 generated 集记下「本函数生成 id」的标题）：
+  const isEngineHeading = (el) =>
+    el.matches('h1, h2, h3, h4, h5, h6') &&
+    el.querySelector('a.anchor[data-heading-content]') !== null;   // 包裹容器不误判；保持后代选择器
+  const isEngineOwned = (el) => generated.has(el) || isEngineHeading(el);
+  const claimed = new Set([LIGHTBOX_OVERLAY_ID]);
+  const domIds = new Set();
+  for (const el of root.querySelectorAll('[id]')) {
+    domIds.add(el.id);
+    if (!isEngineOwned(el)) claimed.add(el.id);   // 作者/外部显式 id 优先，不改名
+  }
   for (const h of headings) {
-    if (!h.id) continue;
-    if (h.querySelector('a.anchor[data-heading-content]') === null) continue;   // 非引擎产物 → 作者 id 保留，不动
-    // 该引擎标题的 id 是否与某个「非引擎产物元素」的 id 相同？
-    const clash = [...root.querySelectorAll('[id]')].some(
-      (e) => e !== h && e.id === h.id && e.querySelector('a.anchor[data-heading-content]') === null
-    );
-    if (!clash) continue;
-    // 引擎侧让位：改成 <原 id>-N（N 从 1 起，取首个未被占用的）
+    if (!h.id || !isEngineOwned(h)) continue;      // 作者标题保留原 id
+    if (!claimed.has(h.id)) { claimed.add(h.id); continue; }
     let n = 1, cand = `${h.id}-${n}`;
-    while ([...root.querySelectorAll('[id]')].some((e) => e.id === cand)) { n += 1; cand = `${h.id}-${n}`; }
-    h.id = cand;
+    while (claimed.has(cand) || domIds.has(cand)) { n += 1; cand = `${h.id}-${n}`; }
+    h.id = cand; claimed.add(cand); domIds.add(cand);
   }
 ```
+
+> 评审订正（2026-12-20）：判别式加 `matches('h1, …, h6')` 前置（防远程包裹 div 被误判为引擎产物）且保持标题内**后代选择器**（不收紧直接子代）；另补 `generated` 集，把第二轮生成 id 的标题（含无 id 的 raw HTML 标题——它们无引擎锚）也认定为引擎侧，覆盖同一缺陷类另一半（§0.5）。实现见 `packages/vviewer-markdown/src/markdownRenderer.ts:400-426`。
 
 **为什么选它：**
 
@@ -147,35 +161,45 @@
 - 插入位置：**第二轮循环结束之后、锚 href 收口轮（`:365-369`）之前**。
   - 必须在收口轮**之前**：收口轮把 `a.anchor` 的 href 改写为 `#${h.id}`（`:368`）——若先收口再改名，锚 href 会指向旧 id（死链）。
   - 必须在第二轮**之后**：第三轮要判别「引擎产物 vs 作者产物」，而引擎产物身份由 `a.anchor[data-heading-content]` 决定（第二轮不碰锚）。
-- 判别式：`h.querySelector('a.anchor[data-heading-content]') !== null`。
-  - **用 `data-heading-content` 而非仅 `class="anchor"`**：作者 raw HTML 里手写 `class="anchor"` 的可能性虽低，但 `data-heading-content` 是两端引擎都稳定产出的属性（本地 `engine.ts:135`；远程 comrak `html.rs:851`），更严格。
-  - **注意**：本地档 markdown-it 的锚在 `heading_close` 时插入（`engine.ts:126-136`），位于标题元素**内部**，故 `querySelector`（后代选择器）能命中；`>`（直接子代）也能命中，但**用后代选择器更稳**（远程 comrak 同样插在标题内部 `html.rs:846-853`）。
+- 判别式（评审订正版）：`el.matches(HEADING_SELECTOR) && el.querySelector('a.anchor[data-heading-content]') !== null`，再与第二轮生成集 `generated` 取或（`isEngineOwned`）。
+  - **`matches(HEADING_SELECTOR)` 前置不可省**：`querySelector` 是后代搜索——远程档 `<div id="user-content-a"><h1 id="user-content-a">…<a class="anchor" data-heading-content="A"></a></h1></div>` 的 div 会命中内部锚，不加前置就被误判为引擎产物、h1 不改名、仍重复（§0.5 实测）。
+  - **用 `data-heading-content` 而非仅 `class="anchor"`**：作者 raw HTML 里手写 `class="anchor"` 的可能性虽低，但 `data-heading-content` 是两端引擎都稳定产出的属性（本地 `engine.ts:135`；远程 comrak `html.rs:845-858`），更严格。
+  - **保持标题内后代选择器，不收紧为直接子代**：未闭合行内 raw HTML 标题（如 `# A <span>`）的锚在 DOM 中落在 `span` 内（非 h1 直接子代）——直接子代会把真实 markdown 标题误判为作者侧（§0.5 实测）；§4 风险表已同步删除直接子代表述。
 - 改名目标串：`<原 id>-N`（N 从 1 起，取首个**全文未被占用**者）。**不要**用 `user-content-` 前缀重新走 `anchorize`——那会破坏 comrak 已定的序列（远程档 comrak 对同名标题已分配 `-1`，见 §0.3）。
   - 实测：本地档「两同名标题 + 作者 id」在第三轮改名后为 `user-content-a-2` / `user-content-a` / `user-content-a-1`，与远程档 comrak 形态逐字一致 → **两端同形**（这是 D8 双引擎对拍的口径要求）。
 - **不要**动第一轮（`:343-345`）的「只收非标题元素 id」语义，也**不要**动第二轮的「有 id 的标题保留原值」分支（`:349-354`）——它们是既有行为的锚（§1.3）。
 
 ### 3.2 单测写法（`packages/vviewer-markdown/test/headingIds.test.ts`，新建）
 
-- 装置：仓内既有风格为 **jsdom + `DOMParser`**（`vitest.config.ts` 已设 `environment: 'jsdom'`；`packages/vviewer-render-text/test/markdownRenderer.test.ts:159` 用 `new DOMParser().parseFromString(...)`；`packages/vviewer-markdown/test/allowRemote.test.ts` 用 `document.implementation.createHTMLDocument('')`）。本文件用 `DOMParser` 构造标题片段最直接。
-- 导入：`import { assignHeadingIds } from '../src/markdownRenderer';`（同包相对路径；`packages/vviewer-markdown/test/markdownRenderer.mermaidTheme.test.ts` 已用 `../src/markdownRenderer` 形态）。
-- **远程档形态的构造**：不能依赖真 comrak（需 Rust 工具链 + 编译产物，且服务端 binary 在 CI 只产 debug）。用**手写 comrak 形态的 HTML 串**模拟：`<h1 id="user-content-a">A<a href="#user-content-a" aria-label="Link to heading 'A'" data-heading-content="A" class="anchor"></a></h1>` + `<h2 id="user-content-a">A</h2>`。此形态已与 comrak 1.2.0 真实输出逐字比对确认（§0.3）。
-- **断言必须可证伪**：每条负断言（无重复 id）前先有正向断言（目标元素在场、id 非空），否则「无重复」在面为空时恒真。
-- **恒真性自查**（每条断言对应「什么产品改动会打红」）：
-  | 断言 | 打红的产品改动 |
-  |---|---|
-  | 作者在后场景无重复 id | 第三轮整段被删/判别式写错 → 退回重复 |
-  | 作者在前场景无重复 id | 同上 |
-  | 引擎侧改名后作者 id 原样保留 | 改成「整体改名所有带 id 标题」→ 作者 id 被覆盖 |
-  | 非标题元素 id 仍被避让 | 第一轮「只收非标题元素 id」被改成「只收标题 id」→ 非标题撞名 |
-  | 无作者 id 时序列逐字不变 | 第三轮误伤无撞名标题 → 既有 MD-14/MD-15 序列漂移 |
-  | 幂等（两次调用输出一致） | 第三轮非幂等 → 第二次再改名 |
-  | 远程档形态（comrak 预填 id）无重复 | 判别式不认 `a.anchor[data-heading-content]` → 远程档重复 |
+- 装置：jsdom + `DOMParser`（`vitest.config.ts` 已设 `environment: 'jsdom'`）。导入 `assignHeadingIds`（`../src/markdownRenderer`）；本地形态直接用**真实本地引擎输出**（`createMarkdownEngine().render` → `sanitizeHtml` → `DOMParser`，与 `renderMarkdownInto` 净化后段同形）。
+- **两类夹具形态必须区分**（否则「双端一致」是同一串的空转，且裸 DOM 测不到真实判别）：
+  - 本地态：markdown 标题经 `engine.ts:135` 产锚（`a.anchor[data-heading-content]`），标题无 id（第二轮生成）；作者 raw HTML 标题 `<h2 id="user-content-a">A</h2>` 无锚。管线本地形态的标题必经引擎锚；裸 `<h1>A</h1>`（无锚、无引擎 id）不是管线可达形态（修订版 `generated` 集也能处理它，但单测本地夹具统一用真实引擎输出）。
+  - 远程态：手写 comrak 1.2.0 输出串（`<h1 id="user-content-a">A<a href="#user-content-a" aria-label="Link to heading 'A'" data-heading-content="A" class="anchor"></a></h1>` + `<h2 id="user-content-a">A</h2>`），与 `server/core/src/compute/markdown.rs` 的 `baseline_heading_id_and_empty_title` 冻结基线逐字同形；comrak 升级改锚形态时对应用例会红提示复核。
+- 覆盖用例（15 例，含评审反例）：本地/远程 × 作者前/后；两同名+作者；无 id raw HTML 标题 vs 作者显式 id 两序；无 id markdown 标题（本地生成/远程预填）vs 作者显式 id 两序；非标题元素 id 避让（本地改前已绿 / 远程第三轮让位）；本地包裹 div（非回归）；远程包裹 div（`matches` 前置回归锚）；未闭合行内 span 标题（后代选择器回归锚）；作者手写 `class="anchor"` 无 `data-heading-content`（属性判别回归锚）；无作者 id 序列不变；幂等（同时比对 `a.anchor` href）；双端一致性（同一逻辑文档的本地形态与 comrak 形态逐字一致，基于不同输入）。
+- **恒真性自查（逐格；「删第三轮」时是否转红）**：
+
+  | 用例 | 删第三轮是否转红 | 打红的产品改动 |
+  |---|---|---|
+  | 本地·作者在后 | 红 | 第三轮被删/判别式错 → 退回重复 id |
+  | 本地·作者在前 | 绿（改前已 `H2#a` / `H1#a-1` 无重复）→ 非回归守卫 | 第三轮误改 → 序列漂移 |
+  | 远程·作者在后 | 红 | 同上（服务端 comrak 产出即撞名） |
+  | 远程·作者在前 | 红 | 同上（与文档序无关） |
+  | 两同名+作者 | 红 | 第三轮被删或候选避让错 → 重复/错形 |
+  | 无 id raw HTML 标题 vs 作者 id | 作者在后红 / 作者在前绿（非回归守卫） | 漏 `generated` 集 → 后序仍重复 |
+  | 无 id markdown 标题 vs 作者 id | 作者在后红 / 作者在前绿（非回归守卫） | 同上（两端形态一致） |
+  | 非标题元素 id 避让 | 本地绿（非回归守卫，第一轮已避）/ 远程红 | 第一轮语义被改坏（本地）；远程不改名 |
+  | 远程包裹 div | 红 | 判别式漏 `matches(heading)` → div 被当引擎产物 → 仍重复 |
+  | 未闭合 span 标题 | 远程红 / 本地绿（非回归守卫） | 判别收紧直接子代 → 远程 h1 被误判作者侧 → 仍重复 |
+  | 作者手写 `class="anchor"` 无 `data-heading-content` | 绿 | 判别去掉 `data-heading-content` → 作者 id 被改 |
+  | 无作者 id 回归 | 绿（改前改后逐字相同） | 第三轮误伤无撞名标题 → MD-14/MD-15 序列漂移 |
+  | 幂等（含 href） | 红（重复） | 第三轮非幂等 → 第二次再改名/锚 href 变 |
+  | 双端一致性 | 红（重复） | 本地/远程结果分叉 |
 
 ### 3.3 e2e 锚设计（`apps/web/e2e/t-md.spec.ts`）
 
 - **编号裁决：MD-16**（**不用 brief 建议的 SC-27**）。
-  - `SC-27` 已被**设置中心域**占用（`docs/e2e/settings-center.md` 与 `docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md` 的 SC-22~28 表均含 SC-27，落在 `b-settings-center.spec.ts`）→ 本项属 markdown 域，改用 MD 段续编。
-  - `MD-16` 原为计划里「仅含图片的标题本地取 `user-content--1`」的候选（`docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md:216`）且**未实施**（`apps/web/e2e/` 内无 MD-16）→ 本项占用 MD-16，需在该计划表的 MD-16 行**注明改用途**（或把图片标题候选顺延为 MD-17）。
+  - `SC-27` 已在旧计划表分配给设置中心域（`docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md:199`，标 ✅ 做但未落地；`docs/e2e/settings-center.md` 与 `b-settings-center.spec.ts` 均无 SC-27 落地锚）→ 不占用；且本项属 markdown 域，故改用 MD 段续编。
+  - `MD-16` 原为旧计划 `:216` 的候选（「仅含图片的标题本地取 `user-content--1`」，未实施）→ 本项占用 MD-16；旧计划 MD-16 行已注明改用途，图片标题候选顺延 **MD-17**（全仓未占用）。
   - **全局唯一**：`tools/e2e-scenario-id-guard.mjs` 判「同一编号出现在 ≥2 个 spec 文件即红」；MD-16 现仅出现在 `t-md.spec.ts`（本项新增）→ 合规。
 - **落点**：`apps/web/e2e/t-md.spec.ts`（markdown-html-docs 域既有落点，MD-14/MD-15 同文件同通道）。
   - **不用** `b-about-build-info.spec.ts`（那是设置中心/关于节域，与 markdown 域无关）。
@@ -190,14 +214,14 @@
 
   - 本地档（markdown-it `html: true`）→ `<h1>撞名标题<a ... class="anchor"></a></h1>` + `<h2 id="user-content-撞名标题">撞名标题</h2>` → 撞名。
   - 远程档（comrak 预填）→ `<h1 id="user-content-撞名标题">` + `<h2 id="user-content-撞名标题">` → 撞名。
-  - 用 CJK 而非 ASCII：CJK slug 保留（`engine.ts:92` 的 `baseSlug` 保留 `\p{L}`），id 形态可读且不易与其他形状混淆。
+  - 用 CJK 而非 ASCII：CJK slug 保留（`engine.ts:89` 的 `baseSlug` 保留 `\p{L}`），id 形态可读且不易与其他形状混淆。
 - **断言清单**（全部用 Playwright `expect`，无固定 sleep；flaky 风险点用 `expect.poll` 自动重试）：
   1. **正向在场（防空断言）**：`.vv-markdown h1` 计数 = 1、`.vv-markdown h2` 计数 = 1；h2 文本 = 「撞名标题」。
   2. **作者 id 原样保留**：`h2` 的 id = `user-content-撞名标题`（裁决 A 的语义锚）。
   3. **引擎侧 id 与作者 id 不同**：`h1` 的 id ≠ `user-content-撞名标题`。
   4. **文档内 id 全局唯一**：`page.evaluate` 收集 `.vv-markdown` 内全部 `[id]` → 断言 `new Set(ids).size === ids.length` 且 `ids.length >= 2`（**正向计数先立，防「面为空则无重复」恒真**）。
-  5. **引擎自产锚 href 与标题 id 自一致**：`h1 > a.anchor` 的 href = `#${h1.id}`；且 h2（作者 raw HTML，**无引擎自产锚**）不应被凭空塞进锚 → 断言 `a.anchor` 计数 = 1（只有引擎给 markdown 标题产锚）。
-  6. **无死链**：`.vv-markdown` 内所有 `a[href^="#"]` 的目标 id 均在文档内存在（`querySelector('[id="..."]')` 非空）。
+  5. **引擎自产锚 href 与标题 id 自一致**：`.vv-markdown h1 a.anchor` 的 href = `#${h1.id}`；且 h2（作者 raw HTML，**无引擎自产锚**）不应被凭空塞进锚 → h1 `a.anchor` 计数 = 1、h2 `a.anchor` 计数 = 0。**此条抓「改名发生在锚 href 收口之后」的次序错**（href 仍指旧 id，而旧 id 由作者 h2 持有——零死链抓不到）。
+  6. **无死链（不变量守卫）**：`.vv-markdown` 内所有 `a[href^="#"]` 的目标 id 均在文档内存在（`querySelector('[id="..."]')` 非空），先立正向计数 `inPageAnchorCount >= 1`。**注意它抓不到「href 先写、改名在后」的次序错**（旧 id `user-content-撞名标题` 仍由作者 h2 持有仍可命中）——次序错归第 5 条自一致断言。
   7. **无错误卡片**：`.vv-error-card` 计数 = 0。
 - **不要**在本用例里断言「h1 的 id 恰为 `user-content-撞名标题-1`」这类逐字后缀——后缀形态随实现演化（MD-15 已有先例：「不写死具体序号」，`docs/e2e/markdown-html-docs.md:180`）。**逐字断言只钉「id 唯一 + 作者 id 保留 + 锚自一致 + 无死链」这四条不变量。**
 - **双引擎一致性**：本用例跑在本地档（`injectDir` 走 auto 策略的本地管线）。远程档形态由**单测**覆盖（§3.2 末条），并在 e2e 注释里写明「修法位于共享富化管线（`packages/vviewer-markdown/src/markdownRenderer.ts`），本地档与远程档同一函数、同一判别式，双端同步生效」。
@@ -215,11 +239,11 @@
 | 风险 | 影响 | 缓解 | 回退 |
 |---|---|---|---|
 | **第三轮误伤无撞名标题** → 既有 id 序列漂移 | MD-14/MD-15 与既有单测红 | 判别式要求「与**非引擎产物**元素同 id」才动手；单测钉「无作者 id 时序列逐字不变」 | 单独 revert 第三轮（改动集中在一个函数内） |
-| **作者 raw HTML 里手写了 `class="anchor"` + `data-heading-content`** | 该作者标题被误判为引擎产物 → 撞名时它的 id 被改名 | 判别式同时要求 `a.anchor` 是**标题的直接后代**且带 `data-heading-content`（作者手写极难同时满足两条件且落在标题内）；文档写明该边界 | 收紧判别式（加直接子代约束） |
+| **作者 raw HTML 里手写了 `class="anchor"` + `data-heading-content`** | 该作者标题被误判为引擎产物 → 撞名时它的 id 被改名 | 判别式要求标题元素自身（`matches(h1…h6)`）且标题内后代含 `a.anchor[data-heading-content]`（作者手写极难同时满足且落在标题内）；**不收紧为直接子代**（会误判 `# A <span>` 这类未闭合行内 HTML 的真实 markdown 标题）；文档写明该边界 | 语义仲裁（作者手写引擎锚属极低概率边界） |
 | **`data-heading-content` 属性被净化器剥掉** → 判别式失效 | 远程档不修 | 已核实 `MARKDOWN_SANITIZE_CONFIG`（`packages/vviewer-sanitize/src/sanitize.ts:603-607`）无剥 data-* 规则，且 `ALLOW_DATA_ATTR: true`；本地档实测净化后属性仍在 | 判别式回退到 `a.anchor`（更宽但仍两端一致） |
 | **远程档 comrak 形态与手写模拟形态漂移**（未来 comrak 升级改锚形态） | 远程档单测的模拟输入不再代表真实输出 | 模拟形态取自 comrak-1.2.0 真实输出逐字比对（§0.3）；升级 comrak 时该单测会红 → 提示复核 | 更新模拟串 |
 | **改动波及所有 markdown 渲染**（`assignHeadingIds` 是所有 markdown 文档的必经点） | 大面积渲染回归 | 改动只在「引擎产物 id 与非引擎产物 id 撞名」时生效，其余路径逐字不变；本地单测 + 域文档双锚 | revert 单函数 |
-| **e2e 端口 4173 与并行任务争用** | 门禁假红 | 本批不跑 playwright（按纪律）；实现阶段串行跑 `node .temp/e2e-gate/run.mjs --label <名> --no-build --spec e2e/t-md.spec.ts` | 换 label 串行重跑 |
+| **e2e 端口 4173 与并行任务争用 / `--no-build` 跑旧产物** | 门禁假红或证明不了修复进产物 | 设计阶段不跑 playwright；实现阶段串行跑 `node .temp/e2e-gate/run.mjs --label dupdomid --spec e2e/t-md.spec.ts`（**去掉 `--no-build`**——改了 `markdownRenderer.ts` 须让 gate 触发 `pnpm --filter web build:e2e` 重建产物；`--no-build` 仅用于确认产物晚于本次改动后的复跑）。本次实现阶段因并行任务占 4173 端口按任务纪律未运行 playwright | 换 label 串行重跑 |
 
 **回退粒度**：全部改动落在 `assignHeadingIds` 一个函数 + 一个新单测文件 + 一个 e2e 用例 + 两处文档。回退 = revert 单个 commit（`fix(markdown): 消除作者 raw HTML 标题 id 与生成 id 撞名产生的重复 DOM id`），无需回退服务端或引擎。
 
@@ -259,8 +283,10 @@ npx vitest run packages/vviewer-markdown-engine/
 ```bash
 cd /share/rw/repo/server/vviewer
 # 本地门禁执行器（禁裸 build；--no-build 复用现有产物）
-node .temp/e2e-gate/run.mjs --label dupdomid --no-build --spec e2e/t-md.spec.ts
+node .temp/e2e-gate/run.mjs --label dupdomid --spec e2e/t-md.spec.ts
 ```
+
+**必须去掉 `--no-build`**：该选项跳过 `pnpm --filter web build:e2e` 重建，playwright 走 `vite preview` 服务 `apps/web/build`（当前产物时间戳早于本次改动）→ 改了 `markdownRenderer.ts` 不重建，MD-16 会假红且证明不了修复进产物。`--no-build` 仅用于确认产物晚于本次改动后的复跑。**注（实施 2026-12-20）**：本批因并行任务占用 4173 端口按任务纪律未运行 playwright，只做 typecheck/lint/单测/变异验证与静态自检；e2e 由后续串行门禁执行。
 
 **判据**：
 - 新用例 MD-16 在 chromium 与 mobile **两个 project 均 passed**（`apps/web/playwright.config.ts` 的双 project 配置）。
@@ -304,4 +330,19 @@ node tools/e2e-scenario-id-guard.mjs check
 | 「修法只需改一处，双端自动同步」 | 结论**成立但机制不同**：共享管线一处改动确实双端生效，但必须用「能区分引擎产物/作者产物」的机制（如 `a.anchor[data-heading-content]`），否则远程档无从下手 | 本方案按此机制落地 |
 | 「远程 comrak 亦同形态」 | **成立**，且更重：远程档重复 id 由**服务端 comrak 产出**（comrak 看不见 raw HTML 的 id），且**与文档序无关** | 单测覆盖远程档形态；e2e 注释写明双端生效 |
 | 「在 packages/vviewer-markdown/test/ 下补测试」 | 成立 | 照此落点新建 `headingIds.test.ts` |
-| 「新增一条黑盒用例（建议编号 SC-27）」 | **SC-27 已被设置中心域占用**（`docs/e2e/settings-center.md`；计划表 SC-22~28） | 改用 markdown 域 **MD-16**（原候选未实施，需注明改用途） |
+| 「新增一条黑盒用例（建议编号 SC-27）」 | **SC-27 已在旧计划表 :199 分配给设置中心域、未落地不占用**；本项属 markdown 域 | 改用 markdown 域 **MD-16**（旧计划 :216 候选未实施，已在旧计划注明改用途、图片标题候选顺延 MD-17） |
+
+---
+
+## 8. 评审订正与落地记录（2026-12-20）
+
+评审 6 条必须修正项逐条落地：
+
+1. **判别式判错对象**：`isEngineHeading` 限定为 `el.matches('h1, h2, h3, h4, h5, h6') && el.querySelector('a.anchor[data-heading-content]') !== null`；保持标题内后代选择器（不收紧直接子代）；§3.1 与 §4 的矛盾表述已删改。
+2. **同一缺陷类另一半**：第二轮建 `generated` 集，`isEngineOwned = generated.has(el) || isEngineHeading(el)`；第三轮以 `claimed` + `domIds` 集合收口——无 id raw HTML 标题获生成 id 后撞后部作者显式 id 的场景已修（§0.5）。
+3. **单测夹具形态**：`headingIds.test.ts` 本地夹具走真实本地引擎输出、远程夹具走 comrak 1.2.0 形态串（两类不同输入）；一致性断言比对本地形态与远程形态；幂等断言同时比对 `a.anchor` href。裸 `<h1>` 非管线可达形态已在 §3.2 写明。
+4. **打红映射**：自一致断言（`h1 a.anchor` href === `#${h1.id}`）抓次序错；零死链仅作不变量守卫（旧 id 仍由作者 h2 持有，抓不到次序错）。单测与 e2e 的「删第三轮是否转红」已逐格标注（§3.2 表 + `docs/e2e/markdown-html-docs.md` §11）。
+5. **验证命令**：§4/§5.3 已去掉 `--no-build`；本次实现阶段按任务纪律未跑 playwright（并行任务占 4173 端口）。
+6. **SC-27 事实引用**：§3.3/§7 已改为「旧计划表 :199 分配给设置中心域、未落地不占用」；旧计划 `:216` 的 MD-16 行已注明改用途（图片标题候选顺延 MD-17）。
+
+**落地验证记录**：`npx vitest run packages/vviewer-markdown/test/headingIds.test.ts` 15 passed；既有 `packages/vviewer-markdown/`、`packages/vviewer-render-text/`、`packages/vviewer-markdown-engine/` 回归通过；变异验证（删第三轮 12/15 红、去 `matches` 前置 2 红、收紧直接子代 1 红、去 `data-heading-content` 1 红、去 `generated` 集 1 红）全部按预期翻红；typecheck / lint / 场景编号守卫（MD-16 仅 `t-md.spec.ts` 一处）通过。`server/target/release/vviewer` 为 2026-11-19 构建（早于 comrak 1.2.0 升级 2026-12-03），不可用于验证远程档形态；远程档以单测的 comrak 1.2.0 形态模拟为准。

@@ -188,3 +188,31 @@
 | MD-14 | 本地管线 h1-h6 标题 id 全覆盖：同名组计数与远程一致 + 锚 href 自一致 + id 唯一 + 无死链 | 夹具含 h1~h6 每级一个标题 + 同名组（h2「同名标题」/ h5「同名标题」/ h2「同名标题」，h5 刻意夹在两个同名 h2 之间以打断计序）：① h1~h6 每级标题元素在场（h2 因同名组为 2 个，合计 7 个）；② 7 个标题逐个有非空 id 且全在 `user-content-` 命名空间（h5/h6 退化为无 id 即红）；③ id 序列逐字为 `user-content-一级标题` / `user-content-同名标题` / `user-content-三级标题` / `user-content-四级标题` / `user-content-同名标题-1` / `user-content-六级标题` / `user-content-同名标题-2`——同名组按 comrak Anchorizer 同款序列（首现无后缀、重名 -1 起顺延、跨 h1-h6 统一计序），即本地与远程逐字一致；④ 每个标题内引擎自产锚 `a.anchor` 恰 1 个且 href === `#` + 该标题 id（自一致由构造保证）；⑤ 7 个标题 id 互不重复（Set 大小 == 数组长度，防重复 DOM id）；⑥ 页内锚共 8 个（7 个标题自产锚 + 1 个作者页内链接）全部命中场内 id（零死链），作者链接经 `remapHeadingHashLinks` 收口为 `#user-content-六级标题`；⑦ 点击作者页内锚后 hash 落到该 id 且落点标题进入滚动容器可视带（锚可达）；⑧ 无错误卡片 | `assignHeadingIds`（`packages/vviewer-markdown/src/markdownRenderer.ts:341`）：id 覆盖必须为 h1-h6（避让集 `:344` + 计序集合 `:347`），且计序集合须与引擎侧同为 h1-h6（`packages/vviewer-markdown-engine/src/engine.ts:117` `installHeadingAnchors` 按 `heading_close` 对 h1-h6 一视同仁计序——两端集合不一致则同名标题的 id 序列与远程分叉，6552e6a 根因②）；`a.anchor` href 收口为最终 id（`:365-369`）；`remapHeadingHashLinks`（`:380`）把作者页内锚 hash 映射到 `user-content-` 命名空间；`GfmAnchorizer`（`engine.ts:77`，comrak Anchorizer 同款：`baseSlug` `:89` / `anchorize` 去重 `:97`） |
 
 > 注：MD-14 的「与远程一致」在本地面的可观测形态是 **id 序列逐字锚定**——远程 comrak 1.2.0 侧由 `apps/web/e2e-server/t-cmp.spec.ts` 的 D8 双引擎对拍守住（需 `--compute` 同源实例 + release 二进制），本用例只锚本地管线形态、不依赖 server。断言面**不含 TOC 层级**：`extractToc` 仍只收 h1-h4 是**产品决定**（`markdownRenderer.ts:404-411` 注释明写不得因 id 覆盖到 h1-h6 而放宽），不在本用例范围。
+
+## 11. 重复 DOM id 撞名收口场景（MD-16，2026-12-20 缺陷修复批）
+
+作者 raw HTML 标题自带 id 与引擎为 markdown 标题生成的 id 撞名的**浏览器面**守卫（缺陷来源：2026-12-11 批簇 4 登记的「重复 DOM id 缺陷」；修复方案 plan `docs/superpowers/plans/2026-12-15-dup-dom-id-heading-author-id.md`）。缺陷机制：`assignHeadingIds` 前两轮只把非标题元素 id 收进避让集 `used`，作者 raw HTML 标题的 id 要到第二轮轮到自身才进 `used`——作者标题位于文档后部时，本地档前面已生成的 `user-content-<slug>` 不知避让；远程档 comrak 看不见 raw HTML 的 id（HTML block 分支，`server/core/src/compute/markdown.rs:79-80` 开 `header_id_prefix`），服务端产出即撞名（与文档序无关）。同类另一半：无 id 的 raw HTML 标题在第二轮获生成 id 后与文档后部的作者显式 id 撞名（单测覆盖）。修法：共享富化管线 `packages/vviewer-markdown/src/markdownRenderer.ts` 的 `assignHeadingIds`（`:372`）追加第三轮「撞名收口」（`:400-426`）——作者/外部显式 id 优先原样保留，引擎侧（第二轮生成的 id 集 `generated`，或 h1-h6 且标题内后代含引擎自产锚 `a.anchor[data-heading-content]`）让位改名 `<原 id>-N`；锚 href 收口轮（`:427-431`）在其后，保证锚 href 与最终 id 自一致。修法位于共享管线，本地档与远程档同一函数、同一判别式，双端同步生效；远程档（comrak 1.2.0 预填 id 形态、包裹 div、未闭合行内 span 标题等边界）由单测 `packages/vviewer-markdown/test/headingIds.test.ts` 覆盖，本用例走注入通道本地管线。
+
+编号：本条为 markdown 域续编 **MD-16**。旧计划表 `docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md:216` 的 MD-16 候选（「仅含图片的标题本地取 `user-content--1`」）未落地 → 本项占用 MD-16，该图片标题候选顺延 **MD-17**；brief 建议的 SC-27 在旧计划表 `:199` 已分配给设置中心域（标 ✅ 但未落地，不占用），且本项属 markdown 域，故不用 SC 段。
+
+载体 `apps/web/e2e/t-md.spec.ts`（与 MD-14/MD-15 同文件、同通道：injectDir + openTreeFile，chromium/mobile 双 project；纯客户端断言，零 server 依赖、零外网）。时序契约同第 9/10 节：id 分配先于 `replaceChildren` 挂载（`markdownRenderer.ts:740` 起固定顺序），`.vv-markdown` 类名在管线完成后才加 → 标题计数断言无假绿窗口。
+
+| 编号 | 场景 | 期望（用户可见结果） | 契约依据 |
+| --- | --- | --- | --- |
+| MD-16 | 作者 raw HTML 标题自带 id 与正文同名标题（`# 撞名标题` + `<h2 id="user-content-撞名标题">撞名标题</h2>`） | ① `.vv-markdown` 内 h1/h2 各 1 且 h2 文本为「撞名标题」；② 作者 h2 id 原样保留 `user-content-撞名标题`；③ 引擎侧 h1 id 非空且 ≠ 作者 id（不写死后缀具体序号）；④ `.vv-markdown` 内 `[id]` 全局唯一（先立 `ids.length >= 2` 防空断言）；⑤ h1 恰 1 个 `a.anchor` 且 href === `#` + h1.id，作者 h2 `a.anchor` 计数 0（raw HTML 标题无引擎自产锚）；⑥ 页内锚零死链（先立 `inPageAnchorCount >= 1`）；⑦ 无错误卡片 | `assignHeadingIds`（`packages/vviewer-markdown/src/markdownRenderer.ts:372`）第三轮撞名收口（`:400-426`）：作者/外部显式 id 优先，引擎侧让位 `<原 id>-N`；判别式 `matches('h1, …, h6')` 且标题内后代含 `a.anchor[data-heading-content]`（本地 `packages/vviewer-markdown-engine/src/engine.ts:135`；远程 comrak 1.2.0 `html.rs:845-858`）+ 第二轮生成集 `generated`；锚 href 收口为最终 id（`:427-431`，在撞名轮之后） |
+
+**恒真性自查（断言 → 什么产品改动会打红）**：
+
+| 断言 | 打红的产品改动 |
+| --- | --- |
+| ① 正向在场（h1/h2 各 1、h2 文本「撞名标题」） | 渲染管线降级/标题未渲染（后续断言防空基线） |
+| ② 作者 h2 id = `user-content-撞名标题` 原样保留 | 撞名收口改到作者侧（覆盖作者显式 id，违反裁决 A「作者显式 id 优先」） |
+| ③ h1 id 非空且 ≠ 作者 id | 引擎侧未让位（h1 沿用 `user-content-撞名标题`，撞名未收口） |
+| ④ `.vv-markdown` 内 `[id]` 全局唯一（先立 `ids.length >= 2`） | 撞名收口轮被删 / 判别式写错 / 漏 `generated` 分支 → 退回重复 DOM id；`ids.length` 计数打红 = `[id]` 面为空时负断言恒真 |
+| ⑤ h1 恰 1 个 `a.anchor` 且 href === `#` + h1.id；h2 `a.anchor` 计数 0 | 改名发生在锚 href 收口之后（次序错，href 仍指旧 id——旧 id 由作者 h2 持有，仍可命中，故由自一致断言而非零死链抓）；引擎锚规则失效/漏产；误给作者 raw HTML 标题塞锚 |
+| ⑥ 页内锚零死链（先立 `inPageAnchorCount >= 1`） | 锚 href 指向文档内不存在的 id——**不变量守卫**；注意它抓不到「href 先写、改名在后」的次序错（旧 id `user-content-撞名标题` 仍由作者 h2 持有），该次序错归 ⑤ |
+| ⑦ `.vv-error-card` 计数 0 | 渲染管线崩溃/降级为错误卡 |
+
+**打红归属逐格（「删掉第三轮撞名收口」时各形态是否转红）**：本地档·作者在**前**改前已是 `H2#user-content-撞名标题` / `H1#user-content-撞名标题-1`（无重复）→ 删第三轮仍绿，属**非回归守卫**；本地档·作者在**后**、远程档·作者在前/在后均改前重复 → 删第三轮红。单测 `headingIds.test.ts` 逐格同口径标注（非标题元素避让本地形态改前已绿同为非回归守卫；远程包裹 div / 未闭合 span 标题 / 作者手写 `class="anchor"` 无 `data-heading-content` 为判别式回归锚）。
+
+> 注：断言面不写死 h1 名后缀具体序号（`-1` 等形式随实现演化，MD-15 同款口径）。远程档形态（comrak 1.2.0 预填 id + 锚；含作者前/后、包裹 div、未闭合 span 标题等边界）由 `packages/vviewer-markdown/test/headingIds.test.ts` 按住，本场景只锚本地管线形态、不依赖 server。
