@@ -1,6 +1,6 @@
 # 构建块降级态黑盒锚（SC-22 / SC-23）实现方案（2026-12-20）
 
-> **本阶段只做设计，不写代码。** 本文是可执行的实现方案：每一条结论均带 `file:line` 锚；实现阶段按 §6 任务清单逐条执行、按 §5 验证方式判红/绿。
+> **2026-12-20 已按本方案 + 评审意见实现落地（修订记录与验证证据见 §8）。** 本文原始设计期表述保留作溯源；凡与 §8 冲突处，以 §8 为准（CI 构建顺序改为「变体先、主构建后」、ESLint ignores 补齐、本地 skip 语义收紧、静态伺服 fallback 收窄等）。每一条结论均带 `file:line` 锚；实现阶段按 §6 任务清单逐条执行、按 §5 验证方式判红/绿。
 
 **Goal:** 给「关于节构建信息块」的两个**降级态**补上真正的黑盒 e2e 锚：
 - **SC-22 整体缺席态**：构建期无 git 身份 → 「构建信息」整块（label + 提交行 + 标签行）不渲染，关于节其余内容不受影响；
@@ -47,7 +47,7 @@
 
 | 必须改道的面 | 锚 | 不改的后果 |
 | --- | --- | --- |
-| kit `outDir` | `apps/web/vite.config.ts:701-713` 的 `sveltekit({…})`；`node_modules/@sveltejs/kit/src/core/config/options.js:161` `outDir: string('.svelte-kit')`；`config/index.js:146` `config.outDir = path.resolve(cwd, config.outDir)` | 覆盖 `.svelte-kit/output`（主套件 4173 的 preview 伺服面 + CI artifact `e2e-web-build`） |
+| kit `outDir` | `apps/web/vite.config.ts:716-726` 的 `sveltekit({…})`（实现后行号）；`node_modules/@sveltejs/kit/src/core/config/options.js:161` `outDir: string('.svelte-kit')`；`config/index.js:146` `config.outDir = path.resolve(cwd, config.outDir)` | 覆盖 `.svelte-kit/output`（主套件 4173 的 preview 伺服面 + CI artifact `e2e-web-build`） |
 | adapter-static `pages` / `assets` | `vite.config.ts:702` `adapter({ fallback: 'index.html' })`（默认值）；`node_modules/@sveltejs/adapter-static/index.js:67-69` `{ pages = 'build', assets = pages, fallback }`、`:73-74` **`rmSync(assets)` + `rmSync(pages)`** | **先删 `apps/web/build`（主静态产物 + artifact `e2e-web-static`）** 再写变体 |
 | VitePWA `outDir` | `vite.config.ts:725` `outDir: '.svelte-kit/output/client'`（硬编码） | 变体 sw.js / workbox 写进**主** client 树，污染主产物 precache |
 | preview 的 `/index.html` 路径 | `vite.config.ts:348-370`，`:355` `new URL('./build/index.html', …)` | 变体若走 `vite preview` 会伺服主产物 index.html（本方案不用 preview，但保持一致防呆） |
@@ -66,18 +66,18 @@
 ### 0.5 e2e 侧既有先例（可直接借形）
 
 - **spec 内自起静态伺服面**：`apps/web/e2e/b-sw-runtime-cache.spec.ts:203-260` `startFixture(dir)` 伺服 `apps/web/build`；`:170-186` MIME 表；`:244` `server.listen(0, '127.0.0.1')` → 临时端口，注释 `:28-29`「端口取临时端口（listen(0)），不与 playwright webServer 的 4173 冲突」。
-- **`test.use({ serviceWorkers: 'block' })`**：`apps/web/e2e/b-grammar-spa-fallback.spec.ts:37`（SW 屏蔽求确定性）。
+- **`test.use({ serviceWorkers: 'block' })`**：`apps/web/e2e/b-grammar-spa-fallback.spec.ts:41`（SW 屏蔽求确定性）。
 - **CDN 全域 abort**：同文件 `:191-192` `page.route('**/cdn.grammars.test/**', route => route.abort())`（仓纪律：不专门 mock CDN 的用例一律 blockCdn，杜绝外网抖动）。
 - **缺件 skip**：`apps/web/e2e/b-settings-center.spec.ts:585` `test.skip(!existsSync(BIN), 'release server 未构建…')`。
-- **设置中心装置**：`apps/web/e2e/settings-center.ts:20` `SETTINGS_ROOT`、`:23-27` `openSettings(page)`、`:38-40` `gotoGroup(page, '关于')`（**按组名定位，zh locale 限定**；默认 locale 即 zh-CN，`apps/web/src/lib/i18n/core.ts:16`）。
+- **设置中心装置**：`apps/web/e2e/settings-center.ts:20` `SETTINGS_ROOT`、`:23-27` `openSettings(page)`、`:38-40` `gotoGroup(page, '关于')`（**按组名定位，zh locale 限定**；默认 locale 即 zh-CN，`apps/web/src/lib/i18n/core.ts:68`）。
 - **SC-07 的断言锚风格**：`b-settings-center.spec.ts:387`（`.vv-settings-label` hasText 构建信息）、`:390-392`（`commitRow` 用 `.vv-about-key` 锚定正则 `/^提交$/`，注释 `:388-389` 说明行级 `hasText` 是子串语义会多命中）、`:400-402`（`tagRow` 同理 `/^标签$/`）、`:403-412`（tag 两链 href 与「（源码）」文本）。
 - **`playwright.config.ts:18` `baseURL: 'http://127.0.0.1:4173'`**；`:36-49` projects = chromium + mobile(375×667)。**注意 `apps/web/e2e/helpers.ts:20-26` 的 `waitAppMounted(page)` 内部写死 `page.goto('/')`（相对 baseURL=4173）——不能用于本 spec 的变体 origin**，须自己 `page.goto(base)` 再等 `.vv-tabbar` 可见。
 
 ### 0.6 场景编号与 CI 拓扑
 
-- `tools/e2e-scenario-id-guard.mjs:31-32` `SCAN_ROOTS = ['apps/web/e2e', 'apps/web/e2e-server']`；判据「同一 id 出现在 ≥2 个 spec 文件 → 红」。**SC-22 / SC-23 当前在 spec 文件里零出现**（已 grep 核实）→ 可用；标题必须**以 id 开头**（`SC-22 …`）。
+- `tools/e2e-scenario-id-guard.mjs:40` `SCAN_ROOTS = ['apps/web/e2e', 'apps/web/e2e-server']`；判据「同一 id 出现在 ≥2 个 spec 文件 → 红」。**SC-22 / SC-23 当前在 spec 文件里零出现**（已 grep 核实）→ 可用；标题必须**以 id 开头**（`SC-22 …`）。
 - `.github/workflows/ci.yml:383-390` e2e-prep 的主构建（`pnpm --filter web build`，env `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`、`VV_BUILD_COMMIT: abc1234`、`VV_BUILD_TAG: v9.9.9-e2e`）。
-- 上传：`:453-459` `e2e-web-build`（`apps/web/.svelte-kit/output`）、`:478-485` `e2e-web-static`（`apps/web/build`）。e2e job 下载：`:570-596`；消费面自检 `:598-599`。
+- 上传：`:453-459` `e2e-web-build`（`apps/web/.svelte-kit/output`）、`:478-486`（设计期行号；实现后 ci.yml 行号已顺移，按 artifact 名检索）`e2e-web-static`（`apps/web/build`）。e2e job 下载：`:570-596`；消费面自检 `:598-599`。
 - `tools/check-e2e-surfaces.mjs:31-82` `CONSUMER_SURFACES`（分片 runner 必备面）+ `tools/check-e2e-surfaces/test/check-e2e-surfaces.test.ts:124-135` **路径集合锁定**（改清单须同步改该锁定数组）。`e2e-server` job 不跑 consumer 自检（`ci.yml:705` 注释）→ 变体产物不必下发到它。
 - `tools/e2e-list-guard.mjs` 的基线在 prep 现场采（非入库文件）→ 新增 spec 的用例自动进基线，**无手工步骤**。
 
@@ -85,7 +85,7 @@
 
 - `docs/e2e/settings-center.md:1` 标题已写「SC-01~26」；§2 场景清单（`:38-66`）现只列 SC-01~21、SC-24、SC-26（**24 编号**）；§2.1 恒真性自查（`:67-86`）；§4.1 环境（`:117-128`，含「24 个场景 … × 2 project = 48 个 test」与套件行）；§4.2 夹具（`:129-141`，含「构建期注入的 git 身份」行）。
 - `docs/e2e/README.md:62` 索引行：`SC-01~09、SC-10~19、SC-20~21、SC-24、SC-26（24 编号，含 SC-06/2）`。
-- `docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md:314` 遗留条目「构建块降级态黑盒锚未补（簇 2 的 SC-22/SC-23）… 本批未落」。
+- `docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md:314` 遗留条目已由 `3bb6746` 指向本方案（实现后状态见 §8）。
 
 ---
 
@@ -104,7 +104,7 @@
 3. **CI（`.github/workflows/ci.yml`）**：e2e-prep 在主构建步（`:383-390`）之后加一步顺序跑两个变体构建；把 `apps/web/build-variant-no-commit` 与 `apps/web/build-variant-no-tag` 作为两个 artifact 上传（`e2e-web-variant-no-commit` / `e2e-web-variant-no-tag`）；e2e job 下载到同路径（插在 `:576-577` 之后、`:598` 消费面自检之前）。
 4. **`tools/check-e2e-surfaces.mjs`** 的 `CONSUMER_SURFACES` 增两条（`apps/web/build-variant-no-commit/index.html`、`apps/web/build-variant-no-tag/index.html`），并同步 `tools/check-e2e-surfaces/test/check-e2e-surfaces.test.ts:124-135` 的锁定数组 → **分片缺件在跑用例前就红**（「缺件即红」纪律），e2e-prep 的 producer 自检（`ci.yml:447`）也因此要求变体构建步在它之前完成。
 5. **新建 spec `apps/web/e2e/b-about-build-info.spec.ts`**：
-   - `test.use({ serviceWorkers: 'block' })`（照 `b-grammar-spa-fallback.spec.ts:37`）；
+   - `test.use({ serviceWorkers: 'block' })`（照 `b-grammar-spa-fallback.spec.ts:41`）；
    - `beforeAll` 里对两份变体产物各起一个 node:http 静态伺服（照 `b-sw-runtime-cache.spec.ts:170-186, 203-260, 244`），`listen(0, '127.0.0.1')` → **临时端口、独立 origin**；
    - 每个用例：`page.route('**/cdn.grammars.test/**', r => r.abort())`（照 `b-grammar-spa-fallback.spec.ts:191-192`）→ `page.goto(base)` → `await expect(page.locator('.vv-tabbar')).toBeVisible()` → `openSettings(page)` → `gotoGroup(page, '关于')` → 断言（先正向后负面，见 §3.4）；
    - 变体目录缺失时 `test.skip(!existsSync(dir), '变体产物缺失：先跑 pnpm --filter web build:e2e:variant:no-commit')`（照 `b-settings-center.spec.ts:585`）——CI 上不缺（消费面自检兜底）。
@@ -159,7 +159,7 @@ const adapterPagesDir = BUILD_VARIANT ? `build-variant-${BUILD_VARIANT}` : 'buil
 
 然后 4 处引用（**每一处都必须跟着变**）：
 
-1. `sveltekit({ outDir: kitOutDir, adapter: adapter({ pages: adapterPagesDir, assets: adapterPagesDir, fallback: 'index.html' }), paths: { base: kitBase }, compilerOptions: { runes: true } })`（现 `:701-713`）。
+1. `sveltekit({ outDir: kitOutDir, adapter: adapter({ pages: adapterPagesDir, assets: adapterPagesDir, fallback: 'index.html' }), paths: { base: kitBase }, compilerOptions: { runes: true } })`（设计期 `:701-713`；实现后为 `:716-726`，并加 `outDir: kitOutDir` 与绝对路径 adapter 目标）。
 2. `VitePWA({ … outDir: `${kitOutDir}/output/client`, … })`（现 `:725` 硬编码 `.svelte-kit/output/client`）。
 3. `serveIndexHtmlInPreview()` 的 `new URL('./build/index.html', …)`（现 `:355`）→ 用 `adapterPagesDir`（`'./' + adapterPagesDir + '/index.html'`；错误文案 `:358` 同步）。
 4. （不需要改）`scripts/check-pwa-build.mjs` —— 变体脚本不调用它。
@@ -221,7 +221,7 @@ const adapterPagesDir = BUILD_VARIANT ? `build-variant-${BUILD_VARIANT}` : 'buil
 **⚠️ 锚点易错点：**
 - 负断言前**先打正向**（防空断言）：若整页没挂载/关于组没切过去，纯负断言（count 0）会**假绿**；行 1-2 的 `项目信息` + `.vv-about-row` 计数 > 0 证明「关于节渲染了、只是构建块没有」。
 - **别用 `waitAppMounted`**（`helpers.ts:20-26` 的 `page.goto('/')` 走 baseURL=4173 → 会打到主套件 preview 而不是变体 origin）。自己 `page.goto(base)` + `await expect(page.locator('.vv-tabbar')).toBeVisible()`。
-- 开设置中心与切组直接复用 `openSettings(page)` / `gotoGroup(page, '关于')`（`e2e/settings-center.ts:23-27, 38-40`）——它们只用 locator，与 origin 无关；默认 locale 即 zh-CN（`i18n/core.ts:16`），`gotoGroup` 的组名定位在默认 locale 成立（**不切 en**）。
+- 开设置中心与切组直接复用 `openSettings(page)` / `gotoGroup(page, '关于')`（`e2e/settings-center.ts:23-27, 38-40`）——它们只用 locator，与 origin 无关；默认 locale 即 zh-CN（`i18n/core.ts:68`），`gotoGroup` 的组名定位在默认 locale 成立（**不切 en**）。
 - **无固定 sleep**：全部走 Playwright `expect(...).toHaveCount()/toBeVisible()/toHaveAttribute()` 自动重试；`openSettings` 内部 `openMenu` 自带自校验重试（`e2e/tabbar-menu.ts:39-49`）。
 - 每个用例前 `await page.route('**/cdn.grammars.test/**', r => r.abort())`（变体产物注入了该 CDN 基址，默认档会在建高亮 client 时真请求该域 → 仓纪律要求 abort，防外网抖动）。
 
@@ -262,7 +262,7 @@ test('SC-23 …')：同形（用 srvNoTag / build:e2e:variant:no-tag）→ 断�
 
 ### 3.7 编号与文档（逐条照抄即可）
 
-- **SC-22 / SC-23 当前零占用**（grep 全仓 spec：0 命中）；标题须以 id 开头（`e2e-scenario-id-guard.mjs:31-32` 的抽取规则）。
+- **SC-22 / SC-23 当前零占用**（grep 全仓 spec：0 命中）；标题须以 id 开头（`e2e-scenario-id-guard.mjs:40` 的抽取规则）。
 - `docs/e2e/settings-center.md` §2 场景清单加两行（列头 = 编号 / 前置 / 步骤 / 期望）：
   - **SC-22** | 构建变体产物 `build-variant-no-commit`（`VV_BUILD_COMMIT=` + `VV_BUILD_TAG=` 双显式空串；spec 内自起静态伺服、临时端口） | 开设置中心 → 关于组 | ① 正向防空：`项目信息` label 可见、`.vv-about-row` 计数 > 0（关于节已渲染）；② `构建信息` label 计数 0；③ 提交行/标签行 0；④ 无 `/commit/`、`/tree/`、`/releases/tag/` 外链
   - **SC-23** | 构建变体产物 `build-variant-no-tag`（`VV_BUILD_COMMIT=abc1234` + `VV_BUILD_TAG=` 显式空串） | 开设置中心 → 关于组 | ① 正向：`构建信息` label 可见、`项目信息` label 可见、提交行链接 `href=https://github.com/bhxch/vviewer/commit/abc1234` 且文本 `abc1234`；② 负：标签行 0、无 `/releases/tag/` 与 `/tree/` 外链、无「（源码）」文本
@@ -276,7 +276,7 @@ test('SC-23 …')：同形（用 srvNoTag / build:e2e:variant:no-tag）→ 断�
 - §4.1 环境：套件行加 `` `apps/web/e2e/b-about-build-info.spec.ts`（SC-22/23，spec 内自起静态伺服、临时端口 origin） ``；用例规模 `24 个场景（… + SC-24/26 两条）` → `26 个场景（… + SC-22/23、SC-24/26 四条）× 2 project = 52 个 test`。
 - §4.2 夹具：加一行「构建变体产物（SC-22/23）：`VV_BUILD_VARIANT=no-commit|no-tag` + 显式空串注入 `VV_BUILD_COMMIT=` / `VV_BUILD_TAG=` → `apps/web/build-variant-<name>/`（独立目录，不污染主产物）」「用于 SC-22 / SC-23」。
 - `docs/e2e/README.md:62`：`SC-01~09、SC-10~19、SC-20~21、SC-22~23、SC-24、SC-26（26 编号，含 SC-06/2）`。
-- `docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md:314`：把「…本批未落。」改成「…**方案见 `docs/superpowers/plans/2026-12-20-about-build-info-degraded-anchor.md`（2026-12-20）；待实现**」。
+- `docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md:314`：已指向本方案；实现后把「待实现」改为「已实现」。
 
 ### 3.8 三条硬纪律（实现时逐条遵守）
 
@@ -331,15 +331,16 @@ test('SC-23 …')：同形（用 srvNoTag / build:e2e:variant:no-tag）→ 断�
 
 ## 6. 任务清单（实现阶段逐条执行）
 
-- [ ] T1 `apps/web/vite.config.ts`：加 `BUILD_VARIANT` / `kitOutDir` / `adapterPagesDir` 三常量；改 4 处引用（`sveltekit({outDir, adapter({pages,assets,fallback})})`、VitePWA `outDir`、`serveIndexHtmlInPreview` index 路径）；确认未设 env 时逐字等价今日。
-- [ ] T2 `apps/web/package.json`：加 `build:e2e:variant:no-commit` / `build:e2e:variant:no-tag` 两个脚本（§3.2 逐字）。
-- [ ] T3 `.gitignore`：加 `apps/web/.svelte-kit-variant-*/`、`apps/web/build-variant-*/`。
-- [ ] T4 新建 `apps/web/e2e/b-about-build-info.spec.ts`（§3.4 断言表 / §3.5 结构）。
-- [ ] T5 `.github/workflows/ci.yml`：e2e-prep 变体构建步 + 两上传；e2e job 两下载（§3.6）。
-- [ ] T6 `tools/check-e2e-surfaces.mjs` 增两条 `CONSUMER_SURFACES`；同步 `tools/check-e2e-surfaces/test/check-e2e-surfaces.test.ts:124-135` 锁定数组。
-- [ ] T7 `docs/e2e/settings-center.md`：§2 两行 + §2.1 恒真性行 + §4.1 + §4.2（§3.7 照抄）。
-- [ ] T8 `docs/e2e/README.md:62` 索引行；`docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md:314` 遗留登记。
-- [ ] T9 跑 §5.2 全部验证（含主产物未变对比、翻红探针）。
+- [x] T1 `apps/web/vite.config.ts`：加 `BUILD_VARIANT` / `kitOutDir` / `adapterPagesDir` 三常量 + 白名单 + 绝对路径 adapter 目标；改 4 处引用（`sveltekit({outDir, adapter({pages,assets,fallback})})`、VitePWA `outDir`、`serveIndexHtmlInPreview` index 路径）；确认未设 env 时逐字等价今日（主构建实测通过）。
+- [x] T2 `apps/web/package.json`：加 `build:e2e:variant:no-commit` / `build:e2e:variant:no-tag` + `build:e2e:variants` 汇总脚本。
+- [x] T3 `.gitignore` + `eslint.config.js` `globalIgnores`：加变体目录忽略（ESLint 不读 .gitignore；评审 #1）。
+- [x] T4 新建 `apps/web/e2e/b-about-build-info.spec.ts`（§3.4 断言表 / §3.5 结构；`test.skip` 带 `!process.env.CI`、导航请求才 fallback）。
+- [x] T5 `.github/workflows/ci.yml`：**变体构建步在主构建之前** + 主构建后注入值核验 + 两上传；e2e job 两下载（评审 #2）。
+- [x] T6 `tools/check-e2e-surfaces.mjs` 增两条 `CONSUMER_SURFACES`；同步 `tools/check-e2e-surfaces/test/check-e2e-surfaces.test.ts:124-143` 锁定数组。
+- [x] T7 `docs/e2e/settings-center.md`：第 5/38 行 + §2 两行 + §2.1 恒真性行（含本地 skip 暴露）+ §4.1 + §4.2 + §4.3 第 8 条。
+- [x] T8 `docs/e2e/README.md:62` 索引行 + `:120` 快照注记；gap-fill `:314` 已指向本方案（实现后更新状态）。
+- [x] T9 验证：§8.4 全部静态/构建/单测/门禁项跑绿；翻红探针为编译产物级（未跑 playwright，遵守任务约束）；真机 4 passed 待 CI。
+
 
 ---
 
@@ -355,4 +356,63 @@ test('SC-23 …')：同形（用 srvNoTag / build:e2e:variant:no-tag）→ 断�
 
 ---
 
-**参照**：`tools/e2e-scenario-id-guard.mjs:31-32`、`tools/check-e2e-surfaces.mjs:31-82`、`apps/web/playwright.config.ts:18,36-49`、`apps/web/e2e/settings-center.ts:20-40`、`apps/web/e2e/b-sw-runtime-cache.spec.ts:170-186,203-260`、`apps/web/e2e/b-grammar-spa-fallback.spec.ts:37,191-192`、`apps/web/e2e/b-settings-center.spec.ts:387-412,585`、`apps/web/vite.config.ts:39,46-50,348-370,701-713,725,1013-1015`、`apps/web/vite.gitInfo.ts:57-64,79-90`、`apps/web/src/lib/buildInfo.ts:17-36`、`apps/web/src/lib/settings/AboutSection.svelte:36-37,89,116-123,197-228`、`.github/workflows/ci.yml:383-390,446-447,453-459,478-485,570-599`。
+**参照**：`tools/e2e-scenario-id-guard.mjs:31-32`、`tools/check-e2e-surfaces.mjs:31-82`、`apps/web/playwright.config.ts:18,36-49`、`apps/web/e2e/settings-center.ts:20-40`、`apps/web/e2e/b-sw-runtime-cache.spec.ts:170-186,203-260`、`apps/web/e2e/b-grammar-spa-fallback.spec.ts:41,191-192`、`apps/web/e2e/b-settings-center.spec.ts:387-412,585`、`apps/web/vite.config.ts:39,46-50,363-385,716-741,1029-1031`（设计期锚 348-370/701-713/725/1013-1015 → 实现后顺移）、`apps/web/vite.gitInfo.ts:57-64,79-90`、`apps/web/src/lib/buildInfo.ts:17-36`、`apps/web/src/lib/settings/AboutSection.svelte:36-37,89,116-123,197-228`、`.github/workflows/ci.yml（设计期 383-390,446-447,453-459,478-485,570-599；实现后按 step/artifact 名检索）`。
+
+---
+
+## 8. 实现落地记录与评审修订（2026-12-20）
+
+> 本节是实现期（按评审意见逐条修正后）的落地记录。**与 §3/§4/§5 原始设计冲突处，以本节为准**。
+
+### 8.1 落点文件（实现后）
+
+| 文件 | 实现内容 |
+| --- | --- |
+| `apps/web/vite.config.ts` | `:46-54` `VV_BUILD_VARIANT`（白名单 `[a-z0-9-]+`，非法值配置期抛错）→ `kitOutDir` / `adapterPagesDir` / `adapterPagesAbs`；`:363-385` `serveIndexHtmlInPreview` 走 `adapterPagesDir`；`:716-726` `sveltekit({ outDir, adapter({ pages: adapterPagesAbs, assets: adapterPagesAbs, fallback }) })`；`:741` VitePWA `outDir: `${kitOutDir}/output/client``。未设 env 时三处取值与主产物路径逐字等价（主构建实测通过）。 |
+| `apps/web/package.json` | `:10-12` 新增 `build:e2e:variant:no-commit` / `build:e2e:variant:no-tag` / `build:e2e:variants`（后者顺序跑两个变体；两变体不可并行——同写 `static/queries`、`static/vv-sw-cleanup.js`）。 |
+| `apps/web/e2e/b-about-build-info.spec.ts`（新建） | `:43` `test.use({ serviceWorkers: 'block' })`；`:73-126` `startStatic`（`listen(0,'127.0.0.1')`，只对 `Accept` 含 `text/html` 的导航请求回退 `index.html`，其余未知路径 404）；`:153` SC-22、`:179` SC-23。 |
+| `.github/workflows/ci.yml` | e2e-prep：`构建变体产物（SC-22/SC-23 降级态 e2e 锚）` 步在**主构建之前**、`构建产物注入值核验（主产物 / 两变体）` 步在主构建之后；上传 `e2e-web-variant-no-commit` / `e2e-web-variant-no-tag`；e2e job 在消费面自检之前下载两份。 |
+| `tools/check-e2e-surfaces.mjs` + `tools/check-e2e-surfaces/test/check-e2e-surfaces.test.ts` | `CONSUMER_SURFACES` 增 `apps/web/build-variant-no-commit/index.html`、`apps/web/build-variant-no-tag/index.html` 两条 + 锁定数组同步（10 → 12 条）。 |
+| `.gitignore` / `eslint.config.js` | 两条变体目录忽略（git + ESLint `globalIgnores`——ESLint 不读 .gitignore，缺此项本地 `pnpm lint` 必扫进产物数组 JS 大量报错）。 |
+| `docs/e2e/settings-center.md` | 第 5 行脚本行补新 spec；第 38 行公共环境补 SC-22/23 例外；§2 SC-22/23 场景行；§2.1 恒真性自查行（含本地 skip 暴露方式）；§4.1 套件/用例规模 24→26、48→52、定向门禁命令行；§4.2 夹具行；§4.3 第 8 条。 |
+| `docs/e2e/README.md` | `:62` 编号列 `SC-01~09、SC-10~19、SC-20~21、SC-22~23、SC-24、SC-26（26 编号，含 SC-06/2）`；`:120` files 计数 110 注明「2026-11-21 当时快照，非承诺值」。 |
+| `docs/superpowers/plans/2026-12-11-e2e-post-enrichment-gap-fill.md` | `:314` 遗留条目「待实现」→「已出方案并落地」。 |
+| `.temp/e2e-gate/run.mjs`（本机工具，不入库） | web 套件新增 `beforeBuild: pnpm --filter web build:e2e:variants`，主构建其后（与 CI 同序）——本地全量门禁不再漏建变体。 |
+
+### 8.2 评审意见落实对照（「必须修正的问题」逐条）
+
+1. **ESLint 忽略变体目录**：`eslint.config.js` `globalIgnores` 加 `**/build-variant-*/**` 与 `**/.svelte-kit-variant-*/**`。实测两变体产物在位时 `pnpm lint` exit 0。
+2. **CI 顺序 + 完整性守卫**：变体构建步挪到主构建**之前**（主构建的 kit `rmSync(output)` + adapter `rmSync(build)` 清掉任何泄漏并写回共享 `static/vv-sw-cleanup.js` 与 `$app/tsconfig.json`）；主构建后加「构建产物注入值核验」步（主产物 / `.svelte-kit/output/client` 含 `v9.9.9-e2e`+`abc1234`；no-commit 两者皆无；no-tag 有 `abc1234` 无 `v9.9.9-e2e`）。变体自身产物不被主构建触碰。
+3. **本地 skip 恒绿面**：spec 改为 `test.skip(!existsSync(dir) && !process.env.CI, …)`（CI 缺件硬失败，双保险）；新增 `build:e2e:variants` 汇总脚本；`.temp/e2e-gate/run.mjs` web 套件接入变体构建；`docs/e2e/settings-center.md` §2.1 末行登记本地 skip 的暴露方式。
+4. **验证方式补齐**：见 §8.3 表——workflow schema、lint（变体在库时）、`$app/tsconfig.json` rootDirs 回读、产物嵌入值 grep、以及**产品侧门控翻转红探针**（编译产物级，见 §8.4）。
+5. **域文档矛盾/缺漏**：第 5 行补新 spec；第 38 行补「SC-22/23 例外：自起静态伺服、不占 4173」；§4.1 定向门禁带新 spec 路径。
+6. **过期锚订正**：`b-grammar-spa-fallback.spec.ts:37→:41`、`e2e-scenario-id-guard.mjs:31-32→:40`、`vite.config.ts:701-713→:716-726`（实现后行号）、`ci.yml:478-485→:478-486`（设计期行号）、`i18n/core.ts:16→:68`、gap-fill `:314` 已由 `3bb6746` 改写（T8 只剩 README）。
+
+### 8.3 可选改进落地
+
+- SC-22 正向防空除「项目信息 label + `.vv-about-row` 首行可见」外，另断 `仓库` / `许可` 两行可见（贴 brief 原话）。
+- 静态伺服 fallback 收窄：只对 `Accept` 含 `text/html` 的导航请求回退 `index.html`，其余未知路径 404（与 server `serve_index` 的 SWR-DEF-01 同口径）。
+- `VV_BUILD_VARIANT` 白名单 `[a-z0-9-]+`（非法值配置期抛错）+ 默认分支注释；adapter 目标用绝对路径（`fileURLToPath(new URL(...))`，消除 cwd 相对 split）。
+- 脚本 env 重复（三处 `VV_GRAMMAR_CDN`/身份 env）：保持 plan 原逐字命令（JSON 无法加注释），在 docs/e2e/settings-center.md §4.2 与 spec 头注互指；未抽公共脚本（保持最小改动面）。
+- CI 成本：本机全量（297 语）每份变体产物 296MB；CI 11 语档估算约 70MB/份，两份 artifact 上传 1 次、4 shard 各下载 1 次，叠加 e2e-prep 2 次全量 `vite build`；两变体不可并行（同写共享 `static/`）。
+
+### 8.4 验证证据（本机，**未跑 playwright**——遵守任务约束，避免与并行任务抢 4173）
+
+| 检查 | 结果 |
+| --- | --- |
+| `pnpm --filter web build:e2e:variants` | exit 0；`apps/web/build-variant-no-commit/index.html`、`apps/web/build-variant-no-tag/index.html`、`apps/web/.svelte-kit-variant-{no-commit,no-tag}/output/client/sw.js` 均在位 |
+| 变体构建对主产物影响 | 主产物 `apps/web/build/index.html`、`sw.js`、`.svelte-kit/output/client/_app/version.json` sha256 构建前后一致；共享 `static/vv-sw-cleanup.js` 与 `$app/tsconfig.json` 被变体改写（预期副作用），主构建 `pnpm --filter web build:e2e` 后两者恢复主值（rootDirs=`../../.svelte-kit/types`） |
+| 注入值反查（产物 `_app/immutable`） | 主产物 `.svelte-kit`/`build`：`abc1234`=1、`v9.9.9-e2e`=1；no-commit：皆 0；no-tag：`abc1234`=1、`v9.9.9-e2e`=0；编译产物 `buildCommit/buildTag`：no-commit 双 `return null`，no-tag `buildCommit → 'abc1234'`、`buildTag → null` |
+| `$app/tsconfig.json` rootDirs 回读 | 变体构建后指向 `.svelte-kit-variant-no-tag/types`；`pnpm --filter web typecheck`（`svelte-kit sync` 前置）后回到 `.svelte-kit/types` |
+| `pnpm typecheck` | exit 0（svelte-check 1291 FILES 0 ERRORS 0 WARNINGS；check-tools-typecheck 基线外零新增） |
+| `pnpm lint`（两变体产物在位） | exit 0 |
+| `node tools/check-workflow-schema/check-workflow-schema.mjs` | exit 0（9 个 workflow/action 全过） |
+| `node tools/e2e-scenario-id-guard.mjs check` | exit 0（SC-22/23 零冲突） |
+| `pnpm vitest run tools/check-e2e-surfaces/test/check-e2e-surfaces.test.ts apps/web/src/lib/buildInfo.test.ts apps/web/src/lib/settingsCenter.test.ts` | 3 files / 55 tests passed |
+| `node tools/check-e2e-surfaces.mjs --stage=producer`（变体 + 主产物在位） | exit 0（17 项消费面齐备） |
+
+**产品侧门控翻转红探针（编译产物级）**：临时把 `AboutSection.svelte:197` 外层 `{#if buildCommitValue !== null}` 与 `:210` 内层 `{#if buildTagValue !== null}` 都改成 `{#if true}`，重建两变体后读编译产物：
+- 基线：外层 `if_block(ct,e=>{f!==null&&e(lt)})`、内层 `if_block(y,e=>{m!==null&&e(b)})`（f/m = `buildCommit()`/`buildTag()`）；
+- 翻转后：两处均变为无条件 `if_block(ct,e=>{e(lt)})` / `if_block(y,e=>{e(b)})` → no-commit 变体里 `f===null` 仍渲染「构建信息」块与提交行（SC-22 的 ②③ 红），no-tag 变体里 `m===null` 仍渲染标签行与 `/releases/tag/`、`/tree/`、「（源码）」（SC-23 的 ③ 红）。
+- 还原 `AboutSection.svelte` 后重建（`git diff` 干净），编译产物回到 `f!==null&&e(lt)` / `m!==null&&e(b)` 基线形态。
+- 说明：按任务约束未运行 playwright，故未做浏览器端「4 passed / 翻红 4 failed」实跑；编译产物级证据证明两重门控编译进了被测产物且翻转即改变渲染分支。真机 4 passed 留待 CI 或 4173 空闲时补跑。

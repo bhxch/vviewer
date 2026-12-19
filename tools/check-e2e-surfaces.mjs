@@ -70,6 +70,16 @@ export const CONSUMER_SURFACES = [
     why: '构建期 env 注入反查面（b-sw-runtime-cache readBuildEnvValue / b-ext-bindings buildEnvMirrorBase 遍历此树）'
   },
   {
+    path: 'apps/web/build-variant-no-commit/index.html',
+    type: 'file',
+    why: '构建变体产物（SC-22 整体缺席态）：b-about-build-info.spec.ts 自起静态伺服（listen(0) 临时端口）伺服此目录——缺件即 SC-22 无产物可测（CI 缺件应硬失败，不得 skip）'
+  },
+  {
+    path: 'apps/web/build-variant-no-tag/index.html',
+    type: 'file',
+    why: '构建变体产物（SC-23 标签行缺席态）：b-about-build-info.spec.ts 自起静态伺服伺服此目录——缺件即 SC-23 无产物可测（CI 缺件应硬失败，不得 skip）'
+  },
+  {
     path: 'server/target/debug/vviewer',
     type: 'file',
     why: 'server 预编译二进制（m5/m6/b-git-panel 经 serverHarness spawn）——e2e-prep 编译后经 artifact 下发，分片内零 cargo 编译'

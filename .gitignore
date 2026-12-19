@@ -6,6 +6,9 @@
 node_modules/
 apps/web/.svelte-kit/
 apps/web/build/
+# 构建变体产物（SC-22/SC-23 降级态 e2e 锚，pnpm --filter web build:e2e:variants）
+apps/web/.svelte-kit-variant-*/
+apps/web/build-variant-*/
 apps/web/dist/
 apps/web/test-results/
 apps/web/playwright-report/

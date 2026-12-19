@@ -38,6 +38,21 @@ const CSS_FONT_PACKS = cssPresetFontPackExclusions();
 
 const BUILD_REVISION = `${pkg.version}-${Math.floor(Date.now() / 60_000).toString(36)}`;
 
+// 构建变体（SC-22/SC-23 降级态 e2e 锚专用，docs/superpowers/plans/2026-12-20-about-build-info-degraded-anchor.md）：
+// VV_BUILD_VARIANT 非空时把 kit outDir 与 adapter-static 的 pages/assets 一起改到变体专属
+// 目录（apps/web/.svelte-kit-variant-<v> 与 apps/web/build-variant-<v>）——主产物
+// （.svelte-kit / build）零触碰；未设时各取值与主产物路径逐字等价。
+// 白名单 [a-z0-9-]：该值拼进 adapter-static rmSync 的目标路径，非法值在配置求值期即拦。
+const BUILD_VARIANT = (process.env.VV_BUILD_VARIANT ?? '').trim();
+if (BUILD_VARIANT !== '' && !/^[a-z0-9-]+$/.test(BUILD_VARIANT)) {
+  throw new Error(`VV_BUILD_VARIANT 非法：${JSON.stringify(BUILD_VARIANT)}（只允许 a-z0-9-）`);
+}
+const kitOutDir = BUILD_VARIANT ? `.svelte-kit-variant-${BUILD_VARIANT}` : '.svelte-kit';
+const adapterPagesDir = BUILD_VARIANT ? `build-variant-${BUILD_VARIANT}` : 'build';
+// adapter-static 的 rmSync 相对进程 cwd，kit 的 outDir 相对 root——adapter 目标用绝对路径
+// 归一，防 vite build 从非 apps/web cwd 启动时两处指向不同目录。
+const adapterPagesAbs = fileURLToPath(new URL(`./${adapterPagesDir}`, import.meta.url));
+
 // 构建点 git 身份（关于节构建信息块）：短 hash + HEAD 精确命中的 tag。
 // 环境变量优先（e2e 需固定注入值才能对 tag 行做恒真断言——CI 浅克隆不带 tag 引用）。
 // 探测不可得（无 git / 非仓库）→ 空串，读取层归 null，UI 不渲染构建块。
@@ -352,10 +367,10 @@ function serveIndexHtmlInPreview(): Plugin {
       server.middlewares.use((req, res, next) => {
         const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
         if (pathname !== '/index.html') return next();
-        const file = fileURLToPath(new URL('./build/index.html', import.meta.url));
+        const file = fileURLToPath(new URL(`./${adapterPagesDir}/index.html`, import.meta.url));
         if (!existsSync(file)) {
           res.statusCode = 404;
-          return res.end('build/index.html not found');
+          return res.end(`${adapterPagesDir}/index.html not found`);
         }
         res.setHeader('content-type', 'text/html; charset=utf-8');
         const stream = createReadStream(file);
@@ -699,7 +714,8 @@ export default defineConfig({
     serveIndexHtmlInPreview(),
     diagramEngineChunk(),
     sveltekit({
-      adapter: adapter({ fallback: 'index.html' }),
+      outDir: kitOutDir,
+      adapter: adapter({ pages: adapterPagesAbs, assets: adapterPagesAbs, fallback: 'index.html' }),
       paths: { base: kitBase },
       // 强制 runes 模式（kit 3 配置经本插件参数传入，compilerOptions 转发
       // vite-plugin-svelte；见 AGENTS.md 项目规则）：全局显式开启，禁止 legacy
@@ -722,7 +738,7 @@ export default defineConfig({
       // 插件默认取 vite.root/vite.build.outDir 会落到默认 dist/——sw.js 不进
       // adapter 拷贝、precache glob 也扫不到客户端产物。显式指回 kit 的客户端
       // 输出目录：sw.js/workbox-*.js 随 adapter 进 build/，precache 清单取自真实产物。
-      outDir: '.svelte-kit/output/client',
+      outDir: `${kitOutDir}/output/client`,
       manifest: {
         // theme_color 不支持 CSS 变量：写死亮色值，暗色由 app.html 的
         // media=(prefers-color-scheme: dark) meta theme-color 覆盖

@@ -87,6 +87,11 @@ export default defineConfig(
     'apps/vscode/out/**',
     '**/build/**',
     '**/.svelte-kit/**',
+    // 构建变体产物（SC-22/SC-23 降级态 e2e 锚，pnpm --filter web build:e2e:variants）：
+    // ESLint 不读 .gitignore，必须显式列——否则构建过变体后 `eslint .` 会扫进几百 MB
+    // 产物 JS 并大面积报错（no-undef: self/document/importScripts 等）
+    '**/build-variant-*/**',
+    '**/.svelte-kit-variant-*/**',
     '**/.temp/**',
     '**/.zcode/**',
     '**/coverage/**',
