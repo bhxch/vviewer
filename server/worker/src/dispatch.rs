@@ -10,21 +10,21 @@
 //! 资产面（Task 3）：run_worker_first=["/api/*"] 下命中资产由平台直出、worker
 //! 不经手；进到本层的非 /api/* 请求即资产缺失（not_found_handling="none"）——
 //! C1 前科纪律按扩展名分流（[`crate::http::is_asset_path`]）。
+//!
+//! 判定面（资产面 → 鉴权门 → 路由匹配、file Range 编排、资产缺失分流）的完整
+//! 决策在 host 可测的 [`crate::route`]；本模块只抽取请求输入、按
+//! [`DispatchDecision`] 执行 handler 与响应构造。
 
 use futures_util::StreamExt;
-use worker::{Env, Method, Request, Response};
+use worker::{Env, Request, Response};
 
-use vviewer_core::auth;
 use vviewer_core::error::CoreError;
-use vviewer_core::range::{
-    has_multiple_ranges, parse_range, should_pre_reject_range,
-};
-use vviewer_core::state::CoreState;
 use vviewer_core::{file, health, kroki as kroki_domain, mounts as mounts_domain, tree};
 use vviewer_storage::RangeSpec;
 
-use crate::http::{is_asset_path, strip_base_path};
+use crate::http::strip_base_path;
 use crate::response::{json_error, to_worker};
+use crate::route::{self, DispatchDecision, FallbackPlan, FileRangePlan, RouteKind};
 use crate::state::WorkerState;
 
 // body 闸门常量（BE-2 下沉 core 单源——native DefaultBodyLimit 与本层流式
@@ -32,63 +32,60 @@ use crate::state::WorkerState;
 use kroki_domain::KROKI_BODY_LIMIT;
 use mounts_domain::MOUNTS_BODY_LIMIT;
 
-/// fetch 入口分发（entry.rs 调用）。
+/// fetch 入口分发（entry.rs 调用）：抽取请求输入（path/method/Authorization，
+/// 头读取按 [`route::needs_auth_header`] 门控）→ [`route::decide`] 判定 →
+/// 按 [`DispatchDecision`] 执行 handler/响应构造。
 pub async fn handle(req: Request, env: &Env, state: &'static WorkerState) -> worker::Result<Response> {
     let url = req.url()?;
     let path = strip_base_path(&state.base_path, url.path()).to_owned();
-
-    // 非 /api/* = 资产缺失面（Task 3 run_worker_first 后，命中资产平台直出、
-    // 仅缺失路径进本分支）——C1 前科纪律：按扩展名分流，SPA fallback 只服务
-    // 非资产路径。**鉴权门之前**：资产面无鉴权语义（native 形态 ServeDir 同样
-    // 在 Bearer 组之外），404 不得以 401 伪装
-    if path != "/api" && !path.starts_with("/api/") {
-        // binding fetch 需绝对 URL（相对路径被 workerd fetch 语义拒绝——冒烟
-        // 实证）；origin 取原请求的 ASCII 序列化（url 2.5.8 的 Origin 无 Display）
-        let origin = url.origin().ascii_serialization();
-        return assets_fallback(env, &origin, &path).await;
-    }
-
-    // 鉴权分组：health 免认证（其余 /api 全在 Bearer 组——events/ticket/
-    // search 未挂载，不存在豁免面）
-    let auth_gate = if path == "/api/health" {
-        None
+    let method = req.method();
+    let expected = state.core.token.as_deref();
+    // 头读取门控：资产面 / health / token=None / OPTIONS 不读 Authorization
+    // （与旧 authorize 早退分支同序——头读取失败面不扩大）
+    let authorization = if route::needs_auth_header(&path, &method, expected) {
+        req.headers().get("authorization")?
     } else {
-        authorize(&req, &state.core)?
+        None
     };
-    if let Some(res) = auth_gate {
-        return Ok(res);
-    }
 
-    match req.method() {
-        m if (m == Method::Get || m == Method::Head) && path == "/api/health" => {
-            to_worker(health::handle(&state.core))
+    match route::decide(&path, &method, expected, authorization.as_deref()) {
+        // 非 /api/* = 资产缺失面（Task 3 run_worker_first 后，命中资产平台直出、
+        // 仅缺失路径进本分支）——C1 前科纪律：按扩展名分流，SPA fallback 只服务
+        // 非资产路径。**鉴权门之前**：资产面无鉴权语义（native 形态 ServeDir 同样
+        // 在 Bearer 组之外），404 不得以 401 伪装
+        DispatchDecision::Assets => {
+            // binding fetch 需绝对 URL（相对路径被 workerd fetch 语义拒绝——冒烟
+            // 实证）；origin 取原请求的 ASCII 序列化（url 2.5.8 的 Origin 无 Display）
+            let origin = url.origin().ascii_serialization();
+            assets_fallback(env, &origin, &path).await
         }
-        m if (m == Method::Get || m == Method::Head) && path == "/api/tree" => {
-            let (p, root) = query_tree(&url)?;
-            respond(tree::list(&state.core, root, p.as_deref()).await)
-        }
-        m if (m == Method::Get || m == Method::Head) && path == "/api/file" => {
-            file(req, state).await
-        }
-        m if (m == Method::Get || m == Method::Head) && path == "/api/mounts" => {
-            to_worker(mounts_domain::manifest(&state.core))
-        }
-        m if m == Method::Post && path == "/api/mounts" => mounts_register(req, state).await,
-        // kroki 转发（spec 2026-10-23 §8.2）：转发不算计算——Bearer 组内
-        // （鉴权门在 dispatch 入口统一），上游 host 只来自部署侧 VV_KROKI_HOST
-        m if m == Method::Post && path == "/api/kroki" => kroki_proxy(req, state).await,
-        m if m == Method::Delete && path.starts_with("/api/mounts/") => {
-            let index = path["/api/mounts/".len()..]
-                .parse::<usize>()
-                .map_err(|_| worker::Error::RustError("invalid mount index".into()));
-            match index {
-                Ok(index) => to_worker(mounts_domain::unregister(&state.core, index)),
-                Err(_) => json_error(400, "invalid mount index"),
+        DispatchDecision::Unauthorized => unauthorized(),
+        // DELETE /api/mounts/{index} 的 index 段解析失败（parse 语义在
+        // route::match_route）
+        DispatchDecision::InvalidMountIndex => json_error(400, "invalid mount index"),
+        DispatchDecision::Route(kind) => match kind {
+            RouteKind::Health => to_worker(health::handle(&state.core)),
+            RouteKind::Tree => {
+                let (p, root) = query_tree(&url)?;
+                respond(tree::list(&state.core, root, p.as_deref()).await)
             }
-        }
-        // /api 未匹配路径统一 JSON 404（native api_not_found 同构）；search/
-        // events/ticket/compute 未挂载亦落此（能力矩阵：不挂载语义）
-        _ => json_error(404, "not found"),
+            RouteKind::File => file(req, state).await,
+            RouteKind::MountsManifest => to_worker(mounts_domain::manifest(&state.core)),
+            RouteKind::MountsRegister => mounts_register(req, state).await,
+            // kroki 转发（spec 2026-10-23 §8.2）：转发不算计算——Bearer 组内
+            // （鉴权门在 dispatch 入口统一），上游 host 只来自部署侧 VV_KROKI_HOST
+            RouteKind::Kroki => kroki_proxy(req, state).await,
+            RouteKind::MountsUnregister { index: Some(index) } => {
+                to_worker(mounts_domain::unregister(&state.core, index))
+            }
+            // decide 已把 index 解析失败归入 InvalidMountIndex；防御性臂与枚举对称
+            RouteKind::MountsUnregister { index: None } => {
+                json_error(400, "invalid mount index")
+            }
+            // /api 未匹配路径统一 JSON 404（native api_not_found 同构）；search/
+            // events/ticket/compute 未挂载亦落此（能力矩阵：不挂载语义）
+            RouteKind::NotFound => json_error(404, "not found"),
+        },
     }
 }
 
@@ -101,7 +98,8 @@ fn respond(res: Result<vviewer_core::CoreResponse, CoreError>) -> worker::Result
     }
 }
 
-/// 非 /api/* 的资产缺失兜底（Task 3，native `serve_index` 的 Workers 对应物）：
+/// 非 /api/* 的资产缺失兜底（Task 3，native `serve_index` 的 Workers 对应物；
+/// 分流决策在 [`route::fallback_plan`]）：
 /// - 资产扩展名路径（.wasm/.scm/.mjs/.css）→ 404 不回 HTML（C1 前科：query
 ///   loader 只查 res.ok 误载 HTML 静默降级——200 index.html 兜底即复刻该缺陷）；
 /// - 其余缺失路径 → 经 ASSETS binding 取 index.html 回退（SPA fallback）。
@@ -112,43 +110,35 @@ fn respond(res: Result<vviewer_core::CoreResponse, CoreError>) -> worker::Result
 /// - 无 assets binding 的裸 worker 形态（Task 2 最小 wrangler.toml 之类）整体
 ///   404 JSON（资产面错误风格与本层一致）。
 async fn assets_fallback(env: &Env, origin: &str, path: &str) -> worker::Result<Response> {
-    if is_asset_path(path) {
-        return json_error(404, "asset not found");
-    }
-    let Ok(assets) = env.assets("ASSETS") else {
-        return json_error(404, "not found");
-    };
-    match assets.fetch(format!("{origin}/index.html"), None).await {
-        Ok(mut res) if res.status_code() == 200 => {
-            let bytes = res.bytes().await?;
-            let mut res = Response::from_bytes(bytes)?;
-            res.headers_mut()
-                .set("content-type", "text/html; charset=utf-8")?;
-            res.headers_mut().set("cache-control", "no-cache")?;
-            Ok(res)
+    let assets = env.assets("ASSETS").ok();
+    match route::fallback_plan(path, assets.is_some()) {
+        FallbackPlan::AssetNotFound => json_error(404, "asset not found"),
+        FallbackPlan::NotFound => json_error(404, "not found"),
+        FallbackPlan::ServeIndex => {
+            let Some(assets) = assets else {
+                return json_error(404, "not found");
+            };
+            match assets.fetch(format!("{origin}/index.html"), None).await {
+                Ok(mut res) if res.status_code() == 200 => {
+                    let bytes = res.bytes().await?;
+                    let mut res = Response::from_bytes(bytes)?;
+                    res.headers_mut()
+                        .set("content-type", "text/html; charset=utf-8")?;
+                    res.headers_mut().set("cache-control", "no-cache")?;
+                    Ok(res)
+                }
+                _ => json_error(404, "not found"),
+            }
         }
-        _ => json_error(404, "not found"),
     }
 }
 
-/// Bearer 鉴权（auth_mw 同构）：OPTIONS 预检放行；Some(res) = 401 短路响应。
-/// token = None 全放行分支——装配 fail-closed（I-1）后不可达，纯类型面防御。
-fn authorize(req: &Request, core: &CoreState) -> worker::Result<Option<Response>> {
-    let Some(expected) = core.token.as_deref() else {
-        return Ok(None);
-    };
-    if req.method() == Method::Options {
-        return Ok(None);
-    }
-    let authorization = req.headers().get("authorization")?;
-    let provided = authorization.as_deref().and_then(auth::bearer_token);
-    if provided.is_some_and(|t| auth::check(t, expected)) {
-        Ok(None)
-    } else {
-        let mut res = json_error(401, "unauthorized")?;
-        res.headers_mut().set("www-authenticate", "Bearer")?;
-        Ok(Some(res))
-    }
+/// 401 短路响应（原 authorize 拒绝臂，auth_mw 同构）：`www-authenticate: Bearer`
+/// 头 + JSON 错误体 `{"error":"unauthorized"}`。
+fn unauthorized() -> worker::Result<Response> {
+    let mut res = json_error(401, "unauthorized")?;
+    res.headers_mut().set("www-authenticate", "Bearer")?;
+    Ok(res)
 }
 
 /// tree/file 的 Query 提取（path/root；未知参数忽略——serde_urlencoded 同
@@ -171,9 +161,10 @@ fn query_tree(url: &worker::Url) -> Result<(Option<String>, usize), worker::Erro
     Ok((path, root.unwrap_or(0)))
 }
 
-/// `GET /api/file`：头读取/If-Range → Range 语法 416 前置闸（should_pre_reject_range，
-/// 定位前拒绝非法语法，size 未知形态 `bytes */*`）→ 定位 → Range 定界 →
-/// 窗读取与响应组装（core）→ 流直通。
+/// `GET /api/file`：头读取/If-Range → Range 语法 416 前置闸
+/// （[`route::file_pre_reject`]，定位前拒绝非法语法，size 未知形态
+/// `bytes */*`）→ 定位 → Range 定界（[`route::file_range_plan`]）→ 窗读取与
+/// 响应组装（core）→ 流直通。
 async fn file(req: Request, state: &'static WorkerState) -> worker::Result<Response> {
     let url = req.url()?;
     let (p, root) = query_tree(&url)?;
@@ -186,7 +177,7 @@ async fn file(req: Request, state: &'static WorkerState) -> worker::Result<Respo
     // C2 parity（native 8c5fe16）：Range 语法非法与文件存在性无关（RFC 9110
     // §14.2 请求语法错误），locate 之前即 416——否则语法非法 + 缺失文件时 404
     // 抢答。size 未知形态 Content-Range: bytes */*。
-    if should_pre_reject_range(if_range_present, range_header.as_deref()) {
+    if route::file_pre_reject(if_range_present, range_header.as_deref()) {
         return range_not_satisfiable_unbounded();
     }
 
@@ -197,20 +188,11 @@ async fn file(req: Request, state: &'static WorkerState) -> worker::Result<Respo
     };
     let size = located.size();
 
-    let range: Option<(u64, u64)> = if if_range_present {
-        None
-    } else {
-        match range_header
-            .as_deref()
-            .filter(|h| !has_multiple_ranges(h))
-            .map(|h| parse_range(h, size))
-        {
-            None => None,
-            Some(Ok(parsed)) => parsed,
-            Some(Err(())) => return range_not_satisfiable(size),
-        }
+    let window = match route::file_range_plan(if_range_present, range_header.as_deref(), size) {
+        FileRangePlan::Full => None,
+        FileRangePlan::Partial { start, len } => Some(RangeSpec { start, len }),
+        FileRangePlan::NotSatisfiable => return range_not_satisfiable(size),
     };
-    let window = range.map(|(start, len)| RangeSpec { start, len });
 
     respond(file::read(located, window).await)
 }
