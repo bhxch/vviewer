@@ -23,13 +23,14 @@
     "check:release-wiring": "node tools/check-release-wiring/check-release-wiring.mjs",
     "lint": "eslint .",
     "pretypecheck": "node tools/check-generated-in-place.mjs",
-    "typecheck": "tsc -b packages/*/tsconfig.json apps/vscode/tsconfig.json apps/web/tsconfig.e2e.json --noEmit && pnpm --filter web typecheck && node tools/check-tools-typecheck.mjs check",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc -b packages/*/tsconfig.json apps/vscode/tsconfig.json apps/web/tsconfig.e2e.json --noEmit && pnpm --filter web typecheck && node tools/check-tools-typecheck.mjs check",
     "build:vscode": "pnpm --filter @bhxch/vviewer-vscode build",
     "server:dev": "cargo run --manifest-path server/Cargo.toml -- serve --root . --port 8321"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
+    "@typescript/native": "npm:typescript@7.1.2",
     "eslint": "^10.17.0",
     "eslint-plugin-svelte": "^3.24.1",
     "fake-indexeddb": "^6.2.9",

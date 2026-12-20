@@ -11,7 +11,7 @@
     "build:e2e:variant:no-tag": "node ../../tools/gen-icons.mjs && env VV_BUILD_VARIANT=no-tag VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/ VV_BUILD_COMMIT=abc1234 VV_BUILD_TAG= vite build",
     "build:e2e:variants": "pnpm run build:e2e:variant:no-commit && pnpm run build:e2e:variant:no-tag",
     "preview": "vite preview",
-    "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
+    "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --tsgo"
   },
   "dependencies": {
     "@bhxch/vviewer-core": "workspace:*",
@@ -59,6 +59,7 @@
     "@playwright/test": "1.66.1",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.5.3",
+    "@sveltejs/ts-content-mapper": "^0.2.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^26.6.12",
     "jszip": "^3.10.2",

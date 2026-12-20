@@ -16,6 +16,9 @@
     // 无扩展名 import 在 native loader 下无法解析；kit 父配置已设 noEmit，故本选项合法）
     "allowImportingTsExtensions": true
   },
+  // TS 7.1 原生类型检查（svelte-check --tsgo）的内容映射器：把 .svelte 脚本交给 TS 7
+  // 检查；顶层字段（与 compilerOptions 同级），需配 @sveltejs/ts-content-mapper。
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
   // render-text 留守的 vendor ambient 声明（katex-dist-css：pipeline 动态 import
   // 'katex/dist/katex.min.css' 无类型）；markdown-it 五插件垫片已随引擎迁
   // @bhxch/vviewer-markdown-engine（经其 engine.ts 的 /// reference 随解析自动进程序）

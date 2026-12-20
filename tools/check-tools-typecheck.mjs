@@ -41,11 +41,15 @@ const BASELINE_FILE = 'baseline.json';
 /** 基线目录（tools/check-tools-typecheck/） */
 const BASELINE_DIR = path.join(here, 'check-tools-typecheck');
 
-/** tsc 入口：优先用仓内 devDependency 的 typescript（pnpm 脚本的 node_modules/.bin
- * 不在直接 spawn 时的 PATH 里），找不到才回落 PATH 上的 tsc。 */
+/** tsc 入口：优先用仓内 TS 7.1 原生入口（@typescript/native 别名，方案 A——与主 typecheck
+ * 链同版；pnpm 脚本的 node_modules/.bin 不在直接 spawn 时的 PATH 里），再回落仓库
+ * devDependency 的 classic typescript，最后 PATH 上的 tsc。 */
 function resolveTsc() {
-  const local = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
-  return existsSync(local) ? { cmd: process.execPath, args: [local] } : { cmd: 'tsc', args: [] };
+  for (const rel of ['node_modules/@typescript/native/bin/tsc', 'node_modules/typescript/bin/tsc']) {
+    const local = path.join(repoRoot, rel);
+    if (existsSync(local)) return { cmd: process.execPath, args: [local] };
+  }
+  return { cmd: 'tsc', args: [] };
 }
 
 /**
