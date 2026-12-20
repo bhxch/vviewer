@@ -129,7 +129,14 @@ async function connectSameOrigin(page: Page): Promise<void> {
 
 /** 展开目录树行（懒加载：点击目录行出现子层） */
 async function expandRow(page: Page, name: string): Promise<void> {
-  await page.locator('.vv-tree-row', { hasText: name }).first().click();
+  const rows = page.locator('.vv-tree-row');
+  const before = await rows.count();
+  await rows.filter({ hasText: name }).first().click();
+  // 展开后子列表异步拉取（TreeNodeRow.toggle：await store.listChildren 后才赋值
+  // children）——click 仅同步翻 expanded 态，不等子行落地。以行数增长作为
+  // 「展开完成」条件（子行一次性渲染进 DOM），避免紧随其后的快照读到旧树
+  //（CI SRV-12 曾读到 srv-fs 未展开时的下一个根行 sub）。
+  await expect.poll(() => rows.count(), { timeout: 10_000 }).toBeGreaterThan(before);
 }
 
 test.describe('SRV-02/04/08/09 接口契约', () => {

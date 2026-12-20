@@ -88,25 +88,38 @@ async function openTreeFile(page: import('@playwright/test').Page, name: string)
   await expect(page.locator('.vv-tab.active', { hasText: name })).toBeVisible();
 }
 
-/** 静音起播并轮询到流就绪（readyState≥3 = HAVE_FUTURE_DATA） */
+/**
+ * 静音起播并轮询到「流就绪且真正在播」（readyState≥3 且非暂停）。
+ *
+ * 为什么不在开头直接 play()：m3u8/flv/ts 走 customType 异步 loader（动态 import
+ * 后才 attachMediaElement/load）——容器可见时视频源可能尚未挂上，此刻 play() 因
+ * 无源被拒（NotSupportedError）；旧实现 catch 吞掉后只轮询 readyState，而暂停态下
+ * 缓冲照样推进到 readyState≥3 → 判 settled 却从未起播，后续 currentTime 恒 0 超时
+ * （CI MEDIA-04 video.ts 段的失败根因）。现改为就绪后（必要时反复）触发 play 并
+ * 要求非暂停；错误态仍快速落 settled 由下方错误断言报具体 code。
+ */
 async function playUntilReady(page: import('@playwright/test').Page, timeout = 30_000): Promise<void> {
-  await page.locator('.vv-artplayer video').evaluate(async (el) => {
-    const m = el as HTMLMediaElement;
-    m.muted = true;
-    await m.play().catch(() => undefined); // 个别环境 play() 可能延迟 resolve，靠下方轮询推进
-  });
   await expect
     .poll(
       async () =>
         page.locator('.vv-artplayer video').evaluate((v) => {
           const m = v as HTMLMediaElement;
-          return m.readyState >= 3 || (m.error?.code ?? 0) > 0 ? 'settled' : 'pending';
+          m.muted = true;
+          if ((m.error?.code ?? 0) > 0) return 'settled'; // 由下方错误断言报具体 code
+          // 每轮轮询都尝试起播（不 await：play() 在数据不足时可能长时间 pending；
+          // 无源被拒的 promise 吞掉，下一轮再试——源挂上后即可成功）
+          if (m.paused) void m.play().catch(() => undefined);
+          if (m.readyState < 3) return 'pending';
+          return m.paused ? 'blocked' : 'settled';
         }),
       { timeout, intervals: [250, 500, 1_000] }
     )
     .toBe('settled');
   const err = await page.locator('.vv-artplayer video').evaluate((v) => (v as HTMLMediaElement).error?.code ?? 0);
   expect(err).toBe(0);
+  // 防御：settled 必为「就绪且在播」，否则后续 currentTime 断言会退化成超时
+  const paused = await page.locator('.vv-artplayer video').evaluate((v) => (v as HTMLMediaElement).paused);
+  expect(paused).toBe(false);
 }
 
 test('MEDIA-04/BUG-01：HLS 起播可达分片、ts 走 mpegts、flv 回归、/api/file 契约', async ({ page }) => {
