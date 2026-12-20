@@ -142,7 +142,7 @@
     "e2e": "playwright test --config playwright.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "^26.6.12",
     "@types/vscode": "~1.146.0",
     "@vscode/vsce": "^4.1.1",
