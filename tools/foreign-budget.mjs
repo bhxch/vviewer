@@ -54,12 +54,13 @@ const FOREIGN_CHUNK_FILE = /^foreign-.*\.js$/;
 // 文件名」的 foreign 匿名资产形态通用封堵（覆盖未来 renderer-* 新增 worker 资产——
 // 同发射机制必然复现同形态）。第二波实测（计划 4 Task 3）补充 `-worker-` 变体：
 // renderer-dicom 的 decode-worker-<hash>.<hash>.js（8.02MB，rolldown 双哈希命名，
-// 无 .worker 点段）——同发射机制的变体文件名，一并封堵。注意面：vviewer 自有
+// 无 .worker 点段）；@file-viewer 3.4.2 改名为 decode-worker.<hash>.js（2.96MB）——
+// 两种 `-worker` 后续分隔符一并封堵。注意面：vviewer 自有
 // worker（ts-worker/gitWorker/binary.worker/libarchive worker-bundle）落
 // _app/immutable/workers/ 或无 .worker/-worker- 文件名段，不命中；若未来自有资产
 // 确需进 precache 且文件名含 worker 段，需在此显式豁免（门禁收紧偏置：红先问，
 // 不静默放行）。
-const FOREIGN_WORKER_ASSET_URL = /(^|\/)_app\/immutable\/assets\/[^/]*(?:\.worker|-worker-)[^/]*\.js(?:[?#]|$)/;
+const FOREIGN_WORKER_ASSET_URL = /(^|\/)_app\/immutable\/assets\/[^/]*(?:\.worker|-worker[.-])[^/]*\.js(?:[?#]|$)/;
 // ⑤ 静态 import 解析（三种引号形态，带回引配对）：`from"x"` / `from 'x'` /
 // `from \`x\`` 与 `import("x")` 同捕获；动态性按 `import(` 前缀判定（压缩产物
 // 确定性形态，同 ① marker 的口径备案）。bare/外部引用不入相对解析。

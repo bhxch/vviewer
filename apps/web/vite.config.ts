@@ -535,6 +535,17 @@ function diagramEngineChunk(): Plugin {
                       name: 'zip-shared',
                       test: /[\\/]node_modules[\\/]jszip[\\/]/
                     },
+                    {
+                      // @file-viewer/* 3.4.2 起 core 的 dompurify 由 3.4.18 对齐到 3.5.1，
+                      // 与 vviewer-sanitize 的 dompurify@3.5.1 去重为同一模块——无显式组时
+                      // rolldown 把它并入先建的 foreign-core 组 chunk（globIgnores 排除
+                      // precache），precache'd 应用壳静态 import 它 → precache 闭包断链
+                      // （foreign-budget ⑤）。与 zip-shared / app-preload-helper 同款收拢：
+                      // 非 foreign- 前缀 → 默认 hash 分支进 precache（~26KB），置于 foreign
+                      // 组之前（groups 按序首中即胜）。
+                      name: 'dompurify-shared',
+                      test: /[\\/]node_modules[\\/]dompurify[\\/]/
+                    },
                     // ---------- foreign 渲染器组（计划 3 Task 3，spec §6.2）----------
                     // @file-viewer/* 代码面 + foreign 独占传递依赖按渲染器组归堆带名：
                     // globIgnores 排除 precache（代码包 chunk 分离进 dist 但不进
@@ -800,8 +811,9 @@ export default defineConfig({
         // pptx.worker.*.js（约 1.06MB）——不经 foreign-* 组 chunk 命名，漏配即被
         // workbox 收进 precache（foreign-budget --check 的 precache-worker 断言
         // 兜底）；第二波同发射机制复现三件（计划 4 Task 3 实测）：renderer-dicom
-        // 的 decode-worker-*.js（8.02MB，超 workbox 2MiB 上限——不配即 PWA 插件
-        // throwMaximumFileSizeToCacheInBytes 构建失败，iwork 同款）与 renderer-design
+        // 的 decode-worker-*.js（3.3.7 时 8.02MB；3.4.2 拆分后改名为
+        // decode-worker.<hash>.js / 2.96MB，仍超 workbox 2MiB 上限——不配即 PWA
+        // 插件 throwMaximumFileSizeToCacheInBytes 构建失败，iwork 同款）与 renderer-design
         // 的 idml.worker.*.js / postscript.worker.*.js（<2MiB，漏配即静默 precache）。
         // 均按需加载不进 precache（同 diagram-engines 语义，膨胀防护 + 预算门禁按
         // 前缀计账）。renderer-signature 的两个 bundled worker entry（vite 以
@@ -823,7 +835,7 @@ export default defineConfig({
           '**/foreign-*.js',
           '**/pptjs.worker*.js',
           '**/pptx.worker*.js',
-          '**/decode-worker-*.js',
+          '**/decode-worker*.js',
           '**/idml.worker*.js',
           '**/postscript.worker*.js',
           '**/signature.worker*.js',

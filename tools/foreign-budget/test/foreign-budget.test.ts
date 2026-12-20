@@ -92,16 +92,20 @@ describe('scanForeignBudget', () => {
     const dir = fixture('precache-worker');
     writeFileSync(
       join(dir, 'sw.js'),
-      'define:[{url:"_app/immutable/assets/pptjs.worker.BxR0ofQt.js",revision:"1"},{url:"_app/immutable/assets/pptx.worker.CpTu_kXy.js",revision:"2"}]'
+      'define:[{url:"_app/immutable/assets/pptjs.worker.BxR0ofQt.js",revision:"1"},{url:"_app/immutable/assets/pptx.worker.CpTu_kXy.js",revision:"2"},{url:"_app/immutable/assets/decode-worker-DzTYZ0cg.DjorTPkz.js",revision:"3"},{url:"_app/immutable/assets/decode-worker.BnhGTGGK.js",revision:"4"}]'
     );
     // 在册产物须在盘（断言⑤ fail-closed 面）：空体 chunk 即可，本锚只断言 ②
     mkdirSync(join(dir, '_app/immutable/assets'), { recursive: true });
     writeFileSync(join(dir, '_app/immutable/assets', 'pptjs.worker.BxR0ofQt.js'), '');
     writeFileSync(join(dir, '_app/immutable/assets', 'pptx.worker.CpTu_kXy.js'), '');
+    writeFileSync(join(dir, '_app/immutable/assets', 'decode-worker-DzTYZ0cg.DjorTPkz.js'), '');
+    writeFileSync(join(dir, '_app/immutable/assets', 'decode-worker.BnhGTGGK.js'), '');
     const { violations } = scanForeignBudget(dir, []);
     expect(violations).toEqual([
       expect.objectContaining({ kind: 'precache-worker', url: '_app/immutable/assets/pptjs.worker.BxR0ofQt.js' }),
-      expect.objectContaining({ kind: 'precache-worker', url: '_app/immutable/assets/pptx.worker.CpTu_kXy.js' })
+      expect.objectContaining({ kind: 'precache-worker', url: '_app/immutable/assets/pptx.worker.CpTu_kXy.js' }),
+      expect.objectContaining({ kind: 'precache-worker', url: '_app/immutable/assets/decode-worker-DzTYZ0cg.DjorTPkz.js' }),
+      expect.objectContaining({ kind: 'precache-worker', url: '_app/immutable/assets/decode-worker.BnhGTGGK.js' })
     ]);
   });
 
