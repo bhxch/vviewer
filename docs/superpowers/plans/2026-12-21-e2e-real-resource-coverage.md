@@ -229,16 +229,16 @@
 - Modify: `apps/web/e2e/b-layout-zen-deep.spec.ts`（LZ-30）
 - Modify: `apps/web/e2e/fix-pwa.spec.ts`（PWA-10、PWA-11）
 - Modify: `apps/web/e2e/b-a11y-axe.spec.ts`（A11Y-15）
-- Modify: `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-27 存储「导入图标主题」分类清除 + 引用回落）
+- Modify: `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-29 存储「导入图标主题」分类清除 + 引用回落）
 
 - [ ] **Step 1: 编写用例**
   - **LZ-30 zen × 全局搜索/文件内搜索/灯箱/导出浮层 Esc 顺序**：`waitApp` 后进 zen（Ctrl+Alt+Z）；开全局搜索（Ctrl+Shift+F）→ Esc 只关 `.vv-gsearch`、zen 仍 `.vv-shell.zen`；开文件内搜索（开文件后 `/`，面板 `.vv-search-panel`）→ Esc 只关搜索面板；开 markdown 灯箱（注入含图 md 点击图片）→ Esc 只关灯箱；退出 zen 后界面恢复。若某浮层不在 `OVERLAY_SELECTOR` 导致一次 Esc 退 zen，即产品缺陷 → 修 AppShell 列表 + 单测。
   - **PWA-10 运行期 manifest/theme-color/图标契约**：`page.goto('/')` 后读 `link[rel=manifest]` href → `page.request.get(href)` JSON 断言 `display==='standalone'`、`start_url`/`scope` 非空、`icons` 至少 4 项（含 `purpose` 含 `maskable` 条目）；逐个 `page.request.get(icon.src)` 200 + PNG 魔数 `89 50 4e 47`；`meta[name=theme-color]` 数量 ≥2/-media 形态按 `apps/web/app.html` 实查。
   - **PWA-11 离线深链与 `/api/*` 不入缓存**：等 SW active+controller（复用 `fix-pwa.spec.ts` 内 helper）；`context.setOffline(true)`；`page.goto('/deep/link/path?x=1')` → 仍渲染应用壳（`.vv-tabbar` 可见、非 chrome-error）；遍历 `caches.keys()` 的各 cache `keys()` 断言无 pathname 以 `/api/` 开头的条目；恢复 online。
   - **A11Y-15 设置中心剩余 9 组 axe 扫描**：按 `SETTINGS_GROUP_IDS` 遍历尚未在 A11Y-09..14 覆盖的 `fonts/code/diagrams/renderers/markdown/layout/search/autorefresh/compute/storage`（核对已有 A11Y-09..14 实际覆盖组，去掉已扫；若 `storage` 已被扫则略）；每组打开、`waitFor` 稳定后 `@axe-core/playwright` 扫描 wcag2a+wcag21a，断言 `violations` 为空（明细输出组名）。若暴露违规按产品缺陷修复（或确认须显式白名单并记录 docs）；扫描面防空：断言组内容非空。
-  - **SC-27 存储「导入图标主题」分类清除 + 引用回落**：导入一个图标主题（复用 ICON-09 的 vsix 夹具通道或导 JSON+woff 同批），选为当前图标主题并 apply；设置→存储与数据→清除「导入图标主题」分类确认（读 `StorageSection.svelte` aria/文案）；断言图标主题槽回 `none`、树图标消失/caret 回归、IDB iconThemes 空、无残留 `document.fonts` vv-iconfont face。
+  - **SC-29 存储「导入图标主题」分类清除 + 引用回落**：导入一个图标主题（复用 ICON-09 的 vsix 夹具通道或导 JSON+woff 同批），选为当前图标主题并 apply；设置→存储与数据→清除「导入图标主题」分类确认（读 `StorageSection.svelte` aria/文案）；断言图标主题槽回 `none`、树图标消失/caret 回归、IDB iconThemes 空、无残留 `document.fonts` vv-iconfont face。
 - [ ] **Step 2: 定向门禁** `--no-build --spec ...` 逐个/合并跑；修失败（含潜在产品缺陷修复 + `build:e2e` 重建）。
-- [ ] **Step 3: commit** `test(e2e): zen×浮层/PWA 运行期契约/a11y 剩余组/存储图标主题清除（LZ-30/PWA-10..11/A11Y-15/SC-27）`。
+- [ ] **Step 3: commit** `test(e2e): zen×浮层/PWA 运行期契约/a11y 剩余组/存储图标主题清除（LZ-30/PWA-10..11/A11Y-15/SC-29）`。
 
 ### Task 10: 基线 4 failed 本地可跑化（foreign CDN 资产走 helper）
 
