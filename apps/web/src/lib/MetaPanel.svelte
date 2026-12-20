@@ -303,7 +303,7 @@
         </div>
         <dl class="meta-list">
           {#each fileMeta.inspector.rows as row (row.label)}
-            <div class="meta-row" class:meta-unavailable={!row.available}>
+            <div class={['meta-row', { 'meta-unavailable': !row.available }]}>
               <dt>{row.label}</dt><dd>{row.value}</dd>
             </div>
           {/each}

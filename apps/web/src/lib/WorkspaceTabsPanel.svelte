@@ -205,12 +205,11 @@
     </div>
     <div class="vv-wspanel-body">
       {#each groups as group (group.ws.id)}
-        {@const isCollapsed = collapsed[group.ws.id] === true}
+        {const isCollapsed = $derived(collapsed[group.ws.id] === true)}
         <!-- 组头为原生 button（键盘可达）；aria-expanded 表达折叠态 -->
         <button
           type="button"
-          class="vv-wspanel-group"
-          class:active={group.ws.id === workspacesView.activeId}
+          class={['vv-wspanel-group', { active: group.ws.id === workspacesView.activeId }]}
           aria-expanded={!isCollapsed}
           onclick={() => toggleCollapsed(group.ws.id)}
         >
@@ -220,12 +219,11 @@
         </button>
         {#if !isCollapsed}
           {#each group.rows as tab (tab.id)}
-            {@const badge = group.badges.get(tab.source.storeId) ?? null}
+            {const badge = $derived(group.badges.get(tab.source.storeId) ?? null)}
             <!-- 行为 div[role=button]（TabBar U2 同款：行内还有真实关闭 button，
                  外层不得再是 button——嵌套交互元素违规）；Enter/Space 激活手动接线 -->
             <div
-              class="vv-wspanel-row"
-              class:active={tab.active}
+              class={['vv-wspanel-row', { active: tab.active }]}
               role="button"
               tabindex="0"
               onclick={() => activateRow(group.ws, tab)}

@@ -1483,7 +1483,7 @@
   <!-- 侧栏宽度变量同时挂到 shell（--vv-side-w / --vv-right-w）：zen 目录浮钮是 shell
        的兄弟节点（position:fixed 锚视口缘），需按「对应侧开启时的栏宽」外移才不压住
        目录条目（评审 important ⑪）——栏宽值只在 aside 上时兄弟节点取不到 -->
-  <div class="vv-shell" class:drawer={drawers.leftOpen} class:rightopen={drawers.rightOpen} class:zen={layout.zen} data-zen-side={zenSide !== 'none' ? zenSide : undefined} style="--vv-side-w: {leftW}px; --vv-right-w: {rightW}px" oncontextmenu={onShellContextMenu}>
+  <div class={['vv-shell', { drawer: drawers.leftOpen, rightopen: drawers.rightOpen, zen: layout.zen }]} data-zen-side={zenSide !== 'none' ? zenSide : undefined} style="--vv-side-w: {leftW}px; --vv-right-w: {rightW}px" oncontextmenu={onShellContextMenu}>
   <!-- 标签栏：hidden=zen 或显式隐藏（chromeVisible 覆盖语义）；temp=顶边悬停
        临时条（半透覆盖形态）。组件保持挂载——Ctrl+, 设置中心入口（AppShell 自有
        状态）与外观/字体订阅注入链（AppShell onMount）不因隐藏失效（spec §2 全件
@@ -1538,7 +1538,7 @@
          行右端（不随列表滚动——absolute 浮置于滚动容器内的随滚根因消除，app.css
          position:absolute/top:6/right:6 退役），滚动体承接 FileTree/空态引导区并
          承担滚动；FileTree 源行 34px 让位随之退役（让位由 header 行承担） -->
-    <aside class="vv-side" class:vv-side-off={layout.leftCollapsed} style="--vv-side-w: {leftW}px">
+    <aside class={['vv-side', { 'vv-side-off': layout.leftCollapsed }]} style="--vv-side-w: {leftW}px">
       <!-- header 行（spec A §4.3）：桌面=[切换器 flex:1（Task 3，数据门控）][折叠钮
            margin-left:auto]；≤900px 抽屉断点内纵向堆叠（抽屉头首行、切换器独立行
            次之，折叠钮断点显隐现状维持——移动端无折叠语义不显示） -->
@@ -1559,15 +1559,13 @@
           <div class="vv-left-switch" role="group" aria-label={t('shell.left.switchAria')}>
             <button
               type="button"
-              class="vv-left-switch-btn"
-              class:active={leftView === 'tree'}
+              class={['vv-left-switch-btn', { active: leftView === 'tree' }]}
               aria-pressed={leftView === 'tree'}
               onclick={() => (leftView = 'tree')}>{t('shell.left.tree')}</button
             >
             <button
               type="button"
-              class="vv-left-switch-btn"
-              class:active={leftView === 'toc'}
+              class={['vv-left-switch-btn', { active: leftView === 'toc' }]}
               aria-pressed={leftView === 'toc'}
               onclick={() => (leftView = 'toc')}>{t('shell.left.toc')}</button
             >
@@ -1623,8 +1621,7 @@
     {#if !layout.leftCollapsed}
       <!-- 中缝调宽把手（spec §2）：6px 热区，拖动实时预览、松手落盘、双击重置默认宽 -->
       <div
-        class="vv-colhandle"
-        class:vv-dragging={drag?.side === 'left'}
+        class={['vv-colhandle', { 'vv-dragging': drag?.side === 'left' }]}
         data-side="left"
         role="separator"
         aria-orientation="vertical"
@@ -1652,8 +1649,7 @@
     </main>
     {#if !layout.rightCollapsed}
       <div
-        class="vv-colhandle"
-        class:vv-dragging={drag?.side === 'right'}
+        class={['vv-colhandle', { 'vv-dragging': drag?.side === 'right' }]}
         data-side="right"
         role="separator"
         aria-orientation="vertical"
@@ -1667,7 +1663,7 @@
         ondblclick={() => updateLayout({ rightWidth: DEFAULT_LAYOUT.rightWidth })}
       ></div>
     {/if}
-    <aside class="vv-right" class:vv-right-off={layout.rightCollapsed} style="--vv-right-w: {rightW}px">
+    <aside class={['vv-right', { 'vv-right-off': layout.rightCollapsed }]} style="--vv-right-w: {rightW}px">
       <!-- header 行（spec A §4.3）：切换器 + 折叠钮同行——折叠钮入流（原 absolute
            top/right:6 浮置随 aside 滚动容器滚动，退役），切换器 flex:1 占满行内
            余宽、34px 让位 padding 随之退役；DOM 序=视觉序（切换器先、折叠钮右端） -->
@@ -1684,8 +1680,7 @@
             {#if tocEntries.length > 0 || outlineDefinitions.length > 0}
               <button
                 type="button"
-                class="vv-right-switch-btn"
-                class:active={rightView === 'toc'}
+                class={['vv-right-switch-btn', { active: rightView === 'toc' }]}
                 aria-pressed={rightView === 'toc'}
                 onclick={() => {
                   rightViewTouched = true;
@@ -1695,8 +1690,7 @@
             {/if}
             <button
               type="button"
-              class="vv-right-switch-btn"
-              class:active={rightView === 'meta'}
+              class={['vv-right-switch-btn', { active: rightView === 'meta' }]}
               aria-pressed={rightView === 'meta'}
               onclick={() => {
                 rightViewTouched = true;
@@ -1706,8 +1700,7 @@
             {#if gitInfo !== null}
               <button
                 type="button"
-                class="vv-right-switch-btn"
-                class:active={rightView === 'git'}
+                class={['vv-right-switch-btn', { active: rightView === 'git' }]}
                 aria-pressed={rightView === 'git'}
                 onclick={() => {
                   rightViewTouched = true;

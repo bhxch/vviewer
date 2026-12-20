@@ -501,9 +501,7 @@
      一律判 unallowed——落位后 owned 仅剩各 role=tab；键盘焦点在滚动容器内
      各 role=tab 的 .vv-tab-hit[tabindex=0] 上，ARIA APG tab 惯例） -->
 <div
-  class="vv-tabbar"
-  class:vv-chrome-temp={temp}
-  class:vv-chrome-off={hidden}
+  class={['vv-tabbar', { 'vv-chrome-temp': temp, 'vv-chrome-off': hidden }]}
   onpointerenter={() => onenter?.()}
   onpointerleave={() => onleave?.()}
 >
@@ -542,7 +540,7 @@
       ondrop={stopDragAutoScroll}
     >
     {#each tabs as tab (tab.id)}
-      {@const badge = badgeOfFor(tab)}
+      {const badge = $derived(badgeOfFor(tab))}
       <!-- a11y Task 2 结构落位（axe nested-interactive + aria-required-children 真修，
            替代遗留 U2 注）：
            · role=tablist 移至 .vv-tabbar-tabs（required owned=tab 即其直子级；
@@ -557,12 +555,9 @@
              axe aria-hidden-focus。 -->
       <!-- presentation 壳不进 AT 树（键盘交互由内层 hit 承担，见上注） -->
       <div
-        class="vv-tab"
+        class={['vv-tab', { active: tab.active, 'vv-tab-pinned': tab.pinned === true, 'vv-tab-dragover': dragOver?.id === tab.id }]}
         role="presentation"
-        class:active={tab.active}
-        class:vv-tab-pinned={tab.pinned === true}
         data-pinned={tab.pinned === true ? 'true' : undefined}
-        class:vv-tab-dragover={dragOver?.id === tab.id}
         data-drop-before={dragOver?.id === tab.id ? String(dragOver.before) : undefined}
         draggable="true"
         onclick={() => activateTab(tab.id)}

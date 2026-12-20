@@ -238,16 +238,14 @@
     />
     <button
       type="button"
-      class="vv-gsearch-btn"
-      class:active={caseSensitive}
+      class={['vv-gsearch-btn', { active: caseSensitive }]}
       aria-pressed={caseSensitive}
       title={t('search.caseTitle')}
       onclick={() => toggleOption('caseSensitive')}>Aa</button
     >
     <button
       type="button"
-      class="vv-gsearch-btn"
-      class:active={regex}
+      class={['vv-gsearch-btn', { active: regex }]}
       aria-pressed={regex}
       title={t('search.regexTitle')}
       onclick={() => toggleOption('regex')}>.*</button
@@ -255,11 +253,11 @@
     <button type="button" class="vv-gsearch-btn" aria-label={t('search.closeAria')} title={t('search.closeTitle')} onclick={close}>✕</button>
   </div>
   <div class="vv-gsearch-status" aria-live="polite">
-    <span class:running>
+    <span class={{ running }}>
       {status}{truncated ? t('search.truncatedSuffix') : ''}
     </span>
     {#if truncated}
-      {@const hint = serverSearchHint(sources)}
+      {const hint = $derived(serverSearchHint(sources))}
       {#if hint}
         <!-- BUG-11：纯前端搜索触达扫描上限时引导服务器模式（裁决见 serverSearchHint：
              任一来源为远程 store 即已是服务器模式，不引导）；文案锚定 globalSearch.test.ts -->
@@ -297,7 +295,7 @@
             <span class="vv-gsearch-file-count">{counts.get(row.m.storeId + ':' + row.m.path)}</span>
           </div>
         {/if}
-        {@const segs = segments(row.m)}
+        {const segs = $derived(segments(row.m))}
         <button type="button" class="vv-gsearch-row" onclick={() => open(row.m)} title={row.m.path}>
           <span class="vv-gsearch-lncol">{row.m.line}:{row.m.col}</span>
           <span class="vv-gsearch-preview">

@@ -150,7 +150,7 @@
 </script>
 
 <li
-  class:vv-tree-node-failed={nodeError !== undefined}
+  class={{ 'vv-tree-node-failed': nodeError !== undefined }}
   role="treeitem"
   aria-selected={false}
   aria-expanded={node.kind === 'dir' ? expanded : undefined}>

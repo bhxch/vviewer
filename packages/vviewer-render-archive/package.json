@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@bhxch/vviewer-core": "workspace:*",
-    "jszip": "^3.10.1",
+    "jszip": "^3.10.2",
     "libarchive.js": "^2.0.2"
   },
   "license": "Apache-2.0"

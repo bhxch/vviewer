@@ -170,8 +170,7 @@
         <li>
           <button
             type="button"
-            class="vv-quickopen-row"
-            class:active={i === active}
+            class={['vv-quickopen-row', { active: i === active }]}
             data-active={i === active}
             title={f.path}
             onclick={() => open(f)}

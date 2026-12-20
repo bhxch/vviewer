@@ -763,8 +763,8 @@
                 <button type="button" onclick={() => removeRecord(row.record)}>{t('mounts.delete')}</button>
               </span>
               {#if row.record.kind === 'direct' && rowProbes[row.record.id] !== undefined}
-                {@const rp = rowProbes[row.record.id] as ProbeResult | 'probing'}
-                <p class="vv-mm-probe" class:vv-mm-probe-err={rp !== 'probing' && !rp.ok} role="status">
+                {const rp = $derived(rowProbes[row.record.id] as ProbeResult | 'probing')}
+                <p class={['vv-mm-probe', { 'vv-mm-probe-err': rp !== 'probing' && !rp.ok }]} role="status">
                   {rp === 'probing' ? t('mounts.probing') : formatProbeResult(rp)}
                 </p>
               {/if}
@@ -917,8 +917,7 @@
             </button>
             {#if probe !== null}
               <span
-                class="vv-mm-probe"
-                class:vv-mm-probe-err={!probe.ok}
+                class={['vv-mm-probe', { 'vv-mm-probe-err': !probe.ok }]}
                 role="status">{formatProbeResult(probe)}</span
               >
             {/if}

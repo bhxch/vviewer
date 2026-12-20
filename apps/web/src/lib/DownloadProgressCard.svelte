@@ -59,8 +59,7 @@
          （indeterminate 滑块动画，省略 valuenow）。progressbar 语义 + valuemin/max 恒挂
          （评审 M-5 读屏可达），与容器 role="status" 文本行双通道承担语义 -->
     <div
-      class="vv-dl-progress-bar"
-      class:vv-dl-progress-bar-indeterminate={snapshot.ratio === null}
+      class={['vv-dl-progress-bar', { 'vv-dl-progress-bar-indeterminate': snapshot.ratio === null }]}
       role="progressbar"
       aria-label={t('viewer.dl.progressAria')}
       aria-valuemin="0"

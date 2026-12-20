@@ -66,7 +66,7 @@
     <ul>
       {#each entries as e (e.id)}
         <li class="level-{e.level}">
-          <button type="button" class:active={activeId === e.id} title={e.text} onclick={() => jump(e)}>
+          <button type="button" class={{ active: activeId === e.id }} title={e.text} onclick={() => jump(e)}>
             {e.text}
           </button>
         </li>

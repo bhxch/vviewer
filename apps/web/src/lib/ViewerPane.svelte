@@ -1292,8 +1292,7 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
          （行 DOM 重建由委托层消化，浮层在行外自持）；pointer-events:none 不挡
          代码区 hover；上方空间不足时翻行下方（-below 修饰类去 translateY） -->
     <div
-      class="vv-git-blame-pop"
-      class:vv-git-blame-pop-below={blameTip.below}
+      class={['vv-git-blame-pop', { 'vv-git-blame-pop-below': blameTip.below }]}
       role="tooltip"
       style:left="{blameTip.x}px"
       style:top="{blameTip.y}px"

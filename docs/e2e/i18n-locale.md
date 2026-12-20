@@ -52,9 +52,9 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 | --- | --- |
 | locale 状态与 `t()` | `apps/web/src/lib/i18n/index.svelte.ts`（响应式 `t()`，`$state` locale 镜像）；`apps/web/src/lib/i18n/core.ts`（纯 `translate`） |
 | 设置中心分组注册表 | `apps/web/src/lib/SettingsCenter.svelte:70-84`（十四组，组名走 `t('settings.nav.*')`——**挂载期取值**，会话中切语言组名不就地重渲）；`:385-387`（左导航按钮挂 `data-gid={g.id}`——稳定标识符，非显示用途） |
-| 设置中心节容器 | `apps/web/src/lib/SettingsCenter.svelte:437`（`<Section draft={draft} touch={touch} />`——同刻只挂载活动组一节）；各节组件自身渲染 `<section class="vv-sc-section">` |
+| 设置中心节容器 | `apps/web/src/lib/SettingsCenter.svelte:436`（`<Section draft={draft} touch={touch} />`——同刻只挂载活动组一节）；各节组件自身渲染 `<section class="vv-sc-section">` |
 | 融合菜单浮层 | `apps/web/src/lib/TabBarMenu.svelte:257`（`.vv-tbmenu-pop`）；`:273-283`（工作区子项 + `.vv-tbmenu-sub` 就地手风琴） |
-| 工作区名承载 | `apps/web/src/lib/WorkspaceList.svelte:91`（`.vv-ws-name`，菜单侧）、`apps/web/src/lib/WorkspaceTabsPanel.svelte:218`（`.vv-wspanel-gname`，面板侧）；`apps/web/src/lib/workspaceStore.ts:18`（默认工作区名 = `默认`，**数据值恒 zh**，D8 审计裁决） |
+| 工作区名承载 | `apps/web/src/lib/WorkspaceList.svelte:91`（`.vv-ws-name`，菜单侧）、`apps/web/src/lib/WorkspaceTabsPanel.svelte:217`（`.vv-wspanel-gname`，面板侧）；`apps/web/src/lib/workspaceStore.ts:18`（默认工作区名 = `默认`，**数据值恒 zh**，D8 审计裁决） |
 | tab 管理面板 | `apps/web/src/lib/AppShell.svelte:1407-1411`（`Alt+W` → `wsPanelOpen` 切换，按 `e.code === 'KeyW'` 判定）；`apps/web/src/lib/WorkspaceTabsPanel.svelte:187`（`.vv-wspanel` 根） |
 | 错误卡（core） | `packages/vviewer-core/src/dispatch/errorRenderer.ts:136-162`（`buildErrorCard`：标题 / detail / meta 三行 + 动作钮盒）、`:165-176`（`showErrorCard`）、`:195-212`（`errorRenderer` 渲染面：meta 行三片段；行号为 2026-11-28 L1 Task 8 复核——label 键化登记注释三处扩行整移，基线漂移一并订正）；`packages/vviewer-core/src/dispatch/dispatcher.ts:278/283/289/292/295`（失败卡的四个动作：重试 / 以 X 打开 / 以纯文本打开 / 以 hex 打开）、`:627`（渲染失败落卡） |
 | 错误卡 i18n 注入 | `apps/web/src/lib/viewer.ts:127-134`（core 错误卡族八缝：标题 / meta 三片段 / 重试 / 以 X 打开 / 以纯文本打开 / 以 hex 打开——选路失败 detail 两缝已废除（2026-11-28 Task 3/M23：产出只喂 throw），该面改挂 dispatch 域码经有码缝求值）、`:116`（`setRenderFailedText`）、`:162-163`（markdown 降级卡；行号为 2026-11-28 L1 Task 12 复核——Task 9/10/11/12 四批 UI 文案注入段置入致整移，基线漂移一并订正）；包内缝定义见 `packages/vviewer-core/src/dispatch/errorRenderer.ts:28-134` |
@@ -330,7 +330,7 @@ pdf 工具条 aria、沙箱 iframe title、md copy 徽标 title、懒加载 aria
 3. **重抛**：`apps/web/src/lib/globalSearch.ts:275` —— `runGlobalSearch` 造带码 Error 抛出。
 4. **求值**：`apps/web/src/lib/codedErrors.ts:18` —— `codedMessageOf` → `errors.<code>` 目录
    译文（**键缺回落 message = 码本体**——即 `search.invalid-regex` 裸码字面）。
-5. **呈现面**：`apps/web/src/lib/GlobalSearchPanel.svelte:257` —— `.vv-gsearch-status` 状态行
+5. **呈现面**：`apps/web/src/lib/GlobalSearchPanel.svelte:255` —— `.vv-gsearch-status` 状态行
    的 `{status}` 槽；正则开关在 `:249-253`（`button.vv-gsearch-btn[aria-pressed]` +
    `title={t('search.regexTitle')}`）。
 6. **en 目录值**：`apps/web/src/lib/i18n/catalogs/en/errors.ts:201` ——

@@ -88,7 +88,7 @@ describe('zen 目录入口（spec A §4.2/§8 Task 4）：data-zen-side 放行 +
 
   it('data-zen-side 属性绑定 .vv-shell：关闭态 undefined 不出属性（app.css 放行规则不命中）', () => {
     expect(src).toMatch(
-      /class:zen=\{layout\.zen\} data-zen-side=\{zenSide !== 'none' \? zenSide : undefined\}/
+      /class=\{\['vv-shell', \{[^}]*zen: layout\.zen[^}]*\}\]\} data-zen-side=\{zenSide !== 'none' \? zenSide : undefined\}/
     );
   });
 

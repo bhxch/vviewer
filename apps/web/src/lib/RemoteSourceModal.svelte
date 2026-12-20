@@ -256,7 +256,7 @@
       <button type="button" class="vv-remotesrc-crumb" disabled={path === ''} onclick={() => void load('')}>{t('mounts.remote.crumbRoot')}</button>
       {#each path.split('/') as seg, i (i)}
         <span class="vv-remotesrc-sep">/</span>
-        {@const prefix = path.split('/').slice(0, i + 1).join('/')}
+        {const prefix = $derived(path.split('/').slice(0, i + 1).join('/'))}
         <button
           type="button"
           class="vv-remotesrc-crumb"

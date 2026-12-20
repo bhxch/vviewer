@@ -102,13 +102,13 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   // 设置中心分组注册表 / 节容器
   { file: 'apps/web/src/lib/SettingsCenter.svelte', spec: '70-84', token: /settings\.nav\./ },
   { file: 'apps/web/src/lib/SettingsCenter.svelte', spec: '385-387', token: /data-gid=\{g\.id\}/ },
-  { file: 'apps/web/src/lib/SettingsCenter.svelte', spec: '437', token: /activeGroup\.content/ },
+  { file: 'apps/web/src/lib/SettingsCenter.svelte', spec: '436', token: /activeGroup\.content/ },
   // 融合菜单浮层
   { file: 'apps/web/src/lib/TabBarMenu.svelte', spec: '257', token: /vv-tbmenu-pop/ },
   { file: 'apps/web/src/lib/TabBarMenu.svelte', spec: '273-283', token: /WorkspaceList/ },
   // 工作区名承载
   { file: 'apps/web/src/lib/WorkspaceList.svelte', spec: '91', token: /vv-ws-name/ },
-  { file: 'apps/web/src/lib/WorkspaceTabsPanel.svelte', spec: '218', token: /vv-wspanel-gname/ },
+  { file: 'apps/web/src/lib/WorkspaceTabsPanel.svelte', spec: '217', token: /vv-wspanel-gname/ },
   { file: 'apps/web/src/lib/workspaceStore.ts', spec: '18', token: /DEFAULT_WORKSPACE_NAME/ },
   // tab 管理面板
   { file: 'apps/web/src/lib/AppShell.svelte', spec: '1407-1411', token: /KeyW/ },

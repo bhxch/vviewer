@@ -195,8 +195,8 @@
          换成 500 错误页——CI OWM-03/04/05 全灭实迹）。菜单浮层整开整关，key 只承担
          同数组重渲的节点复用，位置+label 复合不引入行为差。 -->
     {#each entries as entry, i (`${i}:${entry.label}`)}
-      {@const expanded = openPath[depth] === i}
-      {@const sp = subPositions[depth]}
+      {const expanded = $derived(openPath[depth] === i)}
+      {const sp = $derived(subPositions[depth])}
       {#if 'children' in entry}
         <button
           type="button"

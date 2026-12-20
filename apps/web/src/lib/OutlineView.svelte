@@ -101,7 +101,7 @@
       <li style="padding-left: {(depths[i] ?? 0) * 12}px">
         <button
           type="button"
-          class:active={activeLine !== undefined && e.line === activeLine}
+          class={{ active: activeLine !== undefined && e.line === activeLine }}
           title={e.name}
           onclick={() => onclick?.(e.line)}
         >

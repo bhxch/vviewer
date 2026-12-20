@@ -87,7 +87,7 @@
       <button type="button" aria-label={t('tabs.ws.renameCancelAria')} title={t('tabs.ws.renameCancelTitle')} onclick={cancelRename}>✕</button>
     </form>
   {:else}
-    <div class="vv-ws-item" class:active={w.id === workspacesView.activeId}>
+    <div class={['vv-ws-item', { active: w.id === workspacesView.activeId }]}>
       <button type="button" class="vv-ws-name" title={w.name} onclick={() => switchTo(w.id)}>
         {w.name}
       </button>

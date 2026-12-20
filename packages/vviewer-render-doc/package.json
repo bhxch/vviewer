@@ -15,7 +15,7 @@
     "@bhxch/vviewer-core": "workspace:*",
     "@bhxch/vviewer-sanitize": "workspace:*",
     "jszip": "^3.10.2",
-    "mammoth": "^1.13.0",
+    "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },

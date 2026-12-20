@@ -167,8 +167,7 @@
   />
   <button
     type="button"
-    class="vv-search-btn"
-    class:active={caseSensitive}
+    class={['vv-search-btn', { active: caseSensitive }]}
     aria-pressed={caseSensitive}
     title={t('search.caseTitle')}
     onclick={toggleCase}>Aa</button

@@ -359,10 +359,10 @@
   <header class="vv-sc-head">
     <span class="vv-sc-title">{t('settings.center.title')}</span>
     <div class="vv-sc-views">
-      <button type="button" class="vv-sc-viewbtn" class:active={view === 'form'} aria-pressed={view === 'form'} onclick={showForm}>
+      <button type="button" class={['vv-sc-viewbtn', { active: view === 'form' }]} aria-pressed={view === 'form'} onclick={showForm}>
         {t('settings.center.viewForm')}
       </button>
-      <button type="button" class="vv-sc-viewbtn" class:active={view === 'json'} aria-pressed={view === 'json'} onclick={showJson}>
+      <button type="button" class={['vv-sc-viewbtn', { active: view === 'json' }]} aria-pressed={view === 'json'} onclick={showJson}>
         JSON
       </button>
     </div>
@@ -382,8 +382,7 @@
       {#each groups as g (g.id)}
         <button
           type="button"
-          class="vv-sc-navitem"
-          class:active={g.id === activeId}
+          class={['vv-sc-navitem', { active: g.id === activeId }]}
           data-gid={g.id}
           aria-current={g.id === activeId ? 'true' : undefined}
           onclick={() => (activeId = g.id)}
@@ -434,7 +433,7 @@
           {/if}
         </section>
       {:else if activeGroup !== null}
-        {@const Section = activeGroup.content}
+        {const Section = $derived(activeGroup.content)}
         <Section draft={draft} touch={touch} />
       {/if}
     </div>

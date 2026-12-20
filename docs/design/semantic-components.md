@@ -58,7 +58,7 @@
 | 面板层 | 30 | overlay 族：`.vv-settings-center`（SettingsCenter.svelte:530）、`.vv-mounts-manager`（MountsManager.svelte:660）、`.vv-gsearch`（GlobalSearchPanel.svelte:330）、`.vv-quickopen`（QuickOpenPanel.svelte:208）、`.vv-wscreate-panel`（app.css:474-477）、`.vv-wspanel`（app.css:484）、`.vv-status-picker`（app.css:680）、`.vv-git-blame-pop`（app.css:799） | 同位面板/浮层/拾取器基准档 |
 | 确认/模态 | 31 / 32 | `.vv-sc-confirm` 31（SettingsCenter.svelte:731）、`.vv-sc-modal` 32（:749） | 面板层之上的次级弹层 |
 | chrome 条 | 50 | `.vv-chrome-off` / `.vv-chrome-temp`（app.css:392/397） | 标签栏隐藏后的临时条 |
-| 通知/搜索 | 60 | `.vv-toast`（AppShell.svelte:1802）、`.vv-search-panel`（app.css:329） | 瞬态告知与搜索条 |
+| 通知/搜索 | 60 | `.vv-toast`（AppShell.svelte:1795）、`.vv-search-panel`（app.css:329） | 瞬态告知与搜索条 |
 | 菜单 | 90 | `.vv-tabctx`（app.css:650）、`.vv-chromemenu`（app.css:420）、`.vv-tbmenu-pop`（app.css:579） | 瞬态操作面，不被任何浮层压住 |
 | 灯箱 | 100 | `.md-lightbox-overlay`（packages/vviewer-markdown/src/markdown.css:78；`css.ts` `RUNTIME_LIGHTBOX_CSS` 运行时同值） | markdown 包承载，全站最高 |
 
@@ -88,7 +88,7 @@
 |---|---|---|---|
 | **错误卡** | `.vv-error-card`（title/detail/meta/actions 四段，app.css:154-164）；**inline 变体 `.vv-error-card--inline`**（行内展开，复用 `.vv-error-card` 视觉段；与浮层形态**同视觉语言、同文案来源（目录值）**，仅承载位置不同——行内而非内容区卡片） | 渲染失败/加载失败等阻断性错误；**来源级/记录级/节点级**的错误留痕（inline 变体，仍属错误卡通道，**不是第四类通道**） | core dispatcher `showErrorCard`（packages/vviewer-core/src/dispatch/errorRenderer.ts:41-52）+ `errorRenderer` 兜底渲染器（:71-82）+ svelte:boundary failed 片段（AppShell.svelte:1468-1481 复用 `.vv-error-*` 视觉 + 「重载」）；inline 变体 `.vv-error-card--inline` **树源行侧 + 挂载直连行侧 + 树节点行侧均已实现**（2026-11-21 登记 + Task 12/13 实施，`FileTree.svelte:255` / `MountsManager.svelte:777`——见下方登记条目；树源行侧 actions 段 2026-11-28 增「重试」动作，见下方条目补注；树节点行侧 2026-11-29 L8 Task 18 实施，`TreeNodeRow.svelte:190`——见下方条目补注） |
 | **确认卡** | `.vv-dl-confirm`（role=alertdialog，DownloadConfirmCard.svelte:33）；`.vv-sc-confirm`（设置中心脏态条，z 31）；`.vv-storage-confirm`（role=alertdialog 危险确认面板，StorageSection.svelte:271-275，accent/danger 描边） | 不可逆/大代价动作前置确认 | 组件卡三形态（下载确认门 / 设置脏态关闭确认 / 存储七分类清除与恢复出厂确认面板）+ 原生轻确认 8 处（表 2） |
-| **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1311；2026-11-28 T2 读取失败卡对接 errorMessageOf 加行后行号回填）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1802 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:557-564）；读屏可达行 30 处穷举见表 1 |
+| **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1310；2026-11-28 T2 读取失败卡对接 errorMessageOf 加行后行号回填）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1795 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:557-564）；读屏可达行 30 处穷举见表 1 |
 
 **登记条目：错误卡 inline 变体（§7 模板；2026-11-21 登记——「先登记后使用」，§0 规则 2）**
 
@@ -104,18 +104,18 @@
 
 | 成员（文件:行） | 语义 |
 |---|---|
-| ViewerPane.svelte:1311 | 状态栏（含引擎指示/通知面） |
-| AppShell.svelte:1802 | zen 进入 toast（`.vv-toast`） |
+| ViewerPane.svelte:1310 | 状态栏（含引擎指示/通知面） |
+| AppShell.svelte:1795 | zen 进入 toast（`.vv-toast`） |
 | WorkspaceCreateModal.svelte:203 | 创建流提示（note） |
 | MetaPanel.svelte:320 | 导出结果回显 |
 | DownloadProgressCard.svelte:39 / :53 | 下载完成/进行中双态（另经 aria-label 双通道） |
-| GlobalSearchPanel.svelte:257 | 全局搜索计数（aria-live="polite"） |
+| GlobalSearchPanel.svelte:255 | 全局搜索计数（aria-live="polite"） |
 | QuickOpenPanel.svelte:164 | 快开状态行（aria-live="polite"） |
-| MountsManager.svelte:767 / :922 | 组② 直连行探测回显 / 表单探测回显 |
+| MountsManager.svelte:767 / :921 | 组② 直连行探测回显 / 表单探测回显 |
 | MountsManager.svelte:777 | 组② 直连行**探测失败留痕详情块**（错误卡 inline 变体，aria-live="polite"） |
 | FileTree.svelte:255 | 树源行**源加载失败留痕详情块**（错误卡 inline 变体，aria-live="polite"；actions 段含重试 + 复制详情两钮——2026-11-28 L3 补注见 §4 条目） |
 | TreeNodeRow.svelte:190 | 树节点行**展开失败留痕详情块**（错误卡 inline 变体，aria-live="polite"；actions 段仅复制详情——节点级无重试钮，2026-11-29 L8 Task 18 补注见 §4 条目） |
-| SettingsCenter.svelte:371 / :448 | 脏态提示 / JSON 视图校验警示 |
+| SettingsCenter.svelte:371 / :447 | 脏态提示 / JSON 视图校验警示 |
 | AppearanceSection.svelte:440 / :454 / :480 | 亮槽警示 / 暗槽警示 / 导入错误摘要 |
 | FontsSection.svelte:479 / :501 / :537 | 字体操作提示（note）/ css 字体载入状态徽标（异步回写 loadState → 徽标文案翻转）/ 网络字体错误行 |
 | CdnSection.svelte:100 / :144 / :169 | 网络资源节 custom 地址实时校验错误行（grammars / engines / foreign 三处同文案双用） |
@@ -180,6 +180,6 @@
 
 ## 附：证据清单
 
-- 实读：`apps/web/src/lib/AppShell.svelte:804-820`（OVERLAY_SELECTOR 现值 11 类）、`:1468-1481`（boundary failed 片段）、`:1541-1802`（抽屉/toast/zen-exit z 值）、`apps/web/src/app.css:104/154-164/168/195/329/362/392-397/420-425/474-484/549-552/579/650/680/799`、`packages/vviewer-core/src/dispatch/errorRenderer.ts`（全文，内联样式 :22-30）、`DownloadConfirmCard.svelte:33`、`TabBarMenu.svelte:246-262`、`GlobalSearchPanel.svelte:257`、`DownloadProgressCard.svelte:39-60`、`packages/vviewer-markdown/src/markdown.css:78`。
+- 实读：`apps/web/src/lib/AppShell.svelte:804-820`（OVERLAY_SELECTOR 现值 11 类）、`:1468-1481`（boundary failed 片段）、`:1541-1795`（抽屉/toast/zen-exit z 值）、`apps/web/src/app.css:104/154-164/168/195/329/362/392-397/420-425/474-484/549-552/579/650/680/799`、`packages/vviewer-core/src/dispatch/errorRenderer.ts`（全文，内联样式 :22-30）、`DownloadConfirmCard.svelte:33`、`TabBarMenu.svelte:246-262`、`GlobalSearchPanel.svelte:255`、`DownloadProgressCard.svelte:39-60`、`packages/vviewer-markdown/src/markdown.css:78`。
 - rg 实测（2026-11-19 复核；读屏通道计数 2026-11-22 增量复核）：`z-index` 全仓（apps/web/src + packages，值域 1/20/25/30/31/32/50/60/90/100 全档定位，竖条钮档 5 已随 spec A 退役）；`role="status"` 26 处 DOM 点（rg 31 行含 5 条注释引用行——CdnSection.svelte:4/:16、DownloadProgressCard.svelte:60、FontsSection.svelte:198/:499）+ `aria-live="polite"` 4 处（表 1 穷举口径；2026-11-21 常驻错误面 Task 12/13 两处 inline 详情块新增后同步登记；2026-11-29 L8 Task 18 增量复核 5 处——TreeNodeRow.svelte 节点详情块新增同步登记）；`window.confirm` 8 处 + 裸 `confirm(` 1 处（表 2 穷举口径）；`svelte-ignore a11y-*` 依据注释五处；`OVERLAY_SELECTOR` 消费面（mountsManagerUi.test.ts:143-147 源码锚）。
 - 登记（非现状实测）：`.vv-error-card--inline` 错误卡 inline 变体的登记条目（2026-11-21）依据设计稿 `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §7.3.1 与实施计划 `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 9（p2-semantic-reg）——登记先于使用（§0 规则 2），树源行侧实施锚已随 Task 12 回填（`FileTree.svelte:255`；2026-11-28 T2 M39 对接 codedMessageOf 加行后行号回填、2026-11-29 C5 重试跟随随候选 5 Task 5 回填），挂载行侧实施锚已随 Task 13 回填（`MountsManager.svelte:777`，触发钮 = 状态列徽标 `:741-748`），机检锚（e2e 展开态 + axe 扫描态）待 Task 14/15。
