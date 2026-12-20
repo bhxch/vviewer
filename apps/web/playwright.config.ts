@@ -3,9 +3,9 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   // 本地 8 核机器 3 worker 并发平衡时长与资源竞争（实测一轮 35s ↔ 3.1m）；CI runner
-  // 仅 2-4 核且共享给 vite preview + 多浏览器实例，3 worker 争抢使流式计量/扫描进度
-  // 类时序断言系统性漂红（2026-10-14 CI 首跑 28 failed，2 核受限本地复现同病）——
-  // CI 收敛单 worker：页面前后台节流与 CPU 争抢面消除，时长换确定性
+  // 共享给 vite preview + 多浏览器实例，3 worker 争抢使流式计量/扫描进度类时序断言
+  // 系统性漂红（2026-10-14 CI 首跑 28 failed）；2026-12-20 CI 4-worker 复核重演：
+  // t-pwa PWA-08/2 hex 首帧中位 88ms → 385ms 超预算（重试亦红）——CI 维持单 worker。
   workers: process.env.CI ? 1 : 3,
   // spec G §3.3：CI 双 reporter——blob 供 e2e-report job merge-reports 聚合（每分片
   // 落 apps/web/blob-report/report-0X.zip，随分片 artifact 上传），line 保留实时可读

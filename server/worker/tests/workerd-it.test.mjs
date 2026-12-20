@@ -32,6 +32,22 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// workerd 对空闲 keep-alive 连接的关闭与 undici 复用连接的竞态会让偶发请求以
+// EPIPE / socket closed 失败（2026-12-20 CI 实证：kroki_proxy 段 write EPIPE）；
+// 网络层瞬态错误重试一次（测试内请求皆幂等/无副作用）。
+const nativeFetch = globalThis.fetch.bind(globalThis);
+async function fetch(input, init) {
+  try {
+    return await nativeFetch(input, init);
+  } catch (err) {
+    const text = `${err?.cause?.code ?? ''} ${err?.cause?.message ?? ''} ${err?.message ?? ''}`;
+    if (/EPIPE|ECONNRESET|ECONNREFUSED|socket|other side closed/i.test(text)) {
+      return await nativeFetch(input, init);
+    }
+    throw err;
+  }
+}
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '../../..');
 const BUILD_DIR = join(REPO_ROOT, 'server/worker/build');

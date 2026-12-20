@@ -1,0 +1,227 @@
+# mobile project 全量 e2e（2026-12-20 与 5 分钟 CI 解耦）：
+# 主 CI（ci.yml）只跑 chromium project 的 14 分片（≤5m 门）；mobile project 全量
+# 1090 用例的工作量 ~同量级，由本工作流在夜间 schedule / 手动 dispatch 的 CI 成功
+# 后经 workflow_run 触发，**直接复用上游 CI run 的 artifacts**（不重复构建）。
+# push/PR 的 CI 不触发本工作流（条件限定 head_branch=main 且 event ∈ schedule|workflow_dispatch）。
+name: e2e-mobile（mobile project 全量）
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: e2e-mobile-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+env:
+  CI_SHA: ${{ github.event.workflow_run.head_sha }}
+  CI_RUN_ID: ${{ github.event.workflow_run.id }}
+
+jobs:
+  mobile-list:
+    name: e2e-mobile-list（mobile 用例清单基线）
+    # 仅夜间 schedule / 手动 workflow_dispatch 的 CI run 成功后触发（push main 不触发：
+    # 8 个 mobile 分片会与紧随其后的 push CI 争抢 GitHub 20 并发槽位，实测把 CI
+    # 拖到 6m30；覆盖由夜间全量 + 手动 dispatch 承担）。
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CI_SHA }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      # --list 模块求值期需要仓库树生成物与 corpus（同主 CI 口径），直接取 CI run 的
+      # e2e-repo-tree / e2e-corpus artifacts，零重建。
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-repo-tree
+          path: ${{ github.workspace }}
+          run-id: ${{ env.CI_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-corpus
+          path: apps/web/e2e/fixtures/corpus
+          run-id: ${{ env.CI_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: 采集 mobile 用例清单基线（full + 8 分片，断言守恒）
+        run: |
+          set -euo pipefail
+          list_dir="$RUNNER_TEMP/e2e-list-mobile"
+          mkdir -p "$list_dir"
+          export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list"
+          export list_dir
+          printf '%s\n' full $(seq 1 8) | xargs -P 8 -I@ bash -euo pipefail -c '
+            id="$1"
+            export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list-$id"
+            if [ "$id" = full ]; then
+              pnpm --filter web exec playwright test --list --project=mobile > "$list_dir/list-full.txt"
+            else
+              pnpm --filter web exec playwright test --list --project=mobile --shard="$id/8" > "$list_dir/list-shard-$id.txt"
+            fi
+          ' _ @
+          node tools/e2e-list-guard.mjs baseline --shards=8 "$list_dir"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-mobile-list-baseline
+          path: ${{ runner.temp }}/e2e-list-mobile/list-baseline.json
+          retention-days: 1
+          if-no-files-found: error
+
+  mobile:
+    name: e2e-mobile（Playwright mobile ${{ matrix.shard }}）
+    # 仅夜间 schedule / 手动 workflow_dispatch 的 CI run 成功后触发（push main 不触发：
+    # 8 个 mobile 分片会与紧随其后的 push CI 争抢 GitHub 20 并发槽位，实测把 CI
+    # 拖到 6m30；覆盖由夜间全量 + 手动 dispatch 承担）。
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') }}
+    needs: [mobile-list]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
+    env:
+      VV_E2E_SERVER_BIN: ${{ github.workspace }}/server/target/debug/vviewer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CI_SHA }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: 归一分片名（artifact name 合法化）
+        run: echo "MOBILE_SHARD_NAME=$(printf '%s' '${{ matrix.shard }}' | tr '/' '-')" >> "$GITHUB_ENV"
+      # 复用上游 CI run 的 artifacts（8 件，同一路径布局与主 CI 分片一致）
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-web-build
+          path: apps/web/.svelte-kit/output
+          run-id: ${{ env.CI_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-web-static
+          path: apps/web/build
+          run-id: ${{ env.CI_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-web-variant-no-commit
+          path: apps/web/build-variant-no-commit
+          run-id: ${{ env.CI_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-web-variant-no-tag
+          path: apps/web/build-variant-no-tag
+          run-id: ${{ env.CI_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-corpus
+          path: apps/web/e2e/fixtures/corpus
+          run-id: ${{ env.CI_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-repo-tree
+          path: ${{ github.workspace }}
+          run-id: ${{ env.CI_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-server-bin
+          path: server/target/debug
+          run-id: ${{ env.CI_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-mobile-list-baseline
+          path: ${{ runner.temp }}/e2e-list-mobile
+      - name: server 二进制可执行位
+        run: chmod +x server/target/debug/vviewer
+      - name: server 二进制在位自检
+        run: test -x "$VV_E2E_SERVER_BIN"
+      - name: 仓库树消费面自检（消费面）
+        run: node tools/check-e2e-surfaces.mjs --stage=consumer
+      - name: 分片用例清单采集与守恒校验（mobile project 8 分片）
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_BLOB_OUTPUT_DIR="$RUNNER_TEMP/blob-list"
+          pnpm --filter web exec playwright test --list --project=mobile --shard=${{ matrix.shard }} > "$RUNNER_TEMP/list-mobile-shard.txt"
+          node tools/e2e-list-guard.mjs check "$RUNNER_TEMP/list-mobile-shard.txt" "$RUNNER_TEMP/e2e-list-mobile/list-baseline.json" '${{ matrix.shard }}'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm --filter web exec playwright install chromium
+      # ripgrep 静态二进制缓存（同主 CI；apt 通道 ~15s/片）
+      - uses: actions/cache@v6
+        id: rg-cache
+        with:
+          path: ~/.local/bin/rg
+          key: ripgrep-${{ runner.os }}-x64-v14.1.1
+      - if: steps.rg-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz -C "$HOME/.local/bin" --strip-components=1 ripgrep-14.1.1-x86_64-unknown-linux-musl/rg
+          "$HOME/.local/bin/rg" --version
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: pnpm --filter web exec playwright test --project=mobile --shard=${{ matrix.shard }}
+        env:
+          VV_SERVER_BIN_PREBUILT: '1'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: blob-report-mobile-${{ env.MOBILE_SHARD_NAME }}
+          path: apps/web/blob-report
+          retention-days: 1
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-traces-mobile-${{ env.MOBILE_SHARD_NAME }}
+          path: apps/web/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  mobile-report:
+    name: e2e-mobile 报告合并（失败时）
+    runs-on: ubuntu-latest
+    needs: [mobile]
+    if: ${{ !cancelled() && failure() }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CI_SHA }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: blob-report-mobile-*
+          merge-multiple: true
+          path: apps/web/blob-report
+      - name: 合并移动端 blob 报告为 HTML
+        run: pnpm --filter web exec playwright merge-reports --reporter=html blob-report -c playwright.merge.config.ts
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ github.workspace }}/apps/web/playwright-report
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-mobile-html-report
+          path: apps/web/playwright-report
+          retention-days: 14
+          if-no-files-found: warn
