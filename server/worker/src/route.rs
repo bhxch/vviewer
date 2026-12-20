@@ -1,8 +1,12 @@
 //! worker 路由分发决策纯函数面（host 恒编译、native 单测覆盖）：
 //! `dispatch.rs` 被 `#[cfg(target_family = "wasm")]` 门控无法 host 单测，
-//! 「资产面 → 鉴权门 → 路由匹配」的完整决策次序抽出至此，dispatch 只按
-//! [`DispatchDecision`] 执行 handler/响应构造——host 单测锁住组合语义，
-//! 防止 dispatch 静默退化（次序交换、漏接谓词、鉴权门被绕过等）。
+//! 「资产面 → 路径匹配 → 鉴权门 → 方法匹配」的完整决策次序抽出至此，
+//! dispatch 只按 [`DispatchDecision`] 执行 handler/响应构造——host 单测锁住
+//! 组合语义，防止 dispatch 静默退化（次序交换、漏接谓词、鉴权门被绕过等）。
+//!
+//! 行为对齐 native axum（2026-12-20 裁决，修复两处两端差异）：未匹配
+//! `/api/*` 路径 fallback 404 **不经鉴权**（native fallback 在 auth_mw 之外）；
+//! 已挂路径的错误方法回 405 + axum 逐字 allow 头（native MethodRouter 语义）。
 //!
 //! 路径入参约定：`path` 为 `Url::path()`（已去 query）经
 //! [`crate::http::strip_base_path`] 裁剪后的形态（见 `dispatch::handle`）。
@@ -34,7 +38,16 @@ pub enum RouteKind {
     NotFound,
 }
 
-/// 完整分发决策：资产面 → 鉴权门 → 路由匹配三步次序的单源。
+/// 完整分发决策：路径匹配 → 鉴权门 → 方法匹配三步次序的单源。
+///
+/// **对齐 native axum（2026-12-20 裁决）**——native 的 `.fallback(api_not_found)`
+/// 在 `auth_mw` 之外、`get/post/delete` MethodRouter 自动 405：
+/// - 未匹配任何已挂路由的 `/api/*` 路径落 fallback → `Route(NotFound)`（404，
+///   **不经鉴权**——无头也 404，与 native 一致）；
+/// - 已挂路径（含 `/api/mounts/{index}` 单段模板）先过鉴权门（`/api/health`
+///   公开、OPTIONS 预检豁免），再方法匹配——方法不符 → `MethodNotAllowed`
+///   （405 + allow 头 + 空体，与 native axum MethodRouter 逐字节同形态）；
+///   无头 + 错误方法在保护路径上仍是 401（auth_mw 先于方法分发，native 实测）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DispatchDecision {
     /// 非 `/api/*` 资产缺失面（不经鉴权；dispatch 转 `assets_fallback`）
@@ -43,6 +56,8 @@ pub enum DispatchDecision {
     Unauthorized,
     /// `DELETE /api/mounts/{index}` 的 index 段解析失败（400 invalid mount index）
     InvalidMountIndex,
+    /// 已挂路径的方法不匹配（405 + native axum 同款 allow 头、空体）
+    MethodNotAllowed { allow: &'static str },
     /// 进入路由匹配（含未匹配 → [`RouteKind::NotFound`]）
     Route(RouteKind),
 }
@@ -53,19 +68,62 @@ fn is_api_path(path: &str) -> bool {
     path == "/api" || path.starts_with("/api/")
 }
 
-/// 鉴权分组谓词：仅 `/api/*` 且非 `/api/health` 的路径进 Bearer 组——非 /api
-/// 路径走资产面（原实现隐含「输入必为 /api*」前置条件，此处显式并入，防止
-/// 重排调用把静态资产误拦 401）。health 是唯一鉴权豁免路径。
-fn requires_auth(path: &str) -> bool {
-    is_api_path(path) && path != "/api/health"
+/// 路径级匹配（不看方法）：逐字镜像 native axum 已挂路由表——health/tree/file/
+/// mounts/kroki 精确路径 + `/api/mounts/{index}` 单段模板（`{index}` 只匹配一个
+/// 非空段；空段 `/api/mounts/`、多段 `/api/mounts/a/b`、尾斜杠 `/api/mounts/0/`
+/// 不命中 → fallback 404）。worker 未挂载的 native 路由（search/events/ticket/
+/// compute）不在表内 → 与 native 未启用 `--compute` 时 compute 路径同形态
+/// （fallback 404 不经鉴权）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PathMatch {
+    Health,
+    Tree,
+    File,
+    Mounts,
+    MountsIndex,
+    Kroki,
 }
 
-/// 是否需要读取 `Authorization` 头：与旧 `authorize` 早退分支同序——资产面 /
-/// health / `token = None`（fail-closed 装配后不可达，纯类型防御）/ `OPTIONS`
-/// 预检均不读头（请求头读取失败面不扩大）。dispatch 仅在 true 时执行
-/// `req.headers().get("authorization")?`，随后把结果交 [`decide`]。
+impl PathMatch {
+    /// 保护路径（Bearer 组内）：health 是唯一公开路由（native `public` router）。
+    fn is_protected(self) -> bool {
+        self != PathMatch::Health
+    }
+}
+
+fn path_match(path: &str) -> Option<PathMatch> {
+    match path {
+        "/api/health" => Some(PathMatch::Health),
+        "/api/tree" => Some(PathMatch::Tree),
+        "/api/file" => Some(PathMatch::File),
+        "/api/mounts" => Some(PathMatch::Mounts),
+        "/api/kroki" => Some(PathMatch::Kroki),
+        _ => {
+            let rest = path.strip_prefix("/api/mounts/")?;
+            if !rest.is_empty() && !rest.contains('/') {
+                Some(PathMatch::MountsIndex)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// `DELETE /api/mounts/{index}` 的 index 段解析（`str::parse::<usize>()` 语义
+/// 原样保留：`"+1"`/`"007"` 合法；空/负/空白/多段/溢出非法）。
+fn mount_index(path: &str) -> Option<usize> {
+    path.strip_prefix("/api/mounts/")?.parse::<usize>().ok()
+}
+
+/// 是否需要读取 `Authorization` 头：仅**已挂保护路径**（`path_match` 命中且
+/// 非 health）且 `token = None` 以外且非 `OPTIONS` 预检——未匹配路径走
+/// fallback 404 不读头（native fallback 在 auth_mw 之外，请求头读取失败面
+/// 不扩大）。dispatch 仅在 true 时执行 `req.headers().get("authorization")?`，
+/// 随后把结果交 [`decide`]。
 pub fn needs_auth_header(path: &str, method: &Method, expected: Option<&str>) -> bool {
-    requires_auth(path) && expected.is_some() && *method != Method::Options
+    path_match(path).is_some_and(PathMatch::is_protected)
+        && expected.is_some()
+        && *method != Method::Options
 }
 
 /// 鉴权判定（原 `authorize` 的校验体）：期望 token 在场时，`Authorization`
@@ -88,37 +146,59 @@ fn auth_rejected(
         && expected.is_some_and(|expected| !authorized(expected, authorization))
 }
 
-/// 方法+路径 → 路由类别（逐臂镜像 dispatch 原 match，判定次序与语义不动）：
-/// health/tree/file/mounts 的 GET|HEAD、mounts 的 POST、kroki 的 POST、
-/// mounts/{index} 的 DELETE；其余一切组合 → [`RouteKind::NotFound`]。
-fn match_route(path: &str, method: &Method) -> RouteKind {
-    match method {
-        Method::Get | Method::Head if path == "/api/health" => RouteKind::Health,
-        Method::Get | Method::Head if path == "/api/tree" => RouteKind::Tree,
-        Method::Get | Method::Head if path == "/api/file" => RouteKind::File,
-        Method::Get | Method::Head if path == "/api/mounts" => RouteKind::MountsManifest,
-        Method::Post if path == "/api/mounts" => RouteKind::MountsRegister,
-        Method::Post if path == "/api/kroki" => RouteKind::Kroki,
-        Method::Delete if path.starts_with("/api/mounts/") => RouteKind::MountsUnregister {
-            // 既有 `str::parse::<usize>()` 语义原样保留（"+1" → Ok(1)；
-            // ""/"-1"/" 1"/"1/2" → Err → None）
-            index: path["/api/mounts/".len()..].parse::<usize>().ok(),
+/// 已挂路径的方法分派（native MethodRouter 同构）：合法方法 → 路由类别；
+/// 其余方法 → 405 + axum 逐字 allow 头（`/api/mounts` 路由定义为
+/// `post(...).get(...)` → `"POST,GET,HEAD"`；get 路由 `"GET,HEAD"`）。
+fn route_for(path: &str, pm: PathMatch, method: &Method) -> DispatchDecision {
+    use DispatchDecision::{InvalidMountIndex, MethodNotAllowed as MNA, Route};
+    use RouteKind as K;
+    use PathMatch as P;
+    match pm {
+        P::Health => match method {
+            Method::Get | Method::Head => Route(K::Health),
+            _ => MNA { allow: "GET,HEAD" },
         },
-        _ => RouteKind::NotFound,
+        P::Tree => match method {
+            Method::Get | Method::Head => Route(K::Tree),
+            _ => MNA { allow: "GET,HEAD" },
+        },
+        P::File => match method {
+            Method::Get | Method::Head => Route(K::File),
+            _ => MNA { allow: "GET,HEAD" },
+        },
+        P::Mounts => match method {
+            Method::Get | Method::Head => Route(K::MountsManifest),
+            Method::Post => Route(K::MountsRegister),
+            _ => MNA { allow: "POST,GET,HEAD" },
+        },
+        P::Kroki => match method {
+            Method::Post => Route(K::Kroki),
+            _ => MNA { allow: "POST" },
+        },
+        P::MountsIndex => match method {
+            Method::Delete => match mount_index(path) {
+                Some(index) => Route(K::MountsUnregister { index: Some(index) }),
+                None => InvalidMountIndex,
+            },
+            _ => MNA { allow: "DELETE" },
+        },
     }
 }
 
-/// 完整分发决策（资产面 → 鉴权门 → 路由匹配，次序不可交换）：
+/// 完整分发决策（资产面 → 路径匹配 → 鉴权门 → 方法匹配，次序不可交换）：
 /// 1. 非 `/api*` → [`DispatchDecision::Assets`]（不经鉴权）；
-/// 2. `/api/*` 且非 health 在 `expected` 为 Some 且非 OPTIONS 时校验
+/// 2. 路径未匹配已挂路由表 → [`DispatchDecision::Route`]`(NotFound)`（404，
+///    不经鉴权——native fallback 在 auth_mw 之外）；
+/// 3. 已挂保护路径（非 health）在 `expected` 为 Some 且非 OPTIONS 时校验
 ///    `authorization`（[`auth::bearer_token`] → [`auth::check`]），不符 →
 ///    [`DispatchDecision::Unauthorized`]；
-/// 3. 路由匹配（[`match_route`]）；`DELETE /api/mounts/{index}` 的 index
-///    解析失败 → [`DispatchDecision::InvalidMountIndex`]。
+/// 4. 方法分派（[`route_for`]）：合法 → 路由类别；`DELETE /api/mounts/{index}`
+///    index 解析失败 → [`DispatchDecision::InvalidMountIndex`]；其余 →
+///    [`DispatchDecision::MethodNotAllowed`]。
 ///
-/// `expected` 即 `core.token.as_deref()`：`None` 全放行（fail-closed 装配后
-/// 不可达的纯类型防御，与旧 `authorize` 同语义）。`authorization` 由调用方按
-/// [`needs_auth_header`] 决定是否读取（false 时传 `None`）。
+/// `expected` 即 `core.token.as_deref()`：`None` 全放行（native 无 token 部署
+/// 免鉴权语义；worker 装配 fail-closed 后不可达的纯类型防御）。
+/// `authorization` 由调用方按 [`needs_auth_header`] 决定是否读取（false 时传 `None`）。
 pub fn decide(
     path: &str,
     method: &Method,
@@ -128,13 +208,13 @@ pub fn decide(
     if !is_api_path(path) {
         return DispatchDecision::Assets;
     }
+    let Some(pm) = path_match(path) else {
+        return DispatchDecision::Route(RouteKind::NotFound);
+    };
     if auth_rejected(path, method, expected, authorization) {
         return DispatchDecision::Unauthorized;
     }
-    match match_route(path, method) {
-        RouteKind::MountsUnregister { index: None } => DispatchDecision::InvalidMountIndex,
-        kind => DispatchDecision::Route(kind),
-    }
+    route_for(path, pm, method)
 }
 
 /// `/api/file` locate 前置语法闸（C2 parity）：Range 语法非法在文件存在性之前
@@ -235,43 +315,70 @@ mod tests {
         }
     }
 
-    /// 鉴权分组谓词只对 `/api/*` 且非 health 的路径为真：非 /api 静态资产面
-    /// 一律 false（防重排调用把资产误拦 401）；health 精确匹配是唯一豁免
-    /// （`/api/health/`、`/api/healthz` 仍入 Bearer 组）。
+    /// 路径级匹配逐字镜像 native axum 路由表：精确路由 + `/api/mounts/{index}`
+    /// 单段模板（空段/多段/尾斜杠不命中）；未挂载 native 路由与近邻路径均 None。
     #[test]
-    fn requires_auth_is_api_scoped_and_excludes_health_only() {
-        for p in [
-            "/",
-            "/index.html",
-            "/docs/api/health",
-            "/API/health",
-            "/apifoo",
-            "/api2/health",
-        ] {
-            assert!(!requires_auth(p), "{p}");
+    fn path_match_mirrors_native_route_table() {
+        assert_eq!(path_match("/api/health"), Some(PathMatch::Health));
+        assert_eq!(path_match("/api/tree"), Some(PathMatch::Tree));
+        assert_eq!(path_match("/api/file"), Some(PathMatch::File));
+        assert_eq!(path_match("/api/mounts"), Some(PathMatch::Mounts));
+        assert_eq!(path_match("/api/kroki"), Some(PathMatch::Kroki));
+        for p in ["/api/mounts/0", "/api/mounts/abc", "/api/mounts/+1", "/api/mounts/007"] {
+            assert_eq!(path_match(p), Some(PathMatch::MountsIndex), "{p}");
         }
-        assert!(!requires_auth("/api/health"));
         for p in [
             "/api",
             "/api/",
-            "/api/tree",
             "/api/typo",
-            "/api/mounts/0",
             "/api/health/",
             "/api/healthz",
+            "/api/tree/",
+            "/api/mounts/",
+            "/api/mounts/0/",
+            "/api/mounts/a/b",
             "/api//health",
+            "/api/search",
+            "/api/events",
+            "/api/ticket",
+            "/api/compute/highlight",
+            "/",
+            "/index.html",
+            "/apifoo",
+            "/API/health",
         ] {
-            assert!(requires_auth(p), "{p}");
+            assert_eq!(path_match(p), None, "{p}");
         }
     }
 
-    /// 路由匹配全矩阵：每条路径遍历 `worker::Method::all()` 全 10 变体（含
-    /// Put/Patch/Connect/Trace/Report）——合法鉴权下锁定方法+路径 → 路由类别
-    /// 的每一个格子；未挂载 /api/* 路径任意方法 → NotFound；非 /api* 路径
-    /// 任意方法 → Assets（资产面先于鉴权/路由）。
+    /// `needs_auth_header`：仅已挂保护路径（非 health）且 token 在场且非
+    /// OPTIONS 才读头——未匹配路径（fallback 404 不经鉴权）不读头；资产面不读头。
+    #[test]
+    fn needs_auth_header_only_for_matched_protected_paths() {
+        for p in ["/api/tree", "/api/file", "/api/mounts", "/api/mounts/0", "/api/kroki"] {
+            assert!(needs_auth_header(p, &Method::Get, Some(TOKEN)), "{p}");
+            assert!(needs_auth_header(p, &Method::Put, Some(TOKEN)), "{p}");
+            assert!(!needs_auth_header(p, &Method::Get, None), "{p}");
+            assert!(!needs_auth_header(p, &Method::Options, Some(TOKEN)), "{p}");
+        }
+        // health 公开、OPTIONS 豁免
+        assert!(!needs_auth_header("/api/health", &Method::Get, Some(TOKEN)));
+        // 未匹配 /api/* 路径不读头（native fallback 在 auth_mw 之外）
+        for p in ["/api/typo", "/api/mounts/", "/api/mounts/a/b", "/api/health/", "/api"] {
+            assert!(!needs_auth_header(p, &Method::Get, Some(TOKEN)), "{p}");
+        }
+        for p in ["/", "/index.html", "/docs/api/health", "/API/health", "/apifoo"] {
+            assert!(!needs_auth_header(p, &Method::Get, Some(TOKEN)), "{p}");
+        }
+    }
+
+    /// 路由全矩阵：每条已挂路径遍历 `worker::Method::all()` 全 10 变体（含
+    /// Put/Patch/Connect/Trace/Report，合法鉴权下）：合法方法 → 路由类别；
+    /// 其余方法 → 405 + axum 逐字 allow 头；未匹配 /api/* 路径任意方法 →
+    /// Route(NotFound)；非 /api* 路径任意方法 → Assets。
     #[test]
     fn decide_route_matrix_exhaustive_over_all_methods() {
-        use DispatchDecision::Route;
+        use DispatchDecision::{MethodNotAllowed as MNA, Route};
         use RouteKind::{
             File, Health, Kroki, MountsManifest, MountsRegister, MountsUnregister, NotFound, Tree,
         };
@@ -280,40 +387,46 @@ mod tests {
         let route_cases: &[(&str, Expect)] = &[
             ("/api/health", |m| match m {
                 Method::Get | Method::Head => Route(Health),
-                _ => Route(NotFound),
+                _ => MNA { allow: "GET,HEAD" },
             }),
             ("/api/tree", |m| match m {
                 Method::Get | Method::Head => Route(Tree),
-                _ => Route(NotFound),
+                _ => MNA { allow: "GET,HEAD" },
             }),
             ("/api/file", |m| match m {
                 Method::Get | Method::Head => Route(File),
-                _ => Route(NotFound),
+                _ => MNA { allow: "GET,HEAD" },
             }),
             ("/api/mounts", |m| match m {
                 Method::Get | Method::Head => Route(MountsManifest),
                 Method::Post => Route(MountsRegister),
-                _ => Route(NotFound),
+                _ => MNA { allow: "POST,GET,HEAD" },
             }),
             ("/api/kroki", |m| match m {
                 Method::Post => Route(Kroki),
-                _ => Route(NotFound),
+                _ => MNA { allow: "POST" },
             }),
             ("/api/mounts/0", |m| match m {
                 Method::Delete => Route(MountsUnregister { index: Some(0) }),
-                _ => Route(NotFound),
+                _ => MNA { allow: "DELETE" },
             }),
             ("/api/mounts/abc", |m| match m {
                 Method::Delete => DispatchDecision::InvalidMountIndex,
-                _ => Route(NotFound),
+                _ => MNA { allow: "DELETE" },
             }),
-            ("/api", |_| Route(NotFound)),
-            ("/api/", |_| Route(NotFound)),
-            ("/api/typo", |_| Route(NotFound)),
-            ("/api/search", |_| Route(NotFound)),
-            ("/api/events", |_| Route(NotFound)),
-            ("/api/ticket", |_| Route(NotFound)),
-            ("/api/compute/diagram", |_| Route(NotFound)),
+        ];
+        let not_found_cases = [
+            "/api",
+            "/api/",
+            "/api/typo",
+            "/api/mounts/",
+            "/api/mounts/0/",
+            "/api/mounts/a/b",
+            "/api/health/",
+            "/api/search",
+            "/api/events",
+            "/api/ticket",
+            "/api/compute/diagram",
         ];
         let asset_cases = [
             "/",
@@ -332,6 +445,15 @@ mod tests {
                 );
             }
         }
+        for path in not_found_cases {
+            for method in Method::all() {
+                assert_eq!(
+                    decide(path, &method, Some(TOKEN), GOOD_AUTH),
+                    Route(NotFound),
+                    "path={path} method={method:?}",
+                );
+            }
+        }
         for path in asset_cases {
             for method in Method::all() {
                 assert_eq!(
@@ -343,49 +465,85 @@ mod tests {
         }
     }
 
-    /// 组合次序锁：资产面 → 鉴权门 → 路由匹配。锁住评审点名的组合面——
-    /// 未匹配 /api/* 无头 401 / 合法 Bearer 404、OPTIONS 预检放行鉴权但仍
-    /// 404、health 免鉴权不代表方法匹配、mounts 非法 index 在鉴权之后才判、
-    /// 非 /api 无头必走 Assets、token=None 纯类型防御全放行。
+    /// 对齐 native axum 的组合次序锁：资产面 → 路径匹配（未匹配 404 不经鉴权）
+    /// → 鉴权门 → 方法匹配（405 + allow）。逐条对应 native 实测矩阵。
     #[test]
-    fn decide_combines_asset_gate_auth_gate_and_route_in_order() {
-        use DispatchDecision::{Assets, InvalidMountIndex, Route, Unauthorized};
+    fn decide_combines_asset_path_auth_and_method_in_native_order() {
+        use DispatchDecision::{Assets, InvalidMountIndex, MethodNotAllowed as MNA, Route, Unauthorized};
+        use RouteKind::{NotFound, Tree};
 
         // 资产面最先：非 /api 路径无头、有 token、任意方法均 Assets
         for path in ["/", "/index.html", "/docs/api/health", "/API/health", "/apifoo"] {
             for method in Method::all() {
+                assert_eq!(decide(path, &method, Some(TOKEN), None), Assets, "{path} {method:?}");
+            }
+        }
+        // (a) 未匹配 /api/*：无头/坏头/合法头一律 404（native fallback 在鉴权外）
+        for auth in [None, Some("Bearer wrong"), GOOD_AUTH] {
+            for method in Method::all() {
                 assert_eq!(
-                    decide(path, &method, Some(TOKEN), None),
-                    Assets,
-                    "{path} {method:?}",
+                    decide("/api/typo", &method, Some(TOKEN), auth),
+                    Route(NotFound),
+                    "{method:?} {auth:?}",
                 );
             }
         }
-        // 未匹配 /api/* 仍先吃鉴权门
-        assert_eq!(decide("/api/typo", &Method::Get, Some(TOKEN), None), Unauthorized);
+        // (b) 已挂路径 + 错误方法：保护路径无头先 401、合法头 405；health 公开 405
+        assert_eq!(decide("/api/tree", &Method::Put, Some(TOKEN), None), Unauthorized);
         assert_eq!(
-            decide("/api/typo", &Method::Get, Some(TOKEN), GOOD_AUTH),
-            Route(RouteKind::NotFound),
-        );
-        // OPTIONS 预检放行鉴权，但仍落路由匹配 → NotFound（404），头内容无关
-        assert_eq!(
-            decide("/api/tree", &Method::Options, Some(TOKEN), None),
-            Route(RouteKind::NotFound),
+            decide("/api/tree", &Method::Put, Some(TOKEN), Some("Bearer wrong")),
+            Unauthorized,
         );
         assert_eq!(
-            decide("/api/tree", &Method::Options, Some(TOKEN), Some("Basic x")),
-            Route(RouteKind::NotFound),
-        );
-        // health 免鉴权不意味着方法匹配：GET 无头 → Health，POST 无头 → 404
-        assert_eq!(
-            decide("/api/health", &Method::Get, Some(TOKEN), None),
-            Route(RouteKind::Health),
+            decide("/api/tree", &Method::Put, Some(TOKEN), GOOD_AUTH),
+            MNA { allow: "GET,HEAD" },
         );
         assert_eq!(
             decide("/api/health", &Method::Post, Some(TOKEN), None),
-            Route(RouteKind::NotFound),
+            MNA { allow: "GET,HEAD" },
         );
-        // DELETE /api/mounts/abc：无头先 401；合法 Bearer 才判 InvalidMountIndex
+        // OPTIONS 预检豁免鉴权，但方法不匹配 → 405（native 实测 /api/tree 无头 405）
+        for auth in [None, Some("Basic x"), GOOD_AUTH] {
+            assert_eq!(
+                decide("/api/tree", &Method::Options, Some(TOKEN), auth),
+                MNA { allow: "GET,HEAD" },
+                "{auth:?}",
+            );
+        }
+        assert_eq!(
+            decide("/api/health", &Method::Options, Some(TOKEN), None),
+            MNA { allow: "GET,HEAD" },
+        );
+        assert_eq!(
+            decide("/api/nope", &Method::Options, Some(TOKEN), None),
+            Route(NotFound),
+        );
+        // mounts 各路由 allow 头与 native 一致
+        assert_eq!(
+            decide("/api/mounts", &Method::Delete, Some(TOKEN), GOOD_AUTH),
+            MNA { allow: "POST,GET,HEAD" },
+        );
+        assert_eq!(
+            decide("/api/mounts/0", &Method::Get, Some(TOKEN), None),
+            Unauthorized,
+        );
+        assert_eq!(
+            decide("/api/mounts/0", &Method::Get, Some(TOKEN), GOOD_AUTH),
+            MNA { allow: "DELETE" },
+        );
+        assert_eq!(
+            decide("/api/kroki", &Method::Get, Some(TOKEN), None),
+            Unauthorized,
+        );
+        assert_eq!(
+            decide("/api/kroki", &Method::Get, Some(TOKEN), GOOD_AUTH),
+            MNA { allow: "POST" },
+        );
+        // 非法 index 只在 DELETE 且合法鉴权后才判（GET 落 405 不落 400）
+        assert_eq!(
+            decide("/api/mounts/abc", &Method::Get, Some(TOKEN), GOOD_AUTH),
+            MNA { allow: "DELETE" },
+        );
         assert_eq!(
             decide("/api/mounts/abc", &Method::Delete, Some(TOKEN), None),
             Unauthorized,
@@ -394,53 +552,26 @@ mod tests {
             decide("/api/mounts/abc", &Method::Delete, Some(TOKEN), GOOD_AUTH),
             InvalidMountIndex,
         );
-        // token=None（fail-closed 装配后不可达）：api 路径全放行照常路由
+        // health 免鉴权不意味着方法匹配
+        assert_eq!(decide("/api/health", &Method::Get, Some(TOKEN), None), Route(RouteKind::Health));
+        // token=None（native 无 token 部署语义）：保护路径放行照常鉴路由/方法
+        assert_eq!(decide("/api/tree", &Method::Get, None, None), Route(Tree));
+        assert_eq!(decide("/api/health", &Method::Get, None, None), Route(RouteKind::Health));
+        assert_eq!(decide("/api/typo", &Method::Get, None, None), Route(NotFound));
         assert_eq!(
-            decide("/api/tree", &Method::Get, None, None),
-            Route(RouteKind::Tree),
-        );
-        assert_eq!(
-            decide("/api/health", &Method::Get, None, None),
-            Route(RouteKind::Health),
-        );
-        assert_eq!(
-            decide("/api/typo", &Method::Get, None, None),
-            Route(RouteKind::NotFound),
+            decide("/api/tree", &Method::Put, None, None),
+            MNA { allow: "GET,HEAD" },
         );
         assert_eq!(decide("/", &Method::Get, None, None), Assets);
     }
 
-    /// `needs_auth_header` 与 `decide` 的鉴权条件必须同源：直接锁早退分支
-    /// （health / OPTIONS / token=None / 资产面不读头），再以全矩阵不变量
-    /// 交叉验证——false 时头内容不影响决策，true 时缺头/坏头必拒、合法
-    /// Bearer 必过鉴权（且仍须路由匹配）。
+    /// `needs_auth_header` 与 `decide` 的鉴权条件必须同源：直接锁归口（保护
+    /// 路径非 OPTIONS 才读头），再以全矩阵不变量交叉验证——true 时缺头/坏头
+    /// 必拒、合法 Bearer 必过鉴权；false 时头内容不影响决策（含未匹配路径与
+    /// OPTIONS 预检）。
     #[test]
     fn needs_auth_header_matches_decide_auth_bypass_branches() {
-        use DispatchDecision::{Route, Unauthorized};
-
-        assert!(needs_auth_header("/api/tree", &Method::Get, Some(TOKEN)));
-        assert!(needs_auth_header("/api/typo", &Method::Delete, Some(TOKEN)));
-        assert!(needs_auth_header("/api/mounts/abc", &Method::Delete, Some(TOKEN)));
-        assert!(!needs_auth_header("/api/health", &Method::Get, Some(TOKEN)));
-        assert!(!needs_auth_header("/api/tree", &Method::Options, Some(TOKEN)));
-        assert!(!needs_auth_header("/api/tree", &Method::Get, None));
-        for p in ["/", "/index.html", "/docs/api/health", "/API/health", "/apifoo"] {
-            assert!(!needs_auth_header(p, &Method::Get, Some(TOKEN)), "{p}");
-        }
-        for method in Method::all() {
-            let expect = method != Method::Options;
-            assert_eq!(
-                needs_auth_header("/api/tree", &method, Some(TOKEN)),
-                expect,
-                "{method:?}",
-            );
-            assert!(!needs_auth_header("/api/health", &method, Some(TOKEN)), "{method:?}");
-            assert!(!needs_auth_header("/", &method, Some(TOKEN)), "{method:?}");
-        }
-        assert_eq!(
-            decide("/api/tree", &Method::Get, Some(TOKEN), GOOD_AUTH),
-            Route(RouteKind::Tree),
-        );
+        use DispatchDecision::Unauthorized;
 
         let paths = [
             "/api/health",
@@ -451,6 +582,8 @@ mod tests {
             "/api/mounts/0",
             "/api/mounts/abc",
             "/api/typo",
+            "/api/mounts/",
+            "/api/mounts/a/b",
             "/api",
             "/api/",
             "/api/health/",
@@ -470,10 +603,7 @@ mod tests {
                     if need {
                         assert_eq!(no_header, Unauthorized, "{path} {method:?} {expected:?}");
                         assert_eq!(bad_header, Unauthorized, "{path} {method:?} {expected:?}");
-                        assert_ne!(
-                            good_header, Unauthorized,
-                            "{path} {method:?} {expected:?}",
-                        );
+                        assert_ne!(good_header, Unauthorized, "{path} {method:?} {expected:?}");
                     } else {
                         assert_eq!(no_header, bad_header, "{path} {method:?} {expected:?}");
                         assert_eq!(no_header, good_header, "{path} {method:?} {expected:?}");
@@ -484,8 +614,8 @@ mod tests {
     }
 
     /// Bearer 校验语义：scheme 大小写不敏感（RFC 7235）+ 尾随空白 trim +
-    /// constant-time 全串比较；缺头/空头/非 Bearer/错 token 一律 401；错
-    /// token 对未匹配路径同样 401，对 health 不构成拒绝。
+    /// constant-time 全串比较；缺头/空头/非 Bearer/错 token 一律 401；未匹配
+    /// 路径任何头都 404（鉴权不参与）；health 不受头影响。
     #[test]
     fn decide_bearer_token_forms_and_mismatches() {
         use DispatchDecision::{Route, Unauthorized};
@@ -514,23 +644,26 @@ mod tests {
                 "{bad:?}",
             );
         }
-        assert_eq!(
-            decide("/api/typo", &Method::Get, Some(TOKEN), Some("Bearer wrong")),
-            Unauthorized,
-        );
-        assert_eq!(
-            decide("/api/health", &Method::Get, Some(TOKEN), Some("Bearer wrong")),
-            Route(RouteKind::Health),
-        );
+        for bad in [Some("Bearer wrong"), GOOD_AUTH] {
+            assert_eq!(
+                decide("/api/typo", &Method::Get, Some(TOKEN), bad),
+                Route(RouteKind::NotFound),
+                "{bad:?}",
+            );
+            assert_eq!(
+                decide("/api/health", &Method::Get, Some(TOKEN), bad),
+                Route(RouteKind::Health),
+                "{bad:?}",
+            );
+        }
     }
 
     /// mounts index 解析沿用 `str::parse::<usize>()` 语义（"+1"/"007" 合法，
-    /// 空/负/空白/多段/尾斜杠/溢出非法 → InvalidMountIndex）；解析只挂在
-    /// DELETE + `/api/mounts/` 前缀臂，缺尾段 `/api/mounts` 或非 DELETE 方法
-    /// 落 NotFound；无头仍先 401。
+    /// 空/负/空白/多段/尾斜杠/溢出非法 → InvalidMountIndex）；非 DELETE 方法
+    /// 落 405 allow DELETE（不解析 index），无头仍先 401。
     #[test]
     fn match_route_parses_mount_index_with_usize_semantics() {
-        use DispatchDecision::{InvalidMountIndex, Route, Unauthorized};
+        use DispatchDecision::{InvalidMountIndex, MethodNotAllowed as MNA, Route, Unauthorized};
 
         let delete = Method::Delete;
         let with_auth = |path: &str, method: &Method| decide(path, method, Some(TOKEN), GOOD_AUTH);
@@ -546,47 +679,42 @@ mod tests {
                 Route(RouteKind::MountsUnregister { index: Some(index) }),
                 "{path}",
             );
-            assert_eq!(
-                match_route(path, &delete),
-                RouteKind::MountsUnregister { index: Some(index) },
-                "{path}",
-            );
+            assert_eq!(mount_index(path), Some(index), "{path}");
         }
         for path in [
-            "/api/mounts/",
             "/api/mounts/abc",
             "/api/mounts/-1",
-            "/api/mounts/1/2",
             "/api/mounts/ 1",
             "/api/mounts/1 ",
-            "/api/mounts/0/",
             "/api/mounts/99999999999999999999999999999",
         ] {
             assert_eq!(with_auth(path, &delete), InvalidMountIndex, "{path}");
-            assert_eq!(
-                match_route(path, &delete),
-                RouteKind::MountsUnregister { index: None },
-                "{path}",
-            );
+            assert_eq!(mount_index(path), None, "{path}");
+            assert_eq!(with_auth(path, &Method::Get), MNA { allow: "DELETE" }, "{path}");
+            assert_eq!(with_auth(path, &Method::Post), MNA { allow: "DELETE" }, "{path}");
+            assert_eq!(decide(path, &delete, Some(TOKEN), None), Unauthorized, "{path}");
         }
-        assert_eq!(with_auth("/api/mounts", &delete), Route(RouteKind::NotFound));
+        // 空段/多段/尾斜杠不命中模板 → fallback 404（不经鉴权）
+        for path in ["/api/mounts/", "/api/mounts/1/2", "/api/mounts/0/"] {
+            assert_eq!(with_auth(path, &delete), Route(RouteKind::NotFound), "{path}");
+            assert_eq!(decide(path, &delete, Some(TOKEN), None), Route(RouteKind::NotFound), "{path}");
+        }
+        // 精确路径 /api/mounts 不接受 DELETE / PUT 等：405 allow POST,GET,HEAD
         assert_eq!(
-            with_auth("/api/mounts/abc", &Method::Get),
-            Route(RouteKind::NotFound),
+            with_auth("/api/mounts", &delete),
+            MNA { allow: "POST,GET,HEAD" },
         );
         assert_eq!(
-            with_auth("/api/mounts/abc", &Method::Post),
-            Route(RouteKind::NotFound),
+            with_auth("/api/mounts", &Method::Put),
+            MNA { allow: "POST,GET,HEAD" },
         );
-        assert_eq!(decide("/api/mounts/abc", &delete, Some(TOKEN), None), Unauthorized);
     }
 
-    /// 近邻路径与 HEAD 同臂：尾斜杠/后缀变体不命中精确路由（带合法 Bearer
-    /// 落 404），但它们仍是 `/api` 非 health 路径（无头 → 401，不是 404
-    /// 也不是 health 豁免）；HEAD 与 GET 同臂。
+    /// 近邻路径不命中路由表（带合法 Bearer / 无头均 404，不经鉴权——与 native
+    /// fallback 一致）；HEAD 与 GET 同臂。
     #[test]
-    fn near_miss_api_paths_fall_through_to_not_found() {
-        use DispatchDecision::{Route, Unauthorized};
+    fn near_miss_api_paths_fall_through_to_not_found_without_auth() {
+        use DispatchDecision::Route;
 
         for (path, method) in [
             ("/api/health/", &Method::Get),
@@ -598,18 +726,13 @@ mod tests {
             ("/api/kroki/", &Method::Post),
             ("/api//health", &Method::Get),
         ] {
-            assert_eq!(
-                decide(path, method, Some(TOKEN), GOOD_AUTH),
-                Route(RouteKind::NotFound),
-                "{path} {method:?}",
-            );
-        }
-        for path in ["/api/health/", "/api/healthz", "/api//health"] {
-            assert_eq!(
-                decide(path, &Method::Get, Some(TOKEN), None),
-                Unauthorized,
-                "{path}",
-            );
+            for auth in [None, GOOD_AUTH] {
+                assert_eq!(
+                    decide(path, method, Some(TOKEN), auth),
+                    Route(RouteKind::NotFound),
+                    "{path} {method:?} {auth:?}",
+                );
+            }
         }
         assert_eq!(
             decide("/api/health", &Method::Head, Some(TOKEN), None),
@@ -629,9 +752,9 @@ mod tests {
         );
     }
 
-    /// base-path 剥离（dispatch 入口）串联决策：剥后归位 `/api/*` 才进鉴权门
-    /// 与路由表；前缀本身剥成 `/` → 资产面；近邻前缀不误剥（仍非 /api →
-    /// 资产面）；未剥的 `/docs/api/health` 不是 `/api*` → 资产面。
+    /// base-path 剥离（dispatch 入口）串联决策：剥后归位 `/api/*` 才进路径
+    /// 匹配；前缀本身剥成 `/` → 资产面；近邻前缀不误剥（仍非 /api → 资产面）；
+    /// 未剥的 `/docs/api/health` 不是 `/api*` → 资产面。
     #[test]
     fn base_path_strip_chains_into_dispatch_decision() {
         use DispatchDecision::{Assets, Route, Unauthorized};

@@ -61,12 +61,17 @@ pub async fn handle(req: Request, env: &Env, state: &'static WorkerState) -> wor
         }
         DispatchDecision::Unauthorized => unauthorized(),
         // DELETE /api/mounts/{index} 的 index 段解析失败（parse 语义在
-        // route::match_route）
+        // route::mount_index）
         DispatchDecision::InvalidMountIndex => json_error(400, "invalid mount index"),
+        // 已挂路径方法不匹配（对齐 native axum MethodRouter：405 + allow 头 + 空体）
+        DispatchDecision::MethodNotAllowed { allow } => method_not_allowed(allow),
         DispatchDecision::Route(kind) => match kind {
             RouteKind::Health => to_worker(health::handle(&state.core)),
             RouteKind::Tree => {
-                let (p, root) = query_tree(&url)?;
+                let (p, root) = match query_tree(&url) {
+                    Ok(v) => v,
+                    Err(msg) => return json_error(400, msg),
+                };
                 respond(tree::list(&state.core, root, p.as_deref()).await)
             }
             RouteKind::File => file(req, state).await,
@@ -141,19 +146,27 @@ fn unauthorized() -> worker::Result<Response> {
     Ok(res)
 }
 
+/// 405 方法不匹配（native axum MethodRouter 同构）：`allow` 头（由
+/// [`route::DispatchDecision::MethodNotAllowed`] 逐字给出，与 axum 输出同序）
+/// + 空体。
+fn method_not_allowed(allow: &'static str) -> worker::Result<Response> {
+    let mut res = Response::empty()?.with_status(405);
+    res.headers_mut().set("allow", allow)?;
+    Ok(res)
+}
+
 /// tree/file 的 Query 提取（path/root；未知参数忽略——serde_urlencoded 同
-/// 语义）。root 非法（非数字）→ 400（axum Query 拒绝的 status 对齐，body
-/// 形态取本层 JSON 错误风格）。
-fn query_tree(url: &worker::Url) -> Result<(Option<String>, usize), worker::Error> {
+/// 语义）。root 非法（非数字）→ Err 消息（调用方回 400 JSON——native axum
+/// `Query` 拒绝同为 400，body 形态取本层 JSON 错误风格）。重复同名参数后者
+/// 生效（与 serde_urlencoded 同序）。
+fn query_tree(url: &worker::Url) -> Result<(Option<String>, usize), &'static str> {
     let mut path = None;
     let mut root = None;
     for (k, v) in url.query_pairs() {
         match &*k {
             "path" => path = Some(v.into_owned()),
             "root" => {
-                root = Some(v.parse::<usize>().map_err(|_| {
-                    worker::Error::RustError("invalid root query parameter".into())
-                })?);
+                root = Some(v.parse::<usize>().map_err(|_| "invalid root query parameter")?);
             }
             _ => {}
         }
@@ -167,7 +180,10 @@ fn query_tree(url: &worker::Url) -> Result<(Option<String>, usize), worker::Erro
 /// 响应组装（core）→ 流直通。
 async fn file(req: Request, state: &'static WorkerState) -> worker::Result<Response> {
     let url = req.url()?;
-    let (p, root) = query_tree(&url)?;
+    let (p, root) = match query_tree(&url) {
+        Ok(v) => v,
+        Err(msg) => return json_error(400, msg),
+    };
 
     // If-Range（BUG-47）：本服务器从不下发 ETag/Last-Modified，客户端携带的
     // 任何 If-Range 值都不可能匹配 → 按 RFC 9110 §13.1.5 忽略 Range 回 200
