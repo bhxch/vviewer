@@ -42,9 +42,9 @@ const SRC = {
     `https://registry.npmmirror.com/${pkg}/${ver}/files/${file}`
 } as const;
 
-/** 西文 single 型：@fontsource files 的 latin 400 woff2 直链（双源）。 */
+/** 西文 single 型：@fontsource files 的 latin 400 woff2 直链（双源；npm 版本段为 `pkg@ver` 形态）。 */
 function fontsourceSingle(pkg: string, ver: string, family: string): WebFontPreset {
-  const file = `${pkg}/${ver}/files/${pkg.replace('@fontsource/', '')}-latin-400-normal.woff2`;
+  const file = `${pkg}@${ver}/files/${pkg.replace('@fontsource/', '')}-latin-400-normal.woff2`;
   return {
     family,
     displayName: family,

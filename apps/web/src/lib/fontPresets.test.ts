@@ -46,10 +46,18 @@ describe('FONT_PRESETS 预设清单（spec C §3.3 builder 实测选定终版）
       for (const s of p.sources) {
         expect(s.url.startsWith('https://'), `${p.family} ${s.label}`).toBe(true);
         expect(s.url.endsWith('/'), `${p.family} ${s.label}`).toBe(false);
-        if (p.kind === 'css') expect(s.url.endsWith('.css'), s.url).toBe(true);
-        else expect(s.url.endsWith('.woff2'), s.url).toBe(true);
-        // 钉死纪律：@fontsource 系与 lxgw 均带精确版本段（非主版本浮动 @5/@1 形态）
-        expect(s.url).toMatch(/@5\.\d+\.\d+|@1\.\d+\.\d+|\//);
+        if (p.kind === 'css') {
+          expect(s.url.endsWith('.css'), s.url).toBe(true);
+          // 钉死纪律：@fontsource 系与 lxgw 均带精确版本段（非主版本浮动 @5/@1 形态）
+          expect(s.url).toMatch(/@5\.\d+\.\d+|@1\.\d+\.\d+|\//);
+        } else {
+          expect(s.url.endsWith('.woff2'), s.url).toBe(true);
+          // single 型必须为 `@fontsource/<pkg>@<ver>/files/<file>`（npm 版本段须带 `@`——
+          // 缺 `@` 的路径段写法 jsdelivr/unpkg 均 404，spec 2026-12-21 §4.7-1）
+          expect(s.url).toMatch(
+            /^https:\/\/(cdn\.jsdelivr\.net\/npm|unpkg\.com)\/@fontsource\/[^/]+@5\.\d+\.\d+\/files\/[^/]+-latin-400-normal\.woff2$/
+          );
+        }
         expect(s.url, `浮动主版本段禁入：${s.url}`).not.toMatch(/@fontsource\/[^/]+@5\//);
       }
     }

@@ -104,9 +104,9 @@ const NOTO_UNPKG_CSS = 'https://unpkg.com/@fontsource/noto-sans-sc@5.3.1/index.c
 const LXGW_NPMMIRROR_CSS =
   'https://registry.npmmirror.com/lxgw-wenkai-webfont/1.7.0/files/style.css';
 
-/** JetBrains Mono 的 jsdelivr single 源（woff2 直链：版本号是路径段，非 `@ver` 形态）。 */
+/** JetBrains Mono 的 jsdelivr single 源（woff2 直链：npm 版本段为 `@5.3.0` 形态）。 */
 const JETBRAINS_JSDELIVR_WOFF2 =
-  'https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono/5.3.0/files/jetbrains-mono-latin-400-normal.woff2';
+  'https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.3.0/files/jetbrains-mono-latin-400-normal.woff2';
 
 /** 手加同名字体用的本地 mock 源（FNT-19：family 键遮蔽预设行）。 */
 const MANUAL_FONT_WOFF2 = 'https://fonts.mock/manual-noto-sans-sc.woff2';
