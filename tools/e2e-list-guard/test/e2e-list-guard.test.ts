@@ -50,6 +50,12 @@ describe('normalizeShard（分片标识归一与分母校验）', () => {
     expect(() => normalizeShard('1/16')).toThrow(/分母/);
   });
 
+  it('自定义分片数（基线 shardCount 透传）：2 分片基线下 1/2 合法、1/8 拒', () => {
+    expect(normalizeShard('1/2', 2)).toBe('1');
+    expect(normalizeShard('2/2', 2)).toBe('2');
+    expect(() => normalizeShard('1/8', 2)).toThrow(/分母/);
+  });
+
   it('非分片形态 → 原样（trim）返回', () => {
     expect(normalizeShard('  1  ')).toBe('1');
     expect(normalizeShard('all')).toBe('all');
@@ -118,5 +124,38 @@ describe('single-config 模式（e2e-server 守恒——独立 config 无分片�
 
   it(`normalizeShard(${SINGLE_SHARD_KEY}) 原样返回（single 态走既有第三位置参数通道，零特判）`, () => {
     expect(normalizeShard(SINGLE_SHARD_KEY)).toBe(SINGLE_SHARD_KEY);
+  });
+});
+
+describe('多分片基线（--shards=N，e2e-server 拆片用）', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'e2e-list-guard-shards-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('baseline --shards=2：读 full + 2 片计数，落 shardCount:2；check 用基线 shardCount 校验分母', () => {
+    writeFileSync(path.join(dir, 'list-full.txt'), 'Total: 95 tests in 18 files\n');
+    writeFileSync(path.join(dir, 'list-shard-1.txt'), 'Total: 50 tests in 12 files\n');
+    writeFileSync(path.join(dir, 'list-shard-2.txt'), 'Total: 45 tests in 10 files\n');
+    expect(baseline(['--shards=2', dir])).toBe(0);
+    const baselineFile = path.join(dir, 'list-baseline.json');
+    const out = JSON.parse(readFileSync(baselineFile, 'utf8'));
+    expect(out.shardCount).toBe(2);
+    expect(out.shards['1']).toEqual({ tests: 50, files: 12 });
+    expect(out.shards['2']).toEqual({ tests: 45, files: 10 });
+    expect(check([path.join(dir, 'list-shard-1.txt'), baselineFile, '1/2'])).toBe(0);
+    expect(check([path.join(dir, 'list-shard-2.txt'), baselineFile, '2/2'])).toBe(0);
+    expect(() => check([path.join(dir, 'list-shard-1.txt'), baselineFile, '1/8'])).toThrow(/分母/);
+  });
+
+  it('--shards 非法（0 或非整数）→ 抛错', () => {
+    writeFileSync(path.join(dir, 'list-full.txt'), 'Total: 1 test in 1 file\n');
+    expect(() => baseline(['--shards=0', dir])).toThrow(/--shards/);
+    expect(() => baseline(['--shards=abc', dir])).toThrow(/--shards/);
   });
 });

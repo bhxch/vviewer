@@ -41,12 +41,14 @@ export function parseListOutput(text) {
   return { tests: Number(m[1]), files: Number(m[2]) };
 }
 
-/** 归一分片标识（'1/8' → '1'；'solo' 等非分片形态原样返回——single-config 兼容通道） */
-export function normalizeShard(shard) {
+/** 归一分片标识（'1/8' → '1'；'solo' 等非分片形态原样返回——single-config 兼容通道）。
+ * expectedCount 缺省为主套件 SHARD_COUNT；check 时取基线文件记录的 shardCount
+ * （e2e-server 独立 config 的分片基线可为 2，与主套件 8 互不干扰）。 */
+export function normalizeShard(shard, expectedCount = SHARD_COUNT) {
   const m = /^(\d+)\s*\/\s*(\d+)$/.exec(String(shard).trim());
   if (!m) return String(shard).trim();
-  if (Number(m[2]) !== SHARD_COUNT) {
-    throw new Error(`分片分母非 ${SHARD_COUNT}：${shard}`);
+  if (Number(m[2]) !== expectedCount) {
+    throw new Error(`分片分母非 ${expectedCount}：${shard}`);
   }
   return m[1];
 }
@@ -64,22 +66,30 @@ function readList(file) {
 
 export function baseline(argv) {
   const single = argv.includes('--single');
-  const dir = argv.find((a) => a !== '--single');
+  // --shards=N：非主套件分片基线（e2e-server 独立 config 拆 2 片：list-shard-{1,2}.txt）。
+  // 主套件缺省 = SHARD_COUNT（8）；输出 shardCount 随基线落盘，check 按它校验分母。
+  const shardsFlag = argv.find((a) => a.startsWith('--shards='));
+  const customShards = shardsFlag ? Number(shardsFlag.slice('--shards='.length)) : null;
+  if (customShards !== null && (!Number.isInteger(customShards) || customShards < 1 || customShards > 64)) {
+    throw new Error(`--shards 非法：${shardsFlag}`);
+  }
+  const dir = argv.find((a) => a !== '--single' && !a.startsWith('--shards='));
   if (!dir) {
     throw new Error(
-      single ? '用法：e2e-list-guard.mjs baseline --single <listDir>' : '用法：e2e-list-guard.mjs baseline <listDir>'
+      single ? '用法：e2e-list-guard.mjs baseline --single <listDir>' : '用法：e2e-list-guard.mjs baseline [--shards=N] <listDir>'
     );
   }
   const full = readList(path.join(dir, 'list-full.txt'));
   const shards = {};
   let sum = 0;
+  const shardCount = single ? 1 : customShards ?? SHARD_COUNT;
   if (single) {
     // single-config（e2e-server）：无分片拓扑，基线只含 solo 键。守恒恒等式在此态
     // 是平凡的（total 与 solo 同源），仍显式断言——防 list 文件错位或未来改读源时静默漂移。
     shards[SINGLE_SHARD_KEY] = full;
     sum = full.tests;
   } else {
-    for (let i = 1; i <= SHARD_COUNT; i += 1) {
+    for (let i = 1; i <= shardCount; i += 1) {
       const s = readList(path.join(dir, `list-shard-${i}.txt`));
       shards[String(i)] = s;
       sum += s.tests;
@@ -87,17 +97,16 @@ export function baseline(argv) {
   }
   if (sum !== full.tests) {
     throw new Error(
-      `用例守恒失败：Σ(${single ? 'solo' : '八分片'})=${sum} ≠ 全量=${full.tests}（` +
+      `用例守恒失败：Σ(${single ? 'solo' : `${shardCount} 分片`})=${sum} ≠ 全量=${full.tests}（` +
         `${single ? 'list 文件错位' : '分片分配面漂移'}）`
     );
   }
-  const shardCount = single ? 1 : SHARD_COUNT;
   const out = { shardCount, total: full, shards };
   const outFile = path.join(dir, 'list-baseline.json');
   fs.writeFileSync(outFile, `${JSON.stringify(out, null, 2)}\n`);
   const sumLine = single
     ? `${SINGLE_SHARD_KEY} ${full.tests} = ${sum}`
-    : `八分片 ${Object.values(shards).map((s) => s.tests).join(' + ')} = ${sum}`;
+    : `${shardCount} 分片 ${Object.values(shards).map((s) => s.tests).join(' + ')} = ${sum}`;
   console.log(
     `[e2e-list-guard] 基线${single ? `（single-config / ${SINGLE_SHARD_KEY}）` : ''}：` +
       `全量 ${full.tests} 用例 / ${full.files} 文件；${sumLine}（守恒成立）`
@@ -111,9 +120,9 @@ export function check(argv) {
   if (!listFile || !baselineFile || !shard) {
     throw new Error('用法：e2e-list-guard.mjs check <listFile> <baselineFile> <shard|solo>');
   }
-  const key = normalizeShard(shard);
-  const actual = readList(listFile);
   const base = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+  const key = normalizeShard(shard, base.shardCount ?? SHARD_COUNT);
+  const actual = readList(listFile);
   const expected = base.shards?.[key];
   if (!expected) {
     throw new Error(`基线缺分片 ${key} 的期望计数（baseline 文件异常：${baselineFile}）`);

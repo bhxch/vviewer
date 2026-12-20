@@ -200,12 +200,49 @@ export function parseStage(argv) {
   return 'consumer';
 }
 
+/** 语料逐条完整性 + PDF 夹具在位校验（corpus / producer / consumer 共用；返回 0/1）。 */
+function verifyCorpus() {
+  const corpus = checkCorpusIntegrity(repoRoot);
+  if (!corpus.ok) {
+    if (corpus.reason) {
+      console.error(`✗ 语料完整性 —— ${corpus.reason}：apps/web/e2e/fixtures/corpus/manifest.json`);
+    } else {
+      console.error(
+        `✗ 语料完整性 —— 缺件 ${corpus.missing.length}／体积不符 ${corpus.sizeMismatch.length}／` +
+          `内容漂移 ${corpus.hashMismatch.length}（共校验 ${corpus.checked} 条）：`
+      );
+      for (const m of corpus.missing.slice(0, 10)) console.error(`  · 缺失：${m}`);
+      for (const m of corpus.sizeMismatch.slice(0, 10)) console.error(`  · 体积不符：${m}`);
+      for (const m of corpus.hashMismatch.slice(0, 10)) console.error(`  · 内容漂移：${m}`);
+    }
+    console.error(
+      '\n[check-e2e-surfaces] 语料逐条完整性不通过——受影响用例会静默 skip（CI 全绿但覆盖已缩）。' +
+        '修复：重跑 node tools/fetch-e2e-corpus.mjs（语料下载脚本，幂等）。'
+    );
+    return 1;
+  }
+  console.log(`✓ 语料完整性：${corpus.checked} 条逐条比对通过（path/size/sha256）。`);
+  const pdf = path.join(repoRoot, 'apps/web/e2e/fixtures/corpus/pdf-linearized/progressive.pdf');
+  if (!existsSync(pdf)) {
+    console.error(
+      '✗ PDF 夹具缺失：apps/web/e2e/fixtures/corpus/pdf-linearized/progressive.pdf' +
+        '（PDF-RANGE 域用例会 skip）——修复：uv run tools/gen-e2e-pdf-linearized.py'
+    );
+    return 1;
+  }
+  console.log('✓ PDF 夹具：pdf-linearized/progressive.pdf 在位。');
+  return 0;
+}
+
 function main(argv) {
   const stage = parseStage(argv);
-  if (stage !== 'consumer' && stage !== 'producer') {
-    console.error(`--stage 非法：${stage}（可选 consumer | producer）`);
+  if (stage !== 'consumer' && stage !== 'producer' && stage !== 'corpus') {
+    console.error(`--stage 非法：${stage}（可选 consumer | producer | corpus）`);
     return 2;
   }
+  // corpus 独立阶段（2026-12-20 并行 prep）：只校验语料 + PDF（语料 job 独立于构建
+  // 产物，无法跑 consumer/producer 全清单）。
+  if (stage === 'corpus') return verifyCorpus();
   const surfaces = stage === 'producer' ? [...CONSUMER_SURFACES, ...PRODUCER_ONLY_SURFACES] : CONSUMER_SURFACES;
   const missing = [];
   for (const s of surfaces) {
@@ -230,27 +267,7 @@ function main(argv) {
   // 语料逐条完整性（评审 important ⑯）：语料缺件时受影响用例走 test.skip 静默跳过、
   // 用例守恒锚（--list 计数）对缺件不敏感 → CI 全绿但覆盖已缩。manifest 逐条列了
   // path/size/sha256 → 逐条比对（成本极低）。
-  const corpus = checkCorpusIntegrity(repoRoot);
-  if (!corpus.ok) {
-    if (corpus.reason) {
-      console.error(`✗ 语料完整性 —— ${corpus.reason}：apps/web/e2e/fixtures/corpus/manifest.json`);
-    } else {
-      console.error(
-        `✗ 语料完整性 —— 缺件 ${corpus.missing.length}／体积不符 ${corpus.sizeMismatch.length}／` +
-          `内容漂移 ${corpus.hashMismatch.length}（共校验 ${corpus.checked} 条）：`
-      );
-      for (const m of corpus.missing.slice(0, 10)) console.error(`  · 缺失：${m}`);
-      for (const m of corpus.sizeMismatch.slice(0, 10)) console.error(`  · 体积不符：${m}`);
-      for (const m of corpus.hashMismatch.slice(0, 10)) console.error(`  · 内容漂移：${m}`);
-    }
-    console.error(
-      '\n[check-e2e-surfaces] 语料逐条完整性不通过——受影响用例会静默 skip（CI 全绿但覆盖已缩）。' +
-        '修复：重跑 node tools/fetch-e2e-corpus.mjs（语料下载脚本，幂等）。'
-    );
-    return 1;
-  }
-  console.log(`✓ 语料完整性：${corpus.checked} 条逐条比对通过（path/size/sha256）。`);
-  return 0;
+  return verifyCorpus();
 }
 
 // 仅在被直接执行时跑 main（导出面供单测/其他脚本复用）

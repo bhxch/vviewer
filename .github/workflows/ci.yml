@@ -341,59 +341,33 @@ jobs:
       - name: workerd 集成测试（wasm 绑定面）
         run: node --test server/worker/tests/workerd-it.test.mjs
 
-  e2e-prep:
-    name: e2e-prep（构建 + 语料 + 生成物 + server 二进制，供分片共享）
+  # ---------- e2e 并行前置（2026-12-20 拆分，5 分钟 CI 目标） ----------
+  # 原单 e2e-prep job 串行产出 8 件 artifact（实测 2m48s 温缓存 / 4m14s 冷缓存）是
+  # e2e 分片起跑前的整段前置门。拆成 5 个并行 job 后，分片起跑门 = 最慢一支
+  # （~1m10–1m30）；各支产物/自检/缓存互不依赖。
+  # 公共 setup（每支各自 checkout/pnpm/node/install；必跑，停不掉的 ~20s）：
+  #   checkout → pnpm/action-setup → setup-node → pnpm install --frozen-lockfile
+  # 注：e2e 分片/e2e-server 的 needs 只挂下列 prep 支（不挂 web —— web job 的
+  # lint/typecheck/vitest 2m40 若作 needs 会把分片起跑门拖到 ~2m40；web 失败仍
+  # 使整次 CI 红，只是不再串行阻塞分片）。
+
+  e2e-prep-web:
+    name: e2e-prep-web（web 主构建产物）
     runs-on: ubuntu-latest
-    # spec G §7 落定：无 needs——与 web/rust 并行起跑；代价=web 失败时白跑一个
-    # runner 的构建成本，知情接受
     steps:
+      - name: runner 诊断（cores/mem，临时）
+        run: nproc; free -g | sed -n 1,2p
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # 服务端二进制档**补 6 语源树**（fetch-only：只取源树，不建 wasm）——服务端
-      # 二进制的语言集与 web 侧 wasm 集**刻意不等**，两侧各自有断言钉死：
-      #   · 服务端侧需含 go/c/cpp/sql/php：e2e-server 套件的 CMP-01/2（宣告集抽样
-      #     含 go/cpp/sql）、CMP-03/2（rs/go/c/cpp/java/sql 六语 auto 走远程
-      #     tree-sitter）、CMP-04（php 属服务端集 → 真实 POST 200）三处锚；
-      #     该套件只断言**服务端**宣告集，与 web 侧清单无关。
-      #   · 服务端侧需含 djot（2026-11-27 CI 首跑实证补）：e2e-server 的 BUG-33
-      #     （t-cmp.spec.ts:433，djot 外部扫描器 -O2 UB → SIGSEGV 的回归守卫）
-      #     硬编码 POST lang=djot 期望 200——CI 二进制无 djot 时该语言 400，守卫
-      #     首跑即红（93 过 1 红）。Rust 侧同源测试（compute_highlight.rs）有
-      #     is_supported 跳过闸、e2e 侧无——补源树让守卫在 CI 真跑，比照 Rust 侧
-      #     加 skip 更强（high 缺陷回归锚不因 CI 精简集而失活）。djot 有非空
-      #     highlights.scm（assets queries 由 gen-sources 全量再生，与 languages
-      #     输入无关）→ queries.rs 注册生效 → is_supported 真。
-      #   · web 侧**不得**含 sql/c/cpp/go/php：e2e 套件的 ENG-RF-02 断言
-      #     「语言 sql 无 tree-sitter grammar（当前资源清单）→ hljs 兜底」——sql 进
-      #     web 侧清单即翻红；perl 同理（OUT-04），故 web 档维持下方 11 语不动。
-      # 故 fetch 档（17 语）≠ self-build 档（11 语）：setup-grammars 的 languages
-      # 输入同时驱动两者，故此处另起一次 fetch-only 调用补源树（独立 cache key，
-      # 源树缓存不与 11 语档混存）。
-      # **顺序要求**：本次 fetch-only 调用须在下方 11 语 self-build 调用**之前**——
-      # action 的 cache paths 含 apps/web/static/grammars，各 cache entry 均快照
-      # 该目录；web 侧 wasm 的归属方是 11 语档（其 cache key 含 web 语言清单），
-      # 故由它最后落盘，避免 6 语档的陈旧 wasm 快照覆盖新构建（web 语言清单变更时）。
-      - uses: ./.github/actions/setup-grammars
-        with:
-          languages: go,cpp,c,php,sql,djot
-          fetch-only: 'true'
-      # 与原单 e2e job 逐字一致的 11 语言输入（缓存键不变=仍命中）；用例资产理由：
-      # e2e 高亮断言依赖真实 wasm（m1 js / m2 ts+rs / m3 围栏 ts+bash）；
-      # java 供 b-grammar-layers 分层链用例（同源缺失 → CDN 层兜底）的资产来源；
-      # yaml 供 t-hl BUG-37 用例（yaml 外置 scanner 修复后需真 yaml wasm）；
-      # ocaml 供 b-code-outline OUT-05（无 tags.scm 语言的零大纲锚——须 wasm 在场
-      # 走真 parse 路径，缺失会 hljs 兜底使前置锚假红）。
-      # 此档只建 web 侧 wasm（apps/web/static/grammars）——服务端二进制另需上方
-      # 6 语源树档（go/c/cpp/c/php/sql/djot），两档不可合并（ENG-RF-02 锚 sql 不入
-      # web 侧清单，见上）。
+      # 主套件构建所需 11 语（与 e2e 分片高亮断言同一集合）
       - uses: ./.github/actions/setup-grammars
         with:
           languages: javascript,typescript,bash,html,css,json,python,rust,java,yaml,ocaml
-      # svgbob wasm 引擎产物（spec §7，不入库）：与 web job 同 key 缓存命中即跳过
-      # 构建链（省 ~38s）；未命中才走 wasm-bindgen CLI/rust-cache/gen 并在成功后 save。
+      # svgbob wasm 引擎产物（spec §7，不入库）：与 web / e2e-prep-variants 同 key
+      # 缓存命中即跳过构建链，未命中走 wasm-bindgen CLI/rust-cache/gen 并显式 save。
       - uses: actions/cache/restore@v6
         id: svgbob-cache
         with:
@@ -401,15 +375,13 @@ jobs:
             packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm.js
             packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm_bg.wasm
           key: svgbob-wasm-gen-${{ runner.os }}-${{ hashFiles('packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.toml', 'packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.lock', 'packages/vviewer-render-diagram/tools/build-svgbob-wasm.mjs') }}
-      # wasm-bindgen CLI 供给缓存（同 web job：脚本自供给官方预编译二进制，此处仅承载缓存）
       - uses: actions/cache@v6
         if: steps.svgbob-cache.outputs.cache-hit != 'true'
         with:
           path: ~/.cache/svgbob/wasm-bindgen-cli
           key: wasm-bindgen-cli-${{ runner.os }}-${{ hashFiles('packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.toml') }}
-      # dtolnay 工具链无条件装（下方 server cargo build 依赖 stable）；wasm32 target
-      # 同样随它装（缓存命中时多带一个 target 的代价可忽略）
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
@@ -425,119 +397,20 @@ jobs:
             packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm.js
             packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm_bg.wasm
           key: ${{ steps.svgbob-cache.outputs.cache-primary-key }}
-      # 构建变体产物（SC-22/SC-23 构建块降级态 e2e 锚，
-      # docs/superpowers/plans/2026-12-20-about-build-info-degraded-anchor.md）：
-      # 变体先、主构建后——主构建的 kit rmSync(output) + adapter-static rmSync(build)
-      # 会把任何误泄漏到主产物目录的写入清掉，并把共享 static/vv-sw-cleanup.js 与
-      # node_modules/$app/tsconfig.json 写回主值（R2/R3 不再依赖下一次 typecheck 自愈）；
-      # 变体自身产物在 build-variant-* / .svelte-kit-variant-* 不被主构建触碰。
-      # 两变体不可并行（同写 static/queries、static/vv-sw-cleanup.js），脚本内顺序执行。
-      - name: 构建变体产物（SC-22/SC-23 降级态 e2e 锚）
-        run: pnpm --filter web build:e2e:variants
       # b-grammar-layers 用例要求构建期注入 CDN 层 base（mock CDN，不依赖外网）；
-      # 与 spec 内 mock 的路由前缀严格一致（base 同时容纳 manifest.json 与 *.wasm）；
-      # env 内联形态与原单 e2e job 逐字一致（CI prep 不走本地 build:e2e 包装，等值）
+      # 构建期 git 身份固定注入（与本地 build:e2e 同值）让 about 构建块断言恒真。
       - run: pnpm --filter web build
         env:
           VV_GRAMMAR_CDN: https://cdn.grammars.test/grammars/
-          # 构建期 git 身份固定注入（与本地 build:e2e 同值）：CI 浅克隆不带 tag
-          # 引用，tag 行是否在场随环境而变——固定值让关于节构建块的 e2e 断言
-          # （commit / tag 双链接目标）成为恒真断言面。
           VV_BUILD_COMMIT: abc1234
           VV_BUILD_TAG: v9.9.9-e2e
-      # 构建产物注入值核验（主产物 / 两变体）：主产物仍须携带主注入值（变体构建未污染
-      # 主构建的 define 面）；两变体须各呈降级注入形态（no-commit 双无、no-tag 有 commit
-      # 无 tag）——直接反查产物 bundle 里的 define 字面量，比只看目录存在更强。
-      - name: 构建产物注入值核验（主产物 / 两变体）
+      - name: 主构建产物注入值核验
         run: |
           set -euo pipefail
           grep -rqF 'v9.9.9-e2e' apps/web/build/_app/immutable
           grep -rqF 'abc1234' apps/web/build/_app/immutable
           grep -rqF 'v9.9.9-e2e' apps/web/.svelte-kit/output/client/_app/immutable
-          ! grep -rqF 'abc1234' apps/web/build-variant-no-commit/_app/immutable
-          ! grep -rqF 'v9.9.9-e2e' apps/web/build-variant-no-commit/_app/immutable
-          grep -rqF 'abc1234' apps/web/build-variant-no-tag/_app/immutable
-          ! grep -rqF 'v9.9.9-e2e' apps/web/build-variant-no-tag/_app/immutable
-      # server 二进制预编译（分片内零 Rust 编译，spec G §5 前置共享语义）：grammar
-      # 源树全量 1.9GB 不过 artifact——改由 prep 侧一次编译成二进制后下发。编译输入
-      # （server/grammars-manifest.json + assets/queries + 源树）皆在 prep 侧在位
-      # （上方两次 setup-grammars：11 语 fetch+self-build + 6 语 fetch-only 补源树
-      # = 服务端 17 语 partial 构建），源集/profile 与旧单 e2e job 内「serverHarness
-      # 的 cargo build」同 profile（partial 构建，build.rs 语义不变）——故分片零编译
-      # 即等价于旧单 job 面。
-      # 服务端 17 语 = web 侧 11 语 + go/c/cpp/c/php/sql + djot（e2e-server 套件的
-      # 宣告集断言与 BUG-33 回归守卫所需；web 侧刻意不含 sql——ENG-RF-02 锚，见上
-      # 方补源树步的注释）。
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server
-          # 与 rust job 的 cache key 分开（rust job 为 15 语言集，e2e-prep 为 17
-          # 语言集，target 目录不可混存）；key 仍按 Cargo.lock 哈希失效。
-          # key 尾缀 -17langs（2026-11-27）：语言集 16→17 加 djot 必须冷构建——
-          # build.rs 的 rerun-if-changed 是**逐文件**追踪（parser.c/scanner.cc，
-          # server/core/build.rs:167/201），**新增**的 djot 源树路径此前从未被
-          # 追踪，cargo 不会因新路径出现而重跑 build script → 旧缓存 target 的
-          # 二进制永不含 djot（BUG-33 仍 400）。bump key 强制一次冷构建，之后
-          # 按新键常态命中（rust job 的 rust-ci-bust-20261024 同款先例）。
-          key: rust-e2e-server-17langs
-      - run: cargo build --manifest-path server/Cargo.toml
-      # 本次构建实际生效的 compute 语言集（2026-11 口径修订）：服务端注册判据 =
-      # build.rs 已编译（partial 构建跳过无源树条目）∩ queries.rs 已注册（剔除空
-      # highlights 资产）——CI 的服务端二进制是 **17 语 partial 构建**，与全量
-      # manifest（301 语 / 284 条有查询）不等，故 e2e-server 侧的宣告集断言须按
-      # 「本次构建实际生效集」口径断言（此前取全量 manifest 口径：CI 侧因 manifest
-      # 刻意不下发而恒退化为「长度 > 0」，真断言从未执行）。该清单随 artifact 下发，
-      # e2e-server job 经 VV_E2E_COMPUTE_LANGS 消费。
-      - name: 导出本次构建生效的 compute 语言集
-        run: |
-          set -euo pipefail
-          node tools/gen-e2e-compute-langs.mjs --out "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
-          # 写后回读校验：产物内容须与现算一致（防写路径破损/半截文件随 artifact 下发）
-          node tools/gen-e2e-compute-langs.mjs --check "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: e2e-compute-langs
-          path: ${{ runner.temp }}/e2e-compute-langs
-          retention-days: 1
-          if-no-files-found: error
-      # 多源渲染语料不入库（避免上游许可证问题）：经下载脚本按 SOURCES 表拉取各上游
-      # 仓固定 commit 的文件到 apps/web/e2e/fixtures/corpus/<source-id>/（幂等，失败清单记
-      # manifest）；github.token 提升 API 限流（匿名 60 → 1000 req/h）。
-      # plan5 pdf-range 域夹具（linearized PDF，corpus 惯例 binary 不入库）：由库内
-      # 生成器确定性再生（PEP-723 inline 依赖 pikepdf，uv run 免 --with）；缺失时
-      # PDF-RANGE-01/02/03/05/06/07 会 skip（spec existsSync 守卫），此处保证 CI 真跑非 skip。
-      # 语料 + PDF 整体按两脚本哈希缓存（~8.7MB）：restore 命中即跳过 fetch（17s）+
-      # setup-uv（30s+）+ gen（确定性），省 ~50s；显式 save 放在产出面自检之后，保证
-      # 只有通过完整性校验的语料才会入缓存（失败/半截产物不会污染缓存）。
-      - uses: actions/cache/restore@v6
-        id: corpus-cache
-        with:
-          path: apps/web/e2e/fixtures/corpus
-          key: e2e-corpus-${{ runner.os }}-${{ hashFiles('tools/fetch-e2e-corpus.mjs', 'tools/gen-e2e-pdf-linearized.py') }}
-      - if: steps.corpus-cache.outputs.cache-hit != 'true'
-        run: node tools/fetch-e2e-corpus.mjs
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - if: steps.corpus-cache.outputs.cache-hit != 'true'
-        uses: astral-sh/setup-uv@v10.4.1
-      - if: steps.corpus-cache.outputs.cache-hit != 'true'
-        run: uv run tools/gen-e2e-pdf-linearized.py
-      # 产出面自检（与分片侧同一份清单，tools/check-e2e-surfaces.mjs）：prep 侧缺件
-      # 即在上传前红——避免把缺件 artifact 发给 8 个分片再各自红。
-      - name: 仓库树消费面自检（产出面）
-        run: node tools/check-e2e-surfaces.mjs --stage=producer
-      # 语料缓存显式落盘（仅本 run 未命中且完整性校验已过时）；key 与 restore 同一
-      # 表达式经 cache-primary-key 透传，防两处手写漂移。
-      - uses: actions/cache/save@v6
-        if: steps.corpus-cache.outputs.cache-hit != 'true'
-        with:
-          path: apps/web/e2e/fixtures/corpus
-          key: ${{ steps.corpus-cache.outputs.cache-primary-key }}
-      # artifact ①：preview 伺服面——kit 3 vite preview 伺服 .svelte-kit/output/{client,server}
-      #（adapter 部署产物 build/ 非输入）；wasm/引擎产物已随 client 树（build 期 static/ 拷贝）。
-      # include-hidden-files：v4+ 引擎默认排除 dotfiles（output/{client,server}/.vite/manifest.json
-      # 为隐藏件）——review 定损 preview 不读 .vite（只读 output/server/manifest.js），仍传保
-      # artifact=build 产物完整等值
+      # artifact ①：preview 伺服面（kit 3 vite preview 伺服 .svelte-kit/output）
       - uses: actions/upload-artifact@v7
         with:
           name: e2e-web-build
@@ -545,36 +418,68 @@ jobs:
           include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
-      # artifact ②：语料 + PDF 夹具（pdf-linearized 在 corpus 树内一并覆盖）。
-      # include-hidden-files 必需：manifest files 清单含 4 条点开头条目
-      #（markpad-md/.github/PULL_REQUEST_TEMPLATE.md 与 linguist-samples 的
-      # .php/.eslintrc.json/.oxlintrc.json——v4+ 引擎默认排除 dotfiles，漏配即分片
-      # runner 语料缺件、LCD/MRP 批量用例假红，违反分片=现单 job 同面承诺）
-      - uses: actions/upload-artifact@v7
-        with:
-          name: e2e-corpus
-          path: apps/web/e2e/fixtures/corpus
-          include-hidden-files: true
-          retention-days: 1
-          if-no-files-found: error
-      # artifact ③：adapter-static 部署产物（apps/web/build）——「构建产物消费面」：
-      # b-sw-runtime-cache 读 sw.js 与 _app/immutable（产物层断言 + 构建期 env 反查）、
-      # b-ext-bindings 反查构建期 env 镜像域、m5/m6/b-git-panel 以其作 server --web-dist。
-      # plan Review Focus 5 漏盘此类消费面（只盘了 corpus 运行时消费面）→ 分片侧
-      # 目录缺失即 ENOENT/404 整域红。build/ 与 .svelte-kit/output/client 内容高度
-      # 重叠但语义不同（build/ 是部署产物，含 adapter 的 fallback index.html）。
+      # artifact ②：adapter-static 部署产物（apps/web/build）
       - uses: actions/upload-artifact@v7
         with:
           name: e2e-web-static
           path: apps/web/build
-          # include-hidden-files：与 e2e-web-build / e2e-corpus 同款处置（评审 minor：
-          # v4+ 引擎默认排除点开头条目，将来 adapter/PWA 产出点开头文件即静默缺件）
           include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
-      # artifact ③b/③c：构建变体产物（SC-22/SC-23 降级态 e2e 锚）——独立目录、与主产物
-      # 同形（adapter-static 部署产物），b-about-build-info.spec.ts 在 spec 内自起静态
-      # 伺服（listen(0) 临时端口）直读这两份；不进 server --web-dist 面。
+
+  e2e-prep-variants:
+    name: e2e-prep-variants（构建变体产物）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-grammars
+        with:
+          languages: javascript,typescript,bash,html,css,json,python,rust,java,yaml,ocaml
+      - uses: actions/cache/restore@v6
+        id: svgbob-cache
+        with:
+          path: |
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm.js
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm_bg.wasm
+          key: svgbob-wasm-gen-${{ runner.os }}-${{ hashFiles('packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.toml', 'packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.lock', 'packages/vviewer-render-diagram/tools/build-svgbob-wasm.mjs') }}
+      - uses: actions/cache@v6
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/svgbob/wasm-bindgen-cli
+          key: wasm-bindgen-cli-${{ runner.os }}-${{ hashFiles('packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.toml') }}
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
+        with:
+          workspaces: packages/vviewer-render-diagram/tools/svgbob-wasm
+      - if: steps.svgbob-cache.outputs.cache-hit != 'true'
+        run: pnpm gen:svgbob-wasm
+      - uses: actions/cache/save@v6
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm.js
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm_bg.wasm
+          key: ${{ steps.svgbob-cache.outputs.cache-primary-key }}
+      # 构建变体产物（SC-22/SC-23 构建块降级态 e2e 锚）：两变体顺序构建（同写
+      # static/queries、vv-sw-cleanup.js），产物独立目录不与主构建互扰。
+      - name: 构建变体产物（SC-22/SC-23 降级态 e2e 锚）
+        run: pnpm --filter web build:e2e:variants
+      - name: 变体产物注入值核验
+        run: |
+          set -euo pipefail
+          ! grep -rqF 'abc1234' apps/web/build-variant-no-commit/_app/immutable
+          ! grep -rqF 'v9.9.9-e2e' apps/web/build-variant-no-commit/_app/immutable
+          grep -rqF 'abc1234' apps/web/build-variant-no-tag/_app/immutable
+          ! grep -rqF 'v9.9.9-e2e' apps/web/build-variant-no-tag/_app/immutable
+      # artifact ③b/③c：构建变体产物（b-about-build-info.spec.ts 自起静态伺服直读）
       - uses: actions/upload-artifact@v7
         with:
           name: e2e-web-variant-no-commit
@@ -589,14 +494,123 @@ jobs:
           include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
-      # artifact ④：仓库树生成物（「仓库树消费面」）——spec 进程在模块求值期直读的
-      # 生成物（spec F 出库不入库）：@bhxch/vviewer-core barrel 的 generated-extensions
-      # （9 个 spec 顶层 import）、themes.json（t-theme 顶层 readFileSync）、
-      # languages.json（highlight 包 langdetect 静态 JSON import）。
-      # 刻意**不下发** server/grammars-manifest.json 与 assets/queries：二者是 cargo
-      # build.rs 的编译期输入，分片内不编译 Rust——下发而无 grammar 源树会让误触发的
-      # cargo build 静默产出「0 grammar」partial 构建（无声降级），缺件时 build.rs 的
-      # panic（显式指向 pnpm gen:sources）才是正确形态。
+
+  e2e-prep-server:
+    name: e2e-prep-server（server 二进制 + compute 语言集）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      # 服务端二进制档：6 语 fetch-only 源树 + 11 语 self-build（缓存键与旧 e2e-prep
+      # 逐字一致 → 命中）；合起来是服务端 17 语 partial 构建输入。
+      - uses: ./.github/actions/setup-grammars
+        with:
+          languages: go,cpp,c,php,sql,djot
+          fetch-only: 'true'
+      - uses: ./.github/actions/setup-grammars
+        with:
+          languages: javascript,typescript,bash,html,css,json,python,rust,java,yaml,ocaml
+      # server 二进制按输入哈希缓存（~65MB，压缩后更小）：命中即跳过 rust-cache +
+      # cargo build（~36s）。key 覆盖 server 三 crate 源码 + Cargo 清单 + grammar
+      # 生成链脚本/pin/aliases + setup-grammars action；语言集是 workflow 输入（不
+      # 在 hashFiles 内），以 `17langs-v1` 手工后缀承载——改语言集须 bump 后缀
+      # （与 rust-cache 的 rust-e2e-server-17langs 同款纪律）。
+      - uses: actions/cache/restore@v6
+        id: server-bin-cache
+        with:
+          path: server/target/debug/vviewer
+          key: e2e-server-bin-${{ runner.os }}-17langs-v1-${{ hashFiles('server/Cargo.toml', 'server/Cargo.lock', 'server/src/**', 'server/core/**', 'server/storage/**', 'tools/grammar-builder/gen-sources.mjs', 'tools/grammar-builder/build.mjs', 'tools/grammar-builder/helix-pin.json', 'tools/grammar-builder/aliases.json', '.github/actions/setup-grammars/action.yml') }}
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.server-bin-cache.outputs.cache-hit != 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.server-bin-cache.outputs.cache-hit != 'true'
+        with:
+          workspaces: server
+          # 与 rust job 的 cache key 分开（17 语集 vs 15 语集，target 不可混存）。
+          key: rust-e2e-server-17langs
+      - if: steps.server-bin-cache.outputs.cache-hit != 'true'
+        run: cargo build --manifest-path server/Cargo.toml
+      - uses: actions/cache/save@v6
+        if: steps.server-bin-cache.outputs.cache-hit != 'true'
+        with:
+          path: server/target/debug/vviewer
+          key: ${{ steps.server-bin-cache.outputs.cache-primary-key }}
+      # 本次构建实际生效的 compute 语言集（服务端 17 语 partial 构建口径）
+      - name: 导出本次构建生效的 compute 语言集
+        run: |
+          set -euo pipefail
+          node tools/gen-e2e-compute-langs.mjs --out "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
+          node tools/gen-e2e-compute-langs.mjs --check "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-compute-langs
+          path: ${{ runner.temp }}/e2e-compute-langs
+          retention-days: 1
+          if-no-files-found: error
+      # artifact ⑤：预编译 server 二进制（分片零 cargo 编译）
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-server-bin
+          path: server/target/debug/vviewer
+          retention-days: 1
+          if-no-files-found: error
+
+  e2e-prep-corpus:
+    name: e2e-prep-corpus（语料 + PDF 夹具）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
+      # 多源渲染语料 + plan5 pdf-range 夹具（linearized PDF）：按 fetch/gen 两脚本
+      # 哈希整目录缓存（~10MB）。命中跳过 fetch(17s)+setup-uv(34s)+gen；显式 save
+      # 放在完整性自检（manifest 逐条 sha256 + PDF 在位）之后，失败/半截产物不入缓存。
+      - uses: actions/cache/restore@v6
+        id: corpus-cache
+        with:
+          path: apps/web/e2e/fixtures/corpus
+          key: e2e-corpus-${{ runner.os }}-${{ hashFiles('tools/fetch-e2e-corpus.mjs', 'tools/gen-e2e-pdf-linearized.py') }}
+      - if: steps.corpus-cache.outputs.cache-hit != 'true'
+        run: node tools/fetch-e2e-corpus.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - if: steps.corpus-cache.outputs.cache-hit != 'true'
+        uses: astral-sh/setup-uv@v10.4.1
+      - if: steps.corpus-cache.outputs.cache-hit != 'true'
+        run: uv run tools/gen-e2e-pdf-linearized.py
+      - name: 语料完整性自检（manifest 逐条 + PDF 夹具在位）
+        run: node tools/check-e2e-surfaces.mjs --stage=corpus
+      - uses: actions/cache/save@v6
+        if: steps.corpus-cache.outputs.cache-hit != 'true'
+        with:
+          path: apps/web/e2e/fixtures/corpus
+          key: ${{ steps.corpus-cache.outputs.cache-primary-key }}
+      # artifact ②：语料 + PDF 夹具（include-hidden-files 必需：manifest 含点开头条目）
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-corpus
+          path: apps/web/e2e/fixtures/corpus
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: error
+
+  e2e-prep-list:
+    name: e2e-prep-list（用例清单基线 + 仓库树生成物）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      # `--list` 加载全部 spec 模块需要仓库树生成物（generated-extensions.ts /
+      # themes.json / languages.json）——setup-grammars（缓存命中 ~10s）产出。
+      - uses: ./.github/actions/setup-grammars
+        with:
+          languages: javascript,typescript,bash,html,css,json,python,rust,java,yaml,ocaml
       - name: 汇集仓库树生成物（分片进程直读面）
         run: |
           set -euo pipefail
@@ -613,49 +627,52 @@ jobs:
           path: ${{ runner.temp }}/e2e-repo-tree
           retention-days: 1
           if-no-files-found: error
-      # artifact ⑤：预编译 server 二进制（分片零 cargo 编译）——grammar 源树 1.9GB
-      # 不过 artifact，故 prep 侧编译后下发；分片侧 serverHarness 见
-      # VV_SERVER_BIN_PREBUILT=1 即跳过 cargo build 直接 spawn。
-      - uses: actions/upload-artifact@v7
-        with:
-          name: e2e-server-bin
-          path: server/target/debug/vviewer
-          retention-days: 1
-          if-no-files-found: error
-      # artifact ⑥：用例清单基线（spec G §5「用例守恒」锚的自动化）——全量与八分片的
-      # `--list` 计数在 prep 侧一次采齐，断言 Σ(分片)==全量，分片侧逐项比对。
-      # `--list` 会加载全部 spec 文件：任一 spec 模块加载失败（生成物/资产表缺失）
-      # 在此步即确定性报错——把「整文件用例集体 error」挡在用例执行之前。
-      # 9 次 --list（full + 8 片）单次约 2s，串行约 18s；按 4 并发并行采集缩到 ~6s
-      #（xargs -P 4，任何子进程非零退出即整步红）。
-      - name: 采集用例清单基线（全量 + 八分片，断言守恒）
+      # artifact ⑥：用例清单基线（spec G §5「用例守恒」锚的自动化）——主套件全量 +
+      # 八分片与 e2e-server 独立 config 全量 + 二分片一次采齐，守恒 Σ(分片)==全量，
+      # 分片侧逐项比对。主套件 9 次 --list 按 8 并发并行（单次 ~2s）。
+      - name: 采集用例清单基线（主套件 8 分片 + e2e-server 2 分片，断言守恒）
         run: |
           set -euo pipefail
           list_dir="$RUNNER_TEMP/e2e-list"
           mkdir -p "$list_dir"
           export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list"
           export list_dir
-          printf '%s\n' full 1 2 3 4 5 6 7 8 | xargs -P 4 -I@ bash -euo pipefail -c '
+          printf '%s\n' full 1 2 3 4 5 6 7 8 | xargs -P 8 -I@ bash -euo pipefail -c '
             id="$1"
             if [ "$id" = full ]; then
-              out="$list_dir/list-full.txt"; shift 0
-              pnpm --filter web exec playwright test --list > "$out"
+              pnpm --filter web exec playwright test --list > "$list_dir/list-full.txt"
             else
               pnpm --filter web exec playwright test --list --shard="$id/8" > "$list_dir/list-shard-$id.txt"
             fi
           ' _ @
           node tools/e2e-list-guard.mjs baseline "$list_dir"
+          # e2e-server 独立 config（2 分片）：分目录采集，基线另存别文件（防与主套件
+          # list-baseline.json 互覆盖）；check 侧按基线 shardCount=2 校验分母。
+          mkdir -p "$list_dir/server"
+          for s in full 1 2; do
+            if [ "$s" = full ]; then
+              pnpm --filter web exec playwright test --config playwright.server.config.ts --list > "$list_dir/server/list-full.txt"
+            else
+              pnpm --filter web exec playwright test --config playwright.server.config.ts --list --shard=$s/2 > "$list_dir/server/list-shard-$s.txt"
+            fi
+          done
+          node tools/e2e-list-guard.mjs baseline --shards=2 "$list_dir/server"
+          cp "$list_dir/server/list-baseline.json" "$list_dir/list-server-baseline.json"
       - uses: actions/upload-artifact@v7
         with:
           name: e2e-list-baseline
-          path: ${{ runner.temp }}/e2e-list/list-baseline.json
+          path: |
+            ${{ runner.temp }}/e2e-list/list-baseline.json
+            ${{ runner.temp }}/e2e-list/list-server-baseline.json
           retention-days: 1
           if-no-files-found: error
 
   e2e:
     name: e2e（Playwright chromium ${{ matrix.shard }}）
     runs-on: ubuntu-latest
-    needs: [web, e2e-prep]
+    # 只挂 prep 支（不挂 web：lint/typecheck/vitest 不再串行阻塞分片；web 失败仍使
+    # 整次 CI 红）。5 支 prep 并行完成后分片即起跑。
+    needs: [e2e-prep-web, e2e-prep-variants, e2e-prep-server, e2e-prep-corpus, e2e-prep-list]
     env:
       # server 二进制绝对路径（**必须绝对路径**，同 e2e-server job 口径：CI 的 run: 步骤
       # cwd 是仓库根，`pnpm --filter web exec` 进程 cwd 是 apps/web——相对路径两侧解析
@@ -783,16 +800,22 @@ jobs:
           if-no-files-found: ignore
 
   e2e-server:
-    name: e2e-server（服务端模式 Playwright）
+    name: e2e-server（服务端模式 Playwright ${{ matrix.shard }}）
     runs-on: ubuntu-latest
+    # 2026-12-20 拆 2 分片（95 用例单 worker 2.8m + prep 门 ~1m10 + 启动 ~50s 会逼近
+    # 5 分钟上限）：各分片独立 runner 独立 webServer/夹具目录，互不干扰。
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
     # spec §11.1 M12：e2e-server 套件（apps/web/e2e-server/）此前**完全不在 CI 拓扑
     # 内**——18 个 spec / 94 个用例只在本地跑，CI 侧零覆盖。needs 与既有 e2e
     # job 同款（web 门禁 + prep 产物）；构建成本零增量（复用 prep 已下发的 debug
     # 二进制，job 内零 cargo build；额外只多下发一份 compute 语言集清单——见下）。
-    # 用例数以 `playwright test --list` 实测为准（Total: 94 tests in 18 files）；
+    # 用例数以 `playwright test --list` 实测为准（Total: 95 tests in 18 files）；
     # 源码里 `test(` token 出现 101 处（含 test.skip / test.fixme / test.describe
     # 等非用例调用）——两者口径不同，勿混用。
-    needs: [web, e2e-prep]
+    needs: [e2e-prep-web, e2e-prep-server, e2e-prep-list]
     env:
       # **必须绝对路径**（R6 易漏点）：CI 的 run: 步骤 cwd 是仓库根（ci.yml 全文无
       # working-directory），而 `pnpm --filter web exec` 的进程 cwd 是 apps/web
@@ -810,8 +833,10 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: 归一服务端分片名（artifact name 合法化）
+        run: echo "SERVER_SHARD_NAME=$(printf '%s' '${{ matrix.shard }}' | tr '/' '-')" >> "$GITHUB_ENV"
       # 分片共享前置产物（job 内零 setup-grammars/零 build/零语料步/零 cargo 编译）：
-      # 三类「spec 进程消费面」逐一下发，缺一即整文件用例 error（非断言红）——
+      # 四类「spec 进程消费面」逐一下发，缺一即整文件用例 error（非断言红）——
       #   ① e2e-web-build  = preview 伺服面（apps/web/.svelte-kit/output）——
       #      b-grammar-layers-server.spec.ts 自起 vite preview 伺服 :4188，kit 的
       #      preview 读 .svelte-kit/output/server（缺件即 preview_build_missing
@@ -822,6 +847,7 @@ jobs:
       #      job 内零 Rust 编译即等价于 prep 侧 cargo build 面）
       #   ④ e2e-compute-langs = 本次构建实际生效的 compute 语言集（prep 侧按
       #      build.rs/queries.rs 判据算出）——t-cmp 的宣告集断言面
+      #   ⑤ e2e-list-baseline = 用例清单基线（prep-list 采集，含 server config 二分片）
       - uses: actions/download-artifact@v8
         with:
           name: e2e-web-build
@@ -838,6 +864,10 @@ jobs:
         with:
           name: e2e-compute-langs
           path: .temp/e2e-compute-langs
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-list-baseline
+          path: ${{ runner.temp }}/e2e-list
       # artifact 打包可能丢 unix mode 位——显式补可执行位（spawn 直依赖）
       - name: server 二进制可执行位
         run: chmod +x server/target/debug/vviewer
@@ -850,24 +880,17 @@ jobs:
       # CMP-01/2 的期望值退化为 null（真断言从未执行）
       - name: compute 语言集清单在位自检
         run: test -f "$VV_E2E_COMPUTE_LANGS"
-      # 用例清单基线 + 守恒校验（spec G §5「用例守恒」锚在 e2e-server 面的接线，
-      # M33 裁决）：`--list` 会加载全部 spec 文件——生成物/资产表缺失即此步确定性
-      # 报错，把「整 spec 集体 error」挡在用例执行之前。single 态基线退化为
-      # {shardCount:1, total, shards:{solo}}（guard 的平凡恒等仍显式断言）。listDir
-      # 独立为 list-server/（T19 顾虑②：与 e2e-prep 的 e2e-list artifact 目录分离，
-      # 防 list-full.txt 互相覆盖）；基线生命周期在本 job 内（baseline 与 check 同
-      # job 消费），不跨 job 下发 → 零新增 artifact、零新增请求面（fixtures 本地
-      # 伺服，--list 模式不启动 webServer）。check 在实跑前 fail-fast：规格漂移红
-      # 在这里，而非烧完 18 spec 才发现。
-      - name: 用例清单采集与守恒校验（single-config baseline + check）
+      # 分片用例清单采集与守恒校验（spec G §5 锚，2026-12-20 起 e2e-server 拆 2 分片）：
+      # 基线由 e2e-prep-list 一次采齐（list-server-baseline.json，shardCount=2），
+      # 本 step 采本片 `--list --shard=X/2` 与基线逐项比对（check 按基线 shardCount
+      # 校验分母）。`--list` 加载全部 spec 文件——生成物/资产表缺失即确定性报错，
+      # 把「整 spec 集体 error」挡在用例执行之前。
+      - name: 分片用例清单采集与守恒校验（server config 二分片）
         run: |
           set -euo pipefail
-          list_dir="$RUNNER_TEMP/list-server"
-          mkdir -p "$list_dir"
-          export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list"
-          pnpm --filter web exec playwright test --config playwright.server.config.ts --list > "$list_dir/list-full.txt"
-          node tools/e2e-list-guard.mjs baseline --single "$list_dir"
-          node tools/e2e-list-guard.mjs check "$list_dir/list-full.txt" "$list_dir/list-baseline.json" solo
+          export PLAYWRIGHT_BLOB_OUTPUT_DIR="$RUNNER_TEMP/blob-list"
+          pnpm --filter web exec playwright test --config playwright.server.config.ts --list --shard=${{ matrix.shard }} > "$RUNNER_TEMP/list-server-shard.txt"
+          node tools/e2e-list-guard.mjs check "$RUNNER_TEMP/list-server-shard.txt" "$RUNNER_TEMP/e2e-list/list-server-baseline.json" '${{ matrix.shard }}'
       # Playwright 浏览器缓存（chromium ~150MB，按 lockfile 哈希失效；key 与 e2e
       # job 逐字一致）——系统级 apt 依赖不过 artifact，--with-deps 必装
       - uses: actions/cache@v6
@@ -897,7 +920,7 @@ jobs:
       # playwright.server.config.ts 的 webServer 在 CI 下自行启动 vviewer serve
       #（CI 环境变量内置 → reuseExistingServer=false → 本 job 独立实例伺服下载的
       # build/）；二进制路径经 VV_E2E_SERVER_BIN（job 级 env，绝对路径）
-      - run: pnpm --filter web exec playwright test --config playwright.server.config.ts
+      - run: pnpm --filter web exec playwright test --config playwright.server.config.ts --shard=${{ matrix.shard }}
         env:
           PLAYWRIGHT_BLOB_OUTPUT_DIR: ${{ github.workspace }}/apps/web/blob-report
       # blob always 上传（e2e-report 聚合依赖，失败也传供分诊）；硬失败无 blob 时
@@ -905,7 +928,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: blob-report-server
+          name: blob-report-server-${{ env.SERVER_SHARD_NAME }}
           path: apps/web/blob-report
           retention-days: 1
           if-no-files-found: ignore
@@ -930,7 +953,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # 九份 blob（八分片 + e2e-server）合流入一目录（pattern + merge-multiple：v4+
+      # 十份 blob（主套件八分片 + e2e-server 二分片）合流入一目录（pattern + merge-multiple：v4+
       # 能力，release.yml 已有 download-artifact@v8 先例）
       - uses: actions/download-artifact@v8
         with:
@@ -941,7 +964,7 @@ jobs:
       #（playwright lib/runner/index.js:3684）
       - name: 合并分片 blob 报告为 HTML
         # -c merge config 必需（2026-11-27 CI 首跑实证）：blob 来自两个 config 家族
-        # （e2e 八分片 testDir=e2e + e2e-server testDir=e2e-server）→ rootDir 不一致，
+        # （e2e 八分片 testDir=e2e + e2e-server 二分片 testDir=e2e-server）→ rootDir 不一致，
         # merge-reports 硬检拒绝合并（「different test directories」）。-c 传入
         # playwright.merge.config.ts（testDir='.' → rootDir=apps/web）跳过该检查，
         # 两家族用例路径统一相对 apps/web 显示。修法验证：本地同版本探针复现失败
