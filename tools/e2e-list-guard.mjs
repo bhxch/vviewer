@@ -8,9 +8,9 @@
 // 分母从 1768 塌到几百，人工从 CI 日志回查成本极高。
 //
 // 本工具把守恒锚变成两道可执行的门：
-//   ① baseline：e2e-prep 侧采集全量 `--list` 与八分片 `--list` 计数，断言
+//   ① baseline：e2e-prep 侧采集全量 `--list` 与十六分片 `--list` 计数，断言
 //      Σ(分片) == 全量（同 HEAD 的守恒恒等式），落 list-baseline.json 随 artifact 下发；
-//   ② check：每个分片 runner 侧再采一次 `--list --shard=X/8` 计数，与基线中该分片
+//   ② check：每个分片 runner 侧再采一次 `--list --shard=X/16` 计数，与基线中该分片
 //      的期望值逐项比对——`--list` 会**加载全部 spec 文件**，故任一 spec 模块加载失败
 //      （缺 generated-extensions.ts / themes.json 等生成物）在此步即确定性报错，
 //      把「190 个用例集体 error」这类回归挡在用例执行之前。
@@ -22,13 +22,13 @@
 // 用法：
 //   node tools/e2e-list-guard.mjs baseline <listDir>
 //   node tools/e2e-list-guard.mjs baseline --single <listDir>
-//   node tools/e2e-list-guard.mjs check <listFile> <baselineFile> <shard>   # shard 形如 1/8
+//   node tools/e2e-list-guard.mjs check <listFile> <baselineFile> <shard>   # shard 形如 1/16
 //   node tools/e2e-list-guard.mjs check <listFile> <baselineFile> solo      # single-config（e2e-server）
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const SHARD_COUNT = 8;
+export const SHARD_COUNT = 16;
 
 // single-config 模式（playwright.server.config.ts：无分片、单 project）的基线键。
 // check 复用既有 shards[key] 查找通道，solo 与分片键同构，零特判分派。
@@ -41,7 +41,7 @@ export function parseListOutput(text) {
   return { tests: Number(m[1]), files: Number(m[2]) };
 }
 
-/** 归一分片标识（'1/8' → '1'；'solo' 等非分片形态原样返回——single-config 兼容通道）。
+/** 归一分片标识（'1/16' → '1'；'solo' 等非分片形态原样返回——single-config 兼容通道）。
  * expectedCount 缺省为主套件 SHARD_COUNT；check 时取基线文件记录的 shardCount
  * （e2e-server 独立 config 的分片基线可为 2，与主套件 8 互不干扰）。 */
 export function normalizeShard(shard, expectedCount = SHARD_COUNT) {

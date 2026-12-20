@@ -3,7 +3,7 @@
 # 自建，免 emcc；工具链/源树/产物三层缓存）。全量门禁触发链：tag → release.yml →
 # workflow_call 复用 grammar.yml（I2 后其自身无 push 触发器）。
 # E2E 依赖 Playwright 浏览器下载：用 actions/cache 按 lockfile 哈希缓存 ms-playwright 目录。
-# E2E 分片（spec G）：e2e-prep 一次构建/语料/生成物/server 二进制 → 8 分片 artifact 共享
+# E2E 分片（spec G）：e2e-prep 5 支并行 prep 产出 artifact → 16 分片（chromium project）共享
 # （仓库树消费面 + 构建产物 + 预编译二进制三类「spec 进程直读面」均随 artifact 下发，
 # 见 tools/check-e2e-surfaces.mjs 清单）→ e2e-report 聚合 HTML；workers=1 维持
 # （2026-10-14 裁决）。
@@ -16,6 +16,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  # 夜间全量 CI：成功后 e2e-mobile 工作流（workflow_run）复用本 run 的 artifacts 跑
+  # mobile project 全量（PR/推送的 5 分钟 CI 只跑 chromium project）。
+  schedule:
+    - cron: '17 18 * * *'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -600,6 +605,10 @@ jobs:
   e2e-prep-list:
     name: e2e-prep-list（用例清单基线 + 仓库树生成物）
     runs-on: ubuntu-latest
+    # `--list` 的用例集合动态依赖 corpus（b-corpus-code-text 等按 manifest 建用例）——
+    # 不下载语料时全量计数少 96（2026-12-20 CI 实证 2084≠2180）；故挂在 prep-corpus
+    # 之后并直接取同一份 artifact（同时保证基线口径 == 分片实跑口径）。
+    needs: [e2e-prep-corpus]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -611,6 +620,10 @@ jobs:
       - uses: ./.github/actions/setup-grammars
         with:
           languages: javascript,typescript,bash,html,css,json,python,rust,java,yaml,ocaml
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-corpus
+          path: apps/web/e2e/fixtures/corpus
       - name: 汇集仓库树生成物（分片进程直读面）
         run: |
           set -euo pipefail
@@ -630,19 +643,21 @@ jobs:
       # artifact ⑥：用例清单基线（spec G §5「用例守恒」锚的自动化）——主套件全量 +
       # 八分片与 e2e-server 独立 config 全量 + 二分片一次采齐，守恒 Σ(分片)==全量，
       # 分片侧逐项比对。主套件 9 次 --list 按 8 并发并行（单次 ~2s）。
-      - name: 采集用例清单基线（主套件 8 分片 + e2e-server 2 分片，断言守恒）
+      - name: 采集用例清单基线（chromium 主套件 16 分片 + e2e-server 2 分片，断言守恒）
         run: |
           set -euo pipefail
           list_dir="$RUNNER_TEMP/e2e-list"
           mkdir -p "$list_dir"
           export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list"
           export list_dir
-          printf '%s\n' full 1 2 3 4 5 6 7 8 | xargs -P 8 -I@ bash -euo pipefail -c '
+          # 5 分钟 CI 取 chromium project（mobile 移 e2e-mobile 独立工作流）：17 次
+          # --list（full + 16 片）按 8 并发并行。
+          printf '%s\n' full $(seq 1 16) | xargs -P 8 -I@ bash -euo pipefail -c '
             id="$1"
             if [ "$id" = full ]; then
-              pnpm --filter web exec playwright test --list > "$list_dir/list-full.txt"
+              pnpm --filter web exec playwright test --list --project=chromium > "$list_dir/list-full.txt"
             else
-              pnpm --filter web exec playwright test --list --shard="$id/8" > "$list_dir/list-shard-$id.txt"
+              pnpm --filter web exec playwright test --list --project=chromium --shard="$id/16" > "$list_dir/list-shard-$id.txt"
             fi
           ' _ @
           node tools/e2e-list-guard.mjs baseline "$list_dir"
@@ -669,6 +684,8 @@ jobs:
 
   e2e:
     name: e2e（Playwright chromium ${{ matrix.shard }}）
+    # 5 分钟 CI 取 chromium project 全量（16 分片）；mobile project 由
+    # .github/workflows/e2e-mobile.yml 在 push main / 夜间复用本 run 的 artifacts 跑全量。
     runs-on: ubuntu-latest
     # 只挂 prep 支（不挂 web：lint/typecheck/vitest 不再串行阻塞分片；web 失败仍使
     # 整次 CI 红）。5 支 prep 并行完成后分片即起跑。
@@ -684,7 +701,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
+        shard: ['1/16', '2/16', '3/16', '4/16', '5/16', '6/16', '7/16', '8/16', '9/16', '10/16', '11/16', '12/16', '13/16', '14/16', '15/16', '16/16']
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -760,7 +777,7 @@ jobs:
         run: |
           set -euo pipefail
           export PLAYWRIGHT_BLOB_OUTPUT_DIR="$RUNNER_TEMP/blob-list"
-          pnpm --filter web exec playwright test --list --shard=${{ matrix.shard }} > "$RUNNER_TEMP/list-shard.txt"
+          pnpm --filter web exec playwright test --list --project=chromium --shard=${{ matrix.shard }} > "$RUNNER_TEMP/list-shard.txt"
           node tools/e2e-list-guard.mjs check "$RUNNER_TEMP/list-shard.txt" "$RUNNER_TEMP/e2e-list/list-baseline.json" '${{ matrix.shard }}'
       # Playwright 浏览器缓存（chromium ~150MB，按 lockfile 哈希失效；key 与原单
       # e2e job 逐字一致）——系统级 apt 依赖不过 artifact，--with-deps 每分片必装
@@ -768,16 +785,19 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter web exec playwright install --with-deps chromium
+      # 浏览器二进制来自上方 ms-playwright 缓存；不跑 --with-deps（ubuntu-24.04
+      # runner 镜像已带 chromium 运行库；--with-deps 每次 apt 重装 ~20s，2026-12-20
+      # 实测本步 24s → 缓存命中后仅需 ~2s）。
+      - run: pnpm --filter web exec playwright install chromium
       # m6 远程 rg 通道断言依赖 runner 提供 ripgrep（health searchEngine=rg）：新
-      # runner 镜像不再预装（2026-10-14 CI 实证降级 grep），显式安装保通道真实——
+      # runner 镜像不再预装（2026-10-14 CI 实证降级 grep），缺则安装保通道真实——
       # 系统级前置不过 artifact，每分片自装
-      - run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - run: command -v rg >/dev/null || (sudo apt-get update && sudo apt-get install -y ripgrep)
       # playwright.config 的 webServer 在 CI 下自行启动 vite preview（CI 环境变量内置），
       # 每 shard 独立实例伺服下载的 .svelte-kit/output（config 零改动）
       # VV_SERVER_BIN_PREBUILT=1：serverHarness 跳过 cargo build 直 spawn 下发的
       # 预编译二进制（分片内零 Rust 编译）
-      - run: pnpm --filter web exec playwright test --shard=${{ matrix.shard }}
+      - run: pnpm --filter web exec playwright test --project=chromium --shard=${{ matrix.shard }}
         env:
           VV_SERVER_BIN_PREBUILT: '1'
       # blob 每 shard always 上传（e2e-report 聚合依赖，失败也传供分诊）；硬失败无
@@ -897,11 +917,11 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter web exec playwright install --with-deps chromium
+      - run: pnpm --filter web exec playwright install chromium
       # 远程 rg 通道断言依赖 runner 提供 ripgrep（health searchEngine=rg；WSX-04 ③
       # 断言主实例宣告 rg）：新 runner 镜像不再预装（2026-10-14 CI 实证降级 grep），
-      # 显式安装保通道真实——系统级前置不过 artifact，本 job 自装
-      - run: sudo apt-get update && sudo apt-get install -y ripgrep
+      # 缺则安装保通道真实——系统级前置不过 artifact，本 job 自装
+      - run: command -v rg >/dev/null || (sudo apt-get update && sudo apt-get install -y ripgrep)
       # 媒体域夹具的 ffmpeg 供给（b-media-office-viewer / t-media 的 beforeAll 以
       # ffmpeg 生成 HLS/mpegts/flv 夹具）：runner 镜像**不预装 ffmpeg**（ubuntu-latest
       # 镜像说明的 Tools 与 apt 清单里 ffmpeg 零命中，只有 MediaInfo），且 Ubuntu 的
@@ -946,14 +966,14 @@ jobs:
     # IsLegalKeyword 允许 '-'：actions/runner src/Sdk/DTExpressions2/Expressions2/
     # Sdk/ExpressionUtility.cs:137-162；'-' 非 token 边界：Tokens/LexicalAnalyzer.cs
     # :295-315）
-    if: ${{ !cancelled() && needs.e2e.result != 'skipped' && needs.e2e-server.result != 'skipped' }}
+    if: ${{ !cancelled() && failure() && needs.e2e.result != 'skipped' && needs.e2e-server.result != 'skipped' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # 十份 blob（主套件八分片 + e2e-server 二分片）合流入一目录（pattern + merge-multiple：v4+
+      # 十八份 blob（主套件 chromium 16 分片 + e2e-server 二分片）合流入一目录（pattern + merge-multiple：v4+
       # 能力，release.yml 已有 download-artifact@v8 先例）
       - uses: actions/download-artifact@v8
         with:
@@ -964,7 +984,7 @@ jobs:
       #（playwright lib/runner/index.js:3684）
       - name: 合并分片 blob 报告为 HTML
         # -c merge config 必需（2026-11-27 CI 首跑实证）：blob 来自两个 config 家族
-        # （e2e 八分片 testDir=e2e + e2e-server 二分片 testDir=e2e-server）→ rootDir 不一致，
+        # （e2e 十六分片 testDir=e2e + e2e-server 二分片 testDir=e2e-server）→ rootDir 不一致，
         # merge-reports 硬检拒绝合并（「different test directories」）。-c 传入
         # playwright.merge.config.ts（testDir='.' → rootDir=apps/web）跳过该检查，
         # 两家族用例路径统一相对 apps/web 显示。修法验证：本地同版本探针复现失败

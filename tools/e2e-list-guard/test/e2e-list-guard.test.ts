@@ -38,16 +38,16 @@ describe('parseListOutput（playwright --list 输出解析）', () => {
 });
 
 describe('normalizeShard（分片标识归一与分母校验）', () => {
-  it(`合法分片（'1/8'）→ '1'（分母须为 ${SHARD_COUNT}）`, () => {
-    expect(normalizeShard('1/8')).toBe('1');
-    expect(normalizeShard(' 2 / 8 ')).toBe('2');
-    expect(normalizeShard('8/8')).toBe('8');
+  it(`合法分片（'1/16'）→ '1'（分母须为 ${SHARD_COUNT}）`, () => {
+    expect(normalizeShard('1/16')).toBe('1');
+    expect(normalizeShard(' 2 / 16 ')).toBe('2');
+    expect(normalizeShard('16/16')).toBe('16');
   });
 
   it('分母不符 → 抛错（分片拓扑漂移即红）', () => {
     expect(() => normalizeShard('1/3')).toThrow(/分母/);
     expect(() => normalizeShard('1/4')).toThrow(/分母/);
-    expect(() => normalizeShard('1/16')).toThrow(/分母/);
+    expect(() => normalizeShard('1/8')).toThrow(/分母/);
   });
 
   it('自定义分片数（基线 shardCount 透传）：2 分片基线下 1/2 合法、1/8 拒', () => {
@@ -63,8 +63,8 @@ describe('normalizeShard（分片标识归一与分母校验）', () => {
 });
 
 describe('常量', () => {
-  it('SHARD_COUNT = 8（ci.yml 八分片拓扑——变更即须同步 workflow）', () => {
-    expect(SHARD_COUNT).toBe(8);
+  it('SHARD_COUNT = 16（ci.yml chromium 十六分片拓扑——变更即须同步 workflow）', () => {
+    expect(SHARD_COUNT).toBe(16);
   });
 });
 
@@ -99,7 +99,7 @@ describe('single-config 模式（e2e-server 守恒——独立 config 无分片�
     });
   });
 
-  it(`check <list> <baseline> ${SINGLE_SHARD_KEY}：实采与基线一致 → 0（与八分片共用 shards[key] 查找通道）`, () => {
+  it(`check <list> <baseline> ${SINGLE_SHARD_KEY}：实采与基线一致 → 0（与十六分片共用 shards[key] 查找通道）`, () => {
     const baselineFile = writeBaseline({ tests: 94, files: 18 });
     const listFile = path.join(dir, 'list-solo.txt');
     writeFileSync(listFile, SOLO_LIST);
