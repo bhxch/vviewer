@@ -35,7 +35,7 @@
 
 ## 2. 场景清单
 
-公共环境：default 套件（vite preview :4173）；断言面 = 设置中心 DOM（`.vv-settings-center` / `.vv-sc-navitem` / `.vv-sc-section`）、`localStorage.vviewer:settings`、IndexedDB kv 键面；**零外网**（SC-06 的网络字体经 `page.route` 拦截，SC-09 自起本地 release server）。**SC-22/23 例外**：spec 内自起静态伺服（`listen(0)` 临时端口、独立 origin）伺服构建变体产物，不占 4173、不用 `waitAppMounted`（其 `page.goto('/')` 走 baseURL=4173）。
+公共环境：default 套件（vite preview :4173）；断言面 = 设置中心 DOM（`.vv-settings-center` / `.vv-sc-navitem` / `.vv-sc-section`）、`localStorage.vviewer:settings`、IndexedDB kv 键面；**零外网**（SC-06 的网络字体经 `page.route` 拦截，SC-09 自起本地 server，二进制经 `e2eServerBin` 解析）。**SC-22/23 例外**：spec 内自起静态伺服（`listen(0)` 临时端口、独立 origin）伺服构建变体产物，不占 4173、不用 `waitAppMounted`（其 `page.goto('/')` 走 baseURL=4173）。
 
 | 编号 | 前置 | 步骤 | 期望 |
 | --- | --- | --- | --- |
@@ -48,7 +48,7 @@
 | SC-06/2 | 开设置中心 → 字体组 | 改代码字号 16 → 应用 → 存储组清「设置」分类 | ① 清除走确认面板（列明「全部回落默认值」）→ **面板关闭**；② `localStorage.vviewer:settings` 键被删（回落 null）；③ 字号回落 DEFAULTS 13px |
 | SC-07 | `navigator.storage` mock（estimate 递增 / persisted=true）+ `sessionStorage.vv:server-health` 注入 | 开设置中心 → 关于组 | ① health 摘要四行（服务端版本 / 能力 / 搜索引擎 / 数据根）读会话缓存；② 用量行「1.3 MB / 64.7 MB」+ `usageDetails` 细分行（IndexedDB / caches）；③ 持久化状态行「已持久化」；④ 点「刷新」→ 用量递增（1.4 MB）；⑤ 构建信息块（commit 短 hash 链接 GitHub commit 页；HEAD 命中 tag 时 tag 名链 release 页 +「（源码）」链 tree 页）——**e2e 经固定注入恒在场**（构建期注入 `VV_BUILD_COMMIT` / `VV_BUILD_TAG`，见 §4.2；无 git 的普通构建下该块整体不渲染） |
 | SC-08 | 应用挂载完成 | 未开设置中心时查两个 select → 融合菜单「设置」开页 → 主题子菜单切「亮」 | ① 全局无「代码主题」「计算策略」两个 select（两下拉已迁入设置中心）；② 菜单「设置」指向设置中心；③ 亮暗快切保留（与设置中心双写同字段）：`html[data-theme-mode=light]` + 落盘 `themeMode=light` |
-| SC-09 | chromium only；`server/target/release/vviewer` 在位 | 独立 origin（:4183）自起 release server → 预置 SW + 设置 + 伪缓存 → 存储组「恢复出厂…」 | ① 确认面板措辞最强（「此操作不可恢复」）→ 执行 → 面板关闭并重载；② 设置回落默认（localStorage 键被删）；③ 字号回落 13px；④ 伪缓存被清 |
+| SC-09 | chromium only；server 二进制在位（经 `e2eServerBin` 解析：CI 恒在、本地缺件 skip） | 独立 origin（:4183）自起 server → 预置 SW + 设置 + 伪缓存 → 存储组「恢复出厂…」 | ① 确认面板措辞最强（「此操作不可恢复」）→ 执行 → 面板关闭并重载；② 设置回落默认（localStorage 键被删）；③ 字号回落 13px；④ 伪缓存被清 |
 | SC-10 | 真实 kroki.io 全部 abort（环境无关） | 图表组：30 类型模式网格 → 改 host + plantuml→source → 应用 → 打开 plantuml md → 改非法 host → 应用 | ① 模式网格 30 行（注册表全量），行=注册表 id；② plantuml 默认 kroki / graphviz 默认 local；「官方服务器」档仅 officialServer 类型出 option；③ 应用后落盘 `diagrams` 五键全形；④ source 模式文档级生效（无切换钮 + 源码面板展开 + 视图无 img）；⑤ 非法 host 不落盘，输入框立即回落空（读回归位） |
 | SC-11 | 预置 `fonts.codeSize=16` + `diagrams.modes.plantuml=kroki` | 导入只携 `fonts.uiSize` 的文件 → 再导入只携 `diagrams.modes.graphviz` 的文件 | ① 节内单字段覆盖、其余字段保留（`codeSize` 仍 16）；② 字段级 diff 行可见（`fonts.uiSize: 16 → 20`）；③ `modes` **增量合并**（graphviz 新增、plantuml 保留） |
 | SC-12 | 开设置中心 | 草稿两笔变更（暗色 + 代码字号 27）→ 打开期间外部直写 `autoRefresh=false` → 应用 | ① 脏态照常（外部直写不重置草稿）；② 应用后三方共存：草稿变更写入 + 外部字段保留（**整体写回会复活 true**，故断言 false） |
@@ -127,9 +127,9 @@
 | 项 | 值 |
 | --- | --- |
 | 套件 | `apps/web/e2e/b-settings-center.spec.ts`（SC-01~09 + SC-24/26）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21）+ `apps/web/e2e/b-about-build-info.spec.ts`（SC-22/23，spec 内自起静态伺服、临时端口 origin） |
-| project | chromium（桌面 1280）+ mobile（375×667 hasTouch）；**SC-09 限 chromium**（自起独立 origin 实例，且需 release 二进制），其余双 project 跑 |
+| project | chromium（桌面 1280）+ mobile（375×667 hasTouch）；**SC-09 限 chromium**（自起独立 origin 实例，且需 server 二进制在位，经 `e2eServerBin` 解析），其余双 project 跑 |
 | 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`）；**SC-22/23 例外**：spec 内 `node:http` 静态伺服两份构建变体（`listen(0)` 临时端口、独立 origin），不经 4173 |
-| 外网依赖 | **零**（SC-06 的网络字体经 `page.route` 拦截返本地 WOFF2 base64；SC-10 的 kroki.io 全量 abort；SC-09 自起本地 release server :4183；SC-22/23 的 `cdn.grammars.test` 全域 abort） |
+| 外网依赖 | **零**（SC-06 的网络字体经 `page.route` 拦截返本地 WOFF2 base64；SC-10 的 kroki.io 全量 abort；SC-09 自起本地 server :4183；SC-22/23 的 `cdn.grammars.test` 全域 abort） |
 | 用例规模 | 26 个场景（SC-01~09 十条 + SC-10~21 十二条 + SC-22/23 两条 + SC-24/26 两条）× 2 project = 52 个 test；原 22 场景面定向门禁实测 **43 passed / 1 skipped**（唯一的 skip 是 SC-09 的 project 级取舍：mobile 不跑独立 origin 实例）；SC-22/23 本地缺变体产物时 skip（CI 不缺、缺件硬失败），SC-24 / SC-26 均为纯 DOM 断言（无时序面）待补跑 |
 | 装置 | `e2e/settings-center.ts`（开页 / 切组 / 应用 / 关闭）、`e2e/settings-groups.ts`（期望清单 + `data-gid` 序列读取）、`e2e/tabbar-menu.ts`（融合菜单）、`e2e/b-markdown-html-docs-helpers.ts`（`injectDir` / `openTreeFile`，SC-10 注入 md 源）；`b-about-build-info.spec.ts` 内置静态伺服（域特有装置，照 `b-sw-runtime-cache.spec.ts` 的 `startFixture` 形态收窄） |
 | 定向门禁 | `node .temp/e2e-gate/run.mjs --label p3-sc --spec e2e/b-settings-center.spec.ts --spec e2e/b-settings-center-deep.spec.ts --spec e2e/b-about-build-info.spec.ts --no-build`（门禁执行器为本机工具，不入库——`.temp/` 在 `.gitignore`；`--no-build` 时须先备好主产物与两份变体产物 `pnpm --filter web build:e2e:variants`） |
@@ -153,7 +153,7 @@
 1. **组名定位只供 zh locale**：`gotoGroup`（按组名匹配）在 en locale 下失效 → 跨 locale 用例一律用 `data-gid`（本域新增的 `gotoGroupById`）。既有 zh locale 用例沿用 `gotoGroup` 不动。
 2. **`data-gid` 是唯一稳定判别口**：组名（显示串）随 locale 变、`groups` 组表在 `.svelte` 局部常量内 e2e 读不到 → 任何新增的跨 locale 断言都应取 `data-gid`（frontend-conventions §3.3）。
 3. **期望清单是人工同步点**：新增 / 删除 / 换序分组必须同步 `apps/web/e2e/settings-groups.ts`，否则 SC-01 与 SC-20 同时红（这是**设计意图**，不是缺陷）。
-4. **SC-09 的独立 origin**：自起 release server 于 :4183 并用独立临时目录，避免 SW 注销 / 清缓存波及 4173 共享源的并行用例；无 release 二进制时跳过（HL-04/2 先例）。
+4. **SC-09 的独立 origin**：自起 server 于 :4183 并用独立临时目录，避免 SW 注销 / 清缓存波及 4173 共享源的并行用例。**二进制解析（2026-12-20 修 CI 盲区，同 BUG-39 模板）**：经 `e2eServerBin.ts` 统一解析（env `VV_E2E_SERVER_BIN` → 本地 debug/release 按 mtime 取较新），CI 由 e2e job env 指向下发的 debug 产物 → **CI 下缺件直接抛错红**（不再恒 skip），本地缺件仍 skip 并给指引；`waitHealthy` 抬到 180s（debug 冷启动实测 ~40-51s），`test.setTimeout` 抬到 240s。
 5. **本域零产品改动面（2026-11-21，SC-20/21）**：本轮只新增用例与文档，`data-gid` 的产品改动在 Task 19 已落地（commit `8a372e9`）→ 不新增 UI 元素、不改类名（`.vv-*` e2e 锚不动），无需语义清单新登记条目。
 6. **SC-24 的零产品改动面（2026-12-13）**：只新增 e2e 用例与文档行；断言面全在既有 DOM（`.vv-about-row` 的 `aria-label` 属性）→ 不动产品代码、不动目录值。**判据升到「逐字等值」的后果**：zh 目录文案若被改写（如 `settings.about.commitLinkAria` 从「提交 {hash}」改成别的措辞），本用例即红——这是**设计意图**（SC-07 的正则子串判据放过了这类漂移），改文案时须同步本用例的期望串。
 7. **SC-26 的零产品改动面（2026-12-13）**：只新增 e2e 用例与文档行；断言面全在既有 DOM（`target` / `rel` 属性）→ 不动产品代码、不动目录值。**判据分档**：`target` 是单值枚举 → **逐字等值** `'_blank'`；`rel` 是**无序 token 列表** → 用**正则** `/noreferrer/`（追加 `noopener` 或调序与 `'noreferrer'` 语义等价，不该假红；缺 `noreferrer` 必红）。现状三条链的 `rel` 均写作单 token `rel="noreferrer"`（`AboutSection.svelte:205/217/223`）——`noreferrer` 在现代浏览器已隐含 `noopener` 语义（目标页拿不到 `window.opener`）。

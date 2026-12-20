@@ -1,5 +1,5 @@
 import { menuConnectServer } from './tabbar-menu';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { test, expect, type Page } from '@playwright/test';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 import { assertPortFree, stopServer, waitHealthy } from './serverHarness';
+import { SERVER_BIN, SERVER_BIN_INFO } from './e2eServerBin';
 import { setComputePolicy } from './settings-center';
 
 /**
@@ -471,9 +472,37 @@ test('HL-10/3: 远程策略 rs/ts/sh 三语言 POST /api/compute/highlight 对�
   // 硬编码」口径）。
   test.skip(testInfo.project.name !== 'chromium', '自起 --compute 实例仅桌面基准跑（HL-04/2 前例；移动视口连接表单无既有用例背书）');
   const specDir = dirname(fileURLToPath(import.meta.url));
-  const BIN = resolve(specDir, '../../../server/target/release/vviewer');
-  test.skip(!existsSync(BIN), 'release server 未构建（cargo build --release 后可用）');
-  test.setTimeout(180_000);
+  // 二进制解析统一走 ./e2eServerBin（2026-12-20 修 CI 盲区，同 BUG-39 模板）：
+  // CI 由 job env VV_E2E_SERVER_BIN 指向 e2e-prep 下发的 debug 产物，本地回落
+  // debug/release 按 mtime 取较新者——不再硬编码 release（CI 只产 debug → 此前
+  // 该用例在 CI 恒 skip）。CI 下缺件直接抛错红，不许 skip；mobile project 的
+  // skip 保持在二进制守卫之前（CI 下 mobile 维持 skipped 而非 failed）。
+  const BIN = SERVER_BIN;
+  const binHint = `server 二进制 ${BIN}（来源：${SERVER_BIN_INFO.source}；${SERVER_BIN_INFO.reason}）`;
+  if (!existsSync(BIN)) {
+    if (process.env.CI) {
+      throw new Error(
+        `HL-10/3 缺 server 二进制：${binHint}。CI 侧应由 e2e-prep 的 ` +
+          'cargo build --manifest-path server/Cargo.toml 产出 debug 产物，经 artifact ' +
+          'e2e-server-bin 下发到 server/target/debug/vviewer，并由 e2e job 的 ' +
+          'VV_E2E_SERVER_BIN 指向它——缺件即断言面破损，不许 skip。'
+      );
+    }
+    test.skip(
+      true,
+      `server 二进制未构建：${binHint}；cargo build --manifest-path server/Cargo.toml（或 cargo build --release --manifest-path server/Cargo.toml）后可用`
+    );
+  }
+  try {
+    accessSync(BIN, fsConstants.X_OK);
+  } catch {
+    throw new Error(`HL-10/3 的 server 二进制无执行位：${binHint}；chmod +x 或重新 cargo build 后重试`);
+  }
+  // debug 二进制冷启动实测 ~40-51s（BUG-39 同口径）；释放后 --compute 高亮三语言另需时间
+  test.setTimeout(300_000);
+  console.debug(
+    `[HL-10/3] 选中 ${binHint}，mtime=${SERVER_BIN_INFO.mtimeMs === null ? 'n/a' : new Date(SERVER_BIN_INFO.mtimeMs).toISOString()}`
+  );
   const highlightPosts: string[] = [];
   page.on('request', (r) => {
     if (r.method() === 'POST' && r.url().includes('/api/compute/highlight')) highlightPosts.push(r.url());
@@ -491,7 +520,7 @@ test('HL-10/3: 远程策略 rs/ts/sh 三语言 POST /api/compute/highlight 对�
     { stdio: 'ignore' }
   );
   try {
-    await waitHealthy(BASE);
+    await waitHealthy(BASE, 180_000);
     // 同源连接（页面即该实例伺服，无 token）：server store 树出现即连接完成
     await page.goto(`${BASE}/`);
     await menuConnectServer(page);

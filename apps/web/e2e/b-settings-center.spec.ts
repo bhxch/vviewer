@@ -1,11 +1,12 @@
 import { MENU_POP, openMenu, openSubmenu } from './tabbar-menu';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { test, expect, type Page } from '@playwright/test';
 import { assertPortFree, stopServer, waitHealthy } from './serverHarness';
+import { SERVER_BIN, SERVER_BIN_INFO } from './e2eServerBin';
 import { WOFF2_B64 } from './font-fixture';
 import {
   applySettings,
@@ -581,9 +582,37 @@ test.describe('b-settings-center 统一设置中心', () => {
   test('SC-09 恢复出厂：全分类+缓存清空+SW 注销+重载回落全新会话', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'chromium', '自起独立 origin 实例仅桌面基准（HL-04/2 前例）');
     const specDir = dirname(fileURLToPath(import.meta.url));
-    const BIN = resolve(specDir, '../../../server/target/release/vviewer');
-    test.skip(!existsSync(BIN), 'release server 未构建（cargo build --release 后可用）');
-    test.setTimeout(120_000);
+    // 二进制解析统一走 ./e2eServerBin（2026-12-20 修 CI 盲区，同 BUG-39 模板）：
+    // CI 由 job env VV_E2E_SERVER_BIN 指向 e2e-prep 下发的 debug 产物，本地回落
+    // debug/release 按 mtime 取较新者——不再硬编码 release（CI 只产 debug → 此前
+    // 该用例在 CI 恒 skip）。CI 下缺件直接抛错红，不许 skip；mobile project 的
+    // skip 保持在二进制守卫之前（CI 下 mobile 维持 skipped 而非 failed）。
+    const BIN = SERVER_BIN;
+    const binHint = `server 二进制 ${BIN}（来源：${SERVER_BIN_INFO.source}；${SERVER_BIN_INFO.reason}）`;
+    if (!existsSync(BIN)) {
+      if (process.env.CI) {
+        throw new Error(
+          `SC-09 缺 server 二进制：${binHint}。CI 侧应由 e2e-prep 的 ` +
+            'cargo build --manifest-path server/Cargo.toml 产出 debug 产物，经 artifact ' +
+            'e2e-server-bin 下发到 server/target/debug/vviewer，并由 e2e job 的 ' +
+            'VV_E2E_SERVER_BIN 指向它——缺件即断言面破损，不许 skip。'
+        );
+      }
+      test.skip(
+        true,
+        `server 二进制未构建：${binHint}；cargo build --manifest-path server/Cargo.toml（或 cargo build --release --manifest-path server/Cargo.toml）后可用`
+      );
+    }
+    try {
+      accessSync(BIN, fsConstants.X_OK);
+    } catch {
+      throw new Error(`SC-09 的 server 二进制无执行位：${binHint}；chmod +x 或重新 cargo build 后重试`);
+    }
+    // debug 二进制冷启动实测 ~40-51s（BUG-39 同口径）
+    test.setTimeout(240_000);
+    console.debug(
+      `[SC-09] 选中 ${binHint}，mtime=${SERVER_BIN_INFO.mtimeMs === null ? 'n/a' : new Date(SERVER_BIN_INFO.mtimeMs).toISOString()}`
+    );
 
     const root = mkdtempSync(join(tmpdir(), 'sc-factory-'));
     writeFileSync(join(root, 'note.md'), '# factory\n');
@@ -595,7 +624,7 @@ test.describe('b-settings-center 统一设置中心', () => {
       { stdio: 'ignore' }
     );
     try {
-      await waitHealthy(BASE);
+      await waitHealthy(BASE, 180_000);
       await page.goto(`${BASE}/`);
       await expect(page.locator('.vv-tabbar')).toBeVisible();
 

@@ -113,6 +113,8 @@ grammar wasm 资产不入库、构建期生成：测试前必须先执行 `pnpm 
 
 `vviewer serve --root .temp/e2e-data --web-dist apps/web/build --port 8391 --compute`；`/api/health` 应返回 `capabilities=["file-server","compute"]`。证据根目录：`.temp/e2e-data/`（数据）、`.temp/e2e-artifacts/code-highlight-degrade/`（本域 16 张截图，报告 §3.1）。
 
+**HL-10/3 的实例形态（2026-12-20 修 CI 盲区）**：用例内自起同源 `--compute` 实例（`t-hl.spec.ts`，:4181，`page.goto(BASE)` 同源连接，无需 `--token`/`--cors-origin`）。二进制经 `e2eServerBin.ts` 统一解析（env `VV_E2E_SERVER_BIN` → 本地 debug/release 按 mtime 取较新），CI 由 e2e job env 指向下发的 debug 产物 → **CI 下缺件直接抛错红**（不再恒 skip），本地缺件仍 skip 并给指引；`waitHealthy` 抬到 180s（debug 冷启动实测 ~40-51s），`test.setTimeout` 抬到 300s。
+
 ### 4.3 数据清单
 
 基础数据集位于 `.temp/e2e-data/`（报告 §2.3）；本域场景另造样例位于 `.temp/e2e-data/domain-code-highlight-degrade/`（报告 §2.3 末段：「25MB 文本、3MB 长文本×2、1.9MB JS、多语言中文编码件、shebang 无扩展名文件」等，均经 file(1) 等独立验证为合法格式）。报告未记录具体生成命令，重建时按下列规格核对。
