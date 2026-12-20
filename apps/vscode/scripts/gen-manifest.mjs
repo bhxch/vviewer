@@ -11,7 +11,7 @@
 // - `version` 必填且合法 semver（validation.js:64-70）。
 // - `engines.vscode` 与 `devDependencies['@types/vscode']` 按 major.minor 比大小
 //   （validation.js:100-137）——devDep 须钉与 `engines.vscode` **同 minor**
-//   （如 `~1.146.0`）；钉到更高的 minor 即抛「greater than engines.vscode」。
+//   （如 `~1.150.0`）；钉到更高的 minor 即抛「greater than engines.vscode」。
 // - `main` 重写为 `./extension.js`（源口径 `./dist/extension.js` 在打包根下会指向
 //   不存在的 `dist/dist/extension.js` → 404）。
 // - `contributes.customEditors` 必留（vsce 的隐式激活事件来源，package.js:1014-1021）。
