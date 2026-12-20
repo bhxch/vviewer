@@ -1,8 +1,8 @@
 # mobile project 全量 e2e（2026-12-20 与 5 分钟 CI 解耦）：
-# 主 CI（ci.yml）只跑 chromium project 的 16 分片（≤5m 门）；mobile project 全量
-# 1090 用例的工作量 ~同量级，由本工作流在 push main / 夜间 schedule 的 CI 成功后
-# 经 workflow_run 触发，**直接复用上游 CI run 的 artifacts**（不重复构建）。
-# PR 的 CI 不触发本工作流（条件限定 head_branch=main 且 event ∈ push|schedule）。
+# 主 CI（ci.yml）只跑 chromium project 的 14 分片（≤5m 门）；mobile project 全量
+# 1090 用例的工作量 ~同量级，由本工作流在夜间 schedule / 手动 dispatch 的 CI 成功
+# 后经 workflow_run 触发，**直接复用上游 CI run 的 artifacts**（不重复构建）。
+# push/PR 的 CI 不触发本工作流（条件限定 head_branch=main 且 event ∈ schedule|workflow_dispatch）。
 name: e2e-mobile（mobile project 全量）
 
 on:
@@ -25,7 +25,10 @@ env:
 jobs:
   mobile-list:
     name: e2e-mobile-list（mobile 用例清单基线）
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule') }}
+    # 仅夜间 schedule / 手动 workflow_dispatch 的 CI run 成功后触发（push main 不触发：
+    # 8 个 mobile 分片会与紧随其后的 push CI 争抢 GitHub 20 并发槽位，实测把 CI
+    # 拖到 6m30；覆盖由夜间全量 + 手动 dispatch 承担）。
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -75,7 +78,10 @@ jobs:
 
   mobile:
     name: e2e-mobile（Playwright mobile ${{ matrix.shard }}）
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule') }}
+    # 仅夜间 schedule / 手动 workflow_dispatch 的 CI run 成功后触发（push main 不触发：
+    # 8 个 mobile 分片会与紧随其后的 push CI 争抢 GitHub 20 并发槽位，实测把 CI
+    # 拖到 6m30；覆盖由夜间全量 + 手动 dispatch 承担）。
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') }}
     needs: [mobile-list]
     runs-on: ubuntu-latest
     strategy:

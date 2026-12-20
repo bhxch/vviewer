@@ -3,7 +3,7 @@
 # 自建，免 emcc；工具链/源树/产物三层缓存）。全量门禁触发链：tag → release.yml →
 # workflow_call 复用 grammar.yml（I2 后其自身无 push 触发器）。
 # E2E 依赖 Playwright 浏览器下载：用 actions/cache 按 lockfile 哈希缓存 ms-playwright 目录。
-# E2E 分片（spec G）：e2e-prep 5 支并行 prep 产出 artifact → 16 分片（chromium project）共享
+# E2E 分片（spec G）：e2e-prep 5 支并行 prep 产出 artifact → 14 分片（chromium project）共享
 # （仓库树消费面 + 构建产物 + 预编译二进制三类「spec 进程直读面」均随 artifact 下发，
 # 见 tools/check-e2e-surfaces.mjs 清单）→ e2e-report 聚合 HTML；workers=1 维持
 # （2026-10-14 裁决）。
@@ -646,7 +646,7 @@ jobs:
       # artifact ⑥：用例清单基线（spec G §5「用例守恒」锚的自动化）——主套件全量 +
       # 八分片与 e2e-server 独立 config 全量 + 二分片一次采齐，守恒 Σ(分片)==全量，
       # 分片侧逐项比对。主套件 9 次 --list 按 8 并发并行（单次 ~2s）。
-      - name: 采集用例清单基线（chromium 主套件 16 分片 + e2e-server 2 分片，断言守恒）
+      - name: 采集用例清单基线（chromium 主套件 14 分片 + e2e-server 2 分片，断言守恒）
         run: |
           set -euo pipefail
           list_dir="$RUNNER_TEMP/e2e-list"
@@ -654,7 +654,8 @@ jobs:
           export list_dir
           # 5 分钟 CI 取 chromium project（mobile 移 e2e-mobile 独立工作流）。
           # 分片按**均衡计划**而非 Playwright --shard：内置 shard 按文件数均分，112 文件
-          # 实测 16 片为 19..115 用例（1.7× 不均）；e2e-shard-plan 先按全量 --list 的
+          # 实测 16 片为 19..115 用例（1.7× 不均）；14 片（14+2 server+3 其它 job
+          # = 19 ≤ GitHub 20 并发上限，16 片会超限排队的实测教训）；e2e-shard-plan 先按全量 --list 的
           # 每文件用例数估权（×1.5s）做 LPT 装箱；带 tools/e2e-shard-weights.json（本地
           # chromium 实测时长，排除沙箱环境失败项）时用实测权 → 除单文件大块 b-md-corpus-markpad
           # 外的 bucket 权重差 <3%，分片侧直接按
@@ -662,8 +663,8 @@ jobs:
           # 会写/清 report-chromium-XX.zip，共享目录并行竞态实证 ENOENT）。
           PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-full" \
             pnpm --filter web exec playwright test --list --project=chromium > "$list_dir/list-full.txt"
-          node tools/e2e-shard-plan.mjs plan --shards=16 --weights=tools/e2e-shard-weights.json --list="$list_dir/list-full.txt" --out "$list_dir/shard-plan.json"
-          printf '%s\n' $(seq 1 16) | xargs -P 8 -I@SHARD@ bash -euo pipefail -c '
+          node tools/e2e-shard-plan.mjs plan --shards=14 --weights=tools/e2e-shard-weights.json --list="$list_dir/list-full.txt" --out "$list_dir/shard-plan.json"
+          printf '%s\n' $(seq 1 14) | xargs -P 8 -I@SHARD@ bash -euo pipefail -c '
             id="$1"
             export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list-$id"
             mapfile -t files < <(node tools/e2e-shard-plan.mjs files "$list_dir/shard-plan.json" "$id")
@@ -694,8 +695,8 @@ jobs:
 
   e2e:
     name: e2e（Playwright chromium ${{ matrix.shard }}）
-    # 5 分钟 CI 取 chromium project 全量（16 分片）；mobile project 由
-    # .github/workflows/e2e-mobile.yml 在 push main / 夜间复用本 run 的 artifacts 跑全量。
+    # 5 分钟 CI 取 chromium project 全量（14 分片）；mobile project 由
+    # .github/workflows/e2e-mobile.yml 在夜间/手动 run 复用本 run 的 artifacts 跑全量。
     runs-on: ubuntu-latest
     # 只挂 prep 支（不挂 web：lint/typecheck/vitest 不再串行阻塞分片；web 失败仍使
     # 整次 CI 红）。5 支 prep 并行完成后分片即起跑。
@@ -711,7 +712,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/16', '2/16', '3/16', '4/16', '5/16', '6/16', '7/16', '8/16', '9/16', '10/16', '11/16', '12/16', '13/16', '14/16', '15/16', '16/16']
+        shard: ['1/14', '2/14', '3/14', '4/14', '5/14', '6/14', '7/14', '8/14', '9/14', '10/14', '11/14', '12/14', '13/14', '14/14']
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -1012,7 +1013,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # 十八份 blob（主套件 chromium 16 分片 + e2e-server 二分片）合流入一目录（pattern + merge-multiple：v4+
+      # 十六份 blob（主套件 chromium 14 分片 + e2e-server 二分片）合流入一目录（pattern + merge-multiple：v4+
       # 能力，release.yml 已有 download-artifact@v8 先例）
       - uses: actions/download-artifact@v8
         with:
@@ -1023,7 +1024,7 @@ jobs:
       #（playwright lib/runner/index.js:3684）
       - name: 合并分片 blob 报告为 HTML
         # -c merge config 必需（2026-11-27 CI 首跑实证）：blob 来自两个 config 家族
-        # （e2e 十六分片 testDir=e2e + e2e-server 二分片 testDir=e2e-server）→ rootDir 不一致，
+        # （e2e 十四分片 testDir=e2e + e2e-server 二分片 testDir=e2e-server）→ rootDir 不一致，
         # merge-reports 硬检拒绝合并（「different test directories」）。-c 传入
         # playwright.merge.config.ts（testDir='.' → rootDir=apps/web）跳过该检查，
         # 两家族用例路径统一相对 apps/web 显示。修法验证：本地同版本探针复现失败

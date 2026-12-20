@@ -74,11 +74,12 @@ let computeServer: ChildProcess | null = null;
 let computeSameServer: ChildProcess | null = null;
 let norgServer: ChildProcess | null = null;
 
-/** PATH 剔除 rg 所在目录（probe_rg 按 PATH 逐目录探测可执行 rg） */
+/** PATH 剔除 rg/grep 所在目录（服务端探测链 rg → grep：仅剔除 rg 时 /usr/bin 仍有
+ *  grep → 回退 Grep 引擎 200；须同时剔除 grep 才能触达「双缺 → 501」分支） */
 function pathWithoutRg(): string {
   const dirs = (process.env.PATH ?? '').split(':').filter((d) => d !== '');
-  const kept = dirs.filter((d) => !existsSync(join(d, 'rg')));
-  return kept.length > 0 ? kept.join(':') : '/usr/bin:/bin';
+  const kept = dirs.filter((d) => !existsSync(join(d, 'rg')) && !existsSync(join(d, 'grep')));
+  return kept.length > 0 ? kept.join(':') : '/nonexistent';
 }
 
 test.beforeAll(async () => {
