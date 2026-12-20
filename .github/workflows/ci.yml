@@ -310,6 +310,15 @@ jobs:
         run: worker-build --release
       - name: 体积门禁（wasm+js 产物 <5MB）
         run: node tools/worker-budget.mjs
+      # ③ workerd 集成测试（wasm 绑定面，2026-12-20）：在真实 workerd 上跑
+      #    server/worker/tests/workerd-it.test.mjs——覆盖 host 单测够不到的
+      #    wasm 专属面（401/416/405/404 响应构造、assets.fetch 与 index.html
+      #    重建、file 流式 ReadableStream 直通、mounts/kroki 的 Content-Length
+      #    先拒 + 流式累计闸 + serde 400、query_tree 解析与两端行为对齐）。
+      #    测试脚本自带 mock 上游（WebDAV/kroki）与 workerd 配置装配；workerd
+      #    由脚本经 npx 按钉定版本取用（无需改 lockfile / 新增缓存面）。
+      - name: workerd 集成测试（wasm 绑定面）
+        run: node --test server/worker/tests/workerd-it.test.mjs
 
   e2e-prep:
     name: e2e-prep（构建 + 语料 + 生成物 + server 二进制，供分片共享）
