@@ -656,12 +656,12 @@ jobs:
           PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-full" \
             pnpm --filter web exec playwright test --list --project=chromium > "$list_dir/list-full.txt"
           node tools/e2e-shard-plan.mjs plan --shards=16 --list="$list_dir/list-full.txt" --out "$list_dir/shard-plan.json"
-          printf '%s\n' $(seq 1 16) | xargs -P 8 -I@ bash -euo pipefail -c '
+          printf '%s\n' $(seq 1 16) | xargs -P 8 -I@SHARD@ bash -euo pipefail -c '
             id="$1"
             export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list-$id"
             mapfile -t files < <(node tools/e2e-shard-plan.mjs files "$list_dir/shard-plan.json" "$id")
             pnpm --filter web exec playwright test --list --project=chromium "${files[@]}" > "$list_dir/list-shard-$id.txt"
-          ' _ @
+          ' _ @SHARD@
           node tools/e2e-list-guard.mjs baseline "$list_dir"
           # e2e-server 独立 config（2 分片）：分目录采集，基线另存别文件（防与主套件
           # list-baseline.json 互覆盖）；check 侧按基线 shardCount=2 校验分母。
