@@ -460,7 +460,7 @@ test('HL-10/3: 远程策略 rs/ts/sh 三语言 POST /api/compute/highlight 对�
   page
 }, testInfo) => {
   // 前端套件 :4173 为 vite preview 纯 web 形态，无 --compute 实例可连，远程对照此前
-  // 不可执行。转正（2026-10-16，Wave 2）：用例内自起 release server --compute 同源
+  // 不可执行。转正（2026-10-16，Wave 2）：用例内自起 server --compute 同源
   // 实例（:4181，非常驻，起停拓扑照 e2e-server/b-compute-global-search-server.spec.ts
   // 的 :4180 同源辅助实例模式 + serverHarness 的 waitHealthy/stopServer）；服务端
   // compute 已对齐 301 语言（server/src/compute/queries.rs:288 断言 301），rs/ts/sh

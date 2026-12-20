@@ -40,7 +40,7 @@ import { readSettingsGroupIds, SETTINGS_GROUP_IDS } from './settings-groups';
  *   且不带 Referer（缺 rel → 来源页 URL 泄漏给 github + opener 可回访本页）
  * - SC-08 常驻条精简回归：代码主题/计算策略两下拉迁出、⋯ 菜单「设置」指向设置中心、
  *   亮暗快切保留（双写同字段）
- * - SC-09 恢复出厂（**本文件最后**；且跑在独立 origin——spawn release server :4183，
+ * - SC-09 恢复出厂（**本文件最后**；且跑在独立 origin——spawn server :4183（二进制经 e2eServerBin），
  *   chromium-only，无二进制跳过）：SW 注销+清缓存会破坏共享源后续用例，独立
  *   origin 是「顺序保证」的强化形态（plan 裁决预留），文件内仍置最后双保险。
  */
@@ -575,10 +575,10 @@ test.describe('b-settings-center 统一设置中心', () => {
     }
   });
 
-  // 恢复出厂（spec §2.2 最高危动作）：**本文件最后** + 独立 origin（spawn release
-  // server :4183）——SW 注销与清缓存只作用于该源，不波及 4173 共享源的并行用例
-  //（计划裁决预留「放最后或独立 project 顺序保证」的强化形态：origin 隔离彻底，
-  // 文件内置底仍保留）。无 release 二进制时跳过（t-hl HL-04/2 前例）。
+  // 恢复出厂（spec §2.2 最高危动作）：**本文件最后** + 独立 origin（spawn server
+  // :4183，二进制经 e2eServerBin 解析）——SW 注销与清缓存只作用于该源，不波及
+  // 4173 共享源的并行用例（计划裁决预留「放最后或独立 project 顺序保证」的强化
+  // 形态：origin 隔离彻底，文件内置底仍保留）。CI 缺件硬失败、本地缺件跳过。
   test('SC-09 恢复出厂：全分类+缓存清空+SW 注销+重载回落全新会话', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'chromium', '自起独立 origin 实例仅桌面基准（HL-04/2 前例）');
     const specDir = dirname(fileURLToPath(import.meta.url));
