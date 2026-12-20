@@ -11,7 +11,7 @@
 //! 不经手；进到本层的非 /api/* 请求即资产缺失（not_found_handling="none"）——
 //! C1 前科纪律按扩展名分流（[`crate::http::is_asset_path`]）。
 //!
-//! 判定面（资产面 → 鉴权门 → 路由匹配、file Range 编排、资产缺失分流）的完整
+//! 判定面（资产面 → 路径匹配 → 鉴权门 → 方法匹配、file Range 编排、资产缺失分流）的完整
 //! 决策在 host 可测的 [`crate::route`]；本模块只抽取请求输入、按
 //! [`DispatchDecision`] 执行 handler 与响应构造。
 

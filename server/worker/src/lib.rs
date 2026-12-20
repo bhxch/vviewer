@@ -42,9 +42,10 @@ pub mod http;
 mod kroki;
 /// VV_MOUNTS env JSON 解析（纯函数，native 单测覆盖）。
 pub mod mounts;
-/// 路由分发决策纯函数面（host 恒编译、native 单测覆盖）：资产面 → 鉴权门 →
-/// 路由匹配、file Range 编排与资产缺失分流的完整决策从 wasm 门控的 dispatch
-/// 抽出，dispatch 只按决策执行 handler/响应构造。
+/// 路由分发决策纯函数面（host 恒编译、native 单测覆盖）：资产面 → 路径匹配 →
+/// 鉴权门 → 方法匹配、file Range 编排与资产缺失分流的完整决策从 wasm 门控的
+/// dispatch 抽出，dispatch 只按决策执行 handler/响应构造。行为对齐 native
+/// axum（2026-12-20）：未匹配 /api/* 404 不经鉴权；错误方法 405 + allow 头。
 pub mod route;
 /// CoreResponse → worker Response 映射（native 适配层 adapt.rs 的对应物）。
 #[cfg(target_family = "wasm")]
