@@ -402,6 +402,31 @@ wrangler secret put VV_TOKEN
   剥前缀（无剥前缀代理的 /api 面形态），资产面不支持该形态——勿混用。
 - Pages（`/<repo>/` 子路径）是 Pages 平台原生挂载，与 worker 形态互不适用。
 
+### 路由语义与 workerd 本地集成测试（2026-12-20）
+
+**路由/错误面语义对齐 native axum**（两端行为差异裁决，commit `ab343d3`）：
+- 未匹配任何已挂路由的 `/api/*` 路径 → fallback 404 `{"error":"not found"}`，
+  **不经鉴权**（native `api_not_found` 在 `auth_mw` 之外；无头也 404）；
+- 已挂路径（health/tree/file/mounts/mounts/{index}/kroki）先过鉴权门（health
+  公开、OPTIONS 预检豁免），再方法匹配——错误方法 → **405 + allow 头**
+  （`GET,HEAD` / `POST,GET,HEAD` / `DELETE` / `POST`，axum 逐字同序）+ 空体；
+  保护路径上无头 401 先于 405；
+- `/api/mounts/{index}` 为单段模板（空段、多段、尾斜杠 → 404）；
+- `query_tree` root 非数字 → 400 `{"error":"invalid root query parameter"}`。
+
+**workerd 集成测试**（wasm 绑定面，host 单测够不到的响应构造 / binding 面）：
+
+```bash
+cd server/worker && worker-build --release      # 产出 server/worker/build/
+node --test server/worker/tests/workerd-it.test.mjs
+```
+
+脚本自带 WebDAV/kroki mock 上游与 workerd 配置装配（ASSETS binding 为最小替身
+worker），覆盖 401/416/405/404 响应构造、头读取面、assets.fetch 与 index.html
+重建、file 流式直通、mounts/kroki body 闸与 serde 400、query_tree 解析。
+workerd 取用序：env `VV_WORKERD_BIN` → PATH 上的 `workerd` → `npx --yes
+workerd@1.20261216.1`。CI `worker-wasm` job 在 worker-build 后跑该测试。
+
 ### 资产纪律（C1 SPA-fallback 前科）
 
 `wrangler.toml` 的 assets binding：命中资产平台直出（worker 不经手）；缺失路径
