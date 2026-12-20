@@ -283,6 +283,15 @@ describe('CRUD 与门禁', () => {
     nowSpy.mockRestore();
     expect((await listFontRecords()).map((r) => r.id)).toEqual([a.id, b.id]);
   });
+
+  it('同毫秒连续添加：addedAt 单调抬升，入库序不随随机主键漂移', async () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    const a = await addFontFromFile(fileOf([1], 'Alpha.ttf'));
+    const b = await addFontFromFile(fileOf([2], 'Beta.ttf'));
+    nowSpy.mockRestore();
+    expect(b.addedAt).toBe(a.addedAt + 1);
+    expect((await listFontRecords()).map((r) => r.name)).toEqual(['Alpha', 'Beta']);
+  });
 });
 
 describe('启停与 document.fonts 交互', () => {

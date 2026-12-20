@@ -99,6 +99,14 @@ export function normalizeFontRecord(rec: FontRecord): FontRecord {
   return next;
 }
 
+/** 下一记录的入库序时间戳：与已有记录同毫秒并列时抬到 max+1，保证 addedAt 严格递
+ * 增（IndexedDB 主键为随机 id，getAll 按键序；并列时 sort 保留键序 → 列表序不定）。 */
+function nextAddedAt(records: readonly FontRecord[]): number {
+  let max = 0;
+  for (const r of records) if (r.addedAt > max) max = r.addedAt;
+  return Math.max(Date.now(), max + 1);
+}
+
 /** 全量列表（addedAt 升序 = 入库序，管理列表展示序）。 */
 export async function listFontRecords(): Promise<FontRecord[]> {
   const d = await db();
@@ -266,7 +274,8 @@ async function addFromBuffer(
   if (name.includes(',')) {
     throw new Error(t('errors.fonts.nameComma', { name }));
   }
-  if ((await listFontRecords()).some((r) => r.name === name)) {
+  const existing = await listFontRecords();
+  if (existing.some((r) => r.name === name)) {
     throw new Error(t('errors.fonts.nameExists', { name }));
   }
   if (buf.byteLength > MAX_FONT_BYTES) {
@@ -280,7 +289,7 @@ async function addFromBuffer(
     data: buf,
     size: buf.byteLength,
     enabled: true,
-    addedAt: Date.now()
+    addedAt: nextAddedAt(existing)
   };
   if (meta.url !== undefined) rec.url = meta.url;
   const face = await ensureFontFace(rec); // 先验证后入库：非字体内容不落库（错误态可重试）
@@ -390,7 +399,8 @@ export async function addCssFont(cssUrl: string, name: string, sourceLabel?: str
   if (trimmed.includes(',')) {
     throw new Error(t('errors.fonts.nameComma', { name: trimmed }));
   }
-  if ((await listFontRecords()).some((r) => r.name === trimmed)) {
+  const existing = await listFontRecords();
+  if (existing.some((r) => r.name === trimmed)) {
     throw new Error(t('errors.fonts.nameExists', { name: trimmed }));
   }
   let parsed: URL;
@@ -407,7 +417,7 @@ export async function addCssFont(cssUrl: string, name: string, sourceLabel?: str
     kind: 'css',
     size: 0,
     enabled: true,
-    addedAt: Date.now(),
+    addedAt: nextAddedAt(existing),
     cssUrl,
     loadState: 'pending',
     ...(sourceLabel !== undefined ? { sourceLabel } : {})
