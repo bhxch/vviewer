@@ -28,6 +28,14 @@ export function parseFileCounts(listText) {
 }
 
 /** LPT 贪心装箱：按权重降序逐个放入当前负载最小的 bucket（确定性 tie-break） */
+/**
+ * @typedef {{ files: string[], weight: number }} ShardBucket
+ */
+/**
+ * @param {Array<{ file: string, weight: number }>} entries
+ * @param {number} shardCount
+ * @returns {{ shardCount: number, shards: Record<string, ShardBucket> }}
+ */
 export function planShards(entries, shardCount) {
   const buckets = Array.from({ length: shardCount }, () => ({ files: [], weight: 0 }));
   const sorted = [...entries].sort((a, b) => b.weight - a.weight || a.file.localeCompare(b.file));
@@ -39,6 +47,7 @@ export function planShards(entries, shardCount) {
     buckets[best].files.push(e.file);
     buckets[best].weight += e.weight;
   }
+  /** @type {Record<string, ShardBucket>} */
   const shards = {};
   buckets.forEach((b, i) => {
     shards[String(i + 1)] = { files: b.files.sort(), weight: Math.round(b.weight * 10) / 10 };
