@@ -93,7 +93,11 @@ describe('virtualScroller', () => {
     const c = host();
     const h = virtualScroller(c, ROWS, LH, () => {});
     const spacer = c.querySelector('.vv-virtual-spacer') as HTMLElement;
-    expect(spacer.style.height).toBe(`${CAP}px`);
+    // jsdom 31 CSSOM 按 6 位有效数字序列化大数（33554428 → 33554400px）：用同引擎探针
+    // 生成期望串，断言的是钳制语义而非具体序列化格式。
+    const probe = document.createElement('div');
+    probe.style.height = `${CAP}px`;
+    expect(spacer.style.height).toBe(probe.style.height);
     h.destroy();
     c.remove();
   });
@@ -110,7 +114,9 @@ describe('virtualScroller', () => {
     expect(ranges[ranges.length - 1]).toEqual([fExpected, ROWS - 1]); // 末行在窗口内
     // viewport transform 带压缩补偿：translateY(f*lh - (virtualY - scrollTop))
     const vp = c.querySelector('.vv-virtual-viewport') as HTMLElement;
-    expect(vp.style.transform).toBe(`translateY(${fExpected * LH - (virtualY - CAP)}px)`);
+    const probe = document.createElement('div');
+    probe.style.transform = `translateY(${fExpected * LH - (virtualY - CAP)}px)`;
+    expect(vp.style.transform).toBe(probe.style.transform);
     // 中段抽查：scrollTop 半程 → 虚拟 y 约半程
     c.scrollTop = Math.floor(CAP / 2);
     c.dispatchEvent(new Event('scroll'));

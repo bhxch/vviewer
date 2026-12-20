@@ -220,7 +220,10 @@ describe('variableScroller', () => {
     const h = variableScroller(c, model(n, () => 400_000), (_f, l) => {
       last = l;
     }, 0);
-    expect((c.querySelector('.vv-virtual-spacer') as HTMLElement).style.height).toBe(`${SCROLL_PX_CAP}px`);
+    // jsdom 31 CSSOM 大数序列化按 6 位有效数字舍入：用同引擎探针生成期望串。
+    const probe = document.createElement('div');
+    probe.style.height = `${SCROLL_PX_CAP}px`;
+    expect((c.querySelector('.vv-virtual-spacer') as HTMLElement).style.height).toBe(probe.style.height);
     Object.defineProperty(c, 'clientHeight', { configurable: true, value: 400_000 });
     c.scrollTop = SCROLL_PX_CAP - 400_000;
     c.dispatchEvent(new Event('scroll'));

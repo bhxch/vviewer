@@ -25,11 +25,12 @@ function overlayOf(doc: Document): HTMLElement {
   return doc.getElementById(LIGHTBOX_OVERLAY_ID) as HTMLElement;
 }
 
-/** 解析 stage 的 transform（实现格式：translate(Xpx, Ypx) scale(Z)）。 */
+/** 解析 stage 的 transform（实现格式：translate(Xpx, Ypx) scale(Z)；jsdom 31 按 CSSOM
+ * 规则把 Y=0 的 translate 序列化为单参数 translate(Xpx)，故第二参数可选）。 */
 function viewOf(stage: HTMLElement): { tx: number; ty: number; zoom: number } {
-  const m = /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/.exec(stage.style.transform);
+  const m = /translate\(([-\d.e]+)px(?:,\s*([-\d.e]+)px)?\) scale\(([-\d.e]+)\)/.exec(stage.style.transform);
   expect(m).not.toBeNull();
-  return { tx: Number(m![1]), ty: Number(m![2]), zoom: Number(m![3]) };
+  return { tx: Number(m![1]), ty: m![2] === undefined ? 0 : Number(m![2]), zoom: Number(m![3]) };
 }
 
 /** 派发指针事件（缺省鼠标主键 pointerId 1）。jsdom 30 有 PointerEvent 构造（pointerId/
