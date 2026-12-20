@@ -352,6 +352,7 @@ before(async () => {
   workerd = spawn(w.cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
   workerd.stdout.on('data', (d) => (workerdLog += d.toString()));
   workerd.stderr.on('data', (d) => (workerdLog += d.toString()));
+  workerd.on('error', (e) => (workerdLog += `\nspawn error: ${e}\n`));
   await waitForHealth(mainBase);
 });
 
