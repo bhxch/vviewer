@@ -16,7 +16,7 @@
   "dependencies": {
     "@viz-js/viz": "^3.32.0",
     "katex": "^0.19.1",
-    "mermaid": "^12.4.1",
+    "mermaid": "^13.0.0",
     "nomnoml": "^1.7.0",
     "pako": "^3.0.3"
   }
