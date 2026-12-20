@@ -58,6 +58,7 @@ jobs:
           export list_dir
           printf '%s\n' full $(seq 1 8) | xargs -P 8 -I@ bash -euo pipefail -c '
             id="$1"
+            export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list-$id"
             if [ "$id" = full ]; then
               pnpm --filter web exec playwright test --list --project=mobile > "$list_dir/list-full.txt"
             else

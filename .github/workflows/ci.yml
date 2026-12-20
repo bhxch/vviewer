@@ -651,9 +651,12 @@ jobs:
           export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list"
           export list_dir
           # 5 分钟 CI 取 chromium project（mobile 移 e2e-mobile 独立工作流）：17 次
-          # --list（full + 16 片）按 8 并发并行。
+          # --list（full + 16 片）按 8 并发并行。每进程独立 blob 输出目录——blob
+          # reporter 会在进程结束清理/写 report-chromium-XX.zip，共享目录并行会竞态
+          # （2026-12-20 实证 ENOENT report-chromium-06.zip）。
           printf '%s\n' full $(seq 1 16) | xargs -P 8 -I@ bash -euo pipefail -c '
             id="$1"
+            export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list-$id"
             if [ "$id" = full ]; then
               pnpm --filter web exec playwright test --list --project=chromium > "$list_dir/list-full.txt"
             else
