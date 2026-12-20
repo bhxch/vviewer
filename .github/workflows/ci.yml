@@ -650,12 +650,14 @@ jobs:
           # 5 分钟 CI 取 chromium project（mobile 移 e2e-mobile 独立工作流）。
           # 分片按**均衡计划**而非 Playwright --shard：内置 shard 按文件数均分，112 文件
           # 实测 16 片为 19..115 用例（1.7× 不均）；e2e-shard-plan 先按全量 --list 的
-          # 每文件用例数估权（×1.5s）做 LPT 装箱 → 16 bucket 权重差 <3%，分片侧直接按
+          # 每文件用例数估权（×1.5s）做 LPT 装箱；带 tools/e2e-shard-weights.json（本地
+          # chromium 实测时长，排除沙箱环境失败项）时用实测权 → 除单文件大块 b-md-corpus-markpad
+          # 外的 bucket 权重差 <3%，分片侧直接按
           # bucket 的 spec 文件路径跑。各 --list 进程独立 blob 输出目录（blob reporter
           # 会写/清 report-chromium-XX.zip，共享目录并行竞态实证 ENOENT）。
           PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-full" \
             pnpm --filter web exec playwright test --list --project=chromium > "$list_dir/list-full.txt"
-          node tools/e2e-shard-plan.mjs plan --shards=16 --list="$list_dir/list-full.txt" --out "$list_dir/shard-plan.json"
+          node tools/e2e-shard-plan.mjs plan --shards=16 --weights=tools/e2e-shard-weights.json --list="$list_dir/list-full.txt" --out "$list_dir/shard-plan.json"
           printf '%s\n' $(seq 1 16) | xargs -P 8 -I@SHARD@ bash -euo pipefail -c '
             id="$1"
             export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list-$id"
