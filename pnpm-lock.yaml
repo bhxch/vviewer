@@ -151,77 +151,77 @@ importers:
         specifier: workspace:*
         version: link:../../packages/vviewer-sanitize
       '@file-viewer/capability-drawio-official':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/capability-midi':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/capability-rtf':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/core':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-chm':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-data':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-design':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-dicom':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-drawing':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-eda':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-email':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-epub':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-geo':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-hangul':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-image':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-iwork':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-media':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-ofd':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-presentation':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-signature':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-spreadsheet':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-typst':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-word':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       '@file-viewer/renderer-wordperfect':
-        specifier: 3.3.7
-        version: 3.3.7
+        specifier: 3.4.2
+        version: 3.4.2
       buffer:
         specifier: ^6.0.3
         version: 6.0.3
@@ -1313,104 +1313,114 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@file-viewer/capability-drawio-official@3.3.7':
-    resolution: {integrity: sha512-wfYYX66QRzEA58mlLEssJqz3Q1xSVCS7uXrV+elS2JH4WZVunP54XU1dMCNighKawiYs6v25h9Anvn9R0o8EpQ==}
+  '@file-viewer/asset-installer@3.4.2':
+    resolution: {integrity: sha512-EhLT0KDUVJlFsRVECGlx3r+HJB7JCjiWdB1PeFJ7Lx7WQlLgk8sSmIaEVxXlj7mHlBqMwVgj+pE4ZaHHjNA7Pg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
-  '@file-viewer/capability-mermaid@3.3.7':
-    resolution: {integrity: sha512-j/lx//YQUm1qtZ6I6Va0s5epobwIojBQ+bbYQqUOjTHdrZ9vhrutK6m1avHKsi83ccAqJ5zbb/WNIwhnXFl/xw==}
+  '@file-viewer/assets-data@3.4.2':
+    resolution: {integrity: sha512-bJ8JiMbNqurhHl3u+rpYqHqf5sCRT9xktcyMAOFTDpwTM28vIGHhy2qeLc4sVl4IblHvYrzTxZJbOhqwqutj/Q==}
+    engines: {node: '>=20'}
+    hasBin: true
 
-  '@file-viewer/capability-midi@3.3.7':
-    resolution: {integrity: sha512-GiWIvETxA+me36iIenojEMPF9h0j5WMU2zowI6T61Xj4eJdN6R6LlZLZA4/jXpIH2ZNh8C2ZLAH10CUB2fXS6A==}
+  '@file-viewer/capability-drawio-official@3.4.2':
+    resolution: {integrity: sha512-2rYQ0OhBNSWMqp/UFpBGIJLHaIQlHf41mp5L0YsxrBr9zVF5UnNATLuS3SyUiQTWV4FMBFPmD2ss6Shqgs0u3g==}
 
-  '@file-viewer/capability-rtf@3.3.7':
-    resolution: {integrity: sha512-NyXhyJKzs+Qxbt39fIMgJF7zW1VxVW7fpprVVxXyGDP1oZelSMD2fpT409AR6CoZXcty8HbtBRsEjPokG4O6+A==}
+  '@file-viewer/capability-mermaid@3.4.2':
+    resolution: {integrity: sha512-M1qZY2/yb2Q2q75P+ZU/aMEIbqB5BJ/ca/zAveQsdJ3vdnSUFSHhG20y111Wy3m23olDyKafNnKDiAL2uCot/A==}
 
-  '@file-viewer/core@3.3.7':
-    resolution: {integrity: sha512-HlVcpa4NqXDKgnq8Wsawnjwh5Jn8M2HyThA4cANHHIQBbYp+GS9IbpzSoTA4W1n6mVwAaScJ7nJ8rN/4bzn+Dw==}
+  '@file-viewer/capability-midi@3.4.2':
+    resolution: {integrity: sha512-wh67pIL4/UFJL/0fXDDYanEoKDRsusxwci2XU87hMQhfB75LORex1lumG4VEkgNxoAWF4/joqretzlrGQvLI/w==}
 
-  '@file-viewer/doc@3.3.7':
-    resolution: {integrity: sha512-X5kYkQc27WM3ztjtsqQAuO0/P0pXrjWtxBMmYXDxTVzWq5hHUvDph8OWp01br3KqEMby1EA+RIvLCShHoe7ieg==}
+  '@file-viewer/capability-rtf@3.4.2':
+    resolution: {integrity: sha512-qJHa9Dvb+pE0fRHjfHf2E93MLnx9GMzUGoYVk7XNz0hmNnWzygjkbXOscCIdNP8ALgMPDgisUkfWCekpXjrYbg==}
 
-  '@file-viewer/docx@0.3.43':
-    resolution: {integrity: sha512-dKi6Q/k2EwaQl9IHx3TtWSfeAZQ8o43UlOMnXCYjjx0SYuE1TIifYjcRR8KJmz4UfgkDjMBpnyOs8chXhDsh3g==}
+  '@file-viewer/core@3.4.2':
+    resolution: {integrity: sha512-d2ZTgX6GzubCRzTuTSOCpAOsA59zvOlU0LdakIMl/oU9G7gz8KL/G4qQdorRhwMe/7eGuWURmr9/J2Q9hAolyA==}
 
-  '@file-viewer/eda-layout@3.3.7':
-    resolution: {integrity: sha512-dCKhPJqTOXnbAS3xGgSplAO+CxwAQv7iF52ePGJq6QXX0TGEXsTBvaidfRHnXkE8A5oh48XljgKreMzvPY5udg==}
+  '@file-viewer/doc@3.4.2':
+    resolution: {integrity: sha512-uwmEnM+6GvA/jrDwov76p5x5yl3/T2gz1LS6acUohsHUcMHm3WvJc3wye3URaW1q/qcfWUDT+z8Gr8S3hLsPgg==}
 
-  '@file-viewer/eda-orcad@3.3.7':
-    resolution: {integrity: sha512-nhZG7LHTDWQBNg3Qvc1eFRz2b9QT2xk8X3KfOhpI3xiFqDqKsyPwH/79gEvs1AMf+qOWe822hsNQysN5oHP2UQ==}
+  '@file-viewer/docx@0.3.45':
+    resolution: {integrity: sha512-C+AZvs1bWn9hmj+txAe3jov3yuU+nPx4MHdDxYSW5bmoUZ9XW7jTurP/Q7qhlAC3uXbSI4MMtj2PwLBZ5ymgVA==}
+
+  '@file-viewer/eda-layout@3.4.2':
+    resolution: {integrity: sha512-8VoJx1RmBQU14FDT0UXPqiOYbtrbd5vTwULx6eD86jy34ZhrsaEVel6uJlPx5vBa+nkItO5swJ8JhNDiuKYBYw==}
+
+  '@file-viewer/eda-orcad@3.4.2':
+    resolution: {integrity: sha512-NB5NxHhqAk0gu6HPAfRSXQAj4G73XhfuS4hLD26ebSF1CpeoMHGwVlVUmmn9eAQw3dLf1k7U75WIjqy37MMdsw==}
 
   '@file-viewer/ppt@1.0.2':
     resolution: {integrity: sha512-dyq341piRU3vjeImNwkyb+OWAn26SyUqhFNiOxyrsYfDMTGEZgVdk/AmCxlmbCXeIMGRM2zHdzUUWRBRxfSQdg==}
     engines: {node: '>=20'}
 
-  '@file-viewer/pptx@3.3.7':
-    resolution: {integrity: sha512-5iTlsTC3PEvl6Aen9dL7yfmJ0QrQ9yRvKMCeLAino6B5rrf0iDNPGiegERzB4QHNMqp8nWLzz1k5dnPGK9ZKQA==}
+  '@file-viewer/pptx@3.4.2':
+    resolution: {integrity: sha512-oKmR1gnBQ7BDzw74+XnqJB2gOnMsUDgq1UF6lG71LxbTZtSpc/9iEUsHRYfCRLeDYwpNHzDhZFurSstt99qcqw==}
 
-  '@file-viewer/renderer-chm@3.3.7':
-    resolution: {integrity: sha512-sPWozohEymeTMS8qNf6YHNTQ2q+sxryXunyTKs24lxy3THiI6llhcuJAb905HmyvtkH+X89y4F00Ghetxw3Zhg==}
+  '@file-viewer/renderer-chm@3.4.2':
+    resolution: {integrity: sha512-50j+ehkWafmCblAMZNblgLGxL1Qfjbx4QgigXIr1x4qwTAd5fbqC/VdEz94QbFCcNsdLB2KU+3AtuEOU9jM5Ww==}
 
-  '@file-viewer/renderer-data@3.3.7':
-    resolution: {integrity: sha512-YccPnEFFTFg+HrLX0i/H4jhlkTGdCgcFvh82MElHtdw6fRx9mhyjefm/+iGdtPt8RLz3FUr0VF/n+NObXy/qcA==}
+  '@file-viewer/renderer-data@3.4.2':
+    resolution: {integrity: sha512-5Wp+LPRJ1RgvXFjioCKyyq5IDLWrkcHwM3T+BquvGub64Ruh8+lw2GfgPq2dHco5L0oSVUQUUVtAv7RwlR7YoQ==}
 
-  '@file-viewer/renderer-design@3.3.7':
-    resolution: {integrity: sha512-QO50AcY+OxR11+Uyna8YwFIm0akFgJ0Ljvz77CKAK2Up6/4HNLBlOFytsHsCVb+paZ5Q2GZkz6rqp5hoehnDhQ==}
+  '@file-viewer/renderer-design@3.4.2':
+    resolution: {integrity: sha512-0oHhx7keA34FEgsY9i12z8W3wJ3Cus6dYWCgdb9PEUSCx7gWr2xFFkzNAW/7P0WmfhQv03VKDxENccHPtq21Rw==}
 
-  '@file-viewer/renderer-dicom@3.3.7':
-    resolution: {integrity: sha512-dniYrgZCVMsArPMFpN4EDo+mK15ekupGE0y83nSXnz4cFZqV5Ml+dzdq++IzRiPoB3764nftrIKAvKjqg6SgLg==}
+  '@file-viewer/renderer-dicom@3.4.2':
+    resolution: {integrity: sha512-RXS88a2m3hI6AR7Rz4NkJf5Lrgk8/OlRpIJWav9AbRdhpzuIGvhUFAzXNVJVx6g6vesIki4Koh3m3Z96+qgDNg==}
 
-  '@file-viewer/renderer-drawing@3.3.7':
-    resolution: {integrity: sha512-39+/ey/k6dOm6YwJzqAmqxDe470r7L58nm0qJU+SMfDC1G6q8Z8bL682cN6JFBlCjj9F43U5MzhVYd6dbJs9tQ==}
+  '@file-viewer/renderer-drawing@3.4.2':
+    resolution: {integrity: sha512-aZhI/WC7f+7AETtpqIBY5YLuMT0n/YIoqCi8e2hkFXdJ73m9gZdcVlrAXnWdEilNgL/W6/5Vk3X94JxsWIJk4A==}
     peerDependencies:
-      bpmn-js: 18.33.0
+      bpmn-js: 18.33.1
     peerDependenciesMeta:
       bpmn-js:
         optional: true
 
-  '@file-viewer/renderer-eda@3.3.7':
-    resolution: {integrity: sha512-pdSHtIPyvgsIkPI6XZz5vqpfCdiEThQZQ7DwUP2aNuYjk9guanWiu6649CL5DkvccLnI4A2839Q7y1AkjZF6dw==}
+  '@file-viewer/renderer-eda@3.4.2':
+    resolution: {integrity: sha512-0L3NrPRmV8yqfsATCkmv2YT1690HcoOA0SNpf+rvkmDal7JCNX+X3Ljjc6f1zmLhmioFUspvwCh4JnjTFv1whQ==}
 
-  '@file-viewer/renderer-email@3.3.7':
-    resolution: {integrity: sha512-FRZ/7ppyNDzatJky0qkRAdWdHmUUoW8YZsu/Uwx2vejwXvK+VLJpnMzyIYrLXgH5mScAamcYLwfOw9Oi3+R34w==}
+  '@file-viewer/renderer-email@3.4.2':
+    resolution: {integrity: sha512-gOjU7idQA+x1qImcIMWk42cUSNu+GnYPv7NurI61tJR3CFsoOG3XAQ4y4jF5czjUhmUvf1m3CPdFuhUncJuGXg==}
 
-  '@file-viewer/renderer-epub@3.3.7':
-    resolution: {integrity: sha512-722dvZGh2R+Av2auHKDahU/nmczHb0V11Ohpk0OjnWODntKpDbxTUhgfTpAWdbyi9U+Wbmg0tV9zZNngvrH8UA==}
+  '@file-viewer/renderer-epub@3.4.2':
+    resolution: {integrity: sha512-1aN3rr3Kr0Wn88VCz3Q9dvffAZ4K5/Tb1b1iFsF25uqp7BJn5WUsYUhrH/mqitKLzSpGCMlgYWMWMDwcUv+rfA==}
 
-  '@file-viewer/renderer-geo@3.3.7':
-    resolution: {integrity: sha512-tThmQLlPTIKI6OmBwFZAk7EYH0nMQeKeloBQ05EgLNPx9rGc0GouXYTDWXMD0WBLGUkBC78HpYOu7tn9Nybqtw==}
+  '@file-viewer/renderer-geo@3.4.2':
+    resolution: {integrity: sha512-4AmUqvQ/xLUwDAOdNQFcYCkDnHjJ7voQjSzhqUnrxABnOTvPinA3jzhs3IrMXkodPm9+pnofG0/+EWATMtlFeQ==}
 
-  '@file-viewer/renderer-hangul@3.3.7':
-    resolution: {integrity: sha512-jyE2/6uEQ8gD9s/bh6RoGH52AgWiaD6Nv7SnhjurjCIExMYhQ05PcHc9Nr4wDZtucqEcHSgGHUUj1EwUu6UdrQ==}
+  '@file-viewer/renderer-hangul@3.4.2':
+    resolution: {integrity: sha512-KTChGY+ymjdlmX+nAzXbWfmoaWLGdRPaWBps/Re3O1LDYN40Brekfe8P3zZMoq5TyrQzakfea9gY9rk41AeL2A==}
 
-  '@file-viewer/renderer-image@3.3.7':
-    resolution: {integrity: sha512-TP9SK4T2M5db4ueKnqUCB0ZkK8wOTLdx9Zgn/kFpC3jIW5HDO0bQPQmfUZ6M08SGJ2jvwhiHBPSxoNJ5nU0MLw==}
+  '@file-viewer/renderer-image@3.4.2':
+    resolution: {integrity: sha512-4+Eds6mwATtQhjyeplaRnP0jzVU5lTBqf7zmY/xdzCp/1WAMnh6sHKU5XN/fGKAnit/TQMm+q3fYlJmNcv/IFg==}
 
-  '@file-viewer/renderer-iwork@3.3.7':
-    resolution: {integrity: sha512-fvc9l0rBgnf+ZT1wa8ki/XhPdoecCBsB4zgteJMKSBuL2PvogLGvuIiOAqakSi5vpPT3TRnj7kKZ9JkKgzjVpA==}
+  '@file-viewer/renderer-iwork@3.4.2':
+    resolution: {integrity: sha512-IHQBiFi0yroNo7QK515KpTgYWhGshqrK3WwapUIDJx2fog5S0BF39P8y+lDaASLpw1pJ28HG1ZRg/RxpEJuGFg==}
 
-  '@file-viewer/renderer-media@3.3.7':
-    resolution: {integrity: sha512-yGFERz70Ih2ObUIBq6+kgIwVmvLDuftIn1x6bbtlLgRKkQ3xh+sTEJLhoTIZOdhbvaT9yEWReS+xv3hoWb2FHg==}
+  '@file-viewer/renderer-media@3.4.2':
+    resolution: {integrity: sha512-56uiwLsgJtGtBlgTJczJqJxAZHNy9ud4sg1YHKLWELYqpNzn9PNPyMs4cblJ3wFKxE4lcki27gvUPTRDnWOORA==}
 
-  '@file-viewer/renderer-ofd@3.3.7':
-    resolution: {integrity: sha512-ICGcgak0gHM1VukUqrllRYwBxoCpWpQpDF/AxehOiBjHSyvevy6iKxJtfIokKq6tjR8TZZA1Qr49EtTc1tQ+Ww==}
+  '@file-viewer/renderer-ofd@3.4.2':
+    resolution: {integrity: sha512-APqAolWVJakXLId+N84bg50MacgcpCCjG+Q74Y6c0gE1UGgjCUHB51pQVzQpzrqZiH5yx59o3cOl35hrE7yjiw==}
 
-  '@file-viewer/renderer-ppt@3.3.7':
-    resolution: {integrity: sha512-KqNpHWEEGCBRWpcfZyf7ki4gAR+ocnPw0WYIaozDKx1y7AlfQBrQ6L+VlXJDM1l4oBkiHuJ/IOs/L8s1DWm0nQ==}
+  '@file-viewer/renderer-ppt@3.4.2':
+    resolution: {integrity: sha512-cBQp55YbPUoDJy3qZN30SxNSskJx7ojILCXzsU0jjWp13MUPy3H6L81X9z+jQ/wSH+qhonNhQKuF4HGBZNOPAw==}
 
-  '@file-viewer/renderer-pptx@3.3.7':
-    resolution: {integrity: sha512-lX0q+cA4GqS2/KVqjNO0cxyEOI0hmz25je2lWnbe8gR5KpzMNU53W+OFB+kS2urRIXT+QNU7IUtgphX7gvAA5Q==}
+  '@file-viewer/renderer-pptx@3.4.2':
+    resolution: {integrity: sha512-uoO+73543DBxsdJVFh01dUV722Xnf+pd4OxvMisKS/nXOrZXpRYX0nJSLlbe3Psxf+MzgQh6/kDAY023j0gAgA==}
 
-  '@file-viewer/renderer-presentation@3.3.7':
-    resolution: {integrity: sha512-tNbPfUZBPvXSAFtet3u8m/tTeYyBFK4eLB17lfzP3FdW84EczTSIeSeQajYJ/z6vo3fDY2v+ayrv/7porCcbsw==}
+  '@file-viewer/renderer-presentation@3.4.2':
+    resolution: {integrity: sha512-UJKEXZEeI+VqrFZHs9FeHx4LUi/BzsrS38g+VbMWvCDCY98HznSyvRD0Si/w5/dBBz3D5FIeLrfiIak09vkkdg==}
 
-  '@file-viewer/renderer-signature@3.3.7':
-    resolution: {integrity: sha512-xGDvxGE4jRGK4f1ozdMjisad/vQidUjOoBDZU1eiXA7DvTyVem7dgqCYQ0ARAVAEB3GDmEFiQdcSjeUZ6XKU1Q==}
+  '@file-viewer/renderer-signature@3.4.2':
+    resolution: {integrity: sha512-dFpnk5cFnni4+sadn/DTczGAfVsW/cyjtRj6ahZcaP06k609yOhn9Sndab3DPqhEYWI9GrMe/Cb4KXfAFt5KGQ==}
 
-  '@file-viewer/renderer-spreadsheet@3.3.7':
-    resolution: {integrity: sha512-pEAyQjWm0luKVjX+gH/WGS5wu/9Av560PTQi/o5uleb2kC4uHBiZwoBs9GxxqlA2LpUJZ8GCdFYrB7Ms3iXQxw==}
+  '@file-viewer/renderer-spreadsheet@3.4.2':
+    resolution: {integrity: sha512-MZ9y5Fdo5mfMetR6bNPAZpg/ys2Qb/DGdNxnlDXIgWXNjufWiyy66H3zzXLchmGKc1mvL2AX7fKfLtW6Smv3mw==}
 
-  '@file-viewer/renderer-text@3.3.7':
-    resolution: {integrity: sha512-6yU0E+KLV3fNp+Ul29EJANXX3MI/Hn55c7k+bNJrNx/5ODmI1OQqALJ5xehg9btAgOmEQP9Kdi4E1pjNHeHKDw==}
+  '@file-viewer/renderer-text@3.4.2':
+    resolution: {integrity: sha512-26dnZd/ZKFjydX8LI9mRSB2MRtVEcMIkBJYDF0GNSj4AgBDsAgJau2B1o+GO69/gqxBRdpV8KIY798ZZLP1pjA==}
     hasBin: true
     peerDependencies:
       xmllint-wasm: 5.3.0
@@ -1421,14 +1431,14 @@ packages:
       xslt-polyfill:
         optional: true
 
-  '@file-viewer/renderer-typst@3.3.7':
-    resolution: {integrity: sha512-jKQruDa0NMDx//vgyrISMlot2IfvwKpw53jPp8BIebb2dfT+P2SVey0YVqOCzTP6F6znaBYV/+s5Erg8+OzfsQ==}
+  '@file-viewer/renderer-typst@3.4.2':
+    resolution: {integrity: sha512-WCDOY93C1lENbd3bJgnn72MDfv9VEq9dPbEHoNVkVsherJ9BjsOdRD34wGAI1421FSGmDL1LO+V6PI3WEsoMZQ==}
 
-  '@file-viewer/renderer-word@3.3.7':
-    resolution: {integrity: sha512-z/t63JHkv8VD+I1ea/mlb/cQbztN1zpQ4F6VZeI49gxvnH1LIR9eykGmue0pjMEbjxWiZQLubPKcfu2+kjGt/A==}
+  '@file-viewer/renderer-word@3.4.2':
+    resolution: {integrity: sha512-OOvT7LOHng9dxqRhco6PVjiSDqlP5vqhPq5hsbgslswMItJaQhFeKCNUTSteIOf5u0ItbVjRmvQ/ceyko5bIQg==}
 
-  '@file-viewer/renderer-wordperfect@3.3.7':
-    resolution: {integrity: sha512-sIPZT+YzWdj1yZVpcYIvnDyn8EFu2un1pihwDRgs4b3Q5tpiosSQlgwg/nTZ+qLV+Wz+QVJyAoN4MiPka2ogVA==}
+  '@file-viewer/renderer-wordperfect@3.4.2':
+    resolution: {integrity: sha512-yZ6FJBufM0KlhPn1BeR9FG3P8DUt/IDF+LWQmODCK9AbQoFBCgJDGjWo9pljhey6J5q+kRZtkilBnXPRyNwKug==}
 
   '@floating-ui/core@1.8.1':
     resolution: {integrity: sha512-ICELHXRERaMRzWhB8/3NbOyS+2C/bCmb1xblaZnXoI8Uv5L1vRLtw7ZHKKWC3OXstsWfBxQQRYFWnJbE4pR1lA==}
@@ -1625,13 +1635,6 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@kenjiuno/decompressrtf@0.1.4':
-    resolution: {integrity: sha512-v9c/iFz17jRWyd2cRnrvJg4VOg/4I/VCk+bG8JnoX2gJ9sAesPzo3uTqcmlVXdpasTI8hChpBVw00pghKe3qTQ==}
-
-  '@kenjiuno/msgreader@1.29.0':
-    resolution: {integrity: sha512-03kBR44FIO965Z2s/KpY7y6daBu+GOpK10/AmVEZ4e/iZqSdOfSTI8cfk+DJnO/iTVncUF2Y8j2l1pwJ7ZvEFA==}
-    engines: {node: '>= 10'}
-
   '@keyv/bigmap@1.3.1':
     resolution: {integrity: sha512-WbzE9sdmQtKy8vrNPa9BRnwZh5UF4s1KTmSK0KUVLo3eff5BlQNNWDnFOouNpKfPKDnms9xynJjsMYjMaT/aFQ==}
     engines: {node: '>= 18'}
@@ -1657,11 +1660,11 @@ packages:
   '@mapbox/vector-tile@3.0.0':
     resolution: {integrity: sha512-Qf10S1uIHMk20ri/IVBnpS+esUEkVaR5Hftmz88jTInrpmWgPGJfPe3LVjjlE77trLx8tH6qjTG7uWH9hIq/0Q==}
 
-  '@maplibre/geojson-vt@6.3.3':
-    resolution: {integrity: sha512-sfftN4326foT7uex0aN0jqr+vq/lfgeTfASOd+kvdUd0uMMIgXZDPdntCazKFKKcxPH002NPCy4j396peanWCg==}
+  '@maplibre/geojson-vt@7.1.1':
+    resolution: {integrity: sha512-o6uB4Sa/6FcY6xH07Y5zY7mHfDlnR+EDxB1jtAoyu+M/pPhdxTfBG87TsMakF+yO99cOy7SZJcSKqk/K+Qhr4g==}
 
-  '@maplibre/maplibre-gl-style-spec@26.11.0':
-    resolution: {integrity: sha512-MQMBqOkmVm7fLLun2l/bwOv9bURkvyEVISo/OYleb9/nsnfjQ6gs29isysARt5FK/k9RFM4SmH4eMTUQGlv0Pw==}
+  '@maplibre/maplibre-gl-style-spec@27.6.0':
+    resolution: {integrity: sha512-7hmM15WNG8Gyz16XGQQ2lGl6TO7RSXcqoy7FhpexzFNGgpa53/N9hgMh21QtPeiJZUd8ZwotHoKPEliD172vKw==}
     hasBin: true
 
   '@maplibre/mlt@1.6.1':
@@ -1673,23 +1676,6 @@ packages:
   '@mermaid-js/parser@2.0.1':
     resolution: {integrity: sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA==}
     engines: {node: '>=22.12.0'}
-
-  '@myriaddreamin/typst-ts-renderer@0.7.0':
-    resolution: {integrity: sha512-3sXIGxZn9MufPrPn6251DeuLf2FIEILYNzY5lX0XOJmaIYqgvQ3qpfqkCjgQD+splBvt5R1N3BuuNFrZKsHhMw==}
-
-  '@myriaddreamin/typst-ts-web-compiler@0.7.0':
-    resolution: {integrity: sha512-nMwMcfOBy5pABPDuVM7/u8425SxhPUM+OJe6daqqgVOT3+neCTz4JKwx2L8XasfEHTNvd0cUI07LR9q5ADo7Gw==}
-
-  '@myriaddreamin/typst.ts@0.7.0':
-    resolution: {integrity: sha512-JtO5Td/1QesH1IBKAZtbayFNK8u2sl3iz18Y67uYqBEdcXiu3z+wpZcDDKlmVJvAcCgSjHTnuk6ZLfkYclrGGQ==}
-    peerDependencies:
-      '@myriaddreamin/typst-ts-renderer': ^0.7.0
-      '@myriaddreamin/typst-ts-web-compiler': ^0.7.0
-    peerDependenciesMeta:
-      '@myriaddreamin/typst-ts-renderer':
-        optional: true
-      '@myriaddreamin/typst-ts-web-compiler':
-        optional: true
 
   '@napi-rs/canvas-android-arm64@1.2.1':
     resolution: {integrity: sha512-CtM+0Xieqc8jMyIm6sPLbnvDut4/BmSAP+HQnbbwPcw3ZG+bY1NhwndtpOzAPcNbIPyWuiShSF99/Ja7vYeXbw==}
@@ -1847,9 +1833,6 @@ packages:
     resolution: {integrity: sha512-WrOw/bcXm0f9qHkumlT1QlArXSTWqaY9sunsDpOk+yCCorCKMxvWT/a3xko4EYHVdeZoh00yI2TydXn6eyICDA==}
     engines: {node: '>= 10'}
 
-  '@nodable/entities@3.1.0':
-    resolution: {integrity: sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==}
-
   '@node-rs/crc32-android-arm-eabi@1.10.8':
     resolution: {integrity: sha512-Ed2P9uQAOlOSveuPKSlmCctcZ73+9VIBTD84F8MjfKU26q33Y0hYlcl9vlzfc9UQX7LLMGEZhOuU1xxYtx49tg==}
     engines: {node: '>= 10'}
@@ -1952,14 +1935,6 @@ packages:
 
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
-
-  '@prettier/plugin-xml@3.4.2':
-    resolution: {integrity: sha512-/UyNlHfkuLXG6Ed85KB0WBF283xn2yavR+UtRibBRUcvEJId2DSLdGXwJ/cDa1X++SWDPzq3+GSFniHjkNy7yg==}
-    peerDependencies:
-      prettier: ^3.0.0
-
-  '@protobuf-ts/runtime@2.11.1':
-    resolution: {integrity: sha512-KuDaT1IfHkugM2pyz+FwiY80ejWrkH1pAtOBOZFuR6SXEFTsnb/jiQWQ1rCIrcKx2BtyxnxW6BWwsVSA/Ie+WQ==}
 
   '@rolldown/binding-android-arm-eabi@1.5.1':
     resolution: {integrity: sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ==}
@@ -2279,11 +2254,6 @@ packages:
   '@secretlint/types@10.2.2':
     resolution: {integrity: sha512-Nqc90v4lWCXyakD6xNyNACBJNJ0tNCwj2WNk/7ivyacYHxiITVgmLUFXTBOeCdy79iz6HtN9Y31uw/jbLrdOAg==}
     engines: {node: '>=20.0.0'}
-
-  '@ssabrojs/hwpxjs@0.4.0':
-    resolution: {integrity: sha512-tJ42NS2ywHOnhnFQ/i73hQb9xZRQGRItr4P6qJEN3C4UeSDwGLgZsa8AeSpyL+2pK8ZDKuzLWAXGjGVvVPOUuA==}
-    engines: {node: '>=18'}
-    hasBin: true
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -2680,9 +2650,6 @@ packages:
   '@webtoon/psd@0.4.0':
     resolution: {integrity: sha512-ztriE8oFOamRrV9opBURDy+JMiyhur2//vOXsC5CgdnYCB0L1Lnaag4NzP8N+NFCj7uNz9JRYtPmAbQMSDLIsQ==}
 
-  '@xml-tools/parser@1.0.12':
-    resolution: {integrity: sha512-YNIPbmr/7ClPpWyk0MLImLBLyVLgW+BeOkbd4UDp8w0tCcgU8lmA4karXBF9EQwaQzDTzaBbJtmSA0G2NKKlPA==}
-
   '@xmldom/xmldom@0.8.15':
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
     engines: {node: '>=10.0.0'}
@@ -2705,12 +2672,6 @@ packages:
     resolution: {integrity: sha512-ynZ4w/nUUv5rrsR8UUGoe1VC9hZj6V5hU9Qw1HlMDJGEJw5S7TfTErWTjMys6M7vr0YWcPqs3qAr4ss0nDfP+A==}
     engines: {node: '>=0.8'}
 
-  ag-psd@34.2.1:
-    resolution: {integrity: sha512-x2fMvtuySiXwcO+NQYg/5r3Jb1gpLQq5lk/F4tqSK2pGShjVm3DYlPWBTV1+6CkQraN5hAK3ykNTMkQ3fQkCWg==}
-
-  ag-psd@34.2.8:
-    resolution: {integrity: sha512-iE/W/m8gOOncQUbSfs7CTZ6CK1yL7a43pXCyG9IRHPjQEpJ6A3hv5od3PgNnV9UIQ0uhvBQDiydbq+qcRcTz3w==}
-
   agent-base@7.1.4:
     resolution: {integrity: sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==}
     engines: {node: '>= 14'}
@@ -2728,9 +2689,6 @@ packages:
   ansi-styles@4.3.0:
     resolution: {integrity: sha512-zbB9rCJAT1rbjiVDb2hqKFHNYLxgtk8NURxZ3IZwD3F6NtxbXZQCnnSi1Lkx+IDohdPlFp222wVALIheZJQSEg==}
     engines: {node: '>=8'}
-
-  anynum@1.0.1:
-    resolution: {integrity: sha512-N6//FLET/tXYNM/F6ABca1oH6fWB+KlTt909Le28WMDBk8oaT4vY17DCrwg2MvmuqUKt3Ni4N5dGJ/EoBgcO6A==}
 
   argparse@3.0.5:
     resolution: {integrity: sha512-U1dXhyJkpza1NJXMyVfCTWtELao3TFxb8BW060AdsHFNCOtfRxPCCB9vQTthvAJJv7WdSX1wFBc6r4/y/zeiyw==}
@@ -2774,10 +2732,6 @@ packages:
   available-typed-arrays@1.0.7:
     resolution: {integrity: sha512-wvUjBtSGN7+7SjNpq/9M2Tg350UZD3q62IFZLbRAR1bSMlCo1ZaeW+BJ+D090e4hIIZLBcTDWe4Mh4jvUDajzQ==}
     engines: {node: '>= 0.4'}
-
-  avsc@5.7.9:
-    resolution: {integrity: sha512-yOA4wFeI7ET3v32Di/sUybQ+ttP20JHSW3mxLuNGeO0uD6PPcvLrIQXSvy/rhJOWU5JrYh7U4OHplWMmtAtjMg==}
-    engines: {node: '>=0.11'}
 
   axe-core@4.14.1:
     resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
@@ -2893,9 +2847,6 @@ packages:
   chevrotain@13.2.0:
     resolution: {integrity: sha512-GTouk5YzgBxlTPCaDn5q0q2EJKkrYmnPF+HmF8v0Qo4r3iyPG7HJivkN1wthCXZcm3sIcZFpGTRovLPNdJNRCA==}
     engines: {node: '>=22.0.0'}
-
-  chevrotain@7.1.1:
-    resolution: {integrity: sha512-wy3mC1x4ye+O+QkEinVJkPf5u2vsrDIYW9G7ZuwFl6v/Yu0LwUuT2POsb+NUWApebyxfkQq6+yDfRExbnI5rcw==}
 
   chokidar@4.0.3:
     resolution: {integrity: sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA==}
@@ -3224,36 +3175,14 @@ packages:
     resolution: {integrity: sha512-8L3d5HaKt6/wnWKRtwmJu7qrLM6YiGb6mxktIFfgjQzQzIAR5vAZdHioZv/252Pp4SN/xu47oxe7RlwoZzWTTA==}
     engines: {node: '>=18'}
 
-  dicom-parser@1.8.21:
-    resolution: {integrity: sha512-lYCweHQDsC8UFpXErPlg86Px2A8bay0HiUY+wzoG3xv5GzgqVHU3lziwSc/Gzn7VV7y2KeP072SzCviuOoU02w==}
-
   diff3@0.0.3:
     resolution: {integrity: sha512-iSq8ngPOt0K53A6eVr4d5Kn6GNrM2nQZtC740pzIriHtn4pOQ2lyzEXQMBeVcWERN0ye7fhBsk9PbLLQOnUx/g==}
 
   dingbat-to-unicode@1.0.2:
     resolution: {integrity: sha512-R0bRerYzy/EZP6QzD3Hkl6JjUDA1Mnn+pd928w0nWjPzihnbAR6dcjGJGiRyznj5E4S1duEKzWrTqw02DPcdzg==}
 
-  dom-serializer@3.2.0:
-    resolution: {integrity: sha512-qSwy2wBIDAEcElArdIvo2TIarfWJuyKrtmNFPQ43l3ADeEdvXxTcmjFKb+Xw+1ryolATMQLCsecVnypTnFeHKg==}
-    engines: {node: '>=20.19.0'}
-
-  domelementtype@3.0.0:
-    resolution: {integrity: sha512-umCQid3jKbDmVjx8jGaW7uUykm4DEUeyV21hPxNMo2nV955DhUThwqyOIDtreepP31hl84X7G5U9ZfsWvIB3Pg==}
-    engines: {node: '>=20.19.0'}
-
-  domhandler@6.0.1:
-    resolution: {integrity: sha512-gYzvtM72ZtxQO0T048kd6HWSbbGCNOUwcnfQ01cqIJ4X2IYKFFHZ5mKvrQETcFXxsRObZulDaKmy//R7TPtsBg==}
-    engines: {node: '>=20.19.0'}
-
-  dompurify@3.4.18:
-    resolution: {integrity: sha512-ofe3wI/uNm68HInABYFJYqQxRw1EaKAjNdrFVKqjUY+UZurvNd2L/HuQe097s/4RivWiZyP6tT7aoT8atjfhwg==}
-
   dompurify@3.5.1:
     resolution: {integrity: sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==}
-
-  domutils@4.1.2:
-    resolution: {integrity: sha512-oSgrKh9KaGyxAsJSThQksmgAExC1H+pns6jiR63KYshmOIO96L5mt77RwcjsVT9SyRH/AyjLOVqORK49HQ+XAg==}
-    engines: {node: '>=20.19.0'}
 
   duck@0.1.12:
     resolution: {integrity: sha512-wkctla1O6VfP89gQ+J/yDesM0S7B7XLXjKGzXxMDVFg7uEn706niAtyYovKbyq1oT9YwDcly721/iUWoc8MVRg==}
@@ -3456,13 +3385,6 @@ packages:
   fast-uri@3.1.9:
     resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
 
-  fast-xml-builder@1.3.2:
-    resolution: {integrity: sha512-OX91VSlShLPDgRZV7tk/YQ4l8tT75QziF5Ixg8g4PFbCVPjuTWwN+yQfAxLJ0dufJpprdOd6HlM74Jhd39TcBQ==}
-
-  fast-xml-parser@5.12.1:
-    resolution: {integrity: sha512-wR8dO/fx+z8C5exuem1e7BKOWvjsuzvjS/tvA/Xu3Z1zQqJGcXrPzXbcAiaMgp2KjreEROcTkmnnisrcmJ2hYQ==}
-    hasBin: true
-
   fdir@6.5.0:
     resolution: {integrity: sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==}
     engines: {node: '>=12.0.0'}
@@ -3634,10 +3556,6 @@ packages:
     resolution: {integrity: sha512-UikN5yr7xsCDAq87Or5or0PAlD3HJJOKVzM05az588WnpDJ4Ux7a2A53Qi6gofGg2/EtvF/H4hCi/TXfCW4Y6w==}
     engines: {node: ^22.13.0 || >=24.0.0}
 
-  htmlparser2@12.0.0:
-    resolution: {integrity: sha512-Tz7u1i95/g2x2jz81+x0FBVhBhY5aRTvD3tXXdFaljuNdzDLJ8UGNRrTcj2cgQvAg3iW/h77Fz15nLW0L0CrZw==}
-    engines: {node: '>=20.19.0'}
-
   http-proxy-agent@7.0.2:
     resolution: {integrity: sha512-T1gkAiYYDWYx3V5Bmyu7HcfcvL7mUrTWiM6yOfa3PIphViJ/gFPbvidQ+veqSOHci/PxBcDabeUNCzpOODJZig==}
     engines: {node: '>= 14'}
@@ -3645,9 +3563,6 @@ packages:
   https-proxy-agent@7.0.6:
     resolution: {integrity: sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==}
     engines: {node: '>= 14'}
-
-  hyparquet@1.35.2:
-    resolution: {integrity: sha512-ujMaGyAjBYrwtncVc51/E28vpKoSiAi2Cy6XT6XGb1Ghm2Dn/AIr/za4NOrLz2zMyudS61r9sPHdIbhqzsNr1A==}
 
   iconv-lite@0.6.3:
     resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
@@ -3831,9 +3746,6 @@ packages:
     resolution: {integrity: sha512-p3EcsicXjit7SaskXHs1hA91QxgTw46Fv6EFKKGS5DRFLD8yKnohjF3hxoju94b/OcMZoQukzpPpBE9uLVKzgQ==}
     engines: {node: '>= 0.4'}
 
-  is-unsafe@2.0.3:
-    resolution: {integrity: sha512-ZBllczCCO267vgdFb6Tq3pv+LhHaCiGMdr+ZsuL+OopruAg7S+3ZDs1vD0RPC0uSrkjzbraxaGjtX1YBxjPeFQ==}
-
   is-weakmap@2.0.2:
     resolution: {integrity: sha512-K5pXYOm9wqY1RgjpL3YTkF39tni1XajUIkawTLUo9EZEVUFga5gSQJF8nNS7ZwJQ02y+1YCNYcMh+HIf1ZqE+w==}
     engines: {node: '>= 0.4'}
@@ -3944,9 +3856,6 @@ packages:
 
   kdbush@4.1.0:
     resolution: {integrity: sha512-e9vurzrXJQrFX6ckpHP3bvj5l+9CnYzkxDNnNQ1h2QTqdWsUAJgXiKdGNcOa1EY85dU8KbQ+z/FdQdB7P+9yfQ==}
-
-  keynote-archives@2.0.1:
-    resolution: {integrity: sha512-c2rEuhDRPPmwa/BGuPwk19gHgTr1a7p22tvysujR+87DeS2lbguYaWcGm0r03Aq6Yo1hjje+LMPG/7GgvVUTlg==}
 
   keyv@5.6.0:
     resolution: {integrity: sha512-CYDD3SOtsHtyXeEORYRx2qBtpDJFjRTGXUtmNEMGyzYOKj1TE3tycdlho7kA1Ufx9OYWZzg52QFBGALTirzDSw==}
@@ -4121,8 +4030,8 @@ packages:
     engines: {node: '>=12.0.0'}
     hasBin: true
 
-  maplibre-gl@6.19.0:
-    resolution: {integrity: sha512-3bOrnfddggUYudLGJFsYFvqulUyvSxy4iQzd/uURI7ZhgYEZifdSrECujRSghaCpc+v/ZsFI0Y6ZsGSilEtE+w==}
+  maplibre-gl@6.21.0:
+    resolution: {integrity: sha512-mjMFzw99R1kvuWo3xj6XKcFFbVpwTPhO7g2TeyJyT5DdM1E6zKIC/uWG17WpXO6dnRFZ/3un9k44+KtDNjD2Hw==}
     engines: {node: '>=16.14.0', npm: '>=8.1.0'}
 
   markdown-it-deflist@4.0.0:
@@ -4315,9 +4224,6 @@ packages:
   pako@1.0.11:
     resolution: {integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==}
 
-  pako@2.1.0:
-    resolution: {integrity: sha512-w+eufiZ1WuJYgPXbV/PO3NCMEc3xqylkKHzp8bxp1uW4qaSNQUkwmLLEc3kKsfz8lpV1F8Ht3U1Cm+9Srog2ug==}
-
   pako@2.2.0:
     resolution: {integrity: sha512-zJq6RP/5q+TO2OpFV3FHzlPnFjmkb7Nc99a5SNjJE+uu/PkpChs+NIZSSzbBoD+6kjiISXjfYdwj1ZRQ81dz/w==}
 
@@ -4336,10 +4242,6 @@ packages:
   path-exists@4.0.0:
     resolution: {integrity: sha512-ak9Qy5Q7jYb2Wwcey5Fpvg2KoAc/ZIhLSLOSBmRmygPsGwkVVt0fZa0qrtMz+m6tJTAHfZQ8FnmB4MG4LWy7/w==}
     engines: {node: '>=8'}
-
-  path-expression-matcher@1.6.2:
-    resolution: {integrity: sha512-enSlaiat05iasnzmgNxRj8reFdj3puY2QpNgP1aPIaVfT6nn9ICuPoFlKHk8EN22HcwewshO+mN2DGbkCEOtqQ==}
-    engines: {node: '>=14.0.0'}
 
   path-key@3.1.1:
     resolution: {integrity: sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==}
@@ -4444,11 +4346,6 @@ packages:
     resolution: {integrity: sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g==}
     engines: {node: '>= 0.8.0'}
 
-  prettier@3.10.1:
-    resolution: {integrity: sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==}
-    engines: {node: '>=14'}
-    hasBin: true
-
   pretty-bytes@5.6.0:
     resolution: {integrity: sha512-FFw039TmrBqFK8ma/7OL3sDz/VytdtJr044/QUJtH0wK9lb9jLq9tJyIxUwtQJHwar2BqtiA4iCWSwo9JLkzFg==}
     engines: {node: '>=6'}
@@ -4514,9 +4411,6 @@ packages:
 
   regenerate@1.5.0:
     resolution: {integrity: sha512-1s+CxXjJ71i7LNVy8nYwg47XV4y6lAnOEhsMtSKq3WpmPfhl9LuKlTqKIn/3yUpE8lBz+W+TT88Bxyhnr0U4yw==}
-
-  regexp-to-ast@0.5.0:
-    resolution: {integrity: sha512-tlbJqcMHnPKI9zSrystikWKwHkBqu2a/Sgw01h3zFjvYrMxEDYHzzoMZnUrbIfpTFEsoRnnviOXNCzFiSc54Qw==}
 
   regexp.prototype.flags@1.5.4:
     resolution: {integrity: sha512-dYqgNSZbDwkaJ2ceRd9ojCGjBq+mOm9LmtXnAnEGyHhN/5R7iDW2TRw3h+o/jCFxus3P2LfWIIiwowAjANm7IA==}
@@ -4689,9 +4583,6 @@ packages:
     resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
     engines: {node: '>= 18'}
 
-  snappyjs@0.7.0:
-    resolution: {integrity: sha512-u5iEEXkMe2EInQio6Wv9LWHOQYRDbD2O9hzS27GpT/lwfIQhTCnHCTqedqHIHe9ZcvQo+9au6vngQayipz1NYw==}
-
   source-map-js@1.3.0:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
     engines: {node: '>=6.0.0'}
@@ -4706,9 +4597,6 @@ packages:
   source-map@0.8.0:
     resolution: {integrity: sha512-d8EqvL+k/SOXCreS/SUzg2ciyHqBBLcN/yuRjFsbvVhHTE2pgei7oAhmPM7kWFbkX6OSMQfUq4KbkF3au9lhYQ==}
     engines: {node: '>= 12'}
-
-  sql.js@1.16.0:
-    resolution: {integrity: sha512-q/JOZuJfmVh8Zf8Eo+cMJvtxAWeWBqTfJ6AQYGXZmcaLGHMwhA2niH3fQYHrBtPeOss1ttzHec07K5+rHaMRMw==}
 
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
@@ -4752,14 +4640,11 @@ packages:
     resolution: {integrity: sha512-ZprKx+bBLXv067WTCALv8SSz5l2+XhpYCsVtSqlMnkAXMWDq+/ekVbl1ghqP9rUHTzv6sm/DwCOiYutU/yp1fw==}
     engines: {node: '>=10'}
 
-  strnum@2.5.1:
-    resolution: {integrity: sha512-UM4nTLWzQiDBseVxUGxN0wJzIk0UU89Qi7pKXz9qISo+lhviJikTuikBsK/oFRlpvYHvSdz0TVoLyQ+sEpYwxA==}
-
   structured-source@4.0.0:
     resolution: {integrity: sha512-qGzRFNJDjFieQkl/sVOI2dUjHKRyL9dAJi2gCPGJLbJHBIkyOHxjuocpIEfbLioX+qSJpvbYdT49/YCdMznKxA==}
 
-  styled-exceljs@0.21.6:
-    resolution: {integrity: sha512-n3lHSH5rKn7wlu6+rBIv1/anXDDJd1+IAWI60iCfXW9QlYRDHQDEN6P2Vq9b/6TxT+hUiLTNFy9Hoo0TGk5t8g==}
+  styled-exceljs@0.21.7:
+    resolution: {integrity: sha512-p4AglUQqgJTtnUZ9sYZ4PHzSdMsbJGwKl71iH9fTy53RUAkQDRrKxw+3v4ca7pX1D7s7fpezeJ9MqR1JSZ53eA==}
     engines: {node: '>=0.8'}
     hasBin: true
 
@@ -5198,10 +5083,6 @@ packages:
   xml-name-validator@5.0.0:
     resolution: {integrity: sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg==}
     engines: {node: '>=18'}
-
-  xml-naming@0.3.1:
-    resolution: {integrity: sha512-EJ9yNAfjrIz2z7chbVlj4CD3HkPxXNPD6U6LzhKEfIFlRmEHtl7CN6C0qdPGL4hplTuj2wePPgIZN8aklE/2Og==}
-    engines: {node: '>=16.0.0'}
 
   xml2js@0.5.0:
     resolution: {integrity: sha512-drPFnkQJik/O+uPKpqSgr22mpuFHqKdbS835iAQrUC73L2F5WkboIRd63ai/2Yg6I1jzifPFKH2NTK+cfglkIA==}
@@ -6229,125 +6110,119 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
-  '@file-viewer/capability-drawio-official@3.3.7':
+  '@file-viewer/asset-installer@3.4.2': {}
+
+  '@file-viewer/assets-data@3.4.2':
     dependencies:
-      '@file-viewer/renderer-drawing': 3.3.7
+      '@file-viewer/asset-installer': 3.4.2
+
+  '@file-viewer/capability-drawio-official@3.4.2':
+    dependencies:
+      '@file-viewer/renderer-drawing': 3.4.2
     transitivePeerDependencies:
       - bpmn-js
       - xmllint-wasm
       - xslt-polyfill
 
-  '@file-viewer/capability-mermaid@3.3.7':
+  '@file-viewer/capability-mermaid@3.4.2':
     dependencies:
-      '@file-viewer/renderer-text': 3.3.7
+      '@file-viewer/renderer-text': 3.4.2
     transitivePeerDependencies:
       - xmllint-wasm
       - xslt-polyfill
 
-  '@file-viewer/capability-midi@3.3.7':
+  '@file-viewer/capability-midi@3.4.2':
     dependencies:
-      '@file-viewer/renderer-media': 3.3.7
+      '@file-viewer/renderer-media': 3.4.2
       '@tonejs/midi': 2.0.28
 
-  '@file-viewer/capability-rtf@3.3.7':
+  '@file-viewer/capability-rtf@3.4.2':
     dependencies:
-      '@file-viewer/renderer-word': 3.3.7
+      '@file-viewer/renderer-word': 3.4.2
       rtf.js: 3.0.9
 
-  '@file-viewer/core@3.3.7':
+  '@file-viewer/core@3.4.2':
     dependencies:
-      dompurify: 3.4.18
+      dompurify: 3.5.1
 
-  '@file-viewer/doc@3.3.7':
+  '@file-viewer/doc@3.4.2':
     dependencies:
-      dompurify: 3.4.18
+      dompurify: 3.5.1
 
-  '@file-viewer/docx@0.3.43':
+  '@file-viewer/docx@0.3.45':
     dependencies:
       '@xmldom/xmldom': 0.9.12
       jszip: 3.10.2
 
-  '@file-viewer/eda-layout@3.3.7': {}
+  '@file-viewer/eda-layout@3.4.2': {}
 
-  '@file-viewer/eda-orcad@3.3.7': {}
+  '@file-viewer/eda-orcad@3.4.2': {}
 
   '@file-viewer/ppt@1.0.2': {}
 
-  '@file-viewer/pptx@3.3.7':
+  '@file-viewer/pptx@3.4.2':
     dependencies:
-      dingbat-to-unicode: 1.0.2
-      dompurify: 3.4.18
-      jszip: 3.10.2
-      tinycolor2: 1.6.0
-      utif: 3.1.0
+      '@types/d3-format': 3.0.4
+      dompurify: 3.5.1
 
-  '@file-viewer/renderer-chm@3.3.7':
+  '@file-viewer/renderer-chm@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
+      '@file-viewer/core': 3.4.2
 
-  '@file-viewer/renderer-data@3.3.7':
+  '@file-viewer/renderer-data@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      ag-psd: 34.2.8
-      avsc: 5.7.9
-      hyparquet: 1.35.2
-      sql.js: 1.16.0
+      '@file-viewer/assets-data': 3.4.2
+      '@file-viewer/core': 3.4.2
 
-  '@file-viewer/renderer-design@3.3.7':
+  '@file-viewer/renderer-design@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      '@file-viewer/renderer-data': 3.3.7
+      '@file-viewer/core': 3.4.2
+      '@file-viewer/renderer-data': 3.4.2
       '@paged-media/introspect-wasm': 0.73.4
       '@webtoon/psd': 0.4.0
       '@xmldom/xmldom': 0.9.12
-      ag-psd: 34.2.1
       fzstd: 0.1.1
       illustrator-pgf: 0.1.0
       saxes: 6.0.0
 
-  '@file-viewer/renderer-dicom@3.3.7':
+  '@file-viewer/renderer-dicom@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      dicom-parser: 1.8.21
-      events: 3.3.0
-      pako: 2.2.0
+      '@file-viewer/core': 3.4.2
 
-  '@file-viewer/renderer-drawing@3.3.7':
+  '@file-viewer/renderer-drawing@3.4.2':
     dependencies:
-      '@file-viewer/capability-mermaid': 3.3.7
-      '@file-viewer/core': 3.3.7
+      '@file-viewer/capability-mermaid': 3.4.2
+      '@file-viewer/core': 3.4.2
       '@panzoom/panzoom': 4.6.2
-      dompurify: 3.4.18
+      dompurify: 3.5.1
       plantuml-encoder: 1.4.0
       roughjs: 4.6.6
     transitivePeerDependencies:
       - xmllint-wasm
       - xslt-polyfill
 
-  '@file-viewer/renderer-eda@3.3.7':
+  '@file-viewer/renderer-eda@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      '@file-viewer/eda-layout': 3.3.7
-      '@file-viewer/eda-orcad': 3.3.7
+      '@file-viewer/core': 3.4.2
+      '@file-viewer/eda-layout': 3.4.2
+      '@file-viewer/eda-orcad': 3.4.2
       cfb: 1.2.2
 
-  '@file-viewer/renderer-email@3.3.7':
+  '@file-viewer/renderer-email@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      '@kenjiuno/msgreader': 1.29.0
-      buffer: 6.0.3
+      '@file-viewer/core': 3.4.2
       postal-mime: 4.2.1
 
-  '@file-viewer/renderer-epub@3.3.7':
+  '@file-viewer/renderer-epub@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
+      '@file-viewer/core': 3.4.2
       pako: 2.2.0
 
-  '@file-viewer/renderer-geo@3.3.7':
+  '@file-viewer/renderer-geo@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
+      '@file-viewer/core': 3.4.2
       '@tmcw/togeojson': 7.1.4
-      maplibre-gl: 6.19.0
+      maplibre-gl: 6.21.0
       proj4: 2.23.0
       shpjs: 6.2.0
     transitivePeerDependencies:
@@ -6357,98 +6232,82 @@ snapshots:
       - react
       - use-sync-external-store
 
-  '@file-viewer/renderer-hangul@3.3.7':
+  '@file-viewer/renderer-hangul@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      '@ssabrojs/hwpxjs': 0.4.0
-      '@xmldom/xmldom': 0.9.12
-      cfb: 1.2.2
-      jszip: 3.10.2
-      pako: 2.2.0
+      '@file-viewer/core': 3.4.2
 
-  '@file-viewer/renderer-image@3.3.7':
+  '@file-viewer/renderer-image@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
+      '@file-viewer/core': 3.4.2
       heic2any: 0.0.4
       utif: 3.1.0
 
-  '@file-viewer/renderer-iwork@3.3.7':
+  '@file-viewer/renderer-iwork@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      '@xmldom/xmldom': 0.9.12
-      jszip: 3.10.2
-      keynote-archives: 2.0.1
-      pako: 2.2.0
-      styled-exceljs: 0.21.6
-      tslib: 2.9.1
-
-  '@file-viewer/renderer-media@3.3.7':
-    dependencies:
-      '@file-viewer/core': 3.3.7
-
-  '@file-viewer/renderer-ofd@3.3.7':
-    dependencies:
-      '@file-viewer/core': 3.3.7
+      '@file-viewer/core': 3.4.2
       jszip: 3.10.2
 
-  '@file-viewer/renderer-ppt@3.3.7':
+  '@file-viewer/renderer-media@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
+      '@file-viewer/core': 3.4.2
+
+  '@file-viewer/renderer-ofd@3.4.2':
+    dependencies:
+      '@file-viewer/core': 3.4.2
+      jszip: 3.10.2
+
+  '@file-viewer/renderer-ppt@3.4.2':
+    dependencies:
+      '@file-viewer/core': 3.4.2
       '@file-viewer/ppt': 1.0.2
 
-  '@file-viewer/renderer-pptx@3.3.7':
+  '@file-viewer/renderer-pptx@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      '@file-viewer/pptx': 3.3.7
+      '@file-viewer/core': 3.4.2
+      '@file-viewer/pptx': 3.4.2
 
-  '@file-viewer/renderer-presentation@3.3.7':
+  '@file-viewer/renderer-presentation@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      '@file-viewer/renderer-ppt': 3.3.7
-      '@file-viewer/renderer-pptx': 3.3.7
+      '@file-viewer/core': 3.4.2
+      '@file-viewer/renderer-ppt': 3.4.2
+      '@file-viewer/renderer-pptx': 3.4.2
 
-  '@file-viewer/renderer-signature@3.3.7':
+  '@file-viewer/renderer-signature@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
+      '@file-viewer/core': 3.4.2
       jszip: 3.10.2
 
-  '@file-viewer/renderer-spreadsheet@3.3.7':
+  '@file-viewer/renderer-spreadsheet@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
+      '@file-viewer/core': 3.4.2
       '@xmldom/xmldom': 0.9.12
       e-virt-table: 1.4.18
       jszip: 3.10.2
-      styled-exceljs: 0.21.6
+      styled-exceljs: 0.21.7
       tinycolor2: 1.6.0
       utif: 3.1.0
 
-  '@file-viewer/renderer-text@3.3.7':
+  '@file-viewer/renderer-text@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      '@prettier/plugin-xml': 3.4.2(prettier@3.10.1)
+      '@file-viewer/core': 3.4.2
       '@types/pako': 2.0.4
-      dompurify: 3.4.18
-      highlight.js: 11.13.0
+      dompurify: 3.5.1
       marked: 18.4.2
-      prettier: 3.10.1
 
-  '@file-viewer/renderer-typst@3.3.7':
+  '@file-viewer/renderer-typst@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      '@myriaddreamin/typst-ts-renderer': 0.7.0
-      '@myriaddreamin/typst-ts-web-compiler': 0.7.0
-      '@myriaddreamin/typst.ts': 0.7.0(@myriaddreamin/typst-ts-renderer@0.7.0)(@myriaddreamin/typst-ts-web-compiler@0.7.0)
+      '@file-viewer/core': 3.4.2
 
-  '@file-viewer/renderer-word@3.3.7':
+  '@file-viewer/renderer-word@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
-      '@file-viewer/doc': 3.3.7
-      '@file-viewer/docx': 0.3.43
+      '@file-viewer/core': 3.4.2
+      '@file-viewer/doc': 3.4.2
+      '@file-viewer/docx': 0.3.45
       jszip: 3.10.2
 
-  '@file-viewer/renderer-wordperfect@3.3.7':
+  '@file-viewer/renderer-wordperfect@3.4.2':
     dependencies:
-      '@file-viewer/core': 3.3.7
+      '@file-viewer/core': 3.4.2
 
   '@floating-ui/core@1.8.1':
     dependencies:
@@ -6638,13 +6497,6 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@kenjiuno/decompressrtf@0.1.4': {}
-
-  '@kenjiuno/msgreader@1.29.0':
-    dependencies:
-      '@kenjiuno/decompressrtf': 0.1.4
-      iconv-lite: 0.6.3
-
   '@keyv/bigmap@1.3.1(keyv@5.6.0)':
     dependencies:
       hashery: 1.5.1
@@ -6667,11 +6519,12 @@ snapshots:
       '@types/geojson': 7946.0.16
       pbf: 5.2.1
 
-  '@maplibre/geojson-vt@6.3.3':
+  '@maplibre/geojson-vt@7.1.1':
     dependencies:
+      '@mapbox/point-geometry': 1.1.0
       kdbush: 4.1.0
 
-  '@maplibre/maplibre-gl-style-spec@26.11.0':
+  '@maplibre/maplibre-gl-style-spec@27.6.0':
     dependencies:
       '@mapbox/jsonlint-lines-primitives': 2.0.3
       '@mapbox/unitbezier': 1.0.0
@@ -6693,17 +6546,6 @@ snapshots:
   '@mermaid-js/parser@2.0.1':
     dependencies:
       '@chevrotain/types': 13.2.0
-
-  '@myriaddreamin/typst-ts-renderer@0.7.0': {}
-
-  '@myriaddreamin/typst-ts-web-compiler@0.7.0': {}
-
-  '@myriaddreamin/typst.ts@0.7.0(@myriaddreamin/typst-ts-renderer@0.7.0)(@myriaddreamin/typst-ts-web-compiler@0.7.0)':
-    dependencies:
-      idb: 7.1.1
-    optionalDependencies:
-      '@myriaddreamin/typst-ts-renderer': 0.7.0
-      '@myriaddreamin/typst-ts-web-compiler': 0.7.0
 
   '@napi-rs/canvas-android-arm64@1.2.1':
     optional: true
@@ -6804,8 +6646,6 @@ snapshots:
       '@napi-rs/keyring-win32-ia32-msvc': 1.3.0
       '@napi-rs/keyring-win32-x64-msvc': 1.3.0
 
-  '@nodable/entities@3.1.0': {}
-
   '@node-rs/crc32-android-arm-eabi@1.10.8':
     optional: true
 
@@ -6872,13 +6712,6 @@ snapshots:
       playwright: 1.65.1
 
   '@polka/url@1.0.0-next.29': {}
-
-  '@prettier/plugin-xml@3.4.2(prettier@3.10.1)':
-    dependencies:
-      '@xml-tools/parser': 1.0.12
-      prettier: 3.10.1
-
-  '@protobuf-ts/runtime@2.11.1': {}
 
   '@rolldown/binding-android-arm-eabi@1.5.1':
     optional: true
@@ -7076,15 +6909,6 @@ snapshots:
       istextorbinary: 9.5.0
 
   '@secretlint/types@10.2.2': {}
-
-  '@ssabrojs/hwpxjs@0.4.0':
-    dependencies:
-      cfb: 1.2.2
-      fast-xml-parser: 5.12.1
-      htmlparser2: 12.0.0
-      jszip: 3.10.2
-      marked: 18.4.2
-      pako: 2.2.0
 
   '@standard-schema/spec@1.1.0': {}
 
@@ -7522,10 +7346,6 @@ snapshots:
 
   '@webtoon/psd@0.4.0': {}
 
-  '@xml-tools/parser@1.0.12':
-    dependencies:
-      chevrotain: 7.1.1
-
   '@xmldom/xmldom@0.8.15': {}
 
   '@xmldom/xmldom@0.9.12': {}
@@ -7537,16 +7357,6 @@ snapshots:
   acorn@8.19.2: {}
 
   adler-32@1.3.1: {}
-
-  ag-psd@34.2.1:
-    dependencies:
-      base64-js: 1.5.1
-      pako: 2.1.0
-
-  ag-psd@34.2.8:
-    dependencies:
-      base64-js: 1.5.1
-      pako: 2.1.0
 
   agent-base@7.1.4: {}
 
@@ -7569,8 +7379,6 @@ snapshots:
   ansi-styles@4.3.0:
     dependencies:
       color-convert: 2.0.1
-
-  anynum@1.0.1: {}
 
   argparse@3.0.5: {}
 
@@ -7610,8 +7418,6 @@ snapshots:
   available-typed-arrays@1.0.7:
     dependencies:
       possible-typed-array-names: 1.1.0
-
-  avsc@5.7.9: {}
 
   axe-core@4.14.1: {}
 
@@ -7740,10 +7546,6 @@ snapshots:
       '@chevrotain/regexp-to-ast': 13.2.0
       '@chevrotain/types': 13.2.0
       '@chevrotain/utils': 13.2.0
-
-  chevrotain@7.1.1:
-    dependencies:
-      regexp-to-ast: 0.5.0
 
   chokidar@4.0.3:
     dependencies:
@@ -8076,37 +7878,13 @@ snapshots:
 
   devalue@6.0.4: {}
 
-  dicom-parser@1.8.21: {}
-
   diff3@0.0.3: {}
 
   dingbat-to-unicode@1.0.2: {}
 
-  dom-serializer@3.2.0:
-    dependencies:
-      domelementtype: 3.0.0
-      domhandler: 6.0.1
-      entities: 9.0.0
-
-  domelementtype@3.0.0: {}
-
-  domhandler@6.0.1:
-    dependencies:
-      domelementtype: 3.0.0
-
-  dompurify@3.4.18:
-    optionalDependencies:
-      '@types/trusted-types': 2.0.7
-
   dompurify@3.5.1:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
-
-  domutils@4.1.2:
-    dependencies:
-      dom-serializer: 3.2.0
-      domelementtype: 3.0.0
-      domhandler: 6.0.1
 
   duck@0.1.12:
     dependencies:
@@ -8396,20 +8174,6 @@ snapshots:
 
   fast-uri@3.1.9: {}
 
-  fast-xml-builder@1.3.2:
-    dependencies:
-      path-expression-matcher: 1.6.2
-      xml-naming: 0.3.1
-
-  fast-xml-parser@5.12.1:
-    dependencies:
-      '@nodable/entities': 3.1.0
-      fast-xml-builder: 1.3.2
-      is-unsafe: 2.0.3
-      path-expression-matcher: 1.6.2
-      strnum: 2.5.1
-      xml-naming: 0.3.1
-
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
@@ -8582,13 +8346,6 @@ snapshots:
     transitivePeerDependencies:
       - '@noble/hashes'
 
-  htmlparser2@12.0.0:
-    dependencies:
-      domelementtype: 3.0.0
-      domhandler: 6.0.1
-      domutils: 4.1.2
-      entities: 8.1.0
-
   http-proxy-agent@7.0.2:
     dependencies:
       agent-base: 7.1.4
@@ -8602,8 +8359,6 @@ snapshots:
       debug: 4.4.3
     transitivePeerDependencies:
       - supports-color
-
-  hyparquet@1.35.2: {}
 
   iconv-lite@0.6.3:
     dependencies:
@@ -8768,8 +8523,6 @@ snapshots:
     dependencies:
       which-typed-array: 1.1.24
 
-  is-unsafe@2.0.3: {}
-
   is-weakmap@2.0.2: {}
 
   is-weakref@1.1.1:
@@ -8908,12 +8661,6 @@ snapshots:
       commander: 15.1.0
 
   kdbush@4.1.0: {}
-
-  keynote-archives@2.0.1:
-    dependencies:
-      '@protobuf-ts/runtime': 2.11.1
-      jszip: 3.10.2
-      snappyjs: 0.7.0
 
   keyv@5.6.0:
     dependencies:
@@ -9058,14 +8805,14 @@ snapshots:
       underscore: 1.13.8
       xmlbuilder: 10.1.1
 
-  maplibre-gl@6.19.0:
+  maplibre-gl@6.21.0:
     dependencies:
       '@mapbox/point-geometry': 1.1.0
       '@mapbox/tiny-sdf': 2.3.0
       '@mapbox/unitbezier': 1.0.0
       '@mapbox/vector-tile': 3.0.0
-      '@maplibre/geojson-vt': 6.3.3
-      '@maplibre/maplibre-gl-style-spec': 26.11.0
+      '@maplibre/geojson-vt': 7.1.1
+      '@maplibre/maplibre-gl-style-spec': 27.6.0
       '@maplibre/mlt': 1.6.1
       '@maplibre/vt-pbf': 4.3.5
       '@types/geojson': 7946.0.16
@@ -9277,8 +9024,6 @@ snapshots:
 
   pako@1.0.11: {}
 
-  pako@2.1.0: {}
-
   pako@2.2.0: {}
 
   pako@3.0.3: {}
@@ -9292,8 +9037,6 @@ snapshots:
   path-data-parser@0.1.0: {}
 
   path-exists@4.0.0: {}
-
-  path-expression-matcher@1.6.2: {}
 
   path-key@3.1.1: {}
 
@@ -9370,8 +9113,6 @@ snapshots:
 
   prelude-ls@1.2.1: {}
 
-  prettier@3.10.1: {}
-
   pretty-bytes@5.6.0: {}
 
   pretty-bytes@6.1.1: {}
@@ -9438,8 +9179,6 @@ snapshots:
       regenerate: 1.5.0
 
   regenerate@1.5.0: {}
-
-  regexp-to-ast@0.5.0: {}
 
   regexp.prototype.flags@1.5.4:
     dependencies:
@@ -9678,8 +9417,6 @@ snapshots:
 
   smol-toml@1.9.1: {}
 
-  snappyjs@0.7.0: {}
-
   source-map-js@1.3.0: {}
 
   source-map-support@0.5.21:
@@ -9690,8 +9427,6 @@ snapshots:
   source-map@0.6.1: {}
 
   source-map@0.8.0: {}
-
-  sql.js@1.16.0: {}
 
   std-env@4.3.0: {}
 
@@ -9762,15 +9497,11 @@ snapshots:
 
   strip-comments@2.0.1: {}
 
-  strnum@2.5.1:
-    dependencies:
-      anynum: 1.0.1
-
   structured-source@4.0.0:
     dependencies:
       boundary: 2.0.0
 
-  styled-exceljs@0.21.6: {}
+  styled-exceljs@0.21.7: {}
 
   stylis@4.4.0: {}
 
@@ -10244,8 +9975,6 @@ snapshots:
   xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz: {}
 
   xml-name-validator@5.0.0: {}
-
-  xml-naming@0.3.1: {}
 
   xml2js@0.5.0:
     dependencies:
