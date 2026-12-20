@@ -3,7 +3,7 @@
 # 自建，免 emcc；工具链/源树/产物三层缓存）。全量门禁触发链：tag → release.yml →
 # workflow_call 复用 grammar.yml（I2 后其自身无 push 触发器）。
 # E2E 依赖 Playwright 浏览器下载：用 actions/cache 按 lockfile 哈希缓存 ms-playwright 目录。
-# E2E 分片（spec G）：e2e-prep 一次构建/语料/生成物/server 二进制 → 4 分片 artifact 共享
+# E2E 分片（spec G）：e2e-prep 一次构建/语料/生成物/server 二进制 → 8 分片 artifact 共享
 # （仓库树消费面 + 构建产物 + 预编译二进制三类「spec 进程直读面」均随 artifact 下发，
 # 见 tools/check-e2e-surfaces.mjs 清单）→ e2e-report 聚合 HTML；workers=1 维持
 # （2026-10-14 裁决）。
@@ -78,26 +78,47 @@ jobs:
       # plan-3 foreign 批锁版纪律：@file-viewer/* 依赖须精确版本（无 ^/~ 范围）且与
       # pnpm-lock 解析一致，范围前缀或 lock 漂移即失败——外部渲染链升级只能显式独立 commit
       - run: node tools/check-foreign-deps.mjs --check
+      # svgbob wasm 引擎产物不入库（spec §7）：单测（diagramEngines.test.ts 对 gen 产物
+      # 真渲染，缺产物即 skip——gen 前移到 vitest 之前保证 CI 真跑非 skip）与 web build
+      # 前构建期生成。输入确定性（crate Cargo.toml/Cargo.lock + 构建脚本决定产物）→
+      # 产物按输入哈希缓存：restore 命中即跳过 rust 工具链/wasm-bindgen CLI/cargo 缓存
+      # 与 gen 步（省 ~40s），未命中才走原构建链并在成功后显式 save。
+      - uses: actions/cache/restore@v6
+        id: svgbob-cache
+        with:
+          path: |
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm.js
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm_bg.wasm
+          key: svgbob-wasm-gen-${{ runner.os }}-${{ hashFiles('packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.toml', 'packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.lock', 'packages/vviewer-render-diagram/tools/build-svgbob-wasm.mjs') }}
       # wasm-bindgen CLI 供给缓存（runner 不预装 CLI）：构建脚本自供给下载官方预编译
       # 二进制到 ~/.cache/svgbob/wasm-bindgen-cli（镜像 grammar 工具链 binaryen 的
       # 「预编译 + ~/.cache 缓存」形态），此处仅承载缓存；键按 crate Cargo.toml 失效，
       # wasm-bindgen 依赖升级即自动重取新 CLI
       - uses: actions/cache@v6
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
         with:
           path: ~/.cache/svgbob/wasm-bindgen-cli
           key: wasm-bindgen-cli-${{ runner.os }}-${{ hashFiles('packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.toml') }}
-      # svgbob wasm 引擎产物不入库（spec §7）：单测（diagramEngines.test.ts 对 gen 产物
-      # 真渲染，缺产物即 skip——gen 步前移到 vitest 之前保证 CI 真跑非 skip）与 web
-      # build 前构建期生成。wasm32 target 经 dtolnay 一步安装；cargo 编译缓存按
-      # Cargo.lock 失效（Swatinem）；wasm-opt 复用 setup-grammars 已缓存的 binaryen
-      #（~/.cache/tree-sitter），缺则脚本自行降级
+      # svgbob wasm 构建链（仅缓存未命中时）：wasm32 target 经 dtolnay 一步安装；
+      # cargo 编译缓存按 Cargo.lock 失效（Swatinem）；wasm-opt 复用 setup-grammars
+      # 已缓存的 binaryen（~/.cache/tree-sitter），缺则脚本自行降级
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
         with:
           workspaces: packages/vviewer-render-diagram/tools/svgbob-wasm
-      - run: pnpm gen:svgbob-wasm
+      - if: steps.svgbob-cache.outputs.cache-hit != 'true'
+        run: pnpm gen:svgbob-wasm
+      - uses: actions/cache/save@v6
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm.js
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm_bg.wasm
+          key: ${{ steps.svgbob-cache.outputs.cache-primary-key }}
       - run: pnpm vitest run
       - run: pnpm --filter web build
       # spec §2.6 预算门禁：dist 图表引擎 chunk（diagram-engines-*.js）总量 ≤4MB，
@@ -371,21 +392,39 @@ jobs:
       - uses: ./.github/actions/setup-grammars
         with:
           languages: javascript,typescript,bash,html,css,json,python,rust,java,yaml,ocaml
+      # svgbob wasm 引擎产物（spec §7，不入库）：与 web job 同 key 缓存命中即跳过
+      # 构建链（省 ~38s）；未命中才走 wasm-bindgen CLI/rust-cache/gen 并在成功后 save。
+      - uses: actions/cache/restore@v6
+        id: svgbob-cache
+        with:
+          path: |
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm.js
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm_bg.wasm
+          key: svgbob-wasm-gen-${{ runner.os }}-${{ hashFiles('packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.toml', 'packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.lock', 'packages/vviewer-render-diagram/tools/build-svgbob-wasm.mjs') }}
       # wasm-bindgen CLI 供给缓存（同 web job：脚本自供给官方预编译二进制，此处仅承载缓存）
       - uses: actions/cache@v6
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
         with:
           path: ~/.cache/svgbob/wasm-bindgen-cli
           key: wasm-bindgen-cli-${{ runner.os }}-${{ hashFiles('packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.toml') }}
-      # svgbob wasm 引擎产物不入库（spec §7）：web build 前构建期生成（接线形态与
-      # web job 一致：dtolnay 装 wasm32 target + Swatinem cargo 缓存 + wasm-opt 沿
-      # setup-grammars 缓存的 binaryen，缺则脚本自行降级）
+      # dtolnay 工具链无条件装（下方 server cargo build 依赖 stable）；wasm32 target
+      # 同样随它装（缓存命中时多带一个 target 的代价可忽略）
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
         with:
           workspaces: packages/vviewer-render-diagram/tools/svgbob-wasm
-      - run: pnpm gen:svgbob-wasm
+      - if: steps.svgbob-cache.outputs.cache-hit != 'true'
+        run: pnpm gen:svgbob-wasm
+      - uses: actions/cache/save@v6
+        if: steps.svgbob-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm.js
+            packages/vviewer-render-diagram/src/markdown/svgbob-wasm-gen/svgbob_wasm_bg.wasm
+          key: ${{ steps.svgbob-cache.outputs.cache-primary-key }}
       # 构建变体产物（SC-22/SC-23 构建块降级态 e2e 锚，
       # docs/superpowers/plans/2026-12-20-about-build-info-degraded-anchor.md）：
       # 变体先、主构建后——主构建的 kit rmSync(output) + adapter-static rmSync(build)
@@ -463,19 +502,37 @@ jobs:
           if-no-files-found: error
       # 多源渲染语料不入库（避免上游许可证问题）：经下载脚本按 SOURCES 表拉取各上游
       # 仓固定 commit 的文件到 apps/web/e2e/fixtures/corpus/<source-id>/（幂等，失败清单记
-      # manifest）；github.token 提升 API 限流（匿名 60 → 1000 req/h）
-      - run: node tools/fetch-e2e-corpus.mjs
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      # manifest）；github.token 提升 API 限流（匿名 60 → 1000 req/h）。
       # plan5 pdf-range 域夹具（linearized PDF，corpus 惯例 binary 不入库）：由库内
       # 生成器确定性再生（PEP-723 inline 依赖 pikepdf，uv run 免 --with）；缺失时
-      # PDF-RANGE-01/02/03/05/06/07 会 skip（spec existsSync 守卫），此处保证 CI 真跑非 skip
-      - uses: astral-sh/setup-uv@v10.4.1
-      - run: uv run tools/gen-e2e-pdf-linearized.py
+      # PDF-RANGE-01/02/03/05/06/07 会 skip（spec existsSync 守卫），此处保证 CI 真跑非 skip。
+      # 语料 + PDF 整体按两脚本哈希缓存（~8.7MB）：restore 命中即跳过 fetch（17s）+
+      # setup-uv（30s+）+ gen（确定性），省 ~50s；显式 save 放在产出面自检之后，保证
+      # 只有通过完整性校验的语料才会入缓存（失败/半截产物不会污染缓存）。
+      - uses: actions/cache/restore@v6
+        id: corpus-cache
+        with:
+          path: apps/web/e2e/fixtures/corpus
+          key: e2e-corpus-${{ runner.os }}-${{ hashFiles('tools/fetch-e2e-corpus.mjs', 'tools/gen-e2e-pdf-linearized.py') }}
+      - if: steps.corpus-cache.outputs.cache-hit != 'true'
+        run: node tools/fetch-e2e-corpus.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - if: steps.corpus-cache.outputs.cache-hit != 'true'
+        uses: astral-sh/setup-uv@v10.4.1
+      - if: steps.corpus-cache.outputs.cache-hit != 'true'
+        run: uv run tools/gen-e2e-pdf-linearized.py
       # 产出面自检（与分片侧同一份清单，tools/check-e2e-surfaces.mjs）：prep 侧缺件
-      # 即在上传前红——避免把缺件 artifact 发给 4 个分片再各自红。
+      # 即在上传前红——避免把缺件 artifact 发给 8 个分片再各自红。
       - name: 仓库树消费面自检（产出面）
         run: node tools/check-e2e-surfaces.mjs --stage=producer
+      # 语料缓存显式落盘（仅本 run 未命中且完整性校验已过时）；key 与 restore 同一
+      # 表达式经 cache-primary-key 透传，防两处手写漂移。
+      - uses: actions/cache/save@v6
+        if: steps.corpus-cache.outputs.cache-hit != 'true'
+        with:
+          path: apps/web/e2e/fixtures/corpus
+          key: ${{ steps.corpus-cache.outputs.cache-primary-key }}
       # artifact ①：preview 伺服面——kit 3 vite preview 伺服 .svelte-kit/output/{client,server}
       #（adapter 部署产物 build/ 非输入）；wasm/引擎产物已随 client 树（build 期 static/ 拷贝）。
       # include-hidden-files：v4+ 引擎默认排除 dotfiles（output/{client,server}/.vite/manifest.json
@@ -565,20 +622,28 @@ jobs:
           path: server/target/debug/vviewer
           retention-days: 1
           if-no-files-found: error
-      # artifact ⑥：用例清单基线（spec G §5「用例守恒」锚的自动化）——全量与四分片的
+      # artifact ⑥：用例清单基线（spec G §5「用例守恒」锚的自动化）——全量与八分片的
       # `--list` 计数在 prep 侧一次采齐，断言 Σ(分片)==全量，分片侧逐项比对。
       # `--list` 会加载全部 spec 文件：任一 spec 模块加载失败（生成物/资产表缺失）
       # 在此步即确定性报错——把「整文件用例集体 error」挡在用例执行之前。
-      - name: 采集用例清单基线（全量 + 四分片，断言守恒）
+      # 9 次 --list（full + 8 片）单次约 2s，串行约 18s；按 4 并发并行采集缩到 ~6s
+      #（xargs -P 4，任何子进程非零退出即整步红）。
+      - name: 采集用例清单基线（全量 + 八分片，断言守恒）
         run: |
           set -euo pipefail
           list_dir="$RUNNER_TEMP/e2e-list"
           mkdir -p "$list_dir"
           export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list"
-          pnpm --filter web exec playwright test --list > "$list_dir/list-full.txt"
-          for s in 1 2 3 4; do
-            pnpm --filter web exec playwright test --list --shard=$s/4 > "$list_dir/list-shard-$s.txt"
-          done
+          export list_dir
+          printf '%s\n' full 1 2 3 4 5 6 7 8 | xargs -P 4 -I@ bash -euo pipefail -c '
+            id="$1"
+            if [ "$id" = full ]; then
+              out="$list_dir/list-full.txt"; shift 0
+              pnpm --filter web exec playwright test --list > "$out"
+            else
+              pnpm --filter web exec playwright test --list --shard="$id/8" > "$list_dir/list-shard-$id.txt"
+            fi
+          ' _ @
           node tools/e2e-list-guard.mjs baseline "$list_dir"
       - uses: actions/upload-artifact@v7
         with:
@@ -602,7 +667,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/4', '2/4', '3/4', '4/4']
+        shard: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -865,7 +930,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # 五份 blob（四分片 + e2e-server）合流入一目录（pattern + merge-multiple：v4+
+      # 九份 blob（八分片 + e2e-server）合流入一目录（pattern + merge-multiple：v4+
       # 能力，release.yml 已有 download-artifact@v8 先例）
       - uses: actions/download-artifact@v8
         with:
@@ -876,7 +941,7 @@ jobs:
       #（playwright lib/runner/index.js:3684）
       - name: 合并分片 blob 报告为 HTML
         # -c merge config 必需（2026-11-27 CI 首跑实证）：blob 来自两个 config 家族
-        # （e2e 四分片 testDir=e2e + e2e-server testDir=e2e-server）→ rootDir 不一致，
+        # （e2e 八分片 testDir=e2e + e2e-server testDir=e2e-server）→ rootDir 不一致，
         # merge-reports 硬检拒绝合并（「different test directories」）。-c 传入
         # playwright.merge.config.ts（testDir='.' → rootDir=apps/web）跳过该检查，
         # 两家族用例路径统一相对 apps/web 显示。修法验证：本地同版本探针复现失败

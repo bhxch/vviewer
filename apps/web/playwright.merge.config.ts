@@ -4,7 +4,7 @@ import { defineConfig } from '@playwright/test';
  * blob 报告合并专用 config（只被 `playwright merge-reports -c` 消费，不跑测试）：
  *
  * 为什么需要：e2e-report 聚合 job（ci.yml）把两个 config 家族的 blob 合并成一份
- * HTML 报告——`playwright.config.ts`（testDir=e2e，四分片）与
+ * HTML 报告——`playwright.config.ts`（testDir=e2e，八分片）与
  * `playwright.server.config.ts`（testDir=e2e-server，服务端套件）。Playwright 的
  * merge-reports 在 blob 记录的 rootDir 不一致时拒绝合并（「Blob reports being
  * merged were recorded with different test directories」，runner/merge 的

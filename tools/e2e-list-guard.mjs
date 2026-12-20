@@ -8,9 +8,9 @@
 // 分母从 1768 塌到几百，人工从 CI 日志回查成本极高。
 //
 // 本工具把守恒锚变成两道可执行的门：
-//   ① baseline：e2e-prep 侧采集全量 `--list` 与四分片 `--list` 计数，断言
+//   ① baseline：e2e-prep 侧采集全量 `--list` 与八分片 `--list` 计数，断言
 //      Σ(分片) == 全量（同 HEAD 的守恒恒等式），落 list-baseline.json 随 artifact 下发；
-//   ② check：每个分片 runner 侧再采一次 `--list --shard=X/4` 计数，与基线中该分片
+//   ② check：每个分片 runner 侧再采一次 `--list --shard=X/8` 计数，与基线中该分片
 //      的期望值逐项比对——`--list` 会**加载全部 spec 文件**，故任一 spec 模块加载失败
 //      （缺 generated-extensions.ts / themes.json 等生成物）在此步即确定性报错，
 //      把「190 个用例集体 error」这类回归挡在用例执行之前。
@@ -22,13 +22,13 @@
 // 用法：
 //   node tools/e2e-list-guard.mjs baseline <listDir>
 //   node tools/e2e-list-guard.mjs baseline --single <listDir>
-//   node tools/e2e-list-guard.mjs check <listFile> <baselineFile> <shard>   # shard 形如 1/4
+//   node tools/e2e-list-guard.mjs check <listFile> <baselineFile> <shard>   # shard 形如 1/8
 //   node tools/e2e-list-guard.mjs check <listFile> <baselineFile> solo      # single-config（e2e-server）
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const SHARD_COUNT = 4;
+export const SHARD_COUNT = 8;
 
 // single-config 模式（playwright.server.config.ts：无分片、单 project）的基线键。
 // check 复用既有 shards[key] 查找通道，solo 与分片键同构，零特判分派。
@@ -41,7 +41,7 @@ export function parseListOutput(text) {
   return { tests: Number(m[1]), files: Number(m[2]) };
 }
 
-/** 归一分片标识（'1/4' → '1'；'solo' 等非分片形态原样返回——single-config 兼容通道） */
+/** 归一分片标识（'1/8' → '1'；'solo' 等非分片形态原样返回——single-config 兼容通道） */
 export function normalizeShard(shard) {
   const m = /^(\d+)\s*\/\s*(\d+)$/.exec(String(shard).trim());
   if (!m) return String(shard).trim();
@@ -87,7 +87,7 @@ export function baseline(argv) {
   }
   if (sum !== full.tests) {
     throw new Error(
-      `用例守恒失败：Σ(${single ? 'solo' : '四分片'})=${sum} ≠ 全量=${full.tests}（` +
+      `用例守恒失败：Σ(${single ? 'solo' : '八分片'})=${sum} ≠ 全量=${full.tests}（` +
         `${single ? 'list 文件错位' : '分片分配面漂移'}）`
     );
   }
@@ -97,7 +97,7 @@ export function baseline(argv) {
   fs.writeFileSync(outFile, `${JSON.stringify(out, null, 2)}\n`);
   const sumLine = single
     ? `${SINGLE_SHARD_KEY} ${full.tests} = ${sum}`
-    : `四分片 ${Object.values(shards).map((s) => s.tests).join(' + ')} = ${sum}`;
+    : `八分片 ${Object.values(shards).map((s) => s.tests).join(' + ')} = ${sum}`;
   console.log(
     `[e2e-list-guard] 基线${single ? `（single-config / ${SINGLE_SHARD_KEY}）` : ''}：` +
       `全量 ${full.tests} 用例 / ${full.files} 文件；${sumLine}（守恒成立）`
