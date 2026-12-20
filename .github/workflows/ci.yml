@@ -360,8 +360,6 @@ jobs:
     name: e2e-prep-web（web 主构建产物）
     runs-on: ubuntu-latest
     steps:
-      - name: runner 诊断（cores/mem，临时）
-        run: nproc; free -g | sed -n 1,2p
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
