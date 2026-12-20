@@ -648,20 +648,21 @@ jobs:
           set -euo pipefail
           list_dir="$RUNNER_TEMP/e2e-list"
           mkdir -p "$list_dir"
-          export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list"
           export list_dir
-          # 5 分钟 CI 取 chromium project（mobile 移 e2e-mobile 独立工作流）：17 次
-          # --list（full + 16 片）按 8 并发并行。每进程独立 blob 输出目录——blob
-          # reporter 会在进程结束清理/写 report-chromium-XX.zip，共享目录并行会竞态
-          # （2026-12-20 实证 ENOENT report-chromium-06.zip）。
-          printf '%s\n' full $(seq 1 16) | xargs -P 8 -I@ bash -euo pipefail -c '
+          # 5 分钟 CI 取 chromium project（mobile 移 e2e-mobile 独立工作流）。
+          # 分片按**均衡计划**而非 Playwright --shard：内置 shard 按文件数均分，112 文件
+          # 实测 16 片为 19..115 用例（1.7× 不均）；e2e-shard-plan 先按全量 --list 的
+          # 每文件用例数估权（×1.5s）做 LPT 装箱 → 16 bucket 权重差 <3%，分片侧直接按
+          # bucket 的 spec 文件路径跑。各 --list 进程独立 blob 输出目录（blob reporter
+          # 会写/清 report-chromium-XX.zip，共享目录并行竞态实证 ENOENT）。
+          PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-full" \
+            pnpm --filter web exec playwright test --list --project=chromium > "$list_dir/list-full.txt"
+          node tools/e2e-shard-plan.mjs plan --shards=16 --list="$list_dir/list-full.txt" --out "$list_dir/shard-plan.json"
+          printf '%s\n' $(seq 1 16) | xargs -P 8 -I@ bash -euo pipefail -c '
             id="$1"
             export PLAYWRIGHT_BLOB_OUTPUT_DIR="$list_dir/blob-list-$id"
-            if [ "$id" = full ]; then
-              pnpm --filter web exec playwright test --list --project=chromium > "$list_dir/list-full.txt"
-            else
-              pnpm --filter web exec playwright test --list --project=chromium --shard="$id/16" > "$list_dir/list-shard-$id.txt"
-            fi
+            mapfile -t files < <(node tools/e2e-shard-plan.mjs files "$list_dir/shard-plan.json" "$id")
+            pnpm --filter web exec playwright test --list --project=chromium "${files[@]}" > "$list_dir/list-shard-$id.txt"
           ' _ @
           node tools/e2e-list-guard.mjs baseline "$list_dir"
           # e2e-server 独立 config（2 分片）：分目录采集，基线另存别文件（防与主套件
@@ -681,6 +682,7 @@ jobs:
           name: e2e-list-baseline
           path: |
             ${{ runner.temp }}/e2e-list/list-baseline.json
+            ${{ runner.temp }}/e2e-list/shard-plan.json
             ${{ runner.temp }}/e2e-list/list-server-baseline.json
           retention-days: 1
           if-no-files-found: error
@@ -780,7 +782,8 @@ jobs:
         run: |
           set -euo pipefail
           export PLAYWRIGHT_BLOB_OUTPUT_DIR="$RUNNER_TEMP/blob-list"
-          pnpm --filter web exec playwright test --list --project=chromium --shard=${{ matrix.shard }} > "$RUNNER_TEMP/list-shard.txt"
+          mapfile -t files < <(node tools/e2e-shard-plan.mjs files "$RUNNER_TEMP/e2e-list/shard-plan.json" '${{ matrix.shard }}')
+          pnpm --filter web exec playwright test --list --project=chromium "${files[@]}" > "$RUNNER_TEMP/list-shard.txt"
           node tools/e2e-list-guard.mjs check "$RUNNER_TEMP/list-shard.txt" "$RUNNER_TEMP/e2e-list/list-baseline.json" '${{ matrix.shard }}'
       # Playwright 浏览器缓存（chromium ~150MB，按 lockfile 哈希失效；key 与原单
       # e2e job 逐字一致）——系统级 apt 依赖不过 artifact，--with-deps 每分片必装
@@ -800,7 +803,11 @@ jobs:
       # 每 shard 独立实例伺服下载的 .svelte-kit/output（config 零改动）
       # VV_SERVER_BIN_PREBUILT=1：serverHarness 跳过 cargo build 直 spawn 下发的
       # 预编译二进制（分片内零 Rust 编译）
-      - run: pnpm --filter web exec playwright test --project=chromium --shard=${{ matrix.shard }}
+      - name: 按均衡计划跑本分片（e2e-shard-plan bucket）
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(node tools/e2e-shard-plan.mjs files "$RUNNER_TEMP/e2e-list/shard-plan.json" '${{ matrix.shard }}')
+          pnpm --filter web exec playwright test --project=chromium "${files[@]}"
         env:
           VV_SERVER_BIN_PREBUILT: '1'
       # blob 每 shard always 上传（e2e-report 聚合依赖，失败也传供分诊）；硬失败无
