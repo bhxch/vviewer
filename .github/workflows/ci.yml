@@ -603,10 +603,6 @@ jobs:
   e2e-prep-list:
     name: e2e-prep-list（用例清单基线 + 仓库树生成物）
     runs-on: ubuntu-latest
-    # `--list` 的用例集合动态依赖 corpus（b-corpus-code-text 等按 manifest 建用例）——
-    # 不下载语料时全量计数少 96（2026-12-20 CI 实证 2084≠2180）；故挂在 prep-corpus
-    # 之后并直接取同一份 artifact（同时保证基线口径 == 分片实跑口径）。
-    needs: [e2e-prep-corpus]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -618,10 +614,19 @@ jobs:
       - uses: ./.github/actions/setup-grammars
         with:
           languages: javascript,typescript,bash,html,css,json,python,rust,java,yaml,ocaml
-      - uses: actions/download-artifact@v8
+      # `--list` 的用例集合动态依赖 corpus（b-corpus-code-text 等按 manifest 建用例）——
+      # 不下载语料时全量计数少 96（2026-12-20 CI 实证 2084≠2180）。直接吃 corpus cache
+      # （与 prep-corpus 同 key；命中 ~1s）而非 needs prep-corpus：去掉串行等待与
+      # artifact 下载依赖后 prep-list 与其它 prep 支真正并行起跑（早 ~25s）。
+      - uses: actions/cache/restore@v6
+        id: corpus-cache
         with:
-          name: e2e-corpus
           path: apps/web/e2e/fixtures/corpus
+          key: e2e-corpus-${{ runner.os }}-${{ hashFiles('tools/fetch-e2e-corpus.mjs', 'tools/gen-e2e-pdf-linearized.py') }}
+      - if: steps.corpus-cache.outputs.cache-hit != 'true'
+        run: node tools/fetch-e2e-corpus.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: 汇集仓库树生成物（分片进程直读面）
         run: |
           set -euo pipefail
@@ -796,9 +801,21 @@ jobs:
       # 实测本步 24s → 缓存命中后仅需 ~2s）。
       - run: pnpm --filter web exec playwright install chromium
       # m6 远程 rg 通道断言依赖 runner 提供 ripgrep（health searchEngine=rg）：新
-      # runner 镜像不再预装（2026-10-14 CI 实证降级 grep），缺则安装保通道真实——
-      # 系统级前置不过 artifact，每分片自装
-      - run: command -v rg >/dev/null || (sudo apt-get update && sudo apt-get install -y ripgrep)
+      # runner 镜像不再预装（2026-10-14 CI 实证降级 grep）。apt-get update+install
+      # 每片 ~15s（2026-12-20 实测）→ 改用静态二进制缓存（~2MB，命中 ~1s）。
+      - uses: actions/cache@v6
+        id: rg-cache
+        with:
+          path: ~/.local/bin/rg
+          key: ripgrep-${{ runner.os }}-x64-v14.1.1
+      - if: steps.rg-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz -C "$HOME/.local/bin" --strip-components=1 ripgrep-14.1.1-x86_64-unknown-linux-musl/rg
+          "$HOME/.local/bin/rg" --version
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # playwright.config 的 webServer 在 CI 下自行启动 vite preview（CI 环境变量内置），
       # 每 shard 独立实例伺服下载的 .svelte-kit/output（config 零改动）
       # VV_SERVER_BIN_PREBUILT=1：serverHarness 跳过 cargo build 直 spawn 下发的
@@ -929,9 +946,21 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm --filter web exec playwright install chromium
       # 远程 rg 通道断言依赖 runner 提供 ripgrep（health searchEngine=rg；WSX-04 ③
-      # 断言主实例宣告 rg）：新 runner 镜像不再预装（2026-10-14 CI 实证降级 grep），
-      # 缺则安装保通道真实——系统级前置不过 artifact，本 job 自装
-      - run: command -v rg >/dev/null || (sudo apt-get update && sudo apt-get install -y ripgrep)
+      # 断言主实例宣告 rg）：新 runner 镜像不再预装（2026-10-14 CI 实证降级 grep）；
+      # 静态二进制缓存（~2MB，命中 ~1s；apt 通道 ~15s）。
+      - uses: actions/cache@v6
+        id: rg-cache
+        with:
+          path: ~/.local/bin/rg
+          key: ripgrep-${{ runner.os }}-x64-v14.1.1
+      - if: steps.rg-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz -C "$HOME/.local/bin" --strip-components=1 ripgrep-14.1.1-x86_64-unknown-linux-musl/rg
+          "$HOME/.local/bin/rg" --version
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # 媒体域夹具的 ffmpeg 供给（b-media-office-viewer / t-media 的 beforeAll 以
       # ffmpeg 生成 HLS/mpegts/flv 夹具）：runner 镜像**不预装 ffmpeg**（ubuntu-latest
       # 镜像说明的 Tools 与 apt 清单里 ffmpeg 零命中，只有 MediaInfo），且 Ubuntu 的

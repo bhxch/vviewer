@@ -158,7 +158,20 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm --filter web exec playwright install chromium
-      - run: command -v rg >/dev/null || (sudo apt-get update && sudo apt-get install -y ripgrep)
+      # ripgrep 静态二进制缓存（同主 CI；apt 通道 ~15s/片）
+      - uses: actions/cache@v6
+        id: rg-cache
+        with:
+          path: ~/.local/bin/rg
+          key: ripgrep-${{ runner.os }}-x64-v14.1.1
+      - if: steps.rg-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz -C "$HOME/.local/bin" --strip-components=1 ripgrep-14.1.1-x86_64-unknown-linux-musl/rg
+          "$HOME/.local/bin/rg" --version
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: pnpm --filter web exec playwright test --project=mobile --shard=${{ matrix.shard }}
         env:
           VV_SERVER_BIN_PREBUILT: '1'
