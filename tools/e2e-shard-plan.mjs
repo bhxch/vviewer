@@ -55,8 +55,12 @@ function enumerateSpecs(repoRoot) {
 }
 
 function argValue(argv, name) {
-  const hit = argv.find((a) => a.startsWith(`--${name}=`));
-  return hit ? hit.slice(name.length + 3) : undefined;
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a.startsWith(`--${name}=`)) return a.slice(name.length + 3);
+    if (a === `--${name}` && i + 1 < argv.length) return argv[i + 1];
+  }
+  return undefined;
 }
 
 export function buildPlan({ repoRoot, shards, listText, weights = {} }) {

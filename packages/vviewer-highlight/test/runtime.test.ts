@@ -330,7 +330,11 @@ describe.skipIf(!grammarAssetsReady)('大文件护栏（web-tree-sitter 病态�
     ]);
     const engine = await TreeSitterEngine.create({ queriesDir: pathological, grammarsDir, runtimeDir: staticDir });
     try {
-      const src = 'const vv = 1; // c\n'.repeat(2000); // ≈38KB → 预算 ≈760ms，病态扫描需 >40s
+      // reps=8000（≈152KB）→ 预算封顶 3s（len*20μs > 3s），病态 O(n²) 成本按 (8000/2000)²
+      // 放大：原 2000 形态无护栏 ≈880ms vs 预算 760ms 余量仅 1.16x（机器快 16% 即假红，
+      // 2026-12-20 CI 实测 ok:true）；8000 形态无护栏 ≈14s → 余量 ≈4.7x，且护栏取消
+      // 仍 ≤3s 落在 <5000ms 断言内。
+      const src = 'const vv = 1; // c\n'.repeat(8000);
       const t0 = Date.now();
       const r = await engine.highlight(src, 'typescript');
       const elapsed = Date.now() - t0;
