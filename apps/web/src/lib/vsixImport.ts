@@ -78,10 +78,34 @@ function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
 type ContributionKey = 'themes' | 'iconThemes';
 
 /**
+ * NLS 标签解析：VSCode 扩展清单 label 可为 `%key%` 占位符（真实扩展 seti 即如此），
+ * 实际显示名在 extension/package.nls.json 的扁平键值表。非占位符原样返回；nls 读不到/
+ * 解析失败/非对象/缺键/值非非空字符串一律回落原 label 字面量。
+ */
+async function resolveNlsLabel(store: ZipReader, label: string): Promise<string> {
+  const m = /^%(.+)%$/.exec(label);
+  const key = m?.[1];
+  if (key === undefined) return label;
+  let bytes: Uint8Array;
+  try {
+    bytes = await store.read('extension/package.nls.json');
+  } catch {
+    return label;
+  }
+  const parsed = parseJson(new TextDecoder().decode(bytes));
+  if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)) {
+    return label;
+  }
+  const value = (parsed.value as Record<string, unknown>)[key];
+  return typeof value === 'string' && value !== '' ? value : label;
+}
+
+/**
  * 读取 VSIX 清单 contributes[key] → { label, path } 列表（readVsixManifest 泛化）。
  * 清单缺失/不可解析/无有效条目均报「未找到对应主题」（Markpad "No themes found"
  * 同语义）；label 取 entry.label、entry.id 兜底（Markpad label.or(id) 同款），再退
- * 路径基名。颜色主题路径行为与泛化前逐字不变（既有单测为回归闸）。
+ * 路径基名；`%key%` 占位符经 package.nls.json 解析（缺键/坏文件回落原字面量）。
+ * 颜色主题路径行为与泛化前逐字不变（既有单测为回归闸）。
  */
 async function readVsixContributions(store: ZipReader, key: ContributionKey): Promise<VsixThemeEntry[]> {
   const notFound = key === 'iconThemes' ? t('errors.vsix.iconNotFound') : t('errors.vsix.notFound');
@@ -102,9 +126,10 @@ async function readVsixContributions(store: ZipReader, key: ContributionKey): Pr
     if (typeof e !== 'object' || e === null) continue;
     const entry = e as { label?: unknown; id?: unknown; path?: unknown };
     if (typeof entry.path !== 'string' || entry.path.trim() === '') continue;
-    const label =
+    const rawLabel =
       [entry.label, entry.id].find((v): v is string => typeof v === 'string' && v !== '') ??
       basename(entry.path);
+    const label = await resolveNlsLabel(store, rawLabel);
     out.push({ label, path: normalizeEntryPath(entry.path) });
   }
   if (out.length === 0) throw new Error(notFound);

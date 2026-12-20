@@ -212,7 +212,25 @@ function isRelativeFontSrc(src: string): boolean {
   return true;
 }
 
-/** fonts 逐条过滤：id 安全字符集且不重复（keep-first）、src 逐项滤相对路径（全坏剔字体）；format/weight/style 形态异常宁缺字段。 */
+/**
+ * fonts[].src 元素取路径：VSCode 官方形态为字符串或 { path, format? } 对象
+ * （真实 seti / file-icons 主题均为对象形态）；取不出字符串 path 的元素返回
+ * undefined，由调用方剔除。
+ */
+function srcPathOf(raw: unknown): string | undefined {
+  if (typeof raw === 'string') return raw;
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    const path = (raw as { path?: unknown }).path;
+    return typeof path === 'string' ? path : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * fonts 逐条过滤：id 安全字符集且不重复（keep-first）、src 逐项取路径并滤相对路径
+ * （支持字符串与 VSCode 官方 { path, format } 对象；全坏剔字体）；format 顶层合法
+ * 优先，否则取对象 src 的合法 format；weight/style 形态异常宁缺字段。
+ */
 function sanitizeFonts(fonts: unknown): IconThemeFont[] {
   if (!Array.isArray(fonts)) return [];
   const out: IconThemeFont[] = [];
@@ -223,12 +241,22 @@ function sanitizeFonts(fonts: unknown): IconThemeFont[] {
     const id = f.id;
     if (typeof id !== 'string' || !FONT_ID_RE.test(id) || seen.has(id)) continue;
     const rawSrc: unknown = f.src;
-    const srcList = (Array.isArray(rawSrc) ? rawSrc : [rawSrc]).filter(
-      (s): s is string => typeof s === 'string' && isRelativeFontSrc(s),
-    );
+    const rawList: unknown[] = Array.isArray(rawSrc) ? rawSrc : [rawSrc];
+    const srcList = rawList.map(srcPathOf).filter((s): s is string => typeof s === 'string' && isRelativeFontSrc(s));
     if (srcList.length === 0) continue;
     const entry: IconThemeFont = { id, src: srcList };
-    if (typeof f.format === 'string' && FONT_FORMAT_RE.test(f.format)) entry.format = f.format;
+    if (typeof f.format === 'string' && FONT_FORMAT_RE.test(f.format)) {
+      entry.format = f.format;
+    } else {
+      for (const raw of rawList) {
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+        const fmt = (raw as { format?: unknown }).format;
+        if (typeof fmt === 'string' && FONT_FORMAT_RE.test(fmt)) {
+          entry.format = fmt;
+          break;
+        }
+      }
+    }
     if (typeof f.weight === 'string' && FONT_WEIGHT_STYLE_RE.test(f.weight)) entry.weight = f.weight;
     if (typeof f.style === 'string' && FONT_WEIGHT_STYLE_RE.test(f.style)) entry.style = f.style;
     seen.add(id);

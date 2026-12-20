@@ -221,6 +221,59 @@ describe('validateVscodeIconTheme', () => {
     expect(t.fonts).toEqual([{ id: 'ok', src: ['fonts/ok.woff2'] }]);
     expect([...t.fileExtensions.keys()]).toEqual(['ok']);
   });
+
+  it('⑤d fonts.src 对象形态（VSCode 官方 [{ path, format }]）：路径归一为字符串数组、format 上提、fontId 保留', () => {
+    const t = ok(
+      validateVscodeIconTheme({
+        iconDefinitions: { _ts: { fontCharacter: c(1), fontId: 'fi' } },
+        fonts: [{ id: 'fi', src: [{ path: './file-icons.woff2', format: 'woff2' }] }],
+        fileExtensions: { ts: '_ts' },
+      }),
+    );
+    expect(t.fonts).toEqual([{ id: 'fi', src: ['./file-icons.woff2'], format: 'woff2' }]);
+    expect(t.fontsById.get('fi')).toEqual({ src: ['./file-icons.woff2'], format: 'woff2' });
+    expect(t.fileExtensions.get('ts')).toEqual({ char: c(1), fontId: 'fi' });
+  });
+
+  it('⑤e fonts.src 混合形态：字符串与对象并存两路径均保留；顶层 format 优先于对象 format，非法对象 format 不用', () => {
+    const t = ok(
+      validateVscodeIconTheme({
+        iconDefinitions: { a: { fontCharacter: c(1), fontId: 'mix' }, b: { fontCharacter: c(2), fontId: 'badfmt' } },
+        fonts: [
+          { id: 'mix', src: ['./a.woff', { path: './b.woff2', format: 'woff2' }] },
+          { id: 'top', src: { path: './c.woff2', format: 'woff2' }, format: 'woff' },
+          { id: 'badfmt', src: [{ path: './d.woff2', format: 'woff2"};evil' }] },
+        ],
+        fileExtensions: { a: 'a', b: 'b' },
+      }),
+    );
+    expect(t.fonts).toEqual([
+      { id: 'mix', src: ['./a.woff', './b.woff2'], format: 'woff2' },
+      { id: 'top', src: ['./c.woff2'], format: 'woff' },
+      { id: 'badfmt', src: ['./d.woff2'] },
+    ]);
+  });
+
+  it('⑤f fonts.src 对象坏 path 剔除（绝对路径/协议/缺 path）：该 src 剔且全坏剔字体、fontId 悬空连带剔定义', () => {
+    const t = ok(
+      validateVscodeIconTheme({
+        iconDefinitions: {
+          good: { fontCharacter: c(1), fontId: 'good' },
+          ghost: { fontCharacter: c(2), fontId: 'allbad' },
+        },
+        fonts: [
+          {
+            id: 'good',
+            src: [{ path: '/abs.woff' }, { path: 'https://x/y.woff' }, { format: 'woff2' }, { path: './ok.woff2', format: 'woff2' }],
+          },
+          { id: 'allbad', src: [{ path: '/abs.woff' }, { path: 'https://x/y.woff' }, { format: 'woff2' }] },
+        ],
+        fileExtensions: { good: 'good', ghost: 'ghost' },
+      }),
+    );
+    expect(t.fonts).toEqual([{ id: 'good', src: ['./ok.woff2'], format: 'woff2' }]);
+    expect([...t.fileExtensions.keys()]).toEqual(['good']);
+  });
 });
 
 describe('matchIconTheme', () => {

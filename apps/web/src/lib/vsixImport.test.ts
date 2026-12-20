@@ -325,4 +325,63 @@ describe('importIconThemeFiles', () => {
     expect(errors[0]).toContain('seti.woff');
     expect(errors[0]).toContain('30MB');
   });
+
+  it('⑧清单 label 为 NLS 占位符 %key% → 读 extension/package.nls.json 解析显示名', async () => {
+    const entries = {
+      'extension/package.json': ICON_PKG([{ label: '%iconLabel%', path: './icons/i.json' }]),
+      'extension/package.nls.json': JSON.stringify({ iconLabel: 'Friendly Icons' }),
+      'extension/icons/i.json': ICON_THEME,
+      'extension/icons/seti.woff': FONT_BYTES
+    };
+    const { imported, errors } = await importIconThemeFiles([await zipToVsixFile(entries)]);
+    expect(errors).toEqual([]);
+    expect(imported[0]!.name).toBe('Friendly Icons');
+  });
+
+  it('⑨NLS 缺键/空串/非字符串/坏 JSON/缺 nls 文件 → 回落原占位符；普通 label 不受影响', async () => {
+    const cases: Array<string | undefined> = [
+      JSON.stringify({ other: 'X' }),
+      JSON.stringify({ iconLabel: '' }),
+      JSON.stringify({ iconLabel: 42 }),
+      '{ not json',
+      undefined
+    ];
+    for (const nls of cases) {
+      const entries: Record<string, string> = {
+        'extension/package.json': ICON_PKG([{ label: '%iconLabel%', path: './icons/i.json' }]),
+        'extension/icons/i.json': ICON_THEME,
+        'extension/icons/seti.woff': FONT_BYTES
+      };
+      if (nls !== undefined) entries['extension/package.nls.json'] = nls;
+      const { imported, errors } = await importIconThemeFiles([await zipToVsixFile(entries)]);
+      expect(errors).toEqual([]);
+      expect(imported[0]!.name).toBe('%iconLabel%');
+    }
+    const plain = {
+      'extension/package.json': ICON_PKG([{ label: 'Plain Icons', path: './icons/i.json' }]),
+      'extension/package.nls.json': JSON.stringify({ Plain: 'Other' }),
+      'extension/icons/i.json': ICON_THEME,
+      'extension/icons/seti.woff': FONT_BYTES
+    };
+    const { imported, errors } = await importIconThemeFiles([await zipToVsixFile(plain)]);
+    expect(errors).toEqual([]);
+    expect(imported[0]!.name).toBe('Plain Icons');
+  });
+
+  it('⑩vsix 图标主题 fonts[].src 对象形态（[{ path, format }]）→ 字体按基名关联成功', async () => {
+    const theme = JSON.stringify({
+      iconDefinitions: { file: { fontCharacter: '\\e001', fontId: 'seti' } },
+      fonts: [{ id: 'seti', src: [{ path: './seti.woff', format: 'woff' }] }],
+      fileExtensions: { js: 'file' }
+    });
+    const entries = {
+      'extension/package.json': ICON_PKG([{ label: 'Obj Src', path: './icons/obj.json' }]),
+      'extension/icons/obj.json': theme,
+      'extension/icons/seti.woff': FONT_BYTES
+    };
+    const { imported, errors } = await importIconThemeFiles([await zipToVsixFile(entries)]);
+    expect(errors).toEqual([]);
+    expect(imported[0]!.fonts).toEqual([{ path: 'seti.woff', format: 'woff', data: expect.any(ArrayBuffer) }]);
+    expect(new TextDecoder().decode(imported[0]!.fonts[0]!.data)).toBe(FONT_BYTES);
+  });
 });
