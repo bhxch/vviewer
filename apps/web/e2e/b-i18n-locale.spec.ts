@@ -795,7 +795,14 @@ test.describe('b-i18n-locale 语言与减少动效', () => {
     const diagram = page.locator('.vv-html:visible');
     await expect(diagram.locator('.vv-html-toolbar')).toBeVisible({ timeout: 30_000 });
     await expect(diagram.locator('.vv-html-btn-source')).toHaveText('Source');
-    expect(await cjkLines(diagram, [], 'diagram 视图'), 'diagram 视图含汉字').toEqual([]);
+    // 扫描面只取渲染器 chrome（toolbar 切钮）；.vv-html-content 是用户文件内容（本夹具
+    // flow.mermaid 的节点标签本身即中文「开始/处理/结束」）——mermaid 13 起标签渲染为
+    // HTML 文本节点，Chromium innerText 会收进扫描面（12 的 SVG <text> 不进），故按
+    // 用户数据面白名单摘除；toolbar 保证摘除后扫描面非空。
+    expect(
+      await cjkLines(diagram, ['.vv-html-content'], 'diagram 视图'),
+      'diagram 视图含汉字'
+    ).toEqual([]);
     // diagramFile 渲染器无属性承载面（图 SVG 内联，无 iframe/placeholder/aria——
     // 切钮 i18n 落在按钮文本，上面 toHaveText 已断），不跑属性面（防空断言纪律：
     // 空属性面跑 cjkAttrLines 会恒真）
