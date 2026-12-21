@@ -329,7 +329,10 @@ test.describe('b-real-combos 真实资源组合（COMBO-01）', () => {
       .locator('.vv-settings-ovx')
       .filter({ has: page.getByLabel('从 Open VSX 安装颜色主题') });
     await ovxForm.getByRole('button').click();
-    const note = page.locator('.vv-settings-note');
+    const appearanceSection = page.locator('section.vv-sc-section', {
+      has: page.locator('.vv-settings-ovx')
+    });
+    const note = appearanceSection.locator('.vv-settings-note');
     await expect(note).toHaveText('已从 Open VSX 安装 5 个主题', { timeout: 120_000 });
     expect(await note.getAttribute('title'), '真实主题导入应零错误卡').toBeNull();
     expect(
@@ -359,7 +362,7 @@ test.describe('b-real-combos 真实资源组合（COMBO-01）', () => {
     expect(initialKeywordColor, '真实主题应改变 .ts-keyword 计算色').not.toBe(expectedKeywordRgb);
     await expect.poll(() => firstKeywordColor(page)).toBe(expectedKeywordRgb);
 
-    // ---- 第二步：真实网络字体（RealMono）添加 + 代码槽 + 字号 18 ----
+    // ---- 第二步：真实网络字体（RealMono）添加 + 代码槽（独立 apply 段 1） ----
     await openSettings(page);
     await gotoGroup(page, '字体');
     const fontNote = fontsSection(page).locator('.vv-settings-note');
@@ -374,17 +377,10 @@ test.describe('b-real-combos 真实资源组合（COMBO-01）', () => {
     expect(await fontCheck(page, 'RealMono', 'AaBbYyZz0123')).toBe(true);
 
     await page.locator('select[aria-label="代码字体族"]').selectOption('RealMono');
-    await commitCodeSize(page, '18');
     await applySettings(page);
     await expect
       .poll(() => fontCss(page))
       .toContain('--vv-code-font: "RealMono",');
-    await expect
-      .poll(() => fontCss(page))
-      .toContain('--vv-code-font-size: 18px');
-    await expect
-      .poll(() => fontCss(page))
-      .toContain('--vv-code-line-height: 27px');
     await closeSettings(page);
 
     // 字体生效三证：computed fontFamily 首项 / faces loaded / canvas 宽度差
@@ -396,7 +392,34 @@ test.describe('b-real-combos 真实资源组合（COMBO-01）', () => {
       await widthDiff(page, 'RealMono', 'sans-serif', 'const a = 1;', 16),
       'RealMono 生效后 canvas 宽度应明显区别于 sans-serif'
     ).toBeGreaterThan(0.5);
+    await pre.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(keywordSpans.first()).toBeVisible({ timeout: 20_000 });
+    expect(
+      await keywordSpans.count(),
+      '字体 apply 后 .ts-keyword 捕获数应保持 > 0'
+    ).toBeGreaterThan(0);
+    expect(
+      await page.locator('.vv-code-pre span[class^="ts-"]').count(),
+      '字体 apply 后 tree-sitter ts-* span 仍应存在'
+    ).toBeGreaterThan(0);
 
+    // ---- 第三步：仅改代码字号 18（独立 apply 段 2）→ 字体状态不被覆盖 ----
+    await openSettings(page);
+    await gotoGroup(page, '字体');
+    await commitCodeSize(page, '18');
+    await applySettings(page);
+    await expect
+      .poll(() => fontCss(page))
+      .toContain('--vv-code-font-size: 18px');
+    await expect
+      .poll(() => fontCss(page))
+      .toContain('--vv-code-line-height: 27px');
+    await closeSettings(page);
+
+    // 字体槽跨独立字号 apply 仍保持 RealMono（font×size 互不覆盖）
+    await expect.poll(() => firstComputedFontFamily(pre)).toBe('RealMono');
     // 字号 18 → 行高 max(16, round(18*1.5)) = 27px，.vv-code-line 盒高 27
     await expect
       .poll(() => pre.evaluate((el) => getComputedStyle(el).lineHeight))
