@@ -65,7 +65,7 @@
 | link 插拔 | `fontsStore.ts:366-...`（`insertCssLink`：`link.id = vv-font-css-<id>`、`rel=stylesheet`、`href=cssUrl`，append 进 `document.head`；**挂 load/error 监听**回写 `loadState`） |
 | **载入状态回写（D-4）** | `fontsStore.ts:347-...`（`writeLoadState`：**先读后写**——读当前记录 → 合并 `loadState` → 再 put（不 put 插入时的旧快照，否则覆盖用户并发启停）；记录已删除则跳过）+ `:93-102`（`normalizeFontRecord`：缺失/非法 `loadState` 归「未探测」，**不得默认当 ready**）+ `:202`（订阅面 `subscribeFontRecords`） |
 | 启动恢复 | `fontsStore.ts:511-...`（`loadEnabledFontFaces`：kind==='css' → 状态落 `pending` + `insertCssLink(rec)` 幂等重建 → load/error 回写终态）+ `apps/web/src/lib/AppShell.svelte:916`（onMount）、`:1013`（启动期调用） |
-| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/settings.ts:222-223`（`暂无网络字体` / `已添加字体「{name}」`）、`:258-265`（`在线字体` / `添加 {name}（来源 {label}）` / `已添加` / `已添加在线字体 {name}（切片 css，断网回退缺省）` / `已添加 {name}（入库离线可用）`）、`:227-231`（载入状态四态文案）；`zh-CN/errors.ts:73`（`errors.fonts.downloadFailed` = `字体下载失败（字体源需开启 CORS）：{message}`） |
+| 文案目录 | `apps/web/src/lib/i18n/catalogs/zh-CN/settings.ts:222-223`（`暂无网络字体` / `已添加字体「{name}」`）、`:258-265`（`在线字体` / `从 {label} 添加 {name}` / `已添加` / `已添加在线字体 {name}（切片 css，断网回退缺省）` / `已添加 {name}（入库离线可用）`）、`:227-231`（载入状态四态文案）；`zh-CN/errors.ts:73`（`errors.fonts.downloadFailed` = `字体下载失败（字体源需开启 CORS）：{message}`） |
 | 记录落库面 | `apps/web/src/lib/stores/session.ts:60`（`FONTS = 'fonts'` store）、`:74-92`（库 `vviewer` v5，`fonts` store 无 keyPath、自管键） |
 
 ## 2. 场景清单
@@ -85,7 +85,7 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
 | FNT-16 | mock `https://unpkg.com/@fontsource/noto-sans-sc@5.3.1/index.css` → 200 `text/css`（`@font-face` family `'Noto Sans SC'`）+ ACAO 等；mock 该切片 → 200 `font/woff2` | 设置中心 →「字体」组 → Noto Sans SC 预设行的 **unpkg** 源钮 | ① 提示行显示「已添加在线字体」；② `document.head` 内存在 `link[href="https://unpkg.com/@fontsource/noto-sans-sc@5.3.1/index.css"]`（第三源形态：无 `/files/` 段、版本是 `@ver` 形态）；③ 该族 head link 集合**恰一条**且就是 unpkg 形态（jsdelivr/npmmirror 形态混用即红）；④ css 请求恰 1 次；⑤ `document.fonts` 含 family `'Noto Sans SC'`（样式表被成功解析应用）；⑥ 记录落库且 `sourceLabel='unpkg'` |
 | FNT-17 | mock `https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.3.0/files/jetbrains-mono-latin-400-normal.woff2`（JetBrains Mono 的 jsdelivr single 源；`@ver` 形态，`6eb06295` 订正）→ **404** | 设置中心 →「字体」组 → JetBrains Mono 预设行的 **jsdelivr** 源钮 | ① 提示行是**错误**文案（`^字体下载失败.*HTTP 404$`——`errors.fonts.downloadFailed` 包裹），**不是**「已添加…」；② 无错误态行（预设通道的失败只有注记面，`fontFailures` 只服务 URL 添加通道）；③ 源确被请求过一次（失败形态是「取到了 404」而非「没请求」）；④ **记录不落库**（IndexedDB 该 family 零记录）；⑤ 零 FontFace 注册；⑥ 预设行仍是未添加态（无「已添加」标注、源钮保持**可点**）；⑦ single 型不插 link（该族 head link 集合为空） |
 | FNT-18 | 同 FNT-12 装置（npmmirror 200） | 点 Noto Sans SC 的 npmmirror 源钮 → `page.goto('/')` 重载 | ① 首次添加后 css 请求恰 1 次；② 重载后 css 请求累计**恰 2 次**（首次 + `loadEnabledFontFaces` 的 css 分支 `insertCssLink` 幂等重建 → 再次取数）；③ 重载后 `document.head` 内 link 恰一条（重建而非重复）；④ `document.fonts` 再次含 family `'Noto Sans SC'`（新文档起始为空 → 即「恢复重建后样式表再次生效」）；⑤ 记录仍在（IndexedDB 一条） |
-| FNT-19 | mock `https://fonts.mock/manual-noto-sans-sc.woff2` → 200 真 woff2；mock npmmirror 入口（用于观测「预设根本没点」） | 设置中心 →「字体」组 → 网络字体地址填该 woff2 + **名称显式填 `Noto Sans SC`** → 提交 | ① 提示行「已添加字体「Noto Sans SC」」；② **预设行误显「已添加」**且**三源按钮全 disabled**（`presetAdded` 按记录 `family` 判定，而 url 型记录的 `family===name==='Noto Sans SC'`）；③ 库里**只有那一条 url 型记录**（`kind='url'`），无 css 记录；④ npmmirror 通道**零请求**、该族 head link 集合为空（按钮先被禁用 → 预设从此加不上）；⑤ 手加字体自身的 FontFace 在场（JS `FontFace` 的 family 为**带引号**形态 `"Noto Sans SC"`）——与 css 型的无引号形态可区分 |
+| FNT-19 | mock `https://fonts.mock/manual-noto-sans-sc.woff2` → 200 真 woff2；mock npmmirror 入口（用于观测「预设根本没点」） | 设置中心 →「字体」组 → 网络字体地址填该 woff2 + **名称显式填 `Noto Sans SC`** → 提交 | ① 提示行「已添加字体「Noto Sans SC」」；② **预设行误显「已添加」**且**三源按钮全 disabled**（`presetAdded` 按记录 `family` 判定，而 url 型记录的 `family===name==='Noto Sans SC'`）；③ 库里**只有那一条 url 型记录**（`kind='url'`），无 css 记录；④ npmmirror 通道**零请求**、该族 head link 集合为空（按钮先被禁用 → 预设从此加不上）；⑤ 手加字体自身的 FontFace 在场（JS `FontFace` 族名原文直传，无引号形态 `Noto Sans SC`——`083cd935` 后与 css 型 @font-face 同态、不可再以引号区分；判别以记录 `kind='url'`/渲染面为准） |
 | FNT-20 | mock npmmirror 两个族（Noto Sans SC `index.css` + LXGW WenKai `style.css`）→ 200；mock `cdn.jsdelivr.net` 域为兜底 404（记录命中） | 设置中心 →「字体」组 → **连点两个不同族**的 npmmirror 源钮 → 强制 `dispatchEvent('click')` 到已禁用的同族 jsdelivr 钮 | ① 两族 css 请求各恰 1 次；② **到达序**：mock 命中序列 == `[Noto 入口, LXGW 入口]`（请求到达序，非时间戳——禁 `Date.now` 跨进程时序断言）；③ head 里两条 link 的顺序与到达序一致；④ 强制派发 click 到已禁用的同族钮后：**无第二条记录**（库恰 2 条）、**无第二个 link**（该族 link 恰 2 条）、**零 jsdelivr 请求**（早退门 `addPreset:201` 拦下） |
 
 ## 3. 验收行为
@@ -93,9 +93,10 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
 - **FNT-12（npmmirror 通道的 URL 形态与落库形态）**：验收判据是**五处独立取证**——
   ① DOM 属性选择器精确 href（`head link[href="…"]`）；② 该族 head link **集合等值**（恰一条、
   就是 npmmirror 形态）——只断言「某个 link 在场」无法区分「点了 npmmirror 钮却插了 jsdelivr
-  的 link」；③ `document.fonts` 的 family 命中（CSSOM 原文形态，css 型 @font-face **无引号**，与 JS `FontFace` 的 quotedFamily
-  形态不同——`b-fonts.spec.ts:339-345` 同款区分；@font-face 入表 ⇔ 样式表被成功解析应用，
-  见 §3.2）；④ IndexedDB `fonts` store 直读钉
+  的 link」；③ `document.fonts` 的 family 命中（CSSOM 原文形态：css 型 @font-face 与 JS
+  `FontFace` 均为无引号原文族名——`083cd935` 修复后 JS `FontFace` 族名原文直传，两侧形态
+  不可区分，判别以记录 `kind='css'`/`cssUrl` 与渲染面为准；`b-fonts.spec.ts:339-345` 亦已
+  改为原文同形；@font-face 入表 ⇔ 样式表被成功解析应用，见 §3.2）；④ IndexedDB `fonts` store 直读钉
   `sourceLabel='npmmirror'` / `kind='css'` / `cssUrl` 精确值（落库判据**不走**管理列表 DOM——
   后者与 `addPreset` 同源，复用会让「落库」失去独立性）。
 - **FNT-13（403 形态的自然语义 + D-4 失败可见）**：css 型通道不做装载验证，故 403 与 404
@@ -252,5 +253,5 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
 | FNT-22 | 真实预设 single 一键添加（JetBrains Mono + Inter jsdelivr 真 URL）→ Inter 入代码槽 | hits 命中真实 woff2；faces loaded/check、宽度差（`"Inter", serif` vs `serif`）> 0.5、computed 首项 `Inter` |
 | FNT-23 | 真实 CSS 预设 LXGW WenKai（jsdelivr style.css + `@import` + 切片）→ 界面字体槽 | `.vv-settings-font-status[data-load-state="ready"]` 可见；hits 含 style.css；`load(…,'汉字测试')` loaded + check true；拉丁串 48px 宽度差 > 0.5；`--vv-ui-font: "LXGW WenKai",` + body computed 首项；reload 后 link 重建恰 1 且 fontReady 仍真 |
 | FNT-24 | Node 取真实 Fira Code woff2 字节 → `setInputFiles` 上传为 `RealUpload.woff2` | note 已添加；faces loaded/check、canvas 宽度差 > 0.5；reload 后仍 loaded |
-| FNT-25 | 逐条 `fetchReal` `FONT_PRESETS` 全部 **7 族 17 条源**（css 3×3 + single 4×2） | 每条 200；woff2 源 content-type 含 `font` 且字节 > 1000；css 源 content-type 含 `css`（源 URL 漂移确定性红灯；标题已订正为「7 族 17 源」） |
+| FNT-25 | 逐条 `fetchRealOrSkip` `FONT_PRESETS` 全部 **7 族 17 条源**（css 3×3 + single 4×2；网络异常/429/503 单 URL 清缓存重试一次，仍失败 skip；非 200/404 红灯） | 每条 200；woff2 源 content-type 含 `font` 且字节 > 1000；css 源 content-type 含 `css`（源 URL 漂移确定性红灯；标题已订正为「7 族 17 源」） |
 | FNT-26 | 真实字体 `RealMono` × 代码字号 16 × 行高 24 × 301 行文件 | `--vv-code-font-size: 16px` / `--vv-code-line-height: 24px`；行盒 24px；computed 首项 RealMono；宽度差保持；点击代码区按 `j` scrollTop=24、顶行 `data-line=1` |

@@ -279,7 +279,7 @@
 - Create: `docs/e2e/coverage-matrix.md`
 - Create: `docs/e2e/real-resources.md`（本批 OVX-06..11/FNT-21..26/TSS-01..05/RRL-01..04/COMBO-01 场景登记，含真实 URL 表与不提交声明）
 - Modify: `docs/e2e/README.md`（§2.1 索引表新增两行：真实资源验证域、覆盖矩阵）
-- Modify: 各落点域文档（`icon-themes-openvsx.md` 补 OVX-06..11；`fonts-preset-sources.md` 补 FNT-21..26；`code-highlight-degrade.md` 补 TSS-01..05；`shell-zen-breakpoints.md` 补 LZ-30；`settings-center.md` 补 SC-27 + 八分类订正；`i18n-locale.md` 补 I18N-22 漂移；`tab-actions-enrichment.md` 补 TAX-11..13 漂移；`sse-size-backfill.md` 补 STR-AUTO-01/STR-WATCH-01；`pwa-mobile-performance.md` 补 PWA-10/11；`git-panel.md` 补 GIT-13；a11y 域若新建文档则单独登记 A11Y-15 并索引）
+- Modify: 各落点域文档（`icon-themes-openvsx.md` 补 OVX-06..11；`fonts-preset-sources.md` 补 FNT-21..26；`code-highlight-degrade.md` 补 TSS-01..05；`shell-zen-breakpoints.md` 补 LZ-30；`settings-center.md` 补 SC-29 + 八分类订正；`i18n-locale.md` 补 I18N-22 漂移；`tab-actions-enrichment.md` 补 TAX-11..13 漂移；`sse-size-backfill.md` 补 STR-AUTO-01/STR-WATCH-01；`pwa-mobile-performance.md` 补 PWA-10/11；`git-panel.md` 补 GIT-13；a11y 域若新建文档则单独登记 A11Y-15 并索引）
 
 - [ ] **Step 1: 生成 `coverage-matrix.md`**：按六簇汇总各探索报告 FP（约 240-260 条），逐条定状态（covered/partial/gap/excluded），写入本批新锚后重算覆盖率；给出计算式与数字（目标 ≥95%）；列出 excluded 理由与残余 gap。**以源码/实测为准复核探索报告条目，不照单全收。**
 - [ ] **Step 2: 域文档与索引同步**；校验 `node tools/e2e-scenario-id-guard.mjs check`、`node tools/e2e-list-guard.mjs` 相关守恒不变（新增用例后 total 增加，本地 baseline 按需重采？仅 CI 用；至少 `playwright test --list` 成功）。

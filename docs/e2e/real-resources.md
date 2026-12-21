@@ -36,7 +36,7 @@
 
 1. **SW 屏蔽**：用到 `page.route` 拦截外部资源的 spec / describe 一律 `test.use({ serviceWorkers: 'block' })`——SW 的 fetch handler 放行的请求不进入页面路由栈（`page.route` 拦不到），屏蔽后求确定性（b-foreign-office / b-foreign-office-2 整文件；b-user-feedback 仅 UFB-03 describe；b-real-* 全文件）。
 2. **仅 chromium project**：真实资源用例与视口无关，避免双 project 重复抓取；每个用例首行 `skipNonChromium(testInfo)`（`testInfo.project.name !== 'chromium'` → skip）。mobile project 因此按设计跳过全部真实资源用例（WTS-01 先例）。
-3. **离线 / 限流 skip**：入口先 `realReachable(...)`（多为 8~10s）探测，不可达即 `test.skip(true, '离线：…')`；RRL/TSS 的 `fetchRealOrSkip` 对网络异常 / HTTP 429 / 503 清该 URL 缓存重试一次后仍失败则 skip；其余非 200（含 404）就地断言红灯。COMBO-01 三个域各一探针（raw.githubusercontent.com / open-vsx.org / cdn.jsdelivr.net）全可达才跑。
+3. **离线 / 限流 skip**：入口先 `realReachable(...)`（多为 8~10s）探测，不可达即 `test.skip(true, '离线：…')`；RRL/TSS/FNT（含 FNT-21..24/26 路由目标预热）的 `fetchRealOrSkip` 对网络异常 / HTTP 429 / 503 清该 URL 缓存重试一次后仍失败则 skip；其余非 200（含 404）就地断言红灯。COMBO-01 三个域各一探针（raw.githubusercontent.com / open-vsx.org / cdn.jsdelivr.net）全可达才跑。
 4. **因果锚**：`routeReal*` 返回的 `hits` 数组用于正向证明浏览器确实经路由取了对应 URL（字体 woff2/style.css、OpenVSX 元数据/manifest/vsix、p3 manifest/java.wasm、PNG/PDF/Office/ZIP/C 源码），避免「本地缓存/旧 DOM 假绿」。
 5. **正断言先行**：真实生效类场景先立正向面（如 faces 非空、note 文案、树行 glyph、首行逐字符一致），再做负断言（无错误卡、无 `%themeLabel%`、无 `errors.*` 裸码）。
 
@@ -55,7 +55,7 @@
 | FNT-22 | 同上 | 预设 single 点 jsdelivr：JetBrains Mono 与 Inter 真实 URL | note 成功、hits 命中真实 woff2；Inter 入代码槽；faces loaded/check、宽度差（`"Inter", serif` vs `serif`）> 0.5、computed 首项 `Inter`；直接回归 single 型 URL 缺陷 |
 | FNT-23 | 同上 | 预设 css 型 LXGW WenKai 点 jsdelivr（style.css + `@import` + 切片真实字节） | 管理行 `.vv-settings-font-status[data-load-state="ready"]` 可见；hits 含 `style.css`；`document.fonts.load(…,'汉字测试')` loaded + check true；拉丁串 48px 宽度差 > 0.5；选界面字体槽 → `--vv-ui-font: "LXGW WenKai",` + body computed 首项；reload 后 link 重建恰 1 且 fontReady 仍真 |
 | FNT-24 | 同上 | Node `fetchReal` 取真实 Fira Code woff2（>1000B）→ `setInputFiles` 本地上传为 `RealUpload.woff2` | note 已添加；faces loaded/check、canvas 宽度差 > 0.5；reload 后仍 loaded |
-| FNT-25 | 同上 | 离线探测 jsdelivr package.json → 逐条 `fetchReal` `FONT_PRESETS` 全部 7 族 17 条源（css 3×3 + single 4×2） | 每条 200；woff2 源 content-type 含 `font` 且字节 > 1000；css 源 content-type 含 `css`（源 URL 漂移变确定性红灯） |
+| FNT-25 | 同上 | 离线探测 jsdelivr package.json → 逐条 `fetchRealOrSkip` `FONT_PRESETS` 全部 7 族 17 条源（css 3×3 + single 4×2；网络异常/429/503 重试一次后 skip） | 每条 200；woff2 源 content-type 含 `font` 且字节 > 1000；css 源 content-type 含 `css`（源 URL 漂移变确定性红灯） |
 | FNT-26 | 同上 | 添加 `RealMono` 选代码槽 + 代码字号 16 回车 → 应用 → 注入打开 301 行文件 | `--vv-code-font-size: 16px` / `--vv-code-line-height: 24px` / `--vv-code-font: "RealMono",`；行盒 24px；computed 首项 RealMono；宽度差保持；点击代码区按 `j` scrollTop 恰 24、可视区顶行 `data-line=1` |
 | TSS-01 | `b-real-tree-sitter.spec.ts` | 真实源码矩阵 A：rust/typescript/python/java/javascript（pinned raw URL）注入打开 | 逐语言：首行内容与源逐字符一致、`ts-*` 可见、状态栏 `高亮: tree-sitter` 且无 `高亮: hljs 兜底`、`语言: <lang>`、`行: <源行数>`、`hljs-*` = 0、无错误卡 |
 | TSS-02 | 同上 | 真实源码矩阵 B：bash/html/css/json/ocaml（html 经状态栏「打开方式」显式切「代码/文本」渲染器——默认 HTML 预览不暴露 code 引擎/状态栏） | 同 TSS-01 断言集（10 语 = CI 11 语集除 yaml；yaml 按 BUG-37 CI 敏感先例排除） |

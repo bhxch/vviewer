@@ -52,7 +52,9 @@
   THEME-08、I18N-24、EXP-COMB-01、MD-18；除 LZ-30 外双 project 同参）；另 OVX-05
   迁移（保留原编号，不计新增）与 I18N-22 域文档补录（测试既有）。定向门禁实测（各
   Task 报告）：t3 6 passed/6 skipped；t4 6/6 + OVX-05 回归 9/1；t5 5/5；t6 4/4；t7 1/1；
-  t8 52/0/0；t9 78/0/8；t10a 121/0/3；t11 55/0/39。
+  t8 52/0/0；t9 78/0/8；t10a 121/0/3；t11 55/0/39。**2026-12-22 簇 5 缺口补强（Task 15）
+  追加 4 个场景**：SWR-DATA-01（换版本地数据保持）、LZ-31（窄视口抽屉×overlay）、
+  TP-10（触屏档案×zen）、STR-FILTER-01（路径过滤与活动目录 tab 全店刷新），见 §4.6。
 
 ## 3. 方案比较与选定
 
@@ -206,7 +208,7 @@ File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 s
 | PWA-10 | `fix-pwa.spec.ts` | manifest / theme-color / 图标运行期契约 | manifest display standalone/start_url/scope/icons≥4 含 maskable、逐图标 200+PNG 魔数、theme-color 亮暗双条 |
 | PWA-11 | `fix-pwa.spec.ts` | 离线深链 + `/api/*` 不入缓存 | 离线深链出应用壳（非 chrome-error）、全缓存无 `/api/*` 条目；reroute base 感知修复 `9d60182f`+`faef7430` |
 | PWA-12 | `fix-pwa.spec.ts` | precache 运行期完整性与 20MiB 预算 | workbox-precache 逐条可取回、总量 ≤20MiB、index.html 恰 1、条目非空 |
-| GIT-13 | `b-git-panel.spec.ts` | worktree `.git` 文件形态（**保守负例**） | 真实 `git worktree` 的 `.git` 文件 gitdir 指向 `repo1/.git/worktrees/wt`（主仓 .git 子树内、wt 子树外）→ 保守判不可用无 Git 段/零错误卡；主仓 `repo1/a.txt` 目录形态正对照可用；正值 `.git` 文件（gitdir 收敛子树内）由 `gitProbe.test.ts` 单测覆盖 |
+| GIT-13 | `b-git-panel.spec.ts` | worktree `.git` 文件形态（**保守负例**） | 真实 `git worktree` 的 `.git` 文件（gitdir 指向 `repo1/.git/worktrees/wt`）→ 真实 store 读 `wt/.git/HEAD` 失败（`.git` 是普通文件，ENOTDIR/missing，先于 `gitdir:` 解析）→ 保守判不可用无 Git 段/零错误卡；主仓 `repo1/a.txt` 目录形态正对照可用；**既有产品缺口待立项**：正值 `.git` 文件（gitdir 收敛子树内）分支仅 `gitProbe.test.ts` fake store 映射可达，真实 store 不可达 |
 | SC-29 | `b-settings-center-deep.spec.ts` | 存储第八分类「导入图标主题」清除 + 引用回落 | 导入 json+woff 图标主题应用 → 清除确认「回落「无」」→ IDB 空 / 槽 none / 树图标消失 caret 回归 / 字体 face 注销 / 重开面板读回 none |
 | SC-30 | `b-settings-center-deep.spec.ts` | 设置中心左导航键盘 | ArrowDown/ArrowUp 切组含首尾循环、视图随组切换、Esc 关闭后焦点回面板外 connected `.vv-viewer-host` |
 | THEME-08 | `b-theme-system.spec.ts` | 外观页删除已导入颜色主题 + 槽引用回落 | 导入 #123456 主题选亮色槽应用 → 删除确认 → 槽回 default / IDB 0 / 注入回 onelight → reload 仍持久无死引用 |
@@ -214,6 +216,10 @@ File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 s
 | EXP-COMB-01 | `b-md-export.spec.ts` | 导出 × 自定义字体变量 + 代码字号 16 | HTML 与 PDF srcdoc 均含 `--vv-code-font` 指向 ExportFont 与 `--vv-code-font-size: 16px`、`@page A4`、无交互壳 |
 | MD-18 | `b-markdown-html-docs-pipeline.spec.ts` | >20MB Markdown 降级 | 降级卡 detail 含 20MB、纯文本源码可见、无导出句柄、无 `.vv-markdown`、恰一错误卡 |
 | A11Y-15 | `b-a11y-axe.spec.ts` | 设置中心剩余九组 axe 扫描 | 九组 + 既有五组 = 十四组全覆盖，wcag2a+wcag21a 零违规；修复字体按钮 label-content-name-mismatch `bf4bf7a4` |
+| SWR-DATA-01 | `b-sw-runtime-cache.spec.ts` | 换版 + 本地数据保持（P-B9，2026-12-22 Task 15） | 换版前设置中心代码字号 16 落 localStorage + IDB `fonts` store 直写 Seti SwFont 记录；先 reload 确认 `style#vv-font` 16px + SwFont FontFace loaded；改写 `BUILD_REVISION` 换版后新 REV SW 接管：localStorage 设置仍 16、IDB 仍 1 条、`style#vv-font` 16px、FontFace 恢复 loaded、`.vv-tabbar` 可见且无 chrome-error；残余会话快照/workspace/主题记录见矩阵 §4.3 |
+| LZ-31 | `b-layout-zen-deep.spec.ts` | 375×667 抽屉 × overlay 叠加（P-C4，2026-12-22 Task 15） | 左抽屉打开时叠加设置中心 Ctrl+, / 快速打开 Ctrl+P——overlay 可见、抽屉保持开态、无横向溢出；Esc 只关浮层、抽屉状态不变；最后收抽屉；残余融合菜单/全局搜索叠加与遮罩/点外关闭见矩阵 §4.3 |
+| TP-10 | `b-touch-profile.spec.ts` | 触屏档案 × zen（P-E5，2026-12-22 Task 15） | chromium 强制 touch 档 `data-touch="on"` 进/出 zen：zen 中 data-touch 保持、`.vv-colhandle` 被 `.vv-shell.zen` 隐藏（2 个均 display:none）、设置/快速打开浮层 Esc 只关浮层不退 zen；退出后 data-touch 仍 on、把手热区 ≥24px + touch-action:none + ::after 2px 恢复、`layout.zen=false`；reload 后 touch 档与热区持久 |
+| STR-FILTER-01 | `b-sse-size-backfill.spec.ts` | 路径过滤与活动目录 tab 全店刷新（P-G6，2026-12-22 Task 15） | unrelated changed：树重建根列举防空门 + 800ms 业务读 0/父目录 tree 0/探针读 0/2.0 MB 不变/无增长提示；正对照 `sub/a.bin` changed → 3.0 MB + 探针读恰 1 + 增长提示；活动目录 tab 手动刷新 → `/api/tree` path='' 与 path='sub' 增加、同 store 文件 tab 回填 4.0 MB；残余跨 1MB 边界/direct watch 见矩阵 §4.3 |
 
 ### 4.7 已定位缺陷与修复（均已修复并带回归锚）
 
@@ -291,11 +297,17 @@ File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 s
 
 ### 7.1 已交付结果（2026-12-21）
 
-- **覆盖矩阵** `docs/e2e/coverage-matrix.md`：六簇 335 FP 台账；**covered 262 / partial 57 /
-  gap 14 / excluded 2**；核心覆盖率 **(262+57)/(335−2) = 319/333 = 95.80% ≥ 95%**（严格
-  covered-only 262/333 = 78.68%；含 excluded 总分母参考 319/335 = 95.22%）；簇 5 核心
-  88.68% 低于 95% 已在矩阵逐项透明登记（6 条 gap）；P-D8 经复核维持 partial（LZ-30 仅锚三浮层，
+- **覆盖矩阵** `docs/e2e/coverage-matrix.md`：六簇 335 FP 台账；**covered 256 / partial 67 /
+  gap 10 / excluded 2**；核心覆盖率 **(256+67)/(335−2) = 323/333 = 97.00% ≥ 95%**（严格
+  covered-only 256/333 = 76.88%；含 excluded 总分母参考 323/335 = 96.42%）；簇 5 核心
+  51/53 = 96.23%（2026-12-22 Task 15 补强后），六簇均 ≥95.56%；P-D8 经复核维持 partial（LZ-30 仅锚三浮层，
   HTML 沙箱/导出/代码大纲 zen 组合残余见矩阵 §4.3）。
+- **2026-12-22 追加（Task 15 簇 5 缺口补强 + 终审复核）**：Task 15 新增
+  **SWR-DATA-01 / LZ-31 / TP-10 / STR-FILTER-01** 四场景（见 §2 与 §4.6），
+  P-B9/P-C4/P-E5/P-G6 由 gap 转 partial（簇 5 核心 47/53 → 51/53 = 96.23%）；
+  终审复核将 6 条带未锚分支的 covered 改判 partial（M-C8、B-17、T-IC8、T-IC9、
+  T-I18N5、T-A11Y3，残余登记于矩阵 §4.3），终值 **covered 256 / partial 67 /
+  gap 10 / excluded 2**（核心 323/333 = 97.00% 不变，严格 covered-only 256/333 = 76.88%）。
 - **域文档**：新建 `docs/e2e/real-resources.md`（helper 设计/不提交声明/场景表/真实 URL 表/
   缺陷 SHA/边界）、`docs/e2e/a11y-axe.md`（A11Y-01~15）；`docs/e2e/README.md` §2.1 索引新增
   三行并同步既有域计数；各落点域文档补 FNT-21..26 / OVX-05 迁移+06..11 / TSS-01..05 /
