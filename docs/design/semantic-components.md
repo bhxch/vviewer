@@ -20,7 +20,7 @@
 
 ## 1. 浮层注册表（OVERLAY_SELECTOR）
 
-**现值**（`AppShell.svelte:804-820`，11 类，join(', ') 后被 `anyOverlayOpen()` 实读 DOM 消费）：
+**现值**（`AppShell.svelte:804-824`，12 类，join(', ') 后被 `anyOverlayOpen()` 实读 DOM 消费）：
 
 | # | 类名 | 宿主组件 | 挂载形态 | 关闭通道 |
 |---|---|---|---|---|
@@ -35,6 +35,7 @@
 | 9 | `.vv-tabctx` | TabContextMenu.svelte | fixed（指针坐标） | Esc / 外点 |
 | 10 | `.vv-tbmenu-pop` | TabBarMenu.svelte | fixed（触发钮 rect clamp，AppShell ≤600px 档同源） | Esc / 外点 / 移动端返回键 |
 | 11 | `.vv-status-picker` | ViewerPane.svelte（状态栏打开方式浮层） | absolute（状态栏上方） | Esc / 外点 |
+| 12 | `#md-lightbox-overlay` | packages/vviewer-lightbox/src/lightbox.ts（markdown 灯箱，body 级单例 overlay；id 常量 `LIGHTBOX_OVERLAY_ID`，id 选择器恒 `#md-lightbox-overlay`） | body 级单例（主题类前缀可能改写 class，故以 id 入册） | Esc / 点击关闭（灯箱自带 document keydown Esc 摘除自身；AppShell capture 相快照须先判 overlay 在场，缺册一次 Esc 会「关灯箱 + 退 zen」双动作，LZ-30） |
 
 **规则与理由**：
 
@@ -180,6 +181,6 @@
 
 ## 附：证据清单
 
-- 实读：`apps/web/src/lib/AppShell.svelte:804-820`（OVERLAY_SELECTOR 现值 11 类）、`:1468-1481`（boundary failed 片段）、`:1541-1795`（抽屉/toast/zen-exit z 值）、`apps/web/src/app.css:104/154-164/168/195/329/362/392-397/420-425/474-484/549-552/579/650/680/799`、`packages/vviewer-core/src/dispatch/errorRenderer.ts`（全文，内联样式 :22-30）、`DownloadConfirmCard.svelte:33`、`TabBarMenu.svelte:246-262`、`GlobalSearchPanel.svelte:255`、`DownloadProgressCard.svelte:39-60`、`packages/vviewer-markdown/src/markdown.css:78`。
+- 实读：`apps/web/src/lib/AppShell.svelte:804-824`（OVERLAY_SELECTOR 现值 12 类）、`:1468-1481`（boundary failed 片段）、`:1541-1795`（抽屉/toast/zen-exit z 值）、`apps/web/src/app.css:104/154-164/168/195/329/362/392-397/420-425/474-484/549-552/579/650/680/799`、`packages/vviewer-core/src/dispatch/errorRenderer.ts`（全文，内联样式 :22-30）、`DownloadConfirmCard.svelte:33`、`TabBarMenu.svelte:246-262`、`GlobalSearchPanel.svelte:255`、`DownloadProgressCard.svelte:39-60`、`packages/vviewer-markdown/src/markdown.css:78`。
 - rg 实测（2026-11-19 复核；读屏通道计数 2026-11-22 增量复核）：`z-index` 全仓（apps/web/src + packages，值域 1/20/25/30/31/32/50/60/90/100 全档定位，竖条钮档 5 已随 spec A 退役）；`role="status"` 26 处 DOM 点（rg 31 行含 5 条注释引用行——CdnSection.svelte:4/:16、DownloadProgressCard.svelte:60、FontsSection.svelte:198/:499）+ `aria-live="polite"` 4 处（表 1 穷举口径；2026-11-21 常驻错误面 Task 12/13 两处 inline 详情块新增后同步登记；2026-11-29 L8 Task 18 增量复核 5 处——TreeNodeRow.svelte 节点详情块新增同步登记）；`window.confirm` 8 处 + 裸 `confirm(` 1 处（表 2 穷举口径）；`svelte-ignore a11y-*` 依据注释五处；`OVERLAY_SELECTOR` 消费面（mountsManagerUi.test.ts:143-147 源码锚）。
 - 登记（非现状实测）：`.vv-error-card--inline` 错误卡 inline 变体的登记条目（2026-11-21）依据设计稿 `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §7.3.1 与实施计划 `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 9（p2-semantic-reg）——登记先于使用（§0 规则 2），树源行侧实施锚已随 Task 12 回填（`FileTree.svelte:255`；2026-11-28 T2 M39 对接 codedMessageOf 加行后行号回填、2026-11-29 C5 重试跟随随候选 5 Task 5 回填），挂载行侧实施锚已随 Task 13 回填（`MountsManager.svelte:777`，触发钮 = 状态列徽标 `:741-748`），机检锚（e2e 展开态 + axe 扫描态）待 Task 14/15。
