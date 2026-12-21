@@ -530,11 +530,11 @@ test.describe('b-real-fonts 真实字体生效与来源健康（FNT-21..）', ()
     expect(topLine).toBe('1');
   });
 
-  // FNT-25：真实字体来源健康检查——逐条 fetchReal 7 个预设的全部 14 个源 URL
-  // （jsdelivr / unpkg / npmmirror 三源），断言 200 且 content-type 为字体/CSS，
-  // woff2 字节长度 > 1000。把「源 URL 漂移」（如 single 型缺 @ 版本段 404）变成
-  // 确定性红灯。
-  test('FNT-25: 字体预设 7 族 14 源真实可达与内容类型正确（真网，skipIf offline）', async ({}, testInfo) => {
+  // FNT-25：真实字体来源健康检查——逐条 fetchReal 7 个预设的全部 17 个源 URL
+  // （css 型 3 族 ×3 源 + single 型 4 族 ×2 源；jsdelivr / unpkg / npmmirror 三源），
+  // 断言 200 且 content-type 为字体/CSS，woff2 字节长度 > 1000。把「源 URL 漂移」
+  // （如 single 型缺 @ 版本段 404）变成确定性红灯。
+  test('FNT-25: 字体预设 7 族 17 源真实可达与内容类型正确（真网，skipIf offline）', async ({}, testInfo) => {
     skipNonChromium(testInfo);
     test.setTimeout(120_000);
 
@@ -544,7 +544,7 @@ test.describe('b-real-fonts 真实字体生效与来源健康（FNT-21..）', ()
     }
 
     // 对 FONT_PRESETS 全部预设的全部 sources 逐条抓取（7 族：css 型 3 族 ×3 源 +
-    // single 型 4 族 ×2 源，实为 17 条源；标题中「14 源」沿 spec/plan 既定文案）
+    // single 型 4 族 ×2 源 = 17 条源）
     const sources = FONT_PRESETS.flatMap((preset) =>
       preset.sources.map((source) => ({
         family: preset.family,
