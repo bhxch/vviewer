@@ -298,3 +298,19 @@
 - [ ] **Step 1: 终审**（whole-branch review / 或按仓库惯例专项评审），C/I/M 问题全修（不设递延档，参 memory `feedback-fix-all-deferred-minors`）。
 - [ ] **Step 2: 提交**：原子 commit；推送到 origin（GitHub）用 `push` 包装命令（按本机环境说明）；若需私有仓库 `push -p`。
 - [ ] **Step 3: 记录**：更新 memory（项目决策/本轮终态）并汇报结果（基线、新增覆盖、发现并修复的缺陷、覆盖率、门禁结果）。
+
+### Task 15: 簇 5 缺口补强（SWR-DATA-01 / LZ-31 / TP-10 / STR-FILTER-01）+ 矩阵更新
+
+**Files:**
+- Modify: `apps/web/e2e/b-sw-runtime-cache.spec.ts`（SWR-DATA-01：P-B9）
+- Modify: `apps/web/e2e/b-layout-zen-deep.spec.ts`（LZ-31：P-C4）
+- Modify: `apps/web/e2e/b-touch-profile.spec.ts`（TP-10：P-E5）
+- Modify: `apps/web/e2e/b-sse-size-backfill.spec.ts`（STR-FILTER-01：P-G6）
+- Modify: `docs/e2e/coverage-matrix.md`（P-B9/P-C4/P-E5/P-G6 状态与计数、§3/§4.3、summary）、对应域文档（sw-runtime-cache.md / shell-zen-breakpoints.md / touch-profile.md / sse-size-backfill.md）、`docs/e2e/fonts-preset-sources.md:89,147` 订正 addPreset 锚为 201
+
+- [ ] **Step 1: SWR-DATA-01（P-B9 换版 + 本地数据保持）**：复用 `b-sw-runtime-cache.spec.ts` 的 `startFixture(BUILD_DIR)` + `SWR-CLEAN-01` 的 REV 改写换版装置。换版前：设置中心字体组把代码字号改 16 并 apply（落 localStorage）；经 IDB `vviewer` 的 `fonts` store 直写一条合法字体记录（读 vendor `packages/vviewer-highlight/assets/vscode-icons/seti/seti.woff` 字节，`{ id, name:'SwFont', family:'SwFont', kind:'url', data:ArrayBuffer, size, enabled:true, addedAt }`，记录形态对齐 `apps/web/src/lib/stores/fontsStore.ts`），reload 一次确认 `style#vv-font` 含 16px 且 `document.fonts` 有 `SwFont` face；随后 `setRevRewrite(rev, rev2)` + reload 等新 REV SW 接管（`vv-worker-wasm-${rev2}` 存在，同 SWR-CLEAN-01 轮询），断言：localStorage 设置仍在且 `style#vv-font` 仍含 `--vv-code-font-size: 16px`、IDB `fonts` store 仍 1 条且 `document.fonts` 仍恢复 `SwFont` face、页面无 chrome-error（`.vv-tabbar` 可见）。注释写明「本地数据保持 = 设置（localStorage）+ 字体（IDB）+ FontFace 恢复」。
+- [ ] **Step 2: LZ-31（P-C4 抽屉 × overlay 叠加）**：在 `b-layout-zen-deep.spec.ts` 新增窄视口 describe（`test.use({ viewport: { width: 375, height: 667 } })`，可双 project 跑或 mobile-only 视稳定性）：打开左抽屉（`.vv-drawer-toggle`）→ 开设置中心（Ctrl+, 或菜单入口）→ 断言 `.vv-settings-center` 可见且抽屉仍开、无横向溢出（`document.documentElement.scrollWidth <= innerWidth + 1`）；Esc/关闭面板后抽屉仍保持开态；再开快速打开（Ctrl+P）→ `.vv-quickopen` 可见、Esc 只关它、抽屉状态不变；最后收抽屉。若产品行为（如打开 overlay 自动收抽屉）与预期不同，按实测产品语义断言并在注释记录；残余（抽屉遮罩/点外关闭产品未定）在矩阵 §4 登记。
+- [ ] **Step 3: TP-10（P-E5 触屏档案 × zen）**：在 `b-touch-profile.spec.ts` 用 `selectTouchMode(page,'touch')` 置触屏档；断言 `data-touch='touch'`；进 zen（桌面 chromium 用 Ctrl+Alt+Z；mobile 或用既有 mLZ 浮钮路径可 skip mobile 并注理由）→ zen 中 `data-touch` 仍为 touch、`.vv-colhandle` 仍隐（触屏档 zen 规则）、设置/快速打开浮层 Esc 只关浮层；退出 zen 后 `.vv-shell` 非 zen、`data-touch` 仍 touch、`.vv-colhandle` 热区恢复触屏档（几何 ≥24 或 computed 同 TP-09 断言）；reload 后 touch 档与 zen=false 持久。
+- [ ] **Step 4: STR-FILTER-01（P-G6 SSE 路径过滤 + 目录 tab 手动刷新）**：复用 `b-sse-size-backfill.spec.ts` 的 `StrFakeServer`：开文件 `sub/a.bin`；`mark()` 后 `notifyChanged(['other/unrelated.bin'])` → 等 800ms 业务读为 0、无重渲/无增长提示；正对照 `notifyChanged(['sub/a.bin'])` → 有业务读刷新；活动目录 tab（初始目录 tab）点开（或切到目录 tab）后经 TabBarMenu「刷新当前文件」→ `/api/tree` list 请求增加（目录全店刷新）。direct S3/DAV watch 与跨 1MB 边界留残余登记。
+- [ ] **Step 5: 更新矩阵与域文档**：`coverage-matrix.md`：P-B9 gap→partial/covered（视断言范围；换版+设置+IDB+FontFace 恢复为核心覆盖）、P-C4 gap→partial、P-E5 gap→partial、P-G6 gap→partial；重算簇 5 与总表（预期簇 5 核心 ≥95%、总核心 ~97%），更新 §3 组合矩阵与 §4.3 残余（P-C4 遮罩/点外策略、P-G6 direct watch/跨 1MB、P-E4/P-H4 真机手势等）；同步 sw-runtime-cache.md/shell-zen-breakpoints.md/touch-profile.md/sse-size-backfill.md 场景行与 README 如需；顺带订正 fonts-preset-sources.md:89,147 `addPreset:153`→`:201`。
+- [ ] **Step 6: 门禁**：`node .temp/e2e-gate/run.mjs --label t15 --no-build --spec e2e/b-sw-runtime-cache.spec.ts --spec e2e/b-layout-zen-deep.spec.ts --spec e2e/b-touch-profile.spec.ts --spec e2e/b-sse-size-backfill.spec.ts`；若产品缺陷修产品 + build:e2e + 回归；commit `test(e2e): 簇 5 缺口补强（SWR-DATA-01/LZ-31/TP-10/STR-FILTER-01）与矩阵更新`。
