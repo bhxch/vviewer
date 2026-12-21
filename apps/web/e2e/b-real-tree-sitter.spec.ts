@@ -468,6 +468,7 @@ test.describe('b-real-tree-sitter 真实源码冒烟与真实 CDN 语法包（TS
       WASM_MAGIC_HEX
     );
     const [javaSource] = await fetchSources([CASE.java]);
+    if (!javaSource) throw new Error('未能取得 TSS-04 的 Java 真实源码（fetchSources 返回空）');
 
     // 同源 manifest 删去 java（page.request 不经 page.route，拿到真实同源清单）
     const manifestRes = await page.request.get('/grammars/manifest.json');
