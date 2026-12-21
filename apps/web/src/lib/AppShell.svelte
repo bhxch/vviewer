@@ -815,7 +815,12 @@
     // .vv-tabctx 语义——桌面 Esc 只关菜单不退 zen，移动端返回键可关不残留）；
     // 原 .vv-ws-pop 条目删除（工作区子菜单随宿主浮层同生命周期，无独立关闭态）
     '.vv-tbmenu-pop',
-    '.vv-status-picker'
+    '.vv-status-picker',
+    // markdown 灯箱（vviewer-lightbox 包 body 级单例 overlay）：id 为包导出常量
+    // LIGHTBOX_OVERLAY_ID（主题类前缀可能改写 class，id 恒为 #md-lightbox-overlay）；
+    // 灯箱自带 document keydown Esc 摘除自身——AppShell capture 相快照须先判
+    // 「overlay 在场」，缺册会在一次 Esc 上「关灯箱 + 退 zen」双动作（LZ-30）
+    '#md-lightbox-overlay'
   ].join(', ');
 
   function anyOverlayOpen(): boolean {

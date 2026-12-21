@@ -65,6 +65,12 @@ describe('终审修复锚（2026-10-19 波）：合成 Esc 通道对全部 overl
     expect(sel![1]).toContain('.vv-status-picker');
   });
 
+  it('LZ-30：OVERLAY_SELECTOR 含 #md-lightbox-overlay（markdown 灯箱 body 级单例算 overlay——zen 中 Esc 只关灯箱不退 zen）', () => {
+    const sel = src.match(/const OVERLAY_SELECTOR = \[([\s\S]*?)\]\.join/);
+    expect(sel).not.toBeNull();
+    expect(sel![1]).toContain('#md-lightbox-overlay');
+  });
+
   it('I-2：.vv-tbmenu-pop 容器 onkeydown Esc——合成 Esc 的派发目标恰是 pop 本体，window 兜底的 contains 守卫会挡下，容器通道是唯一到达路径', () => {
     // 标签栏收敛 Task 1：切换器 + ＋/⋯ 簇融合为 TabBarMenu 单浮层，Esc 容器通道
     // 锚随迁读新宿主源（DOM 契约形态逐字对应——浮层状态名 menuOpen、class
