@@ -2,7 +2,7 @@
 
 > 来源：2026-12-21 真实资源与覆盖补强批（spec `docs/superpowers/specs/2026-12-21-e2e-real-resource-coverage-design.md`）。六簇测绘报告（只读 Explore 产出，存于工作区 `.superpowers/sdd/2026-12-21-e2e-real-resource-coverage/surveys/`）：`shell-sources-mounts-git.md`（49）、`code-highlight-search-compute.md`（77）、`markdown-diagram-export.md`（45）、`media-office-pdf-hex-archive-foreign.md`（46）、`pwa-sw-mobile-layout-touch.md`（54）、`settings-theme-fonts-icons-i18n-a11y.md`（64），合计 **335 FP**。
 >
-> 本矩阵逐条复核测绘结论（以当前源码 / spec 标题 / 定向门禁实测为准，不照单全收），并把本批新增锚（OVX-05 迁移、OVX-06~11、FNT-21~26、TSS-01~05、RRL-01~04、COMBO-01、ENC-03~05、STR-AUTO-01、STR-WATCH-01、GIT-13、LZ-30、PWA-10~12、A11Y-15、SC-29/30、THEME-08、I18N-22/24、EXP-COMB-01、MD-18）回写到对应 FP。**ID 采用「簇前缀-原测绘 ID」**（`S-` 外壳、`C-` 代码、`M-` Markdown、`B-` 二进制/媒体（原数字号）、`P-` PWA/移动、`T-` 设置主题字体 i18n a11y）。
+> 本矩阵逐条复核测绘结论（以当前源码 / spec 标题 / 定向门禁实测为准，不照单全收），并把本批新增锚（OVX-05 迁移、OVX-06~11、FNT-21~26、TSS-01~05、RRL-01~04、COMBO-01、ENC-03~05、STR-AUTO-01、STR-WATCH-01、GIT-13、LZ-30、PWA-10~12、A11Y-15、SC-29/30、THEME-08、I18N-24、EXP-COMB-01、MD-18）回写到对应 FP；既有实现 **I18N-22** 为**本批收录/补录域文档**（非本批新增测试锚，不计入新增锚清单）。**ID 采用「簇前缀-原测绘 ID」**（`S-` 外壳、`C-` 代码、`M-` Markdown、`B-` 二进制/媒体（原数字号）、`P-` PWA/移动、`T-` 设置主题字体 i18n a11y）。
 
 ## 1. 口径与汇总
 
@@ -24,20 +24,20 @@
 | 簇 2 代码/高亮/搜索/计算/流式/SSE/编码（C-） | 77 | 68 | 7 | 2 | 0 | 77 | 75/77 = 97.40% | 68/77 = 88.31% |
 | 簇 3 Markdown/外链/灯箱导出/图表/PDF（M-） | 45 | 35 | 10 | 0 | 0 | 45 | 45/45 = 100.00% | 35/45 = 77.78% |
 | 簇 4 媒体/Office/PDF/hex/压缩包/foreign（B-） | 46 | 28 | 15 | 2 | 1 | 45 | 43/45 = 95.56% | 28/45 = 62.22% |
-| 簇 5 PWA/SW/移动布局/触屏/性能/SSE（P-） | 54 | 40 | 7 | 6 | 1 | 53 | 47/53 = 88.68% | 40/53 = 75.47% |
+| 簇 5 PWA/SW/移动布局/触屏/性能/SSE（P-） | 54 | 39 | 8 | 6 | 1 | 53 | 47/53 = 88.68% | 39/53 = 73.58% |
 | 簇 6 设置/主题/字体/图标/i18n/a11y（T-） | 64 | 54 | 8 | 2 | 0 | 64 | 62/64 = 96.88% | 54/64 = 84.38% |
-| **合计** | **335** | **263** | **56** | **14** | **2** | **333** | **319/333 = 95.80%** | **263/333 = 78.98%** |
+| **合计** | **335** | **262** | **57** | **14** | **2** | **333** | **319/333 = 95.80%** | **262/333 = 78.68%** |
 
 **计算过程（可复算）**：
 
 - FP 总数 = 49 + 77 + 45 + 46 + 54 + 64 = **335**。
 - excluded = 2（B-31 hex 只读 n/a；P-A3 PWA 安装提示产品未实现，见 §4.1）。
 - 核心分母 = 335 − 2 = **333**。
-- covered + partial = 263 + 56 = **319**；gap = 14；excluded = 2（263 + 56 + 14 + 2 = 335 ✓）。
+- covered + partial = 262 + 57 = **319**；gap = 14；excluded = 2（262 + 57 + 14 + 2 = 335 ✓）。
 - **核心覆盖率 = (covered + partial) / (FP 总数 − excluded) = 319 / 333 = 0.957958… = 95.80% ≥ 95%（达标）**。95% 门槛对应 333 × 0.95 = 316.35 → 至少 317 条；实测 319 条（高出 2 条 ≈ 0.60pp；相对门槛 +0.80pp）。
-- **严格 covered-only 占比 = 263 / 333 = 78.98%**（56 条 partial 的核心行为有锚但分支深度缺口见 §4.3）；若把 excluded 也计入总分母作参考，总覆盖 = (263 + 56) / 335 = 95.22%。
+- **严格 covered-only 占比 = 262 / 333 = 78.68%**（57 条 partial 的核心行为有锚但分支深度缺口见 §4.3）；若把 excluded 也计入总分母作参考，总覆盖 = (262 + 57) / 335 = 95.22%。
 - **逐簇透明性**：簇 5（PWA/SW/移动布局/触屏/性能/SSE）核心覆盖 **47/53 = 88.68%**，低于 95% 目标——因 6 条 gap（B9 换版数据保持、C4 抽屉×overlay、E4 触屏拖拽、E5 触屏×zen、G6 SSE 路径过滤/跨边界/direct watch、H4 灯箱 pinch/长按）；其余五簇均 ≥95.56%。总体目标达标不掩盖该簇缺口，触发条件见 §4.2。
-- 相对六簇测绘报告的状态翻转：**22 条升级为 covered**（C-K1；M-B8、M-C8；B-17、B-23；P-A2、P-A6、P-B10、P-D8、P-G4、P-G5；T-SC6、T-SC11、T-TH11、T-FN6、T-FN11、T-IC5、T-IC8、T-IC9、T-IC10、T-I18N5、T-A11Y3），**2 条定性为 excluded**（B-31、P-A3）；其余 partial/gap 维持原判但更新锚与残余说明（如 S-E1 增 GIT-13、S-G6 增 ENC-03..05、C-B1 增 TSS-01..03、C-C9 增 TSS-04、P-F5 增 PWA-12、T-TB3 补 TAX-11..13 域文档）。
+- 相对六簇测绘报告的状态翻转：**21 条升级为 covered**（C-K1；M-B8、M-C8；B-17、B-23；P-A2、P-A6、P-B10、P-G4、P-G5；T-SC6、T-SC11、T-TH11、T-FN6、T-FN11、T-IC5、T-IC8、T-IC9、T-IC10、T-I18N5、T-A11Y3），**2 条定性为 excluded**（B-31、P-A3）；**P-D8 维持 partial**（LZ-30 仅锚全局搜索/文件内搜索/灯箱三浮层，HTML 沙箱/导出/代码大纲 zen 组合残余见 §4.3）；其余 partial/gap 维持原判但更新锚与残余说明（如 S-E1 增 GIT-13、S-G6 增 ENC-03..05、C-B1 增 TSS-01..03、C-C9 增 TSS-04、P-F5 增 PWA-12、T-TB3 补 TAX-11..13 域文档）。
 
 ## 2. FP 台账
 
@@ -464,7 +464,7 @@
 | P-D5 | zen 目录入口双浮钮（显隐门、同侧关/异侧切、断点分流） | AppShell；TOC-04/05/05-2 | TOC-04/05/05-2；LZ-22..28；mTOC-02/03 | covered |
 | P-D6 | zen 退出统一副作用层（toast 收回、history 守卫消费、设置重置） | AppShell；D-5 修复 | LZ-16/17、SZB-D1、SZB-D2；mLZ-06 | covered |
 | P-D7 | 左/右栏目录切换、零污染、空态归位、渲染失败归位 | shell-toc.md；AppShell leftViewEff/rightViewEff | TOC-01~11、TOC-06/07 | covered |
-| P-D8 | zen + 全局搜索 / 文件内搜索 / 灯箱预览 / HTML 沙箱 / 导出 / 代码大纲组合 | OVERLAY_SELECTOR 等 | LZ-30（全局搜索 `.vv-gsearch` / 文件内搜索 `.vv-search-panel` / 灯箱 `#md-lightbox-overlay` 逐层 Esc 只关浮层，无浮层退 zen 且双栏/tab 栏/内容复原；灯箱入册修复 a69c0b3c；导出面板为 MetaPanel in-flow 非浮层不纳入） | covered |
+| P-D8 | zen + 全局搜索 / 文件内搜索 / 灯箱预览 / HTML 沙箱 / 导出 / 代码大纲组合 | OVERLAY_SELECTOR 等 | LZ-30（仅锚全局搜索 `.vv-gsearch` / 文件内搜索 `.vv-search-panel` / 灯箱 `#md-lightbox-overlay` 三浮层逐层 Esc 只关浮层，无浮层退 zen 且双栏/tab 栏/内容复原；灯箱入册修复 a69c0b3c；导出面板为 MetaPanel in-flow 非浮层不纳入；HTML 沙箱预览与代码大纲 zen 组合未锚，残余见 §4.3） | partial |
 
 #### E. 触屏档案（5）
 
@@ -564,7 +564,7 @@
 | T-FN9 | 预设 jsdelivr single/css 添加、下拉、启停、删除 | fontsStore；FontsSection | BF 预设一键添加；FNT-22/23 | covered |
 | T-FN10 | 预设源矩阵（css 3 源/single 2 源）、npmmirror/unpkg/LXGW URL 形态、403/404 语义、loadState 徽标、reload、多族到达序、同族互斥、family 遮蔽 | fontPresets.ts；fontsStore；fonts-preset-sources.md | FNT-12~20；FNT-11；FNT-25（7 族 17 源真网健康） | covered |
 | T-FN11 | 真实字体生效验证：真网下载、`document.fonts.load/check`、status、canvas 宽度差、实际渲染计算字体族、reload、删除后宽度回落 | fontsStore；theme | FNT-21/22/23/24/26（含 URL/预设 single/CSS 预设/上传四通道与 reload/删除回路） | covered |
-| T-FN12 | 来源标签可见（sourceLabel 只写不读，D10 缺陷） | fontsStore.ts:sourceLabel；FontsSection | FNT-12 钉现状（已知缺陷，未闭合） | gap |
+| T-FN12 | 来源标签可见（sourceLabel 只写不读，D10 缺陷） | fontsStore.ts:sourceLabel；FontsSection | FNT-12 仅现状锚（钉缺陷现状、非验收锚，不计 covered）；已知缺陷未闭合 → gap | gap |
 
 #### 图标主题与 OpenVSX（10）
 
@@ -606,20 +606,22 @@
 
 | 组合轴 / 组合面 | 已锚组合（场景/断言） | 新覆盖 / 强化（本批） | 残余组合缺口 |
 | --- | --- | --- | --- |
-| 真实资源 × 产品管线（OpenVSX 主题 / 图标主题 × 字体 × 源码 × 媒体） | **OVX-06**（真 One Dark Pro 安装→应用→`--ui-bg`/body 底色）、**OVX-07/08**（真 seti/file-icons→树字形/FontFace loaded/computed family→reload/删除）、**OVX-09**（固定 3.20.6→检查更新→最新版→引用 id 不变）、**OVX-11**（页面 URL 形态→404 面）、**FNT-21..26**（真实字体 URL/预设/上传→生效三证→reload→删除）、**TSS-01..05**（真实源码 10 语 + 本地扩展 + 真 p3 CDN 语法包 + runtime wasm sha）、**RRL-01..04**（真实 PNG/PDF/Office/ZIP/C 源码经 URL 源 + 真实外链图 manual→点击）、**COMBO-01**（真主题×真字体×真 Rust tree-sitter×字号 18，两段独立 apply）、**OVX-05**（迁移 helper 真字节） | 全部为**本批新增/迁移** | 真实资源尚未覆盖：真实 Kroki/PlantUML SVG、bpmn/vega/vegalite/bytefield/dbml 真 CDN 引擎、真实加密/损坏 PDF、真实 420MB 级大文件 |
+| 源类型 × 查看器 / 真实资源 × 产品管线（OpenVSX 主题 / 图标主题 × 字体 × 源码 × 媒体） | **OVX-06**（真 One Dark Pro 安装→应用→`--ui-bg`/body 底色）、**OVX-07/08**（真 seti/file-icons→树字形/FontFace loaded/computed family→reload/删除）、**OVX-09**（固定 3.20.6→检查更新→最新版→引用 id 不变）、**OVX-11**（页面 URL 形态→404 面）、**FNT-21..26**（真实字体 URL/预设/上传→生效三证→reload→删除）、**TSS-01..05**（真实源码 10 语 + 本地扩展 + 真 p3 CDN 语法包 + runtime wasm sha）、**RRL-01..04**（真实 PNG/PDF/Office/ZIP/C 源码经 URL 源 + 真实外链图 manual→点击）、**COMBO-01**（真主题×真字体×真 Rust tree-sitter×字号 18，两段独立 apply）、**OVX-05**（迁移 helper 真字节） | 全部为**本批新增/迁移** | 真实资源尚未覆盖：真实 Kroki/PlantUML SVG、bpmn/vega/vegalite/bytefield/dbml 真 CDN 引擎、真实加密/损坏 PDF、真实 420MB 级大文件 |
 | 主题 × 字体 × 高亮 × 字号 × 换行 | **COMBO-01**（真实 One Dark Pro × RealMono × tree-sitter → `--vv-ts-keyword` #c678dd 计算色 / computed fontFamily 首项 / faces loaded + 宽度差 / 字号 18 → line-height 27 / 首屏行体快照不变）、**FNT-26**（真实字体×字号 16×行高 24×`j` 步长/行映射）、THEME-02~07（三态/双槽/零重解析/markdown 围栏同色）、THEME-05（围栏与 .rs 同色）、BUG-50（捕获归约）、C-A7（字号/行高/换行/行映射） | COMBO-01 / FNT-26 本批新增；真实主题×tree-sitter 计算色首次同帧验证 | tree-sitter DOM × 换行组合；搜索命中叠加 × 真实主题/字体；暗色导出 × 自定义字体（LE-10 只锚暗色导出，EXP-COMB-01 用默认亮态） |
 | 主题 × 导出 / 字体 × 导出 | **EXP-COMB-01**（自定义网络字体 ExportFont + 代码字号 16 → HTML 导出与 PDF srcdoc 均含 `--vv-code-font` 变量与 `--vv-code-font-size: 16px` / `@page A4` / 无交互壳 / KaTeX+mermaid 成品）、LE-10（暗色 WYSIWYG 双标）、LE-11/12（句柄门控/大文档） | EXP-COMB-01 本批新增 | 导出 × 搜索高亮态 / 图表源码态 / 打印不可用降级 / 已放行外链图片策略 / 暗色×自定义字体组合（M-C8 残余子态） |
 | zen × 浮层 × 输入焦点 | LZ-12（mounts/quickopen/settings 逐层 Esc 只关浮层）、LZ-13（输入框聚焦态组合键仍切 zen）、LZ-15（状态栏 picker 入册）、**LZ-30**（zen 内全局搜索→文件内搜索→灯箱逐层 Esc 只关浮层，无浮层 Esc 退 zen 且双栏/tab 栏/内容复原）、mLZ-06（移动返回键链） | LZ-30 本批新增；灯箱 `#md-lightbox-overlay` 入册 OVERLAY_SELECTOR 修复 a69c0b3c | 导出面板非浮层（MetaPanel in-flow，不构造行为）；移动抽屉 × overlay 叠加组合（P-C4 gap）；灯箱 pinch × 滚动嵌套 |
 | PWA 离线 × 深链 × 缓存 × 资源 | **PWA-10**（运行期 manifest/theme-color/4 图标 PNG 魔数）、**PWA-11**（SW 接管后离线深链出壳 + 全缓存无 `/api/*` 条目，深链 reroute 9d60182f/faef7430）、**PWA-12**（precache 运行期逐条完整性 + ≤20MiB + index.html 恰 1）、PWA-01/02/03/04、BUG-15/24、BUG-58/59、SWR-ROUTE/TABLE/CLEAN、WTS-03 | PWA-10/11/12 本批新增；离线深链路由修复 | 离线 × 字体/主题/图标主题导入态（P-A8）；SW 换版 × 本地设置/会话/IDB 数据保持（P-B9）；配额溢出运行期（P-B6）；离线树展开失败面 |
 | 设置草稿 / 应用 / 放弃 / 校验 / 键盘 | SC-02（表单↔JSON）、SC-03（多组一次应用）、SC-12（外部直写共存）、SC-05/18（脏态三选/Esc 负路径）、SC-13（三分类校验）、SC-11（导入增量）、**SC-29**（导入图标主题→存储第八分类清除→槽回 none/树图标消失 caret 回归/font face 注销/放弃脏态），**SC-30**（左导航 ArrowDown/Up 含循环 + Esc 焦点还原 `.vv-viewer-host`）、**THEME-08**（导入主题→选槽→删除确认→回落默认→reload 无死引用） | SC-29 / SC-30 / THEME-08 本批新增 | SC-14 关于持久化按钮/版本不一致/互链/许可；多组同改后整体放弃专例（SC-5）；settings 嵌套校验（SC-3/8）；菜单主题 ✓ × 设置改动交叉联动（TB4） |
+| locale × 设置 / 动态错误面 | I18N-01~06（zh↔en 切换/持久化/十四组逐组扫）、I18N-07（菜单/tab 面板）、I18N-20（全局搜索非法正则 en 码）、I18N-22（直连族 GitLab 401 en）、I18N-23（挂载探测面 en）、**I18N-24**（en 动态字体 404 错误行 + OVX 404 note/title）、SC-20（切 en 重开面板组序守恒） | I18N-24 本批新增；I18N-22 本批补录文档 | en 动态图标导入错误/存储清除确认/关于构建链接 aria/字体删除确认等动态面未逐一覆盖（T-I18N5 残余，§4.3） |
 | 多源 / 挂载 × 全局搜索 / QuickOpen | WSX-01/02（多根搜索归属/root 限定）、MRF-07/08（多根文件通道）、QO-01..05（QuickOpen 多源扫描）、CMP-10/11/13（纯前端 grep/上限/非法正则）、m6 / 501 降级、SCAN-09 | 无新增（本批未扩此轴） | 混合本地+远程+basePath 归属端到端（C-F6 partial）；挂载根降级提示（C-F7 gap）；排除规则×全局搜索语义（C-F10 gap）；QuickOpen 直连源/大目录上限（S-C1 残余） |
 | 编码 × 渲染器 / 搜索 / 流式 | **ENC-03..05**（UTF-16BE / UTF-32BE BOM、UTF-8 BOM+中文+`/`搜索 1/1）、ENC-01/02、BUG-04、SHELL-12/utf8bom、HL-06/07、DEG-06（流内嗅探→gb18030 重渲）、FSEARCH-*（文件内搜索各视图）、MC-33 | ENC-03..05 本批新增 | 编码 × 打开方式 override × 另存为组合（survey 候选 7）；编码 × hex/markdown override 跨渲染器（S-G6 partial）；JSONL/CSV/hex 搜索面（C-E3 残余） |
 | 移动 × 核心流 / 触屏 / 抽屉 / 性能 | m1~m7 + mobile.spec 双 project 全渲染器流、PWA-05/07/09、mobile PWA-06、TP-01..09（触屏档案常显/加大目标）、LZ-21..23、TOC/mTOC、SC/主题/字体/i18n/a11y 双 project 全跑、UFB-02/08（PDF 适宽/图片平移捏合） | A11Y-15 / SC-29 / SC-30 / THEME-08 / I18N-24 / EXP-COMB-01 / MD-18 / PWA-10~12 等双 project 跑 | 触屏档案下真实拖拽调宽/触摸重排/长按（P-E4 gap）；触屏档案 × zen 组合（P-E5 gap）；灯箱 pinch/触屏拖拽松手（P-H4 gap）；移动 markdown/PDF/Office 首帧与 heap 预算（P-F5 partial） |
 | 持久化 / 会话恢复 / 重连 / reload | SC-03/12/16/17、WS-04~07、WSX-07/08/12~14、STR-AUTO-01（重开自动刷新恢复）、STR-WATCH-01（reload 会话恢复重连复位 watch 提示）、FNT-21/23/24/26（真实字体 IDB reload）、OVX-07（图标主题 reload）、THEME-08（主题删除 reload 持久）、PWA-11/12（离线 reload/深度） | STR-AUTO-01、STR-WATCH-01、OVX-07、FNT-21/23/24/26、THEME-08 本批新增 | SW 换版 × 本地数据保持（P-B9）；URL 源 tab 重载恢复（S-A4 残余）；自动 reload 换版竞态 |
 | 流式 / 降级 / 真实大文件组合 | IO-01..11、DEG-01..09、SCAN-01~11、JVL-01..08、PDF-RANGE/PDFX、RRL-01..04、TSS-01..05、MD-18（>20MB markdown 降级） | MD-18 本批新增（21MB Markdown 降级卡/源码/无导出句柄/无 .vv-markdown） | 5MB gb18030 流式 × 搜索 × SSE 共存（survey 候选 8）；JSONL 边角 × 搜索；真实大 PDF Range 传输（真实 dummy.pdf 仅 13KB 整读） |
-| 计算卸载 × 大文件 × 取消 × 失败回退 | ENG-RM/RF/PC/AD/AL/SP/CP、HL-10/3、m6、CMP-02/2/03/2、3MB range 双护栏 | 无新增 | 远程 range chunk 渲染中切 tab/关 tab/快速滚动 abort 与旧代际隔离；range 边界 0/5001/400/413/504 端到端（C-G7 partial） |
+| remote × compute × 大文件 × 取消 × 失败回退 | ENG-RM/RF/PC/AD/AL/SP/CP、HL-10/3、m6、CMP-02/2/03/2、3MB range 双护栏 | 无新增 | 远程 range chunk 渲染中切 tab/关 tab/快速滚动 abort 与旧代际隔离；range 边界 0/5001/400/413/504 端到端（C-G7 partial） |
 | 全局搜索 × 多来源 × 正则/大小写/排除 | CMP-13、I18N-20、Aa/.* API、WSX-01/02、MRF-07/08 | I18N-22/24 补 en 错误面；无多源组合新增 | 见「多源 / 挂载 × 全局搜索」行 |
 | 编码 / 语言 × tree-sitter 真实矩阵 × CDN 档 | **TSS-01..04**（真实源码 10 语 + 本地扩展 + 同源 manifest 删 java + custom CDN p3 真包）、**TSS-05**（runtime wasm 真网+sha）、GRF-09~12、CDPX、CDNP、SWR | TSS-01..05 本批新增 | yaml CI 敏感排除（BUG-37）；injections 内嵌高亮（C-B6 partial）；SW 运行时缓存 × 真 CDN 包归属（C-C9 partial） |
+| tree-sitter × 大纲 × 搜索 | **TSS-01..05**（真实源码 10 语 + 本地扩展 + p3 真 CDN 语法包 + runtime wasm sha 的 tree-sitter 冒烟）、C-D1..D3（tags.scm 大纲独立锚：OUT-01..12）、C-E1..E6（文件内搜索独立锚：FSEARCH*/SCAN-09） | TSS-01..05 本批新增（仅 tree-sitter 源码冒烟，不含大纲/搜索组合）；大纲与搜索各自独立有锚 | **tree-sitter × 大纲 × 搜索的组合场景未锚**（同一真实源码下 tree-sitter 生效 + 大纲条目 + `/` 搜索跳转后 `ts-*` 仍完整的组合；原 TSS-04 设想未实现，见 §4.3 组合残余） |
 
 ## 4. 排除项、残余缺口与触发条件
 
@@ -653,6 +655,8 @@
 
 | ID / 簇 | 残余深度缺口 | 触发条件 |
 | --- | --- | --- |
+| P-D8 | zen 组合仅锚全局搜索/文件内搜索/灯箱三浮层（LZ-30）；**HTML 沙箱预览、导出、代码大纲**的 zen 组合未锚（导出面板为 MetaPanel in-flow 非浮层，LZ-30 明确不纳入；HTML 沙箱与代码大纲的 zen 行为无 e2e） | 若产品将导出/HTML 沙箱/代码大纲作为 zen 下浮层或侧栏行为，补对应 LZ 场景；否则在域文档登记为非浮层/非 zen 面 |
+| C-B1 / C-D1 / C-E1（组合） | **tree-sitter × 大纲 × 搜索组合**：TSS-01..05 仅 tree-sitter 源码冒烟（含真实源码矩阵与 CDN 语法包/runtime wasm）；C-D1..D3 大纲与 C-E1..E6 文件内搜索各自独立有锚，但同一真实源码下「tree-sitter 生效 + 大纲条目出现 + `/` 搜索跳转后 `ts-*` 仍完整、行号一致」的组合场景未锚（原 TSS-04 设想的「大纲×搜索组合」未实现） | 补真实源码 × 大纲 × 文件内搜索组合用例（可复用 TSS 源码与 OUT/FSEARCH 断言） |
 | S-A2 / S-A3 / S-A5 | FS Access 原生选择器/句柄链、真实多文件/文件夹 drop、连接错误 token/网络失败面 | 产品/装置允许注入句柄与 CDP drop；server harness 断网/错 token mock |
 | S-B11 / S-C1 / S-C2 / S-D2 / S-G5 / S-G6 | tab 重排跨刷新持久；QuickOpen 直连源/大目录上限；全局搜索 Aa/.* UI 实匹配/多根归属/挂载根提示；编辑代理挂载；默认渲染器仅 docx/pptx/xlsx；跨渲染器编码展示 | 对应域深化时逐项补 |
 | C-A7 / C-B6 / C-C6 / C-C9 / C-F5 / C-F6 / C-G7 / C-K2 | 换行×tree-sitter 组合；injections 真高亮；真网 CDN 版本解析；SW 路由 × 真 CDN 包；glob UI 入口；混合多源归属；服务端 504/413/5001；chardet 更多白名单语言 | 对应域深化；C-C9 与 TSS-04 分工（SW block） |
@@ -660,12 +664,12 @@
 | B-1/4/5/6/7/9/14/19/22/26/30/37/40/41/42 | 图片格式全集合；SVG foreignObject/外链剥除；EXIF 其余 Orientation；超时/取消；更多 AV 扩展；灯箱/坏音频；PDF 搜索大小写/跨页；xlsx 截断/空表；畸形 OOXML；结构树其余 magic；hex worker 异常/取消；foreign 扩展名覆盖与生命周期后六项；CDN 自定义域/全阻断；语料清单双保险 | 逐项补锚 |
 | P-A4 / P-A8 / P-B6 / P-C7 / P-F3 / P-F5 / P-G7 | autoUpdate 自动 reload 竞态；离线树展开/字体主题组合；QuotaExceeded 运行期；状态栏叠压断言；触摸惯性正式门；移动 md/PDF/Office 首帧与 heap；树重建展开态语义 | 逐项深化 |
 | T-SC3 / T-SC5 / T-SC8 / T-SC12 / T-TH10 / T-FN5 / T-IC4 / T-TB4 | 嵌套校验/多组整体放弃/非法 JSON 导入/schemaVersion 非法；恢复出厂全 store 种子；导入校验其余错误面；字体 ttf/otf/woff 上传；图标导入错误面与 reload；菜单主题 ✓ 联动 | 逐项深化 |
-| T-IC8 / T-IC9 / T-I18N5 / T-A11Y3 | OVX vsix 直链形态/非法输入拒绝仅单测；缺 manifest/version/网络失败引导/多主题原子回滚仅单测；en 动态图标错误/存储确认/关于 aria 等未逐一覆盖；AA color-contrast 与动态弹层扫描不在本域集内 | 对应域补 e2e/规则集扩展 |
+| T-IC8 / T-IC9 / T-I18N5 / T-A11Y3 | T-IC8：OVX vsix 直链形态/非法输入拒绝仅单测；T-IC9：缺 manifest/version/网络失败引导/多主题原子回滚仅单测；T-I18N5：en 动态图标导入错误/存储确认/关于构建链接 aria/字体删除确认等未逐一覆盖；T-A11Y3：covered 仅限 wcag2a+wcag21a（A 档）与 SC-30 键盘/焦点——**AA color-contrast 扫描、动态弹层（确认/导入/主题/图标/OVX 行）与 en/dark 全扫仍残余**（不在本域当前规则集/扫描矩阵内） | 对应域补 e2e / 规则集扩展 |
 | M-C8 | EXP-COMB-01 已锚字体变量+字号主干；搜索高亮态/图表源码态/打印不可用降级子态未单独锚 | 导出组合深化 |
 | C-M2 / C-K1 / C-B1 | 真实字体多源健康覆盖 7 族 17 源；BOM 全矩阵已锚（gb18030 由 BUG-04/DEG-06 覆盖）；tree-sitter 矩阵 CI 10 语（yaml 按 BUG-37 排除） | 记录性说明，无未闭合主分支 |
 
 ### 4.4 自查
 
 - **恒真性**：covered/partial 至少一条可证伪断言（正断言先行 + 负断言），无「空扫描面 / 零请求」恒真项（见各域文档 §恒真性自查）。本矩阵不把单测计作 e2e 锚。
-- **不照单全收**：测绘报告给出 335 条 FP；本批按源码与定向门禁实测更新了 20+ 条状态（如 P-A2/A6/B10、P-D8、P-G4/5、S-E1、C-B1/C-C8/C-K1/C-M1/M2、B-17/B-23、T-SC6/11、T-TH11、T-FN6/11、T-IC5/8/9/10、T-I18N5、T-A11Y3 等），并把 2 条判定为 excluded（B-31、P-A3）。
+- **不照单全收**：测绘报告给出 335 条 FP；本批按源码与定向门禁实测更新了 20+ 条状态（如 P-A2/A6/B10、P-G4/5、S-E1、C-B1/C-C8/C-K1/C-M1/M2、B-17/B-23、T-SC6/11、T-TH11、T-FN6/11、T-IC5/8/9/10、T-I18N5、T-A11Y3 等；P-D8 经复核维持 partial 并补残余登记），并把 2 条判定为 excluded（B-31、P-A3）。
 - **可复算**：§1.2 的每簇计数与 §2 各表状态值一一对应；任何新增/翻转锚应同步本矩阵与对应域文档。

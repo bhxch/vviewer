@@ -108,7 +108,7 @@
 ### 4.2 真实 OpenVSX（`b-real-openvsx.spec.ts`，OVX-06..）
 
 真实包：`zhuangtongfa.material-theme`（One Dark Pro，5 主题，~344KB）、
-`zhuangtongfa.material-theme@3.20.6`→`3.20.7`（更新闭环）、
+`zhuangtongfa.material-theme@3.20.6` → 线上最新版（运行时读取 `version`，不硬编码版本号）（更新闭环）、
 `vscode.vscode-theme-seti`（iconTheme，55KB，真实 `seti.woff`）、
 `file-icons.file-icons`（iconTheme，597KB，多字体 fontId）、
 `esbenp.prettier-vscode`（无主题，manifest 预检拒绝，3.6MB 整包不得下载）。
@@ -121,7 +121,7 @@
 - OVX-08 真实多字体图标主题（`file-icons.file-icons`）→ 应用 → `fontId` 命中的
   字形与 per-definition 字族渲染（覆盖多字体路径）。
 - OVX-09 真实更新闭环：装 `zhuangtongfa.material-theme@3.20.6` → 检查更新读真实
-  最新版 → 更新 → 版本 pill 刷到 3.20.7、引用 id 不变、注入主题刷新。
+  最新版 → 更新 → 版本 pill 刷到线上最新版（运行时读取 live 动态对拍，不硬编码）、引用 id 不变、注入主题刷新。
 - OVX-10 真实非主题扩展（`esbenp.prettier-vscode`）→ 预检拒绝，零 `.vsix` 请求。
 - OVX-11 真实输入形态覆盖：页面 URL 形态安装真实主题 + 不存在的扩展返回真实
   HTTP 404 错误面（不崩、不落库）。
@@ -169,7 +169,7 @@ File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 s
   含 `java.wasm` 与 wasm 魔数；同源 manifest 删 `java` 后以 4173 端口谓词 route 下发；
   设置 custom grammar CDN 指 p3 前缀 → 打开真实 Java 源码 → p3 manifest 与 `java.wasm`
   hits 命中、tree-sitter 生效、无 hljs 兜底。**原设想的「大纲×搜索组合」未实现**（TSS
-  编号保留 5 条，大纲/搜索组合在覆盖矩阵记为 partial 残余）。
+  编号保留 5 条）；该组合缺口在 `docs/e2e/coverage-matrix.md` §3 组合矩阵与 §4.3 残余表登记（tree-sitter 源码冒烟 TSS-01..05 已锚；tree-sitter × 大纲 × 搜索的组合场景仍残余）。
 - **TSS-05** 运行时 wasm 与上游一致：源码正则读 `DEFAULT_RUNTIME_DIR`（`@0.27/`）与
   `RUNTIME_WASM_FILE`；默认直链真网 200 + wasm 魔数 `0061736d`；pnpm-lock 解析
   `packages/vviewer-highlight → web-tree-sitter` 实装精确版本（`0.27.3`），抓精确版本
@@ -206,7 +206,7 @@ File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 s
 | PWA-10 | `fix-pwa.spec.ts` | manifest / theme-color / 图标运行期契约 | manifest display standalone/start_url/scope/icons≥4 含 maskable、逐图标 200+PNG 魔数、theme-color 亮暗双条 |
 | PWA-11 | `fix-pwa.spec.ts` | 离线深链 + `/api/*` 不入缓存 | 离线深链出应用壳（非 chrome-error）、全缓存无 `/api/*` 条目；reroute base 感知修复 `9d60182f`+`faef7430` |
 | PWA-12 | `fix-pwa.spec.ts` | precache 运行期完整性与 20MiB 预算 | workbox-precache 逐条可取回、总量 ≤20MiB、index.html 恰 1、条目非空 |
-| GIT-13 | `b-git-panel.spec.ts` | worktree `.git` 文件形态（**保守负例**） | 真实 `git worktree` 的 `.git` 文件 gitdir 指向主仓子树外 → 保守判不可用无 Git 段/零错误卡；主仓 `repo1/a.txt` 目录形态正对照可用；正值 `.git` 文件（gitdir 收敛子树内）由 `gitProbe.test.ts` 单测覆盖 |
+| GIT-13 | `b-git-panel.spec.ts` | worktree `.git` 文件形态（**保守负例**） | 真实 `git worktree` 的 `.git` 文件 gitdir 指向 `repo1/.git/worktrees/wt`（主仓 .git 子树内、wt 子树外）→ 保守判不可用无 Git 段/零错误卡；主仓 `repo1/a.txt` 目录形态正对照可用；正值 `.git` 文件（gitdir 收敛子树内）由 `gitProbe.test.ts` 单测覆盖 |
 | SC-29 | `b-settings-center-deep.spec.ts` | 存储第八分类「导入图标主题」清除 + 引用回落 | 导入 json+woff 图标主题应用 → 清除确认「回落「无」」→ IDB 空 / 槽 none / 树图标消失 caret 回归 / 字体 face 注销 / 重开面板读回 none |
 | SC-30 | `b-settings-center-deep.spec.ts` | 设置中心左导航键盘 | ArrowDown/ArrowUp 切组含首尾循环、视图随组切换、Esc 关闭后焦点回面板外 connected `.vv-viewer-host` |
 | THEME-08 | `b-theme-system.spec.ts` | 外观页删除已导入颜色主题 + 槽引用回落 | 导入 #123456 主题选亮色槽应用 → 删除确认 → 槽回 default / IDB 0 / 注入回 onelight → reload 仍持久无死引用 |
@@ -241,7 +241,7 @@ File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 s
    - 处置（as-built）：`b-foreign-office`、`b-foreign-office-2` 整文件与
      `b-user-feedback` 的 UFB-03 describe 改为 `serviceWorkers:'block'` + `realReachable`
      探测 skip + `routeRealPrefix(page, 'https://cdn.jsdelivr.net/npm/@file-viewer/')`
-     在 `page.beforeEach` 注册；`page.route` 可拦住 blob worker 的动态 import 子 chunk，
+     在 `test.beforeEach(async ({ page }) => { … await routeRealPrefix(page, …) })` 注册；`page.route` 可拦住 blob worker 的动态 import 子 chunk，
      定向 55 passed / 0 failed / 39 skipped（FO-04 8.0s 绿）；OVX-05 同步迁移 helper。
 5. **JS FontFace 族名带字面引号导致真实字体永不生效**（`apps/web/src/lib/stores/fontsStore.ts`）
    ——修复 `083cd935`：`new FontFace(quotedFamily(name), bytes)` 把字面引号当 family 名，
@@ -265,8 +265,9 @@ File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 s
 - §2 FP 台账（按六簇：外壳来源挂载 Git / 代码高亮搜索计算 / Markdown 图表导出 /
   媒体 Office PDF hex archive foreign / 设置主题字体图标 i18n a11y / PWA SW 移动布局触屏性能；
   每行：编号、功能点、依据、e2e 锚、状态）；
-- §3 组合矩阵（源×查看器、主题×字体×高亮、locale×设置、移动×核心流、离线×缓存、
-  remote×compute、多源×搜索）；
+- §3 组合矩阵（源类型×查看器/真实资源×产品管线、主题×字体×高亮、主题×导出、zen×浮层、
+  PWA 离线×深链×缓存、locale×设置/动态错误面、设置草稿/应用/放弃、移动×核心流、
+  remote×compute、多源×搜索、编码×渲染器/搜索、tree-sitter×大纲×搜索等）；
 - §4 剩余缺口/排除项与触发条件。
 
 ## 6. 非目标与边界
@@ -290,10 +291,11 @@ File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 s
 
 ### 7.1 已交付结果（2026-12-21）
 
-- **覆盖矩阵** `docs/e2e/coverage-matrix.md`：六簇 335 FP 台账；**covered 263 / partial 56 /
-  gap 14 / excluded 2**；核心覆盖率 **(263+56)/(335−2) = 319/333 = 95.80% ≥ 95%**（严格
-  covered-only 263/333 = 78.98%；含 excluded 总分母参考 319/335 = 95.22%）；簇 5 核心
-  88.68% 低于 95% 已在矩阵逐项透明登记（6 条 gap）。
+- **覆盖矩阵** `docs/e2e/coverage-matrix.md`：六簇 335 FP 台账；**covered 262 / partial 57 /
+  gap 14 / excluded 2**；核心覆盖率 **(262+57)/(335−2) = 319/333 = 95.80% ≥ 95%**（严格
+  covered-only 262/333 = 78.68%；含 excluded 总分母参考 319/335 = 95.22%）；簇 5 核心
+  88.68% 低于 95% 已在矩阵逐项透明登记（6 条 gap）；P-D8 经复核维持 partial（LZ-30 仅锚三浮层，
+  HTML 沙箱/导出/代码大纲 zen 组合残余见矩阵 §4.3）。
 - **域文档**：新建 `docs/e2e/real-resources.md`（helper 设计/不提交声明/场景表/真实 URL 表/
   缺陷 SHA/边界）、`docs/e2e/a11y-axe.md`（A11Y-01~15）；`docs/e2e/README.md` §2.1 索引新增
   三行并同步既有域计数；各落点域文档补 FNT-21..26 / OVX-05 迁移+06..11 / TSS-01..05 /

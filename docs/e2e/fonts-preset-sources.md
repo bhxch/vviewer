@@ -55,7 +55,7 @@
 | css 型三源 | `fontPresets.ts:60-71`（`fontsourceCss`：jsdelivr / unpkg / npmmirror 三个 `source.label` + `source.url`） |
 | single 型双源 | `fontPresets.ts:46-57`（`fontsourceSingle`：jsdelivr / unpkg 两个源，无中文源；woff2 直链版本段为 **npm 规范 `@ver` 形态** `pkg@ver/files/…`——`6eb06295` 修复：旧 `pkg/ver/files/…` 全部 404） |
 | 预设清单 | `fontPresets.ts:73-91`（7 条：css 型 3 条 —— LXGW WenKai / Noto Sans SC / Noto Serif SC；single 型 4 条 —— JetBrains Mono / Fira Code / Iosevka / Inter）；`:73-84` LXGW 的 npmmirror 源为 `.../lxgw-wenkai-webfont/1.7.0/files/style.css` |
-| 一键添加 | `apps/web/src/lib/settings/FontsSection.svelte:200-223`（`addPreset`：`:201` 早退门 `fontBusy \|\| presetAdded.has(family)`；css → `addCssFont(source.url, preset.family, source.label)`；`:211` 成功分支追加 `fontRecords`；`:216` 失败分支**对 single 源可达**） |
+| 一键添加 | `apps/web/src/lib/settings/FontsSection.svelte:200-223`（`addPreset`：`:201` 早退门 `fontBusy \|\| presetAdded.has(family)`；css → `addCssFont(source.url, preset.family, source.label)`；`:209` 成功分支追加 `fontRecords`；`:214-215` 失败分支**对 single 源可达**） |
 | 已添加态判定键 | `FontsSection.svelte:195`（`presetAdded` = 记录 `family` 集合）+ `:443`（按钮 `disabled={fontBusy \|\| presetAdded.has(preset.family)}`） |
 | 预设行 DOM 面 | `FontsSection.svelte:427-445`（`.vv-settings-preset-font` / `.vv-settings-preset-name` / `.vv-settings-preset-tag` / 逐 `source` 渲染的来源按钮，按钮可见文本即 `source.label`；`:434-436` css 型行带「在线字体」标注；`:437-439` 已添加态「已添加」标注） |
 | 注记面 | `FontsSection.svelte:478-480`（`.vv-settings-note` role="status"——预设通道的**唯一**失败注记面；错误态行 `fontFailures` 只服务 URL 添加通道） |
@@ -116,7 +116,7 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
     `document.styleSheets`——两者对失败加载同样登记样式表对象，见 §3.2）。
   - 「成功而非错误」的判据取**文案前缀**（`^已添加在线字体`）+ 错误态行计数 0
     （`.vv-settings-font-failed`）——css 通道**无失败注记面**（失败分支
-    `FontsSection.svelte:206-207` 对 css 源不可达），**失败可见走的是行状态徽标而非注记面**。
+    `FontsSection.svelte:214-215` 对 css 源不可达），**失败可见走的是行状态徽标而非注记面**。
   - **回写不得覆盖并发变更**：loadState 回写是「先读后写」（读当前记录 → 合并 → put），
     用户在 link 事件到达前启停该字体时，`enabled` 不被插入时的旧快照回滚（单测锚：
     `apps/web/src/lib/stores/fontsStore.test.ts` 的「回写不覆盖并发变更」用例）。
@@ -136,7 +136,7 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
   零 FontFace、预设钮**保持可点**（失败不写 `fontRecords` → `presetAdded` 不含该 family）。
   与 D10「css 通道失败不可见」构成对偶：single 通道失败**可见**。
 - **FNT-18（css 型记录的重启恢复）**：`loadEnabledFontFaces` 的 css 分支走 `insertCssLink`
-  幂等重建（`fontsStore.ts:453-458`；D-4 起另落 `loadState='pending'` → 由 load/error 回写
+  幂等重建（`fontsStore.ts:514-527`；D-4 起另落 `loadState='pending'` → 由 load/error 回写
   终态，**上次会话的结论不跨会话固化**），故 css 被**再次取数**（累计恰 2 次）。判据用**请求计数**
   表达「恢复重建」而非时间戳。mock 响应带 `no-store`（不吃 HTTP 缓存 → 重载必重取，计数确定）。
 - **FNT-19（family 键遮蔽）**：**钉现状 + 登记缺陷项**（见 §3.5）。判据是「预设行误显『已添加』
@@ -165,16 +165,16 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
   「钉现状（失败不可见）」翻成「期望（失败可见）」，但**添加仍成功**——未翻成「错误注记可见
   + 记录不落库」（那会失去「不做装载验证」的离线语义，spec C §3.3 落定项）。
 - **§3.4 `sourceLabel` 只写不读（并入 D10 缺陷项·仍未闭合）**：`sourceLabel` 落库
-  （`fontsStore.ts:271`）但**管理列表无来源出口**（`rg -n sourceLabel apps/web/src` 只有写入点
+  （`fontsStore.ts:422`）但**管理列表无来源出口**（`rg -n sourceLabel apps/web/src` 只有写入点
   与无关的文件元数据同名字段）——用户在列表里看不出记录来自 jsdelivr/unpkg/npmmirror，也无法
   区分「手加字体」与「预设字体」。设计稿 §3.3 的「来源标签可见」目前只由**按钮文案**满足。
   FNT-12 ⑨ 以现状锚钉住（条目文本不含来源），避免后续把「sourceLabel 已落库」误读为
   「来源已可见」。
 - **§3.5 family 键遮蔽（独立缺陷项，本域新增登记）**：`presetAdded` 按记录 `family` 判定
-  （`FontsSection.svelte:187`），而 url/file 型记录的 `family === name`（`fontsStore.ts:169-172`）
+  （`FontsSection.svelte:195`），而 url/file 型记录的 `family === name`（`fontsStore.ts:283-292`，`family: name` 在 `:286`；css 型同形 `:415`）
   → **手加一条同名记录就会让对应预设行误显「已添加」并禁用全部源钮**，该预设字体从此加不上
-  （须先删掉手加记录）。连带后果：`addCssFont` 的同名门禁（`fontsStore.ts:252-254`）经预设路径
-  根本不可达（按钮先被禁用 + `addPreset:193` 早退）。FNT-19 钉现状，修复方向建议：预设行按
+  （须先删掉手加记录）。连带后果：`addCssFont` 的同名门禁（`fontsStore.ts:401-404`）经预设路径
+  根本不可达（按钮先被禁用 + `addPreset:201` 早退）。FNT-19 钉现状，修复方向建议：预设行按
   「记录的 `kind==='css' && cssUrl` 属于本预设任一源」判定已添加态，或让 url/file 型记录的
   `family` 与 `name` 解耦。
 - **全域回归护栏**：本域全部场景**零外网**（npmmirror / unpkg / jsdelivr 域整体 mock，同域

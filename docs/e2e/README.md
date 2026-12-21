@@ -64,7 +64,7 @@
 | VSCode 扩展 webview 侧冒烟（产物 chunk 全 200 / 就绪握手 / 渲染面与动态令牌 / 目录面板 / 引擎徽标 / 相对链接与外链往返 / 大文件闸） | [vscode-webview-smoke.md](vscode-webview-smoke.md) | VSW-01~08（8 编号） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §11.2（P6 组四 vscode e2e）+ 计划 Task 35 |
 | 真实资源验证域（真实 OpenVSX 插件 / 真实字体生效 / 真实源码 tree-sitter 与 CDN 语法包 / 真实媒体 URL 源 / 真实组合） | [real-resources.md](real-resources.md) | OVX-06~11（OVX-05 迁移）、FNT-21~26、TSS-01~05、RRL-01~04、COMBO-01（22 编号） | 2026-12-21-e2e-real-resource-coverage-design.md |
 | 全页可达性 axe 扫描域（wcag2a+wcag21a 零违规：空壳/md/code/面板/设置中心十四组/错误面） | [a11y-axe.md](a11y-axe.md) | A11Y-01~15（15 编号） | a11y 重构 spec Task 2 + 2026-12-21 真实资源补强批（A11Y-15） |
-| 功能点覆盖矩阵（非场景域；六簇 335 FP 台账 + 组合矩阵 + 残余缺口，目标 ≥95%） | [coverage-matrix.md](coverage-matrix.md) | 335 FP（covered 263 / partial 56 / gap 14 / excluded 2；核心覆盖 319/333 = 95.80%）；本批新锚见 real-resources.md | 2026-12-21-e2e-real-resource-coverage-design.md §5 |
+| 功能点覆盖矩阵（非场景域；六簇 335 FP 台账 + 组合矩阵 + 残余缺口，目标 ≥95%） | [coverage-matrix.md](coverage-matrix.md) | 335 FP（covered 262 / partial 57 / gap 14 / excluded 2；核心覆盖 319/333 = 95.80%）；本批新锚见 real-resources.md | 2026-12-21-e2e-real-resource-coverage-design.md §5 |
 
 上表 file-viewer 五计划流水线与 2026-11-07 残余批的八行来自两个来源批次：2026-11-04/07 的 file-viewer 五计划流水线（计划 1~5，spec `2026-11-04-file-viewer-integration-design.md`），以及 2026-11-07 残余批的新特性补强（残余 A1/A2/A4/A7/A8 等已落库修复的回归锚）；两批文档编号自成体系、与首轮测试点编号不连续，各文档第 1 节载明 spec/plan 出处与现状脚本。
 

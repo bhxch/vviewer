@@ -18,7 +18,7 @@
 | OWM-02 | `b-open-with-more.spec.ts:125` | 状态栏浮层展开选 JSON Lines → `.vv-jsonl` 视图 + `.vv-status-openwith` label 跟随 +（手动）徽标 |
 | OWM-03 | `b-open-with-more.spec.ts:159` | Tab 右键「打开方式 ▸ 更多渲染器」二级子菜单选 PDF → run 必关 + 错误卡 + ✓ 回显 + Esc 三层收 |
 | SIG-01..04 | `b-file-detect-signature.spec.ts:60-81` | 无扩展名 mp4（ftyp isom）/webp（RIFF…WEBP）/gz（1f 8b 08）/7z → 候选面出现 av/image/archive option + select value 恒 ''（自动路由语义，SUSP-09 同锚） |
-| ENC-01 | `b-encoding-detect.spec.ts:61` | Shift-JIS（cp932 87B 样本）→ 精判翻转 shift_jis：`.meta-panel` 含 shift_jis + `.vv-code-pre` 无乱码 |
+| ENC-01 | `b-encoding-detect.spec.ts:63` | Shift-JIS（cp932 87B 样本）→ 精判翻转 shift_jis：`.meta-panel` 含 shift_jis + `.vv-code-pre` 无乱码 |
 | ENC-02 | `b-encoding-detect.spec.ts:70` | UTF-32LE BOM（FF FE 00 00）→ 编码行 utf-32le + 定长解码 'AB' |
 | ENC-03 | `b-encoding-detect.spec.ts:78` | UTF-16BE BOM（FE FF）+ `'AB'`（00 41 00 42）经目录注入打开 → `.meta-panel` 编码行 `utf-16be`、`.vv-code-pre` 正文 `AB`（TextDecoder 剥 BOM 无 U+FEFF 残留） |
 | ENC-04 | `b-encoding-detect.spec.ts:86` | UTF-32BE BOM（00 00 FE FF）+ `'AB'` 定长码元 → 编码行 `utf-32be`、正文 `AB`（消费侧显式剥 BOM，对齐 TextDecoder 语义） |
