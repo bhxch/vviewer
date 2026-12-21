@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { injectDir, openTreeFile, PIXEL_PNG_B64, type TextFileSpec } from './b-markdown-html-docs-helpers';
 import { ensureRightDrawer } from './drawer';
+import { WOFF2_B64 } from './font-fixture';
+import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 
 /**
  * b-md-export 导出链路冒烟（md-export 计划 Task 3）：
@@ -235,5 +237,129 @@ test.describe('b-md-export 导出链路', () => {
     expect(srcdoc).toContain('data:image/png;base64,');
     expect(srcdoc).toContain('data:font/woff2;base64,');
     expect(srcdoc).toContain('<svg');
+  });
+});
+
+/**
+ * EXP-COMB-01 导出 × 自定义网络字体/代码字号组合：
+ * 字体节经真实 mock URL（WOFF2_B64 真 woff2 字节——FontFace.load 要求真实格式）添加
+ * ExportFont → 选入代码槽 + 代码字号 16 应用 → 打开导出样例；HTML 导出与 PDF 打印
+ * srcdoc 的样式合成（MetaPanel.currentStyleCss 拼 style#vv-code-theme + style#vv-font）
+ * 均带 --vv-code-font（点名 ExportFont）与 --vv-code-font-size: 16px；同时仍为
+ * 剥净交互壳的自包含成品。
+ */
+test.describe('b-md-export 导出字体组合（EXP-COMB-01）', () => {
+  // 外域字体 mock 经 page.route 下发：阻断 SW 防 SW fetch 绕过 route 触发真实 DNS（域惯例）
+  test.use({ serviceWorkers: 'block' });
+
+  test('EXP-COMB-01 导出 × 自定义网络字体/代码字号：HTML 与 PDF srcdoc 均带字体变量与 @page，无交互壳', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    await page.route('https://fonts.mock/export-font.woff2', (route) =>
+      route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'font/woff2', 'access-control-allow-origin': '*' },
+        body: Buffer.from(WOFF2_B64, 'base64')
+      })
+    );
+
+    // PDF 探针（同「导出 PDF」用例：MutationObserver 捕获 print 隐藏 iframe srcdoc）
+    await page.addInitScript(() => {
+      const w = window as unknown as { __vvPrintFrames?: Array<{ srcdoc: string; removed: boolean }> };
+      w.__vvPrintFrames = [];
+      new MutationObserver((muts) => {
+        for (const m of muts) {
+          for (const n of Array.from(m.addedNodes)) {
+            if (!(n instanceof HTMLIFrameElement) || !n.hasAttribute('srcdoc')) continue;
+            const rec = { srcdoc: n.getAttribute('srcdoc') ?? '', removed: false };
+            w.__vvPrintFrames!.push(rec);
+            const timer = setInterval(() => {
+              if (!n.isConnected) {
+                rec.removed = true;
+                clearInterval(timer);
+              }
+            }, 25);
+            setTimeout(() => clearInterval(timer), 60_000);
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+
+    // 设置中心字体节：URL 通道添加 ExportFont → 代码槽选用 → 代码字号 16 → 应用
+    await page.goto('/');
+    await openSettings(page);
+    await gotoGroup(page, '字体');
+    await page.locator('input[aria-label="网络字体地址"]').fill('https://fonts.mock/export-font.woff2');
+    await page.locator('input[aria-label="网络字体名称（可选）"]').fill('ExportFont');
+    await page.locator('form.vv-settings-add button[type="submit"]').click();
+    await expect(page.locator('.vv-settings-note', { hasText: '已添加字体「ExportFont」' })).toBeVisible({
+      timeout: 20_000
+    });
+    await page.locator('select[aria-label="代码字体族"]').selectOption('ExportFont');
+    const codeSizeInput = page.locator('input[aria-label="代码字号（px）"]');
+    await codeSizeInput.fill('16');
+    await codeSizeInput.press('Enter');
+    await applySettings(page);
+    await closeSettings(page);
+    await expect
+      .poll(() => page.evaluate(() => document.getElementById('vv-font')?.textContent ?? ''))
+      .toContain('--vv-code-font-size: 16px;');
+
+    // 打开导出样例（含代码/KaTeX/mermaid）：injectDir 重载页面，经持久化设置恢复字体注入
+    await openSampler(page);
+    await expect
+      .poll(() => page.evaluate(() => document.getElementById('vv-font')?.textContent ?? ''))
+      .toContain('--vv-code-font-size: 16px;');
+    const fontCss = await page.evaluate(() => document.getElementById('vv-font')?.textContent ?? '');
+    expect(fontCss).toContain('ExportFont');
+
+    // 导出 HTML：样式合成含 style#vv-font 的字体变量与字号；自包含成品且交互壳剥净
+    await openExportArea(page);
+    const download = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      page.locator('.meta-export-btn', { hasText: '导出 HTML' }).click()
+    ]).then(([d]) => d);
+    const html = readFileSync(await download.path(), 'utf-8');
+    expect(html).toMatch(/--vv-code-font:\s*[^;\n]*ExportFont[^;\n]*;/);
+    expect(html).toMatch(/--vv-code-font-size:\s*16px;/);
+    const probe = await probeExportHtml(page, html);
+    expect(probe.doctype).toBe(true);
+    expect(probe.title).toBe('export-sampler.md');
+    expect(probe.copyBadgeBtn).toBe(0);
+    expect(probe.toggle).toBe(0);
+    expect(probe.mediaLoadBtn).toBe(0);
+    expect(probe.copyBadgeSpan).toBeGreaterThan(0);
+    expect(probe.katex).toBe(2);
+    expect(probe.mermaidSvg).toBe(1);
+    expect(html).not.toContain('meta-export-btn');
+
+    // 导出 PDF：隐藏 srcdoc iframe 的 style 同样含字体变量 + @page A4 打印模板，无交互壳
+    await page.locator('.meta-export-btn', { hasText: '导出 PDF' }).click();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () =>
+              (window as unknown as { __vvPrintFrames: Array<{ removed: boolean }> }).__vvPrintFrames.filter(
+                (f) => f.removed
+              ).length
+          ),
+        { timeout: 30_000 }
+      )
+      .toBeGreaterThanOrEqual(1);
+    const srcdoc = await page.evaluate(
+      () => (window as unknown as { __vvPrintFrames: Array<{ srcdoc: string }> }).__vvPrintFrames[0]!.srcdoc
+    );
+    expect(srcdoc).toContain('@page { size: A4 portrait; margin: 12mm; }');
+    expect(srcdoc).toMatch(/--vv-code-font:\s*[^;\n]*ExportFont[^;\n]*;/);
+    expect(srcdoc).toMatch(/--vv-code-font-size:\s*16px;/);
+    const pdfProbe = await probeExportHtml(page, srcdoc);
+    expect(pdfProbe.copyBadgeBtn).toBe(0);
+    expect(pdfProbe.toggle).toBe(0);
+    expect(pdfProbe.mediaLoadBtn).toBe(0);
+    expect(pdfProbe.katex).toBe(2);
+    expect(pdfProbe.mermaidSvg).toBe(1);
+    expect(srcdoc).not.toContain('meta-export-btn');
   });
 });

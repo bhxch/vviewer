@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
 
 /**
@@ -226,4 +226,63 @@ test('MD-13 媒体链接增强：.mp4/.mp3 链接转内联 video/audio，原 a �
   // 原链接不再以 a 元素存在；普通非媒体链接不受增强影响
   await expect(md.locator('a[href$=".mp4"], a[href$=".mp3"]')).toHaveCount(0);
   await expect(md.locator('a[href="https://example.com/docs"]')).toHaveCount(1);
+});
+
+/**
+ * 页内构造 21MB 行结构化 Markdown（>MARKUP_MAX_BYTES=20MB）经真实目录注入通道打开：
+ * 20MB 数组序列化过桥极慢（同 b-i18n-locale openBigText 页内构造口径），内容按
+ * 40 字节一行（39 字节 'a' + '\n'）结构化。
+ */
+async function openBigMarkdown(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.waitForFunction(
+    () => typeof (window as unknown as { __vvOpenDirImpl?: unknown }).__vvOpenDirImpl === 'function'
+  );
+  await page.evaluate(() => {
+    const size = 21 * 1024 * 1024;
+    const bytes = new Uint8Array(size);
+    for (let i = 0; i < size; i += 40) bytes.fill(0x61, i, Math.min(i + 39, size));
+    for (let i = 39; i < size; i += 40) bytes[i] = 0x0a;
+    const f = new File([bytes], 'big.md', { type: 'text/markdown' });
+    Object.defineProperty(f, 'webkitRelativePath', { value: 'bmd/big.md' });
+    (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl([f]);
+  });
+  await openTreeFile(page, 'big.md');
+}
+
+test('MD-18 >20MB Markdown 降级：降级卡含 20MB 文案、纯文本源码可见、导出不可用、无 .vv-markdown 不崩', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  await openBigMarkdown(page);
+
+  // 降级卡（vv-error-card + vv-oversize-card）：标题/详情非空且含 20MB 门槛文案
+  const card = page.locator('.vv-error-card.vv-oversize-card');
+  await expect(card).toBeVisible({ timeout: 90_000 });
+  await expect(card.locator('.vv-error-title')).not.toBeEmpty();
+  const detail = card.locator('.vv-error-detail');
+  await expect(detail).not.toBeEmpty();
+  await expect(detail).toContainText('20MB');
+
+  // 纯文本源码视图可见且内容非空（页内读长度，避免 21MB 文本过桥）
+  const pre = page.locator('.vv-degraded-content pre.vv-code-pre');
+  await expect(pre).toBeVisible({ timeout: 30_000 });
+  const contentProbe = await pre.evaluate((el) => {
+    const t = el.textContent ?? '';
+    return { len: t.length, head: t.slice(0, 40) };
+  });
+  expect(contentProbe.len).toBeGreaterThan(1024);
+  expect(contentProbe.head.startsWith('aaaa')).toBe(true);
+
+  // 导出区两钮不存在句柄（降级实例无 getExportDocument）
+  await expect(page.locator('.meta-export-btn')).toHaveCount(0);
+  await expect(page.locator('.meta-export')).toHaveCount(0);
+
+  // 未走富文本管线：无 .vv-markdown；唯一错误卡即超大降级卡（无额外渲染失败卡）；应用未崩
+  await expect(page.locator('.vv-markdown')).toHaveCount(0);
+  await expect(page.locator('.vv-error-card')).toHaveCount(1);
+  await expect(page.locator('.vv-tab.active', { hasText: 'big.md' })).toBeVisible();
+  expect(
+    await page.evaluate(() => typeof (window as unknown as { __vvOpenDirImpl?: unknown }).__vvOpenDirImpl)
+  ).toBe('function');
 });

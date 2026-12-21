@@ -307,3 +307,42 @@ test('PWA-11：离线深链仍出应用壳（非 chrome-error），全部缓存�
     await page.context().setOffline(false);
   }
 });
+
+test('PWA-12：precache 运行期完整性与 20MiB 预算（零缺失 / index.html 恰 1 / 条目非空）', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await waitSwActivated(page);
+
+  // 运行期实扫 workbox-precache-*：逐条 cache.match 取字节数（与 scripts/check-pwa-build.mjs
+  // 的 20MiB 口径一致）；缺条目/总量超限/条目退化都必须变红
+  const scan = await page.evaluate(async () => {
+    const names = await caches.keys();
+    const name = names.find((n) => n.startsWith('workbox-precache-'));
+    if (!name) return null;
+    const cache = await caches.open(name);
+    const reqs = await cache.keys();
+    const missing: string[] = [];
+    let total = 0;
+    let indexCount = 0;
+    for (const req of reqs) {
+      const pathname = new URL(req.url).pathname;
+      if (pathname === '/' || pathname.endsWith('/index.html')) indexCount++;
+      const res = await cache.match(req);
+      if (!res) {
+        missing.push(req.url);
+        continue;
+      }
+      const blob = await res.blob();
+      total += blob.size;
+    }
+    return { name, count: reqs.length, total, missing, indexCount };
+  });
+  expect(scan, 'workbox-precache-* 缓存存在').not.toBeNull();
+  if (scan === null) return;
+  expect(scan.name.startsWith('workbox-precache-')).toBe(true);
+  expect(scan.count, 'precache 条目数 > 10').toBeGreaterThan(10);
+  expect(scan.missing, 'precache 条目零缺失').toEqual([]);
+  expect(scan.total, 'precache 总字节非空').toBeGreaterThan(0);
+  expect(scan.total, 'precache 总量 ≤ 20MiB').toBeLessThanOrEqual(20 * 1024 * 1024);
+  expect(scan.indexCount, 'index.html 恰 1 条').toBe(1);
+});

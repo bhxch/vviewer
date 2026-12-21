@@ -1526,4 +1526,73 @@ async function expectStatusHistoryContains(page: Page, needle: string): Promise<
     expect(rowText, '挂载行漏出 mounts.probe.* 键形态').not.toContain('mounts.probe.');
     expect(rowText, '挂载行漏出 mounts.state.* 键形态').not.toContain('mounts.state.');
   });
+
+  test.describe('en locale 动态错误面（I18N-24）', () => {
+    // 外域 404 mock 经 page.route 下发：阻断 SW 防 SW fetch 绕过 route 触发真实 DNS（域惯例）
+    test.use({ serviceWorkers: 'block' });
+
+    test('I18N-24 · en locale 字体与 Open VSX 动态错误面无汉字（404 请求 mock）', async ({ page }) => {
+      test.setTimeout(60_000);
+      await page.route('**/fonts.mock/**', (route) =>
+        route.fulfill({
+          status: 404,
+          headers: { 'access-control-allow-origin': '*', 'content-type': 'text/plain' },
+          body: 'not found'
+        })
+      );
+      await page.route('**/open-vsx.org/**', (route) =>
+        route.fulfill({
+          status: 404,
+          headers: { 'access-control-allow-origin': '*', 'content-type': 'text/plain' },
+          body: 'not found'
+        })
+      );
+      await waitAppMounted(page);
+      await switchToEnglish(page);
+
+      // ① 字体组：404 网络字体地址 → 错误行可见、非空、零汉字、无裸 errors.* 码
+      await openSettings(page);
+      const fontsNav = page.locator('.vv-sc-navitem[data-gid="fonts"]');
+      await fontsNav.click();
+      await expect(fontsNav).toHaveAttribute('aria-current', 'true');
+      const urlInput = page.locator('.vv-settings-add input');
+      await expect(urlInput).toHaveAttribute('aria-label', 'Web font URL');
+      await urlInput.fill('https://fonts.mock/missing.woff2');
+      await page.locator('form.vv-settings-add button[type="submit"]').click();
+      const failedRow = page.locator('.vv-settings-font-failed');
+      await expect(failedRow).toBeVisible({ timeout: 20_000 });
+      const errMsg = failedRow.locator('.vv-settings-font-errmsg');
+      await expect(errMsg).not.toBeEmpty();
+      await expect(errMsg).toContainText('Font download failed');
+      await expect(errMsg).toContainText('404');
+      const errText = await failedRow.innerText();
+      expect(errText).not.toContain('errors.');
+      expect(await cjkLines(failedRow, [], '字体错误行')).toEqual([]);
+      expect(await cjkAttrLines(failedRow, '字体错误行属性面')).toEqual([]);
+
+      // ② 外观组：Open VSX 安装 404 → note 可见文本非空、零汉字、无裸 errors.* 码
+      const appearanceNav = page.locator('.vv-sc-navitem[data-gid="appearance"]');
+      await appearanceNav.click();
+      await expect(appearanceNav).toHaveAttribute('aria-current', 'true');
+      const colorForm = page.locator('form.vv-settings-ovx').first();
+      const ovxInput = colorForm.locator('input');
+      await expect(ovxInput).toHaveAttribute('aria-label', 'Install a color theme from Open VSX');
+      await ovxInput.fill('pub.none');
+      await colorForm.locator('button[type="submit"]').click();
+      const note = page.locator('.vv-settings-note');
+      await expect(note).toBeVisible({ timeout: 20_000 });
+      await expect(note).not.toBeEmpty();
+      await expect(note).toContainText('Open VSX install failed');
+      await expect(note).toContainText('HTTP 404');
+      const noteText = await note.innerText();
+      expect(noteText).not.toContain('errors.');
+      // 失败清单 title 属性载体（note 根节点自身挂 title：cjkAttrLines 的 querySelectorAll
+      // 不含根节点，故显式读属性断言非空 + 逐条零汉字判据）
+      const noteTitle = await note.getAttribute('title');
+      expect((noteTitle ?? '').trim().length, '错误 note title 属性非空').toBeGreaterThan(0);
+      expect(HAN.test(noteTitle ?? ''), '错误 note title 属性含汉字').toBe(false);
+      expect(noteTitle ?? '').not.toContain('errors.');
+      expect(await cjkLines(note, [], 'Open VSX 错误 note')).toEqual([]);
+    });
+  });
 });

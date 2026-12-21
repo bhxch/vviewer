@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 import { MENU_POP, openSubmenu } from './tabbar-menu';
-import { applySettings, closeSettings, openSettings } from './settings-center';
+import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 
 /**
  * theme-system 域回归（docs/e2e/theme-system.md）。既有覆盖不重写：
@@ -71,6 +71,40 @@ async function openFile(page: Page, name: string): Promise<void> {
 function themeComment(page: Page): Promise<string> {
   return page.evaluate(
     () => document.getElementById('vv-code-theme')?.textContent?.slice(0, 80) ?? ''
+  );
+}
+
+/** IndexedDB themes store 记录数（导入/删除颜色主题的正向前置与清除后空断言） */
+function themeStoreCount(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('vviewer');
+        open.onupgradeneeded = () => {
+          const d = open.result;
+          for (const s of ['kv', 'themes', 'fonts', 'mounts', 'iconThemes']) {
+            if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
+          }
+        };
+        open.onsuccess = () => {
+          const d = open.result;
+          try {
+            const rq = d.transaction('themes', 'readonly').objectStore('themes').count();
+            rq.onsuccess = () => {
+              resolve(rq.result);
+              d.close();
+            };
+            rq.onerror = () => {
+              reject(rq.error);
+              d.close();
+            };
+          } catch (err) {
+            reject(err);
+            d.close();
+          }
+        };
+        open.onerror = () => reject(open.error);
+      })
   );
 }
 
@@ -425,4 +459,79 @@ test('THEME-07：切主题仅 style#vv-code-theme 变化，落 DOM 亚毫秒级�
   expect(after.spans).toBe(base.spans); // span 类名序列逐字不变（零重解析）
   expect(after.styleText).not.toBe(base.styleText); // 变化的仅是 style#vv-code-theme 文本
   expect(after.styleText).toContain('github_dark');
+});
+
+test('THEME-08：外观页删除已导入颜色主题 + 槽引用回落默认并持久（无死引用）', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await openSettings(page);
+
+  // 亮暗模式显式定 light；导入含独特色（editor.background: #123456）的颜色主题 JSON
+  await page.getByLabel('亮暗模式').selectOption('light');
+  const themeFile = {
+    name: 'Export Test',
+    type: 'dark',
+    colors: { 'editor.background': '#123456' },
+    tokenColors: [{ scope: 'comment', settings: { foreground: '#654321' } }]
+  };
+  await page.locator('.vv-sc-section input[type="file"][accept=".json,.vsix"]').setInputFiles({
+    name: 'del-theme.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(themeFile))
+  });
+  await expect(page.locator('.vv-settings-note', { hasText: '已导入 1 个主题' })).toBeVisible();
+  await expect(page.locator('.vv-settings-theme-name', { hasText: 'Export Test' })).toBeVisible();
+  // 正向前置：IDB themes store 确有一条记录（删除后的空断言非空集恒真）
+  await expect.poll(() => themeStoreCount(page)).toBe(1);
+
+  // 选入亮色槽并应用：style#vv-code-theme 注入该主题独特色
+  await page.getByLabel('亮色界面主题').selectOption({ label: 'Export Test（暗）' });
+  await applySettings(page);
+  await expect
+    .poll(() => page.evaluate(() => document.getElementById('vv-code-theme')?.textContent ?? ''))
+    .toContain('#123456');
+  await closeSettings(page);
+
+  // 重开设置（默认激活外观组）→ 点该主题行删除钮（aria-label 点名）→ confirm 接受
+  await openSettings(page);
+  await gotoGroup(page, '外观');
+  let dialogMessage = '';
+  page.once('dialog', async (d) => {
+    dialogMessage = d.message();
+    await d.accept();
+  });
+  await page.getByRole('button', { name: '删除已导入主题 Export Test' }).click();
+  await expect.poll(() => dialogMessage).toBe('删除已导入主题「Export Test」？');
+
+  // 行移除、槽位 select 回 default（草稿脏态），IDB 记录删除
+  await expect(page.locator('.vv-settings-theme-name', { hasText: 'Export Test' })).toHaveCount(0);
+  await expect(page.getByLabel('亮色界面主题')).toHaveValue('default');
+  await expect.poll(() => themeStoreCount(page)).toBe(0);
+
+  // 应用：样式注入回默认代码主题（不含 #123456、默认注释头 onelight）
+  await applySettings(page);
+  await expect
+    .poll(() => page.evaluate(() => document.getElementById('vv-code-theme')?.textContent ?? ''))
+    .not.toContain('#123456');
+  await expect.poll(() => themeComment(page)).toContain('onelight');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'light');
+  await closeSettings(page);
+
+  // reload：槽位持久 default，默认主题生效，导入主题列表空（无死引用）
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'light');
+  await expect.poll(() => themeComment(page), { timeout: 10_000 }).toContain('onelight');
+  expect(await page.evaluate(() => document.getElementById('vv-code-theme')?.textContent ?? '')).not.toContain(
+    '#123456'
+  );
+  const saved = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}') as Record<string, unknown>
+  );
+  expect(saved.appearanceLight).toBe('default');
+  await openSettings(page);
+  await gotoGroup(page, '外观');
+  await expect(page.getByLabel('亮色界面主题')).toHaveValue('default');
+  await expect(page.locator('.vv-settings-theme-name', { hasText: 'Export Test' })).toHaveCount(0);
+  await expect.poll(() => themeStoreCount(page)).toBe(0);
+  await closeSettings(page);
 });

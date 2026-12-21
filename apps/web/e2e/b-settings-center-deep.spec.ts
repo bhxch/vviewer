@@ -806,4 +806,67 @@ test.describe('b-settings-center-deep 设置中心补强', () => {
     await expect(page.locator('.vv-tree .vv-file-icon')).toHaveCount(0);
     await expect(dirRow.locator('.vv-tree-caret')).toHaveText('▾');
   });
+
+  test('SC-30 左导航键盘：ArrowDown/ArrowUp 切组（含首尾循环）、视图随组切换、Esc 关闭后焦点回面板外连通元素', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    // 先开一个文件，确保 close() 焦点回落的 .vv-viewer-host 落点真实存在
+    await injectDir(page, [{ name: 'focus.txt', content: 'focus target\n' }]);
+    await openTreeFile(page, 'focus.txt');
+    await openSettings(page);
+
+    const active = page.locator('.vv-sc-navitem.active');
+    await expect(active).toHaveCount(1);
+    await expect(active).toHaveAttribute('data-gid', 'appearance');
+    await expect(active).toHaveAttribute('aria-current', 'true');
+
+    // 聚焦左导航当前组按钮（↑↓ 由 <nav onkeydown> 承接）
+    const firstNav = page.locator('.vv-sc-navitem').first();
+    await firstNav.focus();
+    await expect(firstNav).toHaveAttribute('data-gid', 'appearance');
+
+    // ArrowDown → 下一组 languageA11y，视图内容同步切换
+    await page.keyboard.press('ArrowDown');
+    await expect(active).toHaveCount(1);
+    await expect(active).toHaveAttribute('data-gid', 'languageA11y');
+    await expect(active).toHaveAttribute('aria-current', 'true');
+    await expect(active).toHaveText('语言与辅助功能');
+    await expect(page.locator('.vv-sc-content select[aria-label="界面语言"]')).toBeVisible();
+
+    // ArrowUp → 回到首组 appearance，视图内容回到外观节
+    await page.keyboard.press('ArrowUp');
+    await expect(active).toHaveAttribute('data-gid', 'appearance');
+    await expect(active).toHaveText('外观');
+    await expect(page.locator('.vv-sc-content select[aria-label="亮暗模式"]')).toBeVisible();
+
+    // 首组再 ArrowUp → 循环到末组 about（及其内容）
+    await page.keyboard.press('ArrowUp');
+    await expect(active).toHaveCount(1);
+    await expect(active).toHaveAttribute('data-gid', 'about');
+    await expect(active).toHaveText('关于');
+    await expect(active).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('.vv-sc-content .vv-about-row').first()).toBeVisible();
+
+    // 末组 ArrowDown → 循环回首组 appearance
+    await page.keyboard.press('ArrowDown');
+    await expect(active).toHaveAttribute('data-gid', 'appearance');
+    await expect(page.locator('.vv-sc-content select[aria-label="亮暗模式"]')).toBeVisible();
+
+    // Esc 关闭面板：焦点落在面板外且 connected 的元素上（.vv-viewer-host 回落）
+    await page.keyboard.press('Escape');
+    await expect(page.locator(SETTINGS_ROOT)).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const el = document.activeElement;
+          return {
+            connected: el instanceof HTMLElement && el.isConnected,
+            inSettings: el instanceof Element && el.closest('.vv-settings-center') !== null,
+            isHost: el instanceof Element && el.classList.contains('vv-viewer-host')
+          };
+        })
+      )
+      .toMatchObject({ connected: true, inSettings: false, isHost: true });
+  });
 });
