@@ -1,6 +1,12 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { FONT_PRESETS } from '../src/lib/fontPresets';
-import { fetchReal, realReachable, routeRealPrefix } from './realResources';
+import {
+  clearRealCache,
+  fetchReal,
+  realReachable,
+  routeRealPrefix,
+  type RealResponse
+} from './realResources';
 import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 
 /**
@@ -49,6 +55,46 @@ function skipNonChromium(testInfo: TestInfo): void {
     testInfo.project.name !== 'chromium',
     '真实字体资源用例仅 chromium project 执行（与视口无关，避免双 project 重复抓取）'
   );
+}
+
+/**
+ * 抓取真实资源并断言 200：网络异常 → skip；429/503（上游限流/暂不可用）→ skip
+ * （TSS/RRL 同款语义）；其余非 200（含 404）就地断言失败，不被 skip 掩盖。
+ * 单次重试只清当前 URL 的缓存条目（不丢其他已预热 URL）。
+ */
+async function fetchRealOrSkip(
+  url: string,
+  what: string,
+  timeoutMs?: number
+): Promise<RealResponse> {
+  let res: RealResponse | undefined;
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      res = await fetchReal(url, timeoutMs === undefined ? undefined : { timeoutMs });
+      lastErr = undefined;
+      if (res.status !== 429 && res.status !== 503) break;
+    } catch (err) {
+      lastErr = err;
+      res = undefined;
+    }
+    if (attempt === 1) {
+      clearRealCache(url);
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+    }
+  }
+  if (res === undefined) {
+    const reason = `离线：${what} 抓取失败（${url}）：${lastErr instanceof Error ? lastErr.message : String(lastErr)}`;
+    test.skip(true, reason);
+    throw lastErr instanceof Error ? lastErr : new Error(reason);
+  }
+  if (res.status === 429 || res.status === 503) {
+    const reason = `${what} 上游限流/暂不可用（HTTP ${res.status}）：${url}`;
+    test.skip(true, reason);
+    throw new Error(reason);
+  }
+  expect(res.status, `${what} 应返回 HTTP 200（${url}）`).toBe(200);
+  return res;
 }
 
 /** style#vv-font 注入文本（textContent 口径——style 元素 innerText 为空串）。 */
@@ -232,6 +278,8 @@ test.describe('b-real-fonts 真实字体生效与来源健康（FNT-21..）', ()
     if (!(await realReachable(PROBE_URL))) {
       test.skip(true, '离线：真实字体源不可达');
     }
+    // 预热路由目标 URL（网络异常/429/503 重试一次后仍失败即 skip，避免 route 阶段 502 假红）
+    await fetchRealOrSkip(JETBRAINS_WOFF2, 'JetBrains Mono 真实 woff2', 20_000);
 
     const hits = await routeRealPrefix(page, JETBRAINS_PREFIX);
     await injectDir(page, [
@@ -306,6 +354,8 @@ test.describe('b-real-fonts 真实字体生效与来源健康（FNT-21..）', ()
     if (!(await realReachable(PROBE_URL))) {
       test.skip(true, '离线：真实字体源不可达');
     }
+    await fetchRealOrSkip(JETBRAINS_WOFF2, 'JetBrains Mono 真实 woff2', 20_000);
+    await fetchRealOrSkip(INTER_WOFF2, 'Inter 真实 woff2', 20_000);
 
     const jbHits = await routeRealPrefix(page, JETBRAINS_PREFIX);
     const interHits = await routeRealPrefix(page, INTER_PREFIX);
@@ -363,6 +413,7 @@ test.describe('b-real-fonts 真实字体生效与来源健康（FNT-21..）', ()
     if (!(await realReachable(PROBE_URL))) {
       test.skip(true, '离线：真实字体源不可达');
     }
+    await fetchRealOrSkip(LXGW_CSS, 'LXGW WenKai style.css', 20_000);
 
     const hits = await routeRealPrefix(page, LXGW_PREFIX);
     await page.goto('/');
@@ -427,8 +478,7 @@ test.describe('b-real-fonts 真实字体生效与来源健康（FNT-21..）', ()
       test.skip(true, '离线：真实字体源不可达');
     }
 
-    const res = await fetchReal(FIRA_WOFF2, { timeoutMs: 20_000 });
-    expect(res.status, 'Fira Code 真实 woff2 状态码').toBe(200);
+    const res = await fetchRealOrSkip(FIRA_WOFF2, 'Fira Code 真实 woff2', 20_000);
     expect(res.body.length, 'Fira Code 真实 woff2 字节长度应 > 1000').toBeGreaterThan(1000);
 
     await page.goto('/');
@@ -469,6 +519,7 @@ test.describe('b-real-fonts 真实字体生效与来源健康（FNT-21..）', ()
     if (!(await realReachable(PROBE_URL))) {
       test.skip(true, '离线：真实字体源不可达');
     }
+    await fetchRealOrSkip(JETBRAINS_WOFF2, 'JetBrains Mono 真实 woff2', 20_000);
 
     await routeRealPrefix(page, JETBRAINS_PREFIX);
     await page.goto('/');
@@ -530,10 +581,11 @@ test.describe('b-real-fonts 真实字体生效与来源健康（FNT-21..）', ()
     expect(topLine).toBe('1');
   });
 
-  // FNT-25：真实字体来源健康检查——逐条 fetchReal 7 个预设的全部 17 个源 URL
+  // FNT-25：真实字体来源健康检查——逐条 fetchRealOrSkip 7 个预设的全部 17 个源 URL
   // （css 型 3 族 ×3 源 + single 型 4 族 ×2 源；jsdelivr / unpkg / npmmirror 三源），
   // 断言 200 且 content-type 为字体/CSS，woff2 字节长度 > 1000。把「源 URL 漂移」
-  // （如 single 型缺 @ 版本段 404）变成确定性红灯。
+  // （如 single 型缺 @ 版本段 404）变成确定性红灯；网络异常/429/503 重试一次后
+  // 仍失败则 skip（非 200/404 照常红灯）。
   test('FNT-25: 字体预设 7 族 17 源真实可达与内容类型正确（真网，skipIf offline）', async ({}, testInfo) => {
     skipNonChromium(testInfo);
     test.setTimeout(120_000);
@@ -556,9 +608,8 @@ test.describe('b-real-fonts 真实字体生效与来源健康（FNT-21..）', ()
     expect(sources.length, 'FONT_PRESETS 源清单不得为空').toBeGreaterThan(0);
 
     for (const source of sources) {
-      const res = await fetchReal(source.url, { timeoutMs: 20_000 });
+      const res = await fetchRealOrSkip(source.url, `${source.family} ${source.label}`, 20_000);
       const tag = `${source.family} ${source.label} ${source.url}`;
-      expect(res.status, `${tag} 状态码`).toBe(200);
       const contentType = (res.headers['content-type'] ?? '').toLowerCase();
       if (source.url.endsWith('.woff2')) {
         expect(contentType, `${tag} content-type 应为字体形态`).toContain('font');

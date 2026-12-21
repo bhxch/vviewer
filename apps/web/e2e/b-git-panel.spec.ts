@@ -118,7 +118,10 @@ function buildGitFixture(root: string): void {
   writeFileSync(join(repo, 'new.txt'), 'brand new file\n');
   // GIT-13 载体：真实 git worktree（`.git` 为文件形态）——git 在 <root>/wt/.git
   // 写入 `gitdir: <fixtureRoot>/repo1/.git/worktrees/wt`（落在主仓 .git 子树内、
-  // 但在 wt 子树外）→ gitProbe 前缀模型保守判不可用；repo1 作可用对照
+  // 但在 wt 子树外）。真实 store 读 `wt/.git/HEAD` 时 `.git` 是普通文件，读必然
+  // 失败（ENOTDIR/missing，先于 gitdir: 解析）→ gitProbe 保守判不可用；repo1 作
+  // 可用对照。（正值 `.git` 文件分支仅 gitProbe.test.ts 的 fake store 映射可达，
+  // 真实 store 不可达——既有产品缺口，非本批引入，待立项）
   git('worktree add ../wt -b wt-branch');
 
   // ── GIT-09..11 夹具扩展（场景文档 §4：各 repo 独立 HEAD/对象库，互不共享，
@@ -341,14 +344,17 @@ test('GIT-13 · 真实 worktree .git 文件形态（gitdir 指向主仓子树外
   await connect(page);
   // 负例：wt 是 buildGitFixture 经 `git worktree add ../wt -b wt-branch` 生成的真实
   // worktree——其 .git 为文件，内容 `gitdir: <fixtureRoot>/repo1/.git/worktrees/wt`
-  // 指向主仓 repo1 子树内、但在 wt 子树外；gitProbe 前缀模型（GitFsAdapter 单根
-  // 前缀表达不了）保守判不可用（gitProbe.ts probeDir 注释；语义正负例由
-  // gitProbe.test.ts 覆盖）
+  // 指向主仓 repo1 子树内、但在 wt 子树外。真实机制并非前缀模型：gitProbe.ts:59-73
+  // 直接读 `${dir}/.git/HEAD`；`.git` 是普通文件时该读到必失败（ENOTDIR/missing），
+  // 在 gitdir: 解析与子树前缀判定之前即返回不可用 → 保守判不可用。多级 gitdir:
+  // 正值分支（gitdir 收敛子树内）仅 gitProbe.test.ts 的 fake store 映射
+  // `'wt/.git/HEAD'` 为 `'gitdir: …'` 才可达，真实 store 不可达（既有产品缺口，
+  // 非本批引入，待立项）
   await openFile(page, 'wt', 'a.txt');
   await expect(page.locator('.vv-code-pre')).toContainText('alpha line 1', { timeout: 30_000 });
   // 探测链路已跑：wt/.git/HEAD + 根 .git/HEAD 两次读取（同 GIT-04 计数门）
   await expect.poll(() => gitReads.length, { timeout: 15_000, message: 'worktree 探测读取未发生' }).toBe(2);
-  await page.waitForTimeout(400); // 探测解析落定（response → read 失败 → ongitAvailable(null)）
+  await page.waitForTimeout(1_500); // 探测解析落定（response → read 失败 → ongitAvailable(null)）；观测窗对齐 GIT-04
   await ensureRightDrawer(page, true);
   await expect(page.locator('.vv-right-switch')).toHaveCount(0);
   await expect(page.locator('.vv-right-switch-btn', { hasText: 'Git' })).toHaveCount(0);

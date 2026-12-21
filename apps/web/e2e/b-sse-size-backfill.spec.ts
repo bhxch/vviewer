@@ -10,23 +10,23 @@ import { MENU_POP, openMenu } from './tabbar-menu';
  * STR 域（size 回填）：SSE changed / 手动刷新后的 FileSource.size 回填与回落 e2e。
  *
  * 被测面（apps/web/src/lib/tabsModel.svelte.ts）：
- * - refreshPaths（:429）：SSE changed 与手动刷新同通道（serverConnect.svelte.ts:88 /
- *   TabBarMenu.svelte:212 两处调用点）；开头 storeRevisions 自增（:434）驱动左栏
+ * - refreshPaths（:435）：SSE changed 与手动刷新同通道（serverConnect.svelte.ts:88 /
+ *   TabBarMenu.svelte:212 两处调用点）；开头 storeRevisions 自增（:440）驱动左栏
  *   树重建（AppShell.svelte:715 treeKey → :1271 {#key treeKey} 重挂 FileTree，
  *   重挂后 TreeNodeRow 展开态复位 → 树只重新列举根目录）。
- * - ≤1MB 面（:454-463）：size 已知且 ≤FULL_LIMIT（1_048_576）→ rev++ 且
+ * - ≤1MB 面（:454-470）：size 已知且 ≤FULL_LIMIT（1_048_576）→ rev++ 且
  *   source.size 置 undefined（失效域）→ 重渲染时 dispatcher 侧 size 视为未知
  *   （dispatcher.ts:399-406 跳过 ≤1MB 全量物化分支，只做 8KB head 探测）→
  *   hex 渲染器走 size 未知的全量回退读（hex.ts:795-800 ctx.read 全区间），
  *   增长字节自然上屏；该面不进回填通道（无父目录 tree 请求、无增长提示）。
- * - >1MB 面（:454-457 → :466 → backfillStreamingSizes :566-603）：按父目录分组
+ * - >1MB 面（:460-462 → :472 → backfillStreamingSizes :578-617）：按父目录分组
  *   listChildren（同目录多 tab 单次请求）→ 条目 size 为有限数且与快照不同 →
  *   copy-on-write 回填 source.size（检出增长再经注入钩子提示「文件已变更」，
- *   tabsModel.svelte.ts:596-598）→ 随后 rev++ 触发恰一轮重渲染（回填先于 rev++，
- *   :597 → :600）。
- * - 回落（:568-571 store 缺失/无 listChildren；:582-587 listChildren 抛错）：放弃
+ *   tabsModel.svelte.ts:610-613）→ 随后 rev++ 触发恰一轮重渲染（回填先于 rev++，
+ *   :611 → :614）。
+ * - 回落（:578-583 store 缺失/无 listChildren；:595-600 listChildren 抛错）：放弃
  *   回填、即时 rev++，重渲染仍按陈旧 size 收口，无增长提示。
- * - size 未知（树面条目缺 size）：:589-595 的 typeof fresh.size==='number' 判否 →
+ * - size 未知（树面条目缺 size）：:603-609 的 typeof fresh.size==='number' 判否 →
  *   不回填、仅 rev++（同样按陈旧 size 收口）。
  *
  * 域内自建装置（不抽公共 helper、不 import 他域文件）：假 vviewer 服务器
@@ -471,7 +471,7 @@ test('STR-NEST-01: ≤1MB 面 SSE changed 后 size 失效走全量回退读，�
     await waitAppMounted(page);
     await connectFakeServer(page, fake);
     await openTreeFiles(page, [{ dir: 'sub', file: 'small.bin' }]);
-    // 变更前：树面 size=64KB → ≤1MB 面（tabsModel.svelte.ts:462 失效域命中）
+    // 变更前：树面 size=64KB → ≤1MB 面（tabsModel.svelte.ts:468-470 失效域命中）
     await expect(hexStatus(page)).toContainText('64.0 KB');
     await waitHexSettled(page);
     await waitSseReady(page, fake);
@@ -560,7 +560,7 @@ test('STR-BACKFILL-01: >1MB 面回填失败（父目录 tree 500）时放弃回�
     fake.armTreeFailure('sub', 500);
     fake.notifyChanged(['sub/big.bin']);
 
-    // ① 回填通道确实发起并失败（tabsModel.svelte.ts:582-587 catch 分支）
+    // ① 回填通道确实发起并失败（tabsModel.svelte.ts:595-600 catch 分支）
     await expect
       .poll(
         () =>
@@ -702,7 +702,7 @@ test('STR-BACKFILL-03: >1MB 面回填按父目录分组，同目录多 tab 合�
     }
     fake.notifyChanged(['sub/a.bin', 'sub/b.bin', 'other/c.bin']);
 
-    // ① 同父目录两个 tab 合并为一次 listChildren（tabsModel.svelte.ts:572-583 byDir 分组），
+    // ① 同父目录两个 tab 合并为一次 listChildren（tabsModel.svelte.ts:585-592 byDir 分组），
     //    不同父目录各自一次
     await expect
       .poll(
@@ -719,7 +719,7 @@ test('STR-BACKFILL-03: >1MB 面回填按父目录分组，同目录多 tab 合�
         message: '活动 tab 未发生重渲染'
       })
       .toBe(1);
-    // ③ 三个 tab 全部完成 copy-on-write 回填（tabsModel.svelte.ts:594-597）→ 各自按新 size 收口
+    // ③ 三个 tab 全部完成 copy-on-write 回填（tabsModel.svelte.ts:603-613）→ 各自按新 size 收口
     //    「激活某 tab 恰渲染一轮」以探针读增量判定（dispatcher.ts:403 每轮一条）：
     //    增量口径不依赖此前已渲染几轮（c.bin 已有变更轮），只钉本次激活的轮数
     for (const [name, path] of [
@@ -834,7 +834,7 @@ test('STR-CHANNEL-01: 手动刷新通道（TabBarMenu「刷新当前文件」）
     await expect(page.locator('.vv-tbmenu-pop')).toBeVisible();
     await page.locator('.vv-tbmenu-pop').getByRole('button', { name: '刷新当前文件' }).click();
 
-    // ① 手动通道同样发起父目录 tree 拉取（TabBarMenu.svelte:212 → tabsModel.svelte.ts:429/:466）
+    // ① 手动通道同样发起父目录 tree 拉取（TabBarMenu.svelte:212 → tabsModel.svelte.ts:435/:472）
     await expect
       .poll(
         () => fake.logsSince(mark).filter((l) => l.pathname === '/api/tree' && l.path === 'sub' && l.status === 200).length,

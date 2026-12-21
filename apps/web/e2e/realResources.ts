@@ -189,20 +189,23 @@ export async function routeReal(
   await page.route(toUrlPredicate(match), async (route) => {
     const url = route.request().url();
     hits.push(url);
+    let res: RealResponse;
     try {
-      const res = await fetchReal(url, opts);
-      await route.fulfill({
-        status: res.status,
-        headers: filterFulfillHeaders(res.headers),
-        body: res.body
-      });
+      res = await fetchReal(url, opts);
     } catch (err) {
       await route.fulfill({
         status: 502,
         contentType: 'text/plain',
         body: String(err)
       });
+      return;
     }
+    // fulfill 移出 try：成功分支的 fulfill 抛错不得再落入 catch 触发二次 fulfill(502)
+    await route.fulfill({
+      status: res.status,
+      headers: filterFulfillHeaders(res.headers),
+      body: res.body
+    });
   });
   return { hits };
 }

@@ -210,7 +210,9 @@ test.describe('b-real-openvsx 真实 Open VSX 插件安装/更新/预检（OVX-0
     await expect(row).toHaveCount(0);
     await applySettings(page);
     await closeSettings(page);
-    await expect(treeRowByName(page, 'app.ts').locator('.vv-file-icon')).toHaveCount(0);
+    const treeRow = treeRowByName(page, 'app.ts');
+    await expect(treeRow).toBeVisible();
+    await expect(treeRow.locator('.vv-file-icon')).toHaveCount(0);
   });
 
   test('OVX-08：真实多字体图标主题（file-icons）→ 2 主题入库 + 多字体 face + 字族渲染', async ({
@@ -270,7 +272,10 @@ test.describe('b-real-openvsx 真实 Open VSX 插件安装/更新/预检（OVX-0
     const row = rows.first();
     await expect(row.locator('.vv-settings-theme-src', { hasText: 'v3.20.6' })).toHaveCount(1);
 
-    // 槽引用 id 记录（更新前后相等 = 零断链）；选亮色槽使主题真被引用
+    // 槽引用 id 记录（更新前后相等 = 零断链）；亮暗模式定态化（同 OVX-06），
+    // 选亮色槽使主题真被引用
+    const modeSel = page.getByLabel('亮暗模式');
+    if ((await modeSel.inputValue()) !== 'light') await modeSel.selectOption('light');
     const lightSel = page.getByLabel('亮色界面主题');
     await lightSel.selectOption({ label: 'One Dark Pro（暗）' });
     const colorRef = await lightSel.inputValue();
