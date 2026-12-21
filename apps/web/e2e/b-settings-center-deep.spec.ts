@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
+import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 import {
   SETTINGS_ROOT,
   applySettings,
@@ -37,7 +38,51 @@ import { readSettingsGroupIds, SETTINGS_GROUP_IDS } from './settings-groups';
  * - SC-20 组序守恒：左导航 data-gid 序列 = e2e 期望清单，切组与切 en locale
  *   （关闭并重开面板，组名是挂载期取值）后恒等；
  * - SC-21 期望清单与产品 data-gid 一一对应：独立来源、无重复、无缺漏。
+ * - SC-29 存储「导入图标主题」分类清除 + 引用回落：导入 json+woff 同批图标主题
+ *   并启用（树 glyph + folder caret 替代 + document.fonts 导入家族）→ 存储节清除
+ *   导入图标主题 → 槽位回落 none、IDB iconThemes 空、树图标消失/caret 回归、
+ *   导入字体 face 注销、重开面板读回 none（themes 分类 SC-16 的图标主题对应面）。
  */
+
+/** 图标主题存储键清单（IDB iconThemes store；SC-29 清除后空断言） */
+function iconThemeKeys(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('vviewer');
+      open.onupgradeneeded = () => {
+        const d = open.result;
+        for (const s of ['kv', 'themes', 'fonts', 'mounts', 'iconThemes']) {
+          if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
+        }
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise<string[]>((resolve, reject) => {
+        const rq = db.transaction('iconThemes', 'readonly').objectStore('iconThemes').getAllKeys();
+        rq.onsuccess = () => resolve(rq.result as string[]);
+        rq.onerror = () => reject(rq.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+}
+
+/** 树行精确名定位（.vv-tree-name 全等——hasText 子串会同时命中同名前缀行） */
+function treeRowByName(page: Page, name: string): ReturnType<Page['locator']> {
+  const exact = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  return page
+    .locator('.vv-tree-row')
+    .filter({ has: page.locator('.vv-tree-name', { hasText: exact }) });
+}
+
+/** 图标主题夹具字体字节（vendor seti.woff——ICON-04/06 Mini 夹具同源） */
+const WOFF_PATH = new URL(
+  '../../../packages/vviewer-highlight/assets/vscode-icons/seti/seti.woff',
+  import.meta.url
+);
 
 /** 持久化设置（vviewer:settings 单键对象；b-settings-center 同款） */
 function savedSettings(page: Page): Promise<Record<string, unknown>> {
@@ -655,5 +700,108 @@ test.describe('b-settings-center-deep 设置中心补强', () => {
     expect([...block.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '')).toEqual([
       ...SETTINGS_GROUP_IDS
     ]);
+  });
+
+  test('SC-29 存储「导入图标主题」分类清除 + 引用回落：IDB 空 / 槽位 none / 树图标消失 caret 回归 / 字体 face 注销', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    await page.goto('/');
+    await openSettings(page);
+    await gotoGroup(page, '外观');
+
+    // 导入图标主题（Mini 形状 json+woff 同批；folderNames.pkg + hidesExplorerArrows
+    // → 目录行 caret 被 folder 图标替代，清除后 caret 回归的对照面）
+    const iconFixture = JSON.stringify({
+      name: 'Sc29',
+      fonts: [{ id: 'm', src: ['./m.woff'], format: 'woff' }],
+      iconDefinitions: {
+        _folder: { fontCharacter: '\\ea0b', fontColor: '#8a9199' },
+        ts: { fontCharacter: '\\e6e4', fontColor: '#519aba' }
+      },
+      fileExtensions: { ts: 'ts' },
+      folderNames: { pkg: '_folder' },
+      hidesExplorerArrows: true
+    });
+    await page.locator('.vv-settings-center input[type="file"][accept*="woff"]').setInputFiles([
+      { name: 'sc29.json', mimeType: 'application/json', buffer: Buffer.from(iconFixture) },
+      { name: 'm.woff', mimeType: 'font/woff', buffer: readFileSync(WOFF_PATH) }
+    ]);
+    await expect(page.locator('.vv-settings-note')).toHaveText('已导入 1 个图标主题');
+    await expect(page.locator('.vv-settings-theme-name', { hasText: 'Sc29' })).toBeVisible();
+    await page.getByLabel('图标主题', { exact: true }).selectOption({ label: 'Sc29（json）' });
+    await applySettings(page);
+    await closeSettings(page);
+    expect(
+      ((await savedSettings(page)).iconThemes as { theme?: string } | undefined)?.theme?.startsWith(
+        'imported:'
+      )
+    ).toBe(true);
+
+    // 注入目录并展开 pkg：正向前驱——源头/目录/子行 glyph + caret 替代 + 字体家族登记
+    await injectDir(page, [{ name: 'pkg/app.ts', content: 'const a = 1;\n' }]);
+    const dirRow = treeRowByName(page, 'pkg');
+    await expect(dirRow).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.vv-tree-src .vv-file-icon')).toHaveCount(1);
+    await expect(dirRow.locator('.vv-tree-caret')).toHaveCount(0);
+    await expect(dirRow.locator('.vv-file-icon')).toHaveCount(1);
+    await expect(dirRow.locator('.vv-file-icon')).not.toHaveText('');
+    const drawer = await openDrawerIfNarrow(page);
+    await dirRow.click();
+    const childRow = page.locator('.vv-tree-row', { hasText: 'app.ts' });
+    await expect(childRow).toBeVisible();
+    await expect(childRow.locator('.vv-file-icon')).toHaveCount(1);
+    await expect(childRow.locator('.vv-file-icon')).toHaveText('\ue6e4');
+    await closeDrawerIfOpened(page, drawer);
+    expect(
+      await page.evaluate(() =>
+        [...document.fonts].some((f) => f.family.includes('vv-iconfont-imported:'))
+      )
+    ).toBe(true);
+
+    // 存储与数据 → 导入图标主题行（精确名）→ 确认清除
+    await openSettings(page);
+    await gotoGroup(page, '存储与数据');
+    const iconThemesCat = page
+      .locator('.vv-storage-cat')
+      .filter({ has: page.locator('.vv-storage-catname', { hasText: /^导入图标主题$/ }) });
+    await expect(iconThemesCat).toContainText('（1 条）');
+    await iconThemesCat.getByRole('button', { name: '清除' }).click();
+    const confirm = page.getByRole('alertdialog', { name: '删除导入图标主题确认' });
+    await expect(confirm).toContainText('回落「无」');
+    await confirm.getByRole('button', { name: '确认清除' }).click();
+    await expect(page.locator('.vv-settings-note', { hasText: '已清除 1 项' })).toBeVisible();
+
+    // 清除后四通道：IDB 空 / 设置槽位回落 none / 运行时图标与字体注销 / caret 回归
+    await expect.poll(() => iconThemeKeys(page)).toEqual([]);
+    await expect
+      .poll(async () => ((await savedSettings(page)).iconThemes as { theme?: string } | undefined)?.theme)
+      .toBe('none');
+    await expect.poll(() => page.locator('.vv-tree .vv-file-icon').count()).toBe(0);
+    await expect(dirRow.locator('.vv-tree-caret')).toHaveText('▾');
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          [...document.fonts].some((f) => f.family.includes('vv-iconfont-imported:'))
+        )
+      )
+      .toBe(false);
+
+    // 脏态披露（I-2：purge 改 applied 而草稿未动——SC-16 同款收尾）：Esc 确认条 →
+    // 放弃并关闭；重开面板读回生效槽位 none + 导入图标列表清空
+    await page.keyboard.press('Escape');
+    const stale = page.getByRole('alertdialog', { name: '未应用的修改' });
+    await expect(stale).toBeVisible();
+    await stale.getByRole('button', { name: '放弃并关闭' }).click();
+    await expect(page.locator(SETTINGS_ROOT)).toHaveCount(0);
+
+    await openSettings(page);
+    await gotoGroup(page, '外观');
+    await expect(page.getByLabel('图标主题', { exact: true })).toHaveValue('none');
+    await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
+    await closeSettings(page);
+    // 面板关闭后树面仍无图标（持久回落而非仅面板态）
+    await expect(page.locator('.vv-tree .vv-file-icon')).toHaveCount(0);
+    await expect(dirRow.locator('.vv-tree-caret')).toHaveText('▾');
   });
 });

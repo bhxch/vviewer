@@ -17,6 +17,12 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  *    6.5 万行），滚动到底末行偏移 0xffff0（行内覆盖至末字节 0xfffff）与 1MB 吻合。
  *    性能数字（PWA-08 的 200ms 预算）含 headless 容器噪声，按场景文档多轮采样
  *    人工回归，不作硬门断言。
+ * 4. PWA-10：运行期 manifest / theme-color / 图标契约——link[rel=manifest] href
+ *    解析后经 page.request 取 JSON（display standalone / start_url·scope 非空 /
+ *    4 图标含 maskable），逐图标 200 + PNG 魔数；theme-color 亮暗 media 双条。
+ * 5. PWA-11：SW 接管后离线深链导航仍出应用壳（NavigationRoute precache
+ *    index.html 兜底）+ 遍历全部 cache 的 keys() 断言无 /api/* 条目（正扫防空：
+ *    缓存条目总数非空）。
  */
 
 /**
@@ -200,4 +206,104 @@ test('BUG-16：1MB .bin hex 行虚拟滚动——首屏 DOM 行受限，滚动�
       { timeout: 10_000, message: '等待滚动到底后的末行渲染' }
     )
     .toBe('000ffff0');
+});
+
+/** manifest 形态收窄（PWA-10 断言面；未知字段不参与断言） */
+interface WebManifest {
+  display?: string;
+  start_url?: string;
+  scope?: string;
+  icons?: Array<{ src?: string; sizes?: string; type?: string; purpose?: string }>;
+}
+
+test('PWA-10：运行期 manifest / theme-color / 图标契约（display·scope·4 图标 PNG 魔数·media 双 meta）', async ({
+  page
+}) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await expect(page.locator('.vv-tabbar')).toBeVisible();
+
+  // link[rel=manifest] 的 href 经浏览器按页面基址解析（%sveltekit.assets% 占位符
+  // 在产物中已落真实路径——kit 占位符泄漏守卫另有用例）
+  const link = page.locator('link[rel="manifest"]');
+  await expect(link).toHaveCount(1);
+  const href = await link.evaluate((el) => (el as HTMLLinkElement).href);
+  const manifestUrl = new URL(href);
+  expect(manifestUrl.origin).toBe(new URL(page.url()).origin);
+
+  const res = await page.request.get(href);
+  expect(res.status()).toBe(200);
+  const manifest = (await res.json()) as WebManifest;
+  expect(manifest.display).toBe('standalone');
+  expect(typeof manifest.start_url).toBe('string');
+  expect(manifest.start_url!.length).toBeGreaterThan(0);
+  expect(typeof manifest.scope).toBe('string');
+  expect(manifest.scope!.length).toBeGreaterThan(0);
+  const icons = manifest.icons ?? [];
+  expect(icons.length, 'manifest.icons 至少 4 项').toBeGreaterThanOrEqual(4);
+  expect(
+    icons.some((i) => typeof i.purpose === 'string' && i.purpose.includes('maskable')),
+    'manifest.icons 须含 purpose=maskable 条目'
+  ).toBe(true);
+
+  // 逐图标真实取回：200 + PNG 魔数 89 50 4e 47（相对 src 按 manifest URL 解析）
+  for (const icon of icons) {
+    expect(typeof icon.src === 'string' && icon.src.length > 0, `图标 src 缺失: ${JSON.stringify(icon)}`).toBe(true);
+    const iconUrl = new URL(icon.src!, manifestUrl);
+    expect(iconUrl.origin).toBe(manifestUrl.origin);
+    const iconRes = await page.request.get(iconUrl.toString());
+    expect(iconRes.status(), `图标 ${icon.src} 应 200`).toBe(200);
+    const bytes = await iconRes.body();
+    expect(bytes.length, `图标 ${icon.src} 非空`).toBeGreaterThan(8);
+    expect(Array.from(bytes.subarray(0, 4)), `图标 ${icon.src} PNG 魔数`).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  }
+
+  // theme-color：app.html 亮/暗 media 双条（按 prefers-color-scheme 分档）
+  const themeMetas = page.locator('meta[name="theme-color"]');
+  await expect(themeMetas).toHaveCount(2);
+  const metas = await themeMetas.evaluateAll((els) =>
+    els.map((el) => ({ media: el.getAttribute('media') ?? '', content: el.getAttribute('content') ?? '' }))
+  );
+  expect(metas).toEqual(
+    expect.arrayContaining([
+      { media: '(prefers-color-scheme: light)', content: '#ffffff' },
+      { media: '(prefers-color-scheme: dark)', content: '#0d1117' }
+    ])
+  );
+});
+
+test('PWA-11：离线深链仍出应用壳（非 chrome-error），全部缓存无 /api/* 条目', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await waitSwActivated(page);
+  await page.context().setOffline(true);
+  try {
+    // 离线深链导航：precache index.html 的 NavigationRoute 兜底仍渲染完整应用壳
+    await page.goto('/deep/link/path?x=1', { waitUntil: 'domcontentloaded', timeout: 15_000 });
+    await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 15_000 });
+    expect(page.url()).toContain('/deep/link/path?x=1');
+    // chrome-error 页无 vv-* 壳；显式断言浏览器错误页容器不在场
+    await expect(page.locator('#main-frame-error')).toHaveCount(0);
+    const shellAlive = await page.evaluate(() => typeof (window as unknown as { __vvOpenDirImpl?: unknown }).__vvOpenDirImpl === 'function');
+    expect(shellAlive, '应用脚本已启动（非静态错误页残片）').toBe(true);
+
+    // 遍历全部 cache 的 keys()：pathname 以 /api/ 开头的条目必须为零
+    const cacheScan = await page.evaluate(async () => {
+      const names = await caches.keys();
+      const paths: string[] = [];
+      let total = 0;
+      for (const name of names) {
+        const reqs = await (await caches.open(name)).keys();
+        total += reqs.length;
+        for (const req of reqs) paths.push(new URL(req.url).pathname);
+      }
+      return { names, total, paths };
+    });
+    // 正扫防空：缓存必须真实非空（否则「无 /api 条目」在空集上恒真）
+    expect(cacheScan.names.length, '至少一个 cache').toBeGreaterThan(0);
+    expect(cacheScan.total, '缓存条目总数非空').toBeGreaterThan(10);
+    expect(cacheScan.paths.filter((p) => p.startsWith('/api/'))).toEqual([]);
+  } finally {
+    await page.context().setOffline(false);
+  }
 });

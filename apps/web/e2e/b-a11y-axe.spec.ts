@@ -21,6 +21,9 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * 设置中心「网络资源」组（spec C Task 5 新节态，A11Y-09 同法）/
  * 设置中心「Markdown」组（spec D 新增节态，A11Y-11）/
  * 设置中心「关于」组（A11Y-14：含构建信息块三外链，aria 可见文字包含关系由 axe 裁决）/
+ * 设置中心剩余九组（A11Y-15：字体/代码视图/图表/打开方式/布局/搜索与排除/自动刷新/
+ * 计算/存储与数据——A11Y-04/09/10/11/14 已覆盖外观/语言与辅助功能/网络资源/
+ * Markdown/关于，补全后设置中心十四组全部经 wcag2a+wcag21a 扫描）/
  * QuickOpen / 目录管理 / 全局搜索 / TabBarMenu 融合菜单展开 /
  * 文件树 + 展开的错误详情（A11Y-12：源级错误常驻面——徽标 + 行内详情块）/
  * 文件树 + 节点级展开失败详情（A11Y-13：L8 节点级常驻面——徽标 + 行内详情块，
@@ -30,19 +33,18 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * project 并注明理由（用例级取舍，不是规则豁免）。
  */
 
-/** 全页 axe 扫描（wcag2a+wcag21a），违规清空断言——失败信息内联违规清单便于定位 */
-async function expectNoAxeViolations(page: Page): Promise<void> {
+/** 全页 axe 扫描（wcag2a+wcag21a），违规清空断言——失败信息内联违规清单便于定位；
+ * context 标明扫描态/组名（多组循环用例定位违规归属） */
+async function expectNoAxeViolations(page: Page, context = ''): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
-  expect(
-    results.violations,
-    JSON.stringify(
-      results.violations.map((v) => ({
-        id: v.id,
-        impact: v.impact,
-        nodes: v.nodes.map((n) => ({ target: n.target, summary: n.failureSummary }))
-      }))
-    )
-  ).toEqual([]);
+  const detail = JSON.stringify(
+    results.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      nodes: v.nodes.map((n) => ({ target: n.target, summary: n.failureSummary }))
+    }))
+  );
+  expect(results.violations, context === '' ? detail : `${context}: ${detail}`).toEqual([]);
 }
 
 const MARKDOWN_SAMPLE = [
@@ -297,6 +299,33 @@ test.describe('b-a11y-axe 全页可达性扫描（wcag2a+wcag21a 零违规）', 
     await gotoGroup(page, '关于');
     await expect(page.locator('.vv-sc-section').first()).toBeVisible();
     await expectNoAxeViolations(page);
+  });
+
+  test('A11Y-15 设置中心剩余九组（字体/代码视图/图表/打开方式/布局/搜索与排除/自动刷新/计算/存储与数据）', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    // 已扫覆盖：A11Y-04 默认「外观」、A11Y-09 语言与辅助功能、A11Y-10 网络资源、
+    // A11Y-11 Markdown、A11Y-14 关于——差集即以下九组（SETTINGS_GROUP_IDS 十四组全集）
+    const remainingGroups = ['字体', '代码视图', '图表', '打开方式', '布局', '搜索与排除', '自动刷新', '计算', '存储与数据'];
+    await page.goto('/');
+    await waitAppMounted(page);
+    await openSettings(page);
+    for (const label of remainingGroups) {
+      await gotoGroup(page, label);
+      // 激活项确已切到目标组（点空/未生效时后续扫描会错扫上一组）
+      await expect(page.locator('.vv-sc-navitem.active')).toHaveText(label);
+      const section = page.locator('.vv-sc-section').first();
+      await expect(section, `设置组「${label}」节区应可见`).toBeVisible();
+      // 正扫防空：组内容非空（空节点集上 axe 零违规是恒真假象）
+      await expect
+        .poll(async () => ((await section.textContent()) ?? '').trim().length, {
+          timeout: 5_000,
+          message: `设置组「${label}」节内容非空（防空扫）`
+        })
+        .toBeGreaterThan(0);
+      await expectNoAxeViolations(page, `设置中心「${label}」组`);
+    }
   });
 
   test('A11Y-05 QuickOpen 开启', async ({ page }) => {

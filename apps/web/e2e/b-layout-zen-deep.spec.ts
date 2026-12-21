@@ -23,6 +23,11 @@ import { openDrawerIfNarrow } from './drawer';
  * - LZ-15 .vv-status-picker 入册 OVERLAY_SELECTOR：zen 中开状态栏 picker，Esc 只关
  *   picker 不退 zen——桌面 Esc capture 相快照以该选择器判定「面板在场」，缺册会
  *   关面板+退 zen 双动作
+ * - LZ-30 zen×浮层矩阵续：全局搜索（Ctrl+Shift+F）/ 文件内搜索（`/` 面板）/
+ *   markdown 灯箱（body 级单例 overlay，点击注入 md 内图片打开）逐层 Esc 只关
+ *   浮层不退 zen；无浮层 Esc 才退 zen 且双栏/tab 栏界面复原。灯箱 id
+ *   #md-lightbox-overlay 须入册 OVERLAY_SELECTOR（包内 document Esc 摘除自身，
+ *   AppShell capture 相须在动手前判「overlay 在场」，缺册会一次 Esc 连带退 zen）
  *
  * 双 project：
  * - LZ-14 渲染器双入口接力：状态栏 picker 置 override → Tab 右键子菜单「自动」
@@ -95,6 +100,11 @@ async function hoverTabEdge(page: Page): Promise<void> {
   await page.mouse.move(400, 300);
   await page.mouse.move(edge!.x + edge!.width / 2, edge!.y + edge!.height / 2);
 }
+
+/** 1×1 PNG（data URI 内嵌图片夹具；b-markdown-html-docs-helpers 同源 base64，
+ *  spec 间不互 import 的惯例下本文件内联副本） */
+const PIXEL_PNG_B64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 /** 中缝把手拖拽（桌面断点）：dx>0 左栏增宽 / 右栏减宽（同一条增量数学取反） */
 async function dragHandle(page: Page, side: 'left' | 'right', dx: number): Promise<void> {
@@ -346,6 +356,66 @@ test.describe('布局与 zen 补强（桌面）', () => {
     // 无面板 Esc → 退 zen
     await page.keyboard.press('Escape');
     await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+  });
+
+  test('LZ-30：zen×浮层 Esc 顺序——全局搜索/文件内搜索/灯箱逐层只关浮层，无浮层才退 zen 并复原界面', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    await waitApp(page);
+
+    // 含图 markdown 经 drop 注入并自动激活：既作文件内搜索载体，也作灯箱点击触发面
+    await dropFile(page, {
+      name: 'zen-overlays.md',
+      type: 'text/markdown',
+      content: `# zen overlays\n\nneedle line\n\n![像素图](data:image/png;base64,${PIXEL_PNG_B64})\n`
+    });
+    await expect(page.locator('.vv-markdown')).toBeVisible({ timeout: 20_000 });
+    const lightboxImg = page.locator('.vv-markdown img[data-md-lightbox]').first();
+    await expect(lightboxImg).toBeVisible({ timeout: 20_000 });
+
+    // 进 zen
+    await page.mouse.move(400, 300);
+    await page.keyboard.press('Control+Alt+z');
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+    expect(await layoutOf(page)).toMatchObject({ zen: true });
+
+    // ① 全局搜索（AppShell 自有状态）：Esc 只关 .vv-gsearch，zen 保持
+    await page.keyboard.press('Control+Shift+f');
+    const gsearch = page.locator('.vv-gsearch');
+    await expect(gsearch).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(gsearch).toHaveCount(0);
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+
+    // ② 文件内搜索（.vv-search-panel，ViewerPane 浮层）：聚焦落回查看器后 `/` 打开；
+    //    高负载下首按可能早于焦点还原送达而丢失，重试式触发（LZ-13 同款）
+    const searchPanel = page.locator('.vv-search-panel');
+    await expect(async () => {
+      if (!(await searchPanel.isVisible())) await page.keyboard.press('/');
+      await expect(searchPanel).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await page.keyboard.press('Escape');
+    await expect(searchPanel).toHaveCount(0);
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+
+    // ③ markdown 灯箱（body 级单例 overlay，包内 document keydown 摘除自身）：
+    //    点图打开 → Esc 只关灯箱，zen 保持（OVERLAY_SELECTOR 入册 #md-lightbox-overlay）
+    const overlay = page.locator('#md-lightbox-overlay');
+    await lightboxImg.click();
+    await expect(overlay).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(overlay).toHaveCount(0);
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+
+    // 无浮层 Esc → 退 zen；zen 中隐藏的双栏/tab 栏界面复原
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+    expect(await layoutOf(page)).toMatchObject({ zen: false });
+    await expect(page.locator('.vv-side')).toBeVisible();
+    await expect(page.locator('.vv-right')).toBeVisible();
+    await expect(page.locator('.vv-tabbar')).toBeVisible();
+    await expect(page.locator('.vv-markdown')).toBeVisible();
   });
 });
 
