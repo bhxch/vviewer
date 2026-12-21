@@ -16,6 +16,8 @@ import type { Reroute } from '@sveltejs/kit/hooks';
  *
  * reroute 只改写「内部路由解析所用 URL」（浏览器地址栏保留原路径，深链语义不丢），
  * 非 ROOT 路径统一路由到 ROOT 的应用壳；查询串/哈希不参与 pathname 判定。
+ * 边界：preview 静态服务器下未知 `/api/*` 或 `/_app/*` 路径也会被改写并返回 200
+ * 应用壳（非 404）；API 面由 SW denylist / 服务端路由优先保证。
  */
 const ROOT = resolve('/');
 
