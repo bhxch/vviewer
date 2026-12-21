@@ -176,7 +176,7 @@ describe('v2 存量升版迁移（session.ts DB_VERSION 现为 5）', () => {
 });
 
 describe('CRUD 与门禁', () => {
-  it('URL 添加：fetch→入库（kind/url/名取末段去扩展解码）→FontFace 引号包裹→document.fonts.add', async () => {
+  it('URL 添加：fetch→入库（kind/url/名取末段去扩展解码）→FontFace 原文族名→document.fonts.add', async () => {
     stubFetch(new Uint8Array([1, 2, 3]).buffer);
     const rec = await addFontFromUrl('https://cdn.example/fx/My%20Font.woff2');
     expect(rec.kind).toBe('url');
@@ -187,7 +187,7 @@ describe('CRUD 与门禁', () => {
     expect(rec.size).toBe(3);
     expect(rec.id).not.toBe('');
     expect(faces).toHaveLength(1);
-    expect(faces[0]!.family).toBe('"My Font"'); // family 参数引号包裹原文
+    expect(faces[0]!.family).toBe('My Font'); // family 参数原文直传（不加字面引号）
     expect(faces[0]!.loaded).toBe(true);
     expect(fontSet.added).toEqual(faces);
     expect((await listFontRecords()).map((r) => r.id)).toEqual([rec.id]);
@@ -197,7 +197,7 @@ describe('CRUD 与门禁', () => {
     stubFetch(new Uint8Array([1]).buffer);
     const rec = await addFontFromUrl('https://f.example/x.woff2', '自 定 义');
     expect(rec.name).toBe('自 定 义');
-    expect(faces[0]!.family).toBe('"自 定 义"');
+    expect(faces[0]!.family).toBe('自 定 义');
   });
 
   it('本地上传：文件名去扩展名为 name，同走装载/入库/注册', async () => {
@@ -206,7 +206,7 @@ describe('CRUD 与门禁', () => {
     expect(rec.name).toBe('Sarasa Mono SC');
     expect(rec.url).toBeUndefined();
     expect(rec.size).toBe(2);
-    expect(faces[0]!.family).toBe('"Sarasa Mono SC"');
+    expect(faces[0]!.family).toBe('Sarasa Mono SC');
     expect(fontSet.added).toHaveLength(1);
   });
 
@@ -359,7 +359,7 @@ describe('loadEnabledFontFaces（启动恢复）', () => {
     fontSet.added = [];
     await loadEnabledFontFaces(); // 不 reject
     // A 停用不注册；B 缓存命中注册；Corrupt 损坏 warn
-    expect(fontSet.added).toEqual([faces.find((f) => f.family === '"B"')]);
+    expect(fontSet.added).toEqual([faces.find((f) => f.family === 'B')]);
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(String(warnSpy.mock.calls[0])).toContain('Corrupt');
   });

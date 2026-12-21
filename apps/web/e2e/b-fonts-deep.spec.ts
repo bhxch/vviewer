@@ -40,11 +40,11 @@ function fontCss(page: Page): Promise<string> {
   return page.evaluate(() => document.getElementById('vv-font')?.textContent ?? '');
 }
 
-/** document.fonts 内是否存在指定 family 的 Face（quotedFamily 引号包裹原文形态）。 */
+/** document.fonts 内是否存在指定 family 的 Face（family 原文形态——JS FontFace 与 CSS @font-face 同口径）。 */
 function hasFontFace(page: Page, family: string): Promise<boolean> {
   return page.evaluate(
     (f) => [...document.fonts].some((face) => face.family === f),
-    `"${family}"`
+    family
   );
 }
 

@@ -231,7 +231,7 @@ function headLinkHrefs(page: Page): Promise<string[]> {
 }
 
 /** `document.fonts` 内全部 family（CSSOM 原文形态——css 型 @font-face 无引号；JS
- * `FontFace` 走 `quotedFamily` 带引号）。 */
+ * `FontFace` 族名原文直传，同形态）。 */
 function fontFaces(page: Page): Promise<string[]> {
   return page.evaluate(() => [...document.fonts].map((f) => f.family));
 }
@@ -743,7 +743,7 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
 
     // 记录不落库 + 零 FontFace 注册
     expect((await readFontRecords(page)).filter((r) => r.name === 'JetBrains Mono')).toHaveLength(0);
-    await expect.poll(() => fontFaces(page), { timeout: 20_000 }).not.toContain('"JetBrains Mono"');
+    await expect.poll(() => fontFaces(page), { timeout: 20_000 }).not.toContain('JetBrains Mono');
 
     // 预设行仍是未添加态（无「已添加」标注、源钮保持可点）
     await expect(presetRow.locator('.vv-settings-preset-tag', { hasText: /^已添加$/ })).toHaveCount(0);
@@ -835,8 +835,8 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
     expect(recs[0]?.kind).toBe('url');
     expect(mock.cssHits(NOTO_NPMMIRROR_CSS)).toBe(0);
     expect((await headLinkHrefs(page)).filter((h) => h.includes('noto-sans-sc'))).toEqual([]);
-    // 手加字体自身的 FontFace 在场（JS FontFace 的 family 带引号形态）
-    await expect.poll(() => fontFaces(page), { timeout: 20_000 }).toContain('"Noto Sans SC"');
+    // 手加字体自身的 FontFace 在场（JS FontFace 的 family 原文形态）
+    await expect.poll(() => fontFaces(page), { timeout: 20_000 }).toContain('Noto Sans SC');
   });
 
   // FNT-20：多族连点的**到达序** + 同族第二源不可共存（同域 mock 的命中到达序能力

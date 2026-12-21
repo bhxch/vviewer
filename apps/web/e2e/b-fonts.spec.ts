@@ -23,11 +23,11 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
 
 const LONG_CODE = 'const vv = 1; // c\n'.repeat(301);
 
-/** document.fonts 内是否存在指定 family 的 Face（quotedFamily 引号包裹原文形态）。 */
+/** document.fonts 内是否存在指定 family 的 Face（family 原文形态——JS FontFace 与 CSS @font-face 同口径）。 */
 function hasFontFace(page: Page, family: string): Promise<boolean> {
   return page.evaluate(
     (f) => [...document.fonts].some((face) => face.family === f),
-    `"${family}"`
+    family
   );
 }
 
@@ -296,11 +296,11 @@ test.describe('b-fonts 预设字体（spec C §3.3，Task 5）', () => {
         () =>
           page.evaluate(() => {
             const faces = [...document.fonts].map((f) => ({ fam: f.family, st: f.status }));
-            return { faces, some: faces.some((x) => x.fam === '"JetBrains Mono"') };
+            return { faces, some: faces.some((x) => x.fam === 'JetBrains Mono') };
           }),
         { timeout: 8_000, message: '首次添加后 faces 全集 + some' }
       )
-      .toEqual({ faces: expect.arrayContaining([expect.objectContaining({ fam: '"JetBrains Mono"', st: 'loaded' })]), some: true });
+      .toEqual({ faces: expect.arrayContaining([expect.objectContaining({ fam: 'JetBrains Mono', st: 'loaded' })]), some: true });
     await expect(jbPresetRow.locator('button', { hasText: 'jsdelivr' })).toBeDisabled();
     await expect(jbPresetRow.getByText('已添加')).toBeVisible();
     // 下拉生效断言用 Inter（非本机预设——JetBrains Mono/Fira Code 与 fonts.ts
@@ -325,19 +325,19 @@ test.describe('b-fonts 预设字体（spec C §3.3，Task 5）', () => {
         () =>
           page.evaluate(() => {
             const faces = [...document.fonts].map((f) => ({ fam: f.family, st: f.status }));
-            return { faces, some: faces.some((x) => x.fam === '"JetBrains Mono"') };
+            return { faces, some: faces.some((x) => x.fam === 'JetBrains Mono') };
           }),
         { timeout: 10_000, message: 'faces 全集 + some 判定（同 evaluate）' }
       )
-      .toEqual({ faces: expect.arrayContaining([expect.objectContaining({ fam: '"JetBrains Mono"', st: 'loaded' })]), some: true });
+      .toEqual({ faces: expect.arrayContaining([expect.objectContaining({ fam: 'JetBrains Mono', st: 'loaded' })]), some: true });
 
     // —— css 一键添加：link 节点在 head + css @font-face 注册（字形面）——
     await notoPresetRow.locator('button', { hasText: 'jsdelivr' }).click();
     await expect(page.locator('.vv-settings-note', { hasText: '已添加在线字体' })).toBeVisible();
     const cssLink = page.locator('head link[href*="noto-sans-sc"]');
     await expect(cssLink).toHaveCount(1);
-    // css @font-face 的 family 无引号（CSSOM 原文形态）——与 JS FontFace 的
-    // quotedFamily 带引号形态不同，faces 全集按原样匹配
+    // css @font-face 的 family 无引号（CSSOM 原文形态）——与 JS FontFace 的原文
+    // 族名形态一致，faces 全集按原样匹配
     await expect
       .poll(() =>
         page.evaluate(() => [...document.fonts].some((f) => f.family === 'Noto Sans SC'))

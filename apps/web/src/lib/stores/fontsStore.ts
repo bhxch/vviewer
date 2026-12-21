@@ -6,8 +6,9 @@
  *   配额保护）；fetch 失败/非字体内容抛错误态（信息面向 UI 列表错误态 + 重试钮）；
  * - 添加管线「先装载验证后入库」：FontFace.load reject（非字体内容）不落库，列表
  *   不留死记录；错误态记录由消费方（Task 5）暂存待重试；
- * - FontFace family 参数引号包裹原文（内嵌引号/反斜杠转义）——与 theme.ts 注入侧
- *   fontFamilyValue 的单段引号语义同源，槽位引用按 name 经 fontFamilyValue 解析；
+ * - FontFace family 参数原文直传（不加字面引号——Chromium 按原文匹配，带引号会让
+ *   face 与 CSS/`document.fonts.load` 均无法命中，真实字体永不生效）；CSS 侧槽位
+ *   引用按 name 经 theme.ts fontFamilyValue 逐段引号包裹后与之匹配；
  * - 解析失败负缓存不固化（faceCache 不写入，重试可重建——mermaid 失败缓存先例）；
  * - deleteFont 返回被删记录作为引用回落信号：uiFamily/codeFamily 槽位是否回落默认
  *   由消费方（Task 5）比对处理，本模块不写 settings；
@@ -36,7 +37,7 @@ import { tryRequestPersistentSilent } from '../storageHealth';
 export type FontLoadState = 'pending' | 'ready' | 'error';
 
 /** 字体记录（spec §5.1 schema，键 id 无 keyPath 自管）：family = FontFace 族名
- * （创建时 = name；引号在装卸时加，不入库）。 */
+ * （创建时 = name；原文直传 FontFace 构造器，不入库引号）。 */
 export interface FontRecord {
   id: string;
   name: string;
@@ -221,14 +222,12 @@ function notifyFontRecord(rec: FontRecord): void {
 /** 已装载 FontFace 缓存（键 id）：启停/恢复免重新解析；解析失败不写入（负缓存不固化）。 */
 const faceCache = new Map<string, FontFace>();
 
-/** FontFace family 参数：引号包裹原文 + 内嵌引号/反斜杠转义（theme.ts escapeFamilyName 同语义）。 */
-function quotedFamily(name: string): string {
-  return `"${name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-}
-
 /**
  * 从记录 buffer 取 FontFace：命中缓存直接返回；否则新建并 load——load reject
  * （非字体内容/损坏文件）抛错误态且不写缓存（允许重试）。
+ * family 参数原文直传：Chromium 对 JS FontFace 按原文匹配（不剥 CSS 引号），
+ * 传 `"Name"` 字面量会导致 CSS `font-family: "Name"` 与 `document.fonts.load`
+ * 均无法命中；CSS 侧引用本就经 fontFamilyValue 引号包裹，与原文族名匹配。
  */
 async function ensureFontFace(rec: FontRecord): Promise<FontFace> {
   if (rec.kind === 'css' || rec.data === undefined) {
@@ -237,7 +236,7 @@ async function ensureFontFace(rec: FontRecord): Promise<FontFace> {
   }
   const hit = faceCache.get(rec.id);
   if (hit) return hit;
-  const face = new FontFace(quotedFamily(rec.name), rec.data);
+  const face = new FontFace(rec.name, rec.data);
   try {
     await face.load();
   } catch (err) {
