@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
@@ -33,7 +33,7 @@ import { setGrammarCdnCustom } from './settings-center';
  * - TSS-04 真实 CDN 语法包端到端：同源 manifest 删 java + custom CDN 指 p3 子包 →
  *   真实 p3 manifest 与 java.wasm 命中、tree-sitter 生效、无 hljs 兜底
  * - TSS-05 运行时 wasm 与上游一致：默认直链 200 + wasm 魔数；锁文件实装精确版本
- *   上游字节与仓内 static/web-tree-sitter.wasm sha256 相同
+ *   上游字节与仓内 runtime wasm（static 生成物或构建产物）sha256 相同
  */
 
 /** 仓根（apps/web/e2e 上溯三级） */
@@ -48,8 +48,30 @@ const RUNTIME_FILE_SOURCE = join(REPO_ROOT, 'packages/vviewer-highlight/src/core
 /** 实装面（锁文件：解析后的确切版本） */
 const LOCKFILE = join(REPO_ROOT, 'pnpm-lock.yaml');
 
-/** 仓内静态运行时 wasm（gitignore 生成物：build.mjs 从 node_modules 拷贝，不入库） */
-const STATIC_RUNTIME_WASM = join(REPO_ROOT, 'apps/web/static/web-tree-sitter.wasm');
+/**
+ * 仓内运行时 wasm 消费面候选（按序取第一个存在者）：
+ * - `apps/web/static/web-tree-sitter.wasm` 是 gitignore 生成物（本地工作区拷贝产物，
+ *   不在 git 跟踪面，CI e2e 分片盘面无此路径）；
+ * - `apps/web/.svelte-kit/output/client/web-tree-sitter.wasm` 与
+ *   `apps/web/build/web-tree-sitter.wasm` 是构建产物，CI 经 e2e-web-build /
+ *   e2e-web-static artifact 下发，本地与 CI 均在场。
+ */
+const RUNTIME_WASM_CANDIDATES = [
+  join(REPO_ROOT, 'apps/web/static/web-tree-sitter.wasm'),
+  join(REPO_ROOT, 'apps/web/.svelte-kit/output/client/web-tree-sitter.wasm'),
+  join(REPO_ROOT, 'apps/web/build/web-tree-sitter.wasm')
+];
+
+/** 读取仓内 runtime wasm 字节与命中的消费面路径（首存在候选；全缺即响亮失败）。 */
+function readRuntimeWasm(): { path: string; bytes: Buffer } {
+  for (const path of RUNTIME_WASM_CANDIDATES) {
+    if (existsSync(path)) return { path, bytes: readFileSync(path) };
+  }
+  throw new Error(
+    `未找到仓内 runtime wasm，候选路径均不存在：\n${RUNTIME_WASM_CANDIDATES.join('\n')}\n` +
+      '（CI e2e 分片无 static 生成物路径，应由构建产物 .svelte-kit/output/client 或 build 提供）'
+  );
+}
 
 /** 离线探测 URL（只判网络可达；任何 HTTP 响应即 true）。 */
 const RAW_PROBE_URL = 'https://raw.githubusercontent.com/rust-lang/rust/1.80.0/library/core/src/option.rs';
@@ -194,17 +216,21 @@ async function fetchRealOrSkip(
       res = undefined;
     }
     if (attempt === 1) {
-      // 上游瞬时限流/网络抖动：清模块缓存重试一次，避免把一次性抖动变成整例 skip
-      clearRealCache();
+      // 上游瞬时限流/网络抖动：仅清除该 URL 的缓存条目重试一次（不丢其它 URL 的预热带，
+      // 如 TSS-04 的 p3 manifest/java.wasm 预热缓存），避免一次性抖动变成整例 skip
+      clearRealCache(url);
       await new Promise((resolve) => setTimeout(resolve, 1_500));
     }
   }
   if (res === undefined) {
-    test.skip(true, `离线：${what} 抓取失败（${url}）：${lastErr instanceof Error ? lastErr.message : String(lastErr)}`);
-    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+    const reason = `离线：${what} 抓取失败（${url}）：${lastErr instanceof Error ? lastErr.message : String(lastErr)}`;
+    test.skip(true, reason);
+    throw lastErr instanceof Error ? lastErr : new Error(reason);
   }
   if (res.status === 429 || res.status === 503) {
-    test.skip(true, `${what} 上游限流/暂不可用（HTTP ${res.status}）：${url}`);
+    const reason = `${what} 上游限流/暂不可用（HTTP ${res.status}）：${url}`;
+    test.skip(true, reason);
+    throw new Error(reason);
   }
   expect(res.status, `${what} 应返回 HTTP 200（${url}）`).toBe(200);
   return res;
@@ -447,7 +473,12 @@ test.describe('b-real-tree-sitter 真实源码冒烟与真实 CDN 语法包（TS
     const manifestRes = await page.request.get('/grammars/manifest.json');
     expect(manifestRes.ok(), '同源 /grammars/manifest.json 应返回 200').toBeTruthy();
     const localManifest = (await manifestRes.json()) as { grammars: Record<string, unknown> };
+    expect(
+      localManifest.grammars.java,
+      '同源 manifest 应含 java 条目（删前确认，防清单形态变化导致静默 no-op）'
+    ).toBeDefined();
     delete localManifest.grammars.java;
+    expect(localManifest.grammars.java, '同源 manifest 的 java 条目应已删除').toBeUndefined();
 
     // 路由注册须先于 page.goto：p3 CDN 走 helper 真实字节；同源 manifest 按谓词只拦
     // 本机 4173 端口的 /grammars/manifest.json（不误伤 CDN manifest）
@@ -473,7 +504,7 @@ test.describe('b-real-tree-sitter 真实源码冒烟与真实 CDN 语法包（TS
     expect(hits.hits, 'java.wasm 应命中真实 p3 CDN').toContain(P3_JAVA_WASM_URL);
   });
 
-  test('TSS-05 运行时 wasm 与上游一致：默认直链 200+魔数，锁文件实装精确版本字节 sha256 与仓内 static runtime 相同', async ({}, testInfo) => {
+  test('TSS-05 运行时 wasm 与上游一致：默认直链 200+魔数，锁文件实装精确版本字节 sha256 与仓内 runtime 相同', async ({}, testInfo) => {
     skipNonChromium(testInfo);
     test.setTimeout(90_000);
 
@@ -511,7 +542,8 @@ test.describe('b-real-tree-sitter 真实源码冒烟与真实 CDN 语法包（TS
       `默认直链响应体应为 wasm 魔数 ${WASM_MAGIC_HEX}（${runtimeUrl}）`
     ).toBe(WASM_MAGIC_HEX);
 
-    // 精确版本上游字节 vs 仓内 static/web-tree-sitter.wasm（精确对拍避免上游补丁漂移假红）
+    // 精确版本上游字节 vs 仓内 runtime wasm（精确对拍避免上游补丁漂移假红；候选消费面
+    // 见 RUNTIME_WASM_CANDIDATES：本地 static 可读，CI 无该生成物时回落构建产物）
     const exactUrl = `https://cdn.jsdelivr.net/npm/web-tree-sitter@${installed}/${wasmFile}`;
     const exactRes = await fetchRealOrSkip(exactUrl, `web-tree-sitter@${installed} 运行时 wasm`);
     expect(
@@ -519,15 +551,19 @@ test.describe('b-real-tree-sitter 真实源码冒烟与真实 CDN 语法包（TS
       `精确版本上游响应体应为 wasm 魔数 ${WASM_MAGIC_HEX}（${exactUrl}）`
     ).toBe(WASM_MAGIC_HEX);
 
-    const staticBytes = readFileSync(STATIC_RUNTIME_WASM);
-    expect(staticBytes.length, '仓内 static/web-tree-sitter.wasm 不得为空').toBeGreaterThan(0);
-    expect(staticBytes.subarray(0, 4).toString('hex'), '仓内静态 runtime 应为 wasm 字节').toBe(
-      WASM_MAGIC_HEX
-    );
+    const localRuntime = readRuntimeWasm();
+    expect(
+      localRuntime.bytes.length,
+      `仓内 runtime wasm 不得为空（${localRuntime.path}）`
+    ).toBeGreaterThan(0);
+    expect(
+      localRuntime.bytes.subarray(0, 4).toString('hex'),
+      `仓内 runtime 应为 wasm 字节（${localRuntime.path}）`
+    ).toBe(WASM_MAGIC_HEX);
     const sha256 = (buf: Uint8Array): string => createHash('sha256').update(buf).digest('hex');
     expect(
       sha256(exactRes.body),
-      `仓内 apps/web/static/web-tree-sitter.wasm 应与上游 web-tree-sitter@${installed} 字节一致`
-    ).toBe(sha256(staticBytes));
+      `仓内 runtime wasm（${localRuntime.path}）应与上游 web-tree-sitter@${installed} 字节一致`
+    ).toBe(sha256(localRuntime.bytes));
   });
 });

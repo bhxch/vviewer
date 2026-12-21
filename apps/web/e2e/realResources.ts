@@ -99,9 +99,10 @@ function getContext(): Promise<APIRequestContext> {
 /** 模块级响应缓存 + in-flight 去重（同一 worker 进程内同 URL 只抓一次）。 */
 const cache = new Map<string, Promise<RealResponse>>();
 
-/** 清空真实资源响应缓存（测试用；不销毁请求上下文）。 */
-export function clearRealCache(): void {
-  cache.clear();
+/** 清空/清单个真实资源响应缓存（测试用；不销毁请求上下文）。 */
+export function clearRealCache(url?: string): void {
+  if (url === undefined) cache.clear();
+  else cache.delete(url);
 }
 
 async function doFetch(url: string, opts?: RealFetchOptions): Promise<RealResponse> {
