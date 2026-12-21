@@ -187,8 +187,8 @@
 
 - [ ] **Step 1: 编写用例**（`test.use({ serviceWorkers: 'block' })`；chromium-only skip；探测 raw.githubusercontent.com 可达）
   - **RRL-01 真实图片 + PDF 经 URL 源打开**：route prefix `https://raw.githubusercontent.com/github/explore/main/topics/rust/rust.png` 与 `https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf`；按 SHELL-04 的「打开 URL」入口分别打开 → 图片 `.vv-image img` 可见且 `naturalWidth > 0`；PDF 渲染 canvas/容器可见（按 m4/b-media 选择器）、无 `.vv-error-card`。
-  - **RRL-02 真实 Office + ZIP 经 URL 源打开**：route 对应 URL；逐个打开 DOCX/XLSX/PPTX/ZIP → 对应渲染容器（docx: `.docx-wrapper, .vv-docx` 之一按实际容器断言；xlsx: `.excel-wrapper`/`.vv-xlsx`；pptx: `.pptx-viewer-shell` 或默认 text 面按设置；ZIP: `.vv-archive` 条目树）可见、无错误卡、未落 hex/错误卡。
-  - **RRL-03 真实 markdown 外链图片**：先加载外部图片放行设置（读 `b-markdown-external-media.spec.ts` 的档位设置标签/流程），注入 md `![r](https://raw.githubusercontent.com/github/explore/main/topics/rust/rust.png)`；route 该 URL；断言 `.vv-markdown img` `naturalWidth > 0`；禁止档对照（若设置允许回档）断言不加载/占位。
+  - **RRL-02 真实 Office + ZIP 经 URL 源打开**：route 对应 URL；逐个打开 DOCX/XLSX/PPTX/ZIP。Office 默认落 foreign 桥（需 CDN 资产），故经状态栏 `.vv-status-openwith` 打开方式 picker 切到内建简化渲染器（menuitem：`Word 文档（简化视图）` / `Excel 表格（简化视图）` / `PowerPoint（文本提纲）`；标签见 `viewer.renderer.*`），分别断言 `.vv-docx` / `.vv-xlsx` / `.vv-pptx` 可见；ZIP 断言 `.vv-archive` 条目树可见；全部无 `.vv-error-card`。
+  - **RRL-03 真实 markdown 外链图片**：默认外链档为 manual（无需改设置）：route 该真实 PNG URL；注入 md `![r](https://raw.githubusercontent.com/github/explore/main/topics/rust/rust.png)` 并打开；初始 `.md-ext-media-load` 占位按钮「加载图片」在场且零真实请求；点击放行后 `.vv-markdown img[src="该URL"]` 可见且 `naturalWidth > 0`、占位 `.md-ext-media` 清零、无错误卡。
   - **RRL-04 真实文本经 URL 源打开**：route `https://raw.githubusercontent.com/torvalds/linux/v6.10/kernel/fork.c`（C 源码，octet-stream 内容）；打开 URL → 代码页可见、状态栏语言为 c、有 ts-* span（或 hljs 依据盘面但应 tree-sitter 本地有 c）、行内容首行含 `/*`/`#include`，无错误卡。
 - [ ] **Step 2: 跑定向门禁并修**；commit `test(e2e): 真实图片/PDF/Office/文本经 URL 源与真实外链图 e2e（RRL-01..04）`。
 
