@@ -266,9 +266,11 @@
 - Modify: `apps/web/e2e/b-foreign-office.spec.ts`、`apps/web/e2e/b-foreign-office-2.spec.ts`、`apps/web/e2e/b-user-feedback.spec.ts`
 
 - [ ] **Step 1: 复现确认**：`node .temp/e2e-gate/run.mjs --label t10-repro --no-build --spec e2e/b-foreign-office.spec.ts` 中 FO-04 红（错误文本 `Failed to fetch dynamically imported module: https://cdn.jsdelivr.net/npm/@file-viewer/assets-iwork@3.4.2/...`）。
-- [ ] **Step 2: 改造**：对上述三个 spec 的 CDN 相关用例（FO-04、FO2-01、FO2-04、UFB-03a）：
-  - 加 `test.use({ serviceWorkers: 'block' })`（整文件层级，确认文件内无依赖 SW 的用例）；在用例开头（`page.goto` 前）`await routeRealPrefix(page, 'https://cdn.jsdelivr.net/npm/@file-viewer/')`，且探测 `realReachable('https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.4.2/package.json')` 失败则 skip（离线 CI 也不假红）。
+- [ ] **Step 2: 改造**：三个 spec 的 CDN 资产（`https://cdn.jsdelivr.net/npm/@file-viewer/`）一律经 `routeRealPrefix` Node 侧真实抓取下发：
+  - `b-foreign-office.spec.ts` / `b-foreign-office-2.spec.ts` 整文件 `test.use({ serviceWorkers: 'block' })`（全文件均 foreign 测试、无 SW 依赖）；`beforeEach` 中 `realReachable('https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.4.2/package.json')` 失败则 skip，成功则 `routeRealPrefix(page, 'https://cdn.jsdelivr.net/npm/@file-viewer/')`。
+  - `b-user-feedback.spec.ts` 仅在 `UFB-03` describe 内 `test.use({ serviceWorkers: 'block' })` 并在该 describe 的 beforeEach 注册同样 route/探测（勿影响文件内其他非 CDN 用例）；UFB-03a/03b 均覆盖。
   - 若 worker 内请求不被 page.route 拦截（实现期实测），改用 `page.context().route` 或调整断言超时；以定向实测为准。
+  - 同步检查 `b-foreign-office*` 里其他需要 CDN 的用例（如 FO-01/02/03 等）在 route 存在后不再假红/假绿。
 - [ ] **Step 3: 定向复跑三条 spec 全绿**；commit `fix(e2e): foreign CDN 资产经 Node 侧真实抓取下发，本机基线 4 红转绿`。
 
 ### Task 12: 覆盖矩阵与域文档同步
