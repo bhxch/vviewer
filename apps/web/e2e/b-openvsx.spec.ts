@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { test, expect, type Page } from '@playwright/test';
+import { realReachable, routeRealPrefix } from './realResources';
 import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 
 /**
@@ -16,8 +17,9 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  *   内容的缝隙由 invalidateIcons + 重应用闭合）；颜色主题——同 id 覆盖后
  *   style#vv-code-theme 注入文本刷新（invalidateAppearance 缝）。
  * - OVX-04 超限：30MB+1 vsix 下载后拒绝，错误卡文案可见、不部分入库。
- * - OVX-05 真网冒烟（skipIf offline 探测，仿 CDN-04 cdnReachable 先例）：真拉
- *   One Dark Pro（zhuangtongfa.material-theme）安装成功。
+ * - OVX-05 真网冒烟（迁移：真实字节经 realResources helper 抓取下发，skipIf offline
+ *   探测 + 仅 chromium；本机与 CI 同绿）：真拉 One Dark Pro（zhuangtongfa.material-theme）
+ *   安装成功。
  *
  * mock 装置：page.route 全域拦截 open-vsx.org 请求、按 pathname 分流（元数据/
  * manifest/vsix 三端点，§6.1 形状）；vsix 夹具 jszip Node 侧构造（颜色/图标两
@@ -128,16 +130,6 @@ function treeRowByName(page: Page, name: string): ReturnType<Page['locator']> {
 /** 两处安装行的表单定位（channel: 颜色='颜色主题' / 图标='图标主题'）。 */
 function ovxForm(page: Page, channel: '颜色主题' | '图标主题'): ReturnType<Page['locator']> {
   return page.locator('.vv-settings-ovx').filter({ has: page.getByLabel(`从 Open VSX 安装${channel}`) });
-}
-
-/** Open VSX 连通探测（OVX-05 skipIf offline 判据；API request 不走页面 route/SW）。 */
-async function ovxReachable(page: Page): Promise<boolean> {
-  try {
-    const res = await page.request.get(`${OVX}/api/zhuangtongfa/material-theme`, { timeout: 5000 });
-    return res.ok();
-  } catch {
-    return false;
-  }
 }
 
 test.describe('b-openvsx Open VSX 安装与更新通道（SW block，CDN-02 备案同款）', () => {
@@ -322,11 +314,19 @@ test.describe('b-openvsx Open VSX 安装与更新通道（SW block，CDN-02 备�
     await expect(page.locator('.vv-settings-theme', { hasText: 'OVX Mini' })).toHaveCount(0);
   });
 
-  test('OVX-05：真网冒烟——真拉 One Dark Pro 安装成功（skipIf offline）', async ({ page }) => {
+  test('OVX-05：真网冒烟——真拉 One Dark Pro 安装成功（skipIf offline）', async ({
+    page
+  }, testInfo) => {
     test.setTimeout(180_000);
-    if (!(await ovxReachable(page))) {
+    testInfo.skip(
+      testInfo.project.name !== 'chromium',
+      '真实 Open VSX 资源用例仅 chromium project 执行（与视口无关，避免双 project 重复抓取）'
+    );
+    if (!(await realReachable('https://open-vsx.org/api/zhuangtongfa/material-theme', 8000))) {
       test.skip(true, '离线环境：OVX-05 依赖真网 open-vsx.org（CDN-04 cdnReachable 先例同策略）');
     }
+    // 仅 OVX-05 注册真实字节路由（route 须在 page.goto 前）；OVX-01..04 的 mock 路由不受影响
+    await routeRealPrefix(page, 'https://open-vsx.org/');
     await page.goto('/');
     await openSettings(page);
     await gotoGroup(page, '外观');
