@@ -96,7 +96,7 @@
 | 项 | 值 |
 | --- | --- |
 | 套件 | `apps/web/e2e/b-shell-zen-breakpoints.spec.ts`（playwright `testDir: apps/web/e2e`）；LZ-30 落 `apps/web/e2e/b-layout-zen-deep.spec.ts`（桌面 chromium）、LZ-31 落同文件（窄视口双 project） |
-| project | 双 project 分跑：桌面场景（LZ-16/草稿、/应用、SZB-D1、LZ-17、LZ-21、LZ-22、LZ-24/桌面、/平板、LZ-25、LZ-26、LZ-27、LZ-28、LZ-29）只跑 `chromium`（`testInfo.skip(project !== 'chromium')`）；移动场景（LZ-19、SZB-D2、LZ-23）只跑 `mobile`（375×667，`apps/web/playwright.config.ts` projects 段） |
+| project | 双 project 分跑：桌面场景（LZ-16/草稿、/应用、SZB-D1、LZ-17、LZ-21、LZ-22、LZ-24/桌面、/平板、LZ-25、LZ-26、LZ-27、LZ-28、LZ-29）只跑 `chromium`（`testInfo.skip(project !== 'chromium')`）；移动场景（LZ-19、SZB-D2、LZ-23）只跑 `mobile`（375×667，`apps/web/playwright.config.ts` projects 段）；LZ-31 窄视口（375×667 经 `test.use`）双 project 均跑 |
 | 预览面 | `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`（playwright.config `webServer` 自动拉起，`baseURL=http://127.0.0.1:4173`） |
 | 外网依赖 | **零**。全部用例只读本地注入的目录数据与本地设置，无 CDN / 真网请求，无 `page.route` mock 需求 |
 | SW | 无需 `test.use({ serviceWorkers: 'block' })`：本域不触网，SW 激活与否不影响断言 |

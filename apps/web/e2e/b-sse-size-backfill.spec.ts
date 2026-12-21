@@ -897,7 +897,7 @@ test('STR-FILTER-01: SSE 路径过滤（不命中 tab 不刷新/不回填/不提
     await waitSseReady(page, fake);
 
     // ① 不命中已开 tab 的 changed 帧：refreshPaths 的路径过滤分支
-    //    （tabsModel.svelte.ts:437 `!paths.includes(t.source.path) → continue`）——
+    //    （tabsModel.svelte.ts:448 `!paths.includes(t.source.path) → continue`）——
     //    文件 tab 不 rev++（零业务读/零重渲染）、不进回填通道（无父目录 tree）、
     //    无增长提示。先等 store 级根列举（storeRevisions++ 驱动的树重建）作为
     //    「帧确已送达并被处理」的防空门，否则零读断言可能因帧丢失而恒真。
@@ -952,7 +952,7 @@ test('STR-FILTER-01: SSE 路径过滤（不命中 tab 不刷新/不回填/不提
       .toBe(true);
 
     // ③ 活动目录 tab 的手动刷新：TabBarMenu.manualRefresh 读到 path='' →
-    //    refreshPaths(storeId, []) —— 空 paths 表示「全 store 刷新」（tabsModel.svelte.ts:454
+    //    refreshPaths(storeId, []) —— 空 paths 表示「全 store 刷新」（tabsModel.svelte.ts:448
     //    条件 `paths.length > 0` 不成立 → 同 store 文件 tab 不被过滤，照常回填/自增）。
     //    切到初始目录 tab（connectFakeServer 的 addDirStoreTab，名 = fake.host）。
     const dirTab = tabNamed(page, fake.host);

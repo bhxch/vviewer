@@ -92,9 +92,9 @@
 | --- | --- | --- |
 | 第三个 `refreshPaths` 调用点：direct 挂载 S3/DAV 的 watch | openFlow.svelte.ts:261 | 本域只覆盖 `serverConnect.svelte.ts:88`（SSE 帧）与 `TabBarMenu.svelte:212`（手动刷新）两个入口；direct 通道需 S3/DAV 装置，超出本域装置范围 |
 | ~~`autoRefresh` 关闭时 SSE changed 整条丢弃（不刷新/不回填/不提示）~~ **已闭合（STR-AUTO-01）** | serverConnect.svelte.ts:87 | 见 §2 STR-AUTO-01：关闭期零读/零 tree/零重渲/无提示 + 手动刷新仍有效 + 重开恢复 |
-| ~~`paths` 过滤分支：changed 帧路径与已开 tab 不匹配 → 该 tab 不刷新/不回填/不提示~~ **已闭合（STR-FILTER-01）** | tabsModel.svelte.ts:437 | 见 §2 STR-FILTER-01：unrelated changed 零业务读/零父目录 tree/零重渲/无提示（根列举防空门）+ 命中路径正对照 |
+| ~~`paths` 过滤分支：changed 帧路径与已开 tab 不匹配 → 该 tab 不刷新/不回填/不提示~~ **已闭合（STR-FILTER-01）** | tabsModel.svelte.ts:448 | 见 §2 STR-FILTER-01：unrelated changed 零业务读/零父目录 tree/零重渲/无提示（根列举防空门）+ 命中路径正对照 |
 | ~~手动刷新且活动 tab 是**目录 tab** → `refreshPaths(storeId, [])` → 全 store 刷新 + 多父目录分组回填~~ **已闭合（STR-FILTER-01）** | TabBarMenu.svelte:212 注释 | 见 §2 STR-FILTER-01：目录 tab 手动刷新 → `/api/tree` 请求增加（根列举 + 文件 tab 父目录回填）、`a.bin` 切回 4.0 MB |
-| **跨 1MB 分支边界**：≤1MB 文件经失效域后 `source.size` 被置 undefined，此后即便实体长到 >1MB，该 tab 也不再入 streaming 队列（`size` 判定落空 → 只 rev++）→「失效域吃掉 size 快照后 >1MB 面永久失去回填与增长提示」 | tabsModel.svelte.ts:454 / :462-463 | 本域夹具**刻意让变更前后两端都在同一侧**（不跨 `FULL_LIMIT_BYTES`=1_048_576 边界），故该后果未被本域钉死——属**刻意留白**（跨边界会同时改变失效域/回填域两条分支的判定，混入本域会削弱各场景的分支纯度）；该后果需单列场景（且需澄清「失效域是否应恢复 size 快照」的产品口径）后再补 |
+| **跨 1MB 分支边界**：≤1MB 文件经失效域后 `source.size` 被置 undefined，此后即便实体长到 >1MB，该 tab 也不再入 streaming 队列（`size` 判定落空 → 只 rev++）→「失效域吃掉 size 快照后 >1MB 面永久失去回填与增长提示」 | tabsModel.svelte.ts:460 / :468-469 | 本域夹具**刻意让变更前后两端都在同一侧**（不跨 `FULL_LIMIT_BYTES`=1_048_576 边界），故该后果未被本域钉死——属**刻意留白**（跨边界会同时改变失效域/回填域两条分支的判定，混入本域会削弱各场景的分支纯度）；该后果需单列场景（且需澄清「失效域是否应恢复 size 快照」的产品口径）后再补 |
 
 ## 6. 环境与数据
 

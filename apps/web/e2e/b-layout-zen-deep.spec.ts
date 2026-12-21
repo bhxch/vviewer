@@ -531,7 +531,6 @@ test.describe('zen 移动端补强（mobile project）', () => {
   });
 });
 
-
 // ---------------------------------------------------------------- 窄视口（双 project）
 
 test.describe('窄视口抽屉 × overlay 叠加（LZ-31，双 project）', () => {
