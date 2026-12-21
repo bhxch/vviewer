@@ -758,6 +758,8 @@ test.describe('b-settings-center-deep 设置中心补强', () => {
         [...document.fonts].some((f) => f.family.includes('vv-iconfont-imported:'))
       )
     ).toBe(true);
+    // 正向前置：IDB iconThemes 确有一条记录（后续清除后的空断言非空集恒真）
+    await expect.poll(async () => (await iconThemeKeys(page)).length).toBeGreaterThan(0);
 
     // 存储与数据 → 导入图标主题行（精确名）→ 确认清除
     await openSettings(page);

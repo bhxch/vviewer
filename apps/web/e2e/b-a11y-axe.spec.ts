@@ -306,7 +306,10 @@ test.describe('b-a11y-axe 全页可达性扫描（wcag2a+wcag21a 零违规）', 
   }) => {
     test.setTimeout(120_000);
     // 已扫覆盖：A11Y-04 默认「外观」、A11Y-09 语言与辅助功能、A11Y-10 网络资源、
-    // A11Y-11 Markdown、A11Y-14 关于——差集即以下九组（SETTINGS_GROUP_IDS 十四组全集）
+    // A11Y-11 Markdown、A11Y-14 关于——差集即以下九组。守恒：SETTINGS_GROUP_IDS
+    // 十四组（appearance/languageA11y/fonts/code/diagrams/renderers/markdown/layout/
+    // search/autorefresh/compute/storage/cdn/about）= 已扫 5 + 本用例 9；新增分组时
+    // 须同步本清单或补独立扫描态。
     const remainingGroups = ['字体', '代码视图', '图表', '打开方式', '布局', '搜索与排除', '自动刷新', '计算', '存储与数据'];
     await page.goto('/');
     await waitAppMounted(page);
