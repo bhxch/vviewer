@@ -1,12 +1,12 @@
 # 图标主题与 Open VSX 通道 e2e — 场景（ICON / OVX 两子域）
 
-> 来源：spec `docs/superpowers/specs/2026-10-31-icon-themes-design.md`（§2 数据面 / §3 消费面 / §6 Open VSX 安装与更新通道）+ plan `docs/superpowers/plans/2026-10-31-icon-themes.md`（Task 4 ICON-01..05、Task 5 OVX-01..05）。本文档为该域收册文档：既有 ICON-01..05 与 OVX-01..05 转录现状脚本，ICON-06..09 为测绘差距新增锚（匹配链三面 / 手动 VSIX 导入通道），ICON-10 为导入校验失败面新增锚（theme 校验码译文上屏 + 失败计数）。
+> 来源：spec `docs/superpowers/specs/2026-10-31-icon-themes-design.md`（§2 数据面 / §3 消费面 / §6 Open VSX 安装与更新通道）+ plan `docs/superpowers/plans/2026-10-31-icon-themes.md`（Task 4 ICON-01..05、Task 5 OVX-01..05）。本文档为该域收册文档：既有 ICON-01..05 与 OVX-01..05 转录现状脚本，ICON-06..09 为测绘差距新增锚（匹配链三面 / 手动 VSIX 导入通道），ICON-10 为导入校验失败面新增锚（theme 校验码译文上屏 + 失败计数）。**2026-12-21 补**：OVX-05 迁移为 `realResources` helper 下发真实字节（保留原编号）+ 新增 OVX-06..11 真实插件场景（`b-real-openvsx.spec.ts`，详表见 `real-resources.md` §4）；产品修复 `fonts[].src` 对象形态与 NLS `%key%` 标签解析（commit `1b0ef68b`）。
 
 ## 1. 目的与来源
 
-- **现状 e2e 文件**：`apps/web/e2e/b-icon-themes.spec.ts`（ICON-01..05 + ICON-04 附损坏字体回退）、`apps/web/e2e/b-openvsx.spec.ts`（OVX-01..05，SW block 全 mock + 真网冒烟）。
-- **实现锚**：匹配链 `packages/vviewer-highlight/src/vscodeIcon.ts:345-383`（`matchIconTheme`：fileNames 精确名命中即返回 `:369-370` > fileExtensions 多级后缀枚举 `:370-374`（`fileSuffixes` 最长优先 `:184-190`）> languageIds 反向表 `:375-380`（`EXT_TO_LANGS`，VSCODE_LANG_EXT vendored 表 `:96-105`：typescript → ['.ts','.mts','.cts']）> `_file` 回退 `:383`；查表键 lowercase）；导入管线 `apps/web/src/lib/vsixImport.ts:356-392`（`.json`/`.vsix`/字体分派，`importIconVsixFile` 读 `contributes.iconThemes[].path`）；存储 `apps/web/src/lib/stores/session.ts:50/201`（`source: 'json' | 'vsix'`）；导入 UI `apps/web/src/lib/settings/AppearanceSection.svelte:550-552`（图标主题 file input `accept=".json,.woff,.woff2,.ttf,.otf,.vsix"`）。
-- **校验链锚（ICON-10）**：`packages/vviewer-highlight/src/vscode.ts:83-102`（`validateVscodeTheme` 校验序 name → type → colors；type 白名单 `THEME_TYPES` = dark/light/hc-black/hc-light，非法 type 落 `themeValidateFailure('highlight.theme-type-invalid', { type })`）；码单源 `packages/vviewer-highlight/src/errors.ts:36`；消费面 `apps/web/src/lib/vsixImport.ts:141`（`errors.push(\`${displayName}: ${codedTextOf(v.reason, v.params)}\`)`——文件名前缀 + 码译文）；求值 helper `apps/web/src/lib/codedErrors.ts:36-43`（按 `errors.<code>` 键查当下 locale 目录，键缺回落码本体）；目录值 `apps/web/src/lib/i18n/catalogs/zh-CN/errors.ts:341`（type 校验译文）与 `settings.ts:129`（计数文案）；呈现面 `apps/web/src/lib/settings/AppearanceSection.svelte:159-167`（`importErrors` / `importNote` 写入）与 `:479-483`（`.vv-settings-note` 可见文本 = 计数文案；**失败清单只落 `title` tooltip 载体**，非可见文本）。
+- **现状 e2e 文件**：`apps/web/e2e/b-icon-themes.spec.ts`（ICON-01..05 + ICON-04 附损坏字体回退 + ICON-06..10）、`apps/web/e2e/b-openvsx.spec.ts`（OVX-01..04 全 mock + OVX-05 真网经 helper 下发、chromium-only）、`apps/web/e2e/b-real-openvsx.spec.ts`（OVX-06..11 真实插件，SW block + 离线探测 skip + chromium-only）。
+- **实现锚**：匹配链 `packages/vviewer-highlight/src/vscodeIcon.ts:392-421`（`matchIconTheme`：fileNames 精确名命中即返回 `:406-407` > fileExtensions 多级后缀枚举 `:408-411`（`fileSuffixes` 最长优先 `:187-193`）> languageIds 反向表 `:412-419`（`EXT_TO_LANGS`，VSCODE_LANG_EXT vendored 表 `:169-181`：typescript → ['.ts','.mts','.cts']）> `_file` 回退 `:420`；查表键 lowercase；字体源归一见 `srcPathOf` `:220` / `sanitizeFonts` `:234`）；导入管线 `apps/web/src/lib/vsixImport.ts:356-...`（`.json`/`.vsix`/字体分派，`importIconVsixFile` 读 `contributes.iconThemes[].path`；NLS 标签 `resolveNlsLabel` `:85`、`readVsixContributions` `:110`、校验失败清单消费 `:166`）；存储 `apps/web/src/lib/stores/session.ts:50/201`（`source: 'json' | 'vsix'`）；导入 UI `apps/web/src/lib/settings/AppearanceSection.svelte:550-552`（图标主题 file input `accept=".json,.woff,.woff2,.ttf,.otf,.vsix"`）。
+- **校验链锚（ICON-10）**：`packages/vviewer-highlight/src/vscode.ts:83-102`（`validateVscodeTheme` 校验序 name → type → colors；type 白名单 `THEME_TYPES` = dark/light/hc-black/hc-light，非法 type 落 `themeValidateFailure('highlight.theme-type-invalid', { type })`）；码单源 `packages/vviewer-highlight/src/errors.ts:36`；消费面 `apps/web/src/lib/vsixImport.ts:166`（`errors.push(\`${displayName}: ${codedTextOf(v.reason, v.params)}\`)`——文件名前缀 + 码译文）；求值 helper `apps/web/src/lib/codedErrors.ts:36-43`（按 `errors.<code>` 键查当下 locale 目录，键缺回落码本体）；目录值 `apps/web/src/lib/i18n/catalogs/zh-CN/errors.ts:341`（type 校验译文）与 `settings.ts:129`（计数文案）；呈现面 `apps/web/src/lib/settings/AppearanceSection.svelte:159-167`（`importErrors` / `importNote` 写入）与 `:479-483`（`.vv-settings-note` 可见文本 = 计数文案；**失败清单只落 `title` tooltip 载体**，非可见文本）。
 - **测绘差距**（本文档新增面）：现 ICON-01..05 只覆盖 seti 预置/scopes/导入 json 通道/零位移，**匹配链内部优先级零 e2e 锚**（fileNames 压扩展名、languageIds 反向表、多级后缀——均为单测面）；**手动 file input 直导 .vsix 通道零锚**（ICON-04 只锚 json+字体同批，OVX-01 只锚网络 mock 路 vsix）。
 
 ## 2. 场景清单
@@ -26,12 +26,26 @@
 
 | 编号 | 前置条件 | 步骤 | 期望 |
 | --- | --- | --- | --- |
-| ICON-06 | Mini 夹具变体：`iconDefinitions { x: charX, y: charY }` + `fileNames { 'app.ts': 'x' }` + `fileExtensions { ts: 'y' }`（两字形不同码点）；注入含 `app.ts` 目录 | 选主题应用 → 读 `app.ts` 树行 `.vv-file-icon` 字形 | 命中 **x**（精确名压过扩展名）：fileNames 全名精确命中即短路返回（`vscodeIcon.ts:369-370` 在后缀枚举之前）——`.vv-file-icon` toHaveText charX，非 fileExtensions 的 charY |
+| ICON-06 | Mini 夹具变体：`iconDefinitions { x: charX, y: charY }` + `fileNames { 'app.ts': 'x' }` + `fileExtensions { ts: 'y' }`（两字形不同码点）；注入含 `app.ts` 目录 | 选主题应用 → 读 `app.ts` 树行 `.vv-file-icon` 字形 | 命中 **x**（精确名压过扩展名）：fileNames 全名精确命中即短路返回（`vscodeIcon.ts:406-407` 在后缀枚举之前）——`.vv-file-icon` toHaveText charX，非 fileExtensions 的 charY |
 | ICON-07/lang | Mini 夹具变体：`iconDefinitions { t: charT }` + `languageIds { typescript: 't' }`（无 fileExtensions）；注入 `app.ts` | 选主题应用 → 读树行字形 | 树行命中 t（`.vv-file-icon` toHaveText charT）：反向表匹配输入 = 文件名扩展名本身（`.ts` → `EXT_TO_LANGS` → 'typescript'，`vscodeIcon.ts:375-380`），零 detect 依赖。机制注：树是默认唯一开启作用域、文件未打开时 detect 链不参与——「四作用域一致生效」由该零 detect 依赖直接推得，作用域开关显隐面归 ICON-02/03 既有锚，本行不逐作用域重复布点 |
-| ICON-07/表外 | 同夹具追加 `languageIds { zig: 'z' }`；注入 `code.zig` | 读 `code.zig` 树行 | 表外 id 静默零渲染：`.vv-file-icon` 计数 0 且无 `_file` 回退时不渲染元素（反向表层 `vscodeIcon.ts:375-381` 落空后 `:383` 尾回退 null）、零位移（ICON-05 同锚）、无报错无 console error |
+| ICON-07/表外 | 同夹具追加 `languageIds { zig: 'z' }`；注入 `code.zig` | 读 `code.zig` 树行 | 表外 id 静默零渲染：`.vv-file-icon` 计数 0 且无 `_file` 回退时不渲染元素（反向表层 `vscodeIcon.ts:412-420` 落空后 `:420` 尾回退 null）、零位移（ICON-05 同锚）、无报错无 console error |
 | ICON-08 | Mini 夹具变体：`iconDefinitions { dt: charDT, ts: charTS }` + `fileExtensions { 'd.ts': 'dt', ts: 'ts' }`；注入 `a.d.ts` 与 `b.ts` | 选主题应用 → 分别读两行字形 | `a.d.ts` 命中 **charDT**：多级扩展名全后缀尝试最长优先（`fileSuffixes('a.d.ts')` = ['d.ts','ts']，`:184-190`；先试 `.d.ts` 再 `.ts`）——专属字形非单级 `.ts` 字形；`b.ts` 对照命中 charTS（单级路径不回归） |
 | ICON-09 | jszip Node 侧构造含 `contributes.iconThemes[].path` + 字体的小 vsix 夹具（`b-openvsx.spec.ts:35-52` iconVsix 同构） | 图标主题导入区 file input `setInputFiles([xxx.vsix])`（`AppearanceSection.svelte:550-552` accept 含 .vsix）→ 选新主题应用 → 读树字形与已导入列表 | 导入生效：`.vv-settings-note`「已导入 1 个图标主题」、select label 带「（vsix）」后缀（source 投影，OVX-01 `:171` 同锚）、树行字形在场；记录 `source='vsix'`（`session.ts:50`）——与 OVX-01 网络路产物同型（同一 `importIconVsixFile` 内核），区别仅在 vsix 由本机 file input 直供 |
 | ICON-10 | 颜色主题 JSON 内存构造（`{name:'Neon', type:'neon', colors:{'editor.background':'#101010'}}`：合法 JSON / 合法 name / 合法 colors，仅 type 越出白名单，保证失败点唯一落在 type 校验）；文件名字面量 `neon.json` 决定失败清单的 `displayName` 前缀；零字体依赖（不进字体分支） | 设置中心「外观」组 → 颜色主题 file input（`accept=".json,.vsix"`，`AppearanceSection.svelte:460`）`setInputFiles([neon.json])` | 导入校验失败面四件：① 失败计数「已导入 0 个，失败 1 个」逐字节在 `.vv-settings-note` 可见文本（`settings.appearance.importedPartial`）；② 失败清单落 note 的 `title` tooltip 载体 = `neon.json: type 须为 dark/light/hc-black/hc-light，收到 neon`（`errors.highlight.theme-type-invalid` 的 zh 译文，`codedTextOf` 按码求值）；③ 裸码 `highlight.theme-type-invalid` 不上屏（标题与可见文本皆无）；④ 失败主题未入库（导入列表零行——计数 0 的旁证面） |
+
+### 2.3 真实插件面（OVX-05 迁移 + OVX-06..11，2026-12-21）
+
+脚本 `apps/web/e2e/b-real-openvsx.spec.ts`（OVX-06..11）与 `apps/web/e2e/b-openvsx.spec.ts`（OVX-05 迁移）。公共口径：`test.use({ serviceWorkers: 'block' })`；`realReachable('https://open-vsx.org/api/zhuangtongfa/material-theme', 8000)` 离线 skip；`routeRealPrefix(page, 'https://open-vsx.org/')` 在 `page.goto` 前注册；仅 chromium project；真实字节运行期抓取、不提交二进制（完整场景表与 URL 表见 `real-resources.md` §4/§5）。
+
+| 编号 | 落点 | 锚要 |
+| --- | --- | --- |
+| OVX-05（迁移） | `b-openvsx.spec.ts:317` | 保留原编号与原断言（真拉 One Dark Pro 安装成功 + 列表行）；探测换 `realReachable`、路由 `routeRealPrefix` 下发真实字节、chromium-only；OVX-01..04 mock 不受影响 |
+| OVX-06 | `b-real-openvsx.spec.ts:117` | 标识形态安装 `zhuangtongfa.material-theme` → note「已从 Open VSX 安装 5 个主题」、无错误 title；行 pill 对拍线上 `<live>`；选 One Dark Pro（暗）应用 → `--ui-bg: #282c34;` + body 背景 `rgb(40, 44, 52)` |
+| OVX-07 | `:156` | `vscode.vscode-theme-seti` 真实图标主题（对象型 `src` + `%themeLabel%` NLS）→ option `Seti (Visual Studio Code)（vsix）` 且 `%themeLabel%` 零命中；树行单字符 glyph、`vv-iconfont-imported:` face loaded、computed family 含前缀；reload 后仍渲染；删除后回 none |
+| OVX-08 | `:216` | `file-icons.file-icons` 多字体图标主题 → 2 主题入库；选 `File Icons（vsix）` → `.vv-file-icon` 非空；`vv-iconfont-imported:` 前缀 face ≥2 且至少一个 loaded；computed family 多字族形态 |
+| OVX-09 | `:251` | 固定 `@3.20.6` 安装 → 检查更新读线上最新 → 更新 → 1 行 pill 刷 live / 4 行仍 3.20.6、引用 value 不变、应用仍注入 `--ui-bg: #282c34;` |
+| OVX-10 | `:311` | `esbenp.prettier-vscode` 非主题扩展 → 预检拒绝（note「该扩展不含主题」）、`.vsix` 请求计数 0、零主题行 |
+| OVX-11 | `:330` | 页面 URL `https://open-vsx.org/extension/zhuangtongfa/material-theme` 安装成功（5 主题）；不存在标识 `no-such-publisher.no-such-ext-xyz` 真实 HTTP 404 错误面（不崩、不落库） |
 
 ## 3. 验收行为
 
@@ -48,4 +62,4 @@
 - **字体字节**：夹具 woff 复用 vendor `packages/vviewer-highlight/assets/vscode-icons/seti/seti.woff`（ICON-04/ OVX-01 同源先例）；ICON-09 vsix 夹具的字体项同源打包。
 - **前置**：`node tools/fetch-e2e-corpus.mjs`（幂等）+ `pnpm --filter web build:e2e`（H11 铁律：产品代码改动后必须重建）。
 - **移动端形态**：树行断言前 `openDrawerIfNarrow` 适配（ICON-04 展开流程先例）；设置面板断言与视口无关（居中面板双 project 同参）。
-- **真网项**：本域新增锚全离线（mock/file input，零网络依赖）；OVX-05 真网冒烟既有 skipIf offline 口径不变（`b-openvsx.spec.ts:319-322`，`ovxReachable` 5s 探测）。
+- **真网项**：ICON-* 与 OVX-01..04 全离线（mock / file input，零网络依赖）；OVX-05 与 OVX-06..11 为真网项（运行期经 `realResources` helper 抓取真实字节、`page.route` 下发）：OVX-05 保留原编号迁移为 `realReachable` 探测 + `routeRealPrefix` + chromium-only；OVX-06..11 离线 skip + 404 不 skip（OVX-11 显式断言真实 404 错误面）。

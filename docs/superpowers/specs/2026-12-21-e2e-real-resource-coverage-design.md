@@ -31,15 +31,28 @@
   真网软锚（CDN-01/04、DSV-04/06、WTS-01、OVX-05、SWR-ROUTE-05/06/08/09/10、
   GRF 真网锚）在离线判定下 skip ＋ 设计性 `test.fixme`（SHELL-07 FS Access 原生
   选择器、PWA-06/2 触摸惯性、BUG-37 yaml CI 敏感）。
-- 既有测试里已发现的两处**真实世界缺陷**（详见 §4.7，均待修复）：
+- 既有测试里已发现的两处**真实世界缺陷**（详见 §4.7；均已修复并带回归锚）：
   1. `FONT_PRESETS` 四个 single 型字体（JetBrains Mono / Fira Code / Iosevka /
      Inter）的 jsdelivr + unpkg URL 均为 404（版本段写法少了 `@`）；既有测试
-     用 mock 源按同一错误 URL 拦截，掩盖了缺陷。
+     用 mock 源按同一错误 URL 拦截，掩盖了缺陷。修复：commit `6eb06295`。
   2. 真实 VS Code 图标主题（`vscode.vscode-theme-seti`、`file-icons.file-icons`）
      的 `fonts[].src` 是官方对象形态 `[{ path, format }]`，而
      `vscodeIcon.ts` 只认字符串形态 → 字体被丢弃、字形不渲染（`file-icons`
      因 `fontId` 引用悬空则整包拒绝）；`contributes.iconThemes[].label` 的
-     `%themeLabel%` NLS 占位符也未解析。
+     `%themeLabel%` NLS 占位符也未解析。修复：commit `1b0ef68b`。
+- **基线 4 failed 处置（2026-12-21 Task 11，commit `67c71799`）**：3 个 foreign 相关
+  spec 的 CDN 资产改经 Node 侧 `routeRealPrefix` 抓取下发（`test.use({ serviceWorkers:
+  'block' })` + 离线探测 skip 不掩盖 404）；定向门禁 `t11` 三 spec 合计
+  **55 passed / 0 failed / 39 skipped**，FO-04 由 45s 超时红转 8.0s 绿；本机基线
+  4 failed → 全绿，基线结论由「环境限制」转为「已收口」。
+- **本批新增场景规模**：新增 **39 个 test 函数**——真实资源域 22 个（FNT-21..26 6、
+  OVX-06..11 6、TSS-01..05 5、RRL-01..04 4、COMBO-01 1；均 chromium-only、mobile
+  project 设计性跳过、离线/限流 skip）+ 既有域 17 个（ENC-03..05、STR-AUTO-01、
+  STR-WATCH-01、GIT-13、LZ-30（chromium-only）、PWA-10..12、A11Y-15、SC-29/30、
+  THEME-08、I18N-24、EXP-COMB-01、MD-18；除 LZ-30 外双 project 同参）；另 OVX-05
+  迁移（保留原编号，不计新增）与 I18N-22 域文档补录（测试既有）。定向门禁实测（各
+  Task 报告）：t3 6 passed/6 skipped；t4 6/6 + OVX-05 回归 9/1；t5 5/5；t6 4/4；t7 1/1；
+  t8 52/0/0；t9 78/0/8；t10a 121/0/3；t11 55/0/39。
 
 ## 3. 方案比较与选定
 
@@ -82,8 +95,11 @@
   `content-encoding`/`content-length`/`transfer-encoding`/`connection` 等逐跳头——
   APIRequestContext 返回已解压 body）。上游失败时 `fulfill(502)` 让 UI 断言给出
   可见错误。返回命中日志数组供因果断言。
-- `routeRealMap(page, prefix, resolver)`：同一前缀下按 URL 取真实字节（字体 CSS 相对
-  引用的 `@import`/woff2 切片、OpenVSX 多端点、CDN 语法包文件）。
+- 不实现 `routeRealMap`（原拟名）：所有消费面（字体 CSS 前缀 + `@import` + 切片、
+  OpenVSX 多端点、CDN 语法包 manifest/wasm）均由 `routeRealPrefix` / `routeReal`
+  前缀匹配覆盖，按 URL 动态解析无需额外抽象。
+- `clearRealCache(url?)`：清空模块级缓存；传 `url` 时仅失效该
+  URL（TSS/RRL 对 429/503/瞬时错误的清缓存重试只清当前条目，避免丢掉已预热缓存）。
 - 约定：用到 `page.route` 拦截外部资源的 spec 一律 `test.use({ serviceWorkers:
   'block' })`；真实资源用例「仅 chromium project」执行避免双 project 重复抓取
   （`testInfo.project.name !== 'chromium'` skip，WTS-01 先例）；离线/不可达
@@ -109,7 +125,8 @@
 - OVX-10 真实非主题扩展（`esbenp.prettier-vscode`）→ 预检拒绝，零 `.vsix` 请求。
 - OVX-11 真实输入形态覆盖：页面 URL 形态安装真实主题 + 不存在的扩展返回真实
   HTTP 404 错误面（不崩、不落库）。
-- OVX-12（迁移）既有 OVX-05 真网冒烟改为 helper 下发，本机可跑（真实字节不变）。
+- **OVX-05（迁移，不另起 OVX-12）**：既有 OVX-05 真网冒烟保留原编号与原断言，改为 `realReachable` 探测 + `routeRealPrefix` 下发真实字节 + chromium-only，本机可跑（真实字节不变）。
+- 真实图标主题只用**字体形态**扩展：`vscode.vscode-theme-seti`（单字体 + `%themeLabel%` NLS）与 `file-icons.file-icons`（多字体 `fontId`）；PKief 等 SVG 形态图标主题仍按 §6 非目标排除。
 
 ### 4.3 真实字体生效（`b-real-fonts.spec.ts`，FNT-21..）
 
@@ -128,85 +145,117 @@
   link 载入 `loadState=ready` 徽标、`document.fonts` 出现对应族、应用 UI 字体槽后
   中文样张 canvas 宽度与回退字体不等（真实中国字形生效）。
 - FNT-24 真实字节上传通道（Node 取回的 woff2 经 `setInputFiles` 上送）→ 生效三证。
-- FNT-25 真实字体来源健康检查：逐条 `fetchReal` 7 个预设的全部 14 个源 URL，
+- FNT-25 真实字体来源健康检查：逐条 `fetchReal` 7 个预设的全部 17 个源 URL（css 型 3×3 + single 型 4×2），
   断言 2xx 且 content-type 为字体/CSS（把「源 URL 漂移」变成确定性红灯，覆盖
   jsdelivr / unpkg / npmmirror 三源）。
 - FNT-26 真实字体 × 代码字号 × 行高 × reload 组合（字号 16 + 行高 24 + 真实字体
   computed/宽度 + 行点击映射不错位）。
 
-### 4.4 tree-sitter 冒烟（`b-real-tree-sitter.spec.ts`，TSS-01..）
+### 4.4 tree-sitter 冒烟（`b-real-tree-sitter.spec.ts`，TSS-01..05，as-built）
 
-真实源码：`raw.githubusercontent.com` 固定 tag 的文件（Rust/TS/Python/Java/Go/C/
-C++/Bash/HTML/CSS/JSON/YAML/OCaml 等），经 helper 抓取后注入。
+真实源码：`raw.githubusercontent.com` 固定 tag/commit 文件，经 helper 抓取后在页面内以
+File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 skip（404 红）。
 
-- TSS-01 CI 11 语核心矩阵（javascript/typescript/bash/html/css/json/python/rust/
-  java/yaml/ocaml 中分批）：逐语言断言状态栏 `高亮: tree-sitter`、存在 `ts-*`
-  span、`hljs-*` 为 0、无错误卡、内容行数与源一致。
-- TSS-02 本地扩展语言矩阵（c/cpp/go/vue 等，按当前盘面 manifest 有无 grammar
-  决定 skip）：真实源码 tree-sitter 生效（含 scanner 语法）。
-- TSS-03 真实 CDN 语法包端到端：设置 custom grammar CDN 指向已发布 npm 包
-  `https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p3/grammars/`，
-  路由改同源 manifest 移除 `java`；打开真实 Java 源码 → CDN 层真实 manifest +
-  `java.wasm` 命中、tree-sitter 生效、无 hljs 兜底（替换既有全 mock 的 GRF/CDPX）。
-- TSS-04 真实源码 × 大纲 × 文件内搜索组合：真实 Rust/Go 源码 → tree-sitter 生效，
-  右栏大纲出现结构条目，`/` 搜索命中词跳转后 ts-* 仍完整、行号一致。
-- TSS-05 真实运行时直链：`web-tree-sitter.wasm` 从真实 jsdelivr 抓取（helper
-  内校验 wasm 魔数 `0061736d`）并由 route 下发初始化解码链（补 WTS-01 仅探测 URL
-  不实际启动的缺口）。
+- **TSS-01** CI 11 语矩阵 A：rust / typescript / python / java / javascript（各 1 真实
+  源文件）逐语言断言首行与源逐字符一致、`ts-*` 可见、状态栏 `高亮: tree-sitter`、
+  `语言: <lang>`、`行: <源行数>`、`hljs-*` = 0、无错误卡。
+- **TSS-02** CI 11 语矩阵 B：bash / html / css / json / ocaml 同断言集。html 经状态栏
+  「打开方式」显式切「代码/文本」渲染器后断言（默认 HTML 预览不暴露 code 引擎/状态栏）；
+  **yaml 排除**（BUG-37 CI 敏感 fixme 先例）。
+- **TSS-03** 本地扩展语言矩阵：go / c / cpp 按同源 `/grammars/manifest.json` 有无条目
+  过滤，无 `go`（CI 11 语集）整例 skip；本地全量盘面覆盖。
+- **TSS-04** 真实 CDN 语法包端到端：预检已发布 npm 子包
+  `https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p3/grammars/` 的 manifest
+  含 `java.wasm` 与 wasm 魔数；同源 manifest 删 `java` 后以 4173 端口谓词 route 下发；
+  设置 custom grammar CDN 指 p3 前缀 → 打开真实 Java 源码 → p3 manifest 与 `java.wasm`
+  hits 命中、tree-sitter 生效、无 hljs 兜底。**原设想的「大纲×搜索组合」未实现**（TSS
+  编号保留 5 条，大纲/搜索组合在覆盖矩阵记为 partial 残余）。
+- **TSS-05** 运行时 wasm 与上游一致：源码正则读 `DEFAULT_RUNTIME_DIR`（`@0.27/`）与
+  `RUNTIME_WASM_FILE`；默认直链真网 200 + wasm 魔数 `0061736d`；pnpm-lock 解析
+  `packages/vviewer-highlight → web-tree-sitter` 实装精确版本（`0.27.3`），抓精确版本
+  URL 字节并与仓内 runtime wasm（消费面候选：`apps/web/static` → `.svelte-kit/output/client`
+  → `apps/web/build`）做 sha256 相同断言（`b64cf74c…cdcd658`）。
 
-### 4.5 真实媒体 / URL 源（`b-real-resources.spec.ts`，RRL-01..）
+### 4.5 真实媒体 / URL 源（`b-real-resources.spec.ts`，RRL-01..04，as-built）
 
-- RRL-01 真实 PNG（raw.githubusercontent 公开图）+ 真实 1 页 PDF（W3C dummy.pdf）
-  经「打开 URL」源打开：图片 naturalWidth>0、PDF canvas 就位、零错误卡、无
-  Content-Type 依赖（raw 返回 octet-stream 时按签名/扩展名派发）。
-- RRL-02 真实 DOCX/XLSX/PPTX/ZIP 经 URL 源打开：各落对应渲染容器，无错误卡。
-- RRL-03 真实 markdown 外部图片：外链真实 PNG（经「允许外部图片」档 + route 真实
-  字节）→ 图片自然尺寸就位、零外链拦截错误；禁止档对照为占位。
-- RRL-04 真实源码经 URL 源打开（text/plain octet-stream）：识别语言并高亮，内容
-  与源字节一致（校验长度/首尾行）。
+- **RRL-01** 真实 PNG（`github/explore/main/topics/rust/rust.png`，12746B）+ 真实 1 页
+  PDF（W3C `dummy.pdf`，13264B）经融合菜单「打开 → 粘贴 URL」源打开：图片
+  `naturalWidth > 0`、PDF canvas 首屏就位、零错误卡、hits 命中各自 URL。
+- **RRL-02** 真实 DOCX / XLSX / PPTX / ZIP 经 URL 源打开：打开前先在设置中心「打开方式」
+  组把三格式**默认渲染器设为内建简化视图**（避开 foreign 桥 CDN 资产依赖）→
+  `.vv-docx` / `.vv-xlsx` / `.vv-pptx` / `.vv-archive`（条目树含 `hello.txt`）各就位、
+  四 URL hits 命中、零错误卡。
+- **RRL-03** 真实 markdown 外链图片：**默认 manual 档**初始占位「加载图片」+ 零真实请求
+  → 点击放行后 `img[src=PNG_URL]` 自然尺寸 `naturalWidth > 0`、占位清零、hits 命中、
+  零错误卡（未另设 blocked 档对照，manual 占位本身即对照）。
+- **RRL-04** 真实 C 源码（Linux v6.10 `kernel/fork.c`，86171B）经 URL 源打开：首行
+  逐字符一致、状态栏 `语言: c` 与源行数、高亮 span（`ts-*` 或 `hljs-*`，按盘面拓扑
+  安全）> 0、首屏含 `/*` 与 `#include`、零错误卡、hits 命中。
 
-### 4.6 组合场景与功能点缺口补强
+### 4.6 组合场景与功能点缺口补强（as-built）
 
 依据六簇测绘（`docs/e2e/coverage-matrix.md` §3 组合矩阵）落地：
 
-| 编号 | 落点 | 组合/缺口 | 核心断言 |
+| 编号 | 落点 | 组合/缺口 | 核心断言（as-built） |
 |---|---|---|---|
-| COMBO-01 | `b-real-combos.spec.ts` | 真实 OpenVSX 颜色主题 × 真实字体 × 真实源码 tree-sitter × 字号 | token 颜色随真实主题变化、字体宽/族生效、ts-* 完整、行高随字号 |
-| LZ-30 | `b-layout-zen-deep.spec.ts` | zen × 全局搜索 / 文件内搜索 / 灯箱 / 导出面板 | 逐层 Esc 只关浮层不退 zen；退出后状态复原 |
-| STR-AUTO-01 | `b-sse-size-backfill.spec.ts` | autoRefresh 运行期关闭/打开 × SSE changed × 手动刷新 | 关闭期不重渲不回填；手动刷新仍有效；重开恢复 |
-| STR-WATCH-01 | 同上 | watch-error 状态栏正向提示 + 重连复位 | 提示出现、连接恢复后消失 |
-| ENC-03 | `b-encoding-detect.spec.ts` | UTF-16BE / UTF-32BE / UTF-8 BOM + GB18030 精确矩阵 | 编码行正确、解码无乱码、搜索命中 |
-| PWA-10 | `fix-pwa.spec.ts` | manifest / theme-color / 图标运行期契约 | 4 图标 200 + PNG 魔数、display/mode 在场 |
-| PWA-11 | `fix-pwa.spec.ts` | 离线深链 + `/api/*` 不入缓存 | 离线导航仍出壳、缓存无 /api 条目 |
-| GIT-13 | `b-git-panel.spec.ts` | worktree `.git` 文件形态 | 树内 `.git` 文件且 gitdir 收敛子树内 → Git 段出现 |
-| TSL-01 | `b-real-combos.spec.ts` | tree-sitter × 大纲 × 搜索（见 TSS-04） | 见 TSS-04 |
+| COMBO-01 | `b-real-combos.spec.ts` | 真实 OpenVSX 颜色主题 × 真实字体 × 真实 Rust 源码 tree-sitter × 字号 18（两段独立 apply） | One Dark Pro `--ui-bg: #282c34` / `--vv-ts-keyword: #c678dd` 计算色变化；RealMono faces loaded/check + canvas 宽度差 + computed 首项；`ts-*`/`.ts-keyword` 保持、`hljs-*` = 0；字号 18 → line-height 27px / 行盒 27；首屏行体快照不变 |
+| LZ-30 | `b-layout-zen-deep.spec.ts` | zen × 全局搜索 / 文件内搜索 / 灯箱（**导出面板为 MetaPanel in-flow 非浮层，不纳入**） | 逐层 Esc 只关浮层不退 zen；无浮层 Esc 退 zen 且双栏/tab 栏/内容复原；灯箱 `#md-lightbox-overlay` 入册 `OVERLAY_SELECTOR`（fix `a69c0b3c`） |
+| STR-AUTO-01 | `b-sse-size-backfill.spec.ts` | autoRefresh 运行期关闭/打开 × SSE changed × 手动刷新 | 关闭期零业务读/零 tree/零重渲/无提示；手动刷新仍拉父目录+回填 3.0 MB+重渲+增长提示；重开恢复 SSE 4.0 MB |
+| STR-WATCH-01 | 同上 | watch-error 状态栏「自动刷新不可用」+ 重连复位 | 提示出现、旧 SSE 关闭且 1.2s 无自动重连；reload 会话恢复重连后提示消失 + 新 SSE 挂连 |
+| ENC-03..05 | `b-encoding-detect.spec.ts` | BOM 矩阵补全：UTF-16BE / UTF-32BE / UTF-8 BOM+中文+搜索 | 编码行 `utf-16be`/`utf-32be`/`utf-8`、定长解码正确、UTF-8 BOM 首字符无 U+FEFF、`/` 搜索 1/1 |
+| PWA-10 | `fix-pwa.spec.ts` | manifest / theme-color / 图标运行期契约 | manifest display standalone/start_url/scope/icons≥4 含 maskable、逐图标 200+PNG 魔数、theme-color 亮暗双条 |
+| PWA-11 | `fix-pwa.spec.ts` | 离线深链 + `/api/*` 不入缓存 | 离线深链出应用壳（非 chrome-error）、全缓存无 `/api/*` 条目；reroute base 感知修复 `9d60182f`+`faef7430` |
+| PWA-12 | `fix-pwa.spec.ts` | precache 运行期完整性与 20MiB 预算 | workbox-precache 逐条可取回、总量 ≤20MiB、index.html 恰 1、条目非空 |
+| GIT-13 | `b-git-panel.spec.ts` | worktree `.git` 文件形态（**保守负例**） | 真实 `git worktree` 的 `.git` 文件 gitdir 指向主仓子树外 → 保守判不可用无 Git 段/零错误卡；主仓 `repo1/a.txt` 目录形态正对照可用；正值 `.git` 文件（gitdir 收敛子树内）由 `gitProbe.test.ts` 单测覆盖 |
+| SC-29 | `b-settings-center-deep.spec.ts` | 存储第八分类「导入图标主题」清除 + 引用回落 | 导入 json+woff 图标主题应用 → 清除确认「回落「无」」→ IDB 空 / 槽 none / 树图标消失 caret 回归 / 字体 face 注销 / 重开面板读回 none |
+| SC-30 | `b-settings-center-deep.spec.ts` | 设置中心左导航键盘 | ArrowDown/ArrowUp 切组含首尾循环、视图随组切换、Esc 关闭后焦点回面板外 connected `.vv-viewer-host` |
+| THEME-08 | `b-theme-system.spec.ts` | 外观页删除已导入颜色主题 + 槽引用回落 | 导入 #123456 主题选亮色槽应用 → 删除确认 → 槽回 default / IDB 0 / 注入回 onelight → reload 仍持久无死引用 |
+| I18N-24 | `b-i18n-locale.spec.ts` | en 动态字体/OpenVSX 404 错误面 | 字体 404 错误行与 OVX 404 note（含 title）显示面+属性面零汉字、无 `errors.*` 裸码 |
+| EXP-COMB-01 | `b-md-export.spec.ts` | 导出 × 自定义字体变量 + 代码字号 16 | HTML 与 PDF srcdoc 均含 `--vv-code-font` 指向 ExportFont 与 `--vv-code-font-size: 16px`、`@page A4`、无交互壳 |
+| MD-18 | `b-markdown-html-docs-pipeline.spec.ts` | >20MB Markdown 降级 | 降级卡 detail 含 20MB、纯文本源码可见、无导出句柄、无 `.vv-markdown`、恰一错误卡 |
+| A11Y-15 | `b-a11y-axe.spec.ts` | 设置中心剩余九组 axe 扫描 | 九组 + 既有五组 = 十四组全覆盖，wcag2a+wcag21a 零违规；修复字体按钮 label-content-name-mismatch `bf4bf7a4` |
 
-### 4.7 已定位缺陷与修复
+### 4.7 已定位缺陷与修复（均已修复并带回归锚）
 
-1. **字体预设 single 型 URL 404**（`apps/web/src/lib/fontPresets.ts`）
+1. **字体预设 single 型 URL 404**（`apps/web/src/lib/fontPresets.ts`）——修复 `6eb06295`
    - 现状：`fontsourceSingle` 生成 `https://cdn.jsdelivr.net/npm/@fontsource/x/5.3.0/files/…`
      与 unpkg 同形，实际 404；正确为 `…/@fontsource/x@5.3.0/files/…`。
    - 修复：URL 构造改 `@${ver}`；`fontPresets.test.ts` 收紧断言（single 型 URL
      必须含 `@\d+\.\d+\.\d+/`；删除 `|\/` 兜底）；同步 `b-fonts-preset-sources.spec.ts`
      顶部常量镜像；新增 FNT-25 真网健康锚与 FNT-22 真实预设 e2e。
-2. **图标主题 fonts[].src 对象形态不支持**（`packages/vviewer-highlight/src/vscodeIcon.ts`）
+2. **图标主题 fonts[].src 对象形态不支持**（`packages/vviewer-highlight/src/vscodeIcon.ts`）——修复 `1b0ef68b`
    - 现状：`sanitizeFonts` 只接受字符串 src；VS Code 官方主题标准为
      `[{ path, format }]`（真实 seti / file-icons 均如此）→ 字体丢失、字形不渲染、
      fontId 悬空整主题被拒。
    - 修复：`src` 元素支持字符串与 `{ path, format? }` 对象（`path` 仍过
      `isRelativeFontSrc` 白名单），格式沿既有 `format` 字段；单测补对象形态与
      fontId 保留；e2e OVX-07/08 真实扩展回归。
-3. **NLS 占位符标签未解析**（`apps/web/src/lib/vsixImport.ts`）
+3. **NLS 占位符标签未解析**（`apps/web/src/lib/vsixImport.ts`）——修复 `1b0ef68b`
    - 现状：真实扩展 `contributes.iconThemes[].label = "%themeLabel%"`（seti）原样
      上屏。
    - 修复：`readVsixContributions` 读取 `extension/package.nls.json`（若存在），
      `%key%` 命中则替换（缺键/坏 JSON 回落原 label）；单测补 NLS 解析与回退；
      e2e OVX-07 断真实标签。
-4. **外网 CDN 依赖用例本机不可跑**（基线 4 failed）
+4. **外网 CDN 依赖用例本机不可跑**（基线 4 failed）——已修复 `67c71799`
    - 现状：foreign 渲染组 4 条用例直接由浏览器拉 `cdn.jsdelivr.net`；
-   - 处置：用 `realResources.routeReal` 在相关 spec 的 CDN 资产请求上走 Node 代理
-     抓取下发（真实字节不变），使本机与 CI 同绿；并迁移 OVX-05 等真网软锚到 helper。
-     （若个别用例改造成本过高，保留 skip 并在 matrix 登记，不影响产品结论。）
+   - 处置（as-built）：`b-foreign-office`、`b-foreign-office-2` 整文件与
+     `b-user-feedback` 的 UFB-03 describe 改为 `serviceWorkers:'block'` + `realReachable`
+     探测 skip + `routeRealPrefix(page, 'https://cdn.jsdelivr.net/npm/@file-viewer/')`
+     在 `page.beforeEach` 注册；`page.route` 可拦住 blob worker 的动态 import 子 chunk，
+     定向 55 passed / 0 failed / 39 skipped（FO-04 8.0s 绿）；OVX-05 同步迁移 helper。
+5. **JS FontFace 族名带字面引号导致真实字体永不生效**（`apps/web/src/lib/stores/fontsStore.ts`）
+   ——修复 `083cd935`：`new FontFace(quotedFamily(name), bytes)` 把字面引号当 family 名，
+   CSS `font-family: "Name"` 与 `document.fonts.load` 均无法命中；改为原文直传族名
+   （`:239` `new FontFace(rec.name, rec.data)`），同步单测与既有字体 e2e；FNT-21..24/26 回归。
+6. **markdown 灯箱未入册 OVERLAY_SELECTOR → zen 中 Esc 连带退 zen**（`AppShell.svelte`）
+   ——修复 `a69c0b3c`：入册 `#md-lightbox-overlay` + `appShellZenEsc.test.ts`；LZ-30 回归。
+7. **预设字体来源按钮可访问名与可见文本不匹配**（axe `label-content-name-mismatch`）
+   ——修复 `bf4bf7a4`：文案改「从 {label} 添加 {name}」/「Add {name} from {label}」（zh/en）；
+   A11Y-15 字体组回归。
+8. **在线/离线深链渲染 SvelteKit 默认 404**（单页应用仅 `/` 路由）
+   ——修复 `9d60182f` + `faef7430`：新增 `apps/web/src/hooks.ts` `reroute` 把非根路径
+   改写为内部路由，且以 base 感知 `resolve('/')` 求根（`VV_BASE_PATH` 子路径托管）；
+   `hooks.test.ts` + PWA-11 回归。
 
 ## 5. 功能点覆盖矩阵（交付物）
 
@@ -238,3 +287,19 @@ C++/Bash/HTML/CSS/JSON/YAML/OCaml 等），经 helper 抓取后注入。
 5. 文档：`docs/e2e/coverage-matrix.md` 覆盖率 ≥95%（计算过程可复算）；新增域文档
    场景行与 `docs/e2e/README.md` §2.1 索引同步。
 6. 缺陷修复均带先红后绿的回归锚（单元或 e2e）。
+
+### 7.1 已交付结果（2026-12-21）
+
+- **覆盖矩阵** `docs/e2e/coverage-matrix.md`：六簇 335 FP 台账；**covered 263 / partial 56 /
+  gap 14 / excluded 2**；核心覆盖率 **(263+56)/(335−2) = 319/333 = 95.80% ≥ 95%**（严格
+  covered-only 263/333 = 78.98%；含 excluded 总分母参考 319/335 = 95.22%）；簇 5 核心
+  88.68% 低于 95% 已在矩阵逐项透明登记（6 条 gap）。
+- **域文档**：新建 `docs/e2e/real-resources.md`（helper 设计/不提交声明/场景表/真实 URL 表/
+  缺陷 SHA/边界）、`docs/e2e/a11y-axe.md`（A11Y-01~15）；`docs/e2e/README.md` §2.1 索引新增
+  三行并同步既有域计数；各落点域文档补 FNT-21..26 / OVX-05 迁移+06..11 / TSS-01..05 /
+  LZ-30 / SC-29/30（八分类订正）/ I18N-22/24 / TAX-11..13 / THEME-08 / MD-18+EXP-COMB-01 /
+  PWA-10..12 / STR-AUTO-01+STR-WATCH-01 / GIT-13 / ENC-03..05；`i18n-locale.md` 源码锚
+  （vsixImport.ts:166、AppShell.svelte:1412-1416）与 `e2eDocAnchors.test.ts` EXPECTED 同步。
+- **门禁**：`vitest run e2eDocAnchors.test.ts` 3 passed；定向门禁结果见 §2 基线后续与各 Task
+  报告（真实资源 22 个 chromium 用例全绿、mobile 22 跳过；其余新增双 project 全绿）；
+  `node tools/e2e-scenario-id-guard.mjs check` 通过；全量门禁待 Task 13 执行。

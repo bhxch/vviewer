@@ -1,12 +1,14 @@
-# 设置中心（SC 域：十四组导航 / 草稿双视图 / 导入导出 / 存储管理 / 组序守恒）— e2e 场景（SC-01~26）
+# 设置中心（SC 域：十四组导航 / 草稿双视图 / 导入导出 / 存储管理 / 组序守恒）— e2e 场景（SC-01~30）
 
 > 来源 spec `docs/superpowers/specs/2026-10-19-settings-center-design.md`（设置中心：全屏页 + 草稿语义 + 分组导航 + 导入导出 + 存储管理 + 关于分节）+ spec `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.3（P3 组一：SC-20/21 设置中心组序守恒，用户裁决 6）+ plan `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 19（`data-gid` 落地）/ Task 20（SC-20/21）。
 >
-> 脚本：`apps/web/e2e/b-settings-center.spec.ts`（SC-01~09）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21）+ `apps/web/e2e/b-about-build-info.spec.ts`（SC-22/23，自起静态伺服、临时端口 origin）。
+> 脚本：`apps/web/e2e/b-settings-center.spec.ts`（SC-01~09 + SC-24/26）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21 + SC-29/30）+ `apps/web/e2e/b-about-build-info.spec.ts`（SC-22/23，自起静态伺服、临时端口 origin）。
 >
 > 编号段：`SC-`（Settings Center）。
 >
 > **2026-11-21 补（P3 组一缺口收口）**：SC-20/21 落点。此前本域**零域文档**（场景散在两个 spec 文件里）——本文件是该域的**首份**域文档，收录既有 SC-01~19 与本轮新增的 SC-20/21。
+>
+> **2026-12-21 补（真实资源 / 覆盖补强批）**：新增 **SC-29**（存储「导入图标主题」分类清除 + 引用回落）与 **SC-30**（左导航键盘 ↑↓ 循环 + 关闭焦点还原）；存储分类口径由七分类订正为**八分类**（`StorageSection.svelte` 已含 `icon-themes`「导入图标主题」）。跨域落点：THEME-08 → `theme-system.md`；I18N-24 → `i18n-locale.md`；EXP-COMB-01 + MD-18 → `markdown-html-docs.md`；PWA-10..12 → `pwa-mobile-performance.md`；STR-AUTO-01/STR-WATCH-01 → `sse-size-backfill.md`；GIT-13 → `git-panel.md`；ENC-03..05 → `renderer-picker-signature-encoding.md`；A11Y-15 → `a11y-axe.md`；LZ-30 → `shell-zen-breakpoints.md`；OVX-05 迁移与 OVX-06..11 → `icon-themes-openvsx.md` / `real-resources.md`；FNT-21..26 → `fonts-preset-sources.md` / `real-resources.md`；TSS-01..05 → `code-highlight-degrade.md` / `real-resources.md`；RRL-01..04 / COMBO-01 → `real-resources.md`。`SC-27/SC-28` 为旧计划表预留空号（未落地，不复用），故新编号从 SC-29 起。
 
 ## 1. 目的与来源
 
@@ -17,13 +19,13 @@
 3. **应用链与订阅链**（SC-03/12/17）：草稿 → `mergeDraftOnto` → `commit` → `saveSettings` 订阅链；应用时打开期间的**外部直写**不被整体写回覆盖；导出往返以文件为准重建未应用草稿。
 4. **导入导出**（SC-04/11/14）：合并 / 替换两路径、字段级 diff、高版本 `schemaVersion` 尽力合并告警、`settings` 缺失报错弹层。
 5. **脏态关闭三选**（SC-05/18）：Esc 与头部 ✕ 同一 `requestClose` 通道，脏态弹确认条（继续编辑 / 放弃并关闭 / 应用并关闭）。
-6. **存储管理与组序守恒**（SC-06/06-2/07/15/16/24 + **SC-20/21**）：存储七分类矩阵、关于分节的用量 / 持久化 / health 摘要 / 构建块外链 `aria-label` 逐字等值；左导航 `data-gid` 序列与 e2e 期望清单一一对应。
+6. **存储管理与组序守恒**（SC-06/06-2/07/15/16/24 + **SC-20/21** + **SC-29/30**）：存储**八分类**矩阵（含「导入图标主题」`icon-themes` 分类清除与引用回落，SC-29）、关于分节的用量 / 持久化 / health 摘要 / 构建块外链 `aria-label` 逐字等值；左导航 `data-gid` 序列与 e2e 期望清单一一对应；左导航键盘 ↑↓ 切组（含首尾循环）与 Esc 关闭焦点还原（SC-30）。
 
 ### 1.1 链路源码锚
 
 | 面 | 锚 |
 | --- | --- |
-| 设置中心组件 | `apps/web/src/lib/SettingsCenter.svelte`：`:60-69` 组序与稳定 id 注释、`:70-85` 十四组组表（`groups`）、`:87-88` `activeId` / `activeGroup`、`:96-101` `applied` / `draftBase` / `draft` 三快照、`:179-198` `doApply`（`mergeDraftOnto` → `commit` → `saveSettings` 订阅链）、`:200-202` `doDiscard`、`:210` `requestClose`、`:233` 导出文件构造、`:259` 导入 diff、`:263-273` 导入确认 → `doApply`、`:313` `onNavKeydown`、`:373-375` 应用 / 放弃 / 关闭钮、`:381-393` 左导航（`data-gid={g.id}` 在 `:387`）、`:614-648` 布局 CSS（`.vv-sc-body` / `.vv-sc-nav` / `.vv-sc-navitem`）、`:816-819` ≤600px 段导航宽 116px |
+| 设置中心组件 | `apps/web/src/lib/SettingsCenter.svelte`：`:60-69` 组序与稳定 id 注释、`:70-85` 十四组组表（`groups`）、`:87-88` `activeId` / `activeGroup`、`:96-101` `applied` / `draftBase` / `draft` 三快照、`:179-198` `doApply`（`mergeDraftOnto` → `commit` → `saveSettings` 订阅链）、`:200-202` `doDiscard`、`:210` `requestClose`、`:233` 导出文件构造、`:259` 导入 diff、`:263-273` 导入确认 → `doApply`、`:313-346` `onNavKeydown`（ArrowDown/ArrowUp 取模循环 + 切换 active）与 `close()` 焦点还原（`:343` `prev.focus()` / `:346` `.vv-viewer-host` 回落）、`:373-375` 应用 / 放弃 / 关闭钮、`:381-393` 左导航（`data-gid={g.id}` 在 `:387`）、`:614-648` 布局 CSS（`.vv-sc-body` / `.vv-sc-nav` / `.vv-sc-navitem`）、`:816-819` ≤600px 段导航宽 116px |
 | 分组导航 context | `apps/web/src/lib/settings/nav.ts:1-13`（`SETTINGS_NAV_KEY` / `useSettingsNav`；「关于 ↔ 存储与数据」两节互链） |
 | 关于节组件 | `apps/web/src/lib/settings/AboutSection.svelte`（构建信息块三外链的 `aria-label` 绑定：`settings.about.commitLinkAria` / `tagLinkAria` / `sourceLinkAria`，各带 `{hash}` / `{tag}` 插值参数；构建期注入的 git 身份经 `apps/web/src/lib/buildInfo.ts` 的 `buildCommit()` / `buildTag()` 取值） |
 | 组名目录值 | `apps/web/src/lib/i18n/catalogs/zh-CN/settings.ts:15-28` / `catalogs/en/settings.ts:14-27`（`settings.nav.*` 十四项，两侧同序） |
@@ -65,6 +67,9 @@
 | **SC-26** | 开设置中心 → 关于组（e2e 注入构建恒在场构建信息块） | 读构建块三条外链的 `target` / `rel` 属性 | ① 三链接在场（防空）；② 三条 `target` **逐字等值** `_blank`（单值枚举，非 token 列表）；③ 三条 `rel` 匹配 `/noreferrer/`（**正则**而非等值：rel 是无序 token 列表，追加 `noopener` 语义等价不假红，缺 `noreferrer` 必红）；④ 三条 `rel` 属性在且非空串（空 rel 即红） |
 | **SC-22** | 构建变体产物 `build-variant-no-commit`（`VV_BUILD_COMMIT=` + `VV_BUILD_TAG=` 双显式空串；spec 内自起静态伺服、`listen(0)` 临时端口 origin） | 开设置中心 → 关于组 | ① 正向防空：`项目信息` label 可见、`.vv-about-row` 首行可见、`仓库` / `许可` 行可见（关于节已渲染）；② `构建信息` label 计数 0；③ 提交行 / 标签行（按 `.vv-about-key` 锚定正则 `/^提交$/`、`/^标签$/`）计数 0；④ 无 `github.com/bhxch/vviewer/commit/`、`/tree/`、`/releases/tag/` 外链（三处均 count 0） |
 | **SC-23** | 构建变体产物 `build-variant-no-tag`（`VV_BUILD_COMMIT=abc1234` + `VV_BUILD_TAG=` 显式空串；spec 内自起静态伺服、`listen(0)` 临时端口 origin） | 开设置中心 → 关于组 | ① 正向：`构建信息` label 可见、`项目信息` label 可见；② 提交行链接 `href` 逐字等值 `https://github.com/bhxch/vviewer/commit/abc1234` 且文本 `abc1234`；③ 负：标签行计数 0、无 `/releases/tag/` 与 `/tree/` 外链、无可见文本「（源码）」 |
+
+| **SC-29** | 外观组导入 json+woff 同批图标主题（`Sc29`，含 folderNames.pkg + hidesExplorerArrows + `\ea0b`/`\e6e4` 字形）→ 选为当前图标主题并应用；注入 `pkg/app.ts` 展开目录 | ① 正向前驱（防空集恒真）：note「已导入 1 个图标主题」、树源行/目录/子行 glyph（子行 `\ue6e4`）、目录行 `.vv-tree-caret` 计数 0（被 folder 图标替代）、`document.fonts` 含 `vv-iconfont-imported:`、IDB iconThemes 非空；② 存储与数据 →「导入图标主题」行「（1 条）」→ 清除 → alertdialog「删除导入图标主题确认」含「回落「无」」→ 确认清除 →「已清除 1 项」；③ 四通道回落：IDB `iconThemes` 空、持久化 `iconThemes.theme === 'none'`、树 `.vv-file-icon` 计数 0、目录 caret 回归 `▾`、导入字体 face 注销；④ 脏态确认条（I-2）→「放弃并关闭」→ 重开面板图标主题 select = `none`、导入列表空，关闭后树面仍持久无图标 |
+| **SC-30** | 注入打开 `focus.txt`（使关闭焦点回落 `.vv-viewer-host` 真实存在）→ 开设置中心（默认激活 appearance，`aria-current=true`）→ 聚焦首个 `.vv-sc-navitem` | ① ArrowDown → active 切 `data-gid=languageA11y`（文案「语言与辅助功能」，内容 `select[aria-label="界面语言"]` 可见）；② ArrowUp → 回 `appearance`（「亮暗模式」可见）；③ 首组再 ArrowUp → 循环到末组 `about`（「关于」+ `.vv-about-row` 可见）；④ 末组 ArrowDown → 循环回首组 `appearance`；⑤ Esc 关闭 → 设置根卸载且 `document.activeElement` 为面板外且 `isConnected` 的 `.vv-viewer-host`（焦点还原） |
 
 ### 2.1 恒真性自查（关键断言对应的「产品改动会打红」）
 
@@ -126,11 +131,11 @@
 
 | 项 | 值 |
 | --- | --- |
-| 套件 | `apps/web/e2e/b-settings-center.spec.ts`（SC-01~09 + SC-24/26）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21）+ `apps/web/e2e/b-about-build-info.spec.ts`（SC-22/23，spec 内自起静态伺服、临时端口 origin） |
+| 套件 | `apps/web/e2e/b-settings-center.spec.ts`（SC-01~09 + SC-24/26）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21 + SC-29/30）+ `apps/web/e2e/b-about-build-info.spec.ts`（SC-22/23，spec 内自起静态伺服、临时端口 origin） |
 | project | chromium（桌面 1280）+ mobile（375×667 hasTouch）；**SC-09 限 chromium**（自起独立 origin 实例，且需 server 二进制在位，经 `e2eServerBin` 解析），其余双 project 跑 |
 | 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`）；**SC-22/23 例外**：spec 内 `node:http` 静态伺服两份构建变体（`listen(0)` 临时端口、独立 origin），不经 4173 |
 | 外网依赖 | **零**（SC-06 的网络字体经 `page.route` 拦截返本地 WOFF2 base64；SC-10 的 kroki.io 全量 abort；SC-09 自起本地 server :4183；SC-22/23 的 `cdn.grammars.test` 全域 abort） |
-| 用例规模 | 26 个场景（SC-01~09 十条 + SC-10~21 十二条 + SC-22/23 两条 + SC-24/26 两条）× 2 project = 52 个 test；原 22 场景面定向门禁实测 **43 passed / 1 skipped**（唯一的 skip 是 SC-09 的 project 级取舍：mobile 不跑独立 origin 实例）；SC-22/23 本地缺变体产物时 skip（CI 不缺、缺件硬失败），SC-24 / SC-26 均为纯 DOM 断言（无时序面）待补跑 |
+| 用例规模 | 28 个场景（SC-01~09 十条 + SC-10~21 十二条 + SC-22/23 两条 + SC-24/26 两条 + SC-29/30 两条）× 2 project = 56 个 test；原 22 场景面定向门禁实测 **43 passed / 1 skipped**（唯一的 skip 是 SC-09 的 project 级取舍：mobile 不跑独立 origin 实例）；SC-22/23 本地缺变体产物时 skip（CI 不缺、缺件硬失败），SC-24 / SC-26 均为纯 DOM 断言（无时序面）待补跑；SC-29/SC-30 经 t9-fix（78 passed / 8 skipped，含 SC-29）与 t10a（121 passed / 3 skipped，含 SC-30）双 project 定向门禁全绿 |
 | 装置 | `e2e/settings-center.ts`（开页 / 切组 / 应用 / 关闭）、`e2e/settings-groups.ts`（期望清单 + `data-gid` 序列读取）、`e2e/tabbar-menu.ts`（融合菜单）、`e2e/b-markdown-html-docs-helpers.ts`（`injectDir` / `openTreeFile`，SC-10 注入 md 源）；`b-about-build-info.spec.ts` 内置静态伺服（域特有装置，照 `b-sw-runtime-cache.spec.ts` 的 `startFixture` 形态收窄） |
 | 定向门禁 | `node .temp/e2e-gate/run.mjs --label p3-sc --spec e2e/b-settings-center.spec.ts --spec e2e/b-settings-center-deep.spec.ts --spec e2e/b-about-build-info.spec.ts --no-build`（门禁执行器为本机工具，不入库——`.temp/` 在 `.gitignore`；`--no-build` 时须先备好主产物与两份变体产物 `pnpm --filter web build:e2e:variants`） |
 

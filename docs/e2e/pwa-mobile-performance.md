@@ -21,7 +21,7 @@
 
 ## 2. 场景清单表
 
-编号沿用报告测试点编号（PWA-01~09，见报告 §8.10 附录）。本域报告所有材料均落在这 9 个测试点内，无续编号场景。
+编号沿用报告测试点编号（PWA-01~09，见报告 §8.10 附录）。本域报告所有材料均落在这 9 个测试点内；**2026-12-21 真实资源补强批续编 PWA-10~12**（运行期 manifest/离线深链/precache 完整性，见 §2.1）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -34,6 +34,16 @@
 | PWA-07（pass） | 375×667 移动视口；树中有 mp4 样例（3s mp4，ffprobe 验证合法，报告 §2.3） | ① 移动视口下经树打开 mp4；② 观察页面状态与播放器挂载；③ 以 trusted click 触发全屏；④ 退出全屏 | 页面不崩溃；播放器（ArtPlayer）正常挂载；全屏进入/退出成功（证据 pwa07-mp4-player.png、pwa07-fullscreen.png；Playwright mobile「视频播放页不崩」交叉印证通过） | — |
 | PWA-08（partial） | 树中有 perf-1mb.bin（1,048,576B，报告 BUG-16 复现步骤）与 long-3mb.txt（文本首帧对照）；桌面会话，另备移动视口补测 | ① 先点参照文件重置 pane；② 以 performance.now() 为起点点击树内 perf-1mb.bin；③ MutationObserver 检测 hex 内容首现，双 rAF 后为绘制终点；④ 桌面多轮重复；⑤ 移动视口补测；⑥ 对照 long-3mb.txt 的文本首帧 | 期望：≤10MB 文件点击到首帧 <300ms（移动 <800ms）；1MB .bin hex 首屏 <200ms（移动 <500ms）。实测现状：文本 3MB 首帧中位 192~208ms 达标（冷态首轮偶超 437ms，仅单次采样）；hex 首屏桌面 paintMs 1404~1781ms（复核 4 轮，与报告 1570/1781/1601ms 同量级）、移动 1523~1738ms——超桌面预算约 7~9 倍、移动预算约 3 倍；即使取最宽松的 hex 头 DOM 首现口径（351~472ms）仍超桌面预算 1.8~2.4 倍；hex 内容最终渲染成功且正确（pane textContent 约 505 万字符全量 hex 渲染）（复核截图 pwa08-desktop-hex-1mb.png、pwa08-mobile-hex-1mb.png）。**修复后复测（2026-10-09，hex 虚拟滚动 + upload 通道注入，页内 t0→首个 .vv-hex-row 口径，5 轮）：桌面 35~50ms（中位 38ms，预算 200ms 达标）；移动 262~275ms（中位 274ms，预算 500ms 达标）——同时补上本地 upload 通道首帧缺口** | BUG-16（已修复） |
 | PWA-09（pass） | 树中有 mp4 与 mp3/wav 样例（3s mp4、wav/mp3，报告 §2.3，均经 ffprobe 验证合法） | ① 打开 mp4，测量打开到起播耗时；② 打开 mp3，同法测量 | 打开到起播 <1s；实测 mp4 40ms、mp3 36ms 起播，远优于预算 | — |
+
+### 2.1 续编场景（PWA-10~12，2026-12-21 真实资源补强批）
+
+脚本 `apps/web/e2e/fix-pwa.spec.ts`（默认套件 chromium + mobile 双 project）：
+
+| 编号 | 前置/步骤 | 期望 |
+| --- | --- | --- |
+| PWA-10 | `page.goto('/')` 等 `.vv-tabbar` 可见；读 `link[rel=manifest]` 的解析后 href（同源）；`page.request.get(href)` 取 JSON；遍历 `manifest.icons` 逐图标 `page.request.get` 取字节；读 `meta[name=theme-color]` | ① manifest：`display === 'standalone'`、`start_url`/`scope` 非空；icons ≥ 4 且含 `purpose` 带 `maskable` 条目；② 逐图标 200 + 字节非空 + PNG 魔数 `89 50 4e 47`；③ `meta[name=theme-color]` 恰 2 条：light `#ffffff` / dark `#0d1117`（media 按 `prefers-color-scheme` 分档） |
+| PWA-11 | `page.goto('/')` → `waitSwActivated`（SW activated + controlled + precache 填充）→ `setOffline(true)` → `page.goto('/deep/link/path?x=1')`；遍历全部 cache 的 `keys()` 统计 pathname | ① 离线深链仍出应用壳：`.vv-tabbar` 可见、URL 保留 `/deep/link/path?x=1`、无 `#main-frame-error`、应用脚本已启动（`__vvOpenDirImpl` 存在）；② 遍历全缓存（正扫防空：cache 数 >0、条目总数 >10）中 pathname 以 `/api/` 开头条目为零；finally 恢复在线。产品修复：深链原落 SvelteKit 404 → `hooks.ts` `reroute` 改写非根路径为内部路由 `resolve('/')`（base 感知，`9d60182f` + `faef7430`） |
+| PWA-12 | `page.goto('/')` → `waitSwActivated` → 打开 `workbox-precache-*` 缓存，遍历全部条目 `cache.match` 取 `blob.size` | ① 缓存名前缀 `workbox-precache-`；② 条目数 > 10；③ `missing`（取不到的条目）为空（逐条完整性）；④ 总字节 > 0 且 ≤ 20 MiB（与 `scripts/check-pwa-build.mjs` 20MiB 预算同口径）；⑤ `index.html`（pathname `/` 或 endsWith `/index.html`）恰 1 条 |
 
 ## 3. 关联缺陷的验收行为
 

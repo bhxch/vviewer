@@ -65,7 +65,7 @@
   - `realReachable`：`fetchReal` 成功且 `status > 0` 即 true（任何 HTTP 响应都算可达）；抛错 false。
 
 - [ ] **Step 1: 写 FNT-25 失败测试**（`apps/web/e2e/b-real-fonts.spec.ts`，`test.use({ serviceWorkers: 'block' })`，chromium-only skip）
-  - 探测：`if (!(await realReachable('https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.3.0/package.json'))) test.skip(true, '离线：真实字体源不可达')`；随后同一测试内对 `FONT_PRESETS` 全部 `sources` 调 `fetchReal(s.url)`（`timeoutMs: 20_000`），断言 `res.status === 200`、`content-type` 含 `font`（`.woff2` 源）或 `css`（`.css` 源），且 woff2 字节长度 > 1000。测试标题 `FNT-25: 字体预设 7 族 14 源真实可达与内容类型正确（真网，skipIf offline）`。
+  - 探测：`if (!(await realReachable('https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.3.0/package.json'))) test.skip(true, '离线：真实字体源不可达')`；随后同一测试内对 `FONT_PRESETS` 全部 `sources` 调 `fetchReal(s.url)`（`timeoutMs: 20_000`），断言 `res.status === 200`、`content-type` 含 `font`（`.woff2` 源）或 `css`（`.css` 源），且 woff2 字节长度 > 1000。测试标题 `FNT-25: 字体预设 7 族 17 源真实可达与内容类型正确（真网，skipIf offline）`。
 - [ ] **Step 2: 实施 helper 并运行 FNT-25，确认因 URL 404 而红**（`pnpm --filter web build:e2e` 不需要——仅 spec/helper 新增；`node .temp/e2e-gate/run.mjs --label t1 --no-build --spec e2e/b-real-fonts.spec.ts` 预期 4 个 single 源 404 红）。
 - [ ] **Step 3: 修 `fontPresets.ts`**：`fontsourceSingle` 的 `file` 改为 `` `${pkg}@${ver}/files/${pkg.replace('@fontsource/', '')}-latin-400-normal.woff2` ``。
 - [ ] **Step 4: 更新单测与镜像常量**：

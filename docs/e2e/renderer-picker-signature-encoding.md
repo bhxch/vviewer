@@ -4,7 +4,7 @@
 
 ## 1. 目的与来源
 
-- **现状 e2e 文件**：`apps/web/e2e/b-open-with-more.spec.ts`（OWM-01..03，三入口展开与全量选择）、`apps/web/e2e/b-file-detect-signature.spec.ts`（SIG-01..04，无扩展名 mp4/webp/gz/7z 改派）、`apps/web/e2e/b-encoding-detect.spec.ts`（ENC-01..02，Shift-JIS 精判与 UTF-32LE BOM）、`apps/web/e2e/t-open-with.spec.ts`（OWX 系候选集/override 快照落盘与 restore，BUG-69）。
+- **现状 e2e 文件**：`apps/web/e2e/b-open-with-more.spec.ts`（OWM-01..03，三入口展开与全量选择）、`apps/web/e2e/b-file-detect-signature.spec.ts`（SIG-01..04，无扩展名 mp4/webp/gz/7z 改派）、`apps/web/e2e/b-encoding-detect.spec.ts`（ENC-01..05：Shift-JIS 精判、UTF-32LE/UTF-16BE/UTF-32BE BOM、UTF-8 BOM+中文+搜索矩阵）、`apps/web/e2e/t-open-with.spec.ts`（OWX 系候选集/override 快照落盘与 restore，BUG-69）。
 - **实现锚**：哨兵常量 `apps/web/src/lib/RendererPickerMenu.ts:13-14`（`__more__`/`__less__`，UI 语义项不进数据面）；MetaPanel 壳 `apps/web/src/lib/MetaPanel.svelte:70-87`（`openWithOptions` 展开分支 + `onOpenWithChange` 哨兵拦截）；状态栏浮层壳 `apps/web/src/lib/ViewerPane.svelte:153-178`（`pickerItems` + `pickRenderer`）；TabCtx 壳 `apps/web/src/lib/TabBar.svelte:115-150`（「打开方式」children + 「更多渲染器」二级 = 「自动」头项 + registry 全量，434e6a4）；签名改派 `packages/core/src/detect/magic.ts` + `packages/core/src/dispatch/dispatcher.ts`（SIGNATURE_ROUTES）；编码精判 `packages/core/src/detect/encodingRefine.ts`（chardet 分层，gb18030 门控 + 置信 ≥0.90 白名单）。
 - **测绘差距**（本文档新增面）：现 OWM-01/02 只锚「展开与选择」，**收起动作零锚**（OWM-04）；展开态非持久与 TabCtx 子菜单复位语义零锚（OWM-05，434e6a4 修复面）；三场景无 reload 会话恢复面（OWM-06）；MetaPanel 主入口 → 状态栏指示器的回显方向零锚（OWM-07，OWM-02 只锚反向）。
 
@@ -19,7 +19,10 @@
 | OWM-03 | `b-open-with-more.spec.ts:159` | Tab 右键「打开方式 ▸ 更多渲染器」二级子菜单选 PDF → run 必关 + 错误卡 + ✓ 回显 + Esc 三层收 |
 | SIG-01..04 | `b-file-detect-signature.spec.ts:60-81` | 无扩展名 mp4（ftyp isom）/webp（RIFF…WEBP）/gz（1f 8b 08）/7z → 候选面出现 av/image/archive option + select value 恒 ''（自动路由语义，SUSP-09 同锚） |
 | ENC-01 | `b-encoding-detect.spec.ts:61` | Shift-JIS（cp932 87B 样本）→ 精判翻转 shift_jis：`.meta-panel` 含 shift_jis + `.vv-code-pre` 无乱码 |
-| ENC-02 | `b-encoding-detect.spec.ts:68` | UTF-32LE BOM（FF FE 00 00）→ 编码行 utf-32le + 定长解码 'AB' |
+| ENC-02 | `b-encoding-detect.spec.ts:70` | UTF-32LE BOM（FF FE 00 00）→ 编码行 utf-32le + 定长解码 'AB' |
+| ENC-03 | `b-encoding-detect.spec.ts:78` | UTF-16BE BOM（FE FF）+ `'AB'`（00 41 00 42）经目录注入打开 → `.meta-panel` 编码行 `utf-16be`、`.vv-code-pre` 正文 `AB`（TextDecoder 剥 BOM 无 U+FEFF 残留） |
+| ENC-04 | `b-encoding-detect.spec.ts:86` | UTF-32BE BOM（00 00 FE FF）+ `'AB'` 定长码元 → 编码行 `utf-32be`、正文 `AB`（消费侧显式剥 BOM，对齐 TextDecoder 语义） |
+| ENC-05 | `b-encoding-detect.spec.ts:94` | UTF-8 BOM（EF BB BF）+ `'编码测试\n'` → 编码行 `utf-8`；首行 `.vv-code-body` 恰 `编码测试`、首字符码点 ≠ U+FEFF 且 = `'编'.codePointAt(0)`；`/` 文件内搜索 `编码` 计数 `1/1` |
 
 ### 2.2 新增面（测绘差距锚，编号接续 OWM）
 

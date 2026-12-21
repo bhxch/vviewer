@@ -250,3 +250,12 @@
 **打红归属逐格（「删掉第三轮撞名收口」时各形态是否转红）**：本地档·作者在**前**改前已是 `H2#user-content-撞名标题` / `H1#user-content-撞名标题-1`（无重复）→ 删第三轮仍绿，属**非回归守卫**；本地档·作者在**后**、远程档·作者在前/在后均改前重复 → 删第三轮红。单测 `headingIds.test.ts` 逐格同口径标注（非标题元素避让本地形态改前已绿同为非回归守卫；远程包裹 div / 未闭合 span 标题 / 作者手写 `class="anchor"` 无 `data-heading-content` 为判别式回归锚）。
 
 > 注：断言面不写死 h1 名后缀具体序号（`-1` 等形式随实现演化，MD-15 同款口径）。远程档形态（comrak 1.2.0 预填 id + 锚；含作者前/后、包裹 div、未闭合 span 标题等边界）由 `packages/vviewer-markdown/test/headingIds.test.ts` 按住，本场景只锚本地管线形态、不依赖 server。
+
+## 12. 大 Markdown 降级与导出字体组合（MD-18 / EXP-COMB-01，2026-12-21 真实资源补强批）
+
+| 编号 | 脚本 / 落点 | 场景与期望 | 契约依据 |
+| --- | --- | --- | --- |
+| MD-18 | `apps/web/e2e/b-markdown-html-docs-pipeline.spec.ts:253`（双 project） | 页内构造 21MB 行结构化（39B `'a'` + `'\n'`）`big.md`（>`MARKUP_MAX_BYTES` = 20MB）经 `__vvOpenDirImpl` 注入并打开：① `.vv-error-card.vv-oversize-card` 可见、标题/详情非空且 detail 含 `20MB`；② `.vv-degraded-content pre.vv-code-pre` 可见且页内读长度 > 1024 / 首段以 `aaaa` 开头（纯文本源码视图）；③ `.meta-export-btn` 与 `.meta-export` 计数 0（降级实例无 `getExportDocument`，导出句柄不可用）；④ 无 `.vv-markdown`（未走富文本管线）、唯一错误卡即超大降级卡（`.vv-error-card` 恰 1）、tab 仍 active、壳句柄存续不崩 | `markdownRenderer.ts` `MARKUP_MAX_BYTES` 降级路径；与 I18N-09（超大 .html 降级 + {mode} 标签）互补 |
+| EXP-COMB-01 | `apps/web/e2e/b-md-export.spec.ts:255`（nested describe，`serviceWorkers:'block'`，双 project） | 字体节经 mock URL `https://fonts.mock/export-font.woff2`（真 woff2 字节 `WOFF2_B64` + CORS 头）添加 `ExportFont` → 代码字体族选 `ExportFont` + 代码字号 16 回车 → 应用（`style#vv-font` 含 `--vv-code-font-size: 16px;`）；打开采样 md 导出：① HTML 下载内容匹配 `--vv-code-font:` 含 `ExportFont` 与 `--vv-code-font-size:\s*16px;`；自包含成品（doctype/title/KaTeX 2/mermaid svg 1），交互壳剥净（copyBadgeBtn/toggle/mediaLoadBtn 计数 0、copyBadgeSpan > 0、无 `meta-export-btn`）；② PDF 隐藏 print iframe srcdoc 含 `@page { size: A4 portrait; margin: 12mm; }` + 同字体变量正则 + 同无交互壳断言 | `MetaPanel.currentStyleCss` 样式合成（`style#vv-code-theme` + `style#vv-font`）；导出组合主干（自定义字体变量 + 字号）；搜索高亮态/图表源码态/打印不可用降级等子态仍留白（见 `coverage-matrix.md` §4.3） |
+
+> 注：MD-18/EXP-COMB-01 均不依赖 server，纯客户端断言；EXP-COMB-01 以 mock woff2（非真网）验证导出样式变量注入，不引入外部网络依赖。

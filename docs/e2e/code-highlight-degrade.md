@@ -392,3 +392,23 @@ highlight 包（vviewer-highlight）错误结构化的枚举结论钉档——**
 - **已知边界二（分支二的门限）**：`ts-*` 计数 ≥ 完整捕获数依赖「病态查询只捕获
   identifier」这一形态；若将来往病态查询里加别的捕获，门限须同步调整（否则门限恒松，
   断言失去判别力）。
+
+## 10. 真实源码 tree-sitter 冒烟与真实 CDN 语法包（TSS-01~05，2026-12-21 真实资源补强批）
+
+脚本：`apps/web/e2e/b-real-tree-sitter.spec.ts`（`test.use({ serviceWorkers: 'block' })`、仅 chromium project、离线 `realReachable` skip、资源 404/布局漂移断言红灯；真实源码/语法包字节全部 Node 侧 `realResources` 运行期抓取 + `routeRealPrefix` 下发，**不提交任何二进制/源码夹具**——完整场景/URL 表见 `real-resources.md` §4/§5）。
+
+本域把「本地 tree-sitter 主路径」的多语言矩阵从既有少数语言锚（HL-01/10、m2、TSS 前）扩到真实开源语料，并补真实 CDN 语法包与 runtime wasm 字节对拍。**覆盖边界**：
+
+- CI 11 语盘面（javascript/typescript/bash/html/css/json/python/rust/java/yaml/ocaml）取除 yaml 外 10 语（yaml 按 BUG-37 CI 敏感 fixme 先例排除，不在矩阵硬断）；本地全量 296 语盘面下 TSS-03 跑 go/c/cpp。
+- html 的 tree-sitter 断言经状态栏「打开方式」显式切「代码/文本」渲染器执行（默认 HTML 预览渲染器不暴露 code 引擎/元数据，属既有产品语义，不改产品）。
+- TSS-04 用真实已发布 npm `@bhxch/vviewer-grammars-full-p3` 子包（SW block 下），验证真实 CDN 层 manifest/java.wasm 字节端到端；**不**验证 SW 运行时缓存路由归属（SWR-ROUTE-* 域）。
+
+| 编号 | 前置/步骤 | 期望 |
+| --- | --- | --- |
+| TSS-01 | 真实源码矩阵 A（rust/typescript/python/java/javascript，pinned raw.githubusercontent.com tag URL；每语言 1 文件）经 File + webkitRelativePath 注入打开 | 逐语言：首行 gutter=1 且正文与源首行逐字符一致；`span[class^="ts-"]` 可见；状态栏 `高亮: tree-sitter`（不含 `高亮: hljs 兜底`）、`语言: <lang>`、`行: <源行数>`；`hljs-*` = 0；`.vv-code-line` > 0；零错误卡 |
+| TSS-02 | 真实源码矩阵 B（bash/html/css/json/ocaml；html 先经「打开方式」切代码渲染器） | 同 TSS-01 断言集 |
+| TSS-03 | 真实源码 go/c/cpp；先 `page.request.get('/grammars/manifest.json')` 读取同源 manifest | 无 `go` 条目（CI 11 语集）→ 整例 skip；有则按 manifest 存在条目过滤逐个断言同 TSS-01（本地 296 语盘面覆盖 go/c/cpp） |
+| TSS-04 | 预检 `https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p3/grammars/manifest.json`（`grammars.java.file === 'java.wasm'`）与 `java.wasm`（魔数 `0061736d`）；同源 manifest 删 `java` 后经 4173 端口谓词 route 下发；设置 custom grammar CDN 指 p3 前缀；打开真实 Java 源码 | route hits 含真实 p3 manifest 与 `java.wasm`；tree-sitter 生效（`ts-*` > 0、`hljs-*` = 0、状态栏 tree-sitter）；零错误卡 |
+| TSS-05 | 源码正则读 `DEFAULT_RUNTIME_DIR`（`@0.27/`）与 `RUNTIME_WASM_FILE`（`web-tree-sitter.wasm`）；默认直链真实抓取；pnpm-lock 解析 `packages/vviewer-highlight → web-tree-sitter` 实装精确版本 `0.27.3`；抓 `web-tree-sitter@0.27.3/web-tree-sitter.wasm`；读仓内 runtime wasm（候选 `apps/web/static` → `.svelte-kit/output/client` → `apps/web/build`） | 默认直链 200 + wasm 魔数；精确版本上游字节 sha256 与仓内 runtime wasm 相同（`b64cf74c14a04c90fd4fc8a343632fd25a29ef9d91ae0ada0fe3eaf80cdcd658`）；锁文件版本须完整语义化版本（精确对拍避免上游补丁漂移假红） |
+
+**与 WTS-01/04 的分工**：WTS-01 只断默认 URL/版本段/文件名契约（真网软锚）；TSS-05 补「默认直链真字节 + 锁文件精确版本字节 sha 对拍」；WTS-04 是病态查询护栏（§9），TSS 域不做重复断言。

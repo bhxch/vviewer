@@ -4,7 +4,7 @@
 >
 > 脚本：`apps/web/e2e/b-shell-zen-breakpoints.spec.ts`（新建域文件，未改动任何既有 spec）。
 >
-> 编号续接：既有 LZ-01..15 落在 `apps/web/e2e/b-layout-zen.spec.ts`（LZ-01~07 + mLZ-01~05）与 `apps/web/e2e/b-layout-zen-deep.spec.ts`（LZ-08/09/11~15 + mLZ-06）；**LZ-10 为顶栏退役后的空号，不复用**。本域自 LZ-16 起续编；LZ-19 / LZ-23 虽走 mobile project，沿用域计划 §3.7 的 LZ- 编号（域内编号段统一，不另起 mLZ- 前缀）。LZ-24..29 为复核补场景（见 §4.3 r5）。
+> 编号续接：既有 LZ-01..15 落在 `apps/web/e2e/b-layout-zen.spec.ts`（LZ-01~07 + mLZ-01~05）与 `apps/web/e2e/b-layout-zen-deep.spec.ts`（LZ-08/09/11~15 + mLZ-06；2026-12-21 续 LZ-30 亦落该文件）；**LZ-10 为顶栏退役后的空号，不复用**。本域自 LZ-16 起续编；LZ-19 / LZ-23 虽走 mobile project，沿用域计划 §3.7 的 LZ- 编号（域内编号段统一，不另起 mLZ- 前缀）。LZ-24..29 为复核补场景（见 §4.3 r5）。
 >
 > **2026-11-21 补（D-5 缺陷收官）**：本域 §4.4 原登记的两条缺口（SZB-D1 进入 toast 残留 / SZB-D2 移动端 history 守卫未消费）经产品修复——zen 非 `toggleZen` 退出路径收口统一退出通道（`applyZenExitEffects` / `leaveZen`，`AppShell.svelte:594-616`）——后转为正式场景 **SZB-D1 / SZB-D2**（沿用原追踪号作场景号：同一缺口同一号，便于回溯；见 §2 场景清单与 §4.4）。
 
@@ -70,6 +70,9 @@
 | LZ-27 | 平板段（700px）→ 桌面段（1100px），chromium project 内 `setViewportSize` | ① 700px 进 zen 读 toast 文案；② Esc 退 zen；③ 1100px 进 zen 读 toast 文案 | ① 平板段走**移动端**退出通道文案「已进入专注模式：点右下角 ✕ 或按返回键退出」（`isDrawerBreakpoint()` 为真）；② 桌面段走**桌面**文案「已进入专注模式：按 Esc 或 Ctrl+Alt+Z 退出」——既有锚只在 1280px 断言过桌面文案，平板段分档此前零覆盖 | — |
 | LZ-28 | 桌面段（1100px）→ 平板段（700px），chromium project 内 `setViewportSize` | ① 1100px 进 zen 读 `history.state.vvZen`；② Esc 退 zen；③ 700px 进 zen 读 `history.state.vvZen`；④ Esc 退 zen 后复读 | ① 桌面段（≥901px）**不压守卫**（`history.state.vvZen` 为 null）；② 平板段（≤900px）**压守卫**（`history.state.vvZen` = 1，`zenGuard.ts:66-70`）；③ 退出（非 popstate 通道）消费守卫项 → 复读为 null——守卫压栈只认断点，与「是不是移动设备」无关 | — |
 | LZ-29 | 桌面（1280px）；进 zen | ① 读调宽把手 / 折叠钮；② Esc 退 zen → 折叠右栏（竖条在场）→ 再进 zen，读折叠竖条 | ① zen 内 chrome 全覆盖：两个 `.vv-colhandle` 与两个 `.vv-collapse-btn` 均 `display: none`（调宽把手 = 误拖调宽入口；折叠钮 = zen 临时触发 `leftCollapsed/rightCollapsed` 落盘）；② 折叠竖条在 DOM 但 `display: none`（`.vv-strip[data-side="right"]` hidden，元素保留） | — |
+| LZ-30 | 桌面（chromium）；drop 注入含图 markdown（`zen-overlays.md`：标题 + `needle line` + data: PNG 图）并自动激活 → Ctrl+Alt+Z 进 zen；按序：① Ctrl+Shift+F 开全局搜索（`.vv-gsearch`）→ Esc；② `/` 开文件内搜索（`.vv-search-panel`）→ Esc；③ 点 `img[data-md-lightbox]` 开灯箱（`#md-lightbox-overlay`）→ Esc；④ 无浮层 Esc | ①②③ 每层 Esc **只关对应浮层**且 `.vv-shell.zen` 计数恒 1（全局搜索/文件内搜索/灯箱均入册 `OVERLAY_SELECTOR`；灯箱 id 常量入册修复 `a69c0b3c`）；④ 无浮层 Esc 退 zen：`.vv-shell.zen` 计数 0、落盘 `layout.zen=false`、`.vv-side`/`.vv-right`/`.vv-tabbar`/`.vv-markdown` 均复原可见 | —（2026-12-21 真实资源补强批；导出面板为 MetaPanel in-flow 非浮层，不纳入） |
+
+**LZ-30 补注（2026-12-21）**：脚本落 `apps/web/e2e/b-layout-zen-deep.spec.ts`（与 LZ-12/13/15 同文件，桌面 chromium-only）。真实缺陷与修法：markdown 灯箱是 `vviewer-lightbox` 包 body 级单例 overlay，包内 document keydown 自行摘除自身；AppShell 的 Esc capture 相快照按 `OVERLAY_SELECTOR` 判「overlay 在场」，此前不认灯箱 → 一次 Esc 同时关灯箱与退 zen（双动作）。修复（commit `a69c0b3c`）：`OVERLAY_SELECTOR` 入册 `#md-lightbox-overlay`（包导出常量 id，不受主题类前缀改写），并补源码契约单测 `appShellZenEsc.test.ts`。**导出面板不纳入**：`MetaPanel` 的 `.meta-export` 是右栏 in-flow 面板（zen 下随 `.vv-right` 隐藏），不是浮层，不臆造 Esc 行为。回归护栏：LZ-12/13/15 与既有 mLZ 链不变。
 
 ## 3. 验收行为
 
@@ -88,7 +91,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 套件 | `apps/web/e2e/b-shell-zen-breakpoints.spec.ts`（playwright `testDir: apps/web/e2e`） |
+| 套件 | `apps/web/e2e/b-shell-zen-breakpoints.spec.ts`（playwright `testDir: apps/web/e2e`）；LZ-30 落 `apps/web/e2e/b-layout-zen-deep.spec.ts`（桌面 chromium） |
 | project | 双 project 分跑：桌面场景（LZ-16/草稿、/应用、SZB-D1、LZ-17、LZ-21、LZ-22、LZ-24/桌面、/平板、LZ-25、LZ-26、LZ-27、LZ-28、LZ-29）只跑 `chromium`（`testInfo.skip(project !== 'chromium')`）；移动场景（LZ-19、SZB-D2、LZ-23）只跑 `mobile`（375×667，`apps/web/playwright.config.ts` projects 段） |
 | 预览面 | `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`（playwright.config `webServer` 自动拉起，`baseURL=http://127.0.0.1:4173`） |
 | 外网依赖 | **零**。全部用例只读本地注入的目录数据与本地设置，无 CDN / 真网请求，无 `page.route` mock 需求 |

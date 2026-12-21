@@ -2,7 +2,7 @@
 
 > 来源：e2e 补充测试盘点（2026-10-13）第二轮富化。tab 管理动作首面上轮已锚 TA-01~08（apps/web/e2e/t-tab-actions.spec.ts：六动作/pinned 豁免/中键+撤销 LIFO/复制/刷新恢复/组内隔离/remote 占位撤销/撤销落点，全绿）；本轮把该域推到恰界/超界/组合边界：撤销栈容量 10 挤出与 LIFO 严格序、拖拽受理边界（自身/邻位/容器外/pinned 区双侧）、全 pinned 批量关闭、duplicate(pinned) 与撤销恢复归位、中键双事件防御、输入焦点内快捷键不误触、快照恢复后撤销幂等、重连清扫豁免撤销栈、拖拽重排不入撤销栈。
 >
-> 事实来源：设计 spec `docs/superpowers/specs/2026-10-11-browser-tab-actions-design.md`（§1 决策表/§2 设计）；实现 `apps/web/src/lib/tabOrder.ts`（CLOSED_STACK_MAX=10、reorderIds 拒绝数学、regroupPinned）、`apps/web/src/lib/openFlow.svelte.ts`（TabCollection 动作方法、pushClosed/reopenClosed、undoable:false 豁免）、`apps/web/src/lib/TabBar.svelte`（菜单组装/中键 mousedown+auxclick/拖拽 dragover 受理）、`apps/web/src/lib/AppShell.svelte:402-434`（全局键位 inField 拦截 + Alt+Shift+T）。编号 TAX-01~10，与既有锚 TA-01~08 无重叠。
+> 事实来源：设计 spec `docs/superpowers/specs/2026-10-11-browser-tab-actions-design.md`（§1 决策表/§2 设计）；实现 `apps/web/src/lib/tabOrder.ts`（CLOSED_STACK_MAX=10、reorderIds 拒绝数学、regroupPinned）、`apps/web/src/lib/openFlow.svelte.ts`（TabCollection 动作方法、pushClosed/reopenClosed、undoable:false 豁免）、`apps/web/src/lib/TabBar.svelte`（菜单组装/中键 mousedown+auxclick/拖拽 dragover 受理）、`apps/web/src/lib/AppShell.svelte:402-434`（全局键位 inField 拦截 + Alt+Shift+T）。编号 TAX-01~14，与既有锚 TA-01~08 无重叠。
 
 ## 1. 目的与来源
 
@@ -34,11 +34,14 @@
 | TAX-08 | aa/bb 打开、pin bb；中键关 aa；等快照落盘后刷新 | ① 读恢复现场；② Alt+Shift+T；③ 紧接再按 Alt+Shift+T | ① [bb] 占位恢复（错误卡信号；localfiles 目录条目跳过同 TA-05 口径）；② 栈空（会话级不持久化）：状态栏「没有可重新打开的标签页」、tab 数不变、无幽灵 aa 恢复；③ 幂等：提示仍在、tab 数仍 1、无新增 tab/错误卡 | —（快照恢复后立即撤销幂等/无幽灵锚） |
 | TAX-09 | 注入 lfile.txt 打开后中键关闭（栈恰 1 条本地条目）；node:http 假服务器（health/ticket/events/tree/file + OPTIONS 预检）；连接（token 空）→ 打开 hello.js | ① 带 token 'tok-b' 重连同 base；② Alt+Shift+T；③ 再按 Alt+Shift+T | ① 清扫路径（token 不一致不走实例复用）：**目录 + 文件 tab 一并清扫**（SUS-TAX-1 修复后，2026-10-14：匹配在任一关闭前一次性计算，不依赖逐一关闭后的 remoteBaseById 存活）——[ttab,host]、hello.js 归零、新目录 tab 落组尾；② 撤销恢复的是 lfile.txt 而非被清扫的 remote tab（清扫贡献 0 条目，undoable:false 豁免成立），内容渲染非占位；③ 栈空提示、tab 数 3 不变（栈深恰 1 旁证）。原「文件 tab 幸存仍可读」现状锚已随修复退役（存档于 §3.1） | —（重连清扫豁免撤销栈锚 + SUS-TAX-1 修复验收锚，openFlow.svelte.ts 清扫段） |
 | TAX-10 | aa/bb/cc 打开（chromium）；中键关 aa | ① cc 拖到 bb 左沿；② Alt+Shift+T；③ 再按 Alt+Shift+T | ① 邻位重排受理：[ttab,cc,bb]；② 撤销恢复的是最近**关闭**的 aa（重排不在栈上），落组尾：[ttab,cc,bb,aa]，重排序保持、内容渲染；③ 栈空提示（重排未产生条目） | —（拖拽重排非 undoable 语义锚） |
+| TAX-11 | 注入 22 个长名文件（`ovr-NN-overflow-case.txt`）并全部打开 → TabBar 横向溢出（chromium only） | 右键末位被裁剪 tab（强制 actionability 滚动，位移同步完成、scroll 事件异步尾随）→ 等 300ms 宽限窗 → `page.evaluate` 对 `.vv-tabbar-tabs` `scrollTo({left:0})` | ① 溢出前提自证：`scrollWidth > clientWidth + 1`；② 右键菜单 `.vv-tabctx` 挂载后 300ms 仍可见（不被自身触发滚动秒关——缺陷态会秒关）；③ 宽限窗后用户滚动仍关闭菜单（`.vv-tabctx` 计数 0，「任意滚动即关」设计意图保留；豁免只限开菜单后短宽限窗） |
+| TAX-12 | 注入目录（`dup-dir-body.txt`，目录 tab `ttab` path=''，非占位可复制） | 右键 `ttab` →「复制标签页」 | 副本为同源第二个目录 tab：tab 名序列 `['ttab','ttab']`、副本激活且为目录形态（左栏树 + 主区目录来源提示，非文件渲染面）——按实现现状锚（目录 tab 经正常 addTab 创建，非占位） |
+| TAX-13 | 注入 `ov-src.txt` + `plain.txt`，打开 `plain.txt` 后打开 `ov-src.txt`（激活）；MetaPanel「打开方式」手选 `hex` | 右键 `ov-src.txt` →「复制标签页」→ 中键关闭副本（`ov-src.txt` 第二个）→ `Alt+Shift+T` 撤销恢复 | ① 副本落原 tab 右侧并激活：tab 序列 `[ttab, plain.txt, ov-src.txt, ov-src.txt]`；② 副本继承 `overrideRenderer` 以 `.vv-hex` 形态渲染（非探测链 code）；③ 副本关闭入撤销栈，撤销恢复件仍为 hex 形态（快照捕获 override） |
 | TAX-14 | 注入 mutex.txt 并开档（文件 tab 作右键载体；注入空目录被 openDirectoryViaInput「所选文件夹为空」拒收不建组，载荷不可省） | ① 融合菜单开（.vv-tbmenu-pop，触发钮 aria-label=切换工作区）→ 右键 tab；② 右键菜单开 → 点触发钮；③ 触发钮 aria-expanded 核对；④ Esc | 同刻至多一个瞬态浮层（.vv-tbmenu-pop 与 .vv-tabctx 合计 ≤1；标签栏收敛 Task 1：旧 ＋/⋯ 双触发钮与 .vv-tbact-pop 随四件簇退役，类名随迁语义不变）：① 右键接管——pointerdown(button 2) 落浮层外先收融合菜单浮层，contextmenu 再挂右键菜单（TabContextMenu.svelte:146-150 外点 pointerdown 关、无 stopPropagation），.vv-tbmenu-pop 归零；② 反向接管——外点 pointerdown 关右键菜单、click toggle 开融合菜单；③ 单浮层契约：触发钮 aria-expanded 随开合翻转（menuOpen 单状态下「同刻至多一个」天然成立，旧簇内 menu 单槽切换互斥随双触发钮退役消失）；④ Esc 全收零残留 | —（壳层动作域 A2 交接锚落 TAX 域收册：SRC 域收册文档 docs/e2e/sidebar-shell-actions.md §1 明示不为 TabBar 按钮簇另立编号；域内主锚加压版 MEN-04 收册 docs/e2e/tabbar-menu.md §2.1） |
 
 ## 3. 关联缺陷的验收行为
 
-本域无关联缺陷（TA-01~08 与 TAX-01~10 均为现状锚）。第 3 节按四节结构给出「现状即承诺」的回归护栏判据——下列行为任何一条回归（含 refactor 触碰 tabOrder.ts / openFlow.svelte.ts 动作层 / TabBar.svelte 事件接线时）都应被视为缺陷：
+本域无关联缺陷（TA-01~08 与 TAX-01~14 均为现状锚）。第 3 节按四节结构给出「现状即承诺」的回归护栏判据——下列行为任何一条回归（含 refactor 触碰 tabOrder.ts / openFlow.svelte.ts 动作层 / TabBar.svelte 事件接线时）都应被视为缺陷：
 
 1. **撤销栈有界且严格 LIFO**：容量恰 10（第 11 条挤出栈底最旧且不可再恢复，TAX-01）；批量关闭逐个入栈、每次撤销恰弹 1 条（TAX-01/04/06）；栈空重复撤销幂等，唯一反馈是状态栏一次性提示（TAX-01/08/09/10）。
 2. **系统替换动作不入栈**：同 base 重连清扫（undoable:false）关掉的 remote tab 不占栈容量、不被撤销复活（TAX-09）；用户关闭条目不被清扫条目淹没。

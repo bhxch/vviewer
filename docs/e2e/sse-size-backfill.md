@@ -33,6 +33,8 @@
 | STR-BACKFILL-03 | 假服务器；`sub/a.bin`、`sub/b.bin`、`other/c.bin` 各 2MB → 3MB | ① 依次打开三个文件（三个 tab）；② 三文件实体与树面 size 同步换 3MB；③ SSE 推 changed（三个路径） | ① 变更后 `/api/tree` 请求中 `path=sub` 恰 **1** 条、`path=other` 恰 **1** 条（同父目录多 tab 合并为一次 listChildren）；② 活动 tab（c.bin）变更轮**恰一轮**重渲染：探针读恰 1 条；③ 切到 `a.bin`/`b.bin`/`c.bin` 三个 tab，各自状态行含 `3.0 MB`（不含 `2.0 MB`）、各自 `.vv-error-card` 计数 = 0（三个 tab 各自完成回填）、**每次激活该 tab 的探针读增量恰 1**；④ 状态条文本匹配 `/文件已变更：(a\|b\|c)\.bin/`（检出增长附提示；提示顺序随 tab 列表序，不写死文件名） | —（A1 修复回归锚：分组 + 多 tab 回填） |
 | STR-SHRINK-01 | 假服务器；`sub/big.bin` = 3MB，树面 size=3145728 | ① 打开文件（状态行 `3.0 MB`）；② 实体换 2MB、树面 size=2097152；③ SSE 推 changed | ① 变更后 `/api/tree` 含 `path=sub` 且 200（回填确实执行过）；② 状态行改见 `2.0 MB`、**不含** `3.0 MB`（回填照常生效、按新 size 收口）；③ 变更后业务读 Range 终点**最大恰为 2MB-1**（既不越新边界、也不未按新边界收口）；④ 变更后**恰一轮**重渲染：探针读恰 1 条；⑤ 状态条**不含**「文件已变更」（增长谓词不成立故不发提示）；⑥ `.vv-error-card` 计数 = 0 | —（A1 修复回归锚：缩小面） |
 | STR-CHANNEL-01 | 假服务器；`sub/big.bin` = 2MB → 3MB；**全程不推 SSE 帧** | ① 打开文件（状态行 `2.0 MB`）；② 实体换 3MB、树面 size=3145728；③ TabBarMenu →「刷新当前文件」 | ① 点击后 `/api/tree` 请求含 `path=sub` 且 200（手动通道同样发起父目录拉取）；② 状态行含 `3.0 MB`（不含 `2.0 MB`）；③ 变更后业务读存在 Range 终点 == 3145727 的请求（按新鲜 size 取到尾部）；④ 变更后**恰一轮**重渲染：探针读恰 1 条；⑤ `path=sub` 恰 **1** 条（手动刷新与 SSE 同为一次 refreshPaths → 一次父目录列举）；⑥ 状态条含「文件已变更：big.bin」；⑦ `.vv-error-card` 计数 = 0 | —（通道等价锚） |
+| STR-AUTO-01 | 假服务器；`sub/big.bin` = 2MB；打开文件并等 SSE 就绪；设置中心「自动刷新」组取消勾选 `autoRefresh` 并应用（落盘 `autoRefresh=false`）→ 实体换 3MB + 推 `changed`；菜单「刷新当前文件」；重新勾选 `autoRefresh=true` → 实体换 4MB + 推 `changed` | ① 关闭期 changed 被丢弃：1.5s 窗口内业务 `/api/file` 读 0 条、`/api/tree` 0 条、状态行仍 `2.0 MB`（不含 `3.0 MB`）、状态条历史无「文件已变更」（先证「二进制」在场防恒真）；② 手动刷新不受开关限制：`path=sub` tree 拉取 ≥1 且终态恰 1 条、状态行 `3.0 MB`（不含 `2.0 MB`）、探针读恰 1、增长提示「文件已变更：big.bin」出现、零错误卡；③ 重开自动刷新后 SSE 恢复：下一帧 changed 触发 `path=sub` tree 恰 1、状态行 `4.0 MB`、探针读恰 1、清空历史后新增长提示出现、零错误卡 | —（sse-size-backfill.md §5 原「autoRefresh 关闭整条丢弃」零锚闭合；2026-12-21 补强批） |
+| STR-WATCH-01 | 假服务器；`sub/note.txt` 打开并等 SSE 就绪；`fake.emitWatchError()` 写 `{"type":"watch-error"}` 帧；随后 `page.reload()`（会话快照落盘后经 `AppShell.restore` 重连） | ① 帧后 `.vv-statusbar` 含「自动刷新不可用」（`viewer.statusbar.watchDegraded`）；旧 SSE 连接关闭（`sseClientCount() === 0`）且 1.2s（> 首轮退避 1s）内无自动重连；② reload 后文件 tab 恢复、正文可见、状态栏不再含「自动刷新不可用」、新 SSE 挂连（`sseClientCount() > 0`，证明 `wireStoreWatch` 创建期复位 `watchHealth.degraded` 并重建 watch） | —（watch-error 正向提示 + 重连复位；2026-12-21 补强批） |
 
 ## 3. 验收行为
 
@@ -87,7 +89,7 @@
 | 项 | 源码位置 | 未覆盖原因 |
 | --- | --- | --- |
 | 第三个 `refreshPaths` 调用点：direct 挂载 S3/DAV 的 watch | openFlow.svelte.ts:261 | 本域只覆盖 `serverConnect.svelte.ts:88`（SSE 帧）与 `TabBarMenu.svelte:212`（手动刷新）两个入口；direct 通道需 S3/DAV 装置，超出本域装置范围 |
-| `autoRefresh` 关闭时 SSE changed 整条丢弃（不刷新/不回填/不提示） | serverConnect.svelte.ts:87 | 需改设置并复位的额外装置；连带「手动刷新不受 autoRefresh 限制」的**通道不对称**（TabBarMenu.svelte:210 明文）同样未覆盖 |
+| ~~`autoRefresh` 关闭时 SSE changed 整条丢弃（不刷新/不回填/不提示）~~ **已闭合（STR-AUTO-01）** | serverConnect.svelte.ts:87 | 见 §2 STR-AUTO-01：关闭期零读/零 tree/零重渲/无提示 + 手动刷新仍有效 + 重开恢复 |
 | `paths` 过滤分支：changed 帧路径与已开 tab 不匹配 → 该 tab 不刷新/不回填/不提示 | tabsModel.svelte.ts:437 | 本域的 SSE 帧均命中已开 tab；未覆盖「不匹配路径」的过滤行为 |
 | 手动刷新且活动 tab 是**目录 tab** → `refreshPaths(storeId, [])` → 全 store 刷新 + 多父目录分组回填 | TabBarMenu.svelte:212 注释 | 本域手动刷新场景的活动 tab 恒为文件 tab；目录 tab 活动态的全 store 刷新语义未覆盖 |
 | **跨 1MB 分支边界**：≤1MB 文件经失效域后 `source.size` 被置 undefined，此后即便实体长到 >1MB，该 tab 也不再入 streaming 队列（`size` 判定落空 → 只 rev++）→「失效域吃掉 size 快照后 >1MB 面永久失去回填与增长提示」 | tabsModel.svelte.ts:454 / :462-463 | 本域夹具**刻意让变更前后两端都在同一侧**（不跨 `FULL_LIMIT_BYTES`=1_048_576 边界），故该后果未被本域钉死——属**刻意留白**（跨边界会同时改变失效域/回填域两条分支的判定，混入本域会削弱各场景的分支纯度）；该后果需单列场景（且需澄清「失效域是否应恢复 size 快照」的产品口径）后再补 |
@@ -131,7 +133,7 @@
 
 ### 6.5 场景编号登记
 
-本域场景编号共 6 个（脚本内 test 标题即以场景 ID 开头，便于由测试名反查本表）：
+本域场景编号共 8 个（脚本内 test 标题即以场景 ID 开头，便于由测试名反查本表）：
 
 - `STR-NEST-01` — ≤1MB 面失效域（含「变更前 size 快照已知」前提判据）
 - `STR-BACKFILL-01` — 回填失败回落（listChildren 抛错子分支）
@@ -139,5 +141,7 @@
 - `STR-BACKFILL-03` — 父目录分组 + 多 tab 各自回填
 - `STR-SHRINK-01` — 缩小面回填（不发增长提示）
 - `STR-CHANNEL-01` — 手动刷新与 SSE 通道等价
+- `STR-AUTO-01` — autoRefresh 关闭期丢弃 / 手动刷新仍有效 / 重开恢复（2026-12-21 补）
+- `STR-WATCH-01` — watch-error 状态栏提示 + reload 会话恢复重连复位（2026-12-21 补）
 
 （编号前缀 `STR` = size 回填域；与首轮报告测试点编号不连续，属 spec 驱动续编域，登记口径同 `docs/e2e/README.md` §2.1。）
