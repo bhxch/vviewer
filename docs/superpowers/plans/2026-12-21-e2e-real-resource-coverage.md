@@ -240,7 +240,27 @@
 - [ ] **Step 2: 定向门禁** `--no-build --spec ...` 逐个/合并跑；修失败（含潜在产品缺陷修复 + `build:e2e` 重建）。
 - [ ] **Step 3: commit** `test(e2e): zen×浮层/PWA 运行期契约/a11y 剩余组/存储图标主题清除（LZ-30/PWA-10..11/A11Y-15/SC-29）`。
 
-### Task 10: 基线 4 failed 本地可跑化（foreign CDN 资产走 helper）
+### Task 10: 组合与缺口补强 II（EXP-COMB-01 / MD-18 / SC-30 / THEME-08 / I18N-24 / PWA-12）
+
+**Files:**
+- Modify: `apps/web/e2e/b-md-export.spec.ts`（EXP-COMB-01）
+- Modify: `apps/web/e2e/b-markdown-html-docs-pipeline.spec.ts` 或同域 spec（MD-18）
+- Modify: `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-30）
+- Modify: `apps/web/e2e/b-theme-system.spec.ts`（THEME-08）
+- Modify: `apps/web/e2e/b-i18n-locale.spec.ts`（I18N-24）
+- Modify: `apps/web/e2e/fix-pwa.spec.ts`（PWA-12）
+
+- [ ] **Step 1: 编写用例**
+  - **EXP-COMB-01 导出 × 自定义字体/字号/主题**：设置中心字体节通过真实 mock URL（`WOFF2_B64`，route https://fonts.mock/export-font.woff2）添加 `ExportFont` 并选代码槽 + 代码字号 16 apply；打开含代码/KaTeX/mermaid 的导出样例 md；导出 HTML（按 `b-md-export.spec.ts` download 捕获手法）→ 导出文档内 `style` 含 `--vv-code-font` 且点名 `ExportFont`、`--vv-code-font-size: 16px`；再导出 PDF → 隐藏 srcdoc iframe 的 style 同样含字体变量 + `@page A4`；无交互壳。
+  - **MD-18 >20MB Markdown 降级**：页内构造 21MB（行结构化，仿 `b-i18n-locale.spec.ts` openBigText 的 40B 行）× `.md` 注入打开 → 断言降级提示/错误卡出现（含 20MB 文案，按 HTML I18N-09 实况口径）、源码视图可见（`.vv-code-pre` 或降级视图）、导出区两钮不存在句柄（导出不可用）、无白屏；不 OOM。
+  - **SC-30 设置中心左导航键盘**：打开设置；聚焦左导航当前组按钮（或根内使导航获得焦点）；按 ArrowDown → active 组切下一组（`data-gid` 序列与 active 类/组名可读断言）且视图区内容切换；ArrowUp 回到首组；循环（首组 ArrowUp → 末组）；Esc 关闭后焦点还原到打开前元素（`document.activeElement` 在面板外且 connected）。
+  - **THEME-08 外观页删除已导入颜色主题 + 引用回落**：通过外观节 file input 导入含独特颜色（如 `editor.background: #123456`）的主题 JSON（b-theme-system B-THEME-2 夹具同款），选入亮/暗槽 apply → `#vv-code-theme` 含该色；点击该主题行删除钮（aria-label `删除已导入主题 <name>`，dialog accept）→ 行移除、槽位 select 回 `default`、apply/样式注入回默认主题（不含 #123456）、reload 后保持无死引用。
+  - **I18N-24 en locale 动态错误面零汉字**：切 en；设置→字体，填入 404 的真实网络字体地址（route 404）→ 错误行/注记可见文本非空且零汉字、无裸 `errors.` 码；同一 locale 下设置→外观 Open VSX 安装，route `**/open-vsx.org/**` 404 响应 → 错误 note 文本可见且零汉字（逐字节英文目录值或至少零汉字 + 非空）；扫描面先正断言非空。
+  - **PWA-12 precache 运行期完整性与 20MiB 预算**：等 SW active+controller；page.evaluate 打开 `workbox-precache-*` cache，遍历全部条目 `cache.match(req)`：全部命中且 blob.size 总和 ≤ 20MiB（与 `scripts/check-pwa-build.mjs` 20MiB 口径一致）；`index.html` 恰 1 条；条目数 > 10；零缺失条目。
+- [ ] **Step 2: 跑定向门禁**（`--no-build --spec e2e/b-md-export.spec.ts --spec e2e/b-theme-system.spec.ts --spec e2e/b-settings-center-deep.spec.ts --spec e2e/b-i18n-locale.spec.ts --spec e2e/fix-pwa.spec.ts --spec e2e/b-markdown-html-docs-pipeline.spec.ts`，或分组串行）；若暴露产品缺陷修产品 + build:e2e + 回归。
+- [ ] **Step 3: commit** `test(e2e): 导出字体组合/大 Markdown 降级/设置键盘/主题删除回落/en 动态面/precache 预算（EXP-COMB-01/MD-18/SC-30/THEME-08/I18N-24/PWA-12）`。
+
+### Task 11: 基线 4 failed 本地可跑化（foreign CDN 资产走 helper）
 
 **Files:**
 - Modify: `apps/web/e2e/b-foreign-office.spec.ts`、`apps/web/e2e/b-foreign-office-2.spec.ts`、`apps/web/e2e/b-user-feedback.spec.ts`
@@ -251,7 +271,7 @@
   - 若 worker 内请求不被 page.route 拦截（实现期实测），改用 `page.context().route` 或调整断言超时；以定向实测为准。
 - [ ] **Step 3: 定向复跑三条 spec 全绿**；commit `fix(e2e): foreign CDN 资产经 Node 侧真实抓取下发，本机基线 4 红转绿`。
 
-### Task 11: 覆盖矩阵与域文档同步
+### Task 12: 覆盖矩阵与域文档同步
 
 **Files:**
 - Create: `docs/e2e/coverage-matrix.md`
@@ -263,7 +283,7 @@
 - [ ] **Step 2: 域文档与索引同步**；校验 `node tools/e2e-scenario-id-guard.mjs check`、`node tools/e2e-list-guard.mjs` 相关守恒不变（新增用例后 total 增加，本地 baseline 按需重采？仅 CI 用；至少 `playwright test --list` 成功）。
 - [ ] **Step 3: commit** `docs(e2e): 功能点覆盖矩阵 ≥95% 与真实资源场景登记`。
 
-### Task 12: 全量门禁与收口
+### Task 13: 全量门禁与收口
 
 - [ ] **Step 1: 构建**：`node .temp/e2e-gate/run.mjs --label final --spec e2e/b-real-fonts.spec.ts` 会重建（或先 `pnpm --filter web build:e2e` 后 `--no-build`）。产品代码最后一次改动后必须重建。
 - [ ] **Step 2: 定向全量新增/修改 spec 门禁串行通过**（不要并行）。
@@ -271,7 +291,7 @@
 - [ ] **Step 4: 单测/lint/typecheck**：`pnpm exec vitest run`（或受影响文件 + 全量）、`pnpm lint`、`pnpm typecheck`；场景守卫/README/外链检查按 CI 清单。
 - [ ] **Step 5: 全量复核与 commit**（docs/fixes；必要时 closing commit）。
 
-### Task 13: 评审与推送
+### Task 14: 评审与推送
 
 - [ ] **Step 1: 终审**（whole-branch review / 或按仓库惯例专项评审），C/I/M 问题全修（不设递延档，参 memory `feedback-fix-all-deferred-minors`）。
 - [ ] **Step 2: 提交**：原子 commit；推送到 origin（GitHub）用 `push` 包装命令（按本机环境说明）；若需私有仓库 `push -p`。
