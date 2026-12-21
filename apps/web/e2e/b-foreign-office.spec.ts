@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { injectDir, openTreeFile, type TextFileSpec } from './b-markdown-html-docs-helpers';
+import { realReachable, routeRealPrefix } from './realResources';
 
 /**
  * b-foreign-office —— file-viewer 第一波桥接渲染器（SAVE-FOREIGN 域）e2e 锚
@@ -111,6 +112,16 @@ function fixtureSpec(key: keyof typeof FIXTURES): TextFileSpec {
 /** 首屏渲染锚时限（懒加载 chunk + CDN 资产 + wasm 编译，见文件头注） */
 const FIRST_RENDER_TIMEOUT = 45_000;
 
+/** foreign CDN 资产前缀（@file-viewer/assets-* 全族走 Node 侧真实抓取下发） */
+const CDN_ASSET_PREFIX = 'https://cdn.jsdelivr.net/npm/@file-viewer/';
+
+/** 离线探测 URL（只判网络可达；assets-standard 包元数据小文件） */
+const CDN_PROBE_URL = `${CDN_ASSET_PREFIX}assets-standard@3.4.2/package.json`;
+
+// SW 屏蔽：route 拦截外部资源请求时 SW fetch handler 放行的请求不进页面路由栈
+// （realResources 约定，b-real-fonts 同口径）。
+test.use({ serviceWorkers: 'block' });
+
 /** 一次性注入本用例全部语料夹具（单批单目录——injectDir 内含 page.goto('/')，
  * 逐文件多次注入会反复重载应用），返回各树名（basename，本 spec 夹具名互异）；
  * 打开经 openTreeFile 逐个进行（树行点击 → tab 激活） */
@@ -142,8 +153,13 @@ test('FO-00 语料一致性：FIXTURES 表 ⊆ manifest.files（终审 M2，防�
 });
 
 test.describe('b-foreign-office file-viewer 桥接渲染（SAVE-FOREIGN 域）', () => {
-  test.beforeEach(({}, testInfo) => {
+  test.beforeEach(async ({ page }, testInfo) => {
     testInfo.skip(testInfo.project.name !== 'chromium', '桌面视口专属（仅 chromium project）');
+    if (!(await realReachable(CDN_PROBE_URL))) {
+      test.skip(true, '离线：foreign CDN 资产不可达');
+    }
+    // CDN 资产经 Node 侧真实抓取（env 代理/CI 直连）下发真实字节，浏览器保持离线确定性
+    await routeRealPrefix(page, CDN_ASSET_PREFIX);
   });
 
   test('FO-01 Word 组渲染：doc 落 msdoc 引擎、odt 落 odf 引擎（无 code 源码面）', async ({ page }) => {

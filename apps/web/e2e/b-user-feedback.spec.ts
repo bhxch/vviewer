@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { openDirBytes, openDirText, openFile, tabNamed, waitAppMounted } from './helpers';
 import { goodPng } from './png-fixture';
 import { realPptx } from './pptx-fixture';
+import { realReachable, routeRealPrefix } from './realResources';
 import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 
 /**
@@ -394,9 +395,23 @@ test.describe('UFB-02 手机 PDF 适宽与横向可达', () => {
 
 // ─────────────────────────────── UFB-03 pptx 默认演示文稿 ───────────────────────────────
 
+/** foreign CDN 资产前缀（@file-viewer/assets-* 全族走 Node 侧真实抓取下发） */
+const UFB_CDN_PREFIX = 'https://cdn.jsdelivr.net/npm/@file-viewer/';
+
+/** 离线探测 URL（只判网络可达；assets-standard 包元数据小文件） */
+const UFB_CDN_PROBE_URL = `${UFB_CDN_PREFIX}assets-standard@3.4.2/package.json`;
+
 test.describe('UFB-03 pptx 默认演示文稿', () => {
-  test.beforeEach(() => {
+  // SW 屏蔽（仅本组，勿影响文件内其他非 CDN 用例）：foreign CDN 资产经 Node 侧真实
+  // 抓取下发的请求不进 SW 拦截层（realResources 约定）。
+  test.use({ serviceWorkers: 'block' });
+
+  test.beforeEach(async ({ page }) => {
     test.skip(isMobile(), 'foreign 引擎首屏含 CDN 资产（桌面基准，b-foreign-office 同口径）');
+    if (!(await realReachable(UFB_CDN_PROBE_URL))) {
+      test.skip(true, '离线：foreign CDN 资产不可达');
+    }
+    await routeRealPrefix(page, UFB_CDN_PREFIX);
   });
 
   test('UFB-03a 真结构 pptx 落演示文稿逐页渲染，打开方式可切回文本提纲', async ({ page }) => {
