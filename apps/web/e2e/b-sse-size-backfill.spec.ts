@@ -3,6 +3,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 import { tabNamed, waitAppMounted } from './helpers';
+import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
+import { MENU_POP, openMenu } from './tabbar-menu';
 
 /**
  * STR 域（size 回填）：SSE changed / 手动刷新后的 FileSource.size 回填与回落 e2e。
@@ -69,6 +71,8 @@ interface StrFakeServer {
   armTreeFailure(dir: string, status: number): void;
   /** 向全部挂连 SSE 客户端注入 changed 帧 */
   notifyChanged(paths: string[]): void;
+  /** 向全部挂连 SSE 客户端注入 watch-error 降级帧（服务端 watcher 故障语义） */
+  emitWatchError(): void;
   /** 当前挂连的 SSE 客户端数（判 SSE 通道已就绪） */
   sseClientCount(): number;
   /** 当前日志长度（变更前后分界标记） */
@@ -272,6 +276,18 @@ async function startStrFakeServer(): Promise<StrFakeServer> {
         }
       }
     },
+    emitWatchError() {
+      // 与 notifyChanged 同通道；remote.ts onmessage 收到 {type:'watch-error'} 即
+      // close EventSource（不自动重连）并调 error listeners → watchHealth.degraded=true
+      const frame = `data: ${JSON.stringify({ type: 'watch-error' })}\n\n`;
+      for (const client of [...sseClients]) {
+        try {
+          client.write(frame);
+        } catch {
+          sseClients.delete(client);
+        }
+      }
+    },
     sseClientCount() {
       return sseClients.size;
     },
@@ -321,6 +337,42 @@ function statusTexts(page: Page): Promise<string[]> {
 /** 状态条历史里是否出现过匹配文本 */
 async function statusEverSeen(page: Page, pattern: RegExp): Promise<boolean> {
   return (await statusTexts(page)).some((t) => pattern.test(t));
+}
+
+/** 会话快照（IndexedDB kv 'workspaces'）是否已含指定文件 tab——reload 恢复重连
+ *  前置门（persist 异步落盘，不给固定 sleep；b-open-with-more OPEN-03 先例同款）。 */
+async function snapshotHasTab(page: Page, name: string): Promise<boolean> {
+  return page.evaluate(
+    (tabName) =>
+      new Promise<boolean>((resolve) => {
+        const open = indexedDB.open('vviewer');
+        open.onsuccess = () => {
+          const db = open.result;
+          try {
+            const get = db.transaction('kv', 'readonly').objectStore('kv').get('workspaces');
+            get.onsuccess = () => {
+              const snap = get.result as
+                | { workspaces?: { tabs?: { name?: string }[] }[] }
+                | undefined;
+              const tabs = Array.isArray(snap?.workspaces)
+                ? snap.workspaces.flatMap((w) => w.tabs ?? [])
+                : [];
+              resolve(tabs.some((t) => t.name === tabName));
+              db.close();
+            };
+            get.onerror = () => {
+              resolve(false);
+              db.close();
+            };
+          } catch {
+            resolve(false);
+            db.close();
+          }
+        };
+        open.onerror = () => resolve(false);
+      }),
+    name
+  );
 }
 
 function escapeRe(text: string): string {
@@ -821,6 +873,176 @@ test('STR-CHANNEL-01: 手动刷新通道（TabBarMenu「刷新当前文件」）
     await expect(page.locator('.vv-error-card')).toHaveCount(0);
     // ⑧ 恰一轮重渲染（收尾复核）
     expect(probeReads(fake.logsSince(mark), 'sub/big.bin')).toHaveLength(1);
+  } finally {
+    await fake.close();
+  }
+});
+
+// ---------------------------------------------------------------- STR-AUTO-01
+
+test('STR-AUTO-01: autoRefresh 关闭期 SSE changed 丢弃（零读零重渲无提示），手动刷新仍有效，重开后恢复', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  const fake = await startStrFakeServer();
+  try {
+    fake.setFile('sub/big.bin', { bytes: makeFile(2 * MB, 2 * MB), treeSize: 2 * MB });
+    await installStatusRecorder(page);
+    await waitAppMounted(page);
+    await connectFakeServer(page, fake);
+    await openTreeFiles(page, [{ dir: 'sub', file: 'big.bin' }]);
+    await expect(hexStatus(page)).toContainText('2.0 MB');
+    await waitHexSettled(page);
+    await waitSseReady(page, fake);
+
+    // 运行期关闭自动刷新：设置中心「自动刷新」组取消勾选 → 应用落盘 autoRefresh=false
+    await openSettings(page);
+    await gotoGroup(page, '自动刷新');
+    await expect(page.locator('.vv-settings-toggle')).toContainText('自动刷新');
+    const toggle = page.locator('.vv-settings-toggle input[type="checkbox"]');
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await applySettings(page);
+    await closeSettings(page);
+    expect(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}').autoRefresh)
+    ).toBe(false);
+
+    // ① 关闭期 notifyChanged：wireStoreWatch 回调按 autoRefresh 过滤（serverConnect
+    //    :89）→ 不调 refreshPaths → 无父目录 tree 拉取、无业务读、无重渲染、无提示
+    const markOff = fake.mark();
+    fake.setFile('sub/big.bin', { bytes: makeFile(3 * MB, 2 * MB), treeSize: 3 * MB });
+    fake.notifyChanged(['sub/big.bin']);
+    await page.waitForTimeout(1_500); // 给足 SSE 帧送达 + 若误处理则重读/重渲落地窗口（GIT-04 负缓存同窗口量级）
+    expect(businessReads(fake.logsSince(markOff))).toHaveLength(0);
+    expect(fake.logsSince(markOff).filter((l) => l.pathname === '/api/tree')).toHaveLength(0);
+    await expect(hexStatus(page)).toContainText('2.0 MB');
+    await expect(hexStatus(page)).not.toContainText('3.0 MB');
+    // 先证状态条在场（避免「未出现提示」恒真）
+    expect(await statusEverSeen(page, /二进制/)).toBe(true);
+    expect(await statusEverSeen(page, /文件已变更/)).toBe(false);
+
+    // ② 手动刷新「刷新当前文件」不受 autoRefresh 开关限制（TabBarMenu.manualRefresh
+    //    直调 refreshPaths）：拉父目录 tree → 回填 3.0 MB + 重渲染 + 增长提示
+    const markManual = fake.mark();
+    await openMenu(page);
+    await page.locator(MENU_POP).getByRole('button', { name: '刷新当前文件' }).click();
+    await expect
+      .poll(
+        () =>
+          fake.logsSince(markManual).filter((l) => l.pathname === '/api/tree' && l.path === 'sub' && l.status === 200)
+            .length,
+        { timeout: 30_000, message: '手动刷新未发起父目录 tree 拉取' }
+      )
+      .toBeGreaterThanOrEqual(1);
+    await expect(hexStatus(page)).toContainText('3.0 MB', { timeout: 30_000 });
+    await expect(hexStatus(page)).not.toContainText('2.0 MB');
+    await expect
+      .poll(() => probeReads(fake.logsSince(markManual), 'sub/big.bin').length, {
+        timeout: 30_000,
+        message: '手动刷新未触发重渲染（探针读）'
+      })
+      .toBe(1);
+    await expect
+      .poll(() => statusEverSeen(page, /文件已变更：big\.bin/), { timeout: 15_000, message: '手动刷新未见增长提示' })
+      .toBe(true);
+    expect(fake.logsSince(markManual).filter((l) => l.pathname === '/api/tree' && l.path === 'sub')).toHaveLength(1);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+    // ③ 重新开启自动刷新 → SSE changed 恢复生效（无需手动刷新）
+    await openSettings(page);
+    await gotoGroup(page, '自动刷新');
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await applySettings(page);
+    await closeSettings(page);
+    expect(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}').autoRefresh)
+    ).toBe(true);
+    // 清状态条录制历史：下一条增长提示须由本次 notifyChanged 新产生
+    await page.evaluate(() => {
+      (window as unknown as { __vvStatusTexts: string[] }).__vvStatusTexts = [];
+    });
+    const markOn = fake.mark();
+    fake.setFile('sub/big.bin', { bytes: makeFile(4 * MB, 3 * MB), treeSize: 4 * MB });
+    fake.notifyChanged(['sub/big.bin']);
+    await expect(hexStatus(page)).toContainText('4.0 MB', { timeout: 30_000 });
+    await expect(hexStatus(page)).not.toContainText('3.0 MB');
+    await expect
+      .poll(
+        () =>
+          fake.logsSince(markOn).filter((l) => l.pathname === '/api/tree' && l.path === 'sub' && l.status === 200)
+            .length,
+        { timeout: 30_000, message: '恢复自动刷新后 SSE 未触发父目录 tree 拉取' }
+      )
+      .toBeGreaterThanOrEqual(1);
+    await expect
+      .poll(() => probeReads(fake.logsSince(markOn), 'sub/big.bin').length, {
+        timeout: 30_000,
+        message: '恢复自动刷新后 SSE 未触发重渲染（探针读）'
+      })
+      .toBe(1);
+    await expect
+      .poll(() => statusEverSeen(page, /文件已变更：big\.bin/), {
+        timeout: 15_000,
+        message: '恢复自动刷新后未见增长提示'
+      })
+      .toBe(true);
+    expect(fake.logsSince(markOn).filter((l) => l.pathname === '/api/tree' && l.path === 'sub')).toHaveLength(1);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  } finally {
+    await fake.close();
+  }
+});
+
+// ---------------------------------------------------------------- STR-WATCH-01
+
+test('STR-WATCH-01: watch-error 帧置状态栏「自动刷新不可用」；刷新会话恢复重连后提示消失', async ({
+  page
+}) => {
+  test.setTimeout(150_000);
+  const fake = await startStrFakeServer();
+  try {
+    const bytes = new TextEncoder().encode('watch note\n');
+    fake.setFile('sub/note.txt', { bytes, treeSize: bytes.length });
+    await waitAppMounted(page);
+    await connectFakeServer(page, fake);
+    await openTreeFiles(page, [{ dir: 'sub', file: 'note.txt' }]);
+    await expect(page.locator('.vv-code-pre')).toContainText('watch note', { timeout: 20_000 });
+    await waitSseReady(page, fake);
+
+    // ① watch-error 帧（remote.ts onmessage）→ 关闭 EventSource 不自动重连 + 调
+    //    error listeners → wireStoreWatch onError 置 watchHealth.degraded=true →
+    //    ViewerPane statusbar 显示 viewer.statusbar.watchDegraded「自动刷新不可用」
+    fake.emitWatchError();
+    const statusbar = page.locator('.vv-statusbar');
+    await expect(statusbar).toBeVisible({ timeout: 20_000 });
+    await expect(statusbar).toContainText('自动刷新不可用', { timeout: 20_000 });
+    await expect
+      .poll(() => fake.sseClientCount(), { timeout: 15_000, message: 'watch-error 后旧 SSE 连接未关闭' })
+      .toBe(0);
+    await page.waitForTimeout(1_200); // > remote.ts 首轮退避 1000ms：确认无自动重连
+    expect(fake.sseClientCount()).toBe(0);
+
+    // ② 复位走真实用户路径「刷新页面」：AppShell.restore 以 sessionStorage
+    //    lastServer + 会话快照调用 reconnectRemoteStore → 新建 remote store →
+    //    wireStoreWatch 创建期复位 watchHealth.degraded=false 并建 SSE watch。
+    //    注：同服务器「连接服务器」走存活实例复用分支（connectServer 对同 base +
+    //    同 token 的存活 store 只 addDirStoreTab 后 return），不重建 store 不触复位；
+    //    reload 才是确定性复位入口。
+    await expect
+      .poll(() => snapshotHasTab(page, 'note.txt'), { timeout: 20_000, message: '会话快照未落盘 note.txt' })
+      .toBe(true);
+    await page.reload();
+    await expect(tabNamed(page, 'note.txt')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.vv-code-pre')).toContainText('watch note', { timeout: 30_000 });
+    await expect(statusbar).toBeVisible({ timeout: 30_000 });
+    await expect(statusbar).not.toContainText('自动刷新不可用');
+    // 新 SSE 挂连 = 恢复重连的 wireStoreWatch 真执行（store.watch → openEvents）
+    await expect
+      .poll(() => fake.sseClientCount(), { timeout: 20_000, message: '重连后 SSE watch 未重建' })
+      .toBeGreaterThan(0);
+    await expect(statusbar).not.toContainText('自动刷新不可用');
   } finally {
     await fake.close();
   }

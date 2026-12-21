@@ -116,6 +116,10 @@ function buildGitFixture(root: string): void {
   );
   // untracked（GIT-03 载体）：工作区在、HEAD 树无
   writeFileSync(join(repo, 'new.txt'), 'brand new file\n');
+  // GIT-13 载体：真实 git worktree（`.git` 为文件形态）——git 在 <root>/wt/.git
+  // 写入 `gitdir: <fixtureRoot>/repo1/.git/worktrees/wt`（落在主仓 .git 子树内、
+  // 但在 wt 子树外）→ gitProbe 前缀模型保守判不可用；repo1 作可用对照
+  git('worktree add ../wt -b wt-branch');
 
   // ── GIT-09..11 夹具扩展（场景文档 §4：各 repo 独立 HEAD/对象库，互不共享，
   // 不污染 repo1 的 oid 断言锚 GIT-01/07）──
@@ -321,6 +325,51 @@ test('GIT-04 · 无 .git 来源：无 Git 段 + probe 负缓存（二次打开�
   await page.waitForTimeout(1_500);
   expect(gitReads.length).toBe(2);
   await expect(page.locator('.vv-right-switch')).toHaveCount(0);
+});
+
+test('GIT-13 · 真实 worktree .git 文件形态（gitdir 指向主仓子树外）：保守判不可用无 Git 段 + 主仓对照可用', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  // 探测通道读取拦截（GIT-04 同款）：计数 .git 路径读取，作为探测已完成的前置证据
+  const gitReads: string[] = [];
+  await page.route('**/api/file*', (route) => {
+    const path = new URL(route.request().url()).searchParams.get('path') ?? '';
+    if (path.includes('.git')) gitReads.push(path);
+    return route.continue();
+  });
+  await connect(page);
+  // 负例：wt 是 buildGitFixture 经 `git worktree add ../wt -b wt-branch` 生成的真实
+  // worktree——其 .git 为文件，内容 `gitdir: <fixtureRoot>/repo1/.git/worktrees/wt`
+  // 指向主仓 repo1 子树内、但在 wt 子树外；gitProbe 前缀模型（GitFsAdapter 单根
+  // 前缀表达不了）保守判不可用（gitProbe.ts probeDir 注释；语义正负例由
+  // gitProbe.test.ts 覆盖）
+  await openFile(page, 'wt', 'a.txt');
+  await expect(page.locator('.vv-code-pre')).toContainText('alpha line 1', { timeout: 30_000 });
+  // 探测链路已跑：wt/.git/HEAD + 根 .git/HEAD 两次读取（同 GIT-04 计数门）
+  await expect.poll(() => gitReads.length, { timeout: 15_000, message: 'worktree 探测读取未发生' }).toBe(2);
+  await page.waitForTimeout(400); // 探测解析落定（response → read 失败 → ongitAvailable(null)）
+  await ensureRightDrawer(page, true);
+  await expect(page.locator('.vv-right-switch')).toHaveCount(0);
+  await expect(page.locator('.vv-right-switch-btn', { hasText: 'Git' })).toHaveCount(0);
+  await expect(page.locator('.vv-git')).toHaveCount(0);
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+  // 对照：同 store 打开主仓 repo1/a.txt → Git 探测命中，Git 段出现 + 信息卡可见。
+  // 先收右抽屉（mobile ≤600px 覆盖左树，click 永等——GIT-02 先例）并折叠 wt 目录
+  // （避免两处 a.txt 树行同名导致 strict locator 冲突）
+  await ensureRightDrawer(page, false);
+  const drawer = await openDrawerIfNarrow(page);
+  await page.locator('.vv-tree-row', { hasText: 'wt' }).first().click();
+  await closeDrawerIfOpened(page, drawer);
+  await expect(page.locator('.vv-tree-row', { hasText: 'a.txt' })).toHaveCount(0);
+  await openFile(page, 'repo1', 'a.txt');
+  await expect(page.locator('.vv-code-pre')).toBeVisible({ timeout: 30_000 });
+  const gitBtn = await waitGitButton(page);
+  await gitBtn.click();
+  const card = page.locator('.vv-git');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await expect(card.locator('.vv-git-row', { hasText: '分支' })).toContainText('main');
 });
 
 /** 打开文件并激活 Git 段（T3 公共前缀：信息卡 ready 即 diff/log 数据链全通），

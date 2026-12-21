@@ -1,9 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
+import { ensureRightDrawer } from './drawer';
 import { openDirBytes, openFile, openRightIfNarrow, waitAppMounted } from './helpers';
 
 /**
- * 编码探测升级 e2e（议题三，ENC-01~02）：Task 7（d5915e2）UTF-32 BOM 识别 +
- * Task 8（4e70590）chardet 精判分层的端到端实证：
+ * 编码探测升级 e2e（议题三，ENC-01~05）：Task 7（d5915e2）UTF-32 BOM 识别 +
+ * Task 8（4e70590）chardet 精判分层的端到端实证（ENC-03..05 补 UTF-16BE /
+ * UTF-32BE / UTF-8 BOM+中文+搜索矩阵）：
  * - ENC-01 Shift-JIS 文本（无 BOM、非 UTF-8 → 初始判 gb18030）→ 精判翻转
  *   shift_jis，编码行显示 + 解码无乱码；
  * - ENC-02 UTF-32LE BOM（FF FE 00 00 为 FF FE 的前缀包含，Task 7 前置判）→
@@ -71,5 +73,42 @@ test.describe('编码探测升级（ENC）', () => {
     // decodeText 定长解码（校准③，精判门控不涉 utf-32le）
     const b = new Uint8Array([0xff, 0xfe, 0x00, 0x00, 0x41, 0, 0, 0, 0x42, 0, 0, 0]);
     await openAndAssert(page, 'u32.txt', b, 'utf-32le', 'AB');
+  });
+
+  test('ENC-03 UTF-16BE BOM 文件：编码行 utf-16be + 解码内容正确', async ({ page }) => {
+    test.setTimeout(60_000);
+    // BOM（FE FF）+ 'AB'（00 41 00 42）：BOM 直判 utf-16be；TextDecoder('utf-16be')
+    // 自动剥 BOM → 正文 AB（无 U+FEFF 残留）
+    const b = new Uint8Array([0xfe, 0xff, 0x00, 0x41, 0x00, 0x42]);
+    await openAndAssert(page, 'u16be.txt', b, 'utf-16be', 'AB');
+  });
+
+  test('ENC-04 UTF-32BE BOM 文件：编码行 utf-32be + 定长解码内容正确', async ({ page }) => {
+    test.setTimeout(60_000);
+    // BOM（00 00 FE FF）+ 'AB'（00 00 00 41 00 00 00 42）：BOM 直判 + decodeText
+    // utf-32be 定长解码（消费侧显式剥 BOM，对齐 TextDecoder 语义）
+    const b = new Uint8Array([0x00, 0x00, 0xfe, 0xff, 0x00, 0x00, 0x00, 0x41, 0x00, 0x00, 0x00, 0x42]);
+    await openAndAssert(page, 'u32be.txt', b, 'utf-32be', 'AB');
+  });
+
+  test('ENC-05 UTF-8 BOM + 中文文件：编码行 utf-8、正文无 BOM 残留且搜索命中 1', async ({ page }) => {
+    test.setTimeout(60_000);
+    // BOM（EF BB BF）+ UTF-8 '编码测试\n'：编码行 utf-8；TextDecoder('utf-8') 剥
+    // BOM → 首字符码点须为 '编'（非 U+FEFF）；/ 搜索「编码」计数 1/1
+    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('编码测试\n')]);
+    await openAndAssert(page, 'u8bom.txt', bytes, 'utf-8', '编码测试');
+    const firstBody = page.locator('.vv-code-line[data-line="0"] .vv-code-body');
+    await expect(firstBody).toHaveText('编码测试', { timeout: 20_000 });
+    const firstCodePoint = await firstBody.evaluate((el) => (el.textContent ?? '').codePointAt(0));
+    expect(firstCodePoint).not.toBe(0xfeff);
+    expect(firstCodePoint).toBe('编'.codePointAt(0));
+
+    // 窄视口右栏抽屉先收（SearchPanel 在查看区，浮动面板不被抽屉遮挡）
+    await ensureRightDrawer(page, false);
+    await page.keyboard.press('/');
+    await expect(page.locator('.vv-search-panel')).toBeVisible();
+    await expect(page.locator('.vv-search-input')).toBeFocused();
+    await page.keyboard.insertText('编码');
+    await expect(page.locator('.vv-search-count')).toHaveText('1/1', { timeout: 10_000 });
   });
 });
