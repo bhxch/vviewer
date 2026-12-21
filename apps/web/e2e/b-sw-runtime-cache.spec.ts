@@ -6,10 +6,11 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { parseRoutes, resolveRoute, literalPrefix, type RouteRow } from './sw-route-helpers';
+import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 
 /**
  * b-sw-runtime-cache —— SW 运行时缓存路由域（SWR-ROUTE-01~16 / SWR-TABLE-01~03 /
- * SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03 / WTS-03）。
+ * SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03 / SWR-DATA-01 / WTS-03）。
  *
  * 覆盖对象：apps/web/vite.config.ts 的 workbox `runtimeCaching` 路由表（先匹配先赢，
  * 数组顺序即优先级）与 `genSwCleanup` 跨版本清理脚本（构建期生成 static/vv-sw-cleanup.js
@@ -1786,6 +1787,190 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
         uncovered,
         `清理正则未覆盖的 current 缓存族：${uncovered.join('、') || '（无）'}（current 清单与删除正则必须同族）`
       ).toEqual([]);
+    }
+  );
+
+  test(
+    'SWR-DATA-01: 换版后本地数据保持——设置（localStorage）+ 字体（IDB）+ FontFace 恢复，页面正常出壳',
+    async ({ page }) => {
+      test.setTimeout(300_000);
+      // 本地数据保持 = 设置（localStorage）+ 字体（IDB）+ FontFace 恢复。
+      // 换版装置复用 SWR-CLEAN-01：产物 sw.js / vv-sw-cleanup.js 的 BUILD_REVISION 全量
+      // 替换 + reload（真实部署换版时这两个产物同步换新）。换版前种下：
+      // ① 设置中心「字体」组代码字号 16 → 应用落 localStorage（vviewer:settings）；
+      // ② IndexedDB vviewer 的 fonts store 直写一条合法字体记录（形制对齐
+      //    apps/web/src/lib/stores/fontsStore.ts 的 FontRecord：out-of-line key=id，
+      //    kind='url' 携 data ArrayBuffer，enabled=true）——字体字节取 vendor
+      //    seti.woff（37KB 真 woff，非合成字节，FontFace.load 可真实解析）。
+      // 换版前先 reload 一次确认产品启动恢复链（AppShell loadEnabledFontFaces +
+      // applyFonts）把设置与字体 Face 都还原；随后换 REV 再 reload，断言三者全部
+      // 保留、页面正常出壳（无 chrome-error）。
+      const setiPath = new URL(
+        '../../../packages/vviewer-highlight/assets/vscode-icons/seti/seti.woff',
+        import.meta.url
+      );
+      const setiB64 = readFileSync(setiPath).toString('base64');
+      const setiSize = readFileSync(setiPath).length;
+      const fontCss = (): Promise<string> =>
+        page.evaluate(() => document.getElementById('vv-font')?.textContent ?? '');
+      const faceStates = (family: string): Promise<string[]> =>
+        page.evaluate(
+          (f) => [...document.fonts].filter((face) => face.family === f).map((face) => face.status),
+          family
+        );
+      const idbFonts = (): Promise<Array<{ id: string; name: string; kind: string; enabled: boolean }>> =>
+        page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              const open = indexedDB.open('vviewer');
+              open.onupgradeneeded = () => {
+                const d = open.result;
+                if (!d.objectStoreNames.contains('fonts')) d.createObjectStore('fonts');
+              };
+              open.onsuccess = () => {
+                const d = open.result;
+                try {
+                  const req = d.transaction('fonts', 'readonly').objectStore('fonts').getAll();
+                  req.onsuccess = () =>
+                    resolve(
+                      ((req.result as Array<Record<string, unknown>>) ?? []).map((r) => ({
+                        id: String(r.id ?? ''),
+                        name: String(r.name ?? ''),
+                        kind: String(r.kind ?? ''),
+                        enabled: r.enabled === true
+                      }))
+                    );
+                  req.onerror = () => resolve([]);
+                } catch {
+                  resolve([]);
+                }
+              };
+              open.onerror = () => resolve([]);
+            })
+        );
+
+      const swText = await readFile(join(BUILD_DIR, 'sw.js'), 'utf8');
+      const rev1 = swText.match(/vv-grammars-([^"'`\\]+)/)?.[1];
+      expect(rev1, 'sw.js 应含 vv-grammars-<BUILD_REVISION> 缓存名').toBeTruthy();
+      const rev = rev1 as string;
+      const rev2 = `${rev}-swdata1`;
+
+      const local = await startFixture(BUILD_DIR);
+      try {
+        await page.goto(local.base);
+        await waitSwActivated(page);
+        await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+
+        // 换版前 ①：设置中心字体组代码字号 16 → 应用落盘
+        await openSettings(page);
+        await gotoGroup(page, '字体');
+        const sizeInput = page.locator('input[aria-label="代码字号（px）"]');
+        await sizeInput.fill('16');
+        await sizeInput.press('Enter');
+        await applySettings(page);
+        await closeSettings(page);
+        expect(
+          await page.evaluate(
+            () => (JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}') as { fonts?: { codeSize?: number } }).fonts?.codeSize
+          ),
+          '应用后 localStorage 应落盘 fonts.codeSize = 16'
+        ).toBe(16);
+        await expect.poll(fontCss, { timeout: 15_000 }).toContain('--vv-code-font-size: 16px');
+
+        // 换版前 ②：IDB fonts store 直写 SwFont 记录（out-of-line key = rec.id）
+        const seeded = await page.evaluate(
+          async ({ b64, size }) => {
+            const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+            const rec = {
+              id: 'font:swdata01',
+              name: 'SwFont',
+              family: 'SwFont',
+              kind: 'url',
+              data: bytes.buffer,
+              size,
+              enabled: true,
+              addedAt: Date.now()
+            };
+            const d = await new Promise<IDBDatabase>((resolve, reject) => {
+              const open = indexedDB.open('vviewer');
+              open.onupgradeneeded = () => {
+                const db = open.result;
+                if (!db.objectStoreNames.contains('fonts')) db.createObjectStore('fonts');
+              };
+              open.onsuccess = () => resolve(open.result);
+              open.onerror = () => reject(open.error);
+            });
+            try {
+              await new Promise<void>((resolve, reject) => {
+                const tx = d.transaction('fonts', 'readwrite');
+                tx.objectStore('fonts').put(rec, rec.id);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+              });
+            } finally {
+              d.close();
+            }
+            return size;
+          },
+          { b64: setiB64, size: setiSize }
+        );
+        expect(seeded).toBeGreaterThan(1000);
+
+        // 换版前 reload：确认设置（style#vv-font 16px）与字体（IDB → FontFace）已恢复
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+        await expect.poll(fontCss, { timeout: 20_000 }).toContain('--vv-code-font-size: 16px');
+        await expect
+          .poll(() => faceStates('SwFont'), { timeout: 20_000, message: '启动恢复应注册 SwFont FontFace' })
+          .toContain('loaded');
+        await expect.poll(async () => (await idbFonts()).length, { timeout: 10_000 }).toBe(1);
+
+        // 部署换版模拟：改写 BUILD_REVISION + reload → 新 REV SW 接管并建新运行时缓存
+        local.setRevRewrite(rev, rev2);
+        try {
+          await page.reload({ waitUntil: 'domcontentloaded' });
+        } catch {
+          // 换版 reload 与 autoUpdate reload 竞态：页面上下文在途销毁，判定交给轮询
+        }
+        const workerPath = '/_app/immutable/workers/assets/swr-probe.wasm';
+        await expect
+          .poll(
+            async () => {
+              try {
+                await probe(page, `${local.base}${workerPath}`);
+                const keys = await cacheNames(page);
+                return keys?.includes(`vv-worker-wasm-${rev2}`) ?? false;
+              } catch {
+                return false;
+              }
+            },
+            { timeout: 150_000, message: '等待新 REV SW 接管并建立新 REV 运行时缓存' }
+          )
+          .toBe(true);
+
+        // 换版后：页面正常出壳（非 chrome-error）
+        await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+        await expect(page.locator('#main-frame-error')).toHaveCount(0);
+
+        // ① 设置保持：localStorage 仍在 + style#vv-font 仍注入 16px
+        expect(
+          await page.evaluate(
+            () => (JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}') as { fonts?: { codeSize?: number } }).fonts?.codeSize
+          ),
+          '换版后 localStorage 设置仍应保留 fonts.codeSize = 16'
+        ).toBe(16);
+        await expect.poll(fontCss, { timeout: 20_000 }).toContain('--vv-code-font-size: 16px');
+
+        // ② 字体保持：IDB fonts store 仍 1 条 + 启动恢复重建 SwFont FontFace
+        const fontsAfter = await idbFonts();
+        expect(fontsAfter, '换版后 IDB fonts store 应仍保留 1 条 SwFont 记录').toHaveLength(1);
+        expect(fontsAfter[0]).toMatchObject({ id: 'font:swdata01', name: 'SwFont', kind: 'url', enabled: true });
+        await expect
+          .poll(() => faceStates('SwFont'), { timeout: 20_000, message: '换版后应恢复 SwFont FontFace' })
+          .toContain('loaded');
+      } finally {
+        await local.close();
+      }
     }
   );
 

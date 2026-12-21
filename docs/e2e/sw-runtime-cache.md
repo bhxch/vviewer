@@ -6,7 +6,7 @@
 > （env `VV_FOREIGN_ASSETS` 跨域镜像域路由）的 e2e 补强。
 >
 > 脚本：`apps/web/e2e/b-sw-runtime-cache.spec.ts`（SWR-ROUTE-01~16 / SWR-TABLE-01~03 /
-> SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03 / **WTS-03**）。共享 helper（非 spec 文件）：
+> SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03 / **SWR-DATA-01** / **WTS-03**）。共享 helper（非 spec 文件）：
 > `apps/web/e2e/sw-route-helpers.ts`（产物层路由解析器，见 §4.1）。既有锚（相邻域，未改动）：
 > `m7.spec.ts:30`、`fix-pwa.spec.ts:59,87,107`、`t-pwa.spec.ts:206,230,251,263,303,352,550,649,736`。
 >
@@ -148,6 +148,7 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-CLEAN-01 | 假静态服务器 + 产物内 REV 全量替换（部署换版模拟） | 预热旧 REV 的 `vv-grammars-*` 与 `vv-worker-wasm-*` 缓存 → 改写 REV 并 reload → 等新 REV 缓存出现、旧 REV 的 grammars 缓存被清理 | **旧 REV 的 `vv-worker-wasm-*` 缓存被清理**（产品侧已修：删除正则补族）；当前 REV 的同族缓存须保留（不过度清理）；控制组：旧 REV 的 `vv-grammars-*` 确实被清理（证清理动作执行过） | **已修**（`vite.config.ts:307` 删除正则补 `vv-worker-wasm`，与 `:287` current 清单对齐） |
 | SWR-CLEAN-02 | `apps/web/build/vv-sw-cleanup.js` 存在 | 解析产物的 current 清单与删除过滤正则 | **正向**：current 清单里的每个缓存名都被删除正则覆盖（漏族 → 旧 REV 缓存永久残留）——产品侧已修（漏 `vv-worker-wasm` 已补） | **已修**（同上，产物层正向不变量转为回归护栏） |
 | SWR-CLEAN-03 | 同上；`apps/web/build/sw.js` 存在 | 解析产物路由表的每条 cacheName，与 current 清单双向比对 | **反向**：每条运行时路由的 cacheName 都在 current 清单里（新增族忘进清单 → 静默泄漏）；清单亦无多余条目 | 同上（产物层反向不变量） |
+| SWR-DATA-01 | 假静态服务器 + 产物内 REV 全量替换；换版前经设置中心「字体」组把代码字号改 16 并应用（落 localStorage `vviewer:settings`）+ IDB `vviewer` 的 `fonts` store 直写一条合法字体记录（vendor `seti.woff` 字节，`kind='url'` / `enabled=true` / out-of-line key=id，形制对齐 fontsStore.ts FontRecord）；先 reload 确认启动恢复链（`style#vv-font` 含 `--vv-code-font-size: 16px` + `document.fonts` 有 SwFont face loaded） | 改写 `BUILD_REVISION`（`rev → rev2`）+ reload → 等新 REV SW 接管（`vv-worker-wasm-${rev2}` 出现，同 SWR-CLEAN-01 轮询） | ① 页面正常出壳：`.vv-tabbar` 可见、`#main-frame-error` 计数 0；② 设置保持：localStorage `fonts.codeSize` 仍 16、`style#vv-font` 仍含 `--vv-code-font-size: 16px`；③ 字体保持：IDB `fonts` store 仍 1 条 SwFont 记录（id/name/kind/enabled 匹配）、`document.fonts` 仍恢复 SwFont face 且 status=loaded | P-B9（换版 + 本地数据保持 partial；2026-12-22 簇 5 缺口补强） |
 | WTS-03 | 同上（**纯产物层**：无浏览器、无网络、无外网、无 skip 分支）；`apps/web/build/`、`apps/web/.svelte-kit/output/client/`、`apps/web/static/` 三个目录面 | ① 解析产物路由表；② 按 workbox 匹配语义（正则对完整 URL 匹配）分别用**新名** `/web-tree-sitter.wasm` 与**旧名** `/tree-sitter.wasm` 两个同源 URL 求首个命中路由；③ 查三个目录面下旧名 wasm 文件是否存在 | ① **防空**：`vv-runtime` 族路由在场可解析；新名 URL 的首个命中路由归 `vv-runtime-*` 族、其源（转义归一后）点名新名且**不点名旧名**；② **核心**：该路由的 `urlPattern` **匹配新名**、**不匹配旧名**；③ **族级负向**：`vv-runtime` 族内**无任何一条**路由匹配旧名；④ **全表负向**：旧名路径**不被任何**运行时路由接管；⑤ **产物面**：三个目录面均**不存在**旧名 `tree-sitter.wasm` 文件（部署产物面与 kit client 树另附「新名在场」正向断言防空） | **运行时更名旧名残留零锚**（0.25→0.27 更名，`2be93a1`；CI 缓存旧 key restore 把旧名文件放回 `apps/web/static/` → 产物里新旧两个 runtime 并存，且该文件被 `*.wasm` 通配 gitignore → `git status` 看不见） |
 
 ### 2.1 skipIf 策略
@@ -199,6 +200,7 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-MIRROR-01 条数 + 字面匹配 + 族归属 | env 为空时仍生成镜像路由（条数多一条）；env 非空时不生成镜像路由（条数少一条）；镜像路由 base 未转义（`re.test(mutated)` 转真）；镜像路由归错族；jsdelivr 规则族归属错位 |
 | SWR-EXP-01 配额与逐出 | 删 ExpirationPlugin / maxEntries 放宽 → 族内条数超配额；逐出逻辑改为清空族 → 本用例写入条目全灭 |
 | SWR-CLEAN-01/02/03 清理不变量 | 删除正则漏族（正向红）；新增族忘进 current 清单（反向红）；current 清单含多余条目（反向红）；当前 REV 缓存被误删（护栏红） |
+| SWR-DATA-01 换版本地数据保持 | 换版清理误清 localStorage / IDB（设置或字体记录丢失 → 对应断言红）；reload 启动恢复链断（applyFonts/loadEnabledFontFaces 未跑 → 16px 或 FontFace 断言红）；换版 reload 落入 chrome-error → `.vv-tabbar` 可见/无 `#main-frame-error` 红；字体种子无效（非真 woff）→ `FontFace.load` reject → face 永不 loaded 红 |
 | WTS-03 只认新名（路由面 + 产物面） | `vv-runtime` 族路由整体消失 → ① 红；运行时路由改名回旧名（`/\/tree-sitter\.wasm$/`）→ ②「新名可解析 / 归族」红、③「不匹配旧名」红；运行时路由放宽成 `/\/.*tree-sitter\.wasm$/` → ②「源点名新名」红、③ 红；新增一条认领旧名的路由 → ③ 族级负向 + ④ 全表负向红；产物面残留旧名 `tree-sitter.wasm` 文件（CI 缓存旧 key restore 事故原型）→ ⑤ 红；产物面连新名都没有（运行时 wasm 未随包提供）→ ⑤「新名在场」红（防空断言） |
 
 ### 2.3 与既有锚的边界（复核要求写清）
@@ -351,12 +353,14 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 | SWR-ROUTE-01~06、SWR-TABLE-01~02、SWR-MIRROR-01、SWR-EXP-01、SWR-CLEAN-03 | **passed**（11 条，两 project 各一遍） | SWR-ROUTE-05/06 在有外网时走真网断言（jsdelivr 直链），无外网时按 §2.1 skip |
 | SWR-ROUTE-07 | **已转正式断言**（服务端 fallback 收窄后伺服面改为修复后契约：swr-spa.js → 404）。缺陷态实测（2026-11-08，以普通 test 跑旧 200-HTML 伺服面）确实为红：收到 `vv-foreign-assets-0.1.0-hsw4k` 持有者——证明锚非恒真；修复后契约形态的实跑待 CI/实机复核 | 缺陷锚历史证据保留；断言面已改为修复后契约（404 透传 + 零缓存条目，§3.2） |
 | SWR-CLEAN-01、SWR-CLEAN-02 | **已转正式断言（产品侧已修）**：修复前以普通 test 执行时确实为红（SWR-CLEAN-01 收到 `vv-worker-wasm-0.1.0-hsw4k` 残留、SWR-CLEAN-02 报 `清理正则未覆盖的 current 缓存族：vv-worker-wasm-0.1.0-hsw4k`）——变异核验与修复后复跑证明二者非恒真 | 删除正则补族后转绿（§3.1） |
+| SWR-DATA-01（2026-12-22 簇 5 缺口补强 Task 15） | **passed**（定向门禁 `t15`：b-sw-runtime-cache / b-layout-zen-deep / b-touch-profile / b-sse-size-backfill 四 spec 合计 81 passed / 0 failed / 25 skipped，1.2m；本用例 chromium 5.3s + mobile 6.2s 各一遍） | 换版前设置（localStorage `fonts.codeSize=16`）+ IDB 字体（vendor seti.woff → SwFont）+ reload 启动恢复 → REV 换版后三者全保留与正常出壳；残余（会话快照/workspace/主题记录、precache 单份、autoUpdate 自动 reload）见 coverage-matrix §4.3 |
 | 全域 19 场景（SWR-ROUTE-01~12、SWR-TABLE-01~02、SWR-MIRROR-01、SWR-EXP-01、SWR-CLEAN-01~03） | **passed**（2026-11-21 实跑：19 场景 × chromium + mobile 两 project = **38 条全绿**，0 failed / 0 skipped；真网用例 SWR-ROUTE-05/06/08/09/10 本次均可达、未 skip）——**此行是 SWR-ROUTE-08 URL 订正「前」的形态**（当时 URL 为单包 + 版本段 `…-full@0.1.1`） | 本轮新增的 SWR-ROUTE-11/12 是**纯产物层**（无浏览器、无网络）。三条**变异核验**证明断言可证伪（非恒空）：① grammar 路由改 host 锚定 → 「grammar 正则应能匹配跨域 CDN 档 URL」红；② 新增 CDN 域的 grammar 路由（跨域 URL 匹配位置为 0）→ 「跨域 CDN 档不命中任何 SW 路由」红；③ 改 jsdelivr engines 路由主机 → SWR-ROUTE-12 对照组「缺省档 engines 归 `vv-cdn-engines-*`」红（对照组防 null 断言恒空） |
 | 全域 19 场景（**SWR-ROUTE-08 真网 URL 订正后**复跑） | **36 passed / 2 skipped / 0 failed**（19 场景 × chromium + mobile 两 project = 38 条；`node .temp/e2e-gate/run.mjs --label p5-route08 --spec e2e/b-sw-runtime-cache.spec.ts --no-build`）——2 skipped = SWR-ROUTE-08（chromium + mobile 各一） | 订正后 URL 指向**尚未发布**的拆包子包 `@bhxch/vviewer-grammars-full-p1` → unpkg 回 404 且**不带 ACAO** → 页面 CORS fetch 失败（status=-1, "Failed to fetch"）→ 按 §2.1 走软锚 `test.skip` 收场（**不假红**）。该用例的**硬断言面**（产物 `registerRoute(/\/grammars\/.*\.wasm$/` 字面）在 skip 之前已执行、不受影响；跨域 grammar 的等价覆盖由纯产物层的 SWR-ROUTE-11 承担 |
 | 全域 20 场景（**L9 修复后**，SWR-ROUTE-11 翻转 / ROUTE-12 负对照扩展 / ROUTE-13 新增） | **passed**（2026-11-29 全量门禁实跑：20 场景 × chromium + mobile 两 project = **40 条全绿**，0 failed；全量套件 `node .temp/e2e-gate/run.mjs --label l1l9-final --no-build`，1831 passed 汇总内）——1 skipped×2 project = SWR-ROUTE-08 软锚（拆包子包仍未发布，同上不变）；SWR-ROUTE-13 活体两 project 各 1.5s（context.route 喂假 CDN + 断网取回全链走通）；SWR-ROUTE-11 翻转后 243ms 级（纯产物层） | L9 终态实证：跨域 unpkg/cn/default env 三组档 wasm 入 `vv-grammars-` 族且断网可取回（离线承诺活体成立）；custom 三档在线直取负对照成立；T22 报告 §3 的三条变异核验（host 锚定 / 新增 CDN grammar 路由 / jsdelivr 主机改写）在此前红绿咬合中已证可证伪 |
 
 ### 4.4 已知状态与未覆盖项
 
+- **SWR-DATA-01 为 2026-12-22 新增**（簇 5 缺口补强 Task 15，P-B9 partial）：断言面 = 换版后设置（localStorage）+ IDB 字体 + FontFace 恢复 + 正常出壳；残余（会话快照/workspace/主题记录、precache 单份、autoUpdate 自动 reload 竞态）见 `coverage-matrix.md` §4.3。
 - **WTS-03 为 2026-12-14 新增**（运行时 wasm 更名的旧名残留锚）：本机未复跑 playwright
   （批量补测批约定不并行占用 4173 端口），实跑待 CI/实机复核；断言面为**纯产物层**
   （读 `apps/web/build/sw.js` 路由表 + 三个目录面的文件存在性，零浏览器、零网络、零时序），

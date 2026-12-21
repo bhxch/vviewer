@@ -4,7 +4,7 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
 import { openMenu, openSubmenu } from './tabbar-menu';
 
 /**
- * 触屏档案 e2e 锚（TP-01..09，触屏适配 spec B §4，Task 4 + P3 Task 18）：
+ * 触屏档案 e2e 锚（TP-01..10，触屏适配 spec B §4，Task 4 + P3 Task 18 + 簇 5 缺口补强）：
  * - TP-01：auto 档双 project 分流——chromium（fine pointer）不吃档案 / mobile
  *   project（hasTouch）吃档案（计划探针实证 1：hasTouch 天然翻转 any-pointer:coarse）
  * - TP-02：设置三态切换翻转（spec §4 ①）——touch 档常显翻转 / desktop 档回收 +
@@ -23,6 +23,10 @@ import { openMenu, openSubmenu } from './tabbar-menu';
  * - TP-09：.vv-colhandle 触控目标升档（**期望锚**）——触屏档案热区 ≥24px
  *   （WCAG 2.2 AA 2.5.8 底线档）+ touch-action:none 保留 + 视觉线宽不变；
  *   强制桌面档仍 6px（双档对照：升档由触屏档案门控，非全局改宽）
+ * - TP-10：触屏档案 × zen 组合（P-E5）——强制 touch 档进 zen：data-touch 仍 on、
+ *   .vv-colhandle 在 zen 规则下隐藏、设置/快速打开浮层 Esc 只关浮层不退 zen；退出
+ *   zen 后 data-touch 仍 on、把手触屏热区 ≥24px 恢复、layout.zen=false 落盘；reload
+ *   后 touch 档与 zen=false 持久、热区仍 ≥24px
  *
  * 装置复用（不新造）：目录注入 openLocalDir（b-filetree-src-remove/b-sidebar-roots
  * 同款 __vvOpenDirImpl + webkitRelativePath 通道——先例均为文件内局部函数未导出，
@@ -366,4 +370,99 @@ test('TP-09：.vv-colhandle 触摸档热区 ≥24px（视觉线宽不变）+ 强
     expect(box).not.toBeNull();
     expect(box!.width).toBe(6);
   }
+});
+
+test('TP-10：触屏档案 × zen 组合——data-touch 保持、zen 隐把手、浮层 Esc、退出热区恢复与 reload 持久', async ({
+  page
+}, testInfo) => {
+  testInfo.skip(
+    testInfo.project.name !== 'chromium',
+    '仅 chromium project：桌面 Ctrl+Alt+Z zen 入口 + .vv-colhandle 只在 ≥901px 渲染（mobile 375px 把手恒 display:none，无法断热区；mobile project 天然 coarse 的触屏×zen 路径由 mLZ-01..06 承载）'
+  );
+  test.setTimeout(120_000);
+  await waitAppMounted(page);
+
+  // 触屏档强制开启（TP-02 装置复用）——产品打标值为 data-touch="on"
+  await selectTouchMode(page, 'touch');
+  await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+
+  // 自校验开浮层（合成键早于 window keydown 挂载会丢，LZ-13/LZ-30 同款重试）
+  const openOverlayByKey = async (key: string, selector: string): Promise<void> => {
+    await expect(async () => {
+      if ((await page.locator(selector).count()) === 0) await page.keyboard.press(key);
+      await expect(page.locator(selector)).toBeVisible({ timeout: 1_500 });
+    }).toPass({ timeout: 10_000, intervals: [150, 300, 500] });
+  };
+
+  // 进 zen（桌面快捷键 Ctrl+Alt+Z）
+  await expect(async () => {
+    if ((await page.locator('.vv-shell.zen').count()) === 0) {
+      await page.keyboard.press('Control+Alt+z');
+    }
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1, { timeout: 1_500 });
+  }).toPass({ timeout: 15_000, intervals: [150, 300, 500] });
+
+  // zen 中：data-touch 仍 on；.vv-colhandle（仍 2 个在 DOM）被 zen 规则隐藏
+  await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+  const handles = page.locator('.vv-colhandle');
+  await expect(handles).toHaveCount(2);
+  expect(
+    await handles.evaluateAll((els) => els.map((el) => getComputedStyle(el).display)),
+    'zen 内 .vv-colhandle 应被 .vv-shell.zen 规则隐藏（触屏升档不穿透 zen 覆盖）'
+  ).toEqual(['none', 'none']);
+
+  // 设置中心浮层：Esc 只关浮层，zen 与 data-touch 保持
+  await openOverlayByKey('Control+,', '.vv-settings-center');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.vv-settings-center')).toHaveCount(0);
+  await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+  await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+
+  // 快速打开浮层：Esc 只关浮层，zen 与 data-touch 保持
+  await openOverlayByKey('Control+p', '.vv-quickopen');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.vv-quickopen')).toHaveCount(0);
+  await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+  await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+
+  // 无浮层 Esc 退 zen：data-touch 仍 on、layout.zen=false 落盘、把手触屏热区恢复 ≥24px
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+  expect(
+    await page.evaluate(
+      () =>
+        (JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}') as { layout?: { zen?: boolean; touchMode?: string } })
+          .layout?.zen
+    )
+  ).toBe(false);
+  for (const h of await handles.all()) {
+    await expect(h).toBeVisible();
+    const box = await h.boundingBox();
+    expect(box, '退出 zen 后 .vv-colhandle 应有渲染盒').not.toBeNull();
+    expect(box!.width, '退出 zen 后触屏档把手热区应恢复 ≥24px').toBeGreaterThanOrEqual(24);
+    await expect(h).toHaveCSS('touch-action', 'none');
+    await expect(h).toHaveCSS('width', '2px', { pseudo: 'after' });
+    await expect(h).toHaveCSS('left', '2px', { pseudo: 'after' });
+  }
+
+  // reload 持久：touch 档与 zen=false 保持，把手触屏热区仍 ≥24px
+  await page.reload();
+  await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+  await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+  await expect(handles).toHaveCount(2);
+  for (const h of await handles.all()) {
+    await expect(h).toBeVisible();
+    const box = await h.boundingBox();
+    expect(box, 'reload 后 .vv-colhandle 应有渲染盒').not.toBeNull();
+    expect(box!.width, 'reload 后触屏档把手热区应仍 ≥24px').toBeGreaterThanOrEqual(24);
+  }
+  expect(
+    await page.evaluate(
+      () =>
+        (JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}') as { layout?: { zen?: boolean; touchMode?: string } })
+          .layout
+    )
+  ).toMatchObject({ zen: false, touchMode: 'touch' });
 });

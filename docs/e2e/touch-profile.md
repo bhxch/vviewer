@@ -1,10 +1,10 @@
-# 触屏适配档案（TP 域：三态切换 + 触屏档案常显与加大目标 + 中缝把手热区升档）— e2e 场景（TP-01~09）
+# 触屏适配档案（TP 域：三态切换 + 触屏档案常显与加大目标 + 中缝把手热区升档 + 档案×zen）— e2e 场景（TP-01~10）
 
 > 来源 spec B `docs/superpowers/specs/2026-11-12-touch-profile-design.md`（自动感应 + 三态设置 + 触屏档案）+ spec `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.2（P3 组一：TP-08/09 触控目标断言）+ plan `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 18。
 >
-> 脚本：`apps/web/e2e/b-touch-profile.spec.ts`（域独占文件，TP-01~09 全域在此）。
+> 脚本：`apps/web/e2e/b-touch-profile.spec.ts`（域独占文件，TP-01~10 全域在此）。
 >
-> 编号段：`TP-`（Touch Profile）。既有 TP-01~07 见本文件 §2；**TP-08/09 为 2026-11-21 新增**（P3 组一补缺）。
+> 编号段：`TP-`（Touch Profile）。既有 TP-01~07 见本文件 §2；**TP-08/09 为 2026-11-21 新增**（P3 组一补缺）；**TP-10 为 2026-12-22 新增**（簇 5 缺口补强 Task 15，P-E5 partial）。
 >
 > **2026-11-21 补（P3 组一缺口收口）**：TP-08/09 落点。此前本域**零域文档**（场景散在 spec 文件里）——本文件是该域的**首份**域文档，收录既有 TP-01~07 与本轮新增的 TP-08/09。
 
@@ -13,7 +13,7 @@
 本域钉**触屏档案**（`data-touch` 属性驱动的交互优化层）的三条语义主线：
 
 1. **档案何时生效**（TP-01/02/03/07）：三态设置（auto / touch / desktop）→ `html[data-touch]` 的翻转与落盘；auto 档按 `any-pointer: coarse` 感知；强制桌面档在 coarse 在场时**仍回收**档案（媒介查询挡不住的回收路径）；运行时 `matchMedia` change 热更新。
-2. **档案下界面变成什么样**（TP-04/05/06）：hover 依赖控件**恒显**（FileTree 源行删除钮、工作区操作簇、管理面板关闭钮）、点击目标**加大**（菜单条目 8px 档、抽屉浮钮 ≥40px）。
+2. **档案下界面变成什么样**（TP-04/05/06/10）：hover 依赖控件**恒显**（FileTree 源行删除钮、工作区操作簇、管理面板关闭钮）、点击目标**加大**（菜单条目 8px 档、抽屉浮钮 ≥40px）；触屏档案 × zen 组合（TP-10：zen 保持 data-touch、zen 规则隐藏把手、浮层 Esc 分层、退出后热区恢复与 reload 持久）。
 3. **触控目标的尺寸底线**（TP-08/09，本轮新增）：中缝调宽把手 `.vv-colhandle` 在触屏档案下热区 6px → 24px（WCAG 2.2 AA 2.5.8 底线档）；标签栏滚动箭头 `.vv-tabbar-arrow` **维持 24×24**（用户裁决 5：放大有溢出/盖行风险）。
 
 ### 1.1 链路源码锚
@@ -46,6 +46,7 @@
 | TP-07 | chromium；`goto` 前 CDP 触摸模拟**开** | 关触摸模拟 → 再开 | ① 关：`data-touch` 属性消失（`matchMedia` change 热更新，`touchProfile.svelte.ts` 的 `mq.addEventListener('change', sync)` 路径）；② 再开：属性回归（双向热更新） |
 | **TP-08** | 造 tab 条溢出（注入 25 文件 + 连开 25 tab，回卷 `scrollLeft=0`） | 读右侧滚动箭头 `.vv-tabbar-arrow[data-side="right"]` | ① 箭头**可见**（`{#if vis.right}` 条件挂载的溢出前提成立）；② 声明值 `width`/`height` 均 `24px`；③ 渲染包围盒宽高**均恰为 24**（button 的 UA `box-sizing: border-box` → 1px 边框含在 24px 内，声明值与渲染值合一） |
 | **TP-09** | chromium only；两个把手在场（`count === 2`） | 强制 `touch` 档 → 逐个读把手；再强制 `desktop` 档 → 逐个读把手 | ① touch 档：两个把手各**可见**、包围盒宽 **≥ 24**、`touch-action === 'none'`、视觉线伪元素 `::after` 的 `width === '2px'` 且 `left === '2px'`（**视觉线宽不变**，热区向右生长）；② desktop 档：两个把手包围盒宽**恰为 6**（基态回落——证明升档由触屏档案门控，而非全局改宽） |
+| **TP-10** | chromium only（mobile project 把手恒隐，见 §3.3）；强制 `touch` 档（`data-touch="on"`）→ Ctrl+Alt+Z 进 zen | ① 读 data-touch 与 `.vv-colhandle` computed display；② zen 中 Ctrl+, 开设置中心 → Esc；Ctrl+P 开快速打开 → Esc；③ 无浮层 Esc 退 zen，读 data-touch/`layout.zen`/把手热区；④ reload 复读 | ① zen 中 `data-touch="on"` 保持、两个 `.vv-colhandle` 均 `display: none`（`.vv-shell.zen` 规则隐藏）；② 设置中心/快速打开浮层 Esc 只关浮层、`.vv-shell.zen` 保持 1、`data-touch` 仍 on；③ 退出 zen 后 `.vv-shell.zen` 计数 0、`data-touch` 仍 on、`layout.zen=false` 落盘、把手可见且热区 **≥ 24** + `touch-action: none` + `::after` 2px/left 2px；④ reload 后 `data-touch="on"`、zen 不落、把手热区仍 **≥ 24**（touch 档与 zen=false 持久） |
 
 ### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
 
@@ -59,6 +60,7 @@
 | TP-09 `::after` 2px / left 2px | 有人把「视觉线」改成整条 24px 宽的可见条（热区与视觉合一）→ 伪元素宽度红；视觉线左偏移改动 → `left` 红 |
 | TP-09 desktop 档宽 = 6 | 升档写成全局 `.vv-colhandle { min-width: 24px }`（漏档案门控）→ 桌面语义被污染，红 |
 | TP-01~07 的既有断言 | 见各用例注释所述锚；本轮**零改动**（TP-08/09 只新增用例，不动既有断言） |
+| TP-10 data-touch 保持 | 进/退 zen 误删 `data-touch` 或未恢复 touch 档 → 属性断言红；zen 隐藏规则被 `.vv-colhandle` 触屏升档盖过（`min-width` 不影响 display）→ display 断言红；设置/快速打开 Esc 连带退 zen → `.vv-shell.zen` 计数红；退出热区升档丢失（`html[data-touch='on']` 规则失效/退出未还原）→ 宽 ≥24 红；reload 未恢复 touchMode/zen=false → 属性/类/热区红 |
 
 ## 3. 验收行为
 
@@ -89,10 +91,10 @@
 | 项 | 值 |
 | --- | --- |
 | 套件 | `apps/web/e2e/b-touch-profile.spec.ts`（playwright `testDir: apps/web/e2e`，`b-<域slug>` 命名；本域专属文件） |
-| project | chromium（桌面 1280）+ mobile（375×667 hasTouch）；**TP-02/03/06/07/09 限 chromium**，TP-05 限 mobile，TP-01/04/08 双 project 跑（TP-04 按 project 分支断言） |
+| project | chromium（桌面 1280）+ mobile（375×667 hasTouch）；**TP-02/03/06/07/09/10 限 chromium**，TP-05 限 mobile，TP-01/04/08 双 project 跑（TP-04 按 project 分支断言） |
 | 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`） |
 | 外网依赖 | **零**（本地源经 `__vvOpenDirImpl` 注入） |
-| 用例规模 | 9 场景 × 2 project = 18 个 test；实测 **12 passed / 6 skipped**（skip 全部是上表声明的 project 级取舍） |
+| 用例规模 | 10 场景 × 2 project = 20 个 test；实测 **13 passed / 7 skipped**（skip 全部是上表声明的 project 级取舍；TP-10 于 chromium 跑、mobile 因把手恒隐 skip） |
 | 装置 | 目录注入 `__vvOpenDirImpl`（域内局部函数，随例复制——先例均为文件内局部函数未导出）；设置管线 `e2e/settings-center.ts`；抽屉 `e2e/drawer.ts`；菜单 `e2e/tabbar-menu.ts`；CDP 触摸模拟（TP-03/07，**独立 test 隔离**：`enable` 不 `disable`、page 每 test 重建即隔离） |
 
 ### 4.2 夹具与数据
@@ -110,3 +112,4 @@
 4. **「视觉线宽不变」用伪元素断言**：`toHaveCSS('width', '2px', { pseudo: 'after' })` —— `::after` 的 `left`/`width` 是视觉线的唯一载体，热区升档**不得**动它。
 5. **本域不读仓库树文件**（无 fixture 字节需求）→ 无需在 `tools/check-e2e-surfaces.mjs` 的 `CONSUMER_SURFACES` 登记。
 6. **本域零产品改动面（2026-11-21）**：TP-08/09 只新增用例，不改 `AppShell.svelte` / `app.css` / `TabBar.svelte`（升档的 CSS 改动在 Task 17 已落地并单独提交）→ 不新增 UI 元素、不改类名（`.vv-*` e2e 锚不动），无需语义清单新登记条目。
+7. **TP-10（2026-12-22 簇 5 缺口补强）**：产品打标值为 `data-touch="on"`（`touchProfile.svelte.ts:48` 唯一写点，off 删属性）——不是 `data-touch="touch"`；任务书措辞按实测产品语义订正。mobile project 天然 coarse 的触屏×zen 路径由 `mLZ-01..06` 间接覆盖；TP-10 限 chromium 是因为 `.vv-colhandle` 只在 ≥901px 段渲染（mobile 375px 恒 `display:none`，见 §3.3），而非规避规则覆盖。残余（zen 期触屏拖拽/长按 P-E4、移动抽屉×overlay P-C4）见 `coverage-matrix.md` §4.3。

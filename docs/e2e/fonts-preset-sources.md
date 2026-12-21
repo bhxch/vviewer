@@ -86,7 +86,7 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
 | FNT-17 | mock `https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.3.0/files/jetbrains-mono-latin-400-normal.woff2`（JetBrains Mono 的 jsdelivr single 源；`@ver` 形态，`6eb06295` 订正）→ **404** | 设置中心 →「字体」组 → JetBrains Mono 预设行的 **jsdelivr** 源钮 | ① 提示行是**错误**文案（`^字体下载失败.*HTTP 404$`——`errors.fonts.downloadFailed` 包裹），**不是**「已添加…」；② 无错误态行（预设通道的失败只有注记面，`fontFailures` 只服务 URL 添加通道）；③ 源确被请求过一次（失败形态是「取到了 404」而非「没请求」）；④ **记录不落库**（IndexedDB 该 family 零记录）；⑤ 零 FontFace 注册；⑥ 预设行仍是未添加态（无「已添加」标注、源钮保持**可点**）；⑦ single 型不插 link（该族 head link 集合为空） |
 | FNT-18 | 同 FNT-12 装置（npmmirror 200） | 点 Noto Sans SC 的 npmmirror 源钮 → `page.goto('/')` 重载 | ① 首次添加后 css 请求恰 1 次；② 重载后 css 请求累计**恰 2 次**（首次 + `loadEnabledFontFaces` 的 css 分支 `insertCssLink` 幂等重建 → 再次取数）；③ 重载后 `document.head` 内 link 恰一条（重建而非重复）；④ `document.fonts` 再次含 family `'Noto Sans SC'`（新文档起始为空 → 即「恢复重建后样式表再次生效」）；⑤ 记录仍在（IndexedDB 一条） |
 | FNT-19 | mock `https://fonts.mock/manual-noto-sans-sc.woff2` → 200 真 woff2；mock npmmirror 入口（用于观测「预设根本没点」） | 设置中心 →「字体」组 → 网络字体地址填该 woff2 + **名称显式填 `Noto Sans SC`** → 提交 | ① 提示行「已添加字体「Noto Sans SC」」；② **预设行误显「已添加」**且**三源按钮全 disabled**（`presetAdded` 按记录 `family` 判定，而 url 型记录的 `family===name==='Noto Sans SC'`）；③ 库里**只有那一条 url 型记录**（`kind='url'`），无 css 记录；④ npmmirror 通道**零请求**、该族 head link 集合为空（按钮先被禁用 → 预设从此加不上）；⑤ 手加字体自身的 FontFace 在场（JS `FontFace` 的 family 为**带引号**形态 `"Noto Sans SC"`）——与 css 型的无引号形态可区分 |
-| FNT-20 | mock npmmirror 两个族（Noto Sans SC `index.css` + LXGW WenKai `style.css`）→ 200；mock `cdn.jsdelivr.net` 域为兜底 404（记录命中） | 设置中心 →「字体」组 → **连点两个不同族**的 npmmirror 源钮 → 强制 `dispatchEvent('click')` 到已禁用的同族 jsdelivr 钮 | ① 两族 css 请求各恰 1 次；② **到达序**：mock 命中序列 == `[Noto 入口, LXGW 入口]`（请求到达序，非时间戳——禁 `Date.now` 跨进程时序断言）；③ head 里两条 link 的顺序与到达序一致；④ 强制派发 click 到已禁用的同族钮后：**无第二条记录**（库恰 2 条）、**无第二个 link**（该族 link 恰 2 条）、**零 jsdelivr 请求**（早退门 `addPreset:153` 拦下） |
+| FNT-20 | mock npmmirror 两个族（Noto Sans SC `index.css` + LXGW WenKai `style.css`）→ 200；mock `cdn.jsdelivr.net` 域为兜底 404（记录命中） | 设置中心 →「字体」组 → **连点两个不同族**的 npmmirror 源钮 → 强制 `dispatchEvent('click')` 到已禁用的同族 jsdelivr 钮 | ① 两族 css 请求各恰 1 次；② **到达序**：mock 命中序列 == `[Noto 入口, LXGW 入口]`（请求到达序，非时间戳——禁 `Date.now` 跨进程时序断言）；③ head 里两条 link 的顺序与到达序一致；④ 强制派发 click 到已禁用的同族钮后：**无第二条记录**（库恰 2 条）、**无第二个 link**（该族 link 恰 2 条）、**零 jsdelivr 请求**（早退门 `addPreset:201` 拦下） |
 
 ## 3. 验收行为
 
@@ -144,7 +144,7 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
 - **FNT-20（到达序 + 同族第二源不可共存）**：到达序用**请求到达序**表达（mock 侧命中序列，
   禁 `Date.now` 跨进程时序断言）。同族第二源根本点不动（第一个源添加成功后 `presetAdded` 即含
   该 family → 三钮全禁用），故用「两个不同族连点」表达到达序；再**强制派发 click** 到已禁用的
-  同族钮，验证 `addPreset:153` 的早退门不产生第二条记录 / 第二个 link / 零 jsdelivr 请求
+  同族钮，验证 `addPreset:201` 的早退门不产生第二条记录 / 第二个 link / 零 jsdelivr 请求
   （jsdelivr 域兜底 mock 记录命中 → 断言零命中，保证零外网）。
 - **§3.2 「样式表是否生效」的判据（口径两轮订正）**：用 **`document.fonts` 的 @font-face 注册**
   （@font-face 只有在样式表被成功解析并应用后才入 `document.fonts`）。**不可**用 `link.sheet`

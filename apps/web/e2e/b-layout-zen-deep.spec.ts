@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openDrawerIfNarrow } from './drawer';
+import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 
 /**
  * 布局与专注模式补强批（b-layout-zen-deep）：六批落地后的边界/负路径/组合交互。
@@ -37,6 +37,12 @@ import { openDrawerIfNarrow } from './drawer';
  * 移动（mobile project）：
  * - mLZ-06 zen 链加深：进 zen → reload（守卫存活）→ Ctrl+, 开面板 → 返回键关面板
  *   （守卫重压）→ 返回键退 zen → toggles 回归 + 抽屉复用（mLZ-02/03/04 的次序组合）
+ *
+ * 窄视口（375×667，双 project）：
+ * - LZ-31 抽屉 × overlay 叠加（P-C4）：左抽屉打开时开设置中心 / 快速打开——overlay
+ *   可见、抽屉保持开态、无横向溢出；Esc 只关浮层、抽屉状态不变；最后收抽屉。
+ *   产品语义注：抽屉开合位独立于 overlay 状态（打开 overlay 不自动收抽屉）；抽屉
+ *   本身无遮罩 / Esc / 点外关闭（行为待产品裁决，残余登记见 coverage-matrix §4.3）。
  *
  * 共享装置说明：本文件自带 waitApp/layoutOf/barState/chromeMenuItem/hoverTabEdge/
  * dropFile 局部副本（b-layout-zen 与 t-open-with 同款，spec 间不互 import 的惯例）。
@@ -522,5 +528,68 @@ test.describe('zen 移动端补强（mobile project）', () => {
       async () => (await page.locator('.vv-side').boundingBox())?.x ?? -1,
       { timeout: 3_000 }
     ).toEqual(0);
+  });
+});
+
+
+// ---------------------------------------------------------------- 窄视口（双 project）
+
+test.describe('窄视口抽屉 × overlay 叠加（LZ-31，双 project）', () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  test('LZ-31：抽屉打开时叠加设置中心/快速打开——overlay 可见、无横向溢出、Esc 只关浮层、抽屉保持', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    await waitApp(page);
+
+    /** 左抽屉开态：shell.drawer 在场且 .vv-side 落定（fixed + transform none） */
+    const drawerOpen = (): Promise<boolean> =>
+      page.evaluate(() => {
+        const shell = document.querySelector('.vv-shell');
+        const side = document.querySelector('.vv-side');
+        if (shell === null || side === null) return false;
+        const cs = getComputedStyle(side);
+        return shell.classList.contains('drawer') && cs.position === 'fixed' && cs.transform === 'none';
+      });
+    /** 页面级横向溢出判据（375 视口下 documentElement.scrollWidth 不得超视口 + 1px 容差） */
+    const noHorizontalOverflow = (): Promise<boolean> =>
+      page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+    /** 键盘快捷键开浮层（自校验重试：合成键早于 AppShell window keydown 监听挂载会丢） */
+    const openOverlayByKey = async (key: string, selector: string): Promise<void> => {
+      await expect(async () => {
+        if ((await page.locator(selector).count()) === 0) {
+          await page.keyboard.press(key);
+        }
+        await expect(page.locator(selector)).toBeVisible({ timeout: 1_500 });
+      }).toPass({ timeout: 10_000, intervals: [150, 300, 500] });
+    };
+
+    // 打开左抽屉（drawer.ts 幂等 ensure 装置，走 .vv-drawer-toggle 点击）
+    expect(await openDrawerIfNarrow(page), '375 视口应处于抽屉断点').toBe(true);
+    await expect.poll(drawerOpen, { timeout: 3_000 }).toBe(true);
+
+    // ① 开设置中心（Ctrl+,）：overlay 可见、抽屉仍开、无横向溢出
+    await openOverlayByKey('Control+,', '.vv-settings-center');
+    expect(await drawerOpen(), '打开设置中心不应自动收起抽屉（overlay 与抽屉开合位独立）').toBe(true);
+    expect(await noHorizontalOverflow(), '抽屉 + 设置中心叠加时不得横向溢出').toBe(true);
+
+    // Esc 只关设置中心：抽屉仍保持开态
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-settings-center')).toHaveCount(0);
+    expect(await drawerOpen(), 'Esc 关设置中心后抽屉应保持开态').toBe(true);
+    expect(await noHorizontalOverflow()).toBe(true);
+
+    // ② 开快速打开（Ctrl+P）：面板可见、抽屉仍开；Esc 只关它、抽屉状态不变
+    await openOverlayByKey('Control+p', '.vv-quickopen');
+    expect(await drawerOpen(), '打开快速打开不应自动收起抽屉').toBe(true);
+    expect(await noHorizontalOverflow(), '抽屉 + 快速打开叠加时不得横向溢出').toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-quickopen')).toHaveCount(0);
+    expect(await drawerOpen(), 'Esc 关快速打开后抽屉应保持开态').toBe(true);
+
+    // 最后收抽屉：状态回落为关（.vv-side 出屏 / drawer 类移除）
+    await closeDrawerIfOpened(page, true);
+    await expect.poll(drawerOpen, { timeout: 3_000 }).toBe(false);
   });
 });

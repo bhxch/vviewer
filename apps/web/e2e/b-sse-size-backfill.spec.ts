@@ -878,6 +878,118 @@ test('STR-CHANNEL-01: 手动刷新通道（TabBarMenu「刷新当前文件」）
   }
 });
 
+// ---------------------------------------------------------------- STR-FILTER-01
+
+test('STR-FILTER-01: SSE 路径过滤（不命中 tab 不刷新/不回填/不提示，命中路径正对照）+ 活动目录 tab 手动刷新全店生效', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  const fake = await startStrFakeServer();
+  try {
+    fake.setFile('sub/a.bin', { bytes: makeFile(2 * MB, 2 * MB), treeSize: 2 * MB });
+    fake.setFile('other/unrelated.bin', { bytes: makeFile(4, 4), treeSize: 4 });
+    await installStatusRecorder(page);
+    await waitAppMounted(page);
+    await connectFakeServer(page, fake);
+    await openTreeFiles(page, [{ dir: 'sub', file: 'a.bin' }]);
+    await expect(hexStatus(page)).toContainText('2.0 MB');
+    await waitHexSettled(page);
+    await waitSseReady(page, fake);
+
+    // ① 不命中已开 tab 的 changed 帧：refreshPaths 的路径过滤分支
+    //    （tabsModel.svelte.ts:437 `!paths.includes(t.source.path) → continue`）——
+    //    文件 tab 不 rev++（零业务读/零重渲染）、不进回填通道（无父目录 tree）、
+    //    无增长提示。先等 store 级根列举（storeRevisions++ 驱动的树重建）作为
+    //    「帧确已送达并被处理」的防空门，否则零读断言可能因帧丢失而恒真。
+    const markFilter = fake.mark();
+    fake.setFile('sub/a.bin', { bytes: makeFile(3 * MB, 2 * MB), treeSize: 3 * MB });
+    fake.notifyChanged(['other/unrelated.bin']);
+    await expect
+      .poll(
+        () => fake.logsSince(markFilter).filter((l) => l.pathname === '/api/tree' && l.path === '').length,
+        { timeout: 20_000, message: 'unrelated changed 帧未触发 store 级树重建（帧未被消费）' }
+      )
+      .toBeGreaterThanOrEqual(1);
+    await page.waitForTimeout(800); // 给足若误刷新则重读/重渲落地窗口（brief 800ms 口径）
+    expect(
+      businessReads(fake.logsSince(markFilter)),
+      '不命中已开 tab 的 changed 不得触发业务 /api/file 读'
+    ).toHaveLength(0);
+    expect(
+      fake.logsSince(markFilter).filter((l) => l.pathname === '/api/tree' && l.path === 'sub'),
+      '不命中已开 tab 的 changed 不得进入父目录回填通道'
+    ).toHaveLength(0);
+    expect(
+      probeReads(fake.logsSince(markFilter), 'sub/a.bin'),
+      '不命中已开 tab 的 changed 不得触发重渲染（探针读）'
+    ).toHaveLength(0);
+    await expect(hexStatus(page)).toContainText('2.0 MB');
+    await expect(hexStatus(page)).not.toContainText('3.0 MB');
+    // 先证状态条在场（避免「未出现提示」恒真）
+    expect(await statusEverSeen(page, /二进制/)).toBe(true);
+    expect(await statusEverSeen(page, /文件已变更/)).toBe(false);
+
+    // ② 正对照：命中已开 tab 的 changed 帧照常刷新（回填 + 恰一轮重渲 + 增长提示）
+    const markHit = fake.mark();
+    fake.notifyChanged(['sub/a.bin']);
+    await expect(hexStatus(page)).toContainText('3.0 MB', { timeout: 30_000 });
+    await expect(hexStatus(page)).not.toContainText('2.0 MB');
+    await expect
+      .poll(() => probeReads(fake.logsSince(markHit), 'sub/a.bin').length, {
+        timeout: 30_000,
+        message: '命中路径 changed 未触发重渲染（探针读）'
+      })
+      .toBe(1);
+    expect(
+      fake.logsSince(markHit).filter((l) => l.pathname === '/api/tree' && l.path === 'sub').length,
+      '命中路径 changed 应进入父目录回填通道'
+    ).toBeGreaterThanOrEqual(1);
+    await expect
+      .poll(() => statusEverSeen(page, /文件已变更：a\.bin/), {
+        timeout: 15_000,
+        message: '命中路径 changed 未见增长提示'
+      })
+      .toBe(true);
+
+    // ③ 活动目录 tab 的手动刷新：TabBarMenu.manualRefresh 读到 path='' →
+    //    refreshPaths(storeId, []) —— 空 paths 表示「全 store 刷新」（tabsModel.svelte.ts:454
+    //    条件 `paths.length > 0` 不成立 → 同 store 文件 tab 不被过滤，照常回填/自增）。
+    //    切到初始目录 tab（connectFakeServer 的 addDirStoreTab，名 = fake.host）。
+    const dirTab = tabNamed(page, fake.host);
+    await dirTab.click();
+    await expect(dirTab.locator('[role="tab"]')).toHaveAttribute('aria-selected', 'true');
+    fake.setFile('sub/a.bin', { bytes: makeFile(4 * MB, 3 * MB), treeSize: 4 * MB });
+    const markDir = fake.mark();
+    await openMenu(page);
+    await page.locator(MENU_POP).getByRole('button', { name: '刷新当前文件' }).click();
+    // /api/tree 请求增加：根列举（store 级树重建）+ 同 store 文件 tab 的父目录回填
+    // （若目录 tab 走的是非空 [path] 或空转，path='sub' 不会出现——全店语义的鉴别点）
+    await expect
+      .poll(
+        () => fake.logsSince(markDir).filter((l) => l.pathname === '/api/tree' && l.path === '').length,
+        { timeout: 30_000, message: '目录 tab 手动刷新未触发树重建根列举' }
+      )
+      .toBeGreaterThanOrEqual(1);
+    await expect
+      .poll(
+        () => fake.logsSince(markDir).filter((l) => l.pathname === '/api/tree' && l.path === 'sub').length,
+        { timeout: 30_000, message: '目录 tab 手动刷新未对同 store 文件 tab 发起父目录回填（空 paths 全店语义）' }
+      )
+      .toBeGreaterThanOrEqual(1);
+    expect(
+      fake.logsSince(markDir).filter((l) => l.pathname === '/api/tree').length,
+      '目录 tab 手动刷新应使 /api/tree 请求总数增加'
+    ).toBeGreaterThan(0);
+    // 切回文件 tab：全店刷新已回填新 size 并上屏（4.0 MB）
+    await tabNamed(page, 'a.bin').click();
+    await expect(hexStatus(page)).toContainText('4.0 MB', { timeout: 30_000 });
+    await expect(hexStatus(page)).not.toContainText('3.0 MB');
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  } finally {
+    await fake.close();
+  }
+});
+
 // ---------------------------------------------------------------- STR-AUTO-01
 
 test('STR-AUTO-01: autoRefresh 关闭期 SSE changed 丢弃（零读零重渲无提示），手动刷新仍有效，重开后恢复', async ({
