@@ -5,8 +5,8 @@ import { openMenu, openSubmenu } from './tabbar-menu';
 import { centerOf, openTouchSession, touchDrag, touchSettle } from './touch';
 
 /**
- * 触屏档案 e2e 锚（TP-01..14，触屏适配 spec B §4，Task 4 + P3 Task 18 + 簇 5 缺口
- * 补强 + 2026-12-22 残余收口 Task 8）：
+ * 触屏档案 e2e 锚（TP-01..15，触屏适配 spec B §4，Task 4 + P3 Task 18 + 簇 5 缺口
+ * 补强 + 2026-12-22 残余收口 Task 8 + 评审 F3 失连自愈钉腿）：
  * - TP-01：auto 档双 project 分流——chromium（fine pointer）不吃档案 / mobile
  *   project（hasTouch）吃档案（计划探针实证 1：hasTouch 天然翻转 any-pointer:coarse）
  * - TP-02：设置三态切换翻转（spec §4 ①）——touch 档常显翻转 / desktop 档回收 +
@@ -39,6 +39,10 @@ import { centerOf, openTouchSession, touchDrag, touchSettle } from './touch';
  *   500ms 开既有右键菜单、松手不重排不关菜单、拖动中不触发菜单
  * - TP-14：**pointercancel 清理**——合成 pointer 序 pending/drag 两态被 cancel：
  *   计时器清（菜单永不出现）、拖拽指示清、序不变；后续真实手势不受污染
+ * - TP-15（评审 F3，2026-12-23）：**拖拽中被拖 tab 卸载失连自愈**——A 指拖 X 途中
+ *   B 指（鼠标 click 通道，不经状态机）关掉 X → 捕获随卸载隐式释放、A 指 up 落条外
+ *   无人收尾 → ptrId 滞留楔死；下一次 ptrDown 探测起始元素 isConnected 失连即清残态
+ *   接管，后续真实长按照常开菜单
  *
  * 装置复用（不新造）：目录注入 openLocalDir（b-filetree-src-remove/b-sidebar-roots
  * 同款 __vvOpenDirImpl + webkitRelativePath 通道——先例均为文件内局部函数未导出，
@@ -694,6 +698,20 @@ test('TP-13：tab 长按菜单——无位移 500ms 开既有右键菜单、松�
   await expect(ctxMenu).toHaveCount(0);
   await s.send('touchEnd', []);
   await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+
+  // ⑤ pending 期 slop 容忍（评审 F1）：菜单未开（pending 态）时 ≤8px 微动不取消长按
+  //    计时——等 650ms 菜单照开且不转拖（②的微动走 menu 态早退分支，覆盖不到
+  //    `dist <= PTR_MOVE_PX` 的 pending 分支；本腿把该分支钉住——阈值改坏此处先红）
+  await s.send('touchStart', [{ x: c2.x, y: c2.y }]);
+  await s.send('touchMove', [{ x: c2.x + 3, y: c2.y }]);
+  await page.waitForTimeout(650);
+  await expect(ctxMenu).toBeVisible();
+  await expect(page.locator('.vv-tab-dragover')).toHaveCount(0);
+  await s.send('touchEnd', []);
+  await expect(ctxMenu).toBeVisible();
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+  await page.keyboard.press('Escape');
+  await expect(ctxMenu).toHaveCount(0);
   await s.close();
 });
 
@@ -760,5 +778,62 @@ test('TP-14：pointercancel 清理——pending 计时清（菜单不出现）�
   await page.keyboard.press('Escape');
   await expect(page.locator('.vv-tabctx')).toHaveCount(0);
   await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+  await s.close();
+});
+
+test('TP-15：拖拽中被拖 tab 卸载失连自愈——状态机残态清后新指针可接管（评审 F3）', async ({
+  page
+}, testInfo) => {
+  testInfo.skip(
+    testInfo.project.name !== 'chromium',
+    '桌面基准（TA-02 惯例）；卸载通道用鼠标点关闭钮（不经状态机，ptrDown 对 mouse 早退）'
+  );
+  await waitAppMounted(page);
+  await openLocalDir(
+    page,
+    [
+      { name: 'aa.txt', content: 'alpha body\n' },
+      { name: 'bb.txt', content: 'beta body\n' }
+    ],
+    'ttab'
+  );
+  await openFileTab(page, 'aa.txt');
+  await openFileTab(page, 'bb.txt');
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+
+  const s = await openTouchSession(page);
+  const c = await centerOf(page, `.vv-tab:has(.vv-tab-name:text-is("aa.txt"))`);
+
+  // ① A 指（CDP touch）拖 aa 起拖并悬到 bb 左沿——drag 态在场（指示落 bb）
+  const bbBox = await page.locator('.vv-tab', { hasText: 'bb.txt' }).boundingBox();
+  expect(bbBox).not.toBeNull();
+  const bbPoint = { x: bbBox!.x + 4, y: bbBox!.y + bbBox!.height / 2 };
+  await s.send('touchStart', [{ x: c.x, y: c.y }]);
+  await s.send('touchMove', [bbPoint]);
+  await touchSettle(page);
+  await expect(page.locator('.vv-tab-dragover')).toHaveCount(1);
+
+  // ② B 指语义（鼠标路径，ptrDown 对 mouse 早退、click 不经状态机）点 aa 的关闭钮
+  //    → aa 卸载：捕获随元素卸载隐式释放，A 指后续 move/up 落点无 tab 收尾 handler
+  await tabNamed(page, 'aa.txt').locator('.vv-tab-close').click();
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'bb.txt']);
+
+  // ③ A 指移到条外非 tab 面（状态栏）再抬起——pointerup 不落任何 .vv-tab，
+  //    状态机收尾 handler 不被触发（楔死前置条件）
+  await s.send('touchMove', [{ x: 640, y: 710 }]);
+  await s.send('touchEnd', []);
+
+  // ④ 失连自愈：残态（ptrId/ptrMode/dragFromId/dragOver）已被下一次 ptrDown 探测
+  //    起始元素失连清理——后续真实触屏长按照常开菜单；无残留指示、无误重排
+  const c2 = await centerOf(page, `.vv-tab:has(.vv-tab-name:text-is("bb.txt"))`);
+  await s.send('touchStart', [{ x: c2.x, y: c2.y }]);
+  await page.waitForTimeout(650);
+  await expect(page.locator('.vv-tabctx')).toBeVisible();
+  await expect(page.locator('.vv-tab-dragover')).toHaveCount(0);
+  await s.send('touchEnd', []);
+  await expect(page.locator('.vv-tabctx')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.vv-tabctx')).toHaveCount(0);
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'bb.txt']);
   await s.close();
 });
