@@ -499,10 +499,20 @@ test('TAX-03/persist：拖拽重排×pinned 边界后 reload——组序持久�
   });
   await expect.poll(() => tabNames(page)).toEqual(['bb.txt', 'aa.txt', 'ttab', 'cc.txt']);
 
+  // 再拖 cc 到 aa 左沿（普通区内改序拖拽——判别腿）：cc 越到 aa 之前，文件 tab
+  // 相对序 bb,cc,aa ≠ 插入序 aa,bb,cc——删此步（或快照退化插入序还原）断言即红
+  //（评审 F1：边界腿只移动目录 tab、文件序拖拽前后不变，零判别力）
+  const aaBox2 = await tabNamed(page, 'aa.txt').boundingBox();
+  expect(aaBox2).not.toBeNull();
+  await tabNamed(page, 'cc.txt').dragTo(tabNamed(page, 'aa.txt'), {
+    targetPosition: { x: 3, y: 10 }
+  });
+  await expect.poll(() => tabNames(page)).toEqual(['bb.txt', 'cc.txt', 'aa.txt', 'ttab']);
+
   // 快照落盘后刷新：组序与 pinned 按快照恢复
   await waitSnapshotTabs(page, ['aa.txt', 'bb.txt', 'cc.txt']);
   await page.reload();
-  await expect.poll(() => tabNames(page), { timeout: 15_000 }).toEqual(['bb.txt', 'aa.txt', 'cc.txt']);
+  await expect.poll(() => tabNames(page), { timeout: 15_000 }).toEqual(['bb.txt', 'cc.txt', 'aa.txt']);
 
   // pinned 区靠左连续保持：bb 仍 data-pinned，aa/cc 落普通区
   await expect(tabNamed(page, 'bb.txt')).toHaveAttribute('data-pinned', 'true');

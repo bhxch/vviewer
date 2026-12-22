@@ -478,8 +478,10 @@ test('SHELL-01b：注入 fake showDirectoryPicker 句柄——FS Access 句柄�
     }
     const w = window as unknown as Record<string, unknown>;
     w.__vvPickerCalls = 0;
-    w.showDirectoryPicker = () => {
+    w.__vvPickerArgs = [];
+    w.showDirectoryPicker = (o?: unknown) => {
       w.__vvPickerCalls = ((w.__vvPickerCalls as number) ?? 0) + 1;
+      (w.__vvPickerArgs as unknown[]).push(o); // F3：实参捕获面（openFlow 调 {mode:'read'}）
       const pickerFolder = new FakeDirHandle('picker-fake-folder', [
         new FakeFileHandle('alpha-picked.js', 'const pickedAlpha = 1;\n'),
         new FakeDirHandle('docs', [new FakeFileHandle('inner-picked.txt', 'picked inner\n')])
@@ -488,12 +490,16 @@ test('SHELL-01b：注入 fake showDirectoryPicker 句柄——FS Access 句柄�
     };
   });
 
-  // 打开文件夹 → picker 被调（且以 {mode:'read'} 语义调用）→ 句柄链建树：目录 tab
+  // 打开文件夹 → picker 被调（实参 {mode:'read'} 由断言钉死）→ 句柄链建树：目录 tab
   // （displayName = handle.name）+ 树两行（文件 + 子目录）= 可见反馈
   await menuOpenFolder(page);
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __vvPickerCalls?: number }).__vvPickerCalls))
     .toBe(1);
+  // 调用实参钉死（openFlow.openDirectoryViaPicker 以 {mode:'read'} 请求句柄）
+  expect(
+    await page.evaluate(() => (window as unknown as { __vvPickerArgs?: unknown[] }).__vvPickerArgs)
+  ).toEqual([{ mode: 'read' }]);
   await expect(page.locator('.vv-tab', { hasText: 'picker-fake-folder' })).toBeVisible({
     timeout: 10_000
   });

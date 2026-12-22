@@ -70,13 +70,13 @@ origin；`history.replaceState` 同步剥离 `token`/`server` 两参（保留 pa
 
 出处：残余收口设计 `docs/superpowers/specs/2026-12-22-residuals-closure-design.md` §6.2（S-A2/S-A3/S-A5
 补锚行）。SHELL-01b 与 SHELL-15 为新增场景（带尾字母兄弟号，UFB-01a/01b 先例）（落 `apps/web/e2e/b-app-shell-sources.spec.ts`）；
-SHELL-03 的多文件 drop 腿补进既有场景（`apps/web/e2e/t-shell.spec.ts`，步骤④）。
+SHELL-03 的多文件 drop 腿补进既有场景（`apps/web/e2e/t-shell.spec.ts`，场景表步骤编号④ = 代码注释步号③——报告步骤③「文件夹拖入」为环境受限观察不落代码，2026-12-22 F2 订正注）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联 FP |
 | --- | --- | --- | --- | --- |
 | SHELL-01b（pass） | 页内注入 fake `showDirectoryPicker`（类原型挂方法——`saveDirHandle` 的 IndexedDB 结构化克隆只序列化自有数据属性，函数值自有属性会 DataCloneError；`values()` 异步生成器 + `getFile()` 返回 File 覆盖 createLocalFsStore 全部消费面） | ① 融合菜单「打开文件夹」；② 读目录 tab 与树；③ 树行点击打开文件 | ① picker 恰被调 1 次；② 目录 tab（displayName = handle.name）+ 树两行（文件 + 子目录）出现——FS Access 句柄链建树的可见反馈；③ 文件内容真实渲染（句柄链读路径可达）、零错误卡、零 pageerror；取消文案不误报（AbortError 取消腿由 BUG-19/25/SHELL-01/08 既有场景承接） | S-A2 |
 | SHELL-15（pass） | 同源 `/api/**` 经 `page.route` mock（① health 200 + ticket 401；② health 请求 `route.abort`）；干净存储上下文 | ① 融合菜单「连接服务器」表单：地址 + 错误 token → 连接；② 同表单改地址（带尾斜杠）→ 连接（health 被打断） | ① 表单错误行 `.vv-server-error` 逐字节「鉴权失败：令牌缺失或错误（HTTP 401）」（`mounts.connect.authFailed`——connectServer 的 ticket 鉴权预检支路；与 TKN-03 同文案不同入口：彼走 `?token=` URL 引导、此走连接表单 UI 面）；ticket 请求确已发出且携 `Bearer wrong-token`（防空转假绿）；失败不落痕迹：无目录 tab、sessionStorage 无 `vviewer-last-server`；② 逐字节「无法连接 http://127.0.0.1:9391：网络错误或地址不可达」（`mounts.connect.unreachable`，base 为归一形态——去尾斜杠）；无目录 tab；零 pageerror | S-A5 |
-| SHELL-03 步骤④（pass，补进既有场景） | 同 SHELL-03 前置；页内构造 DataTransfer 携**两个** File | 一次 drop 派发两文件 | 逐个新建 tab（openFiles 循环 addTab，末个接管激活）、两个 tab 均在场；切换后内容各归各 store 不串扰；零错误卡 | S-A3 |
+| SHELL-03 步骤④ = 代码注释步号③（pass，补进既有场景） | 同 SHELL-03 前置；页内构造 DataTransfer 携**两个** File | 一次 drop 派发两文件 | 逐个新建 tab（openFiles 循环 addTab，末个接管激活）、两个 tab 均在场；切换后内容各归各 store 不串扰；零错误卡 | S-A3 |
 
 ## 3. 关联缺陷的验收行为
 
