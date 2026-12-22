@@ -306,6 +306,179 @@
     stopDragAutoScroll(); // 边缘自动滚 rAF 链随拖拽会话终止（含 Esc 取消路径）
   }
 
+  // ---------- 触屏/笔 tab 指针手势（D9，spec 2026-12-22 §6.1；P-E4 触屏重排/长按菜单）----------
+  // 与 HTML5 drag（鼠标路径，draggable/ondragstart…）并存的第二重排入口：touch/pen 的
+  // pointerdown 起单一状态机，语义互斥——
+  // · 位移 >8px 先发生 → drag 分支：清长按计时，复用 dragFromId/dragOver 与
+  //   dropRejected（= HTML5 drop 同一 reorderIds 数学）逐 move 更新落点指示，松手提交；
+  // · 无位移（≤8px slop 内）按住达 500ms → menu 分支：打开既有右键菜单（ctx），此后
+  //   本手势不再转拖；松手不提交、不关闭菜单；
+  // · pointerup：drag 分支按最后落点提交（与 ondrop 同形），menu 分支仅收尾；两分支
+  //   松手都抑制合成 click（HTML5 drag 天然无 click，指针路径补齐——否则长按松手的
+  //   click 落菜单首项/拖排松手激活落点 tab）；pending（tap）不受影响照常激活；
+  // · pointercancel：全清理不提交（系统接管面）。
+  // 触屏拖排仅在 tab 条**不横向溢出**时受理（受理门）：溢出条上的横滑已被 SCRL-08
+  // 钉为滚动语义（同轴手势；探针实证溢出条首帧位移即 pointercancel、滚动接管恒胜出），
+  // 让位滚动。非溢出条的拖排经 touchmove 认领否决器保流（Chromium 依 touch-action
+  // 认领 pan 手势与可滚性无关，diag 实证），拖排确定性成立。
+  const PTR_MOVE_PX = 8;
+  const PTR_HOLD_MS = 500;
+
+  let ptrId: number | null = null;
+  let ptrMode: 'pending' | 'drag' | 'menu' | null = null;
+  let ptrTab: Tab | null = null;
+  let ptrStartX = 0;
+  let ptrStartY = 0;
+  let ptrX = 0; // 最新指针位（长按开菜单取坐标；move 中随行）
+  let ptrY = 0;
+  let ptrHoldTimer: ReturnType<typeof setTimeout> | null = null;
+  let ptrClickOff: (() => void) | null = null;
+  // drag 态的滚动认领否决器（挂在触发起始元素——touch 事件不随 pointer capture 重定向）：
+  // Chromium 依 **touch-action**（与可滚性无关，diag 实证非溢出条 pan 也认领）在 slop
+  // 越界帧认领手势并 pointercancel；drag 态下 preventDefault 该帧 touchmove 即否决认领，
+  // 指针流存活拖排才能持续。pending/menu 态不拦（长按静止无认领面；menu 态让位系统手势）。
+  let ptrBlockEl: HTMLElement | null = null;
+  let ptrBlock: ((ev: TouchEvent) => void) | null = null;
+
+  /** 拖排/长按松手后的合成 click 抑制（pointerup preventDefault 之外的兜底）：只吞
+   * .vv-tab 上的 click（菜单条目与其余 UI 不受累），首个命中 click 或 350ms 兜底摘除。 */
+  function ptrSwallowNextClick(): void {
+    const off = (): void => {
+      document.removeEventListener('click', swallow, true);
+      clearTimeout(timer);
+      ptrClickOff = null;
+    };
+    const swallow = (ev: MouseEvent): void => {
+      if (!(ev.target instanceof Element) || ev.target.closest('.vv-tab') === null) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      off();
+    };
+    const timer = setTimeout(off, 350);
+    document.addEventListener('click', swallow, true);
+    ptrClickOff = off;
+  }
+
+  /** 手势收尾（up/cancel/受理门退出共用）：清计时、认领否决器与 click 抑制器；
+   * wasDrag 时一并清 pointer 路径持有的 dragFromId/dragOver（HTML5 路径变量复用，
+   * pointer 手势独占期内由它写入——拖排受理门保证两路径不同时持有）。 */
+  function ptrCleanup(wasDrag: boolean): void {
+    if (ptrHoldTimer !== null) {
+      clearTimeout(ptrHoldTimer);
+      ptrHoldTimer = null;
+    }
+    if (ptrBlockEl !== null && ptrBlock !== null) {
+      ptrBlockEl.removeEventListener('touchmove', ptrBlock);
+    }
+    ptrBlockEl = null;
+    ptrBlock = null;
+    if (ptrClickOff !== null) ptrClickOff();
+    if (wasDrag) {
+      dragFromId = null;
+      dragOver = null;
+    }
+    ptrId = null;
+    ptrMode = null;
+    ptrTab = null;
+  }
+
+  function ptrDown(e: PointerEvent, tab: Tab): void {
+    if (e.pointerType === 'mouse') return; // 鼠标走 HTML5 drag，不进指针状态机
+    if (ptrId !== null) return; // 手势进行中：第二根手指不接管（单状态机）
+    const target = e.target instanceof Element ? e.target : null;
+    if (target !== null && target.closest('.vv-tab-close') !== null) return; // 关闭钮保持纯 click 语义
+    ptrId = e.pointerId;
+    ptrTab = tab;
+    ptrMode = 'pending';
+    ptrStartX = e.clientX;
+    ptrStartY = e.clientY;
+    ptrX = e.clientX;
+    ptrY = e.clientY;
+    // 指针捕获：手势中途移出本 tab 仍持续收 move/up（touch 有隐式捕获，pen 无，显式
+    // 统一）；合成 pointer 事件（e2e pointercancel 清理锚 TP-14）无活动指针时抛错——
+    // 捕获失败仅丢出窗流，本页内派发不受影响，不致命
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      /* 合成事件无活动指针 */
+    }
+    const el = e.currentTarget as HTMLElement;
+    const block = (ev: TouchEvent): void => {
+      if (ptrMode === 'drag') ev.preventDefault();
+    };
+    el.addEventListener('touchmove', block, { passive: false });
+    ptrBlockEl = el;
+    ptrBlock = block;
+    ptrHoldTimer = setTimeout(() => {
+      ptrHoldTimer = null;
+      const held = ptrTab;
+      if (ptrMode !== 'pending' || held === null) return; // 已转拖/已取消：不开菜单（互斥）
+      ptrMode = 'menu';
+      ctx = { x: ptrX, y: ptrY, tab: held };
+    }, PTR_HOLD_MS);
+  }
+
+  function ptrMove(e: PointerEvent): void {
+    if (e.pointerId !== ptrId) return;
+    if (ptrMode === 'menu') return; // 长按已开菜单：本手势不再转拖（互斥）
+    ptrX = e.clientX;
+    ptrY = e.clientY;
+    if (ptrMode === 'pending') {
+      if (Math.hypot(e.clientX - ptrStartX, e.clientY - ptrStartY) <= PTR_MOVE_PX) return; // slop 内：留给长按计时
+      // 受理门：溢出条横滑让位滚动语义（SCRL-08 钉档）——退出手势不转拖
+      const sc = scroller;
+      if (sc !== null && sc.scrollWidth - sc.clientWidth > 1) {
+        ptrCleanup(false);
+        return;
+      }
+      ptrMode = 'drag';
+      if (ptrHoldTimer !== null) {
+        clearTimeout(ptrHoldTimer);
+        ptrHoldTimer = null;
+      }
+      const held = ptrTab;
+      if (held !== null) dragFromId = held.id; // 与 ondragstart 同形：拖拽源登记
+    }
+    // drag 态：落点判定与指示更新（与 ondragover 同一数学——elementFromPoint 定目标
+    // tab、中点分 before/after、dropRejected 复用 reorderIds 拒绝数学；拒收不置指示）
+    const sc = scroller;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    const el = hit instanceof Element ? (hit.closest('.vv-tab') as HTMLElement | null) : null;
+    dragOver = null;
+    if (sc !== null && el !== null) {
+      const idx = [...sc.children].indexOf(el);
+      const target = tabs[idx];
+      if (target !== undefined) {
+        const rect = el.getBoundingClientRect();
+        const before = e.clientX < rect.left + rect.width / 2;
+        if (!dropRejected(target, before)) dragOver = { id: target.id, before };
+      }
+    }
+  }
+
+  function ptrUp(e: PointerEvent): void {
+    if (e.pointerId !== ptrId) return;
+    const mode = ptrMode;
+    if (mode === 'drag') {
+      const from = dragFromId;
+      const over = dragOver;
+      // 与 ondrop 同形提交（拒收落点 dragOver 已置 null 不动作；dragReorder 对越界
+      // 返回 false 不动作，双保险）
+      if (from !== null && over !== null) tabStore.dragReorder(from, over.id, over.before);
+    }
+    if (mode === 'drag' || mode === 'menu') {
+      e.preventDefault(); // 抑制松手合成鼠标事件与 click（tap/pending 语义不动）
+      ptrSwallowNextClick();
+    }
+    ptrCleanup(mode === 'drag');
+  }
+
+  function ptrCancel(e: PointerEvent): void {
+    if (e.pointerId !== ptrId) return;
+    // 系统接管（滚动/分屏等）：全清理，不提交不开菜单
+    ptrCleanup(ptrMode === 'drag');
+  }
+
   // ---------- tab 条优雅滚动（标签栏收敛 Task 2，spec §4）----------
 
   /**
@@ -405,9 +578,23 @@
   // 卸载兜底：按住中滚到尽头 → {#if} 卸载被按住的按钮，常规清理押注在「DOM 移除
   // 时浏览器派发 pointerleave」上——Chromium 不保证该派发，本仓兼容的老 webkit2gtk
   // 更无保证；漏清则 80ms 步进 interval 孤儿化（组件卸载后仍存活，后续新开 tab 恢复
-  // 溢出即无输入自动滚）。$effect 无依赖 → 挂载后跑一次、卸载时执行 cleanup 清两个 timer
+  // 溢出即无输入自动滚）。$effect 无依赖 → 挂载后跑一次、卸载时执行 cleanup 清两个 timer。
+  // 同批收口触屏指针手势的面：长按计时器与文档级 click 抑制器同随卸载清（清完
+  // 拖排/长按态即刻失活，组件重挂无残留）
   $effect(() => {
-    return () => holdCleanup(true);
+    return () => {
+      holdCleanup(true);
+      if (ptrHoldTimer !== null) {
+        clearTimeout(ptrHoldTimer);
+        ptrHoldTimer = null;
+      }
+      if (ptrBlockEl !== null && ptrBlock !== null) {
+        ptrBlockEl.removeEventListener('touchmove', ptrBlock);
+        ptrBlockEl = null;
+        ptrBlock = null;
+      }
+      if (ptrClickOff !== null) ptrClickOff();
+    };
   });
 
   function onArrowClick(side: 'left' | 'right'): void {
@@ -572,7 +759,11 @@
         ondragover={(e) => ondragover(e, tab)}
         ondragleave={(e) => ondragleave(e, tab)}
         ondrop={(e) => ondrop(e, tab)}
-        ondragend={ondragend}>
+        ondragend={ondragend}
+        onpointerdown={(e) => ptrDown(e, tab)}
+        onpointermove={ptrMove}
+        onpointerup={ptrUp}
+        onpointercancel={ptrCancel}>
         <div
           class="vv-tab-hit"
           role="tab"
