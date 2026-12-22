@@ -65,6 +65,9 @@
   // 大纲滚动跟随句柄（code-outline Task 3）：ViewerPane 上行 firstVisibleLine 命令式快照
   import { firstOutlineVisibleLine } from './metaStore.svelte';
   import { VV_FOCUS_META_LANG } from './metaLangFocus';
+  // D4 S-F3：恢复去重/活动对齐按 tab 路径身份键比较（快照拼写可为变体，与运行期
+  // 规范拼写 tab 按归一键互中；快照路径不改写不迁移）
+  import { pathIdentityKey } from './pathNorm';
   import {
     chromeVisible,
     clampWidth,
@@ -1208,11 +1211,16 @@
           if (t.path === '') continue;
           // merge 路径快点击窗口查重：merging 判定到本循环之间有权限弹窗/重连
           // 探测两处 await，窗口内用户/注入钩子可能已打开同一文件（目录 tab 有
-          // addDirTabForRestore 去重防线，文件 tab 此前没有）——按 storeId+path
-          // 跳过，快照条目让位于用户已开 tab（merge 契约：用户已建数据为先）
+          // addDirTabForRestore 去重防线，文件 tab 此前没有）——按 storeId+路径
+          // 身份键（D4 S-F3：NFC+斜杠折叠）跳过，快照变体拼写与运行期规范拼写
+          // 同一身份互中；快照条目让位于用户已开 tab（merge 契约：用户已建数据为先）
           const exists = tabStore
             .tabsOf(wsItem.id)
-            .some((t2) => t2.source.path === t.path && t2.source.storeId === originStoreIdOf(t));
+            .some(
+              (t2) =>
+                pathIdentityKey(originStoreIdOf(t), t.path) ===
+                pathIdentityKey(t2.source.storeId, t2.source.path)
+            );
           if (exists) continue;
           const store = rebuilt.get(originStoreIdOf(t));
           if (store !== undefined) {
@@ -1245,15 +1253,17 @@
    */
 
   /** 组内活动 tab 对齐：addTab 总是激活新 tab，恢复完一组后按快照 activeTabId 对齐。
-   * 恢复的 tab 不保留快照 id（新 id 顺延），按 path+storeId 匹配；占位来源的
-   * storeId 为 placeholder:${快照 storeId}，需一并匹配（沿袭旧 alignActive）；
-   * C1：前缀快照（want.storeId 带 placeholder:）复活为真实 tab 时 source.storeId
-   * 已剥成原 id，须按 originStoreIdOf(want) 再匹配一路，否则活动恒落组末位。 */
+   * 恢复的 tab 不保留快照 id（新 id 顺延），按路径身份键+storeId 匹配（D4 S-F3：
+   * 快照拼写与运行期拼写变体互中）；占位来源的 storeId 为 placeholder:${快照
+   * storeId}，需一并匹配（沿袭旧 alignActive）；C1：前缀快照（want.storeId 带
+   * placeholder:）复活为真实 tab 时 source.storeId 已剥成原 id，须按
+   * originStoreIdOf(want) 再匹配一路，否则活动恒落组末位。 */
   function alignActiveOfGroup(wsItem: WorkspaceSnapshotItem): void {
     const want = wsItem.tabs.find((t) => t.id === wsItem.activeTabId);
     if (!want) return;
+    const wantKey = pathIdentityKey(originStoreIdOf(want), want.path);
     const match = tabStore.tabsOf(wsItem.id).find(
-      (t) => t.source.path === want.path
+      (t) => pathIdentityKey(t.source.storeId, t.source.path) === wantKey
         && (t.source.storeId === want.storeId ||
             t.source.storeId === `placeholder:${want.storeId}` ||
             t.source.storeId === originStoreIdOf(want))

@@ -43,6 +43,18 @@ describe('resolveInStorePath', () => {
 });
 
 describe('resolveImageBlobUrl', () => {
+  it('NFC/NFD 变体拼写按路径身份键命中树条目：读 store 规范路径（不改写读取路径拼写）', async () => {
+    const nfd = 'docs/pic/cafe\u0301.png'; // 树内 NFD 规范名
+    const { store, reads } = storeStub(
+      [{ name: 'cafe\u0301.png', path: nfd, kind: 'file', size: 3 }],
+      { [nfd]: new Uint8Array([7, 8, 9]) }
+    );
+    // 文档以 NFC 拼写（caf\u00e9）引用 → 身份键互中 → 读取路径 = 树内 NFD 规范名
+    const url = await resolveImageBlobUrl(store, 'docs/pic/doc.md', 'caf\u00e9.png');
+    expect(url).toBe('blob:stub-1');
+    expect(reads).toEqual([nfd]);
+  });
+
   it('命中：读 store 生成 blob URL，扩展名映射 MIME', async () => {
     const { store } = storeStub(
       [{ name: 'a.png', path: 'docs/img/a.png', kind: 'file', size: 3 }],

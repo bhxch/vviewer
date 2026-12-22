@@ -31,6 +31,9 @@ import { requestHighlightRecreate } from './highlightRecreate';
 // i18n（Task 4 域 A 抽取）：占位 tab 恢复文案/SSE 变更提示入 tabs.model.* 目录
 // （runes 模块消费响应式 t；错误 message 为显示面——ViewerPane 错误卡渲染 err.message）
 import { t } from './i18n/index.svelte';
+// D4 S-F3：tab 路径身份键（NFC + 斜杠折叠比较键）——SSE 命中/树面回填等内部比较
+// 一律经键互中，变体拼写 tab（旧快照/历史入口）与规范路径事件不再互不命中
+import { pathIdentityKey } from './pathNorm';
 
 export interface Tab {
   id: string;
@@ -443,9 +446,12 @@ class TabCollection {
     // 且按新鲜 size 收口（增长字节进尾窗；「只回填不触发内容重读」= 回填先于 rev++，
     // 不产生额外于既有刷新通道的重渲染轮）。≤1MB 面维持 e8bbdd6 即时失效语义。
     const streaming: Tab[] = [];
+    // D4 S-F3：SSE 命中按路径身份键比较（NFC+斜杠折叠）——事件路径（服务端规范
+    // 拼写）与 tab 路径（入口拼写，旧快照可为变体）不再因拼写差异互不命中
+    const changedKeys = new Set(paths.map((p) => pathIdentityKey(storeId, p)));
     for (const t of this.list) {
       if (t.source.storeId !== storeId) continue;
-      if (t.source.path !== '' && paths.length > 0 && !paths.includes(t.source.path)) continue;
+      if (t.source.path !== '' && paths.length > 0 && !changedKeys.has(pathIdentityKey(storeId, t.source.path))) continue;
       // size 快照失效（计划 2 泵化的回归修复，m5 e2e 实证；失效域收敛见下）：
       // FileSource.size 是打开时快照（spec §6.4 已知接缝「SSE 变更只 rev++ 不重
       // stat」）——泵化前 ≤1MB 全量直读（无 Range）天然带出增长字节；泵化后读窗按
@@ -600,7 +606,10 @@ async function backfillStreamingSizes(storeId: string, tabs: Tab[]): Promise<voi
     }
     // 循环变量名 tab（原 t）：i18n t() 导入后需在本循环内可用（Task 4 域 A）
     for (const tab of group) {
-      const fresh = entries.find((e) => e.path === tab.source.path);
+      // D4 S-F3：树条目对齐按路径身份键（tab 路径可为变体拼写——旧快照/历史入口；
+      // 命中只取新鲜 size 回填 source.size，不改写 tab 路径）
+      const tabKey = pathIdentityKey(storeId, tab.source.path);
+      const fresh = entries.find((e) => pathIdentityKey(storeId, e.path) === tabKey);
       if (
         fresh !== undefined &&
         typeof fresh.size === 'number' &&

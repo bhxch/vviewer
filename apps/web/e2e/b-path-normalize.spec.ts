@@ -1,15 +1,20 @@
 import { readFileSync } from 'node:fs';
+import http from 'node:http';
 import { join } from 'node:path';
+import { type AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
+import { hash8 } from '@bhxch/vviewer-core';
 import JSZip from 'jszip';
 import ts from 'typescript';
 import { injectDir, openTreeFile, PIXEL_PNG_B64 } from './b-markdown-html-docs-helpers';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
-import { waitAppMounted } from './helpers';
+import { tabNamed, waitAppMounted } from './helpers';
+import { MENU_POP, TRIGGER, menuOpenUrl } from './tabbar-menu';
 
 /**
- * b-path-normalize —— PAT 域（路径规范化与越权防护）e2e 锚。
+ * b-path-normalize —— PAT 域（路径规范化与越权防护）+ PTH 域（入口路径归一与
+ * tab 路径身份，D4 S-F3）e2e 锚。
  *
  * 被测面（两个层次）：
  * 1. **桥接层 sibling 解析**（packages/vviewer-render-foreign/src/bridge.ts:198-250）：
@@ -19,13 +24,19 @@ import { waitAppMounted } from './helpers';
  *    此前只有单测锚（packages/vviewer-render-foreign/test/bridge.test.ts:410-480），
  *    e2e 零锚。
  * 2. **应用面路径规范化**（浏览器可及面）：markdown 相对图片解析的越界拒绝
- *    （apps/web/src/lib/markdownImages.ts:22-35 resolveInStorePath）、归档条目名的
- *    穿越段（jszip 路径 packages/vviewer-render-archive/src/zipStore.ts；libarchive
- *    路径 packages/vviewer-render-archive/src/libarchiveStore.ts:190-202）、
- *    嵌套附件兜底下载名的路径成分（apps/web/src/lib/foreignRenderers.ts:68-73
- *    nestedName 合成 'attachment.<ext>'）。
+ *    （apps/web/src/lib/markdownImages.ts resolveInStorePath/resolveImageBlobUrl）、
+ *    归档条目名的穿越段（jszip 路径 packages/vviewer-render-archive/src/zipStore.ts；
+ *    libarchive 路径 packages/vviewer-render-archive/src/libarchiveStore.ts）、
+ *    嵌套附件兜底下载名的路径成分（apps/web/src/lib/foreignRenderers.ts nestedName
+ *    合成 'attachment.<ext>'）。
+ * 3. **入口路径归一与身份键**（D4 S-F3，apps/web/src/lib/pathNorm.ts）：URL 打开
+ *    入口的归一拒绝门（openFlow.openUrl：`..`/NUL 逃逸输入 → 状态栏提示 + 零建
+ *    store 零 fetch）；markdown 相对链接/图片解析结果与树条目按**路径身份键**
+ *    （NFC+斜杠折叠）对齐（变体拼写——反斜杠段、NFC/NFD——与 store 规范名互中，
+ *    读取路径取条目规范名不改写）；SSE 命中 / 恢复去重 / 活动对齐按身份键比较
+ *    （tabsModel.refreshPaths/backfillStreamingSizes、AppShell.restore）。
  *
- * 场景编号 PAT-01~09（全局唯一，登记于 docs/e2e/path-normalization.md）：
+ * 场景编号 PAT-01~09 + PTH-01~06（全局唯一，登记于 docs/e2e/path-normalization.md）：
  * - PAT-01  穿越判定按**独立段**（'..' 独立段拒读；含 '..' 子串的合法文件名放行）——
  *            段判定退化为子串判定（过度拦截）即红；
  * - PAT-02  sibling 名以 '/' 开头（根逃逸）→ 拒读（null + store.read 零调用）；
@@ -41,6 +52,17 @@ import { waitAppMounted } from './helpers';
  * - PAT-08  嵌套附件兜底下载名**产品侧**不得含路径成分（恶意附件名 'x.z/evil' 经
  *            fileNameOnly 文件名化）+ 落盘字节为被点附件自身负载（不串别的附件）；
  * - PAT-09  归档条目名含 '..' 段（tar / libarchive 路径）→ 同 PAT-07 的两条不变量。
+ * - PTH-01  markdown 相对链接变体拼写（`./` 段、`sub/../` 回折、反斜杠分隔符）命中
+ *            同一 store 文件：打开 tab 的路径 = 条目规范路径（读路径精确相等）；
+ * - PTH-02  markdown 相对图片变体拼写渲染（对照锚 + 反斜杠 HTML img + 越界对照）；
+ * - PTH-03  NFC/NFD 跨拼写命中：NFC 拼写引用 NFD 名文件（打开路径 = NFD 规范名）、
+ *            NFD 拼写引用 NFC 名文件（打开路径 = NFC 规范名）、NFD 名图片 blob 渲染；
+ * - PTH-04  URL 入口逃逸拒绝：字面与 percent 编码形态 `..` 段 → 状态栏「路径不可
+ *            用」提示 + 零新 tab + 零 fetch（归一拒绝门）；
+ * - PTH-05  SSE changed 经规范键命中变体拼写 tab（快照种子 'pth//x.md' + 规范路径
+ *            事件 → rev++ 重读内容更新；精确 includes 匹配下该 tab 恒旧即红）；
+ * - PTH-06  NFC/NFD 同身份：种子快照 NFC+NFD 同逻辑文件两 tab 恢复去重为一条身份
+ *            （不产生双 tab）+ 活动对齐按键落位（NFD 活动条目对齐到 NFC 存活 tab）。
  *
  * 装置全部自建在本文件内（不抽公共 helper 文件，避免与其他域并行写文件冲突）：
  * - **桥接模块注入装置**：读仓内产品源码 packages/vviewer-render-foreign/src/bridge.ts
@@ -62,13 +84,18 @@ import { waitAppMounted } from './helpers';
  *   合成名的真值）；浏览器的兜底消毒只作用于落盘文件名（suggestedFilename），
  *   在该层观测路径成分恒被消毒 → 恒真断言。
  * - **MIME 合成器**：RFC822/multipart-mixed 邮件（正文段 + base64 附件段，76 列折行）。
+ * - **PTH 假远端服务器**（t-workspace/b-save-as 先例同款收敛）：health/ticket/events
+ *   （SSE 挂连登记 + notifyChanged 注入 changed 帧）/tree/file——file 按路径**折叠寻
+ *   址**（重复斜杠归一；模拟服务端按自身规范键寻址，隔离 PTH-05 的匹配语义断言与
+ *   读取键形态）；快照种子经 addInitScript 写 IDB kv 'workspaces' + sessionStorage
+ *   lastServer（b-save-as seedRemoteTabs 先例）。
  *
  * 断言纪律：无恒真断言（每条都能被一处具体产品改动打红）；注册面数量不写死；
  * 轮询一律 expect.poll；不依赖真网外域（本 spec 零外呼）。
  *
  * 桌面专属（仅 chromium project，b-save-as/b-diagram-file/b-foreign-office beforeEach
- * 跳过同款）：PAT-06~09 的树/邮件/归档交互均为桌面交互面；PAT-01~05 为模块级锚
- * （视口无关），随文件级跳过统一收敛运行面。
+ * 跳过同款）：PAT-06~09 与 PTH-01~04 的树/markdown 交互为桌面交互面；PAT-01~05 为
+ * 模块级锚（视口无关），随文件级跳过统一收敛运行面。
  */
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -666,5 +693,547 @@ test.describe('b-path-normalize PAT 域：路径规范化与越权防护', () =>
     await expect(code).toContainText('TAR-ESCAPE-BYTES');
     await expect(code).not.toContainText('HOST-SECRET-BYTES');
     await expect(code).not.toContainText('HOST-RAW-SECRET-BYTES');
+  });
+});
+
+// ---------- PTH 域：入口路径归一与 tab 路径身份（D4 S-F3，装置自建本文件） ----------
+
+/** 逐级展开目录行后打开深层文件（PTH 注入面为 depth-2：先探子行可见性再决定点父行，
+ * 避免把已展开的目录点反折叠——openNestedTreeFile 同款纪律，扩展到任意深度） */
+async function openDeepTreeFile(page: Page, path: string): Promise<void> {
+  const drawer = await openDrawerIfNarrow(page);
+  const segs = path.split('/');
+  const expanded = new Set<string>();
+  for (let i = 1; i < segs.length; i++) {
+    const dirName = segs[i - 1]!;
+    if (expanded.has(dirName)) continue;
+    const dirRow = page
+      .locator('.vv-tree-row')
+      .filter({ has: page.locator('.vv-tree-name', { hasText: dirName }) })
+      .first();
+    await expect(dirRow).toBeVisible({ timeout: 20_000 });
+    const childRow = page
+      .locator('.vv-tree-row')
+      .filter({ has: page.locator('.vv-tree-name', { hasText: segs[i]! }) })
+      .first();
+    if ((await childRow.count()) === 0) {
+      await dirRow.click(); // 目录默认折叠：子行不可见才展开（已展开则不点，防折叠）
+      expanded.add(dirName);
+    }
+  }
+  const fileName = segs[segs.length - 1]!;
+  const fileRow = page
+    .locator('.vv-tree-row')
+    .filter({ has: page.locator('.vv-tree-name', { hasText: fileName }) })
+    .first();
+  await expect(fileRow).toBeVisible({ timeout: 20_000 });
+  await fileRow.click();
+  await closeDrawerIfOpened(page, drawer);
+  await expect(page.locator('.vv-tab.active', { hasText: fileName })).toBeVisible({ timeout: 20_000 });
+}
+
+/** 管理面板打开 → 读全部行路径文本 → 关闭（tab.source.path 的黑盒观测面：
+ * `.vv-wspanel-path` 直显完整路径，WorkspaceTabsPanel 唯一路径承载） */
+async function wspanelPaths(page: Page): Promise<string[]> {
+  await page.locator('.vv-tabbar-manage').click();
+  const panel = page.locator('.vv-wspanel');
+  await expect(panel).toBeVisible();
+  const paths = await panel.locator('.vv-wspanel-path').allTextContents();
+  await page.locator('.vv-tabbar-manage').click();
+  await expect(panel).toBeHidden();
+  return paths;
+}
+
+/** 管理面板打开 → 读活动行（.vv-wspanel-row.active）路径文本 → 关闭 */
+async function activeWspanelPath(page: Page): Promise<string> {
+  await page.locator('.vv-tabbar-manage').click();
+  const panel = page.locator('.vv-wspanel');
+  await expect(panel).toBeVisible();
+  const path = await panel.locator('.vv-wspanel-row.active .vv-wspanel-path').textContent();
+  await page.locator('.vv-tabbar-manage').click();
+  await expect(panel).toBeHidden();
+  return path ?? '';
+}
+
+interface PthFakeServer {
+  base: string;
+  host: string;
+  /** 覆写文件体（PTH-05 变更注入：SSE changed 后重读应见新体） */
+  setFile(path: string, body: string): void;
+  /** 向全部挂连 SSE 客户端注入 changed 帧 */
+  notifyChanged(paths: string[]): void;
+  /** 当前挂连 SSE 客户端数（EventSource 建连证据） */
+  sseClientCount(): number;
+  mark(): number;
+  treeRequestsSince(mark: number): number;
+  close(): Promise<void>;
+}
+
+/**
+ * PTH 假远端服务器（t-workspace / b-sse-size-backfill 先例同款收敛）：health 免鉴权
+ * 宣告 file-server、POST ticket 发票、events SSE 持挂（首帧注释冲刷响应头）、tree 按
+ * 内存表列直接子项、file 按路径取体。file 寻址键**折叠重复斜杠**——模拟「服务端按
+ * 自身规范键寻址」，把 PTH-05 的断言焦点（SSE 事件与变体拼写 tab 的身份键互中）与
+ * 变体拼写的读取键形态隔离；全部响应带 ACAO:*（跨源 + EventSource 硬约束）。
+ */
+async function startPthFakeServer(files: Record<string, string>): Promise<PthFakeServer> {
+  const store = new Map(Object.entries(files));
+  const sseClients = new Set<http.ServerResponse>();
+  let treeCount = 0;
+  const foldKey = (p: string): string => p.split('/').filter((s) => s !== '').join('/');
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    if (url.pathname === '/api/health') {
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ capabilities: ['file-server'] }));
+      return;
+    }
+    if (url.pathname === '/api/ticket') {
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ticket: 'pth-e2e' }));
+      return;
+    }
+    if (url.pathname === '/api/events') {
+      res.writeHead(200, {
+        ...cors,
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive'
+      });
+      res.write(': ping\n\n'); // 冲刷响应头：浏览器 EventSource 立即进入已连接态
+      sseClients.add(res);
+      res.on('close', () => sseClients.delete(res));
+      return; // 保持打开：帧经 notifyChanged 注入
+    }
+    if (url.pathname === '/api/tree') {
+      treeCount++;
+      const p = foldKey(url.searchParams.get('path') ?? '');
+      const entries = new Map<string, 'dir' | 'file'>();
+      const prefix = p === '' ? '' : `${p}/`;
+      for (const key of store.keys()) {
+        if (!key.startsWith(prefix)) continue;
+        const rest = key.slice(prefix.length);
+        const head = rest.split('/')[0]!;
+        entries.set(head, rest.includes('/') ? 'dir' : 'file');
+      }
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ entries: [...entries].map(([name, kind]) => ({ name, kind })) }));
+      return;
+    }
+    if (url.pathname === '/api/file') {
+      const body = store.get(foldKey(url.searchParams.get('path') ?? ''));
+      if (body === undefined) {
+        res.writeHead(404, cors);
+        res.end('no such file');
+        return;
+      }
+      res.writeHead(200, { ...cors, 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(body);
+      return;
+    }
+    res.writeHead(404, cors);
+    res.end();
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as AddressInfo).port;
+  return {
+    base: `http://127.0.0.1:${port}`,
+    host: `127.0.0.1:${port}`,
+    setFile(path, body) {
+      store.set(foldKey(path), body);
+    },
+    notifyChanged(paths) {
+      const frame = `data: ${JSON.stringify({ type: 'changed', paths })}\n\n`;
+      for (const client of sseClients) client.write(frame);
+    },
+    sseClientCount: () => sseClients.size,
+    mark: () => treeCount,
+    treeRequestsSince: (m) => treeCount - m,
+    close: async () => {
+      server.closeAllConnections(); // /api/events 长连接不 end：close() 需配套断连
+      await new Promise<void>((ok) => server.close(() => ok()));
+    }
+  };
+}
+
+/** 菜单收起（若开）——连续两次 menuOpenUrl 前复位「打开」子菜单手风琴状态
+ * （b-real-resources closeMenuIfOpen 同款本地装置；openSubmenu 前置菜单关态） */
+async function closeMenuIfOpen(page: Page): Promise<void> {
+  if ((await page.locator(MENU_POP).count()) > 0) {
+    await page.locator(TRIGGER).click();
+    await expect(page.locator(MENU_POP)).toHaveCount(0);
+  }
+}
+
+interface PthSeedTab {
+  path: string;
+  name: string;
+  active?: boolean;
+  size?: number;
+}
+
+/**
+ * 会话快照种子（b-save-as seedRemoteTabs 先例形态，v2 'workspaces' 键 + sessionStorage
+ * lastServer）：storeBase 给定时登记 remote 来源（restore 走重连通道）并给 tab 带
+ * storeBase；缺省为无来源种子（tab 落占位）。路径按入参原样落快照——变体拼写种子
+ * 即「旧构建会话」的模拟（快照不迁移是 D4 的显式契约面）。
+ */
+async function seedSnapshot(
+  page: Page,
+  opts: {
+    storeId: string;
+    storeLabel: string;
+    storeBase?: string;
+    tabs: PthSeedTab[];
+    activeTabId: string;
+  }
+): Promise<void> {
+  await page.addInitScript((seed) => {
+    if (seed.storeBase !== undefined) {
+      sessionStorage.setItem(
+        'vviewer-last-server',
+        JSON.stringify({ baseUrl: seed.storeBase, token: null })
+      );
+    }
+    const open = indexedDB.open('vviewer');
+    open.onupgradeneeded = () => {
+      if (!open.result.objectStoreNames.contains('kv')) open.result.createObjectStore('kv');
+    };
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('kv', 'readwrite');
+      const snap = {
+        activeId: 'w1',
+        workspaces: [
+          {
+            id: 'w1',
+            name: 'PTH',
+            createdAt: 1,
+            sources:
+              seed.storeBase !== undefined
+                ? [
+                    {
+                      kind: 'remote',
+                      storeId: seed.storeId,
+                      storeLabel: seed.storeLabel,
+                      storeBase: seed.storeBase
+                    }
+                  ]
+                : [],
+            tabs: seed.tabs.map((t, i) => ({
+              id: `t${i + 1}`,
+              storeId: seed.storeId,
+              storeLabel: seed.storeLabel,
+              ...(seed.storeBase !== undefined ? { storeBase: seed.storeBase } : {}),
+              path: t.path,
+              name: t.name,
+              kind: 'rename-only',
+              scrollTop: 0,
+              active: t.active ?? false,
+              ...(t.size !== undefined ? { size: t.size } : {})
+            })),
+            activeTabId: seed.activeTabId
+          }
+        ]
+      };
+      tx.objectStore('kv').put(snap, 'workspaces');
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    };
+    open.onerror = () => open.result.close();
+  }, opts);
+}
+
+/** SSE 通道就绪且帧确被浏览器消费（两段门，b-sse-size-backfill 同款纪律）：服务端
+ * 挂连数 > 0 + 注入不命中任何 tab 的 changed 帧后 /api/tree 请求出现（storeRevisions
+ * 自增 → 树重建的浏览器侧证据；只靠挂连数会把帧注入在 EventSource 就绪前）。 */
+async function waitSseConsumed(page: Page, fake: PthFakeServer): Promise<void> {
+  await expect.poll(() => fake.sseClientCount(), { timeout: 20_000 }).toBeGreaterThan(0);
+  const m = fake.mark();
+  fake.notifyChanged(['__pth-probe__.md']);
+  await expect.poll(() => fake.treeRequestsSince(m), { timeout: 20_000 }).toBeGreaterThan(0);
+}
+
+test.describe('b-path-normalize PTH 域：入口路径归一与 tab 路径身份（D4 S-F3）', () => {
+  test.beforeEach(({}, testInfo) => {
+    testInfo.skip(testInfo.project.name !== 'chromium', '桌面视口专属（仅 chromium project）');
+  });
+
+  test('PTH-01: markdown 相对链接变体拼写（./ 段、sub/../ 回折、反斜杠分隔符）命中同一 store 文件，打开路径 = 条目规范路径', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    await injectDir(page, [
+      {
+        name: 'pth/doc/linker.md',
+        type: 'text/markdown',
+        content: [
+          '# PTH01 linker',
+          '',
+          '[p01-base](target.md)',
+          '',
+          '[p01-dot](./target.md)',
+          '',
+          '[p01-updown](sub2/../target.md)',
+          '',
+          '<a href="sub2\\target.md">p01-bs</a>',
+          ''
+        ].join('\n')
+      },
+      { name: 'pth/doc/target.md', type: 'text/plain', content: 'PTH01-TARGET-ROOT' },
+      { name: 'pth/doc/sub2/target.md', type: 'text/plain', content: 'PTH01-TARGET-SUB' }
+    ]);
+    await openDeepTreeFile(page, 'pth/doc/linker.md');
+    const md = page.locator('.vv-markdown');
+    await expect(md).toBeVisible({ timeout: 30_000 });
+
+    // 三种同文件变体拼写（裸名 / ./ 段 / sub/../ 回折）→ 打开 tab 的路径必须与
+    // 条目规范路径精确相等（读路径精确相等；duplicate() 语义不变，每次点击新 tab）。
+    // 每次点击前先回到 linker tab——点击后新 tab 激活，.vv-markdown 定位面随活动
+    // tab 切换（MDL-01 同款纪律）
+    for (const name of ['p01-base', 'p01-dot', 'p01-updown']) {
+      await tabNamed(page, 'pth/doc/linker.md').click(); // 树通道 tab 名 = 全路径（tabNamed 锚定正则）
+      await md.getByRole('link', { name }).click();
+      await expect(page.locator('.vv-tab.active', { hasText: 'target.md' })).toBeVisible({
+        timeout: 20_000
+      });
+      await expect(page.locator('.vv-markdown')).toContainText('PTH01-TARGET-ROOT');
+      expect(await activeWspanelPath(page), `link=${name} 打开路径不是条目规范路径`).toBe(
+        'pth/doc/target.md'
+      );
+    }
+
+    // 反斜杠分隔符拼写（raw HTML a[href]，href 属性原样进 resolver）：解析结果经
+    // 入口归一 `\`→`/` 后与子目录条目身份互中，打开路径 = 子目录条目规范路径
+    await tabNamed(page, 'pth/doc/linker.md').click(); // 树通道 tab 名 = 全路径（tabNamed 锚定正则）
+    await md.getByRole('link', { name: 'p01-bs' }).click();
+    await expect(page.locator('.vv-tab.active', { hasText: 'target.md' })).toBeVisible({
+      timeout: 20_000
+    });
+    await expect(page.locator('.vv-markdown')).toContainText('PTH01-TARGET-SUB');
+    expect(await activeWspanelPath(page), '反斜杠拼写未归一到子目录条目规范路径').toBe(
+      'pth/doc/sub2/target.md'
+    );
+    await expect(page.locator('.vv-viewer-host .vv-error-card')).toHaveCount(0);
+  });
+
+  test('PTH-02: markdown 相对图片变体拼写渲染为 blob（反斜杠 HTML img 命中；越界对照保持字面量）', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    await injectDir(page, [
+      {
+        name: 'pth/doc/piclinker.md',
+        type: 'text/markdown',
+        content: [
+          '# PTH02 pics',
+          '',
+          '![p02-base](pic.png)',
+          '',
+          '![p02-dot](./pic.png)',
+          '',
+          '<img alt="p02-bs" src="sub2\\pic.png">',
+          '',
+          '![p02-esc](../../../secret.png)',
+          ''
+        ].join('\n')
+      },
+      { name: 'pth/doc/pic.png', type: 'image/png', content: '', b64: PIXEL_PNG_B64 },
+      { name: 'pth/doc/sub2/pic.png', type: 'image/png', content: '', b64: PIXEL_PNG_B64 },
+      // 越界目标在 store 根『存在』：'../../../' 从 pth/doc 出发弹空越出 store 根
+      // （resolveInStorePath 的 `..` 弹空返 null）→ 不解析。其存在性是鉴别面——
+      // 守卫被放宽/移除时会解析成 store 内文件而暴露（PAT-06 同纪律）
+      { name: 'secret.png', type: 'image/png', content: '', b64: PIXEL_PNG_B64 }
+    ]);
+    await openDeepTreeFile(page, 'pth/doc/piclinker.md');
+    const host = page.locator('.vv-markdown');
+    await expect(host).toBeVisible({ timeout: 30_000 });
+
+    // 三个变体拼写图（裸名 / ./ 段 / 反斜杠 HTML img）全部物化成 blob 且真解码出像素
+    // （naturalWidth>0：本环境图片链路可用，后续「越界图未物化」才不是「未加载」假绿）
+    for (const alt of ['p02-base', 'p02-dot', 'p02-bs']) {
+      const img = host.locator(`img[alt="${alt}"]`);
+      await expect(img).toHaveCount(1, { timeout: 20_000 });
+      await expect(img, `img=${alt} 未解析为 blob`).toHaveAttribute('src', /^blob:/, { timeout: 20_000 });
+      await expect
+        .poll(async () => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 20_000 })
+        .toBeGreaterThan(0);
+    }
+
+    // 越界锚：src 保持字面量（未读 store）；文档内 blob 图计数恰 3（变体图各 1，无串读）
+    const esc = host.locator('img[alt="p02-esc"]');
+    await expect(esc).toHaveCount(1);
+    await expect(esc).toHaveAttribute('src', '../../../secret.png');
+    await expect(host.locator('img[src^="blob:"]')).toHaveCount(3);
+    await expect(page.locator('.vv-viewer-host .vv-error-card')).toHaveCount(0);
+  });
+
+  test('PTH-03: NFC/NFD 跨拼写命中——NFC 拼写开 NFD 名文件（路径取 NFD 规范名）、NFD 拼写开 NFC 名文件、NFD 名图片渲染', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    const nfdMd = 'pth/cafe\u0301.md'; // NFD 规范名（树内条目）
+    const nfcMd = 'pth/na\u00efve.md'; // NFC 规范名（树内条目）
+    await injectDir(page, [
+      {
+        name: 'pth/note.md',
+        type: 'text/markdown',
+        content: [
+          '# PTH03',
+          '',
+          '[p03-nfc-to-nfd](caf\u00e9.md)',
+          '',
+          '[p03-nfd-to-nfc](nai\u0308ve.md)',
+          '',
+          '<img alt="p03-img" src="gr\u00fcn.png">',
+          ''
+        ].join('\n')
+      },
+      { name: nfdMd, type: 'text/plain', content: 'PTH03-NFD-HIT' },
+      { name: nfcMd, type: 'text/plain', content: 'PTH03-NFC-HIT' },
+      { name: 'pth/gru\u0308n.png', type: 'image/png', content: '', b64: PIXEL_PNG_B64 } // NFD：g-r-u+U+0308-n
+    ]);
+    await openDeepTreeFile(page, 'pth/note.md');
+    const md = page.locator('.vv-markdown');
+    await expect(md).toBeVisible({ timeout: 30_000 });
+
+    // NFC 拼写引用 NFD 名文件：身份键互中 → 打开路径 = 树内 NFD 规范名（精确相等）
+    await md.getByRole('link', { name: 'p03-nfc-to-nfd' }).click();
+    await expect(page.locator('.vv-tab.active', { hasText: 'cafe\u0301.md' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.vv-markdown')).toContainText('PTH03-NFD-HIT');
+    expect(await activeWspanelPath(page), 'NFC 拼写未对齐到 NFD 条目规范路径').toBe(nfdMd);
+
+    // NFD 拼写引用 NFC 名文件：对齐到 NFC 规范名（先回 note tab——点击后新 tab 激活）
+    await tabNamed(page, 'pth/note.md').click(); // 树通道 tab 名 = 全路径
+    await md.getByRole('link', { name: 'p03-nfd-to-nfc' }).click();
+    await expect(page.locator('.vv-tab.active', { hasText: 'na\u00efve.md' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.vv-markdown')).toContainText('PTH03-NFC-HIT');
+    expect(await activeWspanelPath(page), 'NFD 拼写未对齐到 NFC 条目规范路径').toBe(nfcMd);
+
+    // NFD 名图片经 NFC 拼写引用：blob 物化 + 真解码。**必须走 raw HTML img**——图片
+    // 通道保持不做百分号解码的既有语义（钉死约束），markdown 语法会把非 ASCII href
+    // percent-编码（grün → gr%C3%BCn.png）到不了 resolver；raw HTML 的 src 属性原样保留
+    // （先回 note tab——图片锚在源文档）
+    await tabNamed(page, 'pth/note.md').click(); // 树通道 tab 名 = 全路径
+    const img = md.locator('img[alt="p03-img"]');
+    await expect(img).toHaveCount(1, { timeout: 20_000 });
+    await expect(img).toHaveAttribute('src', /^blob:/, { timeout: 20_000 });
+    await expect
+      .poll(async () => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    await expect(page.locator('.vv-viewer-host .vv-error-card')).toHaveCount(0);
+  });
+
+  test('PTH-04: URL 入口逃逸拒绝——字面与 percent 编码形态 ".." 段均状态栏提示、零新 tab、零 fetch', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    const fetched: string[] = [];
+    await page.route(/^https:\/\/pthfake\.test\//, (route) => {
+      fetched.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: 'text/plain', body: 'PTH04-SHOULD-NOT-FETCH' });
+    });
+    await waitAppMounted(page);
+    const tabsBefore = await page.locator('.vv-tab').count();
+
+    // 字面 '..' 段
+    await menuOpenUrl(page, 'https://pthfake.test/docs/../secret.md');
+    await expect(page.locator('.vv-statusbar')).toContainText('路径不可用：包含穿越段或非法字符，未打开', {
+      timeout: 10_000
+    });
+    await expect(page.locator('.vv-tab')).toHaveCount(tabsBefore);
+
+    // percent 编码现形（%2e%2e 解码后为独立 '..' 段）；先收菜单复位子菜单手风琴
+    await closeMenuIfOpen(page);
+    await menuOpenUrl(page, 'https://pthfake.test/docs/%2e%2e/secret.md');
+    await expect(page.locator('.vv-statusbar')).toContainText('路径不可用：包含穿越段或非法字符，未打开', {
+      timeout: 10_000
+    });
+    await expect(page.locator('.vv-tab')).toHaveCount(tabsBefore);
+
+    // 零 fetch：拒绝发生在建 store 之前（createUrlStore 惰性 fetch 未构造即零外呼）
+    expect(fetched, '逃逸 URL 仍触发了网络请求').toEqual([]);
+  });
+
+  test('PTH-05: SSE changed 经规范键命中变体拼写 tab——快照种子 "pth//sse-doc.txt" 收规范路径事件后重读内容更新', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    const fake = await startPthFakeServer({ 'pth/sse-doc.txt': 'PTH05-SSE-BODY-A\n' });
+    const storeId = `remote:${hash8(`${fake.base}:${fake.host}`)}`; // 根 0 无 basePath：label=host
+    await seedSnapshot(page, {
+      storeId,
+      storeLabel: fake.host,
+      storeBase: fake.base,
+      tabs: [
+        {
+          path: 'pth//sse-doc.txt', // 变体拼写（旧构建会话模拟；快照不迁移是 D4 契约面）
+          name: 'sse-doc.txt',
+          active: true,
+          size: 'PTH05-SSE-BODY-A\n'.length
+        }
+      ],
+      activeTabId: 't1'
+    });
+    try {
+      await waitAppMounted(page);
+      // restore 重连 → 快照 tab 就位（变体拼写保留）且内容渲染（假服务端折叠寻址可读）
+      await expect(page.locator('.vv-tab.active', { hasText: 'sse-doc.txt' })).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('.vv-code-pre')).toContainText('PTH05-SSE-BODY-A', { timeout: 30_000 });
+      expect(await activeWspanelPath(page), '快照拼写被迁移（D4 契约：不改写既有路径）').toBe(
+        'pth//sse-doc.txt'
+      );
+
+      // SSE 就绪两段门 → 服务端改写文件体 → 注入**规范拼写** changed 事件
+      await waitSseConsumed(page, fake);
+      fake.setFile('pth/sse-doc.txt', 'PTH05-SSE-BODY-B\n');
+      fake.notifyChanged(['pth/sse-doc.txt']);
+      // 身份键互中：变体拼写 tab 与规范路径事件互中 → rev++ → 重读 → 新体上屏
+      // （精确 includes 匹配下该 tab 恒旧——BODY-B 永不上屏即红）
+      await expect(page.locator('.vv-code-pre')).toContainText('PTH05-SSE-BODY-B', { timeout: 30_000 });
+      await expect(page.locator('.vv-code-pre')).not.toContainText('PTH05-SSE-BODY-A');
+    } finally {
+      await fake.close();
+    }
+  });
+
+  test('PTH-06: NFC/NFD 同身份——快照 NFC+NFD 同逻辑文件两 tab 恢复去重为一条身份，活动对齐按键落位', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    const fake = await startPthFakeServer({
+      'pth/caf\u00e9.txt': 'PTH06-NFC-CONTENT\n',
+      'pth/other.txt': 'PTH06-OTHER-CONTENT\n'
+    });
+    const storeId = `remote:${hash8(`${fake.base}:${fake.host}`)}`;
+    await seedSnapshot(page, {
+      storeId,
+      storeLabel: fake.host,
+      storeBase: fake.base,
+      tabs: [
+        { path: 'pth/caf\u00e9.txt', name: 'caf\u00e9.txt' }, // t1 NFC 拼写
+        { path: 'pth/cafe\u0301.txt', name: 'cafe\u0301.txt' }, // t2 NFD 拼写（同逻辑文件）
+        { path: 'pth/other.txt', name: 'other.txt' } // t3 对照（独立身份，必须存活）
+      ],
+      activeTabId: 't2' // 活动条目为 NFD 拼写：对齐须按键命中 NFC 存活 tab
+    });
+    try {
+      await waitAppMounted(page);
+      await expect(page.locator('.vv-tab')).toHaveCount(2, { timeout: 30_000 }); // t2 去重：恰 2 条身份
+      const paths = await wspanelPaths(page);
+      expect(paths.sort(), '恢复产生了变体拼写的第二条身份（NFC/NFD 未按同一身份去重）').toEqual([
+        'pth/caf\u00e9.txt',
+        'pth/other.txt'
+      ]);
+      // 活动对齐：快照活动条目（NFD）按键命中 NFC 存活 tab（精确匹配下对齐落空 →
+      // 组末位 other.txt 恒活动即红）
+      await expect(page.locator('.vv-tab.active', { hasText: 'caf\u00e9.txt' })).toBeVisible({
+        timeout: 20_000
+      });
+      await expect(page.locator('.vv-code-pre')).toContainText('PTH06-NFC-CONTENT', { timeout: 20_000 });
+    } finally {
+      await fake.close();
+    }
   });
 });

@@ -12,6 +12,8 @@ export const messages = {
   'notice.openflow.tabsClosed': 'Closed {n} tabs (mount released)',
   'notice.openflow.urlIsDirectory':
     'URL ends with /: it points to a directory, not a file — not opened',
+  // D4 S-F3: URL entry normalization gate rejection (residual `..` segment / NUL escape input)
+  'notice.openflow.pathRejected': 'Path rejected: contains traversal or illegal characters — not opened',
   'notice.openflow.relativeMissing': 'Target not found: {path}',
   // —— ?token= URL bootstrap (D3: tokenBootstrap / AppShell startup wiring) ——
   'notice.openflow.tokenServerInvalid': 'Invalid server parameter in link — not connected',

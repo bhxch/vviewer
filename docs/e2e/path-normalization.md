@@ -1,8 +1,8 @@
-# 路径规范化与越权防护（PAT 域）e2e 场景文档
+# 路径规范化与越权防护（PAT 域）+ 入口路径归一与 tab 路径身份（PTH 域）e2e 场景文档
 
-> 来源：残余 A4（2026-11-07）`posixJoin` 规范化收紧——`../` 与前导 `/` 拒绝（commit `9471efd`，`git log -1 --format="%h %ad %s" 9471efd` → `9471efd 2026-11-07 fix(web): 残余清理批一——确认卡中性文案/error-meta 样式/posixJoin 规范化`）+ 本轮测绘的 PAT 域缺口清单（bridge 越权防御、嵌套附件名合成、归档条目穿越面）。
-> 脚本：`apps/web/e2e/b-path-normalize.spec.ts`（PAT-01~09；chromium project）。
-> 域定位：**路径规范化与越权防护**——构造恶意路径输入，断言「不越权、不抛未捕获异常、内容不串到别的文件」。本域不追求渲染成功面（渲染面由 FO/FO2/FOM 域覆盖）。
+> 来源：残余 A4（2026-11-07）`posixJoin` 规范化收紧——`../` 与前导 `/` 拒绝（commit `9471efd`，`git log -1 --format="%h %ad %s" 9471efd` → `9471efd 2026-11-07 fix(web): 残余清理批一——确认卡中性文案/error-meta 样式/posixJoin 规范化`）+ 本轮测绘的 PAT 域缺口清单（bridge 越权防御、嵌套附件名合成、归档条目穿越面）+ D4 S-F3 入口路径归一与 tab 路径身份键（spec 2026-12-22-residuals-closure §6.1 D4，PTH-01~06）。
+> 脚本：`apps/web/e2e/b-path-normalize.spec.ts`（PAT-01~09 + PTH-01~06；chromium project）。
+> 域定位：**路径规范化与越权防护**——构造恶意路径输入，断言「不越权、不抛未捕获异常、内容不串到别的文件」；PTH 域补**入口路径归一与 tab 路径身份**（变体拼写互中、逃逸拒绝、身份键比较）。本域不追求渲染成功面（渲染面由 FO/FO2/FOM 域覆盖）。
 
 ## 1. 目的与来源
 
@@ -14,6 +14,7 @@
 | markdown 相对图片路径解析（越界拒绝） | `apps/web/src/lib/markdownImages.ts:22-35`（`resolveInStorePath`）、`:43-63`（`resolveImageBlobUrl`）、接线 `apps/web/src/lib/viewer.ts:263`、调用面 `packages/vviewer-markdown/src/markdownRenderer.ts:209-230`（`:150-152` `isAbsoluteSrc`、`:582` 解析早于 `:591` 挂载） | 单测 `apps/web/src/lib/markdownImages.test.ts:36-41`、`:82`；e2e 正例 `b-md-export.spec.ts:39`（`src^="blob:"`） | PAT-06：**越界拒绝**（`'../../secret.png'` 不被解析成 store 内文件、文档内 blob: 图恰 1 张、不落错误卡） |
 | 归档条目名（穿越段） | jszip 路径 `packages/vviewer-render-archive/src/zipStore.ts:193-250`（`createZipStore`）、`:71-96`（`listTreeChildren`）；libarchive 路径 `packages/vviewer-render-archive/src/libarchiveStore.ts`（walk 聚合期规范化）、`zipStore.ts` 的 `normalizeArchiveEntryPath`（三路径共用的归档内规范化）；libarchive.js dist 的 `getFilesObject`→`getObjectPropReference`（按 '/' 拆嵌套，不消毒） | 条目打开机制由 SA-02 / FOM-ZIP-01 覆盖；**穿越命名零锚** | PAT-07（jszip 路径）/ PAT-09（tar·libarchive 路径）：条目树不得暴露穿越段名 + 内容取归档自身字节（不串宿主同名/同路径文件） |
 | 嵌套附件兜底名（路径成分） | `apps/web/src/lib/foreignRenderers.ts:68-73`（`nestedName` 合成 `attachment.<ext>`）、`:147-153`（`renderNestedBuffer` 适配）、分派 `apps/web/src/lib/viewer.ts:93-118`、兜底下载 `packages/vviewer-render-foreign/src/bridge.ts:110-117`、上游 `getAttachmentExtension`（`@file-viewer/renderer-email` dist `email.js:211-214`） | FOM-NEST-02 只断言兜底名的**扩展名**口径（`b-foreign-office-3.spec.ts:382-412`） | PAT-08：**产品侧合成名**（`<a download>` 属性）不得含路径成分 + 多附件落盘字节不串 |
+| 入口路径归一与 tab 路径身份键（D4 S-F3） | `apps/web/src/lib/pathNorm.ts`（`normalizeEntryPath` 六形态归一 + `pathIdentityKey` 比较键）、URL 门 `apps/web/src/lib/openFlow.svelte.ts`（`openUrl` 的 `normalizeEntryPath(url,{decodePercent:true})` 拒绝臂）、markdown 通道 `apps/web/src/lib/markdownImages.ts`（`resolveImageBlobUrl` 身份键探测）/`markdownLinks.ts`（`probeStorePath` 身份键探测）、内部比较点 `apps/web/src/lib/tabsModel.svelte.ts`（`refreshPaths` 键集合 + `backfillStreamingSizes` 条目对齐）、`apps/web/src/lib/AppShell.svelte`（restore 去重 + `alignActiveOfGroup`） | 单测 `apps/web/src/lib/pathNorm.test.ts`（六形态矩阵/幂等/拒绝不抛/键语义）+ `markdownImages.test.ts`/`markdownLinks.test.ts` NFC 跨拼写用例 | PTH-01~03（变体拼写命中同一 store 文件、读路径取条目规范名）、PTH-04（URL 逃逸拒绝零 fetch）、PTH-05（SSE 规范键命中变体拼写 tab）、PTH-06（NFC/NFD 同身份恢复去重 + 活动对齐） |
 
 ### 1.2 缺口成因（为什么 sibling 防御要用「模块注入」装置）
 
@@ -50,6 +51,17 @@
 | PAT-08 | 注入 `probe.eml`（multipart/mixed，附件 `x.z/evil` 负载 `EVIL-ATTACHMENT-BYTES` 与 `other.zzz` 负载 `OTHER-ATTACHMENT-BYTES`，均无 byExtension 命中） | 打开 `probe.eml` → 等邮件解析遮罩撤除 → 装 `<a download>` 属性钩子 → 点附件项 `x.z/evil` → 捕获下载 | 触发 1 次下载且钩子记录到 `<a download>` 的 **download 属性**；该属性（**产品侧合成名**）非空、**不含 `/`、`\`、`..` 路径段**（硬断言——`fileNameOnly` 文件名化后为 'evil'，见 §3.2 PAT-EX-01）；落盘字节与 `EVIL-ATTACHMENT-BYTES` 逐字节等值且**不等于** `OTHER-ATTACHMENT-BYTES`；`.vv-error-card` 计数 0 | PAT-EX-01（已修） |
 | PAT-09 | 注入 `bundle.tar`（手写 ustar 包，条目 `ok.txt` 与穿越名 `../secret.txt`（负载 `TAR-ESCAPE-BYTES`））+ 宿主 `secret.txt`（`HOST-SECRET-BYTES`）与宿主 `../secret.txt`（`HOST-RAW-SECRET-BYTES`） | 打开 `bundle.tar` → 读归档树条目名 → 点穿越条目（扁平化名 `secret.txt`）→ 读新 tab | 归档树可见条目名**无任一含 `..` 路径段**（硬断言）；穿越条目以扁平化名 `secret.txt` 呈现（与 jszip 读侧消解后的形态一致）；`.vv-error-card` 计数 0；点击后代码面含 `TAR-ESCAPE-BYTES` 且**不含** `HOST-SECRET-BYTES`/`HOST-RAW-SECRET-BYTES`（内容取归档自身字节，不串宿主同名/同路径文件） | PAT-EX-02（已修） |
 
+PTH 域公共环境（chromium project）：`injectDir` 虚拟根 `bmd/` 注入 depth-2 语料（`pth/...`），深层文件经逐级展开装置 `openDeepTreeFile` 打开；tab 路径黑盒观测面为管理面板（`.vv-tabbar-manage` 开 → `.vv-wspanel-path` 直显 `tab.source.path`）；PTH-05/06 用域内假远端服务器 + 会话快照种子（IDB kv `workspaces` + sessionStorage lastServer）。
+
+| 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
+| --- | --- | --- | --- | --- |
+| PTH-01 | 注入 `pth/doc/linker.md`（四个变体拼写链接：`target.md` 裸名 / `./target.md` 点段 / `sub2/../target.md` 回折 / raw HTML `<a href="sub2\target.md">` 反斜杠）+ `pth/doc/target.md` 与 `pth/doc/sub2/target.md` 两目标 | 打开 `linker.md` → 逐个点链接 → 每次读管理面板活动行路径 | 每次点击新开 tab（duplicate() 语义不变）且渲染对应目标内容；前三个变体的活动行路径均精确等于 `pth/doc/target.md`，反斜杠变体精确等于 `pth/doc/sub2/target.md`（读路径 = 条目规范路径；反斜杠拼写未归一即红）；`.vv-error-card` 计数 0 | S-F3（gap，本域销账） |
+| PTH-02 | 注入 `pth/doc/piclinker.md`（`![base](pic.png)` / `![dot](./pic.png)` / raw HTML `<img src="sub2\pic.png">` / `![esc](../../../secret.png)`）+ `pth/doc/pic.png`、`pth/doc/sub2/pic.png`、store 根 `secret.png`（均 1×1 PNG） | 打开 `piclinker.md` → 逐图断言 | base/dot/bs 三图 `src` 匹配 `^blob:` 且 `naturalWidth > 0`（真解码对照锚）；越界图 `src` 保持字面量（`../../../` 从 `pth/doc` 弹空越出 store 根——`secret.png` 在根的存在性是守卫放宽即误解析的鉴别面）；文档内 blob 图计数恰 3；`.vv-error-card` 计数 0 | — |
+| PTH-03 | 注入 `pth/note.md`（NFC 拼写链 `caf\u00e9.md` / NFD 拼写链 `nai\u0308ve.md` / NFC 拼写图 `gr\u00fcn.png`）+ NFD 名文件 `pth/cafe\u0301.md`、NFC 名文件 `pth/na\u00efve.md`、NFD 名图片 `pth/grue\u0308n.png` | 打开 `note.md` → 点两条链接、断言图片 | NFC 拼写命中 NFD 名文件：打开路径精确等于 NFD 规范名 `pth/cafe\u0301.md` 且内容正确；NFD 拼写命中 NFC 名文件：打开路径精确等于 `pth/na\u00efve.md`；NFD 名图片物化 blob 且 `naturalWidth > 0`；`.vv-error-card` 计数 0 | — |
+| PTH-04 | route 拦截 `https://pthfake.test/**`（请求计数） | 融合菜单粘贴 URL 两次：`https://pthfake.test/docs/../secret.md` 与 `https://pthfake.test/docs/%2e%2e/secret.md` | 两次均状态栏「路径不可用：包含穿越段或非法字符，未打开」；tab 计数不变（零新 tab）；`fetched` 恒空（拒绝发生在建 store 之前——零 fetch 零读取） | — |
+| PTH-05 | 假远端服务器（`pth/sse-doc.txt`=BODY-A，寻址键折叠重复斜杠）+ 快照种子（remote 来源 + tab 路径 `pth//sse-doc.txt` 变体拼写 + lastServer） | boot 恢复 → 断言变体拼写保留 → SSE 两段门就绪 → 服务端改写为 BODY-B → 注入**规范拼写** changed `['pth/sse-doc.txt']` | 恢复后活动 tab 内容 BODY-A 且面板路径仍为 `pth//sse-doc.txt`（快照不迁移）；规范路径事件经身份键互中变体拼写 tab → rev++ 重读 → BODY-B 上屏且 BODY-A 消失（精确 includes 匹配下该 tab 恒旧即红） | — |
+| PTH-06 | 假远端服务器（`pth/café.txt`、`pth/other.txt`）+ 快照种子三 tab：t1 NFC `pth/café.txt`、t2 NFD `pth/cafe\u0301.txt`（同逻辑文件）、t3 `pth/other.txt`，`activeTabId='t2'` | boot 恢复 → 断言行数/路径/活动 | 恰 2 条身份（t2 按 NFC/NFD 同键去重，不产生变体拼写第二 tab）；面板行路径集合恰 `{pth/café.txt, pth/other.txt}`；活动对齐按键命中 NFC 存活 tab（`.vv-tab.active` 为 café 且内容 NFC 字节；精确匹配下对齐落空 → 组末位 other.txt 恒活动即红） | — |
+
 ### 2.1 装置说明（全部自建于本 spec 文件，不抽公共 helper）
 
 | 装置 | 规格 | 用于场景 |
@@ -61,6 +73,11 @@
 | MIME 合成器 | RFC822 头（From/To/Subject/Date/MIME-Version）+ `multipart/mixed` + `text/plain` 正文段 + `application/octet-stream` 附件段（base64 76 列折行，`Content-Disposition: attachment; filename="…"`）。**已用 postal-mime 4.1.4 实测**：附件名原样保留（`x.z/evil`），字节逐字节等值 | PAT-08 |
 | 下载名观测钩子 | 覆写 `HTMLAnchorElement.prototype.click`，记录被点锚的 `download` **属性**（产品侧合成名真值）。落盘文件名（`suggestedFilename`）被浏览器兜底消毒（`'../../x'`→`'_x'`、`'a/b/x'`→`'a_b_x'`），在该层观测路径成分恒被消毒 → 断言恒真 | PAT-08 |
 | 下载捕获器 | `page.on('download')`（blob 兜底通道 `<a download>` 点击）+ `download.path()` 回读落盘字节 | PAT-08 |
+| 深层树打开器 | 逐级展开目录行（先探子行可见性再点父行，防把已展开目录点反折叠）后点文件行——`openDeepTreeFile(page, 'pth/doc/linker.md')` 形态 | PTH-01~03 |
+| tab 路径观测面 | 管理面板 `.vv-tabbar-manage` 开合 → `.vv-wspanel-path` 直显 `tab.source.path`（活动行 `.vv-wspanel-row.active`）；`wspanelPaths`/`activeWspanelPath` 开合包裹 | PTH-01/03/05/06 |
+| PTH 假远端服务器 | `startPthFakeServer`：health（免鉴权宣告 file-server）/ POST ticket 发票 / events SSE 持挂（首帧注释冲刷响应头 + 挂连登记）/ tree 按内存表列直接子项 / file 按路径取体；file 寻址键**折叠重复斜杠**（模拟服务端按自身规范键寻址，隔离匹配语义断言与读取键形态）；`notifyChanged` 注入 `{"type":"changed","paths":[...]}` 帧 | PTH-05、PTH-06 |
+| 会话快照种子 | `seedSnapshot`（addInitScript，b-save-as `seedRemoteTabs` 先例）：IDB kv `workspaces` v2 形状 + sessionStorage `vviewer-last-server`（storeBase 给定时）；tab 路径按入参原样落快照（变体拼写种子 = 旧构建会话模拟，快照不迁移是 D4 契约面）；storeId = `remote:${hash8(`${base}:${host}`)}`（根 0 无 basePath，label=host，`hash8` 自 `@bhxch/vviewer-core` 导入） | PTH-05、PTH-06 |
+| SSE 两段门 | `waitSseConsumed`：服务端挂连数 > 0 + 注入不命中任何 tab 的探针帧后 `/api/tree` 请求出现（storeRevisions 自增 → 树重建的浏览器侧证据；只靠挂连数会把帧注入在 EventSource 就绪前） | PTH-05 |
 
 ## 3. 验收行为
 
@@ -91,6 +108,7 @@
 2. **加密 zip 的条目名消解已随 PAT-EX-02 一并收口**（产品侧 `zipStore.ts` 的 `parseZipCentralDirectory` 改为按 `normalizeArchiveEntryPath` 建键），但**e2e 仍无锚**：加密混合包夹具（ZipCrypto + libarchive 兜底读取面）构造成本高于本轮预算 → 该面目前只有包内单测（`zip.test.ts` 的中心目录规范化用例）覆盖。
 3. **「取消不被误当读失败上屏」在 resolver 层无观测面**：`bridge.ts:246-248` 的 `catch {}` 对普通 `Error` 与 `AbortError` 同等吞掉，resolver 对两者都返回 `null`——「取消语义」与「读失败语义」在返回值上不可分（PAT-04 因此只钉「两者都兑现为 null + 读被尝试过一次 + 不外泄」）。若产品后续要在上层区分取消与失败（如错误卡片文案），需在 resolver 返回面上扩展契约再补锚。
 4. **`nestedName` 的含点分支未做路径成分过滤**：见 PAT-EX-01（已红锚）。另一侧问题是「type 含 `.` 时原样返回」本身允许完整文件名穿透（`nestedName('a.b') === 'a.b'`）——该分支当前只有上游裸扩展名调用方可达（`getAttachmentExtension` 只传扩展名），未来若有调用方传完整文件名，合成名会带路径。
+5. **【已销账，2026-12-22 残余收口批】通用路径规范化（S-F3）**：矩阵原登记「产品裁决入口归一规则后在 FileTree/URL/quickOpen 入口布 e2e」。已随 D4 落地：共享归一模块 `apps/web/src/lib/pathNorm.ts`（`normalizeEntryPath` 六形态 + `pathIdentityKey` 比较键）接线 URL 打开门（`openFlow.openUrl`）、markdown 链接/图片解析对齐（身份键探测、读取路径取条目规范名不改写）、SSE 命中/树面回填/恢复去重/活动对齐四个内部比较点；e2e 锚 PTH-01~06（本文件 §2）。**边界登记**：① URL 打开通道的身份面是 `createUrlStore` 内部派生名（读取契约按名精确匹配）——归一只作拒绝门（`..`/NUL → 提示 + 零建 store 零 fetch，PTH-04），不重写展示/读取名；同文件变体拼写 URL = 不同 store（显式重开语义保留，`duplicate()` 不变），故「变体拼写命中同一 store 文件」的锚落在共享 store 的 markdown 链接/图片通道与内部比较点（PTH-01/02/03/05/06）；② FileTree/QuickOpen 入口取树内规范路径，本无变体面，不布锚（原登记的「入口布 e2e」据实收窄）；③ markdown 图片通道**保持不做百分号解码**的既有语义（PAT-06 及 `markdownImages.test.ts` 既有断言零翻转）；反斜杠变体在 markdown-it `![x](a\b.png)` 语法下被 percent-编码（`%5C`）到达不了 resolver——反斜杠锚走 raw HTML `<img>/<a>` 通道（href/src 属性原样保留，PTH-01/02 已验证）。
 
 ### 3.4 本域未覆盖的相邻面（不属本域或已被他域覆盖）
 
@@ -107,7 +125,7 @@
 | 套件 | `apps/web/e2e/b-path-normalize.spec.ts`（playwright `testDir: apps/web/e2e`） |
 | project | `chromium`（桌面 1280×720 默认视口）；mobile project 由 `test.beforeEach` + `testInfo.skip` 跳过 |
 | 预览面 | `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`（playwright.config `webServer` 自动拉起，`baseURL=http://127.0.0.1:4173`） |
-| 外网依赖 | **零**。PAT-01~05 走模块注入（产品页本地加载）；PAT-06~09 全部本地合成（markdown + PNG / zip / tar / eml），无任何外域请求 |
+| 外网依赖 | **零**。PAT-01~05 走模块注入（产品页本地加载）；PAT-06~09 全部本地合成（markdown + PNG / zip / tar / eml）；PTH-01~04 本地注入 + `pthfake.test` route 拦截（零实网）；PTH-05/06 本地 `127.0.0.1` 随机端口假远端服务器（`startPthFakeServer`），无任何外域请求 |
 | SW | 无需 `serviceWorkers:'block'`——本域无外域请求面（PAT-08 的邮件渲染器属零资产组，不拉 CDN；PAT-01~05 在产品页内注入模块，不发外域请求） |
 | 桌面跳过 | `test.beforeEach` + `testInfo.skip(testInfo.project.name !== 'chromium', …)` |
 | 用例时限 | PAT-01~05 `test.setTimeout(60_000)`（含产品页加载 + 模块注入）；PAT-06~09 `test.setTimeout(180_000)`（首屏懒加载 chunk + 引擎初始化 + 邮件解析遮罩撤除）——**默认 30s 上限会让含 60s/90s/120s 断言的用例必然超时**，故逐用例显式放宽（对齐 `b-foreign-office-3.spec.ts` 的 180_000/240_000 先例） |
@@ -125,6 +143,12 @@
 | 宿主 `secret.txt` / `../secret.txt` | `HOST-SECRET-BYTES`（17B）/ `HOST-RAW-SECRET-BYTES`（21B）——与归档条目同名 / 同原始路径，内容各异；两条都进 local store（`../secret.txt` 经 `webkitRelativePath` 落到 store 的 `..` 目录键下），越界读的「串内容」两面可判别 | PAT-07、PAT-09 |
 | `bundle.tar` | 手写 ustar：条目 `ok.txt`（`TAR-OK-BYTES`，12B）与 `../secret.txt`（`TAR-ESCAPE-BYTES`，16B）；系统 `tar -tvf` 实测可列（条目名原样） | PAT-09 |
 | `probe.eml` | RFC822/multipart-mixed；附件 `x.z/evil`（`EVIL-ATTACHMENT-BYTES`，21B）与 `other.zzz`（`OTHER-ATTACHMENT-BYTES`，22B），MIME `application/octet-stream`（无 byExtension 命中 → 落 blob 下载兜底） | PAT-08 |
+| `pth/doc/linker.md` + 两目标 | markdown：`[p01-base](target.md)` / `[p01-dot](./target.md)` / `[p01-updown](sub2/../target.md)` / raw HTML `<a href="sub2\target.md">`；目标 `pth/doc/target.md`=`PTH01-TARGET-ROOT`、`pth/doc/sub2/target.md`=`PTH01-TARGET-SUB` | PTH-01 |
+| `pth/doc/piclinker.md` + 三图 | markdown：`![p02-base](pic.png)` / `![p02-dot](./pic.png)` / raw HTML `<img alt="p02-bs" src="sub2\pic.png">` / `![p02-esc](../../../secret.png)`；`pth/doc/pic.png`、`pth/doc/sub2/pic.png`、根 `secret.png` 均 1×1 PNG（`PIXEL_PNG_B64`） | PTH-02 |
+| `pth/note.md` + NFC/NFD 语料 | markdown：`[p03-nfc-to-nfd](caf\u00e9.md)` / `[p03-nfd-to-nfc](nai\u0308ve.md)` / raw HTML `<img alt="p03-img" src="gr\u00fcn.png">`（图片通道不做 percent 解码——markdown 语法把非 ASCII href percent-编码到不了 resolver，锚必须走 raw HTML 形态，§4.3 断言纪律 18）；目标 `pth/cafe\u0301.md`（NFD 名）、`pth/na\u00efve.md`（NFC 名）、`pth/gru\u0308n.png`（NFD 名 1×1 PNG） | PTH-03 |
+| `pthfake.test` route | 拦截 `/^https:\/\/pthfake\.test\//` 计数并返回哨兵体 `PTH04-SHOULD-NOT-FETCH`；粘贴 URL `…/docs/../secret.md` 与 `…/docs/%2e%2e/secret.md` | PTH-04 |
+| PTH-05 假服务端 + 快照种子 | `pth/sse-doc.txt`=`PTH05-SSE-BODY-A\n`（服务端可改写为 BODY-B；`.txt` 走代码渲染器——`.md` 会被 markdown 渲染成段落，无 `.vv-code-pre` 观测面）；快照：remote 来源（storeId=`remote:${hash8(base:host)}`，label=host）+ tab `{path:'pth//sse-doc.txt', size:len}`，`activeTabId='t1'` + sessionStorage lastServer | PTH-05 |
+| PTH-06 假服务端 + 快照种子 | 文件 `pth/café.txt`（NFC 体 `PTH06-NFC-CONTENT\n`）与 `pth/other.txt`；快照三 tab：t1 NFC `pth/café.txt`、t2 NFD `pth/cafe\u0301.txt`、t3 `pth/other.txt`，`activeTabId='t2'` | PTH-06 |
 
 ### 4.3 断言纪律与已知易踩面（写/改本 spec 前必读）
 
@@ -140,6 +164,12 @@
 10. **libarchive 解包按原始 pathname 定位条目**：产品侧规范化只改「树内路径」，`CompressedFile.extract()` 仍用原始 pathname（上游 `compressed-file.ts` `extractSingleFile(this._path)`）→ 穿越命名条目解出的仍是**归档自身字节**（包内单测 `tar.test.ts` 已实跑验证：read('escape.txt') → 'escape bytes'）。注意 GNU tar 命令行在**落盘**时对 `..` 成员报 "Member name contains '..'"（本轮 `tar -xf` 实测），那是 tar CLI 的安全解包策略，与 libarchive.js 的内存提取不同。
 11. **不写死注册面数量**：本域零注册面断言（扩展名/渲染器数量会变）；内容与路径断言均为语义口径。
 12. **Playwright 每用例独立 BrowserContext**：本域无跨用例缓存/存储断言。
+13. **PTH 反斜杠锚必须走 raw HTML 通道**：markdown-it 对 `![x](a\b.png)` 语法目的地先做反斜杠转义/percent-编码（实测 `sub2\pic.png` → `src="sub2%5Cpic.png"`），反斜杠到不了 resolver——`<img src>` / `<a href>` 属性值原样保留（`html: true`），PTH-01/02 的反斜杠子用例因此用 raw HTML 形态；用 markdown 语法写反斜杠用例会**恒红**（装置形态错误，非产品缺陷）。
+14. **PTH-05 假服务端按折叠键寻址是有意装置**：变体拼写 tab 的读取（`pth//sse-doc.txt`）经服务端折叠寻址成功——这把「SSE 事件 × 变体拼写 tab 的身份键互中」与「变体拼写的读取键形态」隔离；若假服务端不做折叠寻址，恢复期首读即 404，BODY-B 断言失去判别力。
+15. **NFD 拼写在 JS 源码里一律用 `\u` 转义**（`'cafe\u0301.md'`）：依赖编辑器/文件编码的 NFC 折叠会静默把种子写成 NFC、断言退化为恒等比较（假绿）；`caf\u00e9.md`（NFC）与 `cafe\u0301.md`（NFD）是同一逻辑名的两种存储拼写，不可同时作为两个文件名。
+16. **PTH-05/06 的快照种子依赖 `hash8` 单源**：storeId = `remote:${hash8(`${base}:${label}`)}`（根 0 无 basePath，label=host）——`hash8` 从 `@bhxch/vviewer-core` 导入（b-save-as `seedRemoteTabs` 先例），不本地复刻算法；种子与重连派生不同 id 时 restore 找不到来源、全部落占位（假红装置错误）。
+17. **树通道 tab 名 = 全路径；连续链接/图片断言前必须回源 tab**：树行打开的 tab 名为 store 相对全路径（`pth/doc/linker.md` 形态，`tabNamed` 的锚定正则按全名匹配）；且每次链接点击后新 tab 激活，`.vv-markdown` 定位面随之切到新 tab——连续点击或对源文档图片断言前必须先点回源 tab（MDL-01 同款纪律；PTH-01/03 的 tabNamed/回源即此）。
+18. **NFC/NFD 图片锚必须走 raw HTML img**：图片通道保持**不做百分号解码**的既有语义（钉死约束）——markdown 语法 `![](grün.png)` 的非 ASCII href 被 markdown-it percent-编码（`gr%C3%BCn.png`）后原样进 resolver，与树内 NFC/NFD 名永不相等（对 NFC 名文件同样 miss，既有行为）；raw HTML 的 `src` 属性原样保留才可测 NFC→NFD 图片身份互中（green3 轮实测红因）。
 
 ## 5. 场景编号登记
 
@@ -156,3 +186,9 @@
 | PAT-07 | 归档条目名含 `..` 段（jszip 路径）不越出归档命名空间，树内无穿越段名且内容取归档自身字节 |
 | PAT-08 | 嵌套附件兜底下载名（产品侧合成名）不含路径成分，落盘字节为被点附件自身负载、不串别的附件 |
 | PAT-09 | 归档条目名含 `..` 段（tar / libarchive 路径）不越出归档命名空间，树内无穿越段名且不取宿主同名文件内容 |
+| PTH-01 | markdown 相对链接变体拼写（裸名/`.` 段/`sub/../` 回折/反斜杠）命中同一 store 文件，打开路径 = 条目规范路径（读路径精确相等） |
+| PTH-02 | markdown 相对图片变体拼写（裸名/`.` 段/反斜杠 HTML img）渲染为 blob，越界对照保持字面量且 blob 计数恰 3 |
+| PTH-03 | NFC/NFD 跨拼写命中：NFC 拼写开 NFD 名文件、NFD 拼写开 NFC 名文件（打开路径取条目规范名），NFD 名图片（raw HTML img）blob 渲染 |
+| PTH-04 | URL 入口逃逸拒绝：字面与 percent 编码 `..` 段均状态栏「路径不可用」提示、零新 tab、零 fetch |
+| PTH-05 | SSE changed 经规范键命中变体拼写 tab：快照种子 `pth//sse-doc.txt` 收规范路径事件后 rev++ 重读、新内容上屏（快照拼写不迁移） |
+| PTH-06 | NFC/NFD 同身份：快照 NFC+NFD 同逻辑文件两 tab 恢复去重为一条身份，活动对齐按键命中存活 tab |

@@ -111,7 +111,7 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   { file: 'apps/web/src/lib/WorkspaceTabsPanel.svelte', spec: '217', token: /vv-wspanel-gname/ },
   { file: 'apps/web/src/lib/workspaceStore.ts', spec: '18', token: /DEFAULT_WORKSPACE_NAME/ },
   // tab 管理面板
-  { file: 'apps/web/src/lib/AppShell.svelte', spec: '1441-1445', token: /KeyW/ },
+  { file: 'apps/web/src/lib/AppShell.svelte', spec: '1451-1455', token: /KeyW/ },
   { file: 'apps/web/src/lib/WorkspaceTabsPanel.svelte', spec: '187', token: /vv-wspanel/ },
   // 错误卡（core）
   { file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts', spec: '136-162', token: /buildErrorCard/ },

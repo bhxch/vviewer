@@ -108,6 +108,24 @@ describe('resolveRelativeLinkTarget——存在性探测五态（§6 落定 6：
     await expect(resolveRelativeLinkTarget(store, 'a.md', '../..')).resolves.toEqual({ kind: 'missing' });
   });
 
+  it('NFC/NFD 变体拼写按路径身份键命中：解析拼写与树名归一形态互中，返回 store 规范路径', async () => {
+    const nfdPath = 'sub/cafe\u0301.md'; // 树内 NFD 规范名
+    const store = fakeStore([{ path: nfdPath, kind: 'file' }]);
+    // 文档以 NFC 拼写引用（caf\u00e9）→ 身份键互中 → 打开路径 = store NFD 规范路径
+    await expect(resolveRelativeLinkTarget(store, 'sub/a.md', 'caf\u00e9.md')).resolves.toEqual({
+      kind: 'file',
+      storeId: 's1',
+      path: nfdPath
+    });
+    // NFD 拼写引用 NFC 命名树条目（既有 ASCII 精确命中语义同形）
+    const nfcStore = fakeStore([{ path: 'sub/caf\u00e9.md', kind: 'file' }]);
+    await expect(resolveRelativeLinkTarget(nfcStore, 'sub/a.md', 'cafe\u0301.md')).resolves.toEqual({
+      kind: 'file',
+      storeId: 's1',
+      path: 'sub/caf\u00e9.md'
+    });
+  });
+
   it('.md 变体探测：未命中且末段无扩展名 → 试 path+".md"（wikilink [[file]] 无扩展名形态）', async () => {
     const store = fakeStore(nodes);
     await expect(resolveRelativeLinkTarget(store, 'sub/a.md', './b')).resolves.toEqual({

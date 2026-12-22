@@ -4,6 +4,7 @@
 import type { TreeStore } from '@bhxch/vviewer-core';
 import type { RelativeLinkTarget } from '@bhxch/vviewer-markdown';
 import { resolveInStorePath } from './markdownImages';
+import { normalizeEntryPath, pathIdentityKey } from './pathNorm';
 
 /**
  * 相对 href → store 内路径（spec D §3.2 解析式）：query/hash 剥离（跨文件 fragment
@@ -28,18 +29,30 @@ export function resolveRelativeLinkPath(sourcePath: string, href: string): strin
   return p === '' ? null : p; // 空结果（'./' 弹空、纯根 '/' 等）非站内目标
 }
 
-/** 存在性探测（§6 落定 6）：listChildren(dir).find(path) 命中按 TreeNode.kind 返回；
- * listChildren 失败（平铺 store）→ read 兜底（成功=file；失败含目录目标一律 null）。 */
-async function probeStorePath(store: TreeStore, path: string): Promise<'file' | 'dir' | null> {
+/** 探测命中产物：kind 分流用 + path 为**应当读取/打开的路径**（树命中 = 条目规范名；
+ * 平铺 store read 兜底 = 解析原拼写——read 键与原始名对齐，不做 NFC 改写）。 */
+interface ProbeHit {
+  kind: 'file' | 'dir';
+  path: string;
+}
+
+/** 存在性探测（§6 落定 6 + D4 S-F3 身份键）：listChildren(dir) 按**路径身份键**
+ * （NFC+斜杠折叠，pathNorm）对齐命中——文档拼写与树内规范名变体互中（NFC/NFD、
+ * 反斜杠段），命中按 TreeNode.kind 返回并携带条目规范路径；listChildren 失败（平
+ * 铺 store）→ read 兜底（成功=file，路径用解析原拼写；失败含目录目标一律 null）。 */
+async function probeStorePath(store: TreeStore, path: string): Promise<ProbeHit | null> {
+  const cmp = normalizeEntryPath(path) ?? path;
   try {
-    const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-    const node = (await store.listChildren(dir)).find((n) => n.path === path);
-    if (node) return node.kind;
+    const dir = cmp.includes('/') ? cmp.slice(0, cmp.lastIndexOf('/')) : '';
+    const node = (await store.listChildren(dir)).find(
+      (n) => pathIdentityKey(store.id, n.path) === pathIdentityKey(store.id, cmp)
+    );
+    if (node) return { kind: node.kind, path: node.path };
     return null;
   } catch {
     try {
       await store.read(path);
-      return 'file';
+      return { kind: 'file', path };
     } catch {
       return null; // read 失败（含目录目标/AbortError）= missing——渲染取消不误报
     }
@@ -47,10 +60,11 @@ async function probeStorePath(store: TreeStore, path: string): Promise<'file' | 
 }
 
 /**
- * 相对 href → RelativeLinkTarget（存在性探测 §6 落定 6）：listChildren(父目录).find
- * 命中即按 TreeNode.kind 分流 file/dir；未命中且末段无扩展名 → 试 `path+'.md'`
- * （wikilink `[[file]]` 无扩展名形态，变体探测递归一次）；listChildren 失败（平铺
- * store）→ read 兜底（成功=file；失败含目录目标=missing）。未命中返回
+ * 相对 href → RelativeLinkTarget（存在性探测 §6 落定 6 + D4 S-F3 身份键）：解析
+ * 后经 probeStorePath 按**路径身份键**对齐树条目（变体拼写互中），命中即按
+ * TreeNode.kind 分流 file/dir 且路径取条目规范名；未命中且末段无扩展名 → 试
+ * `path+'.md'`（wikilink `[[file]]` 无扩展名形态，变体探测递归一次）；listChildren
+ * 失败（平铺 store）→ read 兜底（成功=file；失败含目录目标=missing）。未命中返回
  * { kind: 'missing', path: 解析后完整路径 }（提示文案消费）；解析 null（越根/纯锚）
  * 返回 { kind: 'missing' }（无解析路径可示）。
  */
@@ -62,14 +76,20 @@ export async function resolveRelativeLinkTarget(
   const path = resolveRelativeLinkPath(sourcePath, href);
   if (path === null) return { kind: 'missing' };
   const hit = await probeStorePath(store, path);
-  if (hit === 'file') return { kind: 'file', storeId: store.id, path };
-  if (hit === 'dir') return { kind: 'directory', storeId: store.id, path };
+  if (hit !== null) {
+    return hit.kind === 'file'
+      ? { kind: 'file', storeId: store.id, path: hit.path }
+      : { kind: 'directory', storeId: store.id, path: hit.path };
+  }
   const base = path.includes('/') ? path.slice(path.lastIndexOf('/') + 1) : path;
   if (!base.includes('.')) {
     const mdPath = `${path}.md`;
     const mdHit = await probeStorePath(store, mdPath);
-    if (mdHit === 'file') return { kind: 'file', storeId: store.id, path: mdPath };
-    if (mdHit === 'dir') return { kind: 'directory', storeId: store.id, path: mdPath };
+    if (mdHit !== null) {
+      return mdHit.kind === 'file'
+        ? { kind: 'file', storeId: store.id, path: mdHit.path }
+        : { kind: 'directory', storeId: store.id, path: mdHit.path };
+    }
   }
   return { kind: 'missing', path };
 }

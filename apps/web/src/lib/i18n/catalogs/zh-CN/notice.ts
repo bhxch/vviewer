@@ -12,6 +12,8 @@ export const messages = {
   'notice.openflow.emptyFolder': '所选文件夹为空',
   'notice.openflow.tabsClosed': '已关闭 {n} 个标签页（挂载已释放）',
   'notice.openflow.urlIsDirectory': 'URL 以 / 结尾：指向目录而非文件，未打开',
+  // D4 S-F3：URL 通道入口归一门拒收（残留 `..` 段 / NUL 逃逸输入）
+  'notice.openflow.pathRejected': '路径不可用：包含穿越段或非法字符，未打开',
   'notice.openflow.relativeMissing': '目标不存在：{path}',
   // —— ?token= URL 引导（D3：tokenBootstrap/AppShell 启动接线）——
   'notice.openflow.tokenServerInvalid': '链接中的 server 参数无效，未连接',
