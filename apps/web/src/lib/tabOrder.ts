@@ -67,6 +67,21 @@ export function regroupPinned(
   return [...pinnedIds, tabId, ...normalIds.filter((id) => id !== tabId)];
 }
 
+// ---------- 占位 storeId 前缀（身份键比较的单源剥除，D4 fix） ----------
+
+/** 占位 storeId 前缀（addPlaceholder / AppShell.restore 占位链的 storeId 形态）。 */
+export const PLACEHOLDER_PREFIX = 'placeholder:';
+
+/**
+ * 剥占位 storeId 前缀还原原 storeId（无前缀原样返回）。纯函数（tabActions.test.ts
+ * 直测）。D4 身份键比较两侧都必须先剥：快照侧经 originStoreIdOf（本函数委托），
+ * 运行侧占位 tab 的 source.storeId 恒带前缀——不剥则键前缀不等、占位 tab 的活动
+ * 对齐恒落空（评审 High：WSX-14 前缀快照 + 不可达来源回归）。
+ */
+export function stripPlaceholderPrefix(storeId: string): string {
+  return storeId.startsWith(PLACEHOLDER_PREFIX) ? storeId.slice(PLACEHOLDER_PREFIX.length) : storeId;
+}
+
 // ---------- 撤销关闭栈（纯数据结构，openFlow 的 pushClosed/reopenClosed 消费） ----------
 
 /** 撤销栈容量：超出淘汰最旧（栈底）。 */

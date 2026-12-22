@@ -44,9 +44,9 @@ import {
 } from './tabsModel.svelte';
 import { showStatusNotice, serverLabel, wireStoreWatch } from './serverConnect.svelte';
 import { t } from './i18n/index.svelte';
-// D4 S-F3：URL 通道入口归一（decodePercent 恰一次 + 反斜杠/重复斜杠/`.` 段折叠 +
-// `..`/NUL 逃逸拒收）
-import { normalizeEntryPath } from './pathNorm';
+// D4 S-F3：URL 通道入口归一（pathname 分量段判定 + decodePercent 恰一次 +
+// 反斜杠/重复斜杠/`.` 段折叠 + `..`/NUL 逃逸拒收）
+import { normalizeEntryUrlPath } from './pathNorm';
 
 export * from './tabsModel.svelte';
 export * from './serverConnect.svelte';
@@ -367,10 +367,12 @@ export function openUrl(url: string): void {
     return;
   }
   // D4 S-F3 入口归一门：URL 打开路径 percent 解码恰一次 + 反斜杠/重复斜杠/`.` 段
-  // 折叠，残留 `..` 段（含编码现形 %2e%2e%2f）或 NUL 即逃逸输入——状态栏提示返回，
-  // 不建 store 不建 tab（零读取）。展示名/读取路径不改写：createUrlStore 的 read
-  // 契约按其内部派生名精确匹配（tree.unknown-path），本门只拒收不重写。
-  if (normalizeEntryPath(url, { decodePercent: true }) === null) {
+  // 折叠，pathname 分量残留 `..` 段（含编码现形 %2e%2e%2f）或 NUL 即逃逸输入——
+  // 状态栏提示返回，不建 store 不建 tab（零读取）。段判定只看 pathname（首个 ?/#
+  // 前截断，normalizeEntryUrlPath）：query/hash 内的 `..` 是合法参数内容不误拒。
+  // 展示名/读取路径不改写：createUrlStore 的 read 契约按其内部派生名精确匹配
+  //（tree.unknown-path），本门只拒收不重写。
+  if (normalizeEntryUrlPath(url) === null) {
     showStatusNotice(t('notice.openflow.pathRejected'));
     return;
   }

@@ -161,4 +161,25 @@ describe('resolveRelativeLinkTarget——存在性探测五态（§6 落定 6：
       path: 'sub/b.md'
     });
   });
+
+  it('反斜杠字面名 + 同名目录并存：折叠拼写树查 miss 后对原拼写 read 兜底命中（评审 Low②）', async () => {
+    const lit = 'a\\b.md'; // 字面反斜杠名（Linux 合法名）
+    const store = fakeStore([
+      { path: 'a', kind: 'dir' }, // 同名目录：listChildren('') 会列出它
+      { path: lit, kind: 'file' }
+    ]);
+    // href 'a\b.md'（反斜杠拼写）→ 解析 'a\b.md' → 归一折叠 'a/b.md' 树查 miss
+    //（表内无 'a/b.md'，'a' 是目录）→ cmp !== path → 原拼写 read 兜底命中字面名
+    await expect(resolveRelativeLinkTarget(store, 'top.md', 'a\\b.md')).resolves.toEqual({
+      kind: 'file',
+      storeId: 's1',
+      path: lit
+    });
+    // 兜底也 miss（表内无该字面名）→ missing 带原拼写路径
+    const store2 = fakeStore([{ path: 'a', kind: 'dir' }]);
+    await expect(resolveRelativeLinkTarget(store2, 'top.md', 'a\\b.md')).resolves.toEqual({
+      kind: 'missing',
+      path: 'a\\b.md'
+    });
+  });
 });

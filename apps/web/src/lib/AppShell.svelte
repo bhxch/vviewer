@@ -66,8 +66,10 @@
   import { firstOutlineVisibleLine } from './metaStore.svelte';
   import { VV_FOCUS_META_LANG } from './metaLangFocus';
   // D4 S-F3：恢复去重/活动对齐按 tab 路径身份键比较（快照拼写可为变体，与运行期
-  // 规范拼写 tab 按归一键互中；快照路径不改写不迁移）
+  // 规范拼写 tab 按归一键互中；快照路径不改写不迁移）。键两侧都经占位前缀剥除
+  // （stripPlaceholderPrefix 单源，评审 High：运行侧占位 tab 不剥前缀键恒不等）
   import { pathIdentityKey } from './pathNorm';
+  import { stripPlaceholderPrefix } from './tabOrder';
   import {
     chromeVisible,
     clampWidth,
@@ -1219,7 +1221,7 @@
             .some(
               (t2) =>
                 pathIdentityKey(originStoreIdOf(t), t.path) ===
-                pathIdentityKey(t2.source.storeId, t2.source.path)
+                pathIdentityKey(stripPlaceholderPrefix(t2.source.storeId), t2.source.path)
             );
           if (exists) continue;
           const store = rebuilt.get(originStoreIdOf(t));
@@ -1254,16 +1256,18 @@
 
   /** 组内活动 tab 对齐：addTab 总是激活新 tab，恢复完一组后按快照 activeTabId 对齐。
    * 恢复的 tab 不保留快照 id（新 id 顺延），按路径身份键+storeId 匹配（D4 S-F3：
-   * 快照拼写与运行期拼写变体互中）；占位来源的 storeId 为 placeholder:${快照
-   * storeId}，需一并匹配（沿袭旧 alignActive）；C1：前缀快照（want.storeId 带
-   * placeholder:）复活为真实 tab 时 source.storeId 已剥成原 id，须按
-   * originStoreIdOf(want) 再匹配一路，否则活动恒落组末位。 */
+   * 快照拼写与运行期拼写变体互中；键两侧都经占位前缀剥除——运行侧占位 tab 的
+   * source.storeId 恒带 placeholder: 前缀，不剥则键前缀不等、对齐恒落空，评审
+   * High WSX-14 回归）；占位来源的 storeId 为 placeholder:${快照 storeId}，需一并
+   * 匹配（沿袭旧 alignActive 三臂）；C1：前缀快照（want.storeId 带 placeholder:）
+   * 复活为真实 tab 时 source.storeId 已剥成原 id，须按 originStoreIdOf(want) 再
+   * 匹配一路，否则活动恒落组末位。 */
   function alignActiveOfGroup(wsItem: WorkspaceSnapshotItem): void {
     const want = wsItem.tabs.find((t) => t.id === wsItem.activeTabId);
     if (!want) return;
     const wantKey = pathIdentityKey(originStoreIdOf(want), want.path);
     const match = tabStore.tabsOf(wsItem.id).find(
-      (t) => pathIdentityKey(t.source.storeId, t.source.path) === wantKey
+      (t) => pathIdentityKey(stripPlaceholderPrefix(t.source.storeId), t.source.path) === wantKey
         && (t.source.storeId === want.storeId ||
             t.source.storeId === `placeholder:${want.storeId}` ||
             t.source.storeId === originStoreIdOf(want))

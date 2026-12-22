@@ -1,7 +1,7 @@
 // pathNorm.test.ts — D4 S-F3 入口路径归一与 tab 路径身份键单测（六形态矩阵 +
 // 幂等 + 拒绝不抛 + 键语义）。规约出处：spec 2026-12-22-residuals-closure §6.1 D4。
 import { describe, expect, it } from 'vitest';
-import { normalizeEntryPath, pathIdentityKey } from './pathNorm';
+import { normalizeEntryPath, normalizeEntryUrlPath, pathIdentityKey } from './pathNorm';
 
 describe('normalizeEntryPath——六形态矩阵', () => {
   it('形态① 重复 `/`：折叠重复斜杠并去首尾（已规范输入原样返回）', () => {
@@ -105,5 +105,20 @@ describe('pathIdentityKey——tab 路径身份键（storeId + \\u0000 + 归一�
       expect(() => pathIdentityKey('s', p)).not.toThrow();
     }
     expect(pathIdentityKey('s', '')).toBe('s\u0000'); // 目录 tab（path=''）同键互中
+  });
+});
+
+describe('normalizeEntryUrlPath——URL 门 pathname 分量收敛（评审 Low③）', () => {
+  it('query/hash 内含 `..` 的合法 URL 放行（段判定只看首个 ?/# 之前的 pathname）', () => {
+    expect(normalizeEntryUrlPath('https://h/a.md?q=../x')).toBe('https:/h/a.md');
+    expect(normalizeEntryUrlPath('https://h/a.md#../../frag')).toBe('https:/h/a.md');
+    expect(normalizeEntryUrlPath('https://h/a.md?q=%2e%2e')).toBe('https:/h/a.md');
+  });
+
+  it('pathname 内的 `..`/编码现形 `..`/NUL 仍拒收', () => {
+    expect(normalizeEntryUrlPath('https://h/docs/../secret.md')).toBeNull();
+    expect(normalizeEntryUrlPath('https://h/docs/%2e%2e/secret.md')).toBeNull();
+    expect(normalizeEntryUrlPath('https://h/a%00b.md')).toBeNull();
+    expect(normalizeEntryUrlPath('https://h/%2e%2e/x#q=..')).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 /**
  * pathNorm.ts — D4 S-F3 通用路径规范化（spec 2026-12-22-residuals-closure §6.1 D4）。
- * 两个模块级纯函数，无 runes、无 $app 依赖（vitest 直测）：
+ * 模块级纯函数，无 runes、无 $app 依赖（vitest 直测）：
  * - `normalizeEntryPath`：**外部输入路径**（URL 打开 / 用户粘贴 / markdown 相对链接
  *   与图片的解析结果）的入口归一。`\`→`/`、折叠重复 `/`、消独立 `.` 段、去首尾
  *   `/`、NFC 归一；`decodePercent: true` 时 percent 解码**恰一次**。返回 null 表示
@@ -66,4 +66,14 @@ export function normalizeEntryPath(raw: string, opts?: NormalizeOptions): string
  */
 export function pathIdentityKey(storeId: string, path: string): string {
   return `${storeId}${NUL}${foldCompareKey(path)}`;
+}
+
+/**
+ * URL 入口归一门（openFlow.openUrl 消费）：段判定收敛到 pathname 分量——首个
+ * `?`/`#` 前截断后再过 `normalizeEntryPath`（decodePercent 恰一次）。query/hash
+ * 内的 `..`/NUL 是合法参数内容，不构成路径逃逸（评审 Low：整串段判定会误拒
+ * `?q=../x` 形态的合法 URL）；pathname 内的 `..`/NUL（含编码现形）仍拒收。
+ */
+export function normalizeEntryUrlPath(raw: string): string | null {
+  return normalizeEntryPath(raw.split(/[?#]/, 1)[0] ?? raw, { decodePercent: true });
 }

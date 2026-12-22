@@ -38,8 +38,11 @@ interface ProbeHit {
 
 /** 存在性探测（§6 落定 6 + D4 S-F3 身份键）：listChildren(dir) 按**路径身份键**
  * （NFC+斜杠折叠，pathNorm）对齐命中——文档拼写与树内规范名变体互中（NFC/NFD、
- * 反斜杠段），命中按 TreeNode.kind 返回并携带条目规范路径；listChildren 失败（平
- * 铺 store）→ read 兜底（成功=file，路径用解析原拼写；失败含目录目标一律 null）。 */
+ * 反斜杠段），命中按 TreeNode.kind 返回并携带条目规范路径；折叠拼写树查 miss 且
+ * 归一确曾改变拼写（cmp !== path）→ 对解析原拼写补一次 read 兜底（字面反斜杠名
+ * 与同名目录并存的角落：树查按折叠拼写 miss 不代表原拼写 miss；仅该分支多一次
+ * 读，常规 missing 请求数不变）；listChildren 失败（平铺 store）→ read 兜底（成
+ * 功=file，路径用解析原拼写；失败含目录目标一律 null）。 */
 async function probeStorePath(store: TreeStore, path: string): Promise<ProbeHit | null> {
   const cmp = normalizeEntryPath(path) ?? path;
   try {
@@ -48,6 +51,14 @@ async function probeStorePath(store: TreeStore, path: string): Promise<ProbeHit 
       (n) => pathIdentityKey(store.id, n.path) === pathIdentityKey(store.id, cmp)
     );
     if (node) return { kind: node.kind, path: node.path };
+    if (cmp !== path) {
+      try {
+        await store.read(path);
+        return { kind: 'file', path };
+      } catch {
+        return null;
+      }
+    }
     return null;
   } catch {
     try {

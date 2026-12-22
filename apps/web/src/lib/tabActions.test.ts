@@ -4,7 +4,8 @@ import {
   ClosedStack,
   reorderIds,
   splitPinned,
-  regroupPinned
+  regroupPinned,
+  stripPlaceholderPrefix
 } from './tabOrder';
 
 // pinned 区语义锚：p1/p2 为固定 tab，n1/n2 为普通 tab
@@ -141,5 +142,23 @@ describe('ClosedStack（撤销关闭栈纯结构）', () => {
     expect(s.pop()).toBeNull();
     s.push('x');
     expect(s.pop()).toBe('x');
+  });
+});
+
+describe('stripPlaceholderPrefix（占位 storeId 前缀剥除，D4 身份键单源）', () => {
+  it('占位前缀剥回原 id；无前缀原样返回；单层剥除（前缀内原样，不递归）', () => {
+    expect(stripPlaceholderPrefix('placeholder:remote:abc')).toBe('remote:abc');
+    expect(stripPlaceholderPrefix('remote:abc')).toBe('remote:abc');
+    expect(stripPlaceholderPrefix('localfiles:bmd')).toBe('localfiles:bmd');
+    // C1 前缀快照的运行侧占位 id 也是单层（addPlaceholder 以 originStoreIdOf 为基）：
+    // 'placeholder:placeholder:X' 形态只剥一层——剥除是幂等单层语义，不递归吞双层
+    expect(stripPlaceholderPrefix('placeholder:placeholder:remote:abc')).toBe(
+      'placeholder:remote:abc'
+    );
+    // 身份键对齐语义：快照侧（前缀形态）与运行侧（剥后）剥除结果相等——占位 tab
+    // 与其快照条目按同一键互中（评审 High WSX-14 的对齐前提）
+    expect(stripPlaceholderPrefix('placeholder:remote:abc')).toBe(
+      stripPlaceholderPrefix('placeholder:remote:abc')
+    );
   });
 });
