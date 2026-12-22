@@ -13,6 +13,12 @@
  * 行列约定与服务端一致：line/col 均为 1 起；col 按 UTF-16 码元计（服务端由 rg 的
  * 字节偏移经 encode_utf16 换算，增补平面字符按 2 计）；preview 为命中行文本、
  * 超长截 200 字符。glob 仅服务端支持（rg -g），本地实现忽略（无 UI 入口，P2）。
+ *
+ * 排除（D5/C-F10，2026-12-22 残余收口 spec §6.1）：本地实现经 opts.exclude 谓词
+ * 在扫描途中剪枝（目录命中整棵子树跳过、文件命中不读不计上限），谓词由调用方
+ * 构造（apps/web excludeMatch.isExcludedPath——共享语义单源在 app 侧，core 不回
+ * 依）；远程实现经 RemoteGrepRequest.exclude 把排除 glob 下发服务端（rg
+ * `--glob` 早过滤）。
  */
 
 import type { TreeStore } from '../types';
@@ -52,6 +58,14 @@ export interface GrepLocalOptions {
   maxMatches?: number;
   /** 取消探测：返回 true 时尽快中止（结果作废由调用方代际防护裁决） */
   canceled?: () => boolean;
+  /**
+   * 排除谓词（D5/C-F10，2026-12-22 残余收口）：入参为条目 store 内相对路径，
+   * 返回 true 时该条目不扫——目录命中整棵子树不入栈（与文件树剪枝同语义），
+   * 文件命中在读取与上限计数之前跳过（不计入 maxFiles/maxBytes）。调用方
+   * （globalSearch）以 apps/web excludeMatch.isExcludedPath 构造，共享排除语义
+   * 单源在 app 侧（树/QuickOpen/搜索三入口一致）。
+   */
+  exclude?: (path: string) => boolean;
 }
 
 export const GREP_MAX_FILES = 2000;
@@ -152,9 +166,13 @@ export async function grepStoreLocal(
     const subdirs: Array<[string, number]> = [];
     for (const entry of entries) {
       if (entry.kind === 'dir') {
+        // 排除谓词（D5）：目录命中即整棵子树剪枝（不入栈，深度不占 maxDepth）
+        if (opts.exclude?.(entry.path)) continue;
         if (depth < maxDepth) subdirs.push([entry.path, depth + 1]);
         continue;
       }
+      // 排除谓词（D5）：文件命中在白名单/大小/上限判定之前跳过（不读不计上限）
+      if (opts.exclude?.(entry.path)) continue;
       if (!isTextPath(entry.path)) continue;
       if (entry.size !== undefined && entry.size > maxFileBytes) continue;
       if (filesDone >= maxFiles || bytesTotal >= maxBytes) {
@@ -209,10 +227,19 @@ export interface RemoteGrepEndpoint {
 /** POST /api/search 请求体（与服务端 SearchRequest 同形）。 */
 export interface RemoteGrepRequest {
   pattern: string;
+  /** 包含过滤 glob（rg -g 直传；与 exclude 排除字段区分，不混用）。 */
   glob?: string;
   caseSensitive?: boolean;
   regex?: boolean;
   path?: string;
+  /**
+   * 排除 glob 列表（D5/C-F10，2026-12-22 残余收口）：rg 排除 glob（`!` 前缀，
+   * apps/web excludeMatch.toRgExcludeGlobs 从设置 pattern 产出——exact 名两条
+   * `!` + '**' + '/p/**' 与 '!p'，`*.ext` 单条）。服务端 rg_args 逐条 `--glob`
+   * 早过滤；旧服务端不认识本字段时忽略之——调用方（globalSearch）仍对返回
+   * 命中按共享语义事后过滤，两端结果一致。缺省不发（零变化）。
+   */
+  exclude?: string[];
 }
 
 /** NDJSON 帧（子集）：命中帧或终帧。 */

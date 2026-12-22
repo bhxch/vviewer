@@ -5,6 +5,7 @@
   import FileIcon from './FileIcon.svelte';
   import { showStatusNotice, tabStore } from './openFlow.svelte';
 import { codedMessageOf } from './codedErrors';
+  import { isExcludedName } from './excludeMatch';
   import { t } from './i18n/index.svelte';
   import {
     clearSourceErrorsNotIn,
@@ -51,8 +52,10 @@ import { codedMessageOf } from './codedErrors';
   /** 复制反馈复原计时器（storeId → timer）：非响应式（不进模板），卸载时清 */
   const copyTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 
+  /** 排除判定（D5 三入口统一）：共享 excludeMatch.isExcludedName——与 QuickOpen、
+   * 全局搜索同一事实源（语义基线：全名相等或 `*.后缀` 结尾匹配，现状逐字）。 */
   function excluded(name: string): boolean {
-    return excludedPatterns.some((p) => name === p || (p.startsWith('*.') && name.endsWith(p.slice(1))));
+    return isExcludedName(name, excludedPatterns);
   }
 
   // 各源根目录懒加载；来源集或排除模式变化时重载（整树重建另有 AppShell 的 treeKey 通道）

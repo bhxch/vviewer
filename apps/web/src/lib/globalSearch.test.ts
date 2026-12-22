@@ -20,17 +20,22 @@ const mockRemoteBases: Record<string, string> = {};
 const mockGrepRemote: { value: { matches: GrepMatch[]; truncated: boolean } } = {
   value: { matches: [], truncated: false }
 };
+/** grepRemote 注入请求捕获（D5 exclude 字段下发断言用）。 */
+const mockGrepRequest: { value: RemoteGrepRequest | null } = { value: null };
 
 vi.mock('@bhxch/vviewer-core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@bhxch/vviewer-core')>();
   return {
     ...actual,
     getRemoteBase: (storeId: string) => mockRemoteBases[storeId],
-    grepRemote: () => Promise.resolve(mockGrepRemote.value)
+    grepRemote: (_endpoint: unknown, req: RemoteGrepRequest) => {
+      mockGrepRequest.value = req;
+      return Promise.resolve(mockGrepRemote.value);
+    }
   };
 });
 
-import type { GrepMatch, TreeStore, TreeNode } from '@bhxch/vviewer-core';
+import type { GrepMatch, RemoteGrepRequest, TreeStore, TreeNode } from '@bhxch/vviewer-core';
 import { messages as zhSearch } from './i18n/catalogs/zh-CN/search';
 import { codedMessageOf } from './codedErrors';
 import {
@@ -494,5 +499,112 @@ describe('runGlobalSearch 失败帧携码（T3 fix：折叠面扩帧穿透 → �
     // 面板 status 消费形态（GlobalSearchPanel catch 改 codedMessageOf 后同链）：
     // zh 目录值 `无效正则表达式: {query}` + params 还原 = 原 core 中文串逐字节
     expect(codedMessageOf(err)).toBe('无效正则表达式: foo[');
+  });
+});
+
+// ---------- D5 排除接线（C-F10 三入口统一，2026-12-22 残余收口 spec §6.1） ----------
+
+describe('runGlobalSearch 排除接线（D5：本地剪枝 + 远程 exclude 下发 + 旧服务端事后过滤）', () => {
+  beforeEach(() => {
+    mockLastServer.value = null;
+    for (const k of Object.keys(mockRemoteBases)) delete mockRemoteBases[k];
+    mockGrepRemote.value = { matches: [], truncated: false };
+    mockGrepRequest.value = null;
+  });
+
+  it('本地路径：excludedPatterns 剪枝（目录整棵子树 + `*.log` 文件），进度只计未排除文件', async () => {
+    const seen: number[] = [];
+    const res = await runGlobalSearch(
+      [
+        {
+          label: 'x',
+          store: storeWithFiles('localfs:x', {
+            'a.txt': 'alpha hit\n',
+            'node_modules/inner.txt': 'deep hit\n',
+            'skip.log': 'log hit\n'
+          })
+        }
+      ],
+      'hit',
+      { caseSensitive: false, regex: false, excludedPatterns: ['node_modules', '*.log'] },
+      (done) => seen.push(done),
+      () => false,
+      new AbortController().signal
+    );
+    expect(res.where).toBe('local');
+    expect(res.truncated).toBe(false);
+    expect(res.matches.map((m) => m.path)).toEqual(['a.txt']);
+    // 排除条目不消耗扫描进度预算（node_modules 子树 + skip.log 均未进读取）
+    expect(Math.max(...seen)).toBe(1);
+  });
+
+  it('缺省 excludedPatterns（旧调用面）：读设置默认空 → 全扫零变化', async () => {
+    const res = await runGlobalSearch(
+      [
+        {
+          label: 'x',
+          store: storeWithFiles('localfs:x', {
+            'a.txt': 'alpha hit\n',
+            'node_modules/inner.txt': 'deep hit\n'
+          })
+        }
+      ],
+      'hit',
+      { caseSensitive: false, regex: false },
+      undefined,
+      () => false,
+      new AbortController().signal
+    );
+    expect(res.matches.map((m) => m.path)).toEqual(['a.txt', 'node_modules/inner.txt']);
+  });
+
+  it('远程路径：请求体下发 exclude（toRgExcludeGlobs 形态）；旧服务端忽略时事后过滤兜底', async () => {
+    mockLastServer.value = { baseUrl: 'http://srv:8321', token: null };
+    mockRemoteBases['remote:srv'] = 'http://srv:8321';
+    // 模拟旧服务端：不认识 exclude 照单全收——命中仍带回排除路径
+    mockGrepRemote.value = {
+      matches: [
+        { storeId: 'remote:srv', path: 'keep.txt', line: 1, col: 1, preview: 'x hit' },
+        { storeId: 'remote:srv', path: 'node_modules/inner.txt', line: 1, col: 1, preview: 'nm hit' },
+        { storeId: 'remote:srv', path: 'app.log', line: 1, col: 1, preview: 'log hit' }
+      ],
+      truncated: false
+    };
+    const res = await runGlobalSearch(
+      [{ label: 'srv', store: makeStore('remote:srv', true) }],
+      'hit',
+      { caseSensitive: false, regex: false, excludedPatterns: ['node_modules', '*.log'] },
+      undefined,
+      () => false,
+      new AbortController().signal
+    );
+    expect(res.where).toBe('remote');
+    expect(mockGrepRequest.value?.exclude).toEqual([
+      '!**/node_modules/**',
+      '!node_modules',
+      '!*.log'
+    ]);
+    // 事后过滤：排除路径命中丢弃（新服务端早过滤时此处为幂等二次过滤）
+    expect(res.matches.map((m) => m.path)).toEqual(['keep.txt']);
+    expect(res.truncated).toBe(false);
+  });
+
+  it('无排除时请求体不带 exclude 字段且不做事后过滤（零变化直通）', async () => {
+    mockLastServer.value = { baseUrl: 'http://srv:8321', token: null };
+    mockRemoteBases['remote:srv'] = 'http://srv:8321';
+    mockGrepRemote.value = {
+      matches: [{ storeId: 'remote:srv', path: 'a.log', line: 1, col: 1, preview: 'hit' }],
+      truncated: false
+    };
+    const res = await runGlobalSearch(
+      [{ label: 'srv', store: makeStore('remote:srv', true) }],
+      'hit',
+      { caseSensitive: false, regex: false, excludedPatterns: [] },
+      undefined,
+      () => false,
+      new AbortController().signal
+    );
+    expect(mockGrepRequest.value?.exclude).toBeUndefined();
+    expect(res.matches.map((m) => m.path)).toEqual(['a.log']);
   });
 });

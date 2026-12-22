@@ -3,6 +3,7 @@
   import { matchIconTheme } from '@bhxch/vviewer-highlight';
   import { showStatusNotice } from './openFlow.svelte';
   import { codedMessageOf } from './codedErrors';
+  import { isExcludedName } from './excludeMatch';
   import Self from './TreeNodeRow.svelte';
   import FileIcon from './FileIcon.svelte';
   import { iconThemeState } from './iconTheme.svelte';
@@ -59,8 +60,10 @@
     return matchIconTheme(runtime, { kind: expanded ? 'folderExpanded' : 'folder', name: node.name }) !== null;
   });
 
+  /** 排除判定（D5 三入口统一）：共享 excludeMatch.isExcludedName——与 QuickOpen、
+   * 全局搜索同一事实源（语义基线：全名相等或 `*.后缀` 结尾匹配，现状逐字）。 */
   function excluded(name: string): boolean {
-    return excludedPatterns.some((p) => name === p || (p.startsWith('*.') && name.endsWith(p.slice(1))));
+    return isExcludedName(name, excludedPatterns);
   }
 
   async function toggle(): Promise<void> {

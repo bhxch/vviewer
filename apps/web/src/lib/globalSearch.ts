@@ -9,6 +9,7 @@ import {
   type RemoteStore,
   type TreeStore
 } from '@bhxch/vviewer-core';
+import { isExcludedPath, toRgExcludeGlobs } from './excludeMatch';
 import { translate as t } from './i18n/core';
 import { loadLastServer } from './openFlow.svelte';
 import { isMountRootStoreId } from './serverHealthCache';
@@ -38,6 +39,14 @@ export interface SearchSource {
 export interface GlobalSearchOptions {
   caseSensitive: boolean;
   regex: boolean;
+  /**
+   * 排除 pattern（D5/C-F10 三入口统一，2026-12-22 残余收口）：缺省读设置
+   * `settings.excludedPatterns`（每次搜索调用时刻取值——搜索中途改设置不半途
+   * 生效，下一次搜索生效）。与文件树/QuickOpen 共用 excludeMatch 单一事实源：
+   * 本地扫描按 isExcludedPath 剪枝、远程请求经 toRgExcludeGlobs 下发 exclude
+   * 字段 + 返回命中再按 isExcludedPath 事后过滤（旧服务端兜底）。
+   */
+  excludedPatterns?: readonly string[];
 }
 
 export interface GlobalSearchResult {
@@ -146,6 +155,7 @@ async function remoteGrep(
   group: ReadonlyArray<SearchSource>,
   query: string,
   opts: GlobalSearchOptions,
+  patterns: ReadonlyArray<string>,
   onTruncated: (t: boolean) => void,
   signal: AbortSignal
 ): Promise<GrepMatch[]> {
@@ -155,12 +165,17 @@ async function remoteGrep(
   const members =
     last === null ? [] : group.filter((s) => getRemoteBase(s.store.id) === last.baseUrl);
   if (members.length === 0) throw new Error(t('search.notConnected'));
+  // D5：排除 glob 随请求下发（与 glob 包含过滤字段区分不混用）——新服务端 rg
+  // --glob 早过滤；旧服务端不认识 exclude 忽略之，runGlobalSearch 仍按共享
+  // isExcludedPath 对返回命中事后过滤，两端结果等价（任务红线 1）
+  const globs = toRgExcludeGlobs(patterns);
   const r = await grepRemote(
     call,
     {
       pattern: query,
       caseSensitive: opts.caseSensitive,
-      regex: opts.regex
+      regex: opts.regex,
+      exclude: globs.length > 0 ? globs : undefined
     },
     { storeId: members[0]!.store.id, signal }
   );
@@ -172,24 +187,31 @@ async function remoteGrep(
  * 逐源本地扫描（本地路径主扫与远端路径非 members 补扫共用）：串行 grepStoreLocal
  * 合并命中，进度跨源累加（onProgress 报「累计已扫文件数」），任一源触达上限即置位
  * truncated。canceled() 为真时尽快返回已扫部分（结果作废由调用方代际防护裁决）。
+ * patterns 非空时以共享 isExcludedPath 构造剪枝谓词（D5：目录命中整棵子树跳过、
+ * 文件命中不读不计上限——与文件树/QuickOpen 同语义）。
  */
 async function grepSourcesLocal(
   sources: ReadonlyArray<SearchSource>,
   query: string,
   opts: GlobalSearchOptions,
+  patterns: ReadonlyArray<string>,
   onProgress: ((filesDone: number) => void) | undefined,
   canceled: () => boolean
 ): Promise<{ matches: GrepMatch[]; truncated: boolean }> {
   const matches: GrepMatch[] = [];
   let truncated = false;
   let done = 0; // 已完成源的累计文件数（进度跨源累加的基线）
+  const exclude =
+    patterns.length > 0
+      ? (p: string) => isExcludedPath(p, patterns)
+      : undefined;
   for (const s of sources) {
     if (canceled()) return { matches, truncated };
     let seen = 0;
     const r = await grepStoreLocal(
       s.store,
       query,
-      { caseSensitive: opts.caseSensitive, regex: opts.regex, canceled },
+      { caseSensitive: opts.caseSensitive, regex: opts.regex, canceled, exclude },
       onProgress === undefined
         ? undefined
         : (n) => {
@@ -229,6 +251,9 @@ export async function runGlobalSearch(
   const remoteSources = sources.filter((s) => isRemoteStore(s.store) && !isMountRootSource(s));
   const mountDegraded = sources.some((s) => isMountRootSource(s));
   const remote = remoteSources.length > 0;
+  // 排除 pattern（D5 三入口统一）：opts 显式优先（单测免 settings 依赖），缺省
+  // 调用时刻读设置——搜索中途改设置不半途生效，下一次搜索生效
+  const patterns = opts.excludedPatterns ?? loadSettings().excludedPatterns;
   // path 哨兵 '/'：全局搜索作用于整个 store 而非单文件；remote store 才有
   // 服务端 path 语义，router 据此（连同 remoteFn 有无）完成裁决
   const src: ComputeSource = remote ? { path: '/', storeId: remoteSources[0]!.store.id } : {};
@@ -237,7 +262,7 @@ export async function runGlobalSearch(
     src,
     query,
     async () => {
-      const r = await grepSourcesLocal(sources, query, opts, onProgress, canceled);
+      const r = await grepSourcesLocal(sources, query, opts, patterns, onProgress, canceled);
       truncated = r.truncated;
       return r.matches;
     },
@@ -261,12 +286,13 @@ export async function runGlobalSearch(
             remoteSources,
             query,
             opts,
+            patterns,
             (t) => (truncated = t),
             signal
           );
           // 进度合计口径（最简）：远端 NDJSON 无逐文件进度事件、计 0，进度只累计
           // 本地补扫的文件数（自 0 起）；auto 回退时本地路径重新全量汇报
-          const local = await grepSourcesLocal(nonMembers, query, opts, onProgress, canceled);
+          const local = await grepSourcesLocal(nonMembers, query, opts, patterns, onProgress, canceled);
           truncated = truncated || local.truncated; // 任一路径截断即置位
           return [...remoteMatches, ...local.matches];
         }
@@ -283,8 +309,14 @@ export async function runGlobalSearch(
     }
     throw err;
   }
+  // D5 事后过滤（向后兼容红线 1）：旧服务端不认识 exclude 字段时忽略之——返回
+  // 命中仍按共享 isExcludedPath 过滤，与新服务端（rg --glob 早过滤）结果等价；
+  // 新服务端下此为幂等二次过滤（零额外成本），patterns 空时零变化直通
+  const hits = res.data ?? [];
+  const matches =
+    patterns.length > 0 ? hits.filter((m) => !isExcludedPath(m.path, patterns)) : hits;
   return {
-    matches: res.data ?? [],
+    matches,
     truncated,
     where: res.where,
     degraded: remote && res.where === 'local' && loadSettings().computePolicy === 'auto',

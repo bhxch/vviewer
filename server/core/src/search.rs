@@ -89,6 +89,9 @@ const FRAME_CHANNEL: usize = 64;
 #[serde(rename_all = "camelCase")]
 pub struct SearchRequest {
     pub pattern: String,
+    /// 包含过滤 glob（rg `-g` 直传，basename/路径 glob 语义随 rg）：只收窄结果
+    /// 集的「要哪些」，与 `exclude`（「不要哪些」，剔除命中）区分不混用——
+    /// D5（2026-12-22 残余收口 spec §6.1）前唯一过滤器，语义注释保持独立。
     #[serde(default)]
     pub glob: Option<String>,
     #[serde(default)]
@@ -102,6 +105,15 @@ pub struct SearchRequest {
     /// 单根部署沿用历史形状（path 相对 0 号根，无需显式 root）。
     #[serde(default)]
     pub root: Option<usize>,
+    /// 排除 glob 列表（D5/C-F10，2026-12-22 残余收口）：线格式 = rg 排除 glob
+    /// （`!` 前缀；标准客户端由前端 toRgExcludeGlobs 从设置 pattern 产出——exact
+    /// 名两条（`!` + '**' + '/名/**' 目录子树 与 '!名' 同名 basename），`*.ext`
+    /// 单条）。rg_args 逐条 `--glob` 早过滤（缺 `!` 前缀的条目按排除语义补齐，
+    /// 防裸条目被当包含 glob 反向收窄）；grep_args 按形态翻译 `--exclude` /
+    /// `--exclude-dir`（grep_exclude_args）。旧客户端不发本字段（serde default
+    /// 空）→ 参数面零变化；与 `glob` 包含过滤字段区分不混用。
+    #[serde(default)]
+    pub exclude: Vec<String>,
 }
 
 /// 跨文件搜索引擎：rg 主路径，grep 降级路径（A 项 fallback）。
@@ -181,6 +193,9 @@ fn is_executable(p: &Path) -> bool {
 
 /// 组装 rg 参数（不含 rg 程序路径与搜索目录，便于单测断言）。
 /// 单文件命中数不设限（BUG-57）：无 --max-count，截断统一由 MAX_MATCHES 承担。
+/// D5 排除（2026-12-22 残余收口）：req.exclude 逐条 `--glob '!<glob>'`（已带 `!`
+/// 前缀的条目原样直传，缺前缀的按排除语义补齐）——与 `glob` 包含过滤（`-g`
+/// 短参）参数面区分。
 /// 仅 search 消费（wasm 随同门控；单测 host 侧不受影响）。
 #[cfg(not(target_family = "wasm"))]
 fn rg_args(req: &SearchRequest, hidden: bool) -> Vec<String> {
@@ -200,6 +215,16 @@ fn rg_args(req: &SearchRequest, hidden: bool) -> Vec<String> {
         args.push("-g".to_string());
         args.push(glob.to_string());
     }
+    // D5 排除：逐条 --glob '!<glob>'（rg 对目录形排除 glob 命中即剪整棵子树；
+    // basename 形同步剪同名文件与目录）。空条目跳过（--glob '!' 非法形态）。
+    for g in &req.exclude {
+        if g.is_empty() {
+            continue;
+        }
+        let glob = if g.starts_with('!') { g.clone() } else { format!("!{g}") };
+        args.push("--glob".to_string());
+        args.push(glob);
+    }
     if !req.case_sensitive {
         args.push("-i".to_string());
     }
@@ -217,6 +242,8 @@ fn rg_args(req: &SearchRequest, hidden: bool) -> Vec<String> {
 /// `hidden` 无对应开关：grep -r 天然含 dot 条目、不读 ignore。
 /// --include 仅按 basename 匹配 glob（rg -g 对相对路径全程匹配），含 / 的 glob 在 grep 下语义不同；
 /// BSD grep 的 --include 为全路径匹配（* 跨 /），含 / 的 glob 两端行为不同。
+/// D5 排除（2026-12-22 残余收口）：req.exclude 经 grep_exclude_args 同语义翻译
+/// 为 `--exclude` / `--exclude-dir`（与 `--include` 包含过滤区分不混用）。
 #[cfg(not(target_family = "wasm"))]
 fn grep_args(req: &SearchRequest, hidden: bool) -> Vec<String> {
     let _ = hidden;
@@ -231,6 +258,7 @@ fn grep_args(req: &SearchRequest, hidden: bool) -> Vec<String> {
     if let Some(glob) = req.glob.as_deref().filter(|g| !g.is_empty()) {
         args.push(format!("--include={glob}"));
     }
+    args.extend(grep_exclude_args(&req.exclude));
     if !req.case_sensitive {
         args.push("-i".to_string());
     }
@@ -242,6 +270,54 @@ fn grep_args(req: &SearchRequest, hidden: bool) -> Vec<String> {
     args.push("-e".to_string());
     args.push(req.pattern.clone());
     args
+}
+
+/// exclude 条目 → grep 排除参数（A 项 fallback 的同语义翻译，D5）。形态映射
+/// （g = 剥 `!` 前缀后的条目；线格式见 SearchRequest.exclude）：
+/// - `**/<名>/**` 目录形 → `--exclude-dir <名>`（整棵子树剪除，覆盖目录本身与
+///   其全部内容，⊇ rg 目录形 glob 的语义）；
+/// - 其余不含 `/` 的 basename glob → `--exclude <g>`（文件）+ `--exclude-dir <g>`
+///   （同名目录）：GNU grep 的 --exclude 只匹配文件——实测 3.x `--exclude '*.log'`
+///   不剪名为 `x.log` 的目录，须 --exclude-dir 才与 rg basename glob 的目录剪枝
+///   对齐；两形态（目录形 + 裸名）合并去重，标准客户端的 exact 两条恰为
+///   dir + file 各一条；
+/// - 含 `/` 的条目（路径 glob）跳过：grep 排除参数仅按 basename 匹配无法表达，
+///   命中由客户端事后过滤兜底；空条目跳过。
+#[cfg(not(target_family = "wasm"))]
+fn grep_exclude_args(exclude: &[String]) -> Vec<String> {
+    let mut dirs: Vec<String> = Vec::new();
+    let mut files: Vec<String> = Vec::new();
+    for e in exclude {
+        let g = e.strip_prefix('!').unwrap_or(e);
+        if g.is_empty() {
+            continue;
+        }
+        if let Some(inner) = g.strip_prefix("**/").and_then(|r| r.strip_suffix("/**")) {
+            if !inner.is_empty() && !inner.contains('/') && !dirs.iter().any(|d| d == inner) {
+                dirs.push(inner.to_string());
+            }
+            continue;
+        }
+        if g.contains('/') {
+            continue;
+        }
+        if !files.iter().any(|f| f == g) {
+            files.push(g.to_string());
+        }
+        if !dirs.iter().any(|d| d == g) {
+            dirs.push(g.to_string());
+        }
+    }
+    let mut out = Vec::new();
+    for d in &dirs {
+        out.push("--exclude-dir".to_string());
+        out.push(d.clone());
+    }
+    for f in &files {
+        out.push("--exclude".to_string());
+        out.push(f.clone());
+    }
+    out
 }
 
 /// 搜索域 handler（业务体自适配层原样迁入）：参数校验/多根歧义防护/目录解析
@@ -597,17 +673,54 @@ impl Stream for ReceiverStream {
 mod tests {
     use super::*;
 
+    /// 请求基座（单测按需覆写单字段；exclude 等可选字段缺省）。
+    fn base_req() -> SearchRequest {
+        SearchRequest {
+            pattern: "x".into(),
+            glob: None,
+            case_sensitive: false,
+            regex: false,
+            path: None,
+            root: None,
+            exclude: Vec::new(),
+        }
+    }
+
+    /// 抽取 `(--glob, 值)` 参数对中的值序列（rg 排除/包含 glob 断言用）。
+    fn glob_pairs(args: &[String]) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut it = args.iter();
+        while let Some(a) = it.next() {
+            if a == "--glob" {
+                if let Some(v) = it.next() {
+                    out.push(v.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// 抽取 `(--exclude / --exclude-dir, 值)` 参数对（grep 排除断言用）。
+    fn exclude_pairs(args: &[String]) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut it = args.iter();
+        while let Some(a) = it.next() {
+            if a == "--exclude" || a == "--exclude-dir" {
+                if let Some(v) = it.next() {
+                    out.push((a.clone(), v.clone()));
+                }
+            }
+        }
+        out
+    }
+
     // ---------- rg_args ----------
 
     #[test]
     fn rg_args_defaults_are_literal_and_insensitive() {
         let req = SearchRequest {
             pattern: "needle".into(),
-            glob: None,
-            case_sensitive: false,
-            regex: false,
-            path: None,
-            root: None,
+            ..base_req()
         };
         let args = rg_args(&req, false);
         assert!(args.contains(&"-i".to_string()));
@@ -622,14 +735,7 @@ mod tests {
     /// 统一由 pump 的 MAX_MATCHES（终帧 truncated:true）承担。
     #[test]
     fn rg_grep_args_have_no_per_file_count_cap() {
-        let req = SearchRequest {
-            pattern: "x".into(),
-            glob: None,
-            case_sensitive: false,
-            regex: false,
-            path: None,
-            root: None,
-        };
+        let req = SearchRequest { pattern: "x".into(), ..base_req() };
         let rg = rg_args(&req, false);
         assert!(!rg.contains(&"--max-count".to_string()), "rg 不得带 --max-count: {rg:?}");
         let grep = grep_args(&req, false);
@@ -643,8 +749,7 @@ mod tests {
             glob: Some("*.rs".into()),
             case_sensitive: true,
             regex: true,
-            path: None,
-            root: None,
+            ..base_req()
         };
         let args = rg_args(&req, true);
         assert!(!args.contains(&"-i".to_string()));
@@ -663,8 +768,49 @@ mod tests {
             regex: false,
             path: None,
             root: None,
+            exclude: Vec::new(),
         };
         assert!(!rg_args(&req, false).contains(&"-g".to_string()));
+    }
+
+    // ---------- exclude（D5 排除字段：rg 排除 glob 直传 + `!` 前缀归一） ----------
+
+    /// 线格式（rg 排除 glob，`!` 前缀）逐条 `--glob` 直传——与 `glob` 包含过滤
+    /// 参数面区分不混用（`glob` 走 `-g` 短参，`exclude` 走 `--glob` 长参，便于
+    /// 测试与排障区分）。
+    #[test]
+    fn rg_args_exclude_globs_pass_through_with_bang() {
+        let req = SearchRequest {
+            exclude: vec![
+                "!**/node_modules/**".into(),
+                "!node_modules".into(),
+                "!*.log".into(),
+            ],
+            ..base_req()
+        };
+        let pairs = glob_pairs(&rg_args(&req, false));
+        assert!(pairs.contains(&"!**/node_modules/**".to_string()));
+        assert!(pairs.contains(&"!node_modules".to_string()));
+        assert!(pairs.contains(&"!*.log".to_string()));
+    }
+
+    /// 缺 `!` 前缀的条目按排除语义补齐（SearchRequest.exclude 线格式归一：
+    /// 防裸 pattern 被当作包含 glob 反向收窄结果集）。
+    #[test]
+    fn rg_args_exclude_adds_missing_bang_prefix() {
+        let req = SearchRequest { exclude: vec!["node_modules".into()], ..base_req() };
+        let pairs = glob_pairs(&rg_args(&req, false));
+        assert!(pairs.contains(&"!node_modules".to_string()));
+        assert!(!pairs.contains(&"node_modules".to_string()), "裸条目不得按包含 glob 下发");
+    }
+
+    /// 空/缺省 exclude 不增任何 `--glob`（旧客户端零变化）。
+    #[test]
+    fn rg_args_missing_or_empty_exclude_adds_no_glob() {
+        let req = SearchRequest { ..base_req() };
+        assert!(!rg_args(&req, false).contains(&"--glob".to_string()));
+        let req = SearchRequest { exclude: vec![String::new()], ..base_req() };
+        assert!(!rg_args(&req, false).contains(&"--glob".to_string()));
     }
 
     // ---------- grep_args ----------
@@ -673,11 +819,7 @@ mod tests {
     fn grep_args_defaults_are_literal_and_insensitive() {
         let req = SearchRequest {
             pattern: "needle".into(),
-            glob: None,
-            case_sensitive: false,
-            regex: false,
-            path: None,
-            root: None,
+            ..base_req()
         };
         let args = grep_args(&req, false);
         // 行格式协议：NUL 分隔（长选项——-Z 在 BSD grep 是 decompress）
@@ -695,8 +837,7 @@ mod tests {
             glob: Some("*.rs".into()),
             case_sensitive: true,
             regex: true,
-            path: None,
-            root: None,
+            ..base_req()
         };
         let args = grep_args(&req, true);
         assert!(!args.contains(&"-i".to_string()));
@@ -710,12 +851,54 @@ mod tests {
         let req = SearchRequest {
             pattern: "x".into(),
             glob: Some(String::new()),
-            case_sensitive: false,
-            regex: false,
-            path: None,
-            root: None,
+            ..base_req()
         };
         assert!(!grep_args(&req, false).iter().any(|a| a.starts_with("--include")));
+    }
+
+    // ---------- exclude（D5：grep 回退路径的同语义翻译） ----------
+
+    /// exclude 的 grep 翻译：exact 名两形态（目录形 `**/<名>/**` + 裸名）合并为
+    /// dir + file 各一条（去重）；`*.ext` → `--exclude` + `--exclude-dir`（GNU
+    /// grep 的 --exclude 只匹配文件——实测 3.x：`--exclude '*.log'` 不剪名为
+    /// `x.log` 的目录，须 --exclude-dir 才与 rg 的 basename glob 目录剪枝对齐）。
+    #[test]
+    fn grep_args_exclude_maps_exact_and_ext() {
+        let req = SearchRequest {
+            exclude: vec![
+                "!**/node_modules/**".into(),
+                "!node_modules".into(),
+                "!*.log".into(),
+            ],
+            ..base_req()
+        };
+        let args = grep_args(&req, false);
+        let pairs = exclude_pairs(&args);
+        assert!(pairs.contains(&("--exclude-dir".into(), "node_modules".into())), "{args:?}");
+        assert!(pairs.contains(&("--exclude".into(), "node_modules".into())), "{args:?}");
+        assert!(pairs.contains(&("--exclude-dir".into(), "*.log".into())), "{args:?}");
+        assert!(pairs.contains(&("--exclude".into(), "*.log".into())), "{args:?}");
+        // 去重：exact 两形态只产出 dir/file 各一条，不因目录形+裸名重复
+        let dir_count = pairs.iter().filter(|(f, v)| f == "--exclude-dir" && v == "node_modules").count();
+        let file_count = pairs.iter().filter(|(f, v)| f == "--exclude" && v == "node_modules").count();
+        assert_eq!(dir_count, 1, "重复形态须去重: {args:?}");
+        assert_eq!(file_count, 1, "重复形态须去重: {args:?}");
+    }
+
+    /// 空/缺省 exclude 与含 `/` 的路径 glob 均不产出 grep 排除参数（路径 glob
+    /// 在 grep 排除参数的 basename 匹配语义下无法表达——客户端事后过滤兜底）。
+    #[test]
+    fn grep_args_missing_empty_or_path_exclude_adds_nothing() {
+        let req = SearchRequest { ..base_req() };
+        let args = grep_args(&req, false);
+        assert!(!args.iter().any(|a| a == "--exclude" || a == "--exclude-dir"));
+
+        let req = SearchRequest {
+            exclude: vec![String::new(), "sub/*.log".into(), "**/a/b/**".into()],
+            ..base_req()
+        };
+        let args = grep_args(&req, false);
+        assert!(!args.iter().any(|a| a == "--exclude" || a == "--exclude-dir"), "路径 glob 不可表达须跳过: {args:?}");
     }
 
     // ---------- match_frame ----------
@@ -1179,5 +1362,119 @@ mod tests {
         assert_eq!(a["text"], "needle here");
         let b = hits.iter().find(|h| h["file"] == "b.txt").unwrap();
         assert_eq!(b["text"], "中文needle");
+    }
+
+    // ---------- exclude 真进程端到端（arg builder 全量参数 → 引擎 → 剪除语义） ----------
+
+    /// 布置 exclude 夹具：node_modules/ 子树 + 根级 *.log + keep/ 正例。
+    fn write_exclude_fixture(dir: &Path) {
+        std::fs::create_dir_all(dir.join("node_modules")).unwrap();
+        std::fs::write(dir.join("node_modules/a.txt"), "needle in nm\n").unwrap();
+        std::fs::write(dir.join("c.log"), "needle in log\n").unwrap();
+        std::fs::create_dir_all(dir.join("keep")).unwrap();
+        std::fs::write(dir.join("keep/b.txt"), "needle plain\n").unwrap();
+    }
+
+    fn exclude_req() -> SearchRequest {
+        SearchRequest {
+            pattern: "needle".into(),
+            exclude: vec![
+                "!**/node_modules/**".into(),
+                "!node_modules".into(),
+                "!*.log".into(),
+            ],
+            ..base_req()
+        }
+    }
+
+    /// D5 服务端早过滤的黑盒证据（rg 主路径）：rg_args 全量参数 + exclude 下发，
+    /// node_modules 子树与 *.log 均不回命中，keep/ 正例命中。
+    #[tokio::test]
+    async fn search_via_rg_args_exclude_prunes_tree_and_ext() {
+        let Some(rg) = probe_rg() else {
+            return; // 环境无 rg：跳过
+        };
+        let dir = tempfile::tempdir().unwrap();
+        write_exclude_fixture(dir.path());
+
+        let req = exclude_req();
+        let mut child = Command::new(&rg)
+            .args(rg_args(&req, false))
+            .arg(dir.path())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take().unwrap();
+
+        let (tx, mut rx) = mpsc::channel::<Result<String, std::io::Error>>(16);
+        let handle = tokio::spawn(pump(
+            child,
+            stdout,
+            stderr,
+            FrameParser::Rg { roots: vec![dir.path().to_path_buf()] },
+            tx,
+            std::time::Duration::from_secs(60),
+        ));
+        let mut files = Vec::new();
+        while let Some(Ok(line)) = rx.recv().await {
+            let v: Value = serde_json::from_str(&line).unwrap();
+            if let Some(f) = v.get("file").and_then(Value::as_str) {
+                files.push(f.to_string());
+            }
+        }
+        let outcome = handle.await.unwrap();
+        assert!(!outcome.truncated);
+        files.sort();
+        assert_eq!(files, vec!["keep/b.txt".to_string()], "排除后仅 keep/b.txt 命中: {files:?}");
+    }
+
+    /// 同上（grep 回退路径）：grep_args 的 `--exclude`/`--exclude-dir` 翻译在真
+    /// grep 进程上剪除 node_modules 目录与 *.log 文件，与 rg 路径结果一致。
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn search_via_grep_args_exclude_prunes_tree_and_ext() {
+        let Some(grep) = probe("grep") else {
+            return; // 环境无 grep：跳过
+        };
+        let dir = tempfile::tempdir().unwrap();
+        write_exclude_fixture(dir.path());
+
+        let req = exclude_req();
+        let mut child = Command::new(&grep)
+            .args(grep_args(&req, false))
+            .arg(dir.path())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take().unwrap();
+
+        let (tx, mut rx) = mpsc::channel::<Result<String, std::io::Error>>(16);
+        let handle = tokio::spawn(pump(
+            child,
+            stdout,
+            stderr,
+            FrameParser::Grep { roots: vec![dir.path().to_path_buf()] },
+            tx,
+            std::time::Duration::from_secs(60),
+        ));
+        let mut files = Vec::new();
+        while let Some(Ok(line)) = rx.recv().await {
+            let v: Value = serde_json::from_str(&line).unwrap();
+            if let Some(f) = v.get("file").and_then(Value::as_str) {
+                files.push(f.to_string());
+            }
+        }
+        let outcome = handle.await.unwrap();
+        assert!(!outcome.truncated);
+        files.sort();
+        assert_eq!(files, vec!["keep/b.txt".to_string()], "排除后仅 keep/b.txt 命中: {files:?}");
     }
 }

@@ -225,6 +225,45 @@ describe('grepStoreLocal', () => {
     // 常量导出供面板文案与测试引用，锁定契约
     expect(GREP_MAX_FILES).toBe(2000);
   });
+
+  // ---------- exclude 剪枝谓词（D5/C-F10 三入口统一，2026-12-22 残余收口） ----------
+
+  it('exclude 谓词：目录命中整棵子树不入栈，文件命中不读不计上限', async () => {
+    const store = memStore({
+      'a.ts': 'findMe keep\n',
+      'node_modules/x.ts': 'findMe in nm\n',
+      'node_modules/deep/y.ts': 'findMe deep\n',
+      'skip.log': 'findMe in log\n'
+    });
+    const excluded = (p: string): boolean => p === 'node_modules' || p === 'skip.log';
+    const { matches, truncated } = await grepStoreLocal(store, 'findMe', { exclude: excluded });
+    expect(truncated).toBe(false);
+    expect(paths(matches)).toEqual(['a.ts']);
+    // 被剪枝条目不产生读取（node_modules 子树整体未入栈；skip.log 未读）
+    expect(store.reads).toEqual(['a.ts']);
+  });
+
+  it('exclude 谓词缺省（opts 不带）：零变化全扫（旧调用面回归护栏）', async () => {
+    const store = memStore({ 'a.ts': 'findMe\n', 'sub/b.ts': 'findMe\n' });
+    const { matches, truncated } = await grepStoreLocal(store, 'findMe', {});
+    expect(truncated).toBe(false);
+    expect(paths(matches)).toEqual(['a.ts', 'sub/b.ts']);
+  });
+
+  it('exclude 谓词下 maxFiles 只数未排除文件（排除条目不消耗上限预算）', async () => {
+    const store = memStore({
+      'a.ts': 'findMe\n',
+      'b.ts': 'findMe\n',
+      'node_modules/x.ts': 'findMe\n'
+    });
+    const excluded = (p: string): boolean => p === 'node_modules';
+    const { matches, truncated } = await grepStoreLocal(store, 'findMe', {
+      exclude: excluded,
+      maxFiles: 2
+    });
+    expect(truncated).toBe(false);
+    expect(paths(matches)).toEqual(['a.ts', 'b.ts']);
+  });
 });
 
 // ---------- grepRemote（NDJSON 流解析） ----------
@@ -273,6 +312,23 @@ describe('grepRemote', () => {
       { storeId: 'remote:x', path: 'a.ts', line: 2, col: 5, preview: 'findMe here' },
       { storeId: 'remote:x', path: 'b.ts', line: 9, col: 1, preview: 'findMe too' }
     ]);
+  });
+
+  it('请求体携带 exclude 排除 glob（D5）；缺省不发该字段（旧服务端零变化）', async () => {
+    const fetchMock = vi.fn(async () => ndjsonResponse(['{"done":true,"truncated":false}\n']));
+    vi.stubGlobal('fetch', fetchMock);
+    const globs = ['!**/node_modules/**', '!node_modules', '!*.log'];
+    await grepRemote(endpoint, { pattern: 'findMe', exclude: globs }, { storeId: 'r' });
+    expect(fetchMock).toHaveBeenCalledWith('http://srv:8321/api/search', {
+      method: 'POST',
+      headers: { authorization: 'Bearer t', 'content-type': 'application/json' },
+      body: JSON.stringify({ pattern: 'findMe', exclude: globs }),
+      signal: undefined
+    });
+    // 缺省：undefined 字段经 JSON.stringify 剥除，body 与历史形状逐字节一致
+    await grepRemote(endpoint, { pattern: 'findMe' }, { storeId: 'r' });
+    const [, secondInit] = fetchMock.mock.calls[1] as unknown as [string, { body: string }];
+    expect(secondInit.body).toBe('{"pattern":"findMe"}');
   });
 
   it('跨根命中帧的 root 字段透传到命中（单根帧省略 root 字段）', async () => {

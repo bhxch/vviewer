@@ -1,5 +1,6 @@
 import type { TreeStore } from '@bhxch/vviewer-core';
 import { codedMessageOf } from './codedErrors';
+import { isExcludedName } from './excludeMatch';
 import { translate as t } from './i18n/core';
 
 /**
@@ -10,11 +11,13 @@ import { translate as t } from './i18n/core';
  */
 
 /**
- * 排除判定：与 FileTree.svelte / TreeNodeRow.svelte 的 excluded() 同规则——
- * 全名相等，或 `*.后缀` 通配（以 name 结尾匹配）。
+ * 排除判定（D5/C-F10 三入口统一）：委托共享模块 excludeMatch.isExcludedName——
+ * 与文件树（FileTree/TreeNodeRow）、全局搜索同一事实源，语义零漂移
+ * （全名相等，或 `*.后缀` 通配以 name 结尾匹配）。历史导出名保留
+ * （quickOpen.test 与面板消费面零变更）。
  */
 export function excludedName(name: string, patterns: readonly string[]): boolean {
-  return patterns.some((p) => name === p || (p.startsWith('*.') && name.endsWith(p.slice(1))));
+  return isExcludedName(name, patterns);
 }
 
 /** 多源扫描的一个结果：path 为源内相对路径，storeId 指回来源（面板按源 addTab）。
