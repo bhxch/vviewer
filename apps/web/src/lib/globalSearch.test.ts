@@ -607,4 +607,48 @@ describe('runGlobalSearch 排除接线（D5：本地剪枝 + 远程 exclude 下�
     expect(mockGrepRequest.value?.exclude).toBeUndefined();
     expect(res.matches.map((m) => m.path)).toEqual(['a.log']);
   });
+
+  it('评审 F3：源根在排除子树内（basePath 段命中）时不发 exclude——归属换算后按源相对路径保留（与树/QuickOpen 同语义）', async () => {
+    mockLastServer.value = { baseUrl: 'http://srv:8321', token: null };
+    mockRemoteBases['remote:srv'] = 'http://srv:8321';
+    // 服务端未剪（无 exclude 下发）→ 帧路径为根相对形态
+    mockGrepRemote.value = {
+      matches: [
+        { storeId: 'remote:srv', path: 'node_modules/pkg/src/x.ts', line: 1, col: 1, preview: 'keep hit' },
+        { storeId: 'remote:srv', path: 'node_modules/pkg/node_modules/inner.ts', line: 1, col: 1, preview: 'deep hit' }
+      ],
+      truncated: false
+    };
+    const res = await runGlobalSearch(
+      [{ label: 'pkg', store: makeStore('remote:srv', true), basePath: 'node_modules/pkg' }],
+      'hit',
+      { caseSensitive: false, regex: false, excludedPatterns: ['node_modules'] },
+      undefined,
+      () => false,
+      new AbortController().signal
+    );
+    // 根相对 glob（!**/node_modules/**）会把该源命中一并剪掉，与树/QuickOpen 的
+    // 源相对可见性矛盾 → 该形请求不发 exclude，交客户端事后过滤
+    expect(mockGrepRequest.value?.exclude).toBeUndefined();
+    // 归属换算剥 basePath → 源相对路径裁决：祖先（node_modules/pkg）不排除、
+    // 源内的排除子树（node_modules/inner.ts）照常剪——三入口一致
+    expect(res.matches.map((m) => ({ storeId: m.storeId, path: m.path }))).toEqual([
+      { storeId: 'remote:srv', path: 'src/x.ts' }
+    ]);
+  });
+
+  it('评审 F3 对照：basePath 段不命中排除时照常下发 exclude（早过滤面不收窄）', async () => {
+    mockLastServer.value = { baseUrl: 'http://srv:8321', token: null };
+    mockRemoteBases['remote:srv'] = 'http://srv:8321';
+    mockGrepRemote.value = { matches: [], truncated: false };
+    await runGlobalSearch(
+      [{ label: 'pkg', store: makeStore('remote:srv', true), basePath: 'src/lib' }],
+      'hit',
+      { caseSensitive: false, regex: false, excludedPatterns: ['node_modules'] },
+      undefined,
+      () => false,
+      new AbortController().signal
+    );
+    expect(mockGrepRequest.value?.exclude).toEqual(['!**/node_modules/**', '!node_modules']);
+  });
 });

@@ -99,7 +99,10 @@ describe('toRgExcludeGlobs（/api/search exclude 线格式：rg 排除 glob）',
     expect(toRgExcludeGlobs(['*.l*g'])).toEqual([]); // `*.` 形态外的第二个 `*`
     expect(toRgExcludeGlobs(['a?b'])).toEqual([]); // `?` 元字符
     expect(toRgExcludeGlobs(['a[b]'])).toEqual([]); // 字符类元字符
+    expect(toRgExcludeGlobs(['a{b,c}'])).toEqual([]); // 花括号交替：rg 会扩义
     expect(toRgExcludeGlobs(['!important'])).toEqual([]); // `!` 开头与否定前缀冲突
     expect(toRgExcludeGlobs(['data*'])).toEqual([]); // `*` 非 `*.` 前缀形态
+    expect(toRgExcludeGlobs(['*'])).toEqual([]); // 裸 `*`：rg 剪全部，名字语义 no-op
+    expect(toRgExcludeGlobs(['*foo'])).toEqual([]); // `*` 后非 `.`：rg 扩义剪 `barfoo`，名字语义字面全等
   });
 });

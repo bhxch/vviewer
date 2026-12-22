@@ -71,9 +71,9 @@
 | 文件树 | `FileTree.svelte` 根列表过滤 + `TreeNodeRow.svelte` 展开子列表过滤 | `isExcludedName`（目录名命中即整棵子树不展开；排除规则入 AppShell `treeKey` → 整树重建） |
 | QuickOpen | `quickOpen.ts` `listFilesRecursively`（`excludedName` 委托再导出） | 目录命中整棵子树跳过（QO-03 场景不变） |
 | 全局搜索·本地 | `packages/vviewer-core/src/compute/search.ts` `GrepLocalOptions.exclude` 谓词 | `grepStoreLocal` 扫描途中剪枝：目录命中不入栈、文件命中不读不计上限；谓词由 `globalSearch.ts` 以 `isExcludedPath` 构造 |
-| 全局搜索·远程 | `/api/search` 请求体 `exclude?: string[]`（与既有 `glob?: string` 包含过滤字段区分不混用） | 请求带 `toRgExcludeGlobs(patterns)` 产出（exact 名两条 `!`+`**`+`/名/**` 与 `!名`，`*.ext` 单条）；服务端 `rg_args` 逐条 `--glob '!<glob>'` 早过滤（`server/core/src/search.rs`），grep 回退路径按形态翻译 `--exclude`/`--exclude-dir`（GNU grep `--exclude` 只匹配文件，同名目录须 `--exclude-dir` 对齐 rg 剪枝——真进程单测双引擎验证）；旧服务端忽略该字段 → 客户端对返回命中仍按 `isExcludedPath` 事后过滤，两端结果等价（`globalSearch.test.ts` 单测承载） |
+| 全局搜索·远程 | `/api/search` 请求体 `exclude?: string[]`（与既有 `glob?: string` 包含过滤字段区分不混用） | 请求带 `toRgExcludeGlobs(patterns)` 产出（exact 名两条 `!`+`**`+`/名/**` 与 `!名`，`*.ext` 单条；不可安全表达的 pattern——含 `/`、元字符 `?`/`[`/`]`/`{`/`}`、`!` 开头、`*` 非 `*.` 前缀形态（含 `*foo`/`*`）——跳过不下发，客户端事后过滤兜底）；服务端 `rg_args` 逐条 `--glob '!<glob>'` 早过滤（`server/core/src/search.rs`），grep 回退路径按形态翻译 `--exclude`/`--exclude-dir`（GNU grep `--exclude` 只匹配文件，同名目录须 `--exclude-dir` 对齐 rg 剪枝——真进程单测双引擎验证，夹具含名为 `x.log` 的目录钉目录剪除面）；**成员源根 basePath 自身段命中排除时不发 exclude**（服务端剪枝按根相对路径，会误伤根在排除子树内的子目录源——树/QuickOpen 对该源按源相对路径裁决照常可见；两端与树一致的唯一形态是交客户端事后过滤，评审 F3，`globalSearch.test.ts` 单测承载）；其余情形旧服务端忽略该字段 → 客户端对返回命中仍按 `isExcludedPath` 事后过滤，两端结果等价 |
 
-不可表达为 rg glob 的 pattern（含 `/`、glob 元字符 `?`/`[`/`]`、`!` 开头、`*.` 形态外的 `*`）跳过下发，命中排除仍由客户端事后过滤承担——保证新服务端（早过滤）与旧服务端（客户端过滤）结果一致。
+不可表达为 rg glob 的 pattern（含 `/`、glob 元字符 `?`/`[`/`]`/`{`/`}`、`!` 开头、`*` 非 `*.` 前缀形态）跳过下发，命中排除仍由客户端事后过滤承担——保证新服务端（早过滤）与旧服务端（客户端过滤）结果一致；成员源根 basePath 段命中排除的请求同走该兜底通道（评审 F3，见上表远程行）。
 
 ## 3. 关联缺陷的验收行为
 

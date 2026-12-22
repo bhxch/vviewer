@@ -1366,11 +1366,15 @@ mod tests {
 
     // ---------- exclude 真进程端到端（arg builder 全量参数 → 引擎 → 剪除语义） ----------
 
-    /// 布置 exclude 夹具：node_modules/ 子树 + 根级 *.log + keep/ 正例。
+    /// 布置 exclude 夹具：node_modules/ 子树 + 根级 *.log 文件 + 名为 `x.log` 的
+    /// 目录（`*.ext` 形态的目录剪除面——rg 的 basename glob 与 grep 的
+    /// `--exclude-dir '*.log'` 两侧都要剪到，评审 F2）+ keep/ 正例。
     fn write_exclude_fixture(dir: &Path) {
         std::fs::create_dir_all(dir.join("node_modules")).unwrap();
         std::fs::write(dir.join("node_modules/a.txt"), "needle in nm\n").unwrap();
         std::fs::write(dir.join("c.log"), "needle in log\n").unwrap();
+        std::fs::create_dir_all(dir.join("x.log")).unwrap();
+        std::fs::write(dir.join("x.log/inner.txt"), "needle in dlog\n").unwrap();
         std::fs::create_dir_all(dir.join("keep")).unwrap();
         std::fs::write(dir.join("keep/b.txt"), "needle plain\n").unwrap();
     }

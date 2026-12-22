@@ -23,18 +23,32 @@ export function isExcludedPath(path: string, patterns: readonly string[]): boole
 /**
  * pattern 是否可安全转换为 rg 排除 glob。可转换集 = 既有名字语义能表达的形态：
  * - 空串、`!` 开头（rg glob 否定前缀冲突）、含 `/`（名字语义下 basename 永不含
- *   `/`，等同 no-op）、glob 元字符 `?`/`[`/`]`（rg 会扩义超出字面语义）——一律
- *   不可转换；
- * - `*` 只允许两种形态：无 `*`（exact 名）或恰在位置 0 的 `*.`（后缀通配）。
+ *   `/`，等同 no-op）、glob 元字符 `?`/`[`/`]`/`{`/`}`（rg 分别按单字符通配/
+ *   字符类/花括号交替扩义，超出字面语义）——一律不可转换；
+ * - `*` 只允许两种形态：无 `*`（exact 名）或恰在位置 0 且第二字符为 `.` 的
+ *   `*.后缀`（后缀通配）。`*foo`/`*` 在名字语义下是字面全等（现实条目名不含
+ *   `*`，永不命中），而 rg glob 会把 `*` 当通配扩义（`!*foo` 会剪掉
+ *   `barfoo`；`!*` 剪全部）——评审 F1 实证的新旧服务端不一致面，跳过下发。
  * 不可转换的 pattern 不下发服务端，命中排除仍由客户端 isExcludedPath 事后过滤
  * 承担——保证新服务端（早过滤）与旧服务端（客户端过滤）结果一致（任务红线 1）。
  */
 function toRgGlobConvertible(p: string): boolean {
-  if (p === '' || p.startsWith('!') || p.includes('/') || p.includes('?') || p.includes('[') || p.includes(']')) {
+  if (
+    p === '' ||
+    p.startsWith('!') ||
+    p.includes('/') ||
+    p.includes('?') ||
+    p.includes('[') ||
+    p.includes(']') ||
+    p.includes('{') ||
+    p.includes('}')
+  ) {
     return false;
   }
   if (!p.includes('*')) return true; // exact 名
-  return p[0] === '*' && p.indexOf('*', 1) === -1; // 恰一个 `*` 且在 `*.` 形态位置
+  // 恰一个 `*` 且在 `*.` 形态位置（第二字符必须为 `.`——评审 F1：`*foo` 的
+  // 字面语义与 rg 通配语义相悖，不可下发）
+  return p[0] === '*' && p[1] === '.' && p.indexOf('*', 1) === -1;
 }
 
 /**

@@ -167,8 +167,18 @@ async function remoteGrep(
   if (members.length === 0) throw new Error(t('search.notConnected'));
   // D5：排除 glob 随请求下发（与 glob 包含过滤字段区分不混用）——新服务端 rg
   // --glob 早过滤；旧服务端不认识 exclude 忽略之，runGlobalSearch 仍按共享
-  // isExcludedPath 对返回命中事后过滤，两端结果等价（任务红线 1）
-  const globs = toRgExcludeGlobs(patterns);
+  // isExcludedPath 对返回命中事后过滤，两端结果等价（任务红线 1）。
+  // 评审 F3：成员源根（basePath）自身的段命中排除时**不发** exclude——服务端
+  // 剪枝按根相对路径裁决，会把「根在排除子树内的子目录源」的命中一并剪掉；
+  // 而树/QuickOpen 对该源按源相对路径裁决（源内条目不显祖先名，照常可见）。
+  // 两端一致（且与树一致）的唯一形态是交客户端事后过滤：归属换算剥 basePath
+  // 后按源相对语义裁决，该源命中保留、子树内的排除仍被剪。未受影响的成员
+  // （整根源 / basePath 段不命中）同请求内由客户端事后过滤补齐同一语义，结果
+  // 与下发时逐条等价。代价仅为该形请求多回几条命中帧（带宽）。
+  const baseUnderExcluded =
+    patterns.length > 0 &&
+    members.some((s) => s.basePath !== undefined && s.basePath !== '' && isExcludedPath(s.basePath, patterns));
+  const globs = baseUnderExcluded ? [] : toRgExcludeGlobs(patterns);
   const r = await grepRemote(
     call,
     {
