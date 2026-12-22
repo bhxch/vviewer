@@ -2,9 +2,11 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 import { openMenu, openSubmenu } from './tabbar-menu';
+import { centerOf, openTouchSession, touchDrag, touchSettle } from './touch';
 
 /**
- * 触屏档案 e2e 锚（TP-01..10，触屏适配 spec B §4，Task 4 + P3 Task 18 + 簇 5 缺口补强）：
+ * 触屏档案 e2e 锚（TP-01..14，触屏适配 spec B §4，Task 4 + P3 Task 18 + 簇 5 缺口
+ * 补强 + 2026-12-22 残余收口 Task 8）：
  * - TP-01：auto 档双 project 分流——chromium（fine pointer）不吃档案 / mobile
  *   project（hasTouch）吃档案（计划探针实证 1：hasTouch 天然翻转 any-pointer:coarse）
  * - TP-02：设置三态切换翻转（spec §4 ①）——touch 档常显翻转 / desktop 档回收 +
@@ -27,12 +29,24 @@ import { openMenu, openSubmenu } from './tabbar-menu';
  *   .vv-colhandle 在 zen 规则下隐藏、设置/快速打开浮层 Esc 只关浮层不退 zen；退出
  *   zen 后 data-touch 仍 on、把手触屏热区 ≥24px 恢复、layout.zen=false 落盘；reload
  *   后 touch 档与 zen=false 持久、热区仍 ≥24px
+ * - TP-11（2026-12-22 Task 8，P-E4）：**把手触屏真实拖宽**——CDP touch 拖拽
+ *   `.vv-colhandle` → 拖拽中实时预览 + clamp 上/下限 + 松手落盘 + reload 恢复
+ *   （TP-09 只断几何与 touch-action，本条断真实拖拽行为面）
+ * - TP-12：**tab 触屏指针拖排**（TabBar pointer 状态机 drag 分支）——原位拒 /
+ *   普通区受理（含拖拽中落点指示）/ 越入 pinned 区拒（回弹）/ pinned 越区尾拒
+ *   （同一 reorderIds 数学与 HTML5 drop 共用）
+ * - TP-13：**tab 长按菜单**（同一状态机 menu 分支，与 drag 互斥）——无位移按住
+ *   500ms 开既有右键菜单、松手不重排不关菜单、拖动中不触发菜单
+ * - TP-14：**pointercancel 清理**——合成 pointer 序 pending/drag 两态被 cancel：
+ *   计时器清（菜单永不出现）、拖拽指示清、序不变；后续真实手势不受污染
  *
  * 装置复用（不新造）：目录注入 openLocalDir（b-filetree-src-remove/b-sidebar-roots
  * 同款 __vvOpenDirImpl + webkitRelativePath 通道——先例均为文件内局部函数未导出，
  * 随例复制同款体）；设置管线 openSettings/gotoGroup/applySettings/closeSettings
  * （e2e/settings-center.ts）；抽屉 openDrawerIfNarrow/closeDrawerIfOpened
- * （e2e/drawer.ts）；菜单 openMenu（e2e/tabbar-menu.ts，含 T13b 委托监听就绪锚）。
+ * （e2e/drawer.ts）；菜单 openMenu（e2e/tabbar-menu.ts，含 T13b 委托监听就绪锚）；
+ * CDP 触摸合成 openTouchSession/touchDrag/centerOf（e2e/touch.ts，Task 8 新增
+ * helper——UFB-08c touchGesture 的可导入版，探针实证语义见该文件头注）。
  * CDP 触摸模拟独立 test 隔离（计划探针实证 4：模拟有特征残留迹象，enable 不
  * disable、page 每 test 重建即隔离）；emulateMedia({pointer}) 通道弃用（playwright 的
  * emulateMedia 选项面无 pointer 项——1.64.0 与 1.65.1 逐字相同，翻不动 any-pointer，
@@ -465,4 +479,286 @@ test('TP-10：触屏档案 × zen 组合——data-touch 保持、zen 隐把手�
           .layout
     )
   ).toMatchObject({ zen: false, touchMode: 'touch' });
+});
+
+// ---------- TP-11..14（2026-12-22 残余收口 Task 8，P-E4 触屏真实手势面）----------
+//
+// TP-11..14 域内装置：tab 名序读取 / 右键开菜单 / 菜单项点击是 t-tab-actions 的
+// openTabMenu/runMenuItem/tabNames 同款体（spec 之间禁互导，域内复制）；CDP 触摸
+// 合成走 e2e/touch.ts 共享 helper（openTouchSession 跨帧读 DOM 面供落点指示断言）。
+
+/** 当前 tab 名序（DOM 序 = 组内序；t-tab-actions tabNames 同款） */
+function tabNames(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('.vv-tab .vv-tab-name')].map((el) => (el.textContent ?? '').trim())
+  );
+}
+
+/** 右键打开 tab 菜单（t-tab-actions openTabMenu 同款） */
+async function openTabMenu(page: Page, name: string): Promise<void> {
+  await tabNamed(page, name).click({ button: 'right' });
+  await expect(page.locator('.vv-tabctx')).toBeVisible();
+}
+
+/** 菜单项精确定位 + 点击（t-tab-actions runMenuItem 同款：exact 防「关闭」被
+ * 「关闭其他」吞） */
+async function runMenuItem(page: Page, label: string): Promise<void> {
+  await page.getByRole('menuitem', { name: label, exact: true }).click();
+  await expect(page.locator('.vv-tabctx')).toHaveCount(0);
+}
+
+test('TP-11：把手触屏真实拖宽——CDP touch 拖拽 clamp 预览/松手落盘/reload 恢复（P-E4）', async ({
+  page
+}, testInfo) => {
+  testInfo.skip(
+    testInfo.project.name !== 'chromium',
+    '把手 display:block 只在 ≥901px 段（TP-09 §3.3 同口径：mobile 375px 恒 display:none）'
+  );
+  // CDP 触摸模拟（TP-03 同款口径：enable 不 disable、独立 page 隔离）——把手热区
+  // 随触屏档案升到 24px（data-touch=on），触摸起点坐标可靠
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await waitAppMounted(page);
+  await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+  await expect(page.locator('.vv-colhandle')).toHaveCount(2);
+
+  // 渲染宽读数走内联 --vv-side-w（boundingBox 含 1px 边框恒 +1，260 → 实测 261）
+  const leftWOf = (): Promise<number> =>
+    page.evaluate(() =>
+      parseFloat((document.querySelector('.vv-side') as HTMLElement).style.getPropertyValue('--vv-side-w'))
+    );
+  const savedLeftW = (): Promise<number | undefined> =>
+    page.evaluate(
+      () =>
+        (JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}') as { layout?: { leftWidth?: number } }).layout
+          ?.leftWidth
+    );
+  expect(await leftWOf()).toBe(260); // 默认宽锚（DEFAULT_LAYOUT.leftWidth）
+
+  // ① 触屏拖宽 +400：拖拽中实时预览已达 clamp 上限 480（拖拽途中学不写盘），松手落盘
+  const h = await centerOf(page, '.vv-colhandle[data-side="left"]');
+  const s = await openTouchSession(page);
+  await s.send('touchStart', [{ x: h.x, y: h.y }]);
+  await s.send('touchMove', [{ x: h.x + 200, y: h.y }]);
+  await s.send('touchMove', [{ x: h.x + 400, y: h.y }]);
+  await touchSettle(page); // 派发晚于 send 返回（touch.ts 头注），读预览宽前等两帧
+  expect(await leftWOf()).toBe(480); // 拖拽中实时预览（260+400 → clampWidth 480）
+  // 拖拽途中学不写盘：松手前落盘值仍是初始态（未初始化落盘则 undefined）
+  const during = await savedLeftW();
+  expect(during === undefined || during === 260).toBe(true);
+  await s.send('touchEnd', []);
+  await s.close();
+  expect(await savedLeftW()).toBe(480); // 松手 updateLayout 落盘
+  expect(await leftWOf()).toBe(480);
+
+  // ② 反向拖 -400：clamp 下限 180（把手随左栏加宽右移，拖拽前重取中心）
+  const h2 = await centerOf(page, '.vv-colhandle[data-side="left"]');
+  await touchDrag(page, { x: h2.x, y: h2.y }, { x: h2.x - 400, y: h2.y }, 4);
+  await touchSettle(page);
+  expect(await leftWOf()).toBe(180); // 480-400=80 → clamp 下限
+  expect(await savedLeftW()).toBe(180);
+
+  // ③ reload：持久宽恢复（localStorage → sanitizeLayout → 渲染）
+  await page.reload();
+  await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+  expect(await leftWOf()).toBe(180);
+  expect(await savedLeftW()).toBe(180);
+});
+
+test('TP-12：tab 触屏指针拖排——原位拒/普通区受理（含指示）/越入 pinned 区拒/pinned 越区尾拒（P-E4）', async ({
+  page
+}, testInfo) => {
+  testInfo.skip(
+    testInfo.project.name !== 'chromium',
+    '375px 下多 tab 横向滚动拖拽坐标不可靠——桌面基准（TA-02/THEME-03 惯例）；触屏语义由 CDP touch 注入（touch.ts 探针实证：pointerType=touch）'
+  );
+  await waitAppMounted(page);
+  await openLocalDir(
+    page,
+    [
+      { name: 'aa.txt', content: 'alpha body\n' },
+      { name: 'bb.txt', content: 'beta body\n' },
+      { name: 'cc.txt', content: 'gamma body\n' },
+      { name: 'dd.txt', content: 'delta body\n' }
+    ],
+    'ttab'
+  );
+  for (const name of ['aa.txt', 'bb.txt', 'cc.txt', 'dd.txt']) await openFileTab(page, name);
+  // 固定 cc（鼠标右键路径与触屏互不相干——pin 语义既有 TA 锚承载，此处只造 pinned 区）
+  await openTabMenu(page, 'cc.txt');
+  await runMenuItem(page, '固定');
+  await expect.poll(() => tabNames(page)).toEqual(['cc.txt', 'ttab', 'aa.txt', 'bb.txt', 'dd.txt']);
+
+  const s = await openTouchSession(page);
+  const centerOfTab = async (name: string): Promise<{ x: number; y: number }> =>
+    centerOf(page, `.vv-tab:has(.vv-tab-name:text-is("${name}"))`);
+
+  // ① 原位拒：aa 起拖 +12px（跨 8px 阈值，仍在 aa 内）——fromId===toId 拒、无指示、松手序不变
+  const c1 = await centerOfTab('aa.txt');
+  await s.send('touchStart', [{ x: c1.x, y: c1.y }]);
+  await s.send('touchMove', [{ x: c1.x + 12, y: c1.y }]);
+  await touchSettle(page);
+  await expect(page.locator('.vv-tab-dragover')).toHaveCount(0);
+  await s.send('touchEnd', []);
+  await expect.poll(() => tabNames(page)).toEqual(['cc.txt', 'ttab', 'aa.txt', 'bb.txt', 'dd.txt']);
+
+  // ② 普通区受理：bb 拖到 ttab 左沿（第一个普通位 = pinned 区尾之后）——拖拽中落点
+  //    指示在 ttab 且 before=true，松手提交 [cc,bb,ttab,aa,dd]
+  const c2 = await centerOfTab('bb.txt');
+  await s.send('touchStart', [{ x: c2.x, y: c2.y }]);
+  const ttabBox = await page.locator('.vv-tab', { hasText: 'ttab' }).boundingBox();
+  expect(ttabBox).not.toBeNull();
+  await s.send('touchMove', [{ x: ttabBox!.x + 4, y: ttabBox!.y + ttabBox!.height / 2 }]);
+  await touchSettle(page);
+  const indicator = page.locator('.vv-tab-dragover');
+  await expect(indicator).toHaveCount(1);
+  await expect(indicator).toHaveAttribute('data-drop-before', 'true');
+  await expect(indicator.locator('.vv-tab-name')).toHaveText('ttab');
+  await s.send('touchEnd', []);
+  await expect.poll(() => tabNames(page)).toEqual(['cc.txt', 'bb.txt', 'ttab', 'aa.txt', 'dd.txt']);
+  await expect(page.locator('.vv-tab-dragover')).toHaveCount(0); // 松手指示清
+
+  // ③ 越入 pinned 区拒（回弹）：aa 拖到 cc 左沿——插入点落 pinned 区内 → 拒、无指示、序不变
+  const c3 = await centerOfTab('aa.txt');
+  await s.send('touchStart', [{ x: c3.x, y: c3.y }]);
+  const ccBox = await page.locator('.vv-tab', { hasText: 'cc.txt' }).boundingBox();
+  expect(ccBox).not.toBeNull();
+  await s.send('touchMove', [{ x: ccBox!.x + 4, y: ccBox!.y + ccBox!.height / 2 }]);
+  await touchSettle(page);
+  await expect(page.locator('.vv-tab-dragover')).toHaveCount(0);
+  await s.send('touchEnd', []);
+  await expect.poll(() => tabNames(page)).toEqual(['cc.txt', 'bb.txt', 'ttab', 'aa.txt', 'dd.txt']);
+
+  // ④ pinned tab 越区尾拒：cc 拖到 ttab 右沿——插入点越过 pinned 区尾 → 拒、序不变
+  const c4 = await centerOfTab('cc.txt');
+  await s.send('touchStart', [{ x: c4.x, y: c4.y }]);
+  const ttabBox2 = await page.locator('.vv-tab', { hasText: 'ttab' }).boundingBox();
+  expect(ttabBox2).not.toBeNull();
+  await s.send('touchMove', [{ x: ttabBox2!.x + ttabBox2!.width - 4, y: ttabBox2!.y + ttabBox2!.height / 2 }]);
+  await touchSettle(page);
+  await expect(page.locator('.vv-tab-dragover')).toHaveCount(0);
+  await s.send('touchEnd', []);
+  await expect.poll(() => tabNames(page)).toEqual(['cc.txt', 'bb.txt', 'ttab', 'aa.txt', 'dd.txt']);
+  await s.close();
+});
+
+test('TP-13：tab 长按菜单——无位移 500ms 开既有右键菜单、松手不重排不关菜单、拖动中不触发（P-E4）', async ({
+  page
+}, testInfo) => {
+  testInfo.skip(
+    testInfo.project.name !== 'chromium',
+    '桌面基准（TA-02 惯例）；触屏语义由 CDP touch 注入，长按菜单互斥语义同 TP-12 装置'
+  );
+  await waitAppMounted(page);
+  await openLocalDir(
+    page,
+    [
+      { name: 'aa.txt', content: 'alpha body\n' },
+      { name: 'bb.txt', content: 'beta body\n' }
+    ],
+    'ttab'
+  );
+  await openFileTab(page, 'aa.txt');
+  await openFileTab(page, 'bb.txt');
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+
+  const ctxMenu = page.locator('.vv-tabctx');
+  const c = await centerOf(page, `.vv-tab:has(.vv-tab-name:text-is("aa.txt"))`);
+
+  // ① 长按 650ms（>500ms 阈值）：既有右键菜单在按住中打开（非 contextmenu 事件通道——
+  //    探针实证桌面 Chromium 长按无 contextmenu 合成，菜单由 pointer 状态机开启）
+  const s = await openTouchSession(page);
+  await s.send('touchStart', [{ x: c.x, y: c.y }]);
+  await page.waitForTimeout(650);
+  await expect(ctxMenu).toBeVisible();
+  await expect(ctxMenu.getByRole('menuitem', { name: '关闭', exact: true })).toBeVisible();
+
+  // ② 按住中小位移（≤slop）不转拖：无拖拽指示、菜单保持
+  await s.send('touchMove', [{ x: c.x + 2, y: c.y }]);
+  await expect(page.locator('.vv-tab-dragover')).toHaveCount(0);
+  await expect(ctxMenu).toBeVisible();
+
+  // ③ 松手：不重排、菜单不关（松手合成 click 被 pointer 状态机抑制——探针实证松手
+  //    恒有 click 合成，若不抑制则落菜单首项「关闭」直接关 tab）
+  await s.send('touchEnd', []);
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+  await expect(ctxMenu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(ctxMenu).toHaveCount(0);
+
+  // ④ 拖动中不触发菜单（互斥）：起拖即位移 >8px → drag 分支，长按计时清，650ms 后无菜单
+  const c2 = await centerOf(page, `.vv-tab:has(.vv-tab-name:text-is("bb.txt"))`);
+  await s.send('touchStart', [{ x: c2.x, y: c2.y }]);
+  await s.send('touchMove', [{ x: c2.x, y: c2.y + 40 }]); // 竖直下移出 tab 条
+  await page.waitForTimeout(650);
+  await expect(ctxMenu).toHaveCount(0);
+  await s.send('touchEnd', []);
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+  await s.close();
+});
+
+test('TP-14：pointercancel 清理——pending 计时清（菜单不出现）与 drag 态指示清、序不变，后续手势不受污染', async ({
+  page
+}, testInfo) => {
+  testInfo.skip(
+    testInfo.project.name !== 'chromium',
+    '桌面基准（TA-02 惯例）；cancel 用合成 PointerEvent 派发（CDP 无法直接注 pointercancel——滚动接管路径由溢出条横滑的浏览器行为承担，见 TP-12 受理门）'
+  );
+  await waitAppMounted(page);
+  await openLocalDir(
+    page,
+    [
+      { name: 'aa.txt', content: 'alpha body\n' },
+      { name: 'bb.txt', content: 'beta body\n' }
+    ],
+    'ttab'
+  );
+  await openFileTab(page, 'aa.txt');
+  await openFileTab(page, 'bb.txt');
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+
+  const fire = (type: string, pointerId: number, x: number, y: number): Promise<void> =>
+    page.evaluate(
+      ({ type, pointerId, x, y }) => {
+        const el = [...document.querySelectorAll('.vv-tab')].find((t) =>
+          t.querySelector('.vv-tab-name')?.textContent?.includes('aa.txt')
+        ) as HTMLElement;
+        el.dispatchEvent(
+          new PointerEvent(type, { pointerId, pointerType: 'touch', clientX: x, clientY: y, bubbles: true })
+        );
+      },
+      { type, pointerId, x, y }
+    );
+
+  // ① pending 被 cancel：长按计时清——700ms 后菜单永不出现、序不变
+  const c = await centerOf(page, `.vv-tab:has(.vv-tab-name:text-is("aa.txt"))`);
+  await fire('pointerdown', 99, c.x, c.y);
+  await page.waitForTimeout(100);
+  await fire('pointercancel', 99, c.x, c.y);
+  await page.waitForTimeout(700);
+  await expect(page.locator('.vv-tabctx')).toHaveCount(0);
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+
+  // ② drag 态被 cancel：拖拽指示清（dragFromId/dragOver 复位）、序不变
+  const bb = await page.locator('.vv-tab', { hasText: 'bb.txt' }).boundingBox();
+  expect(bb).not.toBeNull();
+  await fire('pointerdown', 98, c.x, c.y);
+  await fire('pointermove', 98, bb!.x + 4, bb!.y + bb!.height / 2); // 跨阈值转 drag，指示落 bb
+  await expect(page.locator('.vv-tab-dragover')).toHaveCount(1);
+  await fire('pointercancel', 98, bb!.x + 4, bb!.y + bb!.height / 2);
+  await expect(page.locator('.vv-tab-dragover')).toHaveCount(0);
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+
+  // ③ 状态机未污染：真实 CDP 长按照常开菜单（cancel 后手势参数已复位）
+  const s = await openTouchSession(page);
+  const c2 = await centerOf(page, `.vv-tab:has(.vv-tab-name:text-is("bb.txt"))`);
+  await s.send('touchStart', [{ x: c2.x, y: c2.y }]);
+  await page.waitForTimeout(650);
+  await expect(page.locator('.vv-tabctx')).toBeVisible();
+  await s.send('touchEnd', []);
+  await expect(page.locator('.vv-tabctx')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.vv-tabctx')).toHaveCount(0);
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt']);
+  await s.close();
 });
