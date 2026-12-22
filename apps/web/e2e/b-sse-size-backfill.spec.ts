@@ -1674,15 +1674,21 @@ test('STR-DIRECT-01: direct S3 挂载 watch 调用点语义锚——无 SSE 通�
       message: '失效态手动刷新未发起回填列表（list 应 +2：根重建 + 回填）'
     })
     .toBe(2);
-  // 已知 size 读形态判别：S3 直连首次 200 后即 Range 防线降级（directS3.ts rangeOk
-  // 在「带 Range 请求收 200」时置 false——打开轮的 pumpFull bytes=0-2047 已触发），
-  // 此后已知 size 走 readFullOnce 的**无 Range 整对象 GET**；相位 1 的未知态两读
-  // （探针 bytes=0-8191 与全量回退 bytes=0-MAX_SAFE_INTEGER）都带 Range，故相位 2
-  // 窗口内的无 Range GET 唯一对应「按回填后已知 size 的全量读」（git 探测已剥离）
+  // 读形态实况（评审 F1 订正）：mock 对带 Range 的 GET 恒答 200（非 206）→ 打开轮
+  // 窗读（bytes=0-2047，rangeCapable 初始 true）即触发 directS3 Range 防线降级
+  // （rangeOk=false）。此后：
+  // - 相位 1（失效态未知形态）：探针 Range GET（bytes=0-8191，dispatcher 前段）+
+  //   无 Range 整对象 GET（streaming 分支 capable=false → readFull → readFullOnce）
+  //   两读——并非两读均带 Range；
+  // - 相位 2（回填后已知 ≤1MB）：dispatcher ≤1MB 直读分支不发探针，恰一条
+  //   readFullOnce 的无 Range 整对象 GET。
+  // 「窗口内出现无 Range GET」仅作就绪门（修复前后皆真）；判别式是收尾复核的
+  // 「窗口内无任何带 Range 业务 GET」——修复前（失效态不进回填、仍走未知态形态）
+  // 该窗口必含探针 Range GET，此断言红（t7-red 实证红于 list +2 同一缺陷面）。
   await expect
     .poll(
       () => directObjectGets(mock).slice(getsBefore2).some((g) => g.range === ''),
-      { timeout: 30_000, message: '回填后未出现已知 size 的无 Range 全量读（Range 降级通道）' }
+      { timeout: 30_000, message: '回填后未出现已知 size 的无 Range 整对象读（就绪门）' }
     )
     .toBe(true);
   await expect
@@ -1691,6 +1697,12 @@ test('STR-DIRECT-01: direct S3 挂载 watch 调用点语义锚——无 SSE 通�
       message: 'direct 回填检出增长未见「文件已变更」提示'
     })
     .toBe(true);
+  // 收尾复核（判别式，§6.4 口径：先就绪门后精确判）：相位 2 窗口内不得有任何带
+  // Range 业务 GET（git 探测两读已剥离）
+  expect(
+    directObjectGets(mock).slice(getsBefore2).filter((g) => g.range !== ''),
+    '相位 2 窗口出现带 Range 业务 GET——回填后已知 size 读形态不符（Range 降级通道应为纯无 Range 读）'
+  ).toEqual([]);
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
 
   // 直连来源语义锚②③：全程零 EventSource（无 SSE 通道）、零未捕获页错误
