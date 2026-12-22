@@ -10,6 +10,8 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  *   真实 Rust 源码 tree-sitter × 代码字号 18 的四方组合生效锚：真实主题接管
  *   UI/代码 token 变量、真实字体字形被使用、tree-sitter 高亮产物完整、行高随字号变化，
  *   且各生效面在组合应用后仍同时成立（互不覆盖）。
+ * - MRK-COMBO-01 真实外链 PNG × markdown 渲染/TOC/KaTeX/mermaid/搜索/灯箱组合
+ *   （manual 占位零请求 → 点击放行真实字节 → naturalWidth>0 → 灯箱 → Esc；Task 16）。
  *
  * 口径：
  * - 真实资源在 Node 侧经 `realResources` helper 运行期按 URL 抓取（不提交二进制），

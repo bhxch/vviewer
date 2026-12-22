@@ -49,4 +49,4 @@
 - **通道**：server 套件形态保持 GIT-01..08 既有口径——`serverHarness.startVviewerServer`（mkdtemp 夹具为 `--root`，preview :4173 前端跨源连接，token/CORS 同款）；双 project 端口错开（chromium 8501 / mobile 8551）；打开文件走树点击真实全链路（连接→树→store→渲染→probe→GitSection）。
 - **夹具扩展清单**（`buildGitFixture` 同期装置，均 `execSync` 构造）：repo2（GIT-09：单 commit + `checkout --detach`）；repo3（GIT-10：`e2e-blame.txt` 201 commits——首提交建文件、循环 200 次 `git commit --allow-empty -am` 或 append 空行提交）；repo4（GIT-11：`big-diff.txt` 首提交 1 行、第二提交追加 2500 行后保持未提交）。注意 repo3 循环提交须改文件内容才计入 filepath 过滤 log（`git commit -a` 前追加换行即可）；各 repo 互不共享 HEAD。
 - **移动端形态**：mobile ≤600px 右栏在抽屉内——Git 段交互断言保持抽屉展开（GIT-05..07 `openGitSection` 先例：段内交互全在展开态进行，操作代码区前才收抽屉）；GIT-10 浮层几何锚在 mobile 视口同样适用（375px 更易越窗，双 project 都断）。
-- **离线确定性**：isomorphic-git 纯前端读 `.git` 字节，全链零网络（spec §2.1——不依赖 health capabilities、服务端零改动）；server 实例仅提供文件通道。构建前置 `pnpm --filter web build:e2e`。
+- **离线确定性**：isomorphic-git 纯前端读 `.git` 字节，全链零网络（spec §2.1——不依赖 health capabilities、服务端零改动）；server 实例提供文件通道与 `/api/events` SSE watcher 通道（GIT-14：等 `/api/events` 200 挂连后写文件触达 changed；写文件在 `finally` 还原原字节，避免污染同夹具后续用例）。构建前置 `pnpm --filter web build:e2e`。

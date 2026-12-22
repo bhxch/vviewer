@@ -301,7 +301,7 @@ File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 s
   **covered 257 / partial 69 / gap 7 / excluded 2**；核心覆盖率
   **(257+69)/(335−2) = 326/333 = 97.90% ≥ 95%**（严格 covered-only 257/333 = 77.18%；
   含 excluded 总分母参考 326/335 = 97.31%）；簇 5 核心 51/53 = 96.23%，六簇核心覆盖全部
-  ≥95.56%；P-D8 经复核维持 partial（LZ-30 仅锚三浮层，HTML 沙箱/导出/代码大纲 zen 组合残余见矩阵 §4.3）。
+  ≥96.23%；P-D8 经复核维持 partial（LZ-30 仅锚三浮层，HTML 沙箱/导出/代码大纲 zen 组合残余见矩阵 §4.3）。
 - **2026-12-22 追加（Task 15 簇 5 缺口补强 + 终审复核 + Task 16 余量补强）**：Task 15 新增
   **SWR-DATA-01 / LZ-31 / TP-10 / STR-FILTER-01** 四场景（见 §2 与 §4.6），
   P-B9/P-C4/P-E5/P-G6 由 gap 转 partial（簇 5 核心 47/53 → 51/53 = 96.23%）；

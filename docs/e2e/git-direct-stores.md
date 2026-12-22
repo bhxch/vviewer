@@ -17,7 +17,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   `apps/web/e2e/b-git-remote-mounts.spec.ts`（GIT-01~06 全链先例）。
 - 现状脚本：`apps/web/e2e/b-git-direct-stores.spec.ts`（本域专属文件；spec 之间不得
   互相 import，mock/hash8/IndexedDB 装置副本内联在本文件内）。
-- **编号段说明**：`GIT-` 段在仓内**双域并存**——`b-git-panel.spec.ts` 占 GIT-01~13
+- **编号段说明**：`GIT-` 段在仓内**双域并存**——`b-git-panel.spec.ts` 占 GIT-01~14
   （本地 Git 面板）、`b-git-remote-mounts.spec.ts` 占 GIT-01~06（Git 直连）；仓库无
   编号唯一性自动守卫。按 e2e 硬约定 §11「不改既有 spec」，本域另起 `GITX-` 段
   （是否全局重编号见计划 §6 待拍板项 D1）。兄弟域 `b-mounts-direct-stores.spec.ts`
@@ -28,7 +28,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
     GitLab Link 两页链、GIT-05 快照恢复查库、GIT-06 记录删除链）；
   - `b-mounts-direct-stores.spec.ts` MMX-01~09 —— S3/DAV 直连族（与本域 Git 侧
     失败/重试链、prefix 语义、删除链各成一面）；
-  - `b-git-panel.spec.ts` GIT-01~13 —— 本地 Git 仓库信息面板（isomorphic-git 侧，与
+  - `b-git-panel.spec.ts` GIT-01~14 —— 本地 Git 仓库信息面板（isomorphic-git 侧，与
     远端直连无关）。
 - 本域补的空白面（三十余个）：截断防线四处（BFS 侧两处 + GitLab 上限 + drill 侧）、
   prefix 下钻与两形态归一、raw→blobs 兜底与限速分流、GitLab 分页退化、凭据三级匹配

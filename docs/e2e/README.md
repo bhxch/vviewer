@@ -19,11 +19,11 @@
 | Markdown 与 HTML 文档渲染（M3） | [markdown-html-docs.md](markdown-html-docs.md) | 16（MD-01~13、MD-14~16） | BUG-06（现象归属）、BUG-17 |
 | 文件内搜索（M3/M4） | [in-file-search.md](in-file-search.md) | 7（FSEARCH-01~07） | BUG-18、BUG-23 |
 | 图片、音视频、PDF 与 Office（M4） | [media-office-viewer.md](media-office-viewer.md) | 12（MEDIA-01~12） | BUG-01、BUG-14 |
-| hex/结构树与压缩包（M4） | [binary-hex-archive.md](binary-hex-archive.md) | 10（BIN-01~10） | BUG-12、BUG-13、BUG-16（跨域） |
+| hex/结构树与压缩包（M4） | [binary-hex-archive.md](binary-hex-archive.md) | 11（BIN-01~10、BIN-11） | BUG-12、BUG-13、BUG-16（跨域） |
 | 后端档 1 文件服务（M5） | [server-file-service.md](server-file-service.md) | 13（SRV-01~13） | BUG-02、BUG-04、BUG-05 |
 | 后端档 2 计算卸载与全局搜索（M6） | [compute-global-search.md](compute-global-search.md) | 13（CMP-01~13） | BUG-09、BUG-10、BUG-11、BUG-21、BUG-22 |
 | PWA、移动端与性能预算（M7） | [pwa-mobile-performance.md](pwa-mobile-performance.md) | 9（PWA-01~09） | BUG-06、BUG-15、BUG-16、BUG-24、BUG-26 |
-| **合计** | 10 份 | **107**（报告 106 测试点 + 续编 SHELL-14） | BUG-01~BUG-26 全部 26 条 |
+| **合计** | 10 份 | **108**（报告 106 测试点 + 续编 SHELL-14 + BIN-11） | BUG-01~BUG-26 全部 26 条 |
 
 域排序沿用源报告 §8 附录顺序；场景编号一律沿用报告测试点编号。首轮 10 域之外，后续特性 spec 驱动的域文档同落本目录（场景编号自成体系、与首轮测试点编号不连续，各域文档第 1 节载明 spec/plan 出处与现状脚本，体例同为「目的与来源 / 场景清单 / 验收行为 / 环境与数据」），不并入上表口径。
 
@@ -37,7 +37,7 @@
 | 侧栏多根与壳层动作（源头行/空态引导/徽标消歧） | [sidebar-shell-actions.md](sidebar-shell-actions.md) | SRC-01~08（FTSRC-01~04 既有域另收） | 2026-10-31-sidebar-roots-design.md |
 | 图标主题与 Open VSX 通道 | [icon-themes-openvsx.md](icon-themes-openvsx.md) | ICON-01~10、OVX-01~11（OVX-05 迁移 helper 下发；OVX-06~11 真实插件） | 2026-10-31-icon-themes-design.md + 2026-12-21-e2e-real-resource-coverage-design.md |
 | 代码大纲与右面板切换 | [code-outline-panel-switch.md](code-outline-panel-switch.md) | OUT-01~10 | 2026-10-31-code-outline-panel-switch-design.md |
-| Git 信息面板 | [git-panel.md](git-panel.md) | GIT-01~13（GIT-13 worktree `.git` 文件形态保守负例，2026-12-21 补） | 2026-10-31-git-panel-design.md |
+| Git 信息面板 | [git-panel.md](git-panel.md) | GIT-01~14（GIT-13 worktree `.git` 文件形态保守负例 2026-12-21 补；GIT-14 远端来源 Git 面板 × SSE changed 实时刷新 2026-12-22 补） | 2026-10-31-git-panel-design.md |
 | 图表官方服务器档与 kroki 回落（diagram 域续编） | [diagram-server-kroki.md](diagram-server-kroki.md)（既有文档补节，不新建） | DSV-07a/07b、08~10、DM-13（07 = DM-11/12 落库承接拆行；DM-13 = DIA-CHAIN-01 md 围栏 math 失败终态） | 2026-10-23-renderer-lang-override-markpad-alignment-design.md §8 + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §9.3 |
 | file-viewer 桥接渲染器跨边界（嵌套附件回流/远端 R1/确认门/归档条目/CDN 资产失败收口） | [file-viewer-foreign-bridge.md](file-viewer-foreign-bridge.md) | FOM-NEST-01~05、FOM-REMOTE-01、FOM-CONFIRM-01、FOM-ZIP-01、FOM-CDN-01（9） | 2026-11-04-file-viewer-integration-design.md §6.1/§6.3/§6.4 + 计划 3/4（fv-plan3-foreign-wave1、fv-plan4-foreign-wave2） |
 | 另存为管线与下载确认门（picker-first 顺序/无 FS Access 降级/取消语义/tee 降级面） | [save-as-pipeline.md](save-as-pipeline.md) | SAV-PROBE-02、SAV-DONE-CLOSE-01、SAV-CANCEL-PUMP-01、SAV-CANCEL-RENDER-01、SAV-PICKER-CANCEL-01、SAV-PICKER-FIRST-01、SAV-NOFSA-01、SAV-NOFSA-CONF-01、SAV-LOCAL-NOFSA-01、SAV-NORANGE-01、SAV-CONF-EQ-01、SAV-CONF-EQ-CTRL-01、SAV-CONF-UNKNOWN-01、SAV-CONF-LOCAL-01、SAV-CONF-KEY-01、SAV-CONF-KEY-02、SAV-MENU-CONF-01、SAV-MENU-CONF-02、SAV-MENU-STATUS-01、SAV-DISABLED-DIR-01、SAV-DISABLED-ERR-01、SAV-DEGRADE-WRITABLE-01、SAV-DEGRADE-WRITE-01（23） | 2026-11-04-file-viewer-integration-design.md §6.4 + 计划 2（fv-plan2-bridge-datasource） |
@@ -59,10 +59,10 @@
 | 源级错误常驻留痕面（树源行错误徽标 + 行内详情块可复制、恢复后徽标消失、挂载行状态列常驻；源级重试钮 L3 与节点级常驻面 L8 已并入——TSE-06/07；重试失败详情自动重开 C5 已并入——TSE-08） | [source-error-surface.md](source-error-surface.md) | TSE-01~09、TSE-12、TSE-15（11） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §7（P2 常驻错误面）+ 计划 Task 14 + L1-L9 收官批 L3（commit c1b2926）/ L8（commit 615e150+0215f0c）+ 候选 1-6 批 C5（2026-11-29 计划 Task 5） |
 | 壳层目录视图（左栏树\|目录切换器、目录视图装配件、zen 目录入口、目录视图零污染） | [shell-toc.md](shell-toc.md) | TOC-01~07、TOC-08~11、mTOC-01~03（14 编号，续 TOC- 段） | 2026-11-12-shell-toc-and-collapse-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.1（P3 组一壳层缺口）+ 计划 Task 16 |
 | 触屏适配档案（auto/touch/desktop 三态、档案常显与加大目标、中缝把手热区升档 24px、滚动箭头 24×24、触屏档案 × zen） | [touch-profile.md](touch-profile.md) | TP-01~07、TP-08~09、TP-10（10 编号） | 2026-11-12-touch-profile-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.2（P3 组一壳层缺口）+ 计划 Task 18 |
-| 设置中心（十四组导航与组序守恒、草稿双视图、导入导出、存储管理（八分类）、关于分节、键盘焦点） | [settings-center.md](settings-center.md) | SC-01~09、SC-10~19、SC-20~21、SC-22~23、SC-24、SC-26、SC-29~30（28 编号，含 SC-06/2） | 2026-10-19-settings-center-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.3（P3 组一壳层缺口）+ 计划 Task 19/20 |
+| 设置中心（十四组导航与组序守恒、草稿双视图、导入导出、存储管理（八分类）、关于分节、键盘焦点） | [settings-center.md](settings-center.md) | SC-01~09、SC-10~19、SC-20~21、SC-22~23、SC-24、SC-26、SC-29~31（29 编号，含 SC-06/2；SC-31 关于节余量 2026-12-22 补） | 2026-10-19-settings-center-design.md + 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.3（P3 组一壳层缺口）+ 计划 Task 19/20 |
 | i18n 语言与 chrome 面（locale 切换管线 + en locale 无汉字扫描：设置中心 14 组逐组扫（含「打开方式」组）/ 融合菜单 + tab 管理面板 / 错误卡 + 降级卡 / 动态设置错误面） | [i18n-locale.md](i18n-locale.md) | I18N-01~24（24 编号，含既有 I18N-01~05 收册、I18N-22 补录、I18N-24 续编） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §8.4（P3 组一 i18n 缺口）+ 计划 Task 25 |
 | VSCode 扩展 webview 侧冒烟（产物 chunk 全 200 / 就绪握手 / 渲染面与动态令牌 / 目录面板 / 引擎徽标 / 相对链接与外链往返 / 大文件闸） | [vscode-webview-smoke.md](vscode-webview-smoke.md) | VSW-01~08（8 编号） | 2026-11-20-e2e-defect-closure-and-gap-fill-design.md §11.2（P6 组四 vscode e2e）+ 计划 Task 35 |
-| 真实资源验证域（真实 OpenVSX 插件 / 真实字体生效 / 真实源码 tree-sitter 与 CDN 语法包 / 真实媒体 URL 源 / 真实组合） | [real-resources.md](real-resources.md) | OVX-06~11（OVX-05 迁移）、FNT-21~26、TSS-01~05、RRL-01~04、COMBO-01（22 编号） | 2026-12-21-e2e-real-resource-coverage-design.md |
+| 真实资源验证域（真实 OpenVSX 插件 / 真实字体生效 / 真实源码 tree-sitter 与 CDN 语法包 / 真实媒体 URL 源 / 真实组合） | [real-resources.md](real-resources.md) | OVX-06~11（OVX-05 迁移）、FNT-21~26、TSS-01~05、RRL-01~04、COMBO-01、MRK-COMBO-01（23 编号） | 2026-12-21-e2e-real-resource-coverage-design.md |
 | 全页可达性 axe 扫描域（wcag2a+wcag21a 零违规：空壳/md/code/面板/设置中心十四组/错误面） | [a11y-axe.md](a11y-axe.md) | A11Y-01~15（15 编号） | a11y 重构 spec Task 2 + 2026-12-21 真实资源补强批（A11Y-15） |
 | 功能点覆盖矩阵（非场景域；六簇 335 FP 台账 + 组合矩阵 + 残余缺口，目标 ≥95%） | [coverage-matrix.md](coverage-matrix.md) | 335 FP（covered 257 / partial 69 / gap 7 / excluded 2；核心覆盖 326/333 = 97.90%；严格 covered-only 257/333 = 77.18%）；本批新锚见 real-resources.md + 簇 5 补强四锚 + Task 16 四条（SC-31/BIN-11/MRK-COMBO-01/GIT-14） | 2026-12-21-e2e-real-resource-coverage-design.md §5 |
 

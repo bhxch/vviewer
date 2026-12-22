@@ -16,6 +16,8 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * - BIN-10 / BUG-13（树点击入口 + 正常命名对照）：zip 改名 .txt 后经 magic 预检
  *   重定向压缩包渲染器展示条目树，而非 code 渲染二进制乱码；URL 入口在服务端模式
  *   套件（e2e-server/b-binary-hex-archive.spec.ts）覆盖
+ * - BIN-11（Task 16）：截断 zip（EOCD 缺失）与伪 zip 字节 → 错误卡（detail 非空、
+ *   无条目树、无 pageerror），不挂起
  * - BIN-11（错误面）：截断 zip（仅前 30B，EOCD 缺失）与伪 zip（`not a zip`）均不崩溃、
  *   落 .vv-error-card 且 detail 非空、无 .vv-archive 条目树、无未捕获 pageerror
  * 通道同 m4：页面内构造 File 经 __vvOpenDirImpl 注入（纯前端本地 store；压缩包一律
