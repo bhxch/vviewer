@@ -442,10 +442,11 @@ class TabCollection {
     // 树）时左栏树不随 SSE 重建；storeRevisions 分桶自增与目录 tab 的「任何 changed
     // 无条件自增」语义对齐，且天然覆盖只有文件 tab 的源（T7 分桶：无关源不重建）
     storeRevisions[storeId] = (storeRevisions[storeId] ?? 0) + 1;
-    // 残余 A1（>1MB 流式面 size 回填）：size 已知 >1MB 的命中 tab 延迟 rev++——先经
-    // 树面（listChildren 父目录）拉新鲜 size 回填 source.size 再自增，重渲染恰一轮
-    // 且按新鲜 size 收口（增长字节进尾窗；「只回填不触发内容重读」= 回填先于 rev++，
-    // 不产生额外于既有刷新通道的重渲染轮）。≤1MB 面维持 e8bbdd6 即时失效语义。
+    // 回填队列（残余 A1 + D8 P-G6 统一失效域，域条件见循环内注释）：命中 tab 延迟
+    // rev++——先经树面（listChildren 父目录）拉新鲜 size 回填 source.size 再自增，
+    // 重渲染恰一轮且按新鲜 size 收口（「只回填不触发内容重读」= 回填先于 rev++，
+    // 不产生额外于既有刷新通道的重渲染轮）。失效态（undefined）自 D8 起同入本队列；
+    // ≤1MB 已知面维持 e8bbdd6 即时失效语义（见循环内第二分支）。
     const streaming: Tab[] = [];
     // D4 S-F3：SSE 命中按路径身份键比较（NFC+斜杠折叠）——事件路径（服务端规范
     // 拼写）与 tab 路径（入口拼写，旧快照可为变体）不再因拼写差异互不命中
@@ -453,25 +454,37 @@ class TabCollection {
     for (const t of this.list) {
       if (t.source.storeId !== storeId) continue;
       if (t.source.path !== '' && paths.length > 0 && !changedKeys.has(pathIdentityKey(storeId, t.source.path))) continue;
-      // size 快照失效（计划 2 泵化的回归修复，m5 e2e 实证；失效域收敛见下）：
-      // FileSource.size 是打开时快照（spec §6.4 已知接缝「SSE 变更只 rev++ 不重
-      // stat」）——泵化前 ≤1MB 全量直读（无 Range）天然带出增长字节；泵化后读窗按
-      // size 收口（bytes=0-(size-1)），陈旧 size 会把追加内容截在窗外（重读发生、
-      // 渲染的是旧前缀——SSE 自动刷新名存实亡）。
-      // 失效域收敛到 ≤1MB（dispatcher FULL_LIMIT 镜像，泵化全量物化面）：size null
-      // 使重渲染轮走不定态 EOF 收口泵（增长字节可见），与 spec 已知接缝「服务端
-      // 增长越过阈值不补确认」同口径。>1MB 流式面不失效：hex 渲染器对 size-null
-      // ctx 走全量回退读（hex.ts「size 未知来源应由 hexRenderer 先做全量回退读」），
-      // 大文件 SSE 刷新会整件重读（IO-03 窗口级增量语义即回归）——改走下方树面
-      // size 回填（残余 A1，spec §6.4 已知接缝升级为已修复）。
-      if (t.source.path !== '' && t.source.size != null && t.source.size > FULL_LIMIT_BYTES) {
+      // 回填域统一（D8 P-G6，spec 2026-12-22-residuals-closure §6.1）：size ===
+      // undefined（≤1MB 失效后的失效态 / 打开时树面无 size 的未知态）与 size >
+      // FULL_LIMIT_BYTES（已知大文件流式面）同入回填队列——经父目录 listChildren
+      // 拉新鲜 size 回填 source.size 后再 rev++ 恰一次（新鲜 >1MB 走流式窗读、
+      // ≤1MB 走 pumpFull 全量读；回填失败/条目无 size 回落即时 rev++，见
+      // backfillStreamingSizes）。失效后的 tab 由此重新接通回填通道——修复前旧
+      // 条件（`size != null && size > FULL_LIMIT`）使失效域吃掉 size 快照后永久
+      // 失去回填与「文件已变更」增长提示（失效态只 rev++、size 恒 undefined，
+      // >1MB 分支判定落空，后续每次 changed 都退化为「失效即整件重读」）。
+      // size 快照背景（残余 A1 沿革）：FileSource.size 是打开时快照（spec §6.4
+      // 已知接缝「SSE 变更只 rev++ 不重 stat」）——泵化前 ≤1MB 全量直读（无 Range）
+      // 天然带出增长字节；泵化后读窗按 size 收口（bytes=0-(size-1)），陈旧 size
+      // 会把追加内容截在窗外（重读发生、渲染的是旧前缀——SSE 自动刷新名存实亡）。
+      // size === null（真正未知，如 URL 来源）不进队列：条件的显式 `!== null`
+      // 前置臂（语义 + TS 收窄双职——`size === undefined` 不含 null、数值臂对
+      // null 恒 false）→ 落到下方即时 rev++（渲染轮自身走不定态 EOF 收口泵/
+      // 全量回退读，增长字节可见），维持既有语义；失效改写守卫同口径 `!= null`
+      // （null 不被改写为 undefined——终审修复波补口径沿用）。
+      if (
+        t.source.path !== '' &&
+        t.source.size !== null &&
+        (t.source.size === undefined || t.source.size > FULL_LIMIT_BYTES)
+      ) {
         streaming.push(t);
         continue;
       }
       t.rev = (t.rev ?? 0) + 1;
-      // 终审修复波补：size null 不在失效域（注释同段「size null 走不定态 EOF 收口泵」
-      // ——null 本即未知态，转 undefined 属无意义改写；`!= null` 与上 copy 面同口径，
-      // 修 e8bbdd6 漏收窄的 svelte-check 0E 门禁面）
+      // ≤1MB 已知失效域（e8bbdd6 语义保持，dispatcher FULL_LIMIT 镜像的泵化全量
+      // 物化面）：即时 rev++ + copy-on-write 置 undefined——重渲染轮 dispatcher 视
+      // size 为未知走不定态泵、hex 对 size-null ctx 走全量回退读，增长字节天然
+      // 上屏；下一轮 changed 起该 tab 进上方统一回填队列（D8，不再永久失效）。
       if (t.source.path !== '' && t.source.size != null && t.source.size <= FULL_LIMIT_BYTES) {
         t.source = { ...t.source, size: undefined };
       }
@@ -571,16 +584,21 @@ export function setSseChangedNotice(fn: (text: string) => void): void {
 }
 
 /**
- * >1MB 流式面的树面 size 回填（残余 A1，spec §6.4「SSE 变更只 rev++ 不重 stat」
- * 已知接缝的修复面）：按父目录分组 listChildren（同目录多 tab 单次请求），命中
- * 条目 size 为有限数且与快照不同 → copy-on-write 回填 source.size（检出增长再经
- * 注入钩子提示「文件已变更」），随后 rev++ 触发恰一轮重渲染——读窗按新鲜 size
- * 收口（BlockStream 尾窗可达追加字节），不产生额外于既有刷新通道的重渲染轮。
+ * 回填域的树面 size 回填（残余 A1 修复面 + D8 P-G6 统一失效域）：refreshPaths 的
+ * 回填队列现含两类 tab——size === undefined（≤1MB 失效后的失效态 / 打开时树面无
+ * size 的未知态）与 size > 1MB 已知（流式面）——两类共用本通道：按父目录分组
+ * listChildren（同目录多 tab 单次请求），命中条目 size 为有限数且与快照不同 →
+ * copy-on-write 回填 source.size（失效态 undefined 对任意有限新鲜 size 恒「不同」，
+ * 写回不以旧 size 已知为前提；检出增长再经注入钩子提示「文件已变更」——失效态
+ * 首次回填即视为增长，与「该 tab 收到了 changed 事件」的变更语义一致），随后
+ * rev++ 触发恰一轮重渲染——新鲜 size >1MB 走流式窗读（BlockStream 尾窗可达追加
+ * 字节）、≤1MB 走 pumpFull 全量读，不产生额外于既有刷新通道的重渲染轮。
  * 失败回落（store 缺失/无 listChildren/listChildren 抛错）：放弃回填、即时 rev++
- * ——重渲染语义回落到 e8bbdd6 行为（快照 size 收口），不阻塞刷新通道。size 未知
- * （树面条目缺 size）不回填仅 rev++（渲染轮自身按 EOF 收口，增长天然可见）。
- * 回填期间的短暂延迟（一次父目录列表 RTT）为该面刷新的知情代价：换取重渲染
- * 一轮到位（反例：先 rev++ 后回填会对同一 SSE 事件渲染两轮、第二轮整窗重读）。
+ * ——重渲染语义回落到 e8bbdd6 行为（失效态未知收口 / 已知面快照 size 收口），
+ * 不阻塞刷新通道。size 未知（树面条目缺 size）不回填仅 rev++（渲染轮自身按 EOF
+ * 收口，增长天然可见）。回填期间的短暂延迟（一次父目录列表 RTT）为该面刷新的
+ * 知情代价：换取重渲染一轮到位（反例：先 rev++ 后回填会对同一 SSE 事件渲染两轮、
+ * 第二轮整窗重读）。
  */
 async function backfillStreamingSizes(storeId: string, tabs: Tab[]): Promise<void> {
   const store = storeById(storeId);

@@ -24,10 +24,19 @@ import { MENU_POP, openMenu } from './tabbar-menu';
  *   copy-on-write 回填 source.size（检出增长再经注入钩子提示「文件已变更」，
  *   tabsModel.svelte.ts:610-613）→ 随后 rev++ 触发恰一轮重渲染（回填先于 rev++，
  *   :611 → :614）。
+ * - D8（2026-12-22 残余收口）：回填域统一为「size === undefined（≤1MB 失效后的
+ *   失效态 / 打开时树面无 size 的未知态）或 > 1MB 已知」——失效后的 tab 下一次
+ *   changed 不再漏出回填队列（修复前旧条件 `size != null && size > FULL_LIMIT`
+ *   使失效域吃掉 size 快照后永久失去回填与增长提示）；size === null（真正未知，
+ *   如 URL 来源）不进队列、立即 rev++，失效改写守卫仍 `!= null` 不改写。
  * - 回落（:578-583 store 缺失/无 listChildren；:595-600 listChildren 抛错）：放弃
  *   回填、即时 rev++，重渲染仍按陈旧 size 收口，无增长提示。
  * - size 未知（树面条目缺 size）：:603-609 的 typeof fresh.size==='number' 判否 →
  *   不回填、仅 rev++（同样按陈旧 size 收口）。
+ * - direct S3/DAV 挂载的 watch 调用点（openFlow.svelte.ts:261 createDirectMountStore
+ *   的 store.watch 接线）：DirectStore.watch 契约为立即 onError（watch 恒不支持）
+ *   → 回调只 console.warn 不置全局降级旗标——直连来源无 SSE 推送、手动刷新可用
+ *   （STR-DIRECT-01 语义锚，按产品现状登记）。
  *
  * 域内自建装置（不抽公共 helper、不 import 他域文件）：假 vviewer 服务器
  * （/api/health、/api/ticket、/api/events SSE 挂连登记 + notifyChanged 注入
@@ -126,6 +135,35 @@ function rangeEnd(entry: StrLogEntry): number {
 /** 某路径的探针读（每渲染轮恰一条） */
 function probeReads(logs: StrLogEntry[], path: string): StrLogEntry[] {
   return businessReads(logs).filter((r) => r.path === path && r.range === PROBE_RANGE);
+}
+
+/** 某路径业务读的最大 Range 终点（无读时 -1——轮询起点，收口判据的取数面） */
+function maxRangeEndOf(logs: StrLogEntry[], path: string): number {
+  return businessReads(logs)
+    .filter((r) => r.path === path)
+    .reduce((m, r) => Math.max(m, rangeEnd(r)), -1);
+}
+
+/**
+ * 等上一相位的增长提示（4s TTL）在状态条上消退，再清空状态条历史录制器。
+ * 清空点必须落在提示消退之后：提示仍在屏时清空历史，下一次 DOM 变更（下一相位的
+ * 重渲染活动）会把还在屏上的旧提示文本重新捕获进新历史——相位 D 的「无新提示」
+ * 负断言与相位 C 的「新产生」正断言都会被旧提示污染（t7 绿门禁实测，STR-AUTO-01
+ * 无此问题因其清空后紧跟的是正断言腿）。
+ */
+async function waitNoticeGoneAndClearStatusHistory(page: Page): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => (document.querySelector('.vv-statusbar')?.textContent ?? '').includes('文件已变更')
+        ),
+      { timeout: 15_000, message: '上一相位的增长提示未在 4s TTL 内消退' }
+    )
+    .toBe(false);
+  await page.evaluate(() => {
+    (window as unknown as { __vvStatusTexts: string[] }).__vvStatusTexts = [];
+  });
 }
 
 /** 假 vviewer 文件服务器（域内自建） */
@@ -1161,3 +1199,504 @@ test('STR-WATCH-01: watch-error 帧置状态栏「自动刷新不可用」；刷
     await fake.close();
   }
 });
+
+// ---------------------------------------------------------------- STR-CROSS-01
+
+test('STR-CROSS-01: 跨 1MB 失效域统一回填——900KB 失效后 changed 经父目录回填新鲜 size（增长提示恰一次），再变更仍回填增长，缩回 <1MB 全量读', async ({
+  page
+}) => {
+  test.setTimeout(300_000);
+  const fake = await startStrFakeServer();
+  try {
+    fake.setFile('sub/x.bin', { bytes: makeFile(900 * 1024, 900 * 1024), treeSize: 900 * 1024 });
+    await installStatusRecorder(page);
+    await waitAppMounted(page);
+    await connectFakeServer(page, fake);
+    await openTreeFiles(page, [{ dir: 'sub', file: 'x.bin' }]);
+    await expect(hexStatus(page)).toContainText('900.0 KB');
+    await waitHexSettled(page);
+    await waitSseReady(page, fake);
+    // 前提判据「变更前 size 快照已知且 ≤1MB」（STR-NEST-01 同款）：pumpFull 单窗读
+    // 恰 1 条 bytes=0-921599——保证后续相位 A 走的是失效域而非 size 未知全量回退读
+    const preReads = businessReads(fake.logsSince(0)).filter((r) => r.path === 'sub/x.bin');
+    expect(preReads).toHaveLength(1);
+    expect(preReads[0]?.range).toBe('bytes=0-921599');
+    expect(preReads[0]?.respBytes).toBe(900 * 1024);
+
+    // —— 相位 A：第一次 changed（900KB → 1.5MB）。≤1MB 已知 → 失效域：即时 rev++ +
+    //    size 置 undefined；不进回填通道、无增长提示（与 STR-NEST-01 同面，此处作为
+    //    跨域序列的前置腿，产出「失效态」供相位 B 验证 D8 统一回填）
+    const markA = fake.mark();
+    fake.setFile('sub/x.bin', { bytes: makeFile(1.5 * MB, 900 * 1024), treeSize: 1.5 * MB });
+    fake.notifyChanged(['sub/x.bin']);
+    await expect(hexStatus(page)).toContainText('1.5 MB', { timeout: 30_000 });
+    await expect(hexStatus(page)).not.toContainText('900.0 KB');
+    await expect
+      .poll(() => probeReads(fake.logsSince(markA), 'sub/x.bin').length, {
+        timeout: 30_000,
+        message: '失效轮未发生重渲染（探针读）'
+      })
+      .toBe(1);
+    // size 失效 → 未知态整文件全量回退读恰 1 条（respBytes == 新实长）
+    expect(
+      businessReads(fake.logsSince(markA)).filter((r) => r.path === 'sub/x.bin' && r.respBytes === 1.5 * MB)
+    ).toHaveLength(1);
+    await expect
+      .poll(
+        () => fake.logsSince(markA).filter((l) => l.pathname === '/api/tree' && l.path === '').length,
+        { timeout: 20_000, message: '树重建根列举未发生（帧未被消费防空门）' }
+      )
+      .toBeGreaterThanOrEqual(1);
+    expect(fake.logsSince(markA).filter((l) => l.pathname === '/api/tree' && l.path === 'sub')).toHaveLength(0);
+    expect(await statusEverSeen(page, /文件已变更/)).toBe(false);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+    // —— 相位 B（D8 修复核心）：第二次 changed（实体不变、树面 1.5MB）。失效态
+    //    （size === undefined）进回填队列 → 父目录回填新鲜 1.5MB → 增长提示恰一次
+    //    → rev++ 恰一次 → 已知 >1MB 流式窗读（无整文件重读、尾窗终点恰 1.5MB-1）
+    const markB = fake.mark();
+    fake.notifyChanged(['sub/x.bin']);
+    await expect
+      .poll(
+        () => fake.logsSince(markB).filter((l) => l.pathname === '/api/tree' && l.path === 'sub').length,
+        { timeout: 30_000, message: '失效态未进入回填通道（D8 统一回填面未生效）' }
+      )
+      .toBe(1);
+    await expect
+      .poll(() => statusEverSeen(page, /文件已变更：x\.bin/), {
+        timeout: 15_000,
+        message: '失效态回填检出增长未见「文件已变更」提示'
+      })
+      .toBe(true);
+    await expect
+      .poll(() => probeReads(fake.logsSince(markB), 'sub/x.bin').length, {
+        timeout: 30_000,
+        message: '回填轮未发生重渲染（探针读）'
+      })
+      .toBe(1);
+    // 读窗按新鲜 size 收口（尾窗终点恰 1.5MB-1），且无整文件重读（窗级增量语义）
+    await expect
+      .poll(() => maxRangeEndOf(fake.logsSince(markB), 'sub/x.bin'), {
+        timeout: 30_000,
+        message: '未按新鲜 size 取到尾窗（终点应 1.5MB-1）'
+      })
+      .toBe(1.5 * MB - 1);
+    expect(
+      businessReads(fake.logsSince(markB)).filter((r) => r.path === 'sub/x.bin' && r.respBytes === 1.5 * MB)
+    ).toHaveLength(0);
+    expect(fake.logsSince(markB).filter((l) => l.pathname === '/api/tree' && l.path === 'sub')).toHaveLength(1);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+    // —— 相位 C：第三次 changed（1.5MB → 2MB，已知 >1MB 走既有流式路径）：仍回填
+    //    增长（跨域后既有面零回归），提示由本帧新产生（历史在 B 提示消退后清空）
+    await waitNoticeGoneAndClearStatusHistory(page);
+    const markC = fake.mark();
+    fake.setFile('sub/x.bin', { bytes: makeFile(2 * MB, 1.5 * MB), treeSize: 2 * MB });
+    fake.notifyChanged(['sub/x.bin']);
+    await expect(hexStatus(page)).toContainText('2.0 MB', { timeout: 30_000 });
+    await expect(hexStatus(page)).not.toContainText('1.5 MB');
+    await expect
+      .poll(() => statusEverSeen(page, /文件已变更：x\.bin/), {
+        timeout: 15_000,
+        message: '2MB 跨越（已知 >1MB 路径）未见新增长提示'
+      })
+      .toBe(true);
+    await expect
+      .poll(() => probeReads(fake.logsSince(markC), 'sub/x.bin').length, {
+        timeout: 30_000,
+        message: '2MB 轮未发生重渲染（探针读）'
+      })
+      .toBe(1);
+    await expect
+      .poll(() => maxRangeEndOf(fake.logsSince(markC), 'sub/x.bin'), {
+        timeout: 30_000,
+        message: '2MB 轮未按新鲜 size 取到尾窗（终点应 2MB-1）'
+      })
+      .toBe(2 * MB - 1);
+    expect(fake.logsSince(markC).filter((l) => l.pathname === '/api/tree' && l.path === 'sub')).toHaveLength(1);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+    // —— 相位 D：第四次 changed（2MB → 512KB 缩回 <1MB）：回填照常（新鲜 < 旧，
+    //    不发增长提示）→ 写回后已知 ≤1MB → pumpFull 全量单窗读恰 1 条（bytes=0-524287）
+    await waitNoticeGoneAndClearStatusHistory(page);
+    const markD = fake.mark();
+    fake.setFile('sub/x.bin', { bytes: makeFile(512 * 1024, 512 * 1024), treeSize: 512 * 1024 });
+    fake.notifyChanged(['sub/x.bin']);
+    await expect(hexStatus(page)).toContainText('512.0 KB', { timeout: 30_000 });
+    await expect(hexStatus(page)).not.toContainText('2.0 MB');
+    await expect
+      .poll(
+        () => fake.logsSince(markD).filter((l) => l.pathname === '/api/tree' && l.path === 'sub').length,
+        { timeout: 30_000, message: '缩小轮未进入回填通道' }
+      )
+      .toBe(1);
+    await expect
+      .poll(
+        () =>
+          businessReads(fake.logsSince(markD)).some(
+            (r) => r.path === 'sub/x.bin' && r.range === 'bytes=0-524287' && r.respBytes === 512 * 1024
+          ),
+        { timeout: 30_000, message: '缩小轮未按新鲜 size 全量单窗读（bytes=0-524287）' }
+      )
+      .toBe(true);
+    expect(
+      businessReads(fake.logsSince(markD)).filter((r) => r.path === 'sub/x.bin'),
+      '已知 ≤1MB 轮只应有 pumpFull 一条业务读'
+    ).toHaveLength(1);
+    expect(await statusEverSeen(page, /文件已变更/)).toBe(false);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  } finally {
+    await fake.close();
+  }
+});
+
+// ---------------------------------------------------------------- STR-CROSS-02
+
+test('STR-CROSS-02: 失效态回填失败（父目录 tree 500）→ 回落即时 rev++ 仍未知态全量回退读，不发增长提示', async ({
+  page
+}) => {
+  test.setTimeout(240_000);
+  const fake = await startStrFakeServer();
+  try {
+    fake.setFile('sub/x.bin', { bytes: makeFile(900 * 1024, 900 * 1024), treeSize: 900 * 1024 });
+    await installStatusRecorder(page);
+    await waitAppMounted(page);
+    await connectFakeServer(page, fake);
+    await openTreeFiles(page, [{ dir: 'sub', file: 'x.bin' }]);
+    await expect(hexStatus(page)).toContainText('900.0 KB');
+    await waitHexSettled(page);
+    await waitSseReady(page, fake);
+
+    // 相位 A：900KB → 2MB changed（≤1MB 已知 → 失效域：即时 rev++ + size 置 undefined，
+    // 不进回填通道），产出失效态
+    const markA = fake.mark();
+    fake.setFile('sub/x.bin', { bytes: makeFile(2 * MB, 900 * 1024), treeSize: 2 * MB });
+    fake.notifyChanged(['sub/x.bin']);
+    await expect(hexStatus(page)).toContainText('2.0 MB', { timeout: 30_000 });
+    await expect
+      .poll(() => probeReads(fake.logsSince(markA), 'sub/x.bin').length, {
+        timeout: 30_000,
+        message: '失效轮未发生重渲染（探针读）'
+      })
+      .toBe(1);
+    expect(fake.logsSince(markA).filter((l) => l.pathname === '/api/tree' && l.path === 'sub')).toHaveLength(0);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+    // 相位 B（D8 统一回填的失败回落腿）：父目录 tree 布防 500 → changed → 回填通道
+    // 发起恰一次且失败 → 回落即时 rev++（恰一轮重渲染）→ size 仍失效 → 未知态整文件
+    // 全量回退读；无增长提示、无错误卡
+    fake.armTreeFailure('sub', 500);
+    const markB = fake.mark();
+    fake.notifyChanged(['sub/x.bin']);
+    await expect
+      .poll(
+        () =>
+          fake.logsSince(markB).filter((l) => l.pathname === '/api/tree' && l.path === 'sub' && l.status === 500)
+            .length,
+        { timeout: 30_000, message: '失效态未发起回填通道（D8 统一回填面未生效）' }
+      )
+      .toBe(1);
+    await expect
+      .poll(() => probeReads(fake.logsSince(markB), 'sub/x.bin').length, {
+        timeout: 30_000,
+        message: '回填失败回落未即时重渲染（探针读）'
+      })
+      .toBe(1);
+    expect(
+      businessReads(fake.logsSince(markB)).filter((r) => r.path === 'sub/x.bin' && r.respBytes === 2 * MB)
+    ).toHaveLength(1);
+    expect(fake.logsSince(markB).filter((l) => l.pathname === '/api/tree' && l.path === 'sub')).toHaveLength(1);
+    expect(fake.logsSince(markB).filter((l) => l.pathname === '/api/tree' && l.path === 'sub' && l.status === 200))
+      .toHaveLength(0);
+    expect(await statusEverSeen(page, /二进制/)).toBe(true);
+    expect(await statusEverSeen(page, /文件已变更/)).toBe(false);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  } finally {
+    await fake.close();
+  }
+});
+
+// ---------------------------------------------------------------- STR-CROSS-03
+
+test('STR-CROSS-03: 失效态回填拿到「新鲜条目缺 size」→ 不写回、即时 rev++ 仍未知态全量回退读，不发增长提示', async ({
+  page
+}) => {
+  test.setTimeout(240_000);
+  const fake = await startStrFakeServer();
+  try {
+    fake.setFile('sub/x.bin', { bytes: makeFile(900 * 1024, 900 * 1024), treeSize: 900 * 1024 });
+    await installStatusRecorder(page);
+    await waitAppMounted(page);
+    await connectFakeServer(page, fake);
+    await openTreeFiles(page, [{ dir: 'sub', file: 'x.bin' }]);
+    await expect(hexStatus(page)).toContainText('900.0 KB');
+    await waitHexSettled(page);
+    await waitSseReady(page, fake);
+
+    // 相位 A：900KB → 2MB changed（≤1MB 已知 → 失效域），产出失效态
+    const markA = fake.mark();
+    fake.setFile('sub/x.bin', { bytes: makeFile(2 * MB, 900 * 1024), treeSize: 2 * MB });
+    fake.notifyChanged(['sub/x.bin']);
+    await expect(hexStatus(page)).toContainText('2.0 MB', { timeout: 30_000 });
+    await expect
+      .poll(() => probeReads(fake.logsSince(markA), 'sub/x.bin').length, {
+        timeout: 30_000,
+        message: '失效轮未发生重渲染（探针读）'
+      })
+      .toBe(1);
+    expect(fake.logsSince(markA).filter((l) => l.pathname === '/api/tree' && l.path === 'sub')).toHaveLength(0);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+    // 相位 B（D8 统一回填的条目缺 size 回落腿）：树面条目改省略 size → changed →
+    // 回填通道发起（200）但新鲜条目无 size 键 → 不写回、即时 rev++ → 仍未知态整文件
+    // 全量回退读（无已知 size 的窗读形态）；无增长提示
+    fake.setFile('sub/x.bin', { treeSize: 'omit' });
+    const markB = fake.mark();
+    fake.notifyChanged(['sub/x.bin']);
+    await expect
+      .poll(
+        () =>
+          fake.logsSince(markB).filter((l) => l.pathname === '/api/tree' && l.path === 'sub' && l.status === 200)
+            .length,
+        { timeout: 30_000, message: '失效态未发起回填通道（D8 统一回填面未生效）' }
+      )
+      .toBe(1);
+    // 证「缺 size」前提：回填拿到的 200 响应体里 x.bin 条目无 size 键（STR-BACKFILL-02
+    // 同款判据——排除「写了但没生效」这一错误通过原因）
+    const treeHits = fake.logsSince(markB).filter((l) => l.pathname === '/api/tree' && l.path === 'sub');
+    const treeBody = JSON.parse(treeHits[treeHits.length - 1]?.respText ?? '{}') as {
+      entries: Array<{ name: string; kind: string; size?: number }>;
+    };
+    const entry = treeBody.entries.find((e) => e.name === 'x.bin');
+    expect(entry).toBeDefined();
+    expect(entry).not.toHaveProperty('size');
+    await expect
+      .poll(() => probeReads(fake.logsSince(markB), 'sub/x.bin').length, {
+        timeout: 30_000,
+        message: '缺 size 回落未即时重渲染（探针读）'
+      })
+      .toBe(1);
+    expect(
+      businessReads(fake.logsSince(markB)).filter((r) => r.path === 'sub/x.bin' && r.respBytes === 2 * MB)
+    ).toHaveLength(1);
+    // 未写回 → 已知 size 的窗读形态不出现：尾窗终点恰 2MB-1 的读缺席（未知态全量
+    // 回退读的 Range 终点为无界 MAX_SAFE_INTEGER，不能以「终点 < 2MB-1」判别）
+    expect(
+      businessReads(fake.logsSince(markB)).some((r) => r.path === 'sub/x.bin' && rangeEnd(r) === 2 * MB - 1),
+      'size 仍失效却出现已知 size 尾窗读（终点 2MB-1）——写回守卫失效'
+    ).toBe(false);
+    expect(fake.logsSince(markB).filter((l) => l.pathname === '/api/tree' && l.path === 'sub')).toHaveLength(1);
+    expect(await statusEverSeen(page, /二进制/)).toBe(true);
+    expect(await statusEverSeen(page, /文件已变更/)).toBe(false);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  } finally {
+    await fake.close();
+  }
+});
+
+// ---------------------------------------------------------------- STR-DIRECT-01
+
+/**
+ * 直连 S3 挂载 mock 装置（STR-DIRECT-01 专用，域内自备副本——跨 spec 不得 import，
+ * b-mounts-direct-stores.spec.ts 同因同形态）：browser 级 route 拦截 ListObjectsV2
+ * XML + 对象 GET（按端口匹配，virtual-host/path-style 两基址形态都收）。
+ */
+interface DirectS3Mock {
+  /** 对象 GET 分发：请求路径尾段 → 实体 */
+  files: Record<string, string>;
+  /** ListObjectsV2 XML（可变——场景内换树面 size） */
+  listXml: string;
+  /** list 请求 URL 采集（不含 OPTIONS 预检） */
+  listUrls: string[];
+  /** 对象 GET Range 头采集（'' = 未带 Range），与 getUrls 同序 */
+  getUrls: string[];
+  rangeLog: string[];
+}
+
+/** 直连 mock 的 CORS 响应头（SigV4 带 authorization/x-amz-* 头 → 触发预检） */
+const DIRECT_CORS: Record<string, string> = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization,content-type,depth,x-amz-content-sha256,x-amz-date,range',
+  'access-control-allow-methods': 'GET,POST,DELETE,PROPFIND,OPTIONS',
+  'access-control-expose-headers': 'content-range,content-length,etag'
+};
+
+async function mockDirectS3(page: Page, port: number, mock: DirectS3Mock): Promise<void> {
+  await page.route(
+    (url) => url.port === String(port),
+    (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') {
+        return void route.fulfill({ status: 200, headers: DIRECT_CORS, body: '' });
+      }
+      const url = req.url();
+      if (url.includes('list-type=2')) {
+        mock.listUrls.push(url);
+        return void route.fulfill({
+          status: 200,
+          headers: { ...DIRECT_CORS, 'content-type': 'application/xml' },
+          body: mock.listXml
+        });
+      }
+      mock.getUrls.push(url);
+      mock.rangeLog.push(req.headers()['range'] ?? '');
+      const path = new URL(url).pathname;
+      for (const [key, body] of Object.entries(mock.files)) {
+        if (path.endsWith(`/${key}`)) {
+          return void route.fulfill({ status: 200, headers: DIRECT_CORS, body });
+        }
+      }
+      return void route.fulfill({ status: 404, headers: DIRECT_CORS, body: 'not found' });
+    }
+  );
+}
+
+/** 单文件 ListObjectsV2 XML（顶层条目 + 指定 size——size 与实体字节数须一致） */
+function directS3ListXml(key: string, size: number): string {
+  return (
+    '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' +
+    `<Contents><Key>${key}</Key><Size>${size}</Size></Contents>` +
+    '</ListBucketResult>'
+  );
+}
+
+/** 直连对象 GET 的业务读（URL, Range）对——剥离 git 可用性探测（'.git' 形态两读） */
+function directObjectGets(
+  mock: DirectS3Mock
+): Array<{ url: string; range: string }> {
+  return mock.getUrls
+    .map((url, i) => ({ url, range: mock.rangeLog[i] ?? '' }))
+    .filter((p) => {
+      const p2 = new URL(p.url).pathname;
+      return !p2.endsWith('/.git') && !p2.includes('/.git/');
+    });
+}
+
+test('STR-DIRECT-01: direct S3 挂载 watch 调用点语义锚——无 SSE 通道/无未捕获错误，手动刷新可用，失效后经父目录回填新鲜 size（含增长提示）', async ({
+  page
+}) => {
+  // 产品现状口径（语义锚，非缺陷回归）：direct 挂载 store 的 watch 契约为立即
+  // onError（DirectStore.watch 恒不支持变更推送），openFlow.svelte.ts:261
+  // createDirectMountStore 的接线只 console.warn——不置 watchHealth 全局降级旗标
+  // （「自动刷新不可用」是 remote watch-error 专属）、无任何 SSE/EventSource 通道；
+  // 手动刷新「刷新当前文件」走 refreshPaths 与 remote 同语义。D8 统一回填对 direct
+  // 来源同样成立：size 失效后的手动刷新经父目录 listChildren 回填新鲜 size（S3
+  // ListObjectsV2 即其树面），检出增长发「文件已变更」提示。S3 为 direct 类代表
+  // （createDirectMountStore 是 S3/DAV/Github/Gitlab 四支共用的单点 watch 接线）。
+  test.setTimeout(120_000);
+  const pageErrors: Error[] = [];
+  page.on('pageerror', (e) => pageErrors.push(e));
+  // EventSource 构造录制器：直连来源不得建任何 SSE 通道（比 fetch 录制更准——
+  // EventSource 不走 fetch，天然不受应用其它请求污染）
+  await page.addInitScript(() => {
+    const w = window as unknown as { __vvEventSourceUrls: string[] };
+    w.__vvEventSourceUrls = [];
+    const Orig = window.EventSource;
+    window.EventSource = class extends Orig {
+      constructor(url: string | URL, cfg?: EventSourceInit) {
+        w.__vvEventSourceUrls.push(String(url));
+        super(url, cfg);
+      }
+    };
+  });
+  await installStatusRecorder(page);
+  const mock: DirectS3Mock = {
+    listXml: directS3ListXml('d.bin', 2048),
+    files: { 'd.bin': 'A'.repeat(2048) },
+    listUrls: [],
+    getUrls: [],
+    rangeLog: []
+  };
+  await mockDirectS3(page, 9156, mock);
+  await waitAppMounted(page);
+
+  // 建直连挂载（prefix 留空——文件在桶根，父目录 = ''，回填列表与根重建同参但可数）
+  await openMenu(page);
+  await page.locator('button[aria-label="目录管理"]').click();
+  await expect(page.locator('.vv-mounts-manager')).toBeVisible();
+  await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+  await page.locator('#vv-mm-backend').selectOption('s3');
+  await page.locator('#vv-mm-label').fill('锚桶');
+  await page.locator('#vv-mm-endpoint').fill('http://127.0.0.1:9156');
+  await page.locator('#vv-mm-bucket').fill('bkt');
+  await page.locator('#vv-mm-username').fill('AK');
+  await page.locator('#vv-mm-secret').fill('SK');
+  await page.locator('.vv-mm-form').getByRole('button', { name: '保存' }).click();
+  await expect(page.locator('.vv-mm-form')).toHaveCount(0);
+  await page.locator('.vv-mm-item', { hasText: '锚桶' }).getByRole('button', { name: '打开', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
+  const drawer = await openDrawerIfNarrow(page);
+  await expect(treeRow(page, 'd.bin')).toBeVisible({ timeout: 20_000 });
+  await treeRow(page, 'd.bin').click();
+  await closeDrawerIfOpened(page, drawer);
+  await expect(tabNamed(page, 'd.bin')).toBeVisible({ timeout: 20_000 });
+  // 打开态：size 快照已知 2048（树面 Size 列透传）→ 已知 ≤1MB pumpFull 单窗读
+  await expect(hexStatus(page)).toContainText('2.0 KB', { timeout: 20_000 });
+  expect(
+    directObjectGets(mock).some((g) => g.range === 'bytes=0-2047'),
+    '打开轮未按已知 size 全量单窗读（bytes=0-2047）'
+  ).toBe(true);
+  // 直连来源语义锚①：per-source「此源不支持变更推送」在场（watch 不支持的产品现状），
+  // 且全局降级旗标「自动刷新不可用」不得出现（direct onError 不置全局旗标）
+  expect(await statusEverSeen(page, /此源不支持变更推送/)).toBe(true);
+  expect(await statusEverSeen(page, /自动刷新不可用/)).toBe(false);
+
+  // 相位 1：实体 2048 → 3072、树面同步 → 手动刷新。已知 ≤1MB → 失效域（即时 rev++，
+  // 不进回填通道：list 请求恰 +1 = 根重建），未知态重渲染按实长上屏 3.0 KB，无提示
+  mock.files['d.bin'] = 'B'.repeat(3072);
+  mock.listXml = directS3ListXml('d.bin', 3072);
+  const listsBefore1 = mock.listUrls.length;
+  await openMenu(page);
+  await page.locator('.vv-tbmenu-pop').getByRole('button', { name: '刷新当前文件' }).click();
+  await expect(hexStatus(page)).toContainText('3.0 KB', { timeout: 30_000 });
+  await expect(hexStatus(page)).not.toContainText('2.0 KB');
+  await expect
+    .poll(() => mock.listUrls.length - listsBefore1, {
+      timeout: 30_000,
+      message: '失效轮 list 请求数异常（≤1MB 已知应只根重建 +1）'
+    })
+    .toBe(1);
+  expect(await statusEverSeen(page, /文件已变更/)).toBe(false);
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+  // 相位 2（D8 统一回填对 direct 来源的成立面）：再次手动刷新（实体/树面不变）。
+  // 失效态进回填队列 → 父目录 listChildren（S3 ListObjectsV2）拉新鲜 3072 → 写回 +
+  // 增长提示恰一次 → rev++ 恰一轮 → 已知 ≤1MB 全量读；list 请求 +2 = 根重建 +1 与
+  // 回填 +1（失效后回填通道重新接通的判别点）
+  const listsBefore2 = mock.listUrls.length;
+  const getsBefore2 = directObjectGets(mock).length;
+  await openMenu(page);
+  await page.locator('.vv-tbmenu-pop').getByRole('button', { name: '刷新当前文件' }).click();
+  await expect
+    .poll(() => mock.listUrls.length - listsBefore2, {
+      timeout: 30_000,
+      message: '失效态手动刷新未发起回填列表（list 应 +2：根重建 + 回填）'
+    })
+    .toBe(2);
+  // 已知 size 读形态判别：S3 直连首次 200 后即 Range 防线降级（directS3.ts rangeOk
+  // 在「带 Range 请求收 200」时置 false——打开轮的 pumpFull bytes=0-2047 已触发），
+  // 此后已知 size 走 readFullOnce 的**无 Range 整对象 GET**；相位 1 的未知态两读
+  // （探针 bytes=0-8191 与全量回退 bytes=0-MAX_SAFE_INTEGER）都带 Range，故相位 2
+  // 窗口内的无 Range GET 唯一对应「按回填后已知 size 的全量读」（git 探测已剥离）
+  await expect
+    .poll(
+      () => directObjectGets(mock).slice(getsBefore2).some((g) => g.range === ''),
+      { timeout: 30_000, message: '回填后未出现已知 size 的无 Range 全量读（Range 降级通道）' }
+    )
+    .toBe(true);
+  await expect
+    .poll(() => statusEverSeen(page, /文件已变更：d\.bin/), {
+      timeout: 15_000,
+      message: 'direct 回填检出增长未见「文件已变更」提示'
+    })
+    .toBe(true);
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+  // 直连来源语义锚②③：全程零 EventSource（无 SSE 通道）、零未捕获页错误
+  expect(await page.evaluate(() => (window as unknown as { __vvEventSourceUrls: string[] }).__vvEventSourceUrls))
+    .toEqual([]);
+  expect(pageErrors, '直连挂载全程出现未捕获页错误').toEqual([]);
+  expect(await statusEverSeen(page, /自动刷新不可用/)).toBe(false);
+});
+
