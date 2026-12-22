@@ -877,3 +877,138 @@ test('ENG-CP-01：服务端未宣告 compute 能力 → 能力门先于策略门
     await fake.close();
   }
 });
+
+// ---------------------------------------------------------------- ENG-INJ-01/02
+// C-B6 补锚（2026-12-23 残余收口批）：**真实**注入嵌入高亮——矩阵 C-B6 残余
+// 「真实嵌入高亮如 html 内 js/css、markdown 围栏注入无 e2e」。既有 GRF-04/08 只
+// mock injections.scm 的缺失面（查询资产加载机制），ENG-AL-01 只锚清单别名；
+// 本组在真实盘面（html/markdown 语法 + 注入查询 + 内嵌语言 wasm 全在场）打开
+// 载体文件，断言内嵌区域的捕获类来自**子语法**的查询（html 基础查询与 markdown
+// 主语法查询都不产 @keyword.function / @variable.other.member 形态捕获——类名
+// 即注入归属的直接判据）。本地注入通道（ENG-SP-01 同款，无服务端 path），
+// 裁决恒本地 tree-sitter。markdown 围栏腿按 manifest 条目存在性门控（CI 11 语
+// 盘面无 markdown → 整例跳过，TSS-03 同款口径；本地全量 296 语在跑）。
+
+/** 经状态栏「打开方式」切「代码/文本」渲染器（html/md 默认渲染器不是 code——
+ * b-real-tree-sitter.spec.ts switchHtmlToCodeRenderer 同款装置的本文件自备副本） */
+async function switchToCodeRenderer(page: Page): Promise<void> {
+  const openwith = page.locator('.vv-status-openwith');
+  await expect(openwith).toBeVisible({ timeout: 20_000 });
+  await openwith.click();
+  const picker = page.locator('.vv-status-picker');
+  await expect(picker).toBeVisible();
+  await picker.getByRole('menuitem', { name: '代码/文本' }).click();
+  await expect(picker).toHaveCount(0);
+}
+
+test('ENG-INJ-01：html 内嵌 <script>/<style> 真实注入——内嵌 js/css 各归其子语法捕获（C-B6）', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  await waitAppMounted(page);
+  const html = [
+    '<!DOCTYPE html>',
+    '<html>',
+    '<head>',
+    '  <style>',
+    '    body { color: crimson; background: ivory; }',
+    '  </style>',
+    '</head>',
+    '<body>',
+    '  <p>injection demo</p>',
+    '  <script>',
+    '    function greet(name) {',
+    '      return "hello " + name;',
+    '    }',
+    '    greet("injection");',
+    '  </script>',
+    '</body>',
+    '</html>',
+    ''
+  ].join('\n');
+  await openDirText(page, 'enginj', 'inj-embed.html', html);
+  await openFile(page, 'inj-embed.html');
+  await switchToCodeRenderer(page);
+  await expect(page.locator('.vv-tab.active', { hasText: 'inj-embed.html' })).toBeVisible({
+    timeout: 20_000
+  });
+  await expect(page.locator('.vv-code-pre')).toContainText('function greet', {
+    timeout: 30_000
+  });
+  await expect(page.locator('.vv-statusbar')).toContainText('高亮: tree-sitter', {
+    timeout: 30_000
+  });
+  await expect(page.locator('.vv-statusbar')).toContainText('语言: html', { timeout: 30_000 });
+
+  // 内嵌 js 面：`function` 的 keyword 捕获来自 javascript 子语法（html 基础查询
+  // 不产该捕获——注入归属判据）；内嵌 css 面：选择器 tag 捕获与值 constant 来自
+  // css 子语法（2026-12-23 页内探针实证：css 查询的属性名捕获实际呈 ts-variable
+  // ——`:36` 的条件 @variable 模式覆盖 `:33` 的 @variable.other.member；类名即
+  // 注入归属判据，html 基础查询对 style raw_text 无任何捕获）
+  const fnLine = page.locator('.vv-code-line', { hasText: 'function greet' });
+  await expect(fnLine.locator('span[class*="ts-keyword"]').first()).toBeVisible({
+    timeout: 20_000
+  });
+  const cssLine = page.locator('.vv-code-line', { hasText: 'color: crimson' });
+  await expect(cssLine.locator('span[class*="ts-tag"]').first()).toBeVisible({
+    timeout: 20_000
+  });
+  await expect(
+    cssLine.locator('span[class*="ts-constant"]').first(),
+    'css 值（crimson）的 constant 捕获来自 css 子语法'
+  ).toBeVisible();
+  await expect(page.locator('.vv-code-pre span[class^="hljs-"]')).toHaveCount(0);
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+});
+
+test('ENG-INJ-02：markdown 围栏注入真实高亮——fenced block 按信息串装配子语法（C-B6；CI 11 语盘面无 markdown 整例跳过）', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  await waitAppMounted(page);
+  const manifest = await page.request.get('/grammars/manifest.json');
+  expect(manifest.ok(), '同源 /grammars/manifest.json 应 200').toBeTruthy();
+  const table = ((await manifest.json()) as { grammars?: Record<string, unknown> }).grammars ?? {};
+  if (table.markdown === undefined) {
+    test.skip(true, '当前盘面 manifest 无 markdown grammar（CI 11 语集）→ 围栏注入腿整例跳过');
+  }
+  const md = [
+    '# 注入演示',
+    '',
+    '```javascript',
+    'function fenceGreet(name) {',
+    '  return "hi " + name;',
+    '}',
+    '```',
+    '',
+    '正文段落。',
+    ''
+  ].join('\n');
+  await openDirText(page, 'enginj', 'inj-fence.md', md);
+  await openFile(page, 'inj-fence.md');
+  await switchToCodeRenderer(page);
+  await expect(page.locator('.vv-tab.active', { hasText: 'inj-fence.md' })).toBeVisible({
+    timeout: 20_000
+  });
+  await expect(page.locator('.vv-code-pre')).toContainText('function fenceGreet', {
+    timeout: 30_000
+  });
+  await expect(page.locator('.vv-statusbar')).toContainText('高亮: tree-sitter', {
+    timeout: 30_000
+  });
+  await expect(page.locator('.vv-statusbar')).toContainText('语言: markdown', {
+    timeout: 30_000
+  });
+
+  // 围栏内容面：`function` 的 keyword 捕获来自 javascript 子语法（markdown 主语法
+  // 查询不产该捕获——injection.language 信息串装配的归属判据）
+  const fenceLine = page.locator('.vv-code-line', { hasText: 'function fenceGreet' });
+  await expect(fenceLine.locator('span[class*="ts-keyword"]').first()).toBeVisible({
+    timeout: 20_000
+  });
+  // 围栏外的 md 主语法仍由 markdown 查询着色（ATX 标题捕获——markdown highlights）
+  const h1 = page.locator('.vv-code-line', { hasText: '注入演示' });
+  await expect(h1.locator('span[class^="ts-"]').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.vv-code-pre span[class^="hljs-"]')).toHaveCount(0);
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+});
