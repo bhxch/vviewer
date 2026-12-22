@@ -17,6 +17,8 @@ import { goodPng } from './png-fixture';
  * - MEDIA-07 6 页 PDF 翻页页码随动 + 200% 缩放 + canvas 懒渲染
  * - MEDIA-11 / BUG-14 截断 mp4/pdf 统一错误卡片（含重试/降级按钮）+ 不阻塞其他 tab
  * - MEDIA-12 伪 docx（非 OOXML 字节）→ errors.doc.docx-not-ooxml 错误卡（zh 逐字节）
+ * - MEDIA-13 属性面板媒体元数据（D10 B-12）：图片尺寸行、音频/视频时长行、
+ *   切 tab 清空、文本/二进制无这些行、零 pageerror
  * 通道同 m4：页面内构造 File 经 __vvOpenDirImpl 注入（纯前端本地 store）。
  * Reconnect 计数不作断言（场景文档 §4.4 第 4 条仲裁备注）。
  *
@@ -569,4 +571,99 @@ test('MEDIA-12：伪 docx（非 OOXML 字节）→ errors.doc.docx-not-ooxml 错
   expect(detailText).toContain('缺少 OOXML（ZIP）签名');
   // 负断言：不得回落裸码（码面经 setCodedErrorText 缝求值为目录译文）
   expect(detailText).not.toContain('doc.docx-not-ooxml');
+});
+
+/** ≤600px 断点右栏（MetaPanel）收进抽屉（b-app-shell-sources 同款）：返回是否
+ * 执行了打开——用例末尾据此关回，避免抽屉叠在左抽屉/内容区上干扰后续操作 */
+async function openRightIfNarrow(page: Page): Promise<boolean> {
+  const narrow = await page.evaluate(() => window.innerWidth <= 600);
+  if (!narrow) return false;
+  await page.locator('.vv-right-toggle').click();
+  return true;
+}
+
+/**
+ * MEDIA-13（D10 B-12）：属性面板媒体元数据行。
+ * 产品面：image 实例 decode 后 getMeta 带 width/height；av 实例 loadedmetadata 后
+ * 带 duration（音频）/width/height/duration（视频）；ViewerPane 250ms 轮询经快照键
+ * 扩展字段上行 metaStore，MetaPanel 渲染「尺寸 W×H」「时长」行（zh 目录值）。
+ * 夹具全程序化/仓库既有件（无新增外部二进制）：goodPng(320,200) 真 PNG、
+ * makeWavBytes(2) 2s WAV（音频 mm:ss 档）、samples/m4/sample.mp4（64×64、0.16s，
+ * 仓库既有件——视频维度行 + 亚秒档；程序化 WebM 不可得，复用域内既有 mp4）。
+ * 断言面：PNG 尺寸 320 × 200；文本/二进制（hex 无 getMeta 实例）无这些行（含切
+ * tab 清空）；WAV 时长 0:02、无尺寸行；mp4 尺寸 64 × 64 + 亚秒时长档（「秒」）；
+ * reload 零 pageerror（会话恢复面不在本场景断言范围）。
+ */
+test('MEDIA-13：属性面板媒体元数据——图片尺寸行、音视频时长行、切 tab 清空、文本/二进制无行', async ({
+  page
+}) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  // pageerror 探针先于 goto（应用启动即可能抛）
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+  const mp4 = new Uint8Array(readFileSync(`${repoRoot}/samples/m4/sample.mp4`));
+  await page.goto('/');
+  await openDir(page, [
+    { name: 'dims.png', type: 'image/png', bytes: goodPng(320, 200) },
+    { name: 'tone2s.wav', type: 'audio/wav', bytes: makeWavBytes(2) },
+    { name: 'note.txt', type: 'text/plain', bytes: new TextEncoder().encode('plain text\n') },
+    { name: 'blob.bin', type: 'application/octet-stream', bytes: new Uint8Array([0x00, 0xff, 0x10, 0x7f]) },
+    { name: 'clip.mp4', type: 'video/mp4', bytes: mp4 }
+  ]);
+
+  // ① PNG：尺寸行 320 × 200（decode 后轮询上行）；无时长行
+  await openFile(page, 'dims.png');
+  await expect(page.locator('.vv-image img')).toBeVisible();
+  let rightOpened = await openRightIfNarrow(page);
+  const dimsRow = page.locator('.meta-row', { hasText: '尺寸' });
+  await expect(dimsRow).toContainText('320 × 200', { timeout: 15_000 });
+  await expect(page.locator('.meta-row', { hasText: '时长' })).toHaveCount(0);
+  if (rightOpened) await page.locator('.vv-right-toggle').click();
+
+  // ② 切文本 tab：尺寸/时长行清空（setFileMeta 整表清空语义——切 tab 不残留媒体行）
+  await openFile(page, 'note.txt');
+  rightOpened = await openRightIfNarrow(page);
+  await expect(page.locator('.meta-row', { hasText: '尺寸' })).toHaveCount(0);
+  await expect(page.locator('.meta-row', { hasText: '时长' })).toHaveCount(0);
+  await expect(page.locator('.meta-name')).toHaveText('note.txt'); // 面板在场防空断言
+  if (rightOpened) await page.locator('.vv-right-toggle').click();
+
+  // ③ 二进制（hex 实例无 getMeta）：同样无尺寸/时长行
+  await openFile(page, 'blob.bin');
+  rightOpened = await openRightIfNarrow(page);
+  await expect(page.locator('.vv-hex').first()).toBeVisible();
+  await expect(page.locator('.meta-row', { hasText: '尺寸' })).toHaveCount(0);
+  await expect(page.locator('.meta-row', { hasText: '时长' })).toHaveCount(0);
+  await expect(page.locator('.meta-name')).toHaveText('blob.bin');
+  if (rightOpened) await page.locator('.vv-right-toggle').click();
+
+  // ④ WAV 音频：时长行 0:02（mm:ss 档）；无尺寸行
+  await openFile(page, 'tone2s.wav');
+  await expect(page.locator('audio.vv-av')).toHaveCount(1);
+  rightOpened = await openRightIfNarrow(page);
+  const durRow = page.locator('.meta-row', { hasText: '时长' });
+  await expect(durRow).toContainText('0:02', { timeout: 15_000 });
+  await expect(page.locator('.meta-row', { hasText: '尺寸' })).toHaveCount(0);
+  if (rightOpened) await page.locator('.vv-right-toggle').click();
+
+  // ⑤ mp4 视频：尺寸行 64 × 64 + 亚秒时长档（0.16s → zh「0.2 秒」形态含「秒」）
+  await openFile(page, 'clip.mp4');
+  await expect(page.locator('.vv-artplayer .art-video-player')).toBeVisible({ timeout: 20_000 });
+  rightOpened = await openRightIfNarrow(page);
+  const vDimsRow = page.locator('.meta-row', { hasText: '尺寸' });
+  await expect(vDimsRow).toContainText('64 × 64', { timeout: 15_000 });
+  await expect(page.locator('.meta-row', { hasText: '时长' })).toContainText('秒', { timeout: 15_000 });
+  if (rightOpened) await page.locator('.vv-right-toggle').click();
+
+  // ⑥ 回切文本 tab：媒体行再次清空（属性面板只随当前 tab 实例变化）
+  await openFile(page, 'note.txt');
+  rightOpened = await openRightIfNarrow(page);
+  await expect(page.locator('.meta-row', { hasText: '尺寸' })).toHaveCount(0);
+  await expect(page.locator('.meta-row', { hasText: '时长' })).toHaveCount(0);
+  if (rightOpened) await page.locator('.vv-right-toggle').click();
+
+  // ⑦ reload 零 pageerror（会话恢复的 store.read 失败面属既有降级卡，不算崩溃）
+  await page.reload();
+  await page.waitForTimeout(1_000);
+  expect(pageErrors, '全程零未捕获异常').toEqual([]);
 });

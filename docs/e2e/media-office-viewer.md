@@ -71,6 +71,30 @@
 - `.docx` 扩展名经文件名字段参与路由（`detect` 的 `extractExtension`），字节内容只决定 ZIP 签名嗅探与 OOXML 预检。
 - 错误卡 DOM 面：`.vv-error-card` / `.vv-error-detail`（`packages/vviewer-core/src/dispatch/errorRenderer.ts:136-176` 的 `buildErrorCard` / `showErrorCard`）。
 
+### 2.2 续编：MEDIA-13（2026-12-22 残余收口批，D10 B-12「媒体元数据扩展」）
+
+> 续编点：spec `docs/superpowers/specs/2026-12-22-residuals-closure-design.md` §6.1 D10——渲染实例
+> `getMeta()` 在既有 `{size, encoding}` 上扩展可选 `width/height/duration`（仅有限正数时暴露）：
+> image 在 decode 落定/load 后记录 `naturalWidth/naturalHeight`；av 音频分支 `loadedmetadata` 记
+> `duration`，视频分支（ArtPlayer `art.video`，HLS/MSE 挂同一元素）记 `videoWidth/Height/duration`。
+> `ViewerPane` 既有 250ms 轮询经快照键扩展字段（`w:h:d`）上行 `metaStore`（新增同名字段，null =
+> 无数据），`MetaPanel` 增「尺寸 W×H」「时长」行（zh/en 目录键同集：`viewer.meta.dimensions*` /
+> `viewer.meta.duration*`；时长 ≥1s 为 m:ss 通式、满 1h 进 h:mm:ss，<1s 走亚秒目录档
+> zh「0.2 秒」/ en「0.2 s」）。现状脚本：`apps/web/e2e/b-media-office-viewer.spec.ts` 续编（同
+> §2.1 用户裁决：破例续进既有 spec 文件）。
+
+| 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
+| --- | --- | --- | --- | --- |
+| MEDIA-13 | 页面注入本地目录（`__vvOpenDirImpl`）：`goodPng(320,200)` 真 PNG `dims.png`、程序化 2s WAV `tone2s.wav`、明文 `note.txt`、4 字节二进制 `blob.bin`、仓库既有 `samples/m4/sample.mp4`（64×64、0.16s，ffprobe 验证） | ① 打开 PNG，读属性面板「尺寸」行；② 切文本 tab 再读属性面板；③ 打开二进制（hex）再读；④ 打开 WAV，读「时长」行并查「尺寸」行缺席；⑤ 打开 mp4，读「尺寸」「时长」两行；⑥ 回切文本 tab 再读；⑦ reload 后查 pageerror | ① 尺寸行 `320 × 200`、无时长行；②③ 尺寸/时长行均不存在（面板仍在场——setFileMeta 整表清空语义，切 tab/无 getMeta 实例不残留媒体行）；④ 时长行 `0:02`（mm:ss 档）、无尺寸行；⑤ 尺寸行 `64 × 64`、时长行走亚秒档（值含「秒」）；⑥ 媒体行再次清空；⑦ 全程零 pageerror | —（新增覆盖：coverage-matrix B-12 gap→covered） |
+
+夹具构造与注意：
+
+- **无新增外部二进制入库**：PNG 经 `apps/web/e2e/png-fixture.ts` 的 `goodPng(w,h)` 程序化生成（签名+IHDR+IDAT+IEND 全链合法）；WAV 经用例内 `makeWavBytes(2)` 程序化合成（44 字节头 + 16-bit PCM 样本，浏览器原生可解码）；视频腿**复用仓库既有** `samples/m4/sample.mp4`（MEDIA-03/11 同源件，本批不新造视频夹具——程序化 WebM 不可得且不得提交浏览器不可解码的伪视频字节）。
+- **时长显示口径**：`Math.floor` 取整（0.16s 不四舍五入进位），亚秒值无 mm:ss 形态（恒 `0:00` 失去信息）故走亚秒目录档；WAV 2s 由头部字节率整数运算得出（data 32000B / 16000B·s⁻¹），断言 `0:02` 稳定。
+- **字幕/音轨为登记残余**：`getMeta` 仅覆盖尺寸/时长（浏览器解码层可得面）；字幕轨/音轨枚举（`videoTracks`/`audioTracks`/`TextTrack` 容器解析）不在本批产品面内，残余登记见 `docs/e2e/coverage-matrix.md` §4.3。
+- **右栏抽屉适配**：≤600px 断点属性面板收进右侧抽屉（`.vv-right-toggle`），场景步骤经 `openRightIfNarrow` 适配双 project（桌面 chromium / 移动 375px）。
+- **顺带产品修复（2026-12-22，`20be3eb1`）**：本场景 mobile 首跑暴露既有叠层缺陷——ArtPlayer 容器 `.art-video-player` 不建 stacking context，其内部高 z 层（`.art-mask` 50 内含 `pointer-events:auto` 的 80×80 中央播放态图标、`.art-bottom` 60）直接参与根层、压过抽屉 z 20（该值仅针对 `.art-video` z 10 落设），mobile 开抽屉后的树行点击被播放态图标拦截。修复：`.vv-artplayer` 补 `position:relative + z-index:0` 收敛内部层（`apps/web/src/app.css`），内部层间次序与原生全屏不受影响。
+
 ## 3. 关联缺陷的验收行为
 
 以下 2 条均为报告 §5 中 verified 状态的缺陷。「缺陷现状」为报告证据摘要；「修复后应有行为」作为回归验收依据，仅由报告的期望字段与实测通过部分推导。

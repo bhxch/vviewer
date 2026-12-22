@@ -40,6 +40,25 @@
     tabStore.setRendererOverride(tab.id, id === '' ? null : id);
   }
 
+  // ---------- 媒体时长行（D10 B-12）：fileMeta.duration 秒 → 显示串 ----------
+  // ≥1s 取整 m:ss（满 1h 进 h:mm:ss，mm:ss 通式的超时进位）；<1s 走目录秒档
+  // （zh「0.2 秒」/ en「0.2 s」——亚秒值无 mm:ss 形态，恒为 0:00 失去信息）。
+
+  /** 秒 → `h:mm:ss` / `m:ss`（向下取整：0.16s 之外的亚秒不四舍五入进分钟位） */
+  function clockText(sec: number): string {
+    const total = Math.floor(sec);
+    const two = (n: number): string => String(n).padStart(2, '0');
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+  }
+
+  /** 时长显示值（秒）：亚秒走目录秒档（toFixed(1)），其余 mm:ss 通式 */
+  function durationText(sec: number): string {
+    return sec < 1 ? t('viewer.meta.durationSubSecond', { seconds: sec.toFixed(1) }) : clockText(sec);
+  }
+
   /** 打开方式候选（spec §3.2 常驻）：自激活 tab 直接计算（TabBar 同款），不随
    * meta 实例出现/消失——metaStore 上行仅作回显兜底。rendererCandidatesOfTab
    * 返回候选数组，此处聚合成 select 所需的 {current, manual, options, all} 形状：
@@ -257,6 +276,15 @@
       </div>
       {#if fileMeta.size !== null}
         <div class="meta-row"><dt>{t('viewer.meta.sizeRow')}</dt><dd>{t('viewer.meta.sizeBytes', { size: fileMeta.size })}</dd></div>
+      {/if}
+      {#if fileMeta.width !== null && fileMeta.height !== null}
+        <div class="meta-row">
+          <dt>{t('viewer.meta.dimensionsRow')}</dt>
+          <dd>{t('viewer.meta.dimensionsValue', { width: fileMeta.width, height: fileMeta.height })}</dd>
+        </div>
+      {/if}
+      {#if fileMeta.duration !== null}
+        <div class="meta-row"><dt>{t('viewer.meta.durationRow')}</dt><dd>{durationText(fileMeta.duration)}</dd></div>
       {/if}
       {#if fileMeta.encoding}
         <div class="meta-row"><dt>{t('viewer.meta.encodingRow')}</dt><dd>{fileMeta.encoding}</dd></div>

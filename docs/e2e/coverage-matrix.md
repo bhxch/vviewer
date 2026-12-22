@@ -37,7 +37,7 @@
 - **核心覆盖率 = (covered + partial) / (FP 总数 − excluded) = 326 / 333 = 0.978978… = 97.90% ≥ 95%（达标）**。95% 门槛对应 333 × 0.95 = 316.35 → 至少 317 条；实测 326 条（高出 9.65 条 ≈ 2.90pp；相对门槛 +2.90pp）。
 - **严格 covered-only 占比 = 257 / 333 = 77.18%**（69 条 partial 的核心行为有锚但分支深度缺口见 §4.3）；若把 excluded 也计入总分母作参考，总覆盖 = (257 + 69) / 335 = 326/335 = 97.31%。
 - **逐簇透明性**：簇 5（PWA/SW/移动布局/触屏/性能/SSE）核心覆盖 **51/53 = 96.23%**（2026-12-22 簇 5 缺口补强：P-B9/C4/E5/G6 四条 gap 转 partial，锚 SWR-DATA-01 / LZ-31 / TP-10 / STR-FILTER-01）——仅剩 2 条 gap（P-E4 触屏拖拽、P-H4 灯箱 pinch/长按，见 §4.2）；六簇核心覆盖均 ≥96.23%（最低簇 5 96.23%），各 partial 残余深度见 §4.3。
-- **2026-12-22 簇 5 缺口补强**：P-B9/P-C4/P-E5/P-G6 由 gap 转 **partial**（SWR-DATA-01 / LZ-31 / TP-10 / STR-FILTER-01），簇 5 核心 47/53 → 51/53 = 96.23%，该轮总核心 323/333 = 97.00%。**终审复核（同日）**：另有 6 条带未锚分支的 covered 改判 **partial**（M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3，残余见 §4.3），该轮终值 **covered 256 / partial 67 / gap 10 / excluded 2**（核心 323/333 = 97.00% 不变；严格 covered-only 256/333 = 76.88%）。**余量缺口与组合补强 III（Task 16，同日）**：T-SC14 gap→covered（SC-31：版本不一致 warn、持久化申请 deny/grant 两分支、关于↔存储互链、许可/致谢外链）；B-36 gap→partial（BIN-11：截断 zip/伪 zip 错误面；残余 zip64/200MB/rar/7z/cab/cpio 真渲染）；S-E4 gap→partial（GIT-14：远端来源 Git 面板 × 服务端 watcher SSE changed 刷新；残余直连 S3/DAV/Git 挂载来源）；终值 **covered 257 / partial 69 / gap 7 / excluded 2**，核心 **326/333 = 97.90%**，严格 covered-only **257/333 = 77.18%**，含 excluded 参考 **326/335 = 97.31%**。MRK-COMBO-01（真实外链 PNG × markdown 渲染/TOC/KaTeX/mermaid/搜索/灯箱）新增组合锚，无 FP 状态翻转，见 §3。
+- **2026-12-22 簇 5 缺口补强**：P-B9/P-C4/P-E5/P-G6 由 gap 转 **partial**（SWR-DATA-01 / LZ-31 / TP-10 / STR-FILTER-01），簇 5 核心 47/53 → 51/53 = 96.23%，该轮总核心 323/333 = 97.00%。**终审复核（同日）**：另有 6 条带未锚分支的 covered 改判 **partial**（M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3，残余见 §4.3），该轮终值 **covered 256 / partial 67 / gap 10 / excluded 2**（核心 323/333 = 97.00% 不变；严格 covered-only 256/333 = 76.88%）。**余量缺口与组合补强 III（Task 16，同日）**：T-SC14 gap→covered（SC-31：版本不一致 warn、持久化申请 deny/grant 两分支、关于↔存储互链、许可/致谢外链）；B-36 gap→partial（BIN-11：截断 zip/伪 zip 错误面；残余 zip64/200MB/rar/7z/cab/cpio 真渲染）；S-E4 gap→partial（GIT-14：远端来源 Git 面板 × 服务端 watcher SSE changed 刷新；残余直连 S3/DAV/Git 挂载来源）；终值 **covered 257 / partial 69 / gap 7 / excluded 2**，核心 **326/333 = 97.90%**，严格 covered-only **257/333 = 77.18%**，含 excluded 参考 **326/335 = 97.31%**。MRK-COMBO-01（真实外链 PNG × markdown 渲染/TOC/KaTeX/mermaid/搜索/灯箱）新增组合锚，无 FP 状态翻转，见 §3。**2026-12-22 残余收口批（D10）**：B-12 gap→**covered**（渲染实例 getMeta 扩展 width/height/duration 产品面落地 + MEDIA-13 尺寸/时长行锚；字幕/音轨残余转 §4.3 登记）；同批顺带产品修复 `.vv-artplayer` stacking context（ArtPlayer 内层越抽屉 z 20，MEDIA-13 mobile 命中测试实证）。本轮终值 **covered 258 / partial 69 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**，严格 covered-only **258/333 = 77.48%**。
 - 相对六簇测绘报告的状态翻转：**15 条升级为 covered**（C-K1；M-B8；B-23；P-A2、P-A6、P-B10、P-G4、P-G5；T-SC6、T-SC11、T-TH11、T-FN6、T-FN11、T-IC5、T-IC10），**6 条原升级后经终审复核改判 partial**（M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3——未锚分支残余见 §4.3）；**2 条定性为 excluded**（B-31、P-A3）；**P-D8 维持 partial**（LZ-30 仅锚全局搜索/文件内搜索/灯箱三浮层，HTML 沙箱/导出/代码大纲 zen 组合残余见 §4.3）；其余 partial/gap 维持原判但更新锚与残余说明（如 S-E1 增 GIT-13、S-G6 增 ENC-03..05、C-B1 增 TSS-01..03、C-C9 增 TSS-04、P-F5 增 PWA-12、T-TB3 补 TAX-11..13 域文档）。
 
 ## 2. FP 台账
@@ -374,7 +374,7 @@
 | B-9 | 音频原生 `<audio controls>` 播放/暂停 | av.ts | MEDIA-05（mp3/wav）；t-media BUG-52（flac/aac/m4a/opus/oga/weba 未锚） | partial |
 | B-10 | HLS(m3u8/ts) 直连、分片 URL 改写、flv/ts mpegts、缺失分片错误卡 | av.ts HLS/mpegts loader；BUG-01 | e2e-server MEDIA-04/BUG-01；e2e-server t-media MEDIA-04；I18N-16 | covered |
 | B-11 | 媒体损坏错误卡（重试/降级/以 hex 打开/不阻塞其他 tab） | av.ts showMediaError；BUG-14/52/54 | MEDIA-11/BUG-14；t-media BUG-52/53/54；SUSP-09/10；OWX-01 | covered |
-| B-12 | 媒体元数据（大小/编码/时长/分辨率/字幕/音轨） | av.ts/image.ts 仅 getMeta size+encoding | 状态栏通用 size/encoding 由 SRV-05 覆盖；无 duration/videoWidth/videoHeight/videoTracks 断言 | gap |
+| B-12 | 媒体元数据（大小/编码/时长/分辨率/字幕/音轨） | image.ts/av.ts getMeta 扩展 width/height/duration（2026-12-22 D10，有限正数才暴露）；字幕/音轨不做（残余见 §4.3） | MEDIA-13（PNG 尺寸行、WAV/mp4 时长行、切 tab 清空、文本/二进制无行）；SRV-05（状态栏通用 size/encoding） | covered |
 | B-13 | PDF 渲染、翻页页码、缩放、适宽、懒渲染/回收 | pdf.ts；MEDIA-07 | m4 PDF；MEDIA-07；UFB-02a/b/c；I18N-12 | covered |
 | B-14 | PDF 文本搜索/大小写/跨页跳转/高亮 | pdf.ts；pdfText.ts | m4 PDF 搜索；FSEARCH-06（大小写开关、跨页、缩放后重搜无锚） | partial |
 | B-15 | Range transport 分流（>1MB 窗段/≤1MB data/size 未知 memo/非 range 回退） | pdf.ts；pdf-range-transport.md | b-pdf-range PDF-RANGE-00~07；b-pdf-range-2 PDFX-LOCAL/MEMO/CARD/FIX | covered |
@@ -634,14 +634,13 @@
 | B-31 | hex 只读属性（无字节编辑） | 产品无字节编辑能力（`hex.ts` 无写回），非可测行为——n/a |
 | P-A3 | PWA 安装提示 / beforeinstallprompt / standalone 检测 | 产品零实现（全仓无 `beforeinstallprompt`/`appinstalled`，仅 i18n 文案提及「装为 PWA」）；设计非目标，不造壳测不存在的能力。若未来实现安装流程，需新立场景并解除排除 |
 
-### 4.2 gap（7 条，无 e2e 锚；含触发条件）
+### 4.2 gap（6 条，无 e2e 锚；含触发条件）
 
 | ID | 缺口 | 触发条件 / 关闭方式 |
 | --- | --- | --- |
 | S-F3 | 通用路径规范化（重复斜杠、`.`、反斜杠、百分号编码、Unicode 归一、tab 路径身份去重） | 产品裁决入口归一规则后，在 FileTree/URL/quickOpen 入口布 e2e；`path-normalization.md §3.3` 已登记已知缺口 |
 | C-F7 | 挂载根（s3/dav/mount root）全局搜索降级提示：不进远端请求、本地补扫、`search.mountDegradedHint` 横幅 | 已有单测 `globalSearch.test.ts`；补 UI e2e（挂载根 + Ctrl+Shift+F 断言横幅与零远端搜索请求） |
 | C-F10 | 排除规则 `excludedPatterns` 对树/QuickOpen/全局搜索的一致语义与持久化 | 产品语义待裁决（搜索侧当前未消费排除：`search.rs --no-ignore`）；裁决后补三入口一致 e2e 或 UI 明示文档 |
-| B-12 | 媒体元数据（大小/编码/时长/分辨率/字幕/音轨） | 产品 `getMeta` 当前仅 size+encoding；扩展元数据产品面后补真实媒体 e2e（如 mp4 duration/videoWidth/Height） |
 | P-E4 | 触屏档案下真实拖拽调宽 / 触摸拖拽 tab 重排 / 长按菜单 | 用 CDP touch/Pointer 事件在强制 `touch` 档模拟拖拽（colhandle clamp/落盘/reload、tab 重排、长按）；若产品不支持触摸重排则改登记为非目标 |
 | P-H4 | 触屏拖拽松手判定、灯箱 pinch 缩放、长按/双指手势与滚动嵌套 | 用 CDP touch 双指/单指序列补灯箱 pinch/接续/不误关与长按菜单；现仅图片查看器 UFB-08c 有 pinch |
 | T-FN12 | 来源标签可见（`sourceLabel` 只写不读，D10 已知缺陷） | 产品修复（管理列表显示来源标签或语义拆分）后翻转 FNT-12 现状锚；当前 gap + 已知缺陷 |
@@ -650,6 +649,7 @@
 
 | ID / 簇 | 残余深度缺口 | 触发条件 |
 | --- | --- | --- |
+| B-12 | B-12 已 covered（MEDIA-13：尺寸/时长行）但仅覆盖浏览器解码层可得面——**字幕轨/音轨枚举**（`videoTracks`/`audioTracks`/`TextTrack` 容器解析与切换 UI）产品未实现（2026-12-22 D10 明示不做），`getMeta` 无对应字段 | 产品实现字幕/音轨枚举后补真实媒体 e2e（多音轨 mp4/带字幕轨件 + 属性面板行断言） |
 | S-E4 | GIT-14 仅锚**远端 server 来源**下的 Git 面板 × SSE changed 刷新（同 tab clean→modified）；**直连 S3/DAV/Git 挂载来源**（direct stores，watch 恒不支持）的 Git 面板未锚 | direct 挂载来源带 `.git` 夹具或 mock 后补面板 × 刷新/不可用提示断言 |
 | B-36 | PAT-07 已锚路径穿越规范化、BIN-11 已锚截断/伪 zip 错误面；**zip64、200MB 上限、rar/7z/cab/cpio 真渲染**仍未锚（仅单测/未见 e2e） | 补对应夹具与产品错误面/真渲染断言（`binary-hex-archive.md` §6 已记 BIN-11 范围） |
 | P-B9 | 换版本地数据保持仅锚**设置（localStorage fonts.codeSize）+ IDB 字体 + FontFace 恢复**（SWR-DATA-01）；**会话快照（kv workspaces）/ workspace 结构 / 主题记录（themes / iconThemes）** 在换版后保持及 precache 单份未断言；换版装置为手动 reload 模拟（autoUpdate 自动 reload 竞态仍归 P-A4 partial） | 换版前扩种 session/workspace/themes/iconThemes 记录后换版断言三者保留与 precache 单份；autoUpdate 自动 reload 行为另补装置 |

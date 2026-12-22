@@ -685,6 +685,17 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
     }
   }
 
+  /** 媒体实例元数据形状（D10 B-12）：image/av 渲染器的 getMeta 在 code 侧
+   * CodeFileMeta 形状上附加可选维度/时长字段（鸭子探测，core/包类型零改动——
+   * 媒体与 code 实例共用同一上行通道）。 */
+  type InstanceFileMeta = CodeFileMeta & { width?: number; height?: number; duration?: number };
+
+  /** 媒体维度/时长的防污染收口（D10）：仅有限正数上行，NaN/0/负值一律落 null
+   * （包侧已守卫，此处对未知实例面再兜一层——属性面板不出现 NaN 行） */
+  function mediaPosNum(v: number | undefined): number | null {
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+  }
+
   /** 实例元数据 → 状态栏段 + 属性面板（BUG-04；'getMeta' in inst 探测，不动 core 类型）。
    * openWith（C 项入口 B）：dispatch 返回实例时上行候选与当前项（含渲染失败的错误
    * 卡片，候选经 openWithOf 守卫过滤），两分支共用（无 meta 实例也有打开方式下拉）；
@@ -698,7 +709,7 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
     // 数据检查器（Task 3）不经此函数上行：此处写 setInspector 会被下方 setFileMeta
     // 的整表清空语义（?? null）立即覆盖成 no-op——初始读与持续上行统一由轮询
     // effect 的 tick() 承担（实例挂载即读一次，cursor 未定位 → null，区块隐藏）。
-    const readMeta = (inst as { getMeta?: () => CodeFileMeta }).getMeta;
+    const readMeta = (inst as { getMeta?: () => InstanceFileMeta }).getMeta;
     if (typeof readMeta !== 'function') {
       metaLabel = '';
       engineNoteLabel = '';
@@ -726,6 +737,9 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
       lang: m.lang ?? '',
       size: m.size,
       lines: m.lines,
+      width: mediaPosNum(m.width),
+      height: mediaPosNum(m.height),
+      duration: mediaPosNum(m.duration),
       openWith
     });
   }
@@ -745,14 +759,16 @@ import DownloadConfirmCard from './DownloadConfirmCard.svelte';
   ): void {
     stopWatchMeta();
     readInstanceMeta(inst, tabName, sourceLabel, openWith);
-    const readMeta = (inst as { getMeta?: () => CodeFileMeta }).getMeta;
+    const readMeta = (inst as { getMeta?: () => InstanceFileMeta }).getMeta;
     if (typeof readMeta !== 'function') return;
     // 快照键含 engineNote（spec E 修 2）：注记在首个高亮结果落定后追加（lazy 远程/
-    // 本地 chunk 到达晚于首读），不入键则注记后到不触发重读——状态栏注记段永不显示
-    const keyOf = (m: CodeFileMeta): string =>
+    // 本地 chunk 到达晚于首读），不入键则注记后到不触发重读——状态栏注记段永不显示。
+    // D10 B-12：媒体维度/时长在 loadedmetadata/decode 后追加（晚于首读），同样入键
+    // ——缺了则属性面板尺寸/时长行永不出现。
+    const keyOf = (m: InstanceFileMeta): string =>
       `${m.encoding ?? ''}:${m.lang ?? ''}:${m.size}:${m.lines}:${m.engineNote?.kind ?? ''}:${
         m.engineNote?.lang ?? ''
-      }`;
+      }:${m.width ?? ''}:${m.height ?? ''}:${m.duration ?? ''}`;
     let lastKey = keyOf(readMeta.call(inst));
     metaTimer = setInterval(() => {
       const key = keyOf(readMeta.call(inst));

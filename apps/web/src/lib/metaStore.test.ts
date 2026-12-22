@@ -41,3 +41,24 @@ describe('fileMeta.openWith 数据形状（C 项 Task 6）', () => {
     expect(source).toMatch(/fileMeta\.openWith = meta\?\.openWith \?\? null/);
   });
 });
+
+// D10 B-12（spec 2026-12-22 §6.1）：媒体维度/时长三字段与 openWith 同一套上行/
+// 清空语义——ViewerPane 轮询 getMeta 写入，MetaPanel 只读展示；null = 非媒体
+// 实例或实例未提供。形状契约锚（同上：.svelte.ts 运行时面由 e2e 兜底）。
+describe('fileMeta 媒体维度/时长字段（D10 B-12）', () => {
+  it('FileMetaState 声明 width/height/duration: number | null（null = 无数据不展示）', () => {
+    expect(source).toMatch(/width: number \| null;/);
+    expect(source).toMatch(/height: number \| null;/);
+    expect(source).toMatch(/duration: number \| null;/);
+  });
+
+  it('初始状态三字段为 null（未打开文件不出现尺寸/时长行）', () => {
+    expect(source).toMatch(/width: null,\s*\n\s*height: null,\s*\n\s*duration: null/);
+  });
+
+  it('setFileMeta 未带 width/height/duration 时清空（?? null 覆盖旧值——切 tab 不残留）', () => {
+    expect(source).toMatch(/fileMeta\.width = meta\?\.width \?\? null/);
+    expect(source).toMatch(/fileMeta\.height = meta\?\.height \?\? null/);
+    expect(source).toMatch(/fileMeta\.duration = meta\?\.duration \?\? null/);
+  });
+});

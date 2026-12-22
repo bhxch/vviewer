@@ -42,6 +42,13 @@ export interface FileMetaState {
   size: number | null;
   /** 内容行数（仅 code 渲染器有；markdown/html 渲染视图无行概念） */
   lines: number | null;
+  /** 媒体自然宽度/高度 px（D10 B-12：image/av 实例 getMeta 附加；成对出现）。
+   * null = 非媒体实例或实例未提供（解码/元数据未就绪） */
+  width: number | null;
+  height: number | null;
+  /** 媒体时长秒（D10 B-12：image/av 实例 getMeta 附加）。null = 非媒体实例或
+   * 实例未提供（音频元数据未就绪/直播流无时长） */
+  duration: number | null;
   /** 打开方式候选与生效项（C 项）；null = 不显示（tab 空/清理/store.read 失败卡片）。
    * dispatch 返回的错误卡片仍带候选（'error' id 经 openWithOf 守卫滤除） */
   openWith: FileOpenWith | null;
@@ -56,6 +63,9 @@ export const fileMeta = $state<FileMetaState>({
   lang: '',
   size: null,
   lines: null,
+  width: null,
+  height: null,
+  duration: null,
   openWith: null,
   inspector: null
 });
@@ -69,6 +79,9 @@ export function setFileMeta(
     lang?: string | null;
     size?: number | null;
     lines?: number | null;
+    width?: number | null;
+    height?: number | null;
+    duration?: number | null;
     openWith?: FileOpenWith | null;
     inspector?: InspectorSnapshot | null;
   } | null
@@ -79,6 +92,11 @@ export function setFileMeta(
   fileMeta.lang = meta?.lang ?? '';
   fileMeta.size = meta?.size ?? null;
   fileMeta.lines = meta?.lines ?? null;
+  // 媒体维度/时长（D10 B-12）：未带即清空（?? null 覆盖旧值）——与 openWith/
+  // inspector 同语义，tab 切换/清理路径（setFileMeta(null)）一并清空
+  fileMeta.width = meta?.width ?? null;
+  fileMeta.height = meta?.height ?? null;
+  fileMeta.duration = meta?.duration ?? null;
   // 未带 openWith 的调用（无 meta 实例/store.read 失败卡片/清理）一并清空：下拉只随
   // dispatch 返回的实例出现——渲染失败的错误卡片也带（'error' id 已被 openWithOf
   // 守卫滤出候选），仅 store.read 失败与 tab 清理不带上行、下拉消失。
