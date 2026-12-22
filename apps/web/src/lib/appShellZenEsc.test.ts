@@ -28,9 +28,11 @@ describe('Esc 优先级快照（spec §3：面板优先只关面板，Svelte 5 �
   });
 
   it('onKey 的 zenEscAction 消费快照而非实时 DOM 查询（同步 flush 下后者恒 false）', () => {
-    // spec A Task 4：入参扩 zenSideOpen（closeZenSide 新档，layout.ts 签名同源）
+    // spec A Task 4：入参扩 zenSideOpen（closeZenSide 新档，layout.ts 签名同源）；
+    // D7 P-C4（residuals closure Task 6）：再扩 drawerOpen（closeDrawer 抽屉档——
+    // 实时判定安全，抽屉无自带 Esc handler 的同步 flush 竞态面）
     expect(src).toMatch(
-      /const action = zenEscAction\(\{\s*overlaysOpen: escOverlayAtStart,\s*zenSideOpen: zenSide !== 'none',\s*zen: layout\.zen\s*\}\)/
+      /const action = zenEscAction\(\{\s*overlaysOpen: escOverlayAtStart,\s*zenSideOpen: zenSide !== 'none',\s*drawerOpen: drawerBackdropActive\(\),\s*zen: layout\.zen\s*\}\)/
     );
     // onKey 冒泡相内不再实时查面板（chromeMenu 直读状态除外——其无自有 Esc handler）
     expect(src).toMatch(/if \(e\.key === 'Escape'\)[\s\S]{0,400}?escOverlayAtStart/);
@@ -83,5 +85,32 @@ describe('终审修复锚（2026-10-19 波）：合成 Esc 通道对全部 overl
     );
     // window 兜底保留（target 在浮层外的物理 Esc 走兜底），与容器通道按 target 互补不双触发
     expect(tabBarMenu).toContain('!popEl.contains(e.target)');
+  });
+});
+
+describe('D7 P-C4 抽屉遮罩与 Esc 抽屉档（residuals closure Task 6）源码契约', () => {
+  const src = readSrc('src/lib/AppShell.svelte');
+
+  it('遮罩不是浮层：OVERLAY_SELECTOR 不入册 .vv-drawer-backdrop（LZ-30/31 的「面板在场」判定不得被遮罩污染）', () => {
+    const sel = src.match(/const OVERLAY_SELECTOR = \[([\s\S]*?)\]\.join/);
+    expect(sel).not.toBeNull();
+    expect(sel![1]).not.toContain('vv-drawer-backdrop');
+  });
+
+  it('遮罩 markup：{#if} 条件挂载 + role="presentation"（空壳不进 AT 树，纯指针关闭面）', () => {
+    expect(src).toMatch(
+      /\{#if drawerBackdropActive\(\)\}[\s\S]{0,1200}?class="vv-drawer-backdrop"[\s\S]{0,400}?role="presentation"[\s\S]{0,200}?onclick=\{closeDrawersFromBackdrop\}/
+    );
+  });
+
+  it('Esc 分支传入 drawerOpen（抽屉层入链）且 closeDrawer 档 preventDefault + 关抽屉', () => {
+    expect(src).toMatch(/const action = zenEscAction\(\{[\s\S]{0,300}?drawerOpen: drawerBackdropActive\(\)/);
+    expect(src).toMatch(
+      /else if \(action === 'closeDrawer'\)\s*\{[\s\S]{0,600}?e\.preventDefault\(\);\s*closeDrawersFromBackdrop\(\)/
+    );
+  });
+
+  it('遮罩可见判定与关闭转移消费 shellDrawers 纯模块（抽屉状态机单源，AppShell 不内联真值表）', () => {
+    expect(src).toMatch(/drawerBackdropVisible,\s*\n\s*closeVisibleDrawers|closeVisibleDrawers,[\s\S]{0,120}drawerBackdropVisible/);
   });
 });

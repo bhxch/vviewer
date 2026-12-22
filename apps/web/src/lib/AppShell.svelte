@@ -107,6 +107,8 @@
   import { TempBarVisibility } from './tempBar';
   import {
     DRAWERS_CLOSED,
+    closeVisibleDrawers,
+    drawerBackdropVisible,
     toggleLeftDrawer,
     toggleRightDrawer,
     drawersAfterTreeOpen,
@@ -1330,6 +1332,40 @@
     drawers = drawersAfterTreeOpen(drawers, window.matchMedia('(max-width: 900px)').matches);
   }
 
+  // ---------- 抽屉遮罩（D7 P-C4，residuals closure Task 6）：点外关闭 + Esc 抽屉档 ----------
+
+  /**
+   * 遮罩可见 ⇔ Esc 可关抽屉的统一判定（消费 shellDrawers.drawerBackdropVisible
+   * 纯判定）：窄断点抽屉视觉在场（左 ≤900px / 右 ≤600px 各自门控）且非 zen。
+   * 断点经 matchMedia 事件时刻现场求值（非渲染期快照）——Esc 键击与遮罩点击都在
+   * 事件侧读取；模板 {#if} 侧则跟 drawers/zen 的 $state 读走响应式。两道门的关系
+   * 见纯判定注释（CSS 媒体块是 resize 后的 display:none 兜底）。
+   * SSR/构建期（adapter-static prerender）无 window——本函数经模板 {#if} 进入
+   * prerender 渲染路径，是 AppShell 首个 init 期 matchMedia 触点（其余皆在事件
+   * 回调内），守卫返回 false（遮罩是纯客户端机制，SSR 输出恒不含）。
+   */
+  function drawerBackdropActive(): boolean {
+    if (typeof window === 'undefined') return false;
+    return drawerBackdropVisible(
+      drawers,
+      window.matchMedia('(max-width: 900px)').matches,
+      window.matchMedia('(max-width: 600px)').matches,
+      layout.zen
+    );
+  }
+
+  /**
+   * 遮罩点击（点外关闭）与 Esc closeDrawer 档的同一动作面：关闭断点下视觉在场
+   * 的抽屉（closeVisibleDrawers 纯转移——双开同关，断点外开合位不动）。
+   */
+  function closeDrawersFromBackdrop(): void {
+    drawers = closeVisibleDrawers(
+      drawers,
+      window.matchMedia('(max-width: 900px)').matches,
+      window.matchMedia('(max-width: 600px)').matches
+    );
+  }
+
   // 全局键位（BUG-03，场景 SHELL-11）：Ctrl+Shift+F 全局搜索（既有）、Ctrl+P
   // 快速打开、Alt+W tab 管理面板（T6）、Alt+Shift+T 撤销关闭 tab（F 项 T3）、
   // j/k 逐行滚、gg 顶、G 底。统一走 inField
@@ -1392,8 +1428,10 @@
       }
       // Esc 优先级状态机（spec §3，zenEscAction 纯函数分派）：chrome 右键菜单 >
       // overlay（设置/搜索/快速打开等，面板自带 Esc 关闭处理器在同一事件上动作，
-      // 此处不叠加）> 退 zen。overlay 判定 = capture 相快照 escOverlayAtStart
-      // （见 snapOverlay 注释：面板 handler 同步 flush 后此处实时查询已不可见）。
+      // 此处不叠加）> 抽屉层（D7 P-C4 新档 closeDrawer——遮罩在场的抽屉，关抽屉
+      // 不退 zen）> 退 zen。overlay 判定 = capture 相快照 escOverlayAtStart
+      // （见 snapOverlay 注释：面板 handler 同步 flush 后此处实时查询已不可见）；
+      // 抽屉层无同步竞态（无其他 Esc handler 动抽屉），事件侧实时判定安全。
       if (e.key === 'Escape') {
         if (chromeMenu !== null) {
           chromeMenu = null;
@@ -1402,6 +1440,7 @@
         const action = zenEscAction({
           overlaysOpen: escOverlayAtStart,
           zenSideOpen: zenSide !== 'none',
+          drawerOpen: drawerBackdropActive(),
           zen: layout.zen
         });
         if (action === 'exitZen') {
@@ -1413,6 +1452,12 @@
           // 面板自带 handler 承接（此处不动作，优先级不变）
           e.preventDefault();
           closeZenSide();
+        } else if (action === 'closeDrawer') {
+          // D7 P-C4 新档（residuals closure Task 6）：抽屉开且无浮层非 zen → Esc 关
+          // 抽屉（与遮罩点击同一动作面，closeVisibleDrawers 转移），不退 zen、不连带
+          // overlay；遮罩随 {#if} 撤场。返回键通道不承接本档（zenPopAction 无抽屉档）
+          e.preventDefault();
+          closeDrawersFromBackdrop();
         }
         return;
       }
@@ -1532,6 +1577,19 @@
        的兄弟节点（position:fixed 锚视口缘），需按「对应侧开启时的栏宽」外移才不压住
        目录条目（评审 important ⑪）——栏宽值只在 aside 上时兄弟节点取不到 -->
   <div class={['vv-shell', { drawer: drawers.leftOpen, rightopen: drawers.rightOpen, zen: layout.zen }]} data-zen-side={zenSide !== 'none' ? zenSide : undefined} style="--vv-side-w: {leftW}px; --vv-right-w: {rightW}px" oncontextmenu={onShellContextMenu}>
+  {#if drawerBackdropActive()}
+    <!-- 抽屉遮罩（D7 P-C4，residuals closure Task 6）：窄断点抽屉视觉在场的点外
+         关闭面。role="presentation" 空壳不进 AT 树（纯指针通道，键盘收抽屉走
+         Esc closeDrawer 档与 ☰/ℹ 浮钮——click 无键盘等价物由 presentation 角色豁免
+         svelte a11y 双告警）；**非浮层不入 OVERLAY_SELECTOR**（该册是 Esc「面板在
+         场」判据，遮罩入册会让浮层在场时 Esc 的 overlay 档判定失真——LZ-30/31
+         语义依赖）；z-index 20 抽屉带成员（semantic-components §2 登记条目），置于
+         .vv-body 之前——同档 DOM 序在后 = 抽屉/浮钮/右抽屉盖住遮罩，面板层 30/
+         chrome 条 50/菜单 90 依次压过。可见性双门：此处 {#if}（drawers/zen $state
+         响应式）+ 样式块媒体查询（.drawer/.rightopen × ≤900/≤600，resize 兜底），
+         条件同源见 shellDrawers.drawerBackdropVisible 注释 -->
+    <div class="vv-drawer-backdrop" role="presentation" onclick={closeDrawersFromBackdrop}></div>
+  {/if}
   <!-- 标签栏：hidden=zen 或显式隐藏（chromeVisible 覆盖语义）；temp=顶边悬停
        临时条（半透覆盖形态）。组件保持挂载——Ctrl+, 设置中心入口（AppShell 自有
        状态）与外观/字体订阅注入链（AppShell onMount）不因隐藏失效（spec §2 全件
@@ -2009,6 +2067,17 @@
   .vv-right-toggle {
     display: none;
   }
+  /* 抽屉遮罩（D7 P-C4）：基态隐藏（桌面/zen/抽屉全关不亮），≤900px 抽屉开态在
+     .vv-body 前按同档 DOM 序垫底（抽屉/浮钮盖住遮罩）；底色复用 --vv-scrim 令牌
+     （SettingsCenter 模态背板现值，§12.1 #10——零新 token）。{#if} 是第一道门，
+     本媒体块是同条件第二道（resize 后模板未及重跑的兜底，条件同源见模板注释） */
+  .vv-drawer-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: var(--vv-scrim);
+  }
   @media (max-width: 900px) {
     .vv-side {
       position: fixed;
@@ -2028,6 +2097,9 @@
     }
     .vv-shell.drawer .vv-side {
       transform: none;
+    }
+    .vv-shell.drawer .vv-drawer-backdrop {
+      display: block;
     }
     .vv-drawer-toggle {
       display: block;
@@ -2062,6 +2134,9 @@
       }
       .vv-shell.rightopen .vv-right {
         transform: none;
+      }
+      .vv-shell.rightopen .vv-drawer-backdrop {
+        display: block;
       }
       .vv-right-toggle {
         display: block;

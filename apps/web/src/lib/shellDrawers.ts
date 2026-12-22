@@ -5,7 +5,8 @@
  * 是钉死的产品语义（e937d05：全高抽屉遮挡命中点由用例编排关合，AppShell 不
  * 联动）。断点判定（matchMedia）由调用方求值传入，本模块只做状态转移（不可变
  * 更新，无变化时原引用返回——$state 赋值同引用零失效）；转移由
- * shellDrawers.test.ts 直测锁定。
+ * shellDrawers.test.ts 直测锁定。D7 P-C4（2026-12-23）增抽屉遮罩可见判定
+ * （drawerBackdropVisible）与点外/Esc 关闭转移（closeVisibleDrawers）。
  */
 export interface ShellDrawersState {
   /** 左抽屉（文件树）开合——仅 ≤900px 抽屉断点有滑入视觉 */
@@ -42,4 +43,47 @@ export function drawersAfterTreeOpen(d: ShellDrawersState, drawerBreakpoint: boo
  */
 export function openRightDrawerForMetaLang(d: ShellDrawersState): ShellDrawersState {
   return { ...d, rightOpen: true };
+}
+
+/**
+ * 抽屉遮罩可见判定（D7 P-C4，residuals closure Task 6）：窄断点抽屉**视觉在场**
+ * 且非 zen。左 ≤900px 抽屉断点、右 ≤600px 手机断点各自门控——断点外开合位无
+ * 抽屉视觉（平板段右栏流内、桌面双栏流内）不亮遮罩；zen 恒 false：zen 隐抽屉
+ * 本体（app.css .vv-shell.zen 全件覆盖），zen 目录入口开侧走 zenSide 自有通道
+ *（浮钮再点/Esc/返回键），遮罩与 Esc 的 closeDrawer 档不得介入（否则 zenSide
+ * 开着时关掉抽屉通道而侧态悬挂——「关抽屉不关侧」的半开态）。
+ *
+ * 同一条件族两处消费（语义一体）：AppShell 遮罩 {#if}（DOM 在场）与 Esc 分支
+ * 的 drawerOpen 入参（可关判定）——「遮罩在场 ⇔ Esc 可关抽屉」。CSS 媒体查询
+ *（.vv-shell.drawer/.rightopen × ≤900/≤600）是同条件的第二道门：resize 后模板
+ * 未及重跑（matchMedia 非响应式信号）时 display:none 兜底——改断点与 AppShell
+ * 媒体块三处同步（e2e/drawer.ts DRAWER_MEDIA_QUERY 同款约定）。
+ */
+export function drawerBackdropVisible(
+  d: ShellDrawersState,
+  leftBp: boolean,
+  rightBp: boolean,
+  zen: boolean
+): boolean {
+  if (zen) return false;
+  return (leftBp && d.leftOpen) || (rightBp && d.rightOpen);
+}
+
+/**
+ * 遮罩点击 / Esc closeDrawer 档的抽屉关闭转移（D7 P-C4 点外关闭）：关闭当前
+ * 断点下视觉在场的抽屉（左右各自断点门控；断点外开合位无抽屉视觉不动——平板段
+ * 流内右栏不被误关）。双开同关（遮罩/Esc 关的是「抽屉层」整体，对应关闭通道
+ * 无从区分左右——点在外面不落在任一抽屉上）；无在场抽屉时原引用返回（零写
+ * 不触发重渲）。转移由 shellDrawers.test.ts 直测锁定。
+ */
+export function closeVisibleDrawers(
+  d: ShellDrawersState,
+  leftBp: boolean,
+  rightBp: boolean
+): ShellDrawersState {
+  const next = {
+    leftOpen: leftBp ? false : d.leftOpen,
+    rightOpen: rightBp ? false : d.rightOpen
+  };
+  return next.leftOpen === d.leftOpen && next.rightOpen === d.rightOpen ? d : next;
 }

@@ -110,22 +110,33 @@ export function chromeVisible(l: LayoutSettings): ChromeVisibility {
   };
 }
 
-export type ZenEscAction = 'closeOverlay' | 'closeZenSide' | 'exitZen' | 'none';
+export type ZenEscAction = 'closeOverlay' | 'closeZenSide' | 'closeDrawer' | 'exitZen' | 'none';
 
 /**
  * Esc 优先级状态机（spec §3）：设置/搜索/快速打开等 overlay 打开时 Esc 只关
  * overlay（面板自带 Esc 处理器，AppShell 侧不动作）；zen 目录入口打开的栏其次
  * 关闭（spec A §4.2/§8 Task 4 新档 closeZenSide——先关栏再退 zen 两段退出）；
- * 无 overlay 无侧开时 Esc 退 zen；平时 Esc 无事。同一状态机双触发源（桌面 Esc /
- * 移动端返回键，spec §3.1）——触发源只负责算出 overlaysOpen/zenSideOpen，分派
- * 语义集中在此纯函数。
+ * 抽屉层再次（D7 P-C4 新档 closeDrawer，residuals closure Task 6——抽屉开且无
+ * 浮层非 zen 时 Esc 关抽屉不退 zen，遮罩在场 ⇔ 可关，AppShell
+ * drawerBackdropActive 同一判定）；无 overlay 无侧开无抽屉时 Esc 退 zen；平时
+ * Esc 无事。同一状态机双触发源（桌面 Esc / 移动端返回键，spec §3.1）——触发源
+ * 只负责算出各布尔，分派语义集中在此纯函数。**返回键只承接 overlay/侧/zen 三档**：
+ * drawerOpen 不进 zenPopAction（返回键不动抽屉开合位，收起走遮罩/浮钮/Esc）。
  * overlaysOpen 的判定信号：AppShell 实时查 overlay 面板 DOM（各面板为 {#if}
  * 条件挂载，在 DOM 即开——比镜像多份 $state 布尔更准，见 AppShell anyOverlayOpen）。
  * zenSideOpen 的判定信号：AppShell zenSide !== 'none'（zen 目录浮钮开的侧）。
+ * drawerOpen 的判定信号：AppShell drawerBackdropActive()（抽屉视觉在场且非 zen，
+ * shellDrawers.drawerBackdropVisible 同源）。
  */
-export function zenEscAction(state: { overlaysOpen: boolean; zenSideOpen: boolean; zen: boolean }): ZenEscAction {
+export function zenEscAction(state: {
+  overlaysOpen: boolean;
+  zenSideOpen: boolean;
+  drawerOpen?: boolean;
+  zen: boolean;
+}): ZenEscAction {
   if (state.overlaysOpen) return 'closeOverlay'; // 面板优先不变（LZ-05/LZ-12 锚）
   if (state.zenSideOpen) return 'closeZenSide'; // 新档：先关 zen 打开的栏
+  if (state.drawerOpen) return 'closeDrawer'; // D7 P-C4：抽屉层（与 zenSide 实际互斥——侧开⟹zen、抽屉入参⟹非 zen，排序为读序稳定）
   if (state.zen) return 'exitZen';
   return 'none';
 }

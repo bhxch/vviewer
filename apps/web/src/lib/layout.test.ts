@@ -173,6 +173,22 @@ describe('zen 覆盖语义（spec 2026-10-19 布局自由化 §3）', () => {
     // 纯侧开态（zen 在场才可能有侧开——防御性输入亦分派 closeZenSide）
     expect(zenEscAction({ overlaysOpen: false, zenSideOpen: true, zen: false })).toBe('closeZenSide');
   });
+
+  // D7 P-C4 新档：抽屉层（遮罩在场的抽屉，drawerBackdropVisible 同条件）——插在
+  // zenSide 与 zen 之间（实际互斥：zenSideOpen ⟹ zen、drawerOpen 入参 ⟹ 非 zen，
+  // 排序只为优先级读序稳定）。抽屉开且无浮层时 Esc 关抽屉不退 zen（LZ-33 锚）
+  it('zenEscAction 新档 closeDrawer：drawerOpen 插在 zenSide 与 zen 之间，overlay 仍最高', () => {
+    // overlay 优先不变：浮层在场时 Esc 只关浮层（抽屉保持——LZ-31 语义）
+    expect(zenEscAction({ overlaysOpen: true, zenSideOpen: false, drawerOpen: true, zen: false })).toBe('closeOverlay');
+    // 抽屉开（无浮层非 zen）→ closeDrawer：不落空到 exitZen
+    expect(zenEscAction({ overlaysOpen: false, zenSideOpen: false, drawerOpen: true, zen: false })).toBe('closeDrawer');
+    // drawerOpen 省略（既有调用形态）/为假：语义零变化
+    expect(zenEscAction({ overlaysOpen: false, zenSideOpen: false, zen: true })).toBe('exitZen');
+    expect(zenEscAction({ overlaysOpen: false, zenSideOpen: false, zen: false })).toBe('none');
+    // 防御性输入（zenSide 与 drawerOpen 同真）：zenSide 优先（侧开 ⟹ zen 在场，
+    // 抽屉层不该抢先）
+    expect(zenEscAction({ overlaysOpen: false, zenSideOpen: true, drawerOpen: true, zen: true })).toBe('closeZenSide');
+  });
 });
 
 describe('zenPopAction 返回键分派（spec 2026-10-19 §3.1：同一状态机双触发源）', () => {
@@ -194,6 +210,10 @@ describe('zenPopAction 返回键分派（spec 2026-10-19 §3.1：同一状态机
     expect(zenPopAction({ guardArmed: true, overlaysOpen: false, zenSideOpen: true, zen: true })).toBe(
       zenEscAction({ overlaysOpen: false, zenSideOpen: true, zen: true })
     );
+    // D7 P-C4 刻意差异：抽屉层只在 Esc 链（closeDrawer 新档），返回键不承接——
+    // popstate 不动抽屉开合位（返回键只管面板/侧/zen；抽屉的收起走遮罩/浮钮/Esc）
+    expect(zenEscAction({ overlaysOpen: false, zenSideOpen: false, drawerOpen: true, zen: false })).toBe('closeDrawer');
+    expect(zenPopAction({ guardArmed: true, overlaysOpen: false, zenSideOpen: false, zen: false })).toBe('ignore');
   });
 
   it('popstate 分派：面板开 → closeOverlay（返回键承接「Esc 先关面板」）', () => {
