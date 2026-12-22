@@ -74,7 +74,8 @@ const hasFixture = existsSync(FIXTURE_PATH);
 // ---------- R1 远端通道：mini 假 vviewer 服务器（b-save-as 同款端点集，Range 形态扩展） ----------
 
 interface FileRequestLog {
-  /** 请求的 path（统一验证阶段新增：git 可用性探测后台读 .git/HEAD 的隔离计量面） */
+  /** 请求的 path（统一验证阶段新增：git 可用性探测后台读——每级 `.git` 形态判别 +
+   *  `.git/HEAD` 回落两读，2026-12-22 D1 读序——按 path 过滤隔离出计量面的锚） */
   path: string;
   range: string | null;
   start: number | null;
@@ -336,8 +337,20 @@ async function openMountsPanel(page: Page): Promise<void> {
 }
 
 interface DavMock {
-  /** 对象 GET 请求日志（Range 头原样；PROPFIND 不入；path 供 git 探测计量注释） */
+  /** 业务对象 GET 请求日志（Range 头原样；PROPFIND 不入；git 探测读经
+   *  isGitProbePath 剥离不入账——见该函数注） */
   gets: Array<{ range: string | null; path: string }>;
+}
+
+/** git 可用性探测读判定（2026-12-22 D1 读序两读全剥离）：文件渲染完成后对挂载来源
+ *  逐级探 git 仓库（ViewerPane → git/gitProbe.ts:71-105）——每级先读 `.git` 判形态、
+ *  非 gitdir: 文件回落读 `.git/HEAD`。本 mock 恒 200 全量兜底（降级形态前提），探测
+ *  两读被答 200 且 `.git/HEAD` 读「成功」会让探测误判命中——Git 段点亮属既有保守
+ *  口径的 mock 形态副产物，PDF-RANGE-03 不激活 Git 段故零交互面；记账面上剥离两读，
+ *  业务读断言对未来探测读序再变更免疫。pathname 精确段匹配（b-mounts-direct-stores
+ *  isGitProbeUrl 同款），`.gitignore` 等 `.git*` 同名对象不误伤。 */
+function isGitProbePath(p: string): boolean {
+  return p.endsWith('/.git') || p.includes('/.git/');
 }
 
 /** WebDAV mock：PROPFIND 207（单 PDF 条目）+ 对象 GET 恒 200 全量（无视 Range——
@@ -357,7 +370,11 @@ async function mockDavIgnoringRange(page: Page, origin: string, fileName: string
       return void route.fulfill({ status: 207, headers: DIRECT_CORS, body: MULTISTATUS });
     }
     if (req.method() === 'GET') {
-      gets.push({ range: req.headers()['range'] ?? null, path: new URL(req.url()).pathname });
+      const path = new URL(req.url()).pathname;
+      // git 探测读（'.git' 形态判别 + '.git/HEAD' 回落）不入业务计量面
+      if (!isGitProbePath(path)) {
+        gets.push({ range: req.headers()['range'] ?? null, path });
+      }
       // 恒 200 全量（Range 头若在场即被无视）——降级形态的 mock 前提
       return void route.fulfill({
         status: 200,
@@ -569,19 +586,20 @@ test.describe('b-pdf-range PDF-RANGE 域锚（spec §6.6）', () => {
     await expect(page.locator('.vv-pdf canvas').first()).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('.vv-pdf-page-indicator')).toHaveText('第 1 / 12 页');
 
-    // 请求形态：恰三条对象 GET（统一验证阶段重定基）——①探测块带 Range 头、被答
+    // 请求形态：恰两条业务对象 GET（统一验证阶段重定基）——①探测块带 Range 头、被答
     // 200 全量（directDav Range 防线：status!==206 → rangeOk=false + 全量切片交付）；
     // ②dispatcher 降级补拉=泵单窗 bytes=0-(size-1)（pumpCapable 在 dispatch 入口先于
-    // 探测降级捕获——仍走 pumpFull 单窗，被答 200 后店内切片交付整窗，数据面=全量）；
-    // ③git 可用性探测 .git/HEAD（渲染完成后 fire-and-forget，无 Range，mock 200 兜底）。
-    // 序稳定：探测块（dispatch 首读）→ 泵窗（dispatch 内）→ git 探测（渲染完成后）；
-    // 渲染完成后零新增（!capable 全量切片 ctx 的 data 路径零按需窗）
-    await expect.poll(() => dav.gets.length, { timeout: 20_000 }).toBe(3);
+    // 探测降级捕获——仍走 pumpFull 单窗，被答 200 后店内切片交付整窗，数据面=全量）。
+    // git 可用性探测读（渲染完成后 fire-and-forget：'.git' 形态判别 + '.git/HEAD'
+    // 回落两读，2026-12-22 D1 读序；mock 200 兜底均被答 PDF 字节）经 mock 记录面
+    // isGitProbePath 剥离不入账——业务计数对探测读序再变更免疫。序稳定：探测块
+    // （dispatch 首读）→ 泵窗（dispatch 内）；渲染完成后零新增（!capable 全量切片
+    // ctx 的 data 路径零按需窗）
+    await expect.poll(() => dav.gets.length, { timeout: 20_000 }).toBe(2);
     expect(dav.gets[0]!.range).toBe('bytes=0-8191');
     expect(dav.gets[1]!.range).toBe(`bytes=0-${bytes.length - 1}`);
-    expect(dav.gets[2]!.range).toBeNull();
     await page.waitForTimeout(800);
-    expect(dav.gets.length).toBe(3);
+    expect(dav.gets.length).toBe(2);
   });
 
   test('PDF-RANGE-04 本地文件 data 路径：localFiles 全量交付（byteLength===size）→ 渲染成功且远端零 /api/file', async ({ page }) => {
