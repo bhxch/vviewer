@@ -37,6 +37,14 @@ import { assertInstanceMatches } from './instance';
  *   exclude 无命中（exact 目录两形态 + `*.log`）、不带时命中（正例对照）；UI
  *   设置排除后远程搜索仅正例命中且请求体携带 exclude glob（前端下发 + 新服务端
  *   早过滤的三入口一致面；旧服务端兜底的事后过滤由 globalSearch.test 单测承载）
+ * - CMP-18（C-F6 混合多源归属，2026-12-23 残余收口）：本地来源 + 同根双源
+ *   （整根/basePath）并存——远端单次请求（path 缺省）+ 本地补扫，3 命中 3 组
+ *   （同名路径不并组），basePath 帧剥前缀归属、各归各源打开
+ * - CMP-19（C-F5 glob 包含过滤黑盒，2026-12-23 残余收口）：rg -g 路径语义面——
+ *   路径 globstar（'cg-ex/双星' 全子树）、单星不跨段（'cg-ex/单星' 剪 node_modules
+ *   子树）、整段锚定（'node_modules/双星' 空结果 vs 首部双星形态命中）、首部双星
+ *   零段、含·排除字段共存、空结果 done 帧（basename 形态 CMP-07 已锚不重复；
+ *   本地实现同语义由 vviewer-core grep.test.ts 对拍单测承载）
  *
  * 实例拓扑：主实例 :4174（webServer，无 compute）承担搜索类场景（search 属 file-server
  * 基础能力，不要求 --compute）；辅助 --compute 实例 :4178（带 token + cors-origin 指
@@ -133,6 +141,12 @@ test.beforeAll(async () => {
   writeFileSync(join(FIXTURE, 'cg-ex', 'node_modules', 'x.txt'), 'exneedle in nm\n');
   writeFileSync(join(FIXTURE, 'cg-ex', 'y.log'), 'exneedle in log\n');
   writeFileSync(join(FIXTURE, 'cg-ex', 'keep.txt'), 'exneedle plain\n');
+  // CMP-18（C-F6 混合多源归属，2026-12-23 残余收口）：根级与子目录同名件——
+  // basePath 源（cg-f6dir 为源根）与整根源对同一物理文件各自成组（同名路径
+  // 不并组，分组键带 storeId）；f6needle 关键词本 spec 专属
+  mkdirSync(join(FIXTURE, 'cg-f6dir'), { recursive: true });
+  writeFileSync(join(FIXTURE, 'cg-f6dir', 'shared-name.txt'), 'f6needle sub dir body\n');
+  writeFileSync(join(FIXTURE, 'shared-name.txt'), 'f6needle whole root body\n');
 
   // ---- 辅助实例（重试安全复用，同 b-server-file-service.spec.ts 口径；复用前
   //      校验能力集——端口上若是配置不同的残留实例，显式报错而非静默改用） ----
@@ -699,5 +713,210 @@ test.describe('CMP-15 排除字段（D5/C-F10 exclude，2026-12-22 残余收口�
     await closeSettings(page);
     await openGlobalSearch(page, 'exneedle');
     await expect(status).toContainText('3 个命中', { timeout: 30_000 });
+  });
+});
+
+// ---------------------------------------------------------------- CMP-18（C-F6）
+// 混合本地+远程+basePath 多源归属端到端（2026-12-23 残余收口）。矩阵 C-F6 残余：
+// 「e2e 无混合本地+远程+basePath 归属端到端」——WSX-01/02 锚多根服务器跨根归属、
+// MRF-07/08 锚文件通道 root 路由，均无「本地来源 + 同根双源（整根/basePath）并存
+// 的搜索归属」面。产品链路（globalSearch.ts）：远端请求只覆盖 base 与 last-server
+// 一致的 members 源（同根双源合并为一次无 path 请求——多根语义 path 必须缺省），
+// 其余来源（本地源）远端路径内本地补扫合并；命中帧经 attributeRemoteMatches 按
+// rootIndex/basePath 归属——basePath 前缀命中最具体源并剥前缀换算回源相对路径，
+// 无前缀命中归整根源。
+test.describe('CMP-18 混合本地+远程+basePath 多源归属（C-F6，2026-12-23 残余收口）', () => {
+  test('本地补扫 + 同根双源单请求归属：三命中三组、请求无 path、各归各源打开', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    const searchBodies: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().includes('/api/search')) searchBodies.push(r.postData() ?? '');
+    });
+
+    await connectSameOrigin(page);
+
+    // ① 本地来源注入（连接时入组的整根 remote 源已在场）——混合 workspace
+    await page.waitForFunction(
+      () => typeof (window as unknown as { __vvOpenDirImpl?: unknown }).__vvOpenDirImpl === 'function'
+    );
+    await page.evaluate(() => {
+      const f = new File(['f6needle local body\n'], 'shared-name.txt', { type: 'text/plain' });
+      Object.defineProperty(f, 'webkitRelativePath', { value: 'cg-f6loc/shared-name.txt' });
+      (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl([f]);
+    });
+
+    // ② basePath 来源：面板 ＋ 添加来源 → 后端路径… → 下钻 cg-f6dir → 以当前目录为来源
+    await page.keyboard.press('Alt+w');
+    const panel = page.locator('.vv-wspanel');
+    await expect(panel).toBeVisible();
+    await panel.locator('.vv-wspanel-addbtn', { hasText: '＋ 添加来源' }).click();
+    await panel.getByRole('button', { name: '后端路径…' }).click();
+    const browse = page.locator('.vv-remotesrc');
+    await expect(browse).toBeVisible();
+    await browse.locator('.vv-remotesrc-row', { hasText: 'cg-f6dir' }).first().click();
+    await expect(browse.locator('.vv-remotesrc-row', { hasText: 'shared-name.txt' })).toBeVisible({
+      timeout: 10_000
+    });
+    await browse.getByRole('button', { name: /将当前目录作为来源/ }).click();
+    await expect(browse).toHaveCount(0);
+    await page.keyboard.press('Escape'); // 来源已入组，关面板
+    await expect(panel).toHaveCount(0);
+
+    // ③ 搜索归属面：3 命中 3 组（本地 + 整根 + basePath 同名路径不并组，分组键带
+    //    storeId）；三组预览各归各源（basePath 帧剥前缀换算、整根帧保持根相对路径）
+    await openGlobalSearch(page, 'f6needle');
+    const status = page.locator('.vv-gsearch-status');
+    await expect(status).toContainText('3 个命中', { timeout: 30_000 });
+    await expect(page.locator('.vv-gsearch-file-path', { hasText: 'shared-name.txt' })).toHaveCount(3);
+    // mark 只包查询词本身（CMP-06 口径），来源判别文本在行的预览段——按行级过滤
+    await expect(page.locator('.vv-gsearch-row', { hasText: 'local body' })).toHaveCount(1);
+    await expect(page.locator('.vv-gsearch-row', { hasText: 'whole root body' })).toHaveCount(1);
+    await expect(page.locator('.vv-gsearch-row', { hasText: 'sub dir body' })).toHaveCount(1);
+
+    // ④ 请求形状：混合 workspace 仍单次远端请求（同根双源合并），path 必须缺省
+    //    （多根语义带了即 400）、exclude/glob 缺省零变化
+    const body = JSON.parse(searchBodies[searchBodies.length - 1]!) as {
+      pattern: string;
+      path?: string;
+      exclude?: string[];
+      glob?: string;
+    };
+    expect(body.pattern).toBe('f6needle');
+    expect(body.path).toBeUndefined();
+    expect(body.exclude).toBeUndefined();
+    expect(body.glob).toBeUndefined();
+
+    // ⑤ basePath 源命中行打开：归属换算剥前缀后的 store 读回子目录件（端到端闭环——
+    //    错误归属会打开整根源的同名件，内容断言即判别面）
+    await page.locator('.vv-gsearch-row', { hasText: 'sub dir body' }).first().click();
+    await expect(page.locator('.vv-tab.active', { hasText: 'shared-name.txt' })).toBeVisible();
+    await expect(page.locator('.vv-code-pre')).toContainText('f6needle sub dir body', {
+      timeout: 20_000
+    });
+    await page.keyboard.press('Escape');
+
+    // ⑥ 本地补扫命中行打开：远端路径内本地源读回（混合 workspace 不漏本地源）
+    await openGlobalSearch(page, 'f6needle');
+    await expect(status).toContainText('3 个命中', { timeout: 30_000 });
+    await page.locator('.vv-gsearch-row', { hasText: 'local body' }).first().click();
+    await expect(page.locator('.vv-code-pre')).toContainText('f6needle local body', {
+      timeout: 20_000
+    });
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  });
+});
+
+// ---------------------------------------------------------------- CMP-19（C-F5）
+// /api/search glob 包含过滤黑盒（2026-12-23 残余收口）。CMP-07 已锚 basename 形态
+// （glob=*.txt → 仅 txt），本组补 rg -g 的路径语义面（含 / 按路径整段锚定、双星跨
+// 段）与「含/排除字段共存」——这些形态无 UI 入口（BUG-21 维持 P2），黑盒 API 是
+// 唯一产品面；本地实现同语义由 vviewer-core grep.test.ts 对拍单测承载。
+test.describe('CMP-19 /api/search glob 包含过滤黑盒（C-F5，2026-12-23 残余收口）', () => {
+  async function matchFiles(body: Record<string, unknown>): Promise<string[]> {
+    const res = await fetch(`${BASE}/api/search`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    expect(res.ok).toBeTruthy();
+    return (await res.text())
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as { file?: string })
+      .filter((f) => typeof f.file === 'string')
+      .map((f) => f.file as string);
+  }
+
+  test('路径 globstar/锚定/双星与含·排除字段共存黑盒（rg -g 同语义）', async () => {
+    test.setTimeout(120_000);
+
+    // ① 正例对照（无 glob）：f6needle 两文件全命中
+    const all = await matchFiles({ pattern: 'f6needle', caseSensitive: false, regex: false });
+    expect(all.sort()).toEqual([
+      'cg-f6dir/shared-name.txt',
+      'shared-name.txt'
+    ]);
+
+    // ② basename 形态（glob 无 /）：同名 basename 两文件均命中
+    const byName = await matchFiles({
+      pattern: 'f6needle',
+      caseSensitive: false,
+      regex: false,
+      glob: 'shared-name.txt'
+    });
+    expect(byName.sort()).toEqual(['cg-f6dir/shared-name.txt', 'shared-name.txt']);
+
+    // ③ 路径 globstar：'cg-ex/**' 全子树（含 node_modules 深层）
+    const deep = await matchFiles({
+      pattern: 'exneedle',
+      caseSensitive: false,
+      regex: false,
+      glob: 'cg-ex/**'
+    });
+    expect(deep.sort()).toEqual(['cg-ex/keep.txt', 'cg-ex/node_modules/x.txt', 'cg-ex/y.log']);
+
+    // ④ 路径单星：'cg-ex/*' 不跨段——node_modules 子树剪除（rg -g 实测口径）
+    const shallow = await matchFiles({
+      pattern: 'exneedle',
+      caseSensitive: false,
+      regex: false,
+      glob: 'cg-ex/*'
+    });
+    expect(shallow.sort()).toEqual(['cg-ex/keep.txt', 'cg-ex/y.log']);
+
+    // ⑤ 锚定形态：'node_modules/**' 对路径整段锚定——深层同名目录不命中（空结果
+    //    + done 帧）；首部双星 '**/node_modules/**' 才命中
+    const anchored = await matchFiles({
+      pattern: 'exneedle',
+      caseSensitive: false,
+      regex: false,
+      glob: 'node_modules/**'
+    });
+    expect(anchored).toEqual([]);
+    const globstar = await matchFiles({
+      pattern: 'exneedle',
+      caseSensitive: false,
+      regex: false,
+      glob: '**/node_modules/**'
+    });
+    expect(globstar).toEqual(['cg-ex/node_modules/x.txt']);
+
+    // ⑥ 首部双星零段目录：'**/*.md' 命中顶层 md（helio 语料）
+    const md = await matchFiles({
+      pattern: 'helio',
+      caseSensitive: false,
+      regex: false,
+      glob: '**/*.md'
+    });
+    expect(md).toEqual(['cg-case.md']);
+
+    // ⑦ 含·排除字段共存（不混用≠互斥）：glob 收窄 + exclude 剔除同一请求内生效
+    const combo = await matchFiles({
+      pattern: 'exneedle',
+      caseSensitive: false,
+      regex: false,
+      glob: 'cg-ex/*',
+      exclude: ['!*.log']
+    });
+    expect(combo).toEqual(['cg-ex/keep.txt']);
+
+    // ⑧ 空-结果形态：glob 全排除时零命中帧、done 终帧如实 truncated=false
+    const res = await fetch(`${BASE}/api/search`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        pattern: 'exneedle',
+        caseSensitive: false,
+        regex: false,
+        glob: '*.md'
+      })
+    });
+    expect(res.ok).toBeTruthy();
+    const frames = (await res.text()).trim().split('\n').map((l) => JSON.parse(l));
+    expect(frames.filter((f) => f.file)).toEqual([]);
+    expect(frames[frames.length - 1]).toMatchObject({ done: true, truncated: false });
   });
 });

@@ -36,6 +36,10 @@ import { assertInstanceMatches } from './instance';
  *   remote 轮护栏全过，local 轮 del 断言 0 命中——删除线双引擎标签不一致
  *   （本地 <s> vs 远程 <del>，同 CAND-md-F1 缺陷类）直接破坏指纹一致验收①②，
  *   整用例转 fixme（CAND-cmp-F1，断言原强度保留）。
+ * - CMP-20（C-G7 服务端限制端到端，2026-12-23 残余收口）：highlight 20MB text 413、
+ *   range 结构 400 两形态（5001/0 与 text+range）、lineCount 5000 上限值正控、
+ *   chunk 读块 413（>20MB 单行 + path+range）、>20MB 文件 range 小窗 200、
+ *   markdown 5MB 413（504 的残余登记与单元测试承载见用例注释）
  *
  * 拓扑：主实例 :4174（webServer 自带，无 compute）承担 CMP-01 对照半；
  * 同源 --compute 实例 :4191（beforeAll ensureServe 拉起，afterAll 停止，同
@@ -226,6 +230,19 @@ test.beforeAll(async () => {
   writeFileSync(
     join(FIXTURE, 'tcmp-many60.txt'),
     Array.from({ length: 60 }, (_, i) => `vvneedle line ${i + 1}`).join('\n') + '\n'
+  );
+  // CMP-20（C-G7 服务端限制端到端，2026-12-23 残余收口）载体：
+  // - 5100 行 js：lineCount 5000（上限值）正控（>5000 即 400 的上界在场证据）
+  // - 21MB 单行（无换行）：path+range 读块超 20MB → chunk 413（超长单行的块读上限面）
+  // - ~21MB 多行：>20MB 文件 range 模式可用（「整文件 413 但懒高亮可用」的阶段目标面）
+  writeFileSync(
+    join(FIXTURE, 'tcmp-limit-5100.js'),
+    Array.from({ length: 5100 }, (_, i) => `const a${i} = ${i};`).join('\n') + '\n'
+  );
+  writeFileSync(join(FIXTURE, 'tcmp-limit-oneline-21mb.txt'), 'x'.repeat(21 * 1024 * 1024));
+  writeFileSync(
+    join(FIXTURE, 'tcmp-limit-big-multiline.js'),
+    ('const vv = 1; // limit-pad\n'.repeat(1_000_000))
   );
 
   // ---- 同源 compute 实例（重试安全复用，同 b-server-file-service 口径；复用前
@@ -813,3 +830,115 @@ test(
   }
 );
 
+// ---------------------------------------------------------------- CMP-20
+// C-G7 补锚（2026-12-23 残余收口）：服务端限制端到端黑盒——矩阵 C-G7 残余
+// 「BUG-33/BUG-36（504/413/5001/空 range 无 e2e）」。既有锚：BUG-36（本文件，
+// 超长单行 200 且低于 10s 预算）。本组钉四道业务闸的真实 HTTP 面（release/debug
+// 二进制经 :4191 同源 compute 实例）：
+//   ① text 模式 20MB → 413 JSON（COMPUTE_HIGHLIGHT_BODY_LIMIT=48MB 先过 axum——
+//     413 来自业务闸而非 body 限额，error 文案判别）；
+//   ② range 结构校验：lineCount=5001 / 0 → 400（文案含 1..=5000）；text+range →
+//     400（「range requires path mode」——空 range/带 range 的 text 均拒）；
+//   ③ 正控：lineCount=5000（上限值）→ 200 + baseLine 透传（闸只拦越界不拦上界）；
+//   ④ chunk 读块上限：>20MB 单行文件 path+range 读一行 → 413「chunk exceeds」
+//     （整文件模式不设该路径的 413——range 模式内存有界，上限只对产出块）；
+//   ⑤ >20MB 文件 range 小窗读 200（「整文件 413 但懒高亮可用」的阶段目标面）；
+//   ⑥ markdown 5MB → 413 JSON（COMPUTE_BODY_LIMIT=6MB 内过 axum，业务闸文案判别）。
+// **504 不在本组锚面**：HIGHLIGHT_TIMEOUT(10s) 的确定性触发需要「真实解析 >10s」
+// 的输入——BUG-36 修复（Utf16Index 前缀表，O(n²)→O(n·log n)）后已无已知构造面，
+// 区间数病态输入先撞 MAX_INTERVALS=2M 的 413。504 路径由单元测试
+// parse_timeout_returns_504_with_injected_deadline（注入 deadline）承载，e2e 残余
+// 如实登记于 coverage-matrix §4.3 / compute-global-search.md（若未来出现已知
+// >10s 构造面再补端到端锚）。
+test('CMP-20 [C-G7]: 服务端限制端到端——text 413 / range 400 两形态 / 5000 正控 / chunk 413 / 大文件 range 可用 / markdown 413', async () => {
+  test.setTimeout(120_000);
+  const postHl = async (body: Record<string, unknown>): Promise<Response> =>
+    fetch(`${COMPUTE_BASE}/api/compute/highlight`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  const errOf = async (r: Response): Promise<string> =>
+    ((await r.json()) as { error: string }).error;
+
+  // ① text 模式 20MB 上限（21MB > 20MB；body 48MB 限额内 → 413 来自业务闸）
+  const big413 = await postHl({ text: 'a'.repeat(21 * 1024 * 1024), lang: 'javascript' });
+  expect(big413.status).toBe(413);
+  expect(await errOf(big413)).toContain('text exceeds 20MB limit');
+
+  // ② range 结构校验（先于模式分流与 path 解析——载体用 5100 行正控文件）
+  const r5001 = await postHl({
+    path: 'tcmp-limit-5100.js',
+    lang: 'javascript',
+    range: { startLine: 0, lineCount: 5001 }
+  });
+  expect(r5001.status).toBe(400);
+  expect(await errOf(r5001)).toContain('range.lineCount must be in 1..=5000, got 5001');
+
+  const r0 = await postHl({
+    path: 'tcmp-limit-5100.js',
+    lang: 'javascript',
+    range: { startLine: 0, lineCount: 0 }
+  });
+  expect(r0.status).toBe(400);
+  expect(await errOf(r0)).toContain('range.lineCount must be in 1..=5000, got 0');
+
+  const textRange = await postHl({
+    text: 'const a = 1;\n',
+    lang: 'javascript',
+    range: { startLine: 0, lineCount: 1 }
+  });
+  expect(textRange.status).toBe(400);
+  expect(await errOf(textRange)).toContain('range requires path mode');
+
+  // ③ 正控：lineCount=5000（上限值本身合法）→ 200，区间相对 chunk 首行 baseLine=0
+  const r5000 = await postHl({
+    path: 'tcmp-limit-5100.js',
+    lang: 'javascript',
+    range: { startLine: 0, lineCount: 5000 }
+  });
+  expect(r5000.status).toBe(200);
+  expect(((await r5000.json()) as { baseLine: number }).baseLine).toBe(0);
+
+  // ④ chunk 读块上限：21MB 单行 + path+range 读第 1 行 → 413「chunk exceeds」
+  //    （defect 态对照：非 range 的整文件模式同文件 → 413「file exceeds」——
+  //    两文案判别证明 ④ 走的是流式扫行路径的产出块闸）
+  const chunk413 = await postHl({
+    path: 'tcmp-limit-oneline-21mb.txt',
+    lang: 'javascript',
+    range: { startLine: 0, lineCount: 1 }
+  });
+  expect(chunk413.status).toBe(413);
+  expect(await errOf(chunk413)).toContain('chunk exceeds 20MB limit');
+  const file413 = await postHl({ path: 'tcmp-limit-oneline-21mb.txt', lang: 'javascript' });
+  expect(file413.status).toBe(413);
+  expect(await errOf(file413)).toContain('file exceeds 20MB limit');
+
+  // ⑤ >20MB 多行文件 range 小窗读 → 200（懒高亮阶段目标：大文件可用性不被整文件
+  //    上限全拒；窗口 3 行，区间基准 baseLine=5）
+  const bigWindow = await postHl({
+    path: 'tcmp-limit-big-multiline.js',
+    lang: 'javascript',
+    range: { startLine: 5, lineCount: 3 }
+  });
+  expect(bigWindow.status).toBe(200);
+  expect(((await bigWindow.json()) as { baseLine: number }).baseLine).toBe(5);
+
+  // ⑥ markdown 5MB 上限（5MB+100B；body 6MB 限额内 → 413 来自业务闸）+ 小文正控
+  const md413 = await fetch(`${COMPUTE_BASE}/api/compute/markdown`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'a'.repeat(5 * 1024 * 1024 + 100) })
+  });
+  expect(md413.status).toBe(413);
+  expect(((await md413.json()) as { error: string }).error).toContain(
+    'markdown text exceeds 5MB limit'
+  );
+  const mdOk = await fetch(`${COMPUTE_BASE}/api/compute/markdown`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: '# ok\n\n正文。\n' })
+  });
+  expect(mdOk.status).toBe(200);
+  expect(((await mdOk.json()) as { html: string }).html).toContain('<h1');
+});
