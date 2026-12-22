@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TreeStore, TreeNode } from '../src/types';
 import {
+  compileGlob,
   GREP_MAX_FILES,
   grepRemote,
   grepStoreLocal,
@@ -263,6 +264,118 @@ describe('grepStoreLocal', () => {
     });
     expect(truncated).toBe(false);
     expect(paths(matches)).toEqual(['a.ts', 'b.ts']);
+  });
+
+  // ---------- glob 包含过滤（C-F5，rg -g 同语义，2026-12-23 残余收口） ----------
+  // 判据与 e2e-server /api/search 的 rg 实测黑盒对拍（同一 glob 形态两端同结果）：
+  // basename 匹配 / 路径整段锚定 / `**` 跨段 / `!` 排除 / 无效 glob 兜底。
+
+  it("glob '*.ts'（无 / → basename 匹配）：不匹配文件不读不计上限", async () => {
+    const store = memStore({
+      'a.ts': 'findMe a\n',
+      'case.md': 'findMe md\n',
+      'cg-ex/keep.txt': 'findMe keep\n'
+    });
+    const { matches, truncated } = await grepStoreLocal(store, 'findMe', { glob: '*.ts' });
+    expect(truncated).toBe(false);
+    expect(paths(matches)).toEqual(['a.ts']);
+    // rg 早过滤对拍面：glob 不匹配的文件不产生读取
+    expect(store.reads).toEqual(['a.ts']);
+  });
+
+  it("glob 'cg-ex/**'（路径 globstar 全子树）与 'cg-ex/*'（`*` 不跨段）分叉", async () => {
+    const store = memStore({
+      'cg-ex/keep.txt': 'findMe keep\n',
+      'cg-ex/y.log': 'findMe log\n',
+      'cg-ex/node_modules/x.txt': 'findMe nm\n'
+    });
+    const deep = await grepStoreLocal(store, 'findMe', { glob: 'cg-ex/**' });
+    expect(paths(deep.matches).sort()).toEqual([
+      'cg-ex/keep.txt',
+      'cg-ex/node_modules/x.txt',
+      'cg-ex/y.log'
+    ]);
+    const shallow = await grepStoreLocal(store, 'findMe', { glob: 'cg-ex/*' });
+    // `*` 不跨 `/`：node_modules 子树不命中（与 e2e-server rg -g 'cg-ex/*' 实测同形）
+    expect(paths(shallow.matches).sort()).toEqual(['cg-ex/keep.txt', 'cg-ex/y.log']);
+  });
+
+  it("glob 锚定形态：'node_modules/**' 不命中深层同名目录，'**/node_modules/**' 命中", async () => {
+    const store = memStore({ 'cg-ex/node_modules/x.txt': 'findMe nm\n' });
+    const anchored = await grepStoreLocal(store, 'findMe', { glob: 'node_modules/**' });
+    expect(paths(anchored.matches)).toEqual([]); // 含 / 的 glob 对路径整段锚定（rg 实测）
+    const globstar = await grepStoreLocal(store, 'findMe', { glob: '**/node_modules/**' });
+    expect(paths(globstar.matches)).toEqual(['cg-ex/node_modules/x.txt']);
+  });
+
+  it("glob '**/*.md'（首部 globstar 零段目录）命中顶层 md", async () => {
+    const store = memStore({ 'case.md': 'findMe md\n', 'sub/deep.md': 'findMe deep\n' });
+    const { matches } = await grepStoreLocal(store, 'findMe', { glob: '**/*.md' });
+    expect(paths(matches).sort()).toEqual(['case.md', 'sub/deep.md']);
+  });
+
+  it("glob '!*.log'（`!` 前缀排除）：命中者不扫，其余全扫", async () => {
+    const store = memStore({
+      'a.ts': 'findMe a\n',
+      'y.log': 'findMe log\n',
+      'sub/b.ts': 'findMe b\n'
+    });
+    const { matches, truncated } = await grepStoreLocal(store, 'findMe', { glob: '!*.log' });
+    expect(truncated).toBe(false);
+    expect(paths(matches).sort()).toEqual(['a.ts', 'sub/b.ts']);
+    expect(store.reads).not.toContain('y.log');
+  });
+
+  it('glob 与 exclude 谓词共存：两闸按序生效', async () => {
+    const store = memStore({
+      'a.ts': 'findMe a\n',
+      'keep.log': 'findMe log\n',
+      'gone.ts': 'findMe gone\n'
+    });
+    const excluded = (p: string): boolean => p === 'gone.ts';
+    const { matches } = await grepStoreLocal(store, 'findMe', {
+      glob: '!*.log',
+      exclude: excluded
+    });
+    expect(paths(matches)).toEqual(['a.ts']);
+  });
+
+  it('无效 glob（字符类区间倒序 [z-a]）编译失败 → 不过滤兜底（宁可多扫不误剪）', async () => {
+    const store = memStore({ 'a.ts': 'findMe a\n', 'b.ts': 'findMe b\n' });
+    const { matches, truncated } = await grepStoreLocal(store, 'findMe', { glob: 'x[z-a]' });
+    expect(truncated).toBe(false);
+    expect(paths(matches).sort()).toEqual(['a.ts', 'b.ts']);
+  });
+
+  it('glob 缺省 / 空串：零变化全扫（旧调用面回归护栏）', async () => {
+    const store = memStore({ 'a.ts': 'findMe\n', 'b.md': 'findMe\n' });
+    const noOpt = await grepStoreLocal(store, 'findMe', {});
+    expect(paths(noOpt.matches).sort()).toEqual(['a.ts', 'b.md']);
+    const empty = await grepStoreLocal(store, 'findMe', { glob: '' });
+    expect(paths(empty.matches).sort()).toEqual(['a.ts', 'b.md']);
+  });
+
+  it('compileGlob 纯函数：锚定/basename/字符类/负类不跨段', () => {
+    const ts = compileGlob('*.ts');
+    expect(ts?.('a.ts')).toBe(true);
+    expect(ts?.('sub/b.ts')).toBe(true); // basename 匹配不看目录段
+    const anchored = compileGlob('sub/*.ts');
+    expect(anchored?.('sub/b.ts')).toBe(true);
+    expect(anchored?.('deep/sub/b.ts')).toBe(false); // 含 / 整段锚定（rg 实测口径）
+    const q = compileGlob('cg-case.???');
+    expect(q?.('cg-case.txt')).toBe(true);
+    expect(q?.('cg-case.md')).toBe(false);
+    const cls = compileGlob('[a-c]*.md');
+    expect(cls?.('case.md')).toBe(true);
+    expect(cls?.('deep.md')).toBe(false);
+    const neg = compileGlob('[!a]*.md');
+    expect(neg?.('case.md')).toBe(true);
+    expect(neg?.('a.md')).toBe(false);
+    expect(compileGlob('')?.('a.ts')).toBeUndefined(); // 空串 → null → 调用方兜底不过滤
+    expect(compileGlob('x[z-a]')).toBeNull(); // 畸形类区间 → RegExp 构造抛错 → null
+    const literal = compileGlob('x[');
+    expect(literal?.('x[')).toBe(true); // 未闭合类按字面 `[`（常见 glob 宽容形态）
+    expect(literal?.('a.ts')).toBe(false);
   });
 });
 

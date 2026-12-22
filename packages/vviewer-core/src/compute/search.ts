@@ -12,7 +12,10 @@
  *
  * 行列约定与服务端一致：line/col 均为 1 起；col 按 UTF-16 码元计（服务端由 rg 的
  * 字节偏移经 encode_utf16 换算，增补平面字符按 2 计）；preview 为命中行文本、
- * 超长截 200 字符。glob 仅服务端支持（rg -g），本地实现忽略（无 UI 入口，P2）。
+ * 超长截 200 字符。glob 包含过滤（C-F5，2026-12-23 残余收口）：两端同语义（rg -g）——
+ * 本地由 compileGlob 编译（含 `/` 按路径整段锚定匹配、否则 basename 匹配，`!` 前缀
+ * 排除），在扫描途中过滤（glob 不匹配的文件不读不计上限）；远端 `glob` 字段 rg `-g`
+ * 直传。仍无 UI 入口（BUG-21 维持 P2 注记，矩阵以 API 黑盒锚 + 本地对拍单测翻 covered）。
  *
  * 排除（D5/C-F10，2026-12-22 残余收口 spec §6.1）：本地实现经 opts.exclude 谓词
  * 在扫描途中剪枝（目录命中整棵子树跳过、文件命中不读不计上限），谓词由调用方
@@ -66,6 +69,16 @@ export interface GrepLocalOptions {
    * 单源在 app 侧（树/QuickOpen/搜索三入口一致）。
    */
   exclude?: (path: string) => boolean;
+  /**
+   * 包含过滤 glob（C-F5，2026-12-23 残余收口；rg `-g` 同语义）：线格式与服务端
+   * `/api/search` 的 `glob` 字段一致——含 `/` 按路径整段锚定匹配（globset 形态：
+   * `sub/**` 全子树、`sub/*` 仅直接子级、`node_modules/**` 不命中深层同名目录——
+   * rg 实测口径），不含 `/` 按 basename 匹配；`!` 前缀排除（命中者不扫）。
+   * glob 不匹配的文件在读取与上限计数之前跳过（不计 maxFiles/maxBytes，与远端
+   * rg 早过滤一致）；无效 glob 编译失败 → 本地不过滤兜底（远端 rg 对非法 glob
+   * 报整查错误——本地无 UI 入口，取「宁可多扫不误剪」的保守语义）。
+   */
+  glob?: string;
 }
 
 export const GREP_MAX_FILES = 2000;
@@ -93,6 +106,72 @@ function isTextPath(path: string): boolean {
   const dot = name.lastIndexOf('.');
   if (dot <= 0) return false; // 无扩展名或 ".gitignore" 类 dotfile：跳过
   return TEXT_EXTS.has(name.slice(dot + 1).toLowerCase());
+}
+
+/**
+ * rg `-g` 同语义的 glob 匹配（C-F5）。形态范围：单条 glob（服务端 `glob` 字段即
+ * 单条 `-g` 直传）；globset 的 `{a,b}` 交替与多 glob 优先级不在范围（无 UI 入口，
+ * 本地实现只对齐文档化子集：`**` 跨段、`*`/`?` 不跨 `/`、`[...]`/`[!...]` 字符类、
+ * `!` 前缀排除）。编译失败（字符类不闭合等致 RegExp 构造抛错）返回 null——调用方
+ * 按「不过滤」兜底（见 GrepLocalOptions.glob 注）。
+ */
+export function compileGlob(glob: string): ((path: string) => boolean) | null {
+  const negate = glob.startsWith('!');
+  const raw = negate ? glob.slice(1) : glob;
+  if (raw === '') return null;
+  let re: RegExp;
+  try {
+    re = new RegExp(`^${globToRegExpSource(raw)}$`);
+  } catch {
+    return null;
+  }
+  // 含 `/` → 对 store 内相对路径整段匹配（globset 锚定形态）；否则 basename。
+  const anchoredPath = raw.includes('/');
+  return (path: string): boolean => {
+    const subject = anchoredPath ? path : path.slice(path.lastIndexOf('/') + 1);
+    return negate ? !re.test(subject) : re.test(subject);
+  };
+}
+
+/** glob → 正则源码片段：双星段折叠为零或多段目录，双星任意，星/问号不跨 `/`。 */
+function globToRegExpSource(glob: string): string {
+  let out = '';
+  for (let i = 0; i < glob.length; ) {
+    const c = glob[i]!;
+    if (c === '*') {
+      if (glob[i + 1] === '*') {
+        if (glob[i + 2] === '/') {
+          out += '(?:.*/)?'; // 双星段：零或多段目录（'**/*.md' 命中顶层 md——rg 实测）
+          i += 3;
+        } else {
+          out += '.*'; // 跨段通配（`a/**` 全子树）
+          i += 2;
+        }
+      } else {
+        out += '[^/]*';
+        i += 1;
+      }
+    } else if (c === '?') {
+      out += '[^/]';
+      i += 1;
+    } else if (c === '[') {
+      const end = glob.indexOf(']', i + 1);
+      if (end < 0) {
+        out += '\\['; // 未闭合类按字面 `[`（rg 对畸形 glob 报错；此处交 RegExp 兜底）
+        i += 1;
+      } else {
+        const body = glob.slice(i + 1, end);
+        // `[!...]` → `[^...]`；负类补 `/`（与 globset 一致：`?`/负类不跨 `/`）；
+        // 形态非法（如 `[z-a]`）由 RegExp 构造抛错 → compileGlob 返回 null
+        out += body.startsWith('!') ? `[^${body.slice(1).replace(/\//g, '')}/]` : `[${body}]`;
+        i = end + 1;
+      }
+    } else {
+      out += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      i += 1;
+    }
+  }
+  return out;
 }
 
 /** 行内命中区间（UTF-16 偏移，左闭右开）；供扫描与面板预览高亮共用。 */
@@ -145,6 +224,10 @@ export async function grepStoreLocal(
   const maxFileBytes = opts.maxFileBytes ?? GREP_MAX_FILE_BYTES;
   const maxDepth = opts.maxDepth ?? GREP_MAX_DEPTH;
   const maxMatches = opts.maxMatches ?? GREP_MAX_MATCHES;
+  // 包含过滤 glob（C-F5）：编译一次逐文件判定；null（无效 glob）= 不过滤兜底
+  const globFilter =
+    opts.glob !== undefined && opts.glob !== '' ? compileGlob(opts.glob) : undefined;
+  const globActive = typeof globFilter === 'function';
 
   const matches: GrepMatch[] = [];
   let truncated = false;
@@ -173,6 +256,9 @@ export async function grepStoreLocal(
       }
       // 排除谓词（D5）：文件命中在白名单/大小/上限判定之前跳过（不读不计上限）
       if (opts.exclude?.(entry.path)) continue;
+      // 包含过滤 glob（C-F5）：不匹配的文件在白名单/上限判定之前跳过（不读不计
+      // 上限——与远端 rg 早过滤一致，glob 过滤发生在扫描预算之外）
+      if (globActive && !globFilter!(entry.path)) continue;
       if (!isTextPath(entry.path)) continue;
       if (entry.size !== undefined && entry.size > maxFileBytes) continue;
       if (filesDone >= maxFiles || bytesTotal >= maxBytes) {
