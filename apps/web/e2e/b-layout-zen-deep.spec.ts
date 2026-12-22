@@ -671,7 +671,10 @@ test.describe('窄视口抽屉遮罩/点外关闭/Esc 链（LZ-31~33，双 proje
         const el = document.querySelector('.vv-tabbar-menu .vv-tbmenu-trigger');
         if (el === null) return false;
         const r = el.getBoundingClientRect();
-        const top = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)[0];
+        // elementsFromPoint 索引访问在 noUncheckedIndexedAccess 下为 `Element |
+        // undefined`：归一到 null 走既有空判（TS18048，BASE 预存类型错误——
+        // 2026-12-23 T7 门禁实证，非行为改动）
+        const top = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)[0] ?? null;
         return top !== null && top.closest('.vv-side') !== null;
       });
     await expect
