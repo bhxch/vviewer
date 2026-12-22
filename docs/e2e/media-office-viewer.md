@@ -85,7 +85,7 @@
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
-| MEDIA-13 | 页面注入本地目录（`__vvOpenDirImpl`）：`goodPng(320,200)` 真 PNG `dims.png`、程序化 2s WAV `tone2s.wav`、明文 `note.txt`、4 字节二进制 `blob.bin`、仓库既有 `samples/m4/sample.mp4`（64×64、0.16s，ffprobe 验证） | ① 打开 PNG，读属性面板「尺寸」行；② 切文本 tab 再读属性面板；③ 打开二进制（hex）再读；④ 打开 WAV，读「时长」行并查「尺寸」行缺席；⑤ 打开 mp4，读「尺寸」「时长」两行；⑥ 回切文本 tab 再读；⑦ reload 后查 pageerror | ① 尺寸行 `320 × 200`、无时长行；②③ 尺寸/时长行均不存在（面板仍在场——setFileMeta 整表清空语义，切 tab/无 getMeta 实例不残留媒体行）；④ 时长行 `0:02`（mm:ss 档）、无尺寸行；⑤ 尺寸行 `64 × 64`、时长行走亚秒档（值含「秒」）；⑥ 媒体行再次清空；⑦ 全程零 pageerror | —（新增覆盖：coverage-matrix B-12 gap→covered） |
+| MEDIA-13 | 页面注入本地目录（`__vvOpenDirImpl`）：`goodPng(320,200)` 真 PNG `dims.png`、程序化 2s WAV `tone2s.wav`、明文 `note.txt`、4 字节二进制 `blob.bin`、仓库既有 `samples/m4/sample.mp4`（64×64、0.16s，ffprobe 验证） | ① 打开 PNG，读属性面板「尺寸」行；② 切文本 tab 再读属性面板；③ 打开二进制（hex）再读；④ 打开 WAV，读「时长」行并查「尺寸」行缺席；⑤ 打开 mp4，读「尺寸」「时长」两行；⑥ 回切文本 tab 再读；⑦ reload 后查 pageerror | ① 尺寸行 `320 × 200`、无时长行；②③ 尺寸/时长行均不存在（面板仍在场——setFileMeta 整表清空语义，切 tab/无 getMeta 实例不残留媒体行）；④ 时长行 `0:02`（mm:ss 档）、无尺寸行；⑤ 尺寸行 `64 × 64`、时长行亚秒档全值 `0.2 秒`（0.16s → toFixed(1)，评审 F3 钉全值）；⑥ 媒体行再次清空；⑦ 全程零 pageerror | —（新增覆盖：coverage-matrix B-12 gap→covered） |
 
 夹具构造与注意：
 

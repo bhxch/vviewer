@@ -13,6 +13,7 @@
   // （模块级 $state 总线下行，ViewerPane 探测 hex 实例 setLittle 透传——本组件
   // 无 props 是 C 项约束）。样式在 app.css（区块全局类，与 .meta-list 同层）。
   import { fileMeta, setInspectorLittle, exportState, getExportDoc } from './metaStore.svelte';
+  import { clockText } from './metaDuration';
   import { tabStore } from './openFlow.svelte';
   import { MORE_RENDERER_ID, LESS_RENDERER_ID, rendererCandidatesOfTab } from './RendererPickerMenu';
   import { detectableLanguageNames } from '@bhxch/vviewer-highlight';
@@ -41,18 +42,9 @@
   }
 
   // ---------- 媒体时长行（D10 B-12）：fileMeta.duration 秒 → 显示串 ----------
-  // ≥1s 取整 m:ss（满 1h 进 h:mm:ss，mm:ss 通式的超时进位）；<1s 走目录秒档
-  // （zh「0.2 秒」/ en「0.2 s」——亚秒值无 mm:ss 形态，恒为 0:00 失去信息）。
-
-  /** 秒 → `h:mm:ss` / `m:ss`（向下取整：0.16s 之外的亚秒不四舍五入进分钟位） */
-  function clockText(sec: number): string {
-    const total = Math.floor(sec);
-    const two = (n: number): string => String(n).padStart(2, '0');
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    const s = total % 60;
-    return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
-  }
+  // ≥1s 取整 m:ss（满 1h 进 h:mm:ss——通式在 metaDuration.ts 纯函数，评审 F2 单测
+  // 直测）；<1s 走目录秒档（zh「0.2 秒」/ en「0.2 s」——亚秒值无 mm:ss 形态，恒为
+  // 0:00 失去信息）。
 
   /** 时长显示值（秒）：亚秒走目录秒档（toFixed(1)），其余 mm:ss 通式 */
   function durationText(sec: number): string {

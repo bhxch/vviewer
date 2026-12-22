@@ -646,13 +646,14 @@ test('MEDIA-13：属性面板媒体元数据——图片尺寸行、音视频时
   await expect(page.locator('.meta-row', { hasText: '尺寸' })).toHaveCount(0);
   if (rightOpened) await page.locator('.vv-right-toggle').click();
 
-  // ⑤ mp4 视频：尺寸行 64 × 64 + 亚秒时长档（0.16s → zh「0.2 秒」形态含「秒」）
+  // ⑤ mp4 视频：尺寸行 64 × 64 + 亚秒时长档全值（0.16s → toFixed(1) → zh「0.2 秒」；
+  // 评审 F3 收紧全值——首轮 retry1 DOM 快照已实证产品显示即为「0.2 秒」）
   await openFile(page, 'clip.mp4');
   await expect(page.locator('.vv-artplayer .art-video-player')).toBeVisible({ timeout: 20_000 });
   rightOpened = await openRightIfNarrow(page);
   const vDimsRow = page.locator('.meta-row', { hasText: '尺寸' });
   await expect(vDimsRow).toContainText('64 × 64', { timeout: 15_000 });
-  await expect(page.locator('.meta-row', { hasText: '时长' })).toContainText('秒', { timeout: 15_000 });
+  await expect(page.locator('.meta-row', { hasText: '时长' })).toContainText('0.2 秒', { timeout: 15_000 });
   if (rightOpened) await page.locator('.vv-right-toggle').click();
 
   // ⑥ 回切文本 tab：媒体行再次清空（属性面板只随当前 tab 实例变化）
