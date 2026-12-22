@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
+import { closeDrawerIfOpened, ensureRightDrawer, openDrawerIfNarrow } from './drawer';
 
 /**
  * 布局与专注模式补强批（b-layout-zen-deep）：六批落地后的边界/负路径/组合交互。
@@ -28,6 +28,8 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  *   浮层不退 zen；无浮层 Esc 才退 zen 且双栏/tab 栏界面复原。灯箱 id
  *   #md-lightbox-overlay 须入册 OVERLAY_SELECTOR（包内 document Esc 摘除自身，
  *   AppShell capture 相须在动手前判「overlay 在场」，缺册会一次 Esc 连带退 zen）
+ * - LZ-34 桌面宽视口无遮罩（D7 P-C4 桌面零变化约束）：.vv-drawer-backdrop 在
+ *   overlay/zen 全程不在场（桌面无抽屉机制，遮罩只跟窄断点抽屉视觉走）
  *
  * 双 project：
  * - LZ-14 渲染器双入口接力：状态栏 picker 置 override → Tab 右键子菜单「自动」
@@ -40,9 +42,14 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  *
  * 窄视口（375×667，双 project）：
  * - LZ-31 抽屉 × overlay 叠加（P-C4）：左抽屉打开时开设置中心 / 快速打开——overlay
- *   可见、抽屉保持开态、无横向溢出；Esc 只关浮层、抽屉状态不变；最后收抽屉。
- *   产品语义注：抽屉开合位独立于 overlay 状态（打开 overlay 不自动收抽屉）；抽屉
- *   本身无遮罩 / Esc / 点外关闭（行为待产品裁决，残余登记见 coverage-matrix §4.3）。
+ *   可见、抽屉保持开态、遮罩垫底在场、无横向溢出；Esc 只关浮层、抽屉与遮罩状态
+ *   不变；最后收抽屉。产品语义注：抽屉开合位独立于 overlay 状态（打开 overlay
+ *   不自动收抽屉）。
+ * - LZ-32 抽屉遮罩（D7 P-C4）：关态遮罩不在场；开态遮罩垫底在场；点遮罩（抽屉
+ *   外）收抽屉且遮罩撤场；复开复点通道可重复；全程无横向溢出、zen 零联动。
+ * - LZ-33 Esc 优先级链（overlay → 抽屉 → zen）：抽屉开无浮层 Esc 只关抽屉不退
+ *   zen；浮层在场 Esc 只关浮层（抽屉+遮罩保持）；双抽屉同关；zen 中抽屉态遮罩
+ *   撤场、Esc 退 zen 且退出还原进入前开合（遮罩回归）。
  *
  * 共享装置说明：本文件自带 waitApp/layoutOf/barState/chromeMenuItem/hoverTabEdge/
  * dropFile 局部副本（b-layout-zen 与 t-open-with 同款，spec 间不互 import 的惯例）。
@@ -64,6 +71,34 @@ function barState(page: Page, selector: string): Promise<{ cls: string; visibili
     if (el === null) return { cls: '', visibility: 'absent' };
     return { cls: el.className, visibility: getComputedStyle(el).visibility };
   }, selector);
+}
+
+/** 左抽屉开态：shell.drawer 在场且 .vv-side 落定（fixed + transform none）。
+ * LZ-31/32/33 窄视口共用（LZ-34 桌面不消费——桌面无抽屉机制）。 */
+function drawerOpen(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const shell = document.querySelector('.vv-shell');
+    const side = document.querySelector('.vv-side');
+    if (shell === null || side === null) return false;
+    const cs = getComputedStyle(side);
+    return shell.classList.contains('drawer') && cs.position === 'fixed' && cs.transform === 'none';
+  });
+}
+
+/** 页面级横向溢出判据（375 视口下 documentElement.scrollWidth 不得超视口 + 1px 容差） */
+function noHorizontalOverflow(page: Page): Promise<boolean> {
+  return page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+}
+
+/** 键盘快捷键开浮层（自校验重试：合成键早于 AppShell window keydown 监听挂载会丢）。
+ * 窄视口（LZ-31~33）与桌面（LZ-34）共用。 */
+async function openOverlayByKey(page: Page, key: string, selector: string): Promise<void> {
+  await expect(async () => {
+    if ((await page.locator(selector).count()) === 0) {
+      await page.keyboard.press(key);
+    }
+    await expect(page.locator(selector)).toBeVisible({ timeout: 1_500 });
+  }).toPass({ timeout: 10_000, intervals: [150, 300, 500] });
 }
 
 /** 等应用挂载（AppShell 渲染出标签栏；顶栏退役 Task 3 后壳锚唯一）+ window 监听就绪锚：
@@ -423,6 +458,37 @@ test.describe('布局与 zen 补强（桌面）', () => {
     await expect(page.locator('.vv-tabbar')).toBeVisible();
     await expect(page.locator('.vv-markdown')).toBeVisible();
   });
+
+  test('LZ-34：桌面宽视口无遮罩——overlay/zen 全程 .vv-drawer-backdrop 不在场（D7 桌面零变化约束）', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    await waitApp(page);
+    const backdrop = page.locator('.vv-drawer-backdrop');
+    // 桌面无抽屉机制（drawers 恒 CLOSED：浮钮 display:none、zen 浮钮桌面分支不动
+    // 抽屉开合位）→ 遮罩判定（断点 × 开合）恒 false，{#if} 门不开
+    await expect(backdrop).toHaveCount(0);
+
+    // 设置中心 overlay 开/关：遮罩不随浮层出现（遮罩只跟抽屉视觉走，与 overlay 独立）
+    await openOverlayByKey(page, 'Control+,', '.vv-settings-center');
+    await expect(backdrop).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-settings-center')).toHaveCount(0);
+    await expect(backdrop).toHaveCount(0);
+
+    // zen 进/出：同上（自校验重试进 zen——首键早于监听挂载会丢，LZ-13 口径；
+    // 重试门以 zen 计数为准防 toggle 双翻转）
+    await expect(async () => {
+      if ((await page.locator('.vv-shell.zen').count()) === 0) {
+        await page.keyboard.press('Control+Alt+z');
+      }
+      await expect(page.locator('.vv-shell.zen')).toBeVisible({ timeout: 1_500 });
+    }).toPass({ timeout: 10_000, intervals: [150, 300, 500] });
+    await expect(backdrop).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+    await expect(backdrop).toHaveCount(0);
+  });
 });
 
 // ---------------------------------------------------------------- 双 project
@@ -533,62 +599,136 @@ test.describe('zen 移动端补强（mobile project）', () => {
 
 // ---------------------------------------------------------------- 窄视口（双 project）
 
-test.describe('窄视口抽屉 × overlay 叠加（LZ-31，双 project）', () => {
+test.describe('窄视口抽屉遮罩/点外关闭/Esc 链（LZ-31~33，双 project）', () => {
   test.use({ viewport: { width: 375, height: 667 } });
 
-  test('LZ-31：抽屉打开时叠加设置中心/快速打开——overlay 可见、无横向溢出、Esc 只关浮层、抽屉保持', async ({
+  test('LZ-31：抽屉打开时叠加设置中心/快速打开——overlay 可见、遮罩垫底在场、无横向溢出、Esc 只关浮层、抽屉保持', async ({
     page
   }) => {
     test.setTimeout(60_000);
     await waitApp(page);
-
-    /** 左抽屉开态：shell.drawer 在场且 .vv-side 落定（fixed + transform none） */
-    const drawerOpen = (): Promise<boolean> =>
-      page.evaluate(() => {
-        const shell = document.querySelector('.vv-shell');
-        const side = document.querySelector('.vv-side');
-        if (shell === null || side === null) return false;
-        const cs = getComputedStyle(side);
-        return shell.classList.contains('drawer') && cs.position === 'fixed' && cs.transform === 'none';
-      });
-    /** 页面级横向溢出判据（375 视口下 documentElement.scrollWidth 不得超视口 + 1px 容差） */
-    const noHorizontalOverflow = (): Promise<boolean> =>
-      page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
-    /** 键盘快捷键开浮层（自校验重试：合成键早于 AppShell window keydown 监听挂载会丢） */
-    const openOverlayByKey = async (key: string, selector: string): Promise<void> => {
-      await expect(async () => {
-        if ((await page.locator(selector).count()) === 0) {
-          await page.keyboard.press(key);
-        }
-        await expect(page.locator(selector)).toBeVisible({ timeout: 1_500 });
-      }).toPass({ timeout: 10_000, intervals: [150, 300, 500] });
-    };
+    const backdrop = page.locator('.vv-drawer-backdrop');
 
     // 打开左抽屉（drawer.ts 幂等 ensure 装置，走 .vv-drawer-toggle 点击）
     expect(await openDrawerIfNarrow(page), '375 视口应处于抽屉断点').toBe(true);
-    await expect.poll(drawerOpen, { timeout: 3_000 }).toBe(true);
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(true);
 
-    // ① 开设置中心（Ctrl+,）：overlay 可见、抽屉仍开、无横向溢出
-    await openOverlayByKey('Control+,', '.vv-settings-center');
-    expect(await drawerOpen(), '打开设置中心不应自动收起抽屉（overlay 与抽屉开合位独立）').toBe(true);
-    expect(await noHorizontalOverflow(), '抽屉 + 设置中心叠加时不得横向溢出').toBe(true);
+    // 遮罩随抽屉在场（D7 P-C4：非浮层不入 OVERLAY_SELECTOR，本用例的 Esc 分层
+    // 语义同时证明其存在不影响「面板在场」判定）
+    await expect(backdrop).toBeVisible();
 
-    // Esc 只关设置中心：抽屉仍保持开态
+    // ① 开设置中心（Ctrl+,）：overlay 可见、抽屉仍开、遮罩仍垫底在场、无横向溢出
+    await openOverlayByKey(page, 'Control+,', '.vv-settings-center');
+    expect(await drawerOpen(page), '打开设置中心不应自动收起抽屉（overlay 与抽屉开合位独立）').toBe(true);
+    await expect(backdrop).toBeVisible();
+    expect(await noHorizontalOverflow(page), '抽屉 + 设置中心叠加时不得横向溢出').toBe(true);
+
+    // Esc 只关设置中心：抽屉与遮罩都保持开态
     await page.keyboard.press('Escape');
     await expect(page.locator('.vv-settings-center')).toHaveCount(0);
-    expect(await drawerOpen(), 'Esc 关设置中心后抽屉应保持开态').toBe(true);
-    expect(await noHorizontalOverflow()).toBe(true);
+    expect(await drawerOpen(page), 'Esc 关设置中心后抽屉应保持开态').toBe(true);
+    await expect(backdrop).toBeVisible();
+    expect(await noHorizontalOverflow(page)).toBe(true);
 
-    // ② 开快速打开（Ctrl+P）：面板可见、抽屉仍开；Esc 只关它、抽屉状态不变
-    await openOverlayByKey('Control+p', '.vv-quickopen');
-    expect(await drawerOpen(), '打开快速打开不应自动收起抽屉').toBe(true);
-    expect(await noHorizontalOverflow(), '抽屉 + 快速打开叠加时不得横向溢出').toBe(true);
+    // ② 开快速打开（Ctrl+P）：面板可见、抽屉仍开、遮罩仍在场；Esc 只关它、抽屉状态不变
+    await openOverlayByKey(page, 'Control+p', '.vv-quickopen');
+    expect(await drawerOpen(page), '打开快速打开不应自动收起抽屉').toBe(true);
+    await expect(backdrop).toBeVisible();
+    expect(await noHorizontalOverflow(page), '抽屉 + 快速打开叠加时不得横向溢出').toBe(true);
     await page.keyboard.press('Escape');
     await expect(page.locator('.vv-quickopen')).toHaveCount(0);
-    expect(await drawerOpen(), 'Esc 关快速打开后抽屉应保持开态').toBe(true);
+    expect(await drawerOpen(page), 'Esc 关快速打开后抽屉应保持开态').toBe(true);
+    await expect(backdrop).toBeVisible();
 
-    // 最后收抽屉：状态回落为关（.vv-side 出屏 / drawer 类移除）
+    // 最后收抽屉：状态回落为关（.vv-side 出屏 / drawer 类移除），遮罩随 {#if} 撤场
     await closeDrawerIfOpened(page, true);
-    await expect.poll(drawerOpen, { timeout: 3_000 }).toBe(false);
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(false);
+    await expect(backdrop).toHaveCount(0);
+  });
+
+  test('LZ-32：抽屉遮罩——关态不在场、开态垫底在场，点遮罩（抽屉外）收抽屉，全程无横向溢出、zen 零联动', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    await waitApp(page);
+    const backdrop = page.locator('.vv-drawer-backdrop');
+
+    // 关态：遮罩不在 DOM（{#if} 门——无抽屉视觉即无遮罩节点，非恒挂壳）
+    await expect(backdrop).toHaveCount(0);
+
+    // 开左抽屉：遮罩在场 + 无横向溢出（遮罩 fixed inset:0 不参与流式布局）
+    expect(await openDrawerIfNarrow(page), '375 视口应处于抽屉断点').toBe(true);
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(true);
+    await expect(backdrop).toBeVisible();
+    expect(await noHorizontalOverflow(page), '遮罩在场时不得横向溢出').toBe(true);
+
+    // 点遮罩抽屉外区收抽屉：左抽屉宽 min(80vw,300px)=300，点位 x=340 落遮罩上
+    // （click position 相对遮罩包围盒左上=视口原点）；抽屉收起 + 遮罩撤场 + zen
+    // 不在场（点外关闭零 zen 联动）
+    await backdrop.click({ position: { x: 340, y: 333 } });
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(false);
+    await expect(backdrop).toHaveCount(0);
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+
+    // 复开复点：开合通道与点外关闭可重复（幂等 ensure 后仍走遮罩点击收口）
+    expect(await openDrawerIfNarrow(page)).toBe(true);
+    await expect(backdrop).toBeVisible();
+    await backdrop.click({ position: { x: 340, y: 333 } });
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(false);
+    await expect(backdrop).toHaveCount(0);
+  });
+
+  test('LZ-33：Esc 优先级链——浮层→抽屉→zen 逐层；抽屉层关抽屉不退 zen；双抽屉同关；zen 中抽屉态退 zen 还原', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    await waitApp(page);
+    const backdrop = page.locator('.vv-drawer-backdrop');
+
+    // ① 抽屉开 + 无浮层非 zen：Esc 关抽屉（新档 closeDrawer），遮罩撤场、zen 不动
+    expect(await openDrawerIfNarrow(page), '375 视口应处于抽屉断点').toBe(true);
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(true);
+    await expect(backdrop).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(false);
+    await expect(backdrop).toHaveCount(0);
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+
+    // ② 浮层优先不变（带遮罩复跑 LZ-31 语义）：Ctrl+P → Esc 只关面板，抽屉与遮罩保持
+    expect(await openDrawerIfNarrow(page)).toBe(true);
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(true);
+    await expect(backdrop).toBeVisible();
+    await openOverlayByKey(page, 'Control+p', '.vv-quickopen');
+    expect(await drawerOpen(page), '开快速打开不应自动收起抽屉').toBe(true);
+    await expect(backdrop).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-quickopen')).toHaveCount(0);
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(true);
+    await expect(backdrop).toBeVisible();
+
+    // ③ 双抽屉同关：ℹ 开右抽屉（手机档左右断点都真）后 Esc 一次收在场两面
+    await ensureRightDrawer(page, true);
+    await expect(backdrop).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(false);
+    await expect(page.locator('.vv-shell.rightopen')).toHaveCount(0);
+    await expect(backdrop).toHaveCount(0);
+
+    // ④ zen 中抽屉态：抽屉头入口进 zen → 遮罩撤场（{#if} 非 zen 门）→ Esc 退 zen
+    //    （抽屉层不在 zen 的 Esc 链内——zen 隐抽屉本体）→ 退出还原进入前开合
+    //    （mLZ-04 语义）+ 遮罩回归
+    expect(await openDrawerIfNarrow(page)).toBe(true);
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(true);
+    await page.locator('.vv-drawer-zen').click();
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+    await expect(backdrop).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(true);
+    await expect(backdrop).toBeVisible();
+
+    // 收尾归位（抽屉关、遮罩撤场）
+    await closeDrawerIfOpened(page, true);
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(false);
   });
 });

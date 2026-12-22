@@ -4,7 +4,7 @@
 >
 > 脚本：`apps/web/e2e/b-shell-zen-breakpoints.spec.ts`（新建域文件，未改动任何既有 spec）。
 >
-> 编号续接：既有 LZ-01..15 落在 `apps/web/e2e/b-layout-zen.spec.ts`（LZ-01~07 + mLZ-01~05）与 `apps/web/e2e/b-layout-zen-deep.spec.ts`（LZ-08/09/11~15 + mLZ-06；2026-12-21 续 LZ-30、2026-12-22 续 LZ-31 亦落该文件）；**LZ-10 为顶栏退役后的空号，不复用**。本域自 LZ-16 起续编；LZ-19 / LZ-23 虽走 mobile project，沿用域计划 §3.7 的 LZ- 编号（域内编号段统一，不另起 mLZ- 前缀）。LZ-24..29 为复核补场景（见 §4.3 r5）。
+> 编号续接：既有 LZ-01..15 落在 `apps/web/e2e/b-layout-zen.spec.ts`（LZ-01~07 + mLZ-01~05）与 `apps/web/e2e/b-layout-zen-deep.spec.ts`（LZ-08/09/11~15 + mLZ-06；2026-12-21 续 LZ-30、2026-12-22 续 LZ-31、2026-12-23 续 LZ-32~34 亦落该文件）；**LZ-10 为顶栏退役后的空号，不复用**。本域自 LZ-16 起续编；LZ-19 / LZ-23 虽走 mobile project，沿用域计划 §3.7 的 LZ- 编号（域内编号段统一，不另起 mLZ- 前缀）。LZ-24..29 为复核补场景（见 §4.3 r5）。
 >
 > **2026-11-21 补（D-5 缺陷收官）**：本域 §4.4 原登记的两条缺口（SZB-D1 进入 toast 残留 / SZB-D2 移动端 history 守卫未消费）经产品修复——zen 非 `toggleZen` 退出路径收口统一退出通道（`applyZenExitEffects` / `leaveZen`，`AppShell.svelte:594-616`）——后转为正式场景 **SZB-D1 / SZB-D2**（沿用原追踪号作场景号：同一缺口同一号，便于回溯；见 §2 场景清单与 §4.4）。
 
@@ -22,21 +22,21 @@
 
 | 环节 | 位置 | 行为 |
 | --- | --- | --- |
-| zen 进出主路径 | `apps/web/src/lib/AppShell.svelte:555-572` `toggleZen` | 进入分支写盘 zen=true + 弹 toast + `zenGuard.update(true, …)`；**退出分支委派 `leaveZen(viaPopstate)`**（本函数不再自行写盘——先写盘会让 `leaveZen` 的 `loadSettings()` 读到 zen=false 而幂等早退，退出副作用落空） |
-| zen 退出副作用层 | `AppShell.svelte:594-599` `applyZenExitEffects(viaPopstate)` | 统一退出通道的本地副作用层（从原退出分支体原样抽出，零新增）：`zenSide = 'none'` / `clearTempTimers()` / `dismissZenToast()` / `zenGuard.update(false, …)`；**不写盘**（写盘归 leaveZen 层，否则设置中心路径 `saveSettings → notify → 同一回调` 无限递归）；退出只重置 zenSide 不关抽屉（中性动作零回滚） |
-| zen 退出层 | `AppShell.svelte:610-616` `leaveZen(viaPopstate)` | toggleZen 的对偶（幂等）：`loadSettings()` → 已非 zen 直接返回（不重复写盘）→ `exitZenLayout` → `saveSettings` → `applyZenExitEffects(viaPopstate)` |
-| zen 非 toggleZen 退出 | `AppShell.svelte:910-942` `onSettingsChanged` | `:931` `const prevZen = settings.layout.zen`（旧值捕获须先于副本赋值）→ `:932` `settings = s` → `:942` `if (prevZen && !s.layout.zen) applyZenExitEffects(false)`——设置中心路径的退出副作用点（**只在真跃迁 true→false 时触发**，否则任意设置变更都会误消费守卫） |
+| zen 进出主路径 | `apps/web/src/lib/AppShell.svelte:610-627` `toggleZen` | 进入分支写盘 zen=true + 弹 toast + `zenGuard.update(true, …)`；**退出分支委派 `leaveZen(viaPopstate)`**（本函数不再自行写盘——先写盘会让 `leaveZen` 的 `loadSettings()` 读到 zen=false 而幂等早退，退出副作用落空） |
+| zen 退出副作用层 | `AppShell.svelte:649-653` `applyZenExitEffects(viaPopstate)` | 统一退出通道的本地副作用层（从原退出分支体原样抽出，零新增）：`zenSide = 'none'` / `clearTempTimers()` / `dismissZenToast()` / `zenGuard.update(false, …)`；**不写盘**（写盘归 leaveZen 层，否则设置中心路径 `saveSettings → notify → 同一回调` 无限递归）；退出只重置 zenSide 不关抽屉（中性动作零回滚） |
+| zen 退出层 | `AppShell.svelte:665-670` `leaveZen(viaPopstate)` | toggleZen 的对偶（幂等）：`loadSettings()` → 已非 zen 直接返回（不重复写盘）→ `exitZenLayout` → `saveSettings` → `applyZenExitEffects(viaPopstate)` |
+| zen 非 toggleZen 退出 | `AppShell.svelte:970-1002` `onSettingsChanged` | `:991` `const prevZen = settings.layout.zen`（旧值捕获须先于副本赋值）→ `:992` `settings = s` → `:1002` `if (prevZen && !s.layout.zen) applyZenExitEffects(false)`——设置中心路径的退出副作用点（**只在真跃迁 true→false 时触发**，否则任意设置变更都会误消费守卫） |
 | 草稿写入口 | `apps/web/src/lib/settings/LayoutSection.svelte:37-40` `resetZen`（按钮 `:119`，`aria-label` = `settings.layout.zenResetAria` =「重置专注模式」） | 只写 `draft.layout.zen = false` + `touch()`——**不落盘**；落盘唯一时机是「应用」 |
 | 草稿落盘链 | `apps/web/src/lib/SettingsCenter.svelte:176-194` `doApply` → `settingsDraft.commit` → `stores/settings.saveSettings`（`:381-384` 落盘 + 同步 `notify`） | 应用后 AppShell 的 `onSettingsChanged` 订阅被同步调用 → zen 退出 + zenSide 复位 |
 | 脏态关闭确认 | `SettingsCenter.svelte:204-213` `requestClose` + `:492-516` 确认条 | 脏态下 Esc 只弹确认条（「应用并关闭 / 放弃并关闭 / 继续编辑」），不直接关页；「放弃并关闭」= `doDiscard()` + `close()`，**不写盘** |
-| zen 目录入口浮钮 | `AppShell.svelte:626-637` `toggleZenSide` | `:627-630` 同值再点走 `closeZenSide`（toggle 语义）；`:631` 置 `zenSide`（单值覆盖 = 异侧关旧开新）；`:632-633` 左栏在 ≤900px 复用抽屉状态机；`:634-635` 右栏**仅 ≤600px** 开右抽屉 |
-| zen 侧显式关闭 | `AppShell.svelte:644-652` `closeZenSide` | `zenSide` 归位 + **断点下关对应侧抽屉**（Esc / 返回键 / 同侧再点通道，与中性退出分支语义相反） |
+| zen 目录入口浮钮 | `AppShell.svelte:681-692` `toggleZenSide` | `:682-685` 同值再点走 `closeZenSide`（toggle 语义）；`:686` 置 `zenSide`（单值覆盖 = 异侧关旧开新）；`:687-688` 左栏在 ≤900px 复用抽屉状态机；`:689-690` 右栏**仅 ≤600px** 开右抽屉 |
+| zen 侧显式关闭 | `AppShell.svelte:699-707` `closeZenSide` | `zenSide` 归位 + **断点下关对应侧抽屉**（Esc / 返回键 / 同侧再点通道，与中性退出分支语义相反） |
 | zen chrome 覆盖 | `apps/web/src/app.css:431-433` | `.vv-shell.zen` 下双栏 / 折叠竖条 / 调宽把手 / 抽屉浮钮 / 右抽屉入口全 `display:none`（特异性 (0,3,0)） |
 | zen 条件放行 | `app.css:441-444` | `data-zen-side` 在场只放行**对应 aside 本体**（不放行 toggle），并锁栏内切换器 |
 | 断点几何（全局样式） | `app.css:349` / `:371-381` / `:382-384` | 基态 `.vv-strip, .vv-colhandle, .vv-collapse-btn` 全隐；≥901px 放开 colhandle 与 collapse-btn；601–900px 只放开 `.vv-collapse-right` |
-| 断点几何（壳层样式） | `AppShell.svelte:1949-1980` / `:1987-2013` | ≤900px 左栏抽屉化（`position: fixed` + `translateX(-100%)`，`.drawer` 时 `transform:none`）；≤600px 右栏抽屉化 + `.vv-right-toggle` 入口 |
-| toast 断点分档 | `AppShell.svelte:562-564` + `i18n/catalogs/zh-CN/shell.ts:9-10` | `isDrawerBreakpoint()` 为真 → `shell.zen.toastMobile`（「点右下角 ✕ 或按返回键退出」），否则 `toastDesktop`（「按 Esc 或 Ctrl+Alt+Z 退出」） |
-| 守卫压栈断点门 | `apps/web/src/lib/zenGuard.ts:66-75` + `AppShell.svelte:565`（进）/ `:598`（退） | 进 zen 仅在 `drawerBreakpoint`（≤900px）时 `arm()` 压 `{vvZen:1}`；≥901px 不压 |
+| 断点几何（壳层样式） | `AppShell.svelte:2081-2121` / `:2122-2154` | ≤900px 左栏抽屉化（`position: fixed` + `translateX(-100%)`，`.drawer` 时 `transform:none`）；≤600px 右栏抽屉化 + `.vv-right-toggle` 入口 |
+| toast 断点分档 | `AppShell.svelte:618-620` + `i18n/catalogs/zh-CN/shell.ts:9-10` | `isDrawerBreakpoint()` 为真 → `shell.zen.toastMobile`（「点右下角 ✕ 或按返回键退出」），否则 `toastDesktop`（「按 Esc 或 Ctrl+Alt+Z 退出」） |
+| 守卫压栈断点门 | `apps/web/src/lib/zenGuard.ts:66-75` + `AppShell.svelte:620`（进）/ `:653`（退） | 进 zen 仅在 `drawerBreakpoint`（≤900px）时 `arm()` 压 `{vvZen:1}`；≥901px 不压 |
 
 ## 2. 场景清单
 
@@ -62,7 +62,7 @@
 | LZ-19 | mobile project（375×667）；注入并打开 md（目录数据非空）；`openDrawerIfNarrow` → 点 `.vv-drawer-zen` 进 zen → 点 `.vv-zen-toc-left` 开左抽屉（`zenSide='left'`，抽屉开） | ① 走浮钮退出（`.vv-zen-exit`）；② 读抽屉几何；③ 等守卫项被消费后对照：重进 zen → 开左抽屉 → `page.goBack()`；④ 退出 zen 后读抽屉几何 | ① 浮钮退出：`.vv-shell.zen` 计数 0、`data-zen-side` 移除、**抽屉开合位不变**（左栏渲染态包围盒右缘 > 0 = 仍在屏内）；② 返回键路径：`.vv-shell.zen` 计数 **1**（zen 保持）、`data-zen-side="left"` 移除、`.vv-shell.drawer` 计数 0、守卫项**重压**（`history.state.vvZen` = 1）；③ 退出 zen 后左栏重新渲染：包围盒右缘 ≤ 0（**完全出屏** = 抽屉确已被 `closeZenSide` 关掉） | — |
 | LZ-21 | chromium project 内 `page.setViewportSize({width:700,height:800})`；注入并打开 md | ① 读 700px 下的几何（computed display/position/transform + 包围盒）；② `setViewportSize` 到 1100×800 复测 | ① 700px：`.vv-side` 为 `position: fixed`、包围盒 `x < 0` 且**右缘 ≤ 0**（抽屉形态、完全出屏）；`.vv-right` 为 `position: static`（流内静态定位）且可见、`transform` 为 `none`；`.vv-collapse-right` `display: block`、`.vv-collapse-left` `display: none`；两个 `.vv-colhandle` 均 `display: none`；`.vv-drawer-toggle` 可见、`.vv-right-toggle` 不可见；② 1100px：两个 `.vv-colhandle` 恢复 `display: block`、双折叠钮 `display: block`、`.vv-side` 与 `.vv-right` 均 `position: static`（右栏仍在流内）、`.vv-right-toggle` 仍不可见 | — |
 | LZ-22 | chromium project；`setViewportSize({width:700,height:800})` → 注入并打开 md（目录数据非空）→ Ctrl+Alt+Z 进 zen | ① 点 `.vv-zen-toc-right`；② 读壳层与右栏；③ Esc ×2 | ① `.vv-shell.zen[data-zen-side="right"]` 计数 1；② **该段右栏非抽屉**：`.vv-shell.rightopen` 计数 0、`.vv-right` `position: static` 且可见、栏内仅目录（`.vv-right .toc` 可见、`.vv-right-switch` `display: none`）；③ Esc 第一段只关侧（`data-zen-side` 移除、`.vv-shell.zen` 计数 1），第二段退 zen（`.vv-shell.zen` 计数 0、落盘 `layout.zen` = `false`） | — |
-| LZ-23 | mobile project（默认 375×667 ≤600px）；注入并打开 md（树行点击经抽屉适配）；Ctrl+Alt+Z 进 zen | ① 点 `.vv-zen-toc-right`；② 读右栏与浮钮；③ **走浮钮退出**（移动端原生通道）；④ 读退出后的浮钮 | ① **右抽屉通道**：`.vv-shell.zen.rightopen` 计数 1（与 LZ-22 的「不带 rightopen」相反）、`data-zen-side="right"` 在场、`.vv-right` `transform` 落定为 `none`（抽屉滑入）、`.vv-right .toc` 可见、`.vv-right-switch` `display: none`；② **zen 内 `.vv-right-toggle` 恒隐藏**（`app.css:433` 全件 chrome 覆盖 (0,3,0) 压过 scoped 媒体查询 (0,2,0)）；③ 退出（浮钮，中性动作）后 `.vv-shell.zen` 计数 0、`.vv-shell.rightopen` 计数 1（抽屉开合位不回滚）；④ 退出 zen 后 `.vv-right-toggle` **回归可见**（≤600px 抽屉入口回来，`AppShell.svelte:1957`） | — |
+| LZ-23 | mobile project（默认 375×667 ≤600px）；注入并打开 md（树行点击经抽屉适配）；Ctrl+Alt+Z 进 zen | ① 点 `.vv-zen-toc-right`；② 读右栏与浮钮；③ **走浮钮退出**（移动端原生通道）；④ 读退出后的浮钮 | ① **右抽屉通道**：`.vv-shell.zen.rightopen` 计数 1（与 LZ-22 的「不带 rightopen」相反）、`data-zen-side="right"` 在场、`.vv-right` `transform` 落定为 `none`（抽屉滑入）、`.vv-right .toc` 可见、`.vv-right-switch` `display: none`；② **zen 内 `.vv-right-toggle` 恒隐藏**（`app.css:433` 全件 chrome 覆盖 (0,3,0) 压过 scoped 媒体查询 (0,2,0)）；③ 退出（浮钮，中性动作）后 `.vv-shell.zen` 计数 0、`.vv-shell.rightopen` 计数 1（抽屉开合位不回滚）；④ 退出 zen 后 `.vv-right-toggle` **回归可见**（≤600px 抽屉入口回来，`AppShell.svelte:2141`） | — |
 | LZ-24/桌面 | 桌面（1280px）；进 zen → 点左浮钮（`data-zen-side="left"`，左栏放行 + 栏内目录视图在场） | ① 再点同一个左浮钮；② 读侧态与栏内视图 | ① 同侧再点 = 关（`toggleZenSide :586-589` 同值分支）：`data-zen-side="left"` 移除、`.vv-shell.zen` 计数 **1**（关侧不退 zen）；② 左栏回到 zen chrome 覆盖的隐藏态（`.vv-side` hidden）、栏内目录视图随之撤下（`.vv-side .toc` 计数 0） | — |
 | LZ-24/平板 | 平板段（700px，chromium project 内 `setViewportSize`）；进 zen → 点左浮钮（该段左栏走抽屉通道：`drawer` 类在场 + 栏内目录视图在场） | ① 再点同一个左浮钮；② 读侧态与抽屉类；③ Esc 退 zen 后读几何 | ① 同侧再点：`data-zen-side` 移除、`.vv-shell.zen` 计数 1；② **抽屉一并被关**（`.vv-shell.drawer` 计数 0 —— `closeZenSide :606-610` 的断点语义，与 LZ-24/桌面的「无抽屉可关」形成断点对照）；③ 退出 zen 后左栏渲染态包围盒右缘 ≤ 0（完全出屏 = 抽屉确已关闭） | — |
 | LZ-25 | 桌面（1280px）；进 zen → 点左浮钮（`data-zen-side="left"`，左栏可见） | ① 点右浮钮；② 读侧态与两栏 | ① 异侧切换 = 关旧开新（`zenSide` 单值覆盖）：`data-zen-side="right"` 在场、`data-zen-side="left"` 移除；② 左栏重新隐藏（条件放行只认当前侧）、右栏放行且栏内仅目录（`.vv-right` 可见、`.vv-right .toc` 可见、`.vv-right-switch` `display: none`）——防「两栏同时放行」的静默几何缺陷 | — |
@@ -72,9 +72,17 @@
 | LZ-29 | 桌面（1280px）；进 zen | ① 读调宽把手 / 折叠钮；② Esc 退 zen → 折叠右栏（竖条在场）→ 再进 zen，读折叠竖条 | ① zen 内 chrome 全覆盖：两个 `.vv-colhandle` 与两个 `.vv-collapse-btn` 均 `display: none`（调宽把手 = 误拖调宽入口；折叠钮 = zen 临时触发 `leftCollapsed/rightCollapsed` 落盘）；② 折叠竖条在 DOM 但 `display: none`（`.vv-strip[data-side="right"]` hidden，元素保留） | — |
 | LZ-30 | 桌面（chromium）；drop 注入含图 markdown（`zen-overlays.md`：标题 + `needle line` + data: PNG 图）并自动激活 → Ctrl+Alt+Z 进 zen；按序：① Ctrl+Shift+F 开全局搜索（`.vv-gsearch`）→ Esc；② `/` 开文件内搜索（`.vv-search-panel`）→ Esc；③ 点 `img[data-md-lightbox]` 开灯箱（`#md-lightbox-overlay`）→ Esc；④ 无浮层 Esc | ①②③ 每层 Esc **只关对应浮层**且 `.vv-shell.zen` 计数恒 1（全局搜索/文件内搜索/灯箱均入册 `OVERLAY_SELECTOR`；灯箱 id 常量入册修复 `a69c0b3c`）；④ 无浮层 Esc 退 zen：`.vv-shell.zen` 计数 0、落盘 `layout.zen=false`、`.vv-side`/`.vv-right`/`.vv-tabbar`/`.vv-markdown` 均复原可见 | —（2026-12-21 真实资源补强批；导出面板为 MetaPanel in-flow 非浮层，不纳入） |
 
-| LZ-31 | 375×667 窄视口（**双 project**：chromium + mobile）；`openDrawerIfNarrow` 打开左抽屉 → Ctrl+, 开设置中心 → Esc；Ctrl+P 开快速打开 → Esc；最后 `closeDrawerIfOpened` 收抽屉 | ① 设置中心/快速打开可见、抽屉保持开态（`.vv-shell.drawer` + `.vv-side` fixed/transform none）、无横向溢出（`scrollWidth <= innerWidth + 1`）；② Esc 只关浮层（overlay 计数 0）、抽屉状态不变；③ 收抽屉后回落关态。产品语义：抽屉开合位独立于 overlay（打开 overlay 不自动收抽屉），抽屉本身无遮罩/Esc/点外关闭（行为待产品裁决，残余见 coverage-matrix §4.3） | —（2026-12-22 簇 5 缺口补强 Task 15，P-C4 partial） |
+| LZ-31 | 375×667 窄视口（**双 project**：chromium + mobile）；`openDrawerIfNarrow` 打开左抽屉 → Ctrl+, 开设置中心 → Esc；Ctrl+P 开快速打开 → Esc；最后 `closeDrawerIfOpened` 收抽屉 | ① 设置中心/快速打开可见、抽屉保持开态（`.vv-shell.drawer` + `.vv-side` fixed/transform none）、**遮罩 `.vv-drawer-backdrop` 垫底在场**（D7 P-C4 起，被面板层 30 压住但不撤场）、无横向溢出（`scrollWidth <= innerWidth + 1`）；② Esc 只关浮层（overlay 计数 0）、抽屉与遮罩状态不变；③ 收抽屉后回落关态且遮罩撤场。产品语义：抽屉开合位独立于 overlay（打开 overlay 不自动收抽屉）；遮罩/点外/Esc 关闭已随 D7 落地（LZ-32/33） | —（2026-12-22 簇 5 缺口补强 Task 15，P-C4 partial；2026-12-23 D7 落地后扩展遮罩断言） |
 
-**LZ-31 补注（2026-12-22）**：脚本落 `apps/web/e2e/b-layout-zen-deep.spec.ts`（与本文件同域 LZ- 续段，窄视口 describe 用 `test.use({ viewport: { width: 375, height: 667 } })`，双 project 均跑）。装置复用 `drawer.ts` 的 `openDrawerIfNarrow`/`closeDrawerIfOpened`；键盘快捷键（Ctrl+, / Ctrl+P）走自校验重试（合成键早于 AppShell window keydown 挂载会丢，同 LZ-13/LZ-30 口径）。断言面为抽屉 × overlay 叠加的**状态独立性 + 无横向溢出 + Esc 分层**：overlay 开合不改变抽屉开合位，Esc 只关浮层不关抽屉；抽屉的遮罩/点外/Esc 关闭策略产品未定，未臆造行为。
+| LZ-32 | 375×667 窄视口（双 project）；关态起手 → `openDrawerIfNarrow` 开左抽屉 → 点遮罩（`position: {x:340, y:333}`——左抽屉宽 min(80vw,300px)=300，点位落抽屉外遮罩上）→ 复开复点 | ① 关态 `.vv-drawer-backdrop` 计数 0（`{#if}` 门，非恒挂壳）；② 开态遮罩在场且无横向溢出；③ 点遮罩收抽屉（`.vv-shell.drawer` 判据回落）+ 遮罩撤场（计数 0）+ `.vv-shell.zen` 计数恒 0（点外关闭零 zen 联动）；④ 复开复点通道可重复 | —（2026-12-23 D7 P-C4） |
+
+| LZ-33 | 375×667 窄视口（双 project）；① 开抽屉 → Esc；② 开抽屉 → Ctrl+P → Esc；③ 开左抽屉 + `ensureRightDrawer` 开右抽屉 → Esc；④ 开抽屉 → `.vv-drawer-zen` 进 zen → Esc | ① **抽屉层档**：Esc 关抽屉（drawer 判据回落）+ 遮罩撤场 + `.vv-shell.zen` 计数 0（不退 zen——从未进入）；② **浮层优先不变**：Esc 只关快速打开（计数 0），抽屉与遮罩保持；③ **双抽屉同关**：Esc 一次收在场两面（`.vv-shell.rightopen` 计数 0 + 遮罩撤场）；④ **zen 中抽屉态**：遮罩撤场（`{#if}` 非 zen 门），Esc 退 zen（抽屉层不在 zen 的 Esc 链内），退出后抽屉还原进入前开合（mLZ-04 语义）+ 遮罩回归 | —（2026-12-23 D7 P-C4） |
+
+| LZ-34 | 桌面（chromium 1280×720）；boot 后 Ctrl+, 开设置中心 → Esc；Ctrl+Alt+Z 进 zen（自校验重试，LZ-13 口径）→ Esc 退 zen | 全程 `.vv-drawer-backdrop` 计数恒 0——桌面无抽屉机制（浮钮 display:none、drawers 恒 CLOSED、zen 浮钮桌面分支不动抽屉开合位），遮罩判定（断点 × 开合）恒 false；overlay 与 zen 的开合都不引出遮罩（D7 桌面零变化约束） | —（2026-12-23 D7 P-C4） |
+
+**LZ-31 补注（2026-12-22）**：脚本落 `apps/web/e2e/b-layout-zen-deep.spec.ts`（与本文件同域 LZ- 续段，窄视口 describe 用 `test.use({ viewport: { width: 375, height: 667 } })`，双 project 均跑）。装置复用 `drawer.ts` 的 `openDrawerIfNarrow`/`closeDrawerIfOpened`；键盘快捷键（Ctrl+, / Ctrl+P）走自校验重试（合成键早于 AppShell window keydown 挂载会丢，同 LZ-13/LZ-30 口径）。断言面为抽屉 × overlay 叠加的**状态独立性 + 无横向溢出 + Esc 分层**：overlay 开合不改变抽屉开合位，Esc 只关浮层不关抽屉；抽屉的遮罩/点外/Esc 关闭策略产品未定，未臆造行为。**2026-12-23 D7 落地后扩展**：遮罩断言（开态在场、浮层叠加不撤场、收抽屉后撤场）并入本用例；「无遮罩/Esc/点外关闭」的产品语义注由 LZ-32/33 承接。
+
+**LZ-32/33/34 补注（2026-12-23，D7 P-C4 抽屉语义补全）**：脚本同落 `b-layout-zen-deep.spec.ts`。产品改动面：遮罩 `.vv-drawer-backdrop`（role=presentation 空壳、z 20 抽屉带、`--vv-scrim` 底色；**非浮层不入 OVERLAY_SELECTOR**——该册是 Esc「面板在场」判据，遮罩入册会破 LZ-30/31 分层，由 `appShellZenEsc.test.ts` 源码契约锚钉死）、Esc 链扩 `closeDrawer` 档（`zenEscAction` 纯函数，overlay → 抽屉 → zen）、`closeVisibleDrawers` 关闭转移（断点门控、双开同关）。遮罩可见判定与 Esc 抽屉档同源（`drawerBackdropVisible` 纯函数真值表单测 + LZ-32/33 行为面双锚）；zen 恒无遮罩（zenSide 通道自有浮钮/Esc/返回键关闭链，LZ-19/22/23/24 语义零变化）；返回键不承接抽屉档（`zenPopAction` 不动抽屉开合位）。断点几何语义不变：≤900 左抽屉 / ≤600 右抽屉 / 平板段右栏流内不亮遮罩（LZ-21/22/26 的分流判据零变化）。
 
 **LZ-30 补注（2026-12-21）**：脚本落 `apps/web/e2e/b-layout-zen-deep.spec.ts`（与 LZ-12/13/15 同文件，桌面 chromium-only）。真实缺陷与修法：markdown 灯箱是 `vviewer-lightbox` 包 body 级单例 overlay，包内 document keydown 自行摘除自身；AppShell 的 Esc capture 相快照按 `OVERLAY_SELECTOR` 判「overlay 在场」，此前不认灯箱 → 一次 Esc 同时关灯箱与退 zen（双动作）。修复（commit `a69c0b3c`）：`OVERLAY_SELECTOR` 入册 `#md-lightbox-overlay`（包导出常量 id，不受主题类前缀改写），并补源码契约单测 `appShellZenEsc.test.ts`。**导出面板不纳入**：`MetaPanel` 的 `.meta-export` 是右栏 in-flow 面板（zen 下随 `.vv-right` 隐藏），不是浮层，不臆造 Esc 行为。回归护栏：LZ-12/13/15 与既有 mLZ 链不变。
 
@@ -87,6 +95,7 @@
 - **LZ-21 / LZ-22 / LZ-23 / LZ-26 的断点分流**：同一枚 zen 浮钮在三段视口下走不同分支——桌面（≥901px）只置侧、右栏在流内；平板（601–900px）左浮钮开**左抽屉**、右浮钮只置侧（右栏仍在流内**且不是抽屉**，`toggleZenSide` 的右栏抽屉分支只认 ≤600px）；手机（≤600px）置侧并真开右抽屉。LZ-22 与 LZ-23 构成同源分流的两端对照，LZ-26 补齐平板段左侧那一半，LZ-21 补齐该段的基础几何。
 - **LZ-27 / LZ-28 的断点门**：toast 文案与 history 守卫压栈都只认 `isDrawerBreakpoint()`（≤900px），与「是不是移动设备」无关——700px 平板段走移动端退出通道文案、也压守卫项；1100px 桌面段走桌面文案、不压守卫。
 - **LZ-23 / LZ-29 的 chrome 覆盖面**：zen 覆盖全部 chrome（含移动端抽屉入口浮钮与中缝调宽把手、折叠钮、折叠竖条），`app.css:431-433` 的特异性 (0,3,0) 压过组件 scoped 媒体查询 (0,2,0)——**zen 内 `.vv-right-toggle` 恒隐藏**，退出 zen 后才回归可见；调宽把手与折叠钮在 zen 内同样恒隐藏（防误拖调宽、防 zen 临时触发折叠落盘）。
+- **LZ-32 / LZ-33 / LZ-34 的抽屉遮罩与 Esc 三层链（2026-12-23 D7 P-C4）**：遮罩可见判定与 Esc 可关抽屉**同一条件族**（`shellDrawers.drawerBackdropVisible` 纯函数：断点 × 开合 × zen 真值表）——遮罩在场 ⇔ Esc 的 `closeDrawer` 档可用，两道消费面不会漂移。分层判据：浮层在场 Esc 只关浮层（capture 相快照 `escOverlayAtStart` 判「面板在场」，遮罩不入 `OVERLAY_SELECTOR` 是该判定不被污染的前提）；无浮层 Esc 关抽屉不退 zen；zen 中抽屉态遮罩撤场、Esc 走 zen 侧既有链（抽屉层不在 zen 的 Esc 链内——否则 zenSide 开着时会把抽屉通道关掉而侧态悬挂）。双抽屉同关是「关抽屉层整体」语义（点在外面不落在任一抽屉上，无从区分左右）。LZ-34 钉桌面零变化约束：遮罩判定在桌面恒 false，overlay/zen 开合都不引出遮罩。回归护栏：`shellDrawers.test.ts` / `layout.test.ts` / `appShellZenEsc.test.ts`（源码契约 + 真值表）与本域行为面互补。
 - **SZB-D1 / SZB-D2 的统一退出通道（2026-11-21 D-5，取代原 plan 决策 D8「h1 维持现状」）**：设置中心路径退出 zen 现走 `applyZenExitEffects`（`AppShell.svelte:594-599`）——与 `toggleZen` 退出分支同一副作用层，故 toast 立即收回、移动端 `history.state.vvZen` 守卫被消费。判据的可证伪性：SZB-D1 以「应用前 toast 仍在场」作否定前提**且计数断言超时收紧到 1s**（toast 的 4.5s 定时器到点同样会归零——用默认 5s 超时会被定时器自愈，断言恒真：2026-11-21 门禁实证旧产品下 SZB-D1 恒绿）；SZB-D2 以 `waitZenGuardConsumed` 轮询等 `history.back()` 异步落定（禁同步断言）。设置中心路径的跃迁判定只在 zen 真发生 true→false 时触发（`prevZen` 旧值捕获）——否则任意设置变更都会误消费守卫。
 
 ## 4. 环境与数据
@@ -95,19 +104,19 @@
 
 | 项 | 值 |
 | --- | --- |
-| 套件 | `apps/web/e2e/b-shell-zen-breakpoints.spec.ts`（playwright `testDir: apps/web/e2e`）；LZ-30 落 `apps/web/e2e/b-layout-zen-deep.spec.ts`（桌面 chromium）、LZ-31 落同文件（窄视口双 project） |
-| project | 双 project 分跑：桌面场景（LZ-16/草稿、/应用、SZB-D1、LZ-17、LZ-21、LZ-22、LZ-24/桌面、/平板、LZ-25、LZ-26、LZ-27、LZ-28、LZ-29）只跑 `chromium`（`testInfo.skip(project !== 'chromium')`）；移动场景（LZ-19、SZB-D2、LZ-23）只跑 `mobile`（375×667，`apps/web/playwright.config.ts` projects 段）；LZ-31 窄视口（375×667 经 `test.use`）双 project 均跑 |
+| 套件 | `apps/web/e2e/b-shell-zen-breakpoints.spec.ts`（playwright `testDir: apps/web/e2e`）；LZ-30 落 `apps/web/e2e/b-layout-zen-deep.spec.ts`（桌面 chromium）、LZ-31~33 落同文件（窄视口双 project）、LZ-34 落同文件（桌面 chromium） |
+| project | 双 project 分跑：桌面场景（LZ-16/草稿、/应用、SZB-D1、LZ-17、LZ-21、LZ-22、LZ-24/桌面、/平板、LZ-25、LZ-26、LZ-27、LZ-28、LZ-29）只跑 `chromium`（`testInfo.skip(project !== 'chromium')`）；移动场景（LZ-19、SZB-D2、LZ-23）只跑 `mobile`（375×667，`apps/web/playwright.config.ts` projects 段）；LZ-31 窄视口（375×667 经 `test.use`）双 project 均跑（LZ-32/33 同）；LZ-34 桌面场景只跑 `chromium` |
 | 预览面 | `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`（playwright.config `webServer` 自动拉起，`baseURL=http://127.0.0.1:4173`） |
 | 外网依赖 | **零**。全部用例只读本地注入的目录数据与本地设置，无 CDN / 真网请求，无 `page.route` mock 需求 |
 | SW | 无需 `test.use({ serviceWorkers: 'block' })`：本域不触网，SW 激活与否不影响断言 |
 | 桌面跳过 | 桌面专属场景在 `mobile` project 下 `testInfo.skip`（`test.beforeEach` 的 `testInfo.skip(testInfo.project.name !== 'chromium', …)`）；移动专属场景在 `chromium` project 下对 `testInfo.skip`（同理 `!== 'mobile'`）——桌面视口无 `.vv-drawer-zen` 抽屉入口、LZ-19/LZ-23 的抽屉语义在 1280px 下不成立 |
-| 用例时限 | 桌面 13 个 test `test.setTimeout(60_000)`、移动 3 个 test `test.setTimeout(90_000)`（md 渲染 + 目录注入 + zen/设置中心链路；默认 30s 在 CI 单 worker 下偏紧） |
+| 用例时限 | 桌面 14 个 test（LZ-30/34 增至桌面段）`test.setTimeout(60_000)`、移动 3 个 test `test.setTimeout(90_000)`（md 渲染 + 目录注入 + zen/设置中心链路；默认 30s 在 CI 单 worker 下偏紧） |
 
 ### 4.2 数据清单
 
 | 数据 | 规格 | 用于场景 |
 | --- | --- | --- |
-| `zen-breakpoints.md` | 3 个 h2（`## 第一节` / `## 第二节` / `## 第三节`）+ 正文段落——目录数据非空即 zen 双浮钮的渲染门（`AppShell.svelte:1753` `tocEntries.length > 0 \|\| outlineDefinitions.length > 0`），栏内目录视图（`.toc`）有实际条目 | 全部 16 个场景 |
+| `zen-breakpoints.md` | 3 个 h2（`## 第一节` / `## 第二节` / `## 第三节`）+ 正文段落——目录数据非空即 zen 双浮钮的渲染门（`AppShell.svelte:1874` `tocEntries.length > 0 \|\| outlineDefinitions.length > 0`），栏内目录视图（`.toc`）有实际条目 | 全部 16 个场景 |
 
 目录注入经 `b-markdown-html-docs-helpers.ts` 的 `injectDir`（`__vvOpenDirImpl` 本地管线，虚拟根 `bmd/`），树行点击经 `openTreeFile`——≤900px 视口下由 `drawer.ts` 的 `openDrawerIfNarrow`（开抽屉）→ 点行 → `closeDrawerIfOpened`（返回值成对传递）完成抽屉适配。本域不读仓库树文件，无需 `tools/check-e2e-surfaces.mjs` 的 `CONSUMER_SURFACES` 登记。
 
@@ -127,6 +136,11 @@
   - **产品**：zen 非 `toggleZen` 退出路径收口统一退出通道——`applyZenExitEffects`（`AppShell.svelte:594-599`，原 `toggleZen` 退出分支体原样抽出，零新增）+ `leaveZen`（`:610-616`，toggleZen 的对偶、幂等）+ `toggleZen` 退出分支委派（`:566-571`，本函数不再自行写盘——先写盘会让 `leaveZen` 的 `loadSettings()` 读到 zen=false 而幂等早退）；设置中心路径按**真跃迁**判定（`:931` 旧值捕获 `prevZen` → `:942` `if (prevZen && !s.layout.zen) applyZenExitEffects(false)`），持久化与本地副作用分离（否则 `saveSettings → notify → 同一回调` 无限递归）。
   - **用例**：新增 SZB-D1（桌面：应用前 toast 在场 → 应用后 `.vv-toast` 计数 0，**断言超时收紧 1s**——默认 5s 超时会被 toast 的 4.5s 定时器自愈，断言恒真：门禁实证旧产品下 SZB-D1 恒绿，应用后 11 次轮询均读到 1 个元素）与 SZB-D2（移动：`history.state.vvZen` = 1 → 设置中心退出后经 `waitZenGuardConsumed` 轮询读回 null——`history.back()` 异步落定，禁同步断言）。两条均在旧产品下实测 RED（SZB-D1 计数断言 1s 超时失败、SZB-D2 守卫未消费），新产品下 GREEN。
   - **锚同步**：本域源码锚行号随 AppShell 结构变更整体位移（+41 ~ +46），§1 表与 §3 验收行为已逐条回写；`docs/design/semantic-components.md` 的 zen toast 锚（`AppShell.svelte:1734` → `:1780`）同步回写（锚点守卫 `designDocAnchors.test.ts`）。
+
+- **r8（2026-12-23 D7 P-C4 抽屉遮罩/点外/Esc 链落地）**：
+  - **产品**：遮罩 `.vv-drawer-backdrop`（`{#if}` + 媒体块双门、z 20 抽屉带、`--vv-scrim` 底色、role=presentation）+ Esc 链扩 `closeDrawer` 档（`zenEscAction`：overlay → 抽屉 → zen）+ `closeVisibleDrawers` 关闭转移——D7 目标行为三条（遮罩/点外、Esc 分层、浮层不收抽屉）全部落地，coverage-matrix §4.3 的 P-C4 残余转 covered（重算归 residuals closure Task 21）。
+  - **用例**：LZ-31 扩展遮罩断言；新增 LZ-32（遮罩点外关闭）、LZ-33（Esc 逐层 + 双抽屉同关 + zen 中抽屉态）、LZ-34（桌面无遮罩）。
+  - **锚同步**：AppShell 结构变更整体位移（import +2 / Esc 档 +16 / 遮罩 DOM +14 / CSS +55），§1 表 `toggleZen`/`applyZenExitEffects`/`leaveZen`/`onSettingsChanged`/`toggleZenSide`/`closeZenSide`/壳层样式/toast 分档/守卫门与 §2 LZ-23、§4.2 的行号锚逐条回写；`docs/design/semantic-components.md`（抽屉带行 + toast 行 + 表 1 toast 锚）与 `docs/e2e/i18n-locale.md` §1.1（KeyW 锚）同步回写（锚点守卫 `designDocAnchors.test.ts` / `e2eDocAnchors.test.ts`）。
 
 ### 4.4 缺口追踪（追踪号沿用作场景号）
 
