@@ -184,8 +184,8 @@ spec §3.2 **M1** 范围切分：本轮**只收错误卡族**（会出现在 `.v
 | --- | --- | --- |
 | **L1-a 渲染器 label 族** | `'代码/文本'` / `'Word 文档（简化视图）'` / `'PowerPoint（文本提纲）'` / `'Excel 表格（简化视图）'` / core `errorRenderer.label` = `'错误'`（9 个包） | **本轮已键化**（见下「L1-a 收口」）：内置渲染器 label 经 `rendererLabels.ts` 派生（zh 值与包内字面量逐字节等价、en 值给英文）；包内字面量保留为**包独立消费的缺省**（不删中文硬编码是包侧中立缺省纪律，非显示面欠账）。core `errorRenderer.label`（`'错误'`）未进注册表 → 不上屏（`ViewerPane` 按 `registry.byId('error')` 取不到 → 指示器隐藏） |
 | L1-b hex / jsonl / pdf / office / media 的内部 UI 族 | 各包自己的控件与徽标文案 | **本轮已键化**（见下「L1-b 收口」，2026-11-28 L1 收官批 Task 9–12） |
-| L1-c core remote / compute 的错误 message 族 | 网络与计算链的运行期 message | 遗留 |
-| L1-d 高亮链 message 族 | computeResult 兜底 / highlightClient | 遗留 |
+| L1-c core remote / compute 的错误 message 族 | 网络与计算链的运行期 message | **已收口**（见下「L1-c/L1-d 收口」） |
+| L1-d 高亮链 message 族 | computeResult 兜底 / highlightClient | **已收口**（见下「L1-c/L1-d 收口」） |
 
 **L1-a 收口（2026-11-21）**：错误卡动作钮的 `{label}` 此前代入包内中文（en locale 渲染成
 「Open as Word 文档（简化视图）」中英混排），且「打开方式」组恒含包内中文 → 该组被跳过
@@ -201,6 +201,17 @@ title、懒加载占位、导出 TOC 标题）/ 灯箱控制钮 aria / sanitize 
 notice·fatal 句式——包内缺省改**英文** + 双端（apps/web / apps/vscode）注入 zh/en 目录值
 （zh 值与被替换中文字面量逐字节等价，zh 渲染零变化）。**故 I18N-11..15 与 I18N-17 的扫描面就是这批
 键化的 DOM 暴露面**（显示面 `cjkLines` + 属性面 `cjkAttrLines` 双扫描）。
+
+**L1-c/L1-d 收口（L1/L2 批次，2026-12-22 复核）**：core 的网络与计算链、高亮链运行期
+message 已全量 **codedError 化**——`tree/remote.ts` 抛 `treeError`、`compute/*.ts`
+（`compute/remote.ts`/`compute/search.ts`/`compute/router.ts`）抛
+`computeError`/`searchError`/码折叠帧，用户文案一律走双端 catalogs
+`errors.<domain>.<code>` 键（core 零 i18n 依赖，`errors.ts` 只产码不持文案）。2026-12-22
+复核实据：`vviewer-core` 生产代码（注释除外）唯一中文字面量为
+`dispatch/errorRenderer.ts` 的 `errorRenderer.label = '错误'`——core 注册表缺省值，
+不上屏（`registry.byId('error')` 取不到 → 指示器隐藏，L1-a 行已记；L2 门禁行级豁免在
+案）；`apps/web/src/lib/highlightClient.ts` 零中文 message（高亮失败面全走有码错误/
+hljs 降级）。即 core 侧已无真实用户可见中文运行时文案，两族「遗留」定级失效。
 
 **故 I18N-06/07/08/09/10 的断言必须限定在「已 i18n 化的面」**：错误卡族已 i18n 化（core /
 render-text / markdown / render-media 四个包的注入缝 + apps/web 与 apps/vscode 双端注入），

@@ -13,6 +13,7 @@
   只能靠截图）。
 - **回补条件**：一旦引入"允许文档内脚本"的需求（沙箱策略放宽），必须切回 opaque origin，
   改用 postMessage 桥通信，并重做 E2E 探针（届时 allow-same-origin 不再安全）。
+- **状态：维持（2026-12-22 复核）**
 
 ## 2. `?token=` URL 引导交换未实现
 
@@ -36,6 +37,7 @@
   选路走扩展名 + Content-Type；`X-VV-Type` 是冗余重复通道，少一个头少一份漂移面。
 - **回补条件**：出现 MIME 无法区分、需要服务端权威类型语义的场景（无扩展名文件、
   自定义文件处理器）时补齐，前端 `getRemoteMeta` 增加对应字段。
+- **状态：维持（2026-12-22 复核）**
 
 ## 4. 移动端双指捏合缩放未实现
 
@@ -47,6 +49,7 @@
 - **回补条件**：M7 触屏专项（pointermove 双指跟踪 + `touch-action: none` 收敛）落地时。
 - **核实（终审批次 C，2026-10-06）**：后置裁决维持——`image.ts` 的专项注释仍在原位，
   捏合未实现，与 A6 记录一致，无漂移。
+- **状态（2026-12-22）：已解除（`981a788f` 已实现拖动平移+双指捏合，`packages/vviewer-render-media/src/image.ts`）**
 
 ## 5. 服务端高亮无 injection
 
@@ -73,6 +76,7 @@
   结构化输出"的 M6 边界冲突。
 - **回补条件**：远程 markdown 与本地渲染在数学内容上出现实际不一致反馈时，评估掩码
   预处理（保持输出仍走前端净化管线）。
+- **状态：维持（2026-12-22 复核）**
 
 ## 7. 服务端解包移 P2
 
@@ -82,6 +86,7 @@
   先设计服务端文件系统安全边界（路径逃逸、软链、解压炸弹限额），P2 再做不阻塞主线。
 - **回补条件**：P2 启动条件——出现前端无法承载 wasm 解压的弱设备，或超大压缩包
   （本地解压内存峰值不可接受）的真实场景。
+- **状态：维持（2026-12-22 复核）**
 
 ## 8. RustEmbed 不内嵌前端产物
 
@@ -93,6 +98,7 @@
   无法全量内嵌，收益面窄。
 - **回补条件**：出现明确的单文件分发需求（如单文件 Demo 发布）时，评估 include_dir 仅
   内嵌 index.html 占位页的折中方案（ADR 已预记）。
+- **状态：维持（2026-12-22 复核）**
 
 ## 9. 搜索列号（col）口径统一为 UTF-16 码元
 
@@ -121,12 +127,6 @@
 - **连带变化**：web-tree-sitter 运行时锁 ~0.25.10 的理由消失（cli 0.27 产物含 dylink.0，
   实测 0.25 可加载），维持 0.25 为 API 稳定性选择；历史 commit 中的 wasm blob 经
   filter-repo 移除（体积回收）。
-- **理由**：tree-sitter-wasms 0.1.13 上游停滞一年，预编译产物是唯一不受控环节；cli 0.27
-  免 emcc 自建使产物可从锁定的源清单（spec F 构建源头化起为 helix-pin commit 锚派生的
-  gen-sources 产物 `languages.toml`，见 `tools/grammar-builder/helix-pin.json`）再生，入库
-  只剩 50MB 历史 object 成本与升级时的全量 diff。lite 集 36 → 34：objc/systemrdl 无查询
-  资产（原预编译集死产物）剔除；yaml/vue 因 cli wasm 工具链不支持 C++ 外置 scanner 以
-  vendored 遗留产物保留（`tools/grammar-builder/fixtures/`，manifest 标 `vendored`）。
 - **回补条件**：tree-sitter-wasms 或其他预编译分发源恢复活跃且覆盖 ≥264 语言时，可重评
   "预编译产物直接分发"方案；cli 支持 C++ scanner 后删除 fixtures 恢复全自建。
 - 2026-10-16：阶段 1 简报「6 纯父目录」散文估算失实——实测 307 目录全含 highlights.scm（卫生批 ledger H6 记档；验收当时已以 307 逐字镜像硬判据兜住，结论不变、论据修正）。
@@ -136,3 +136,4 @@
   web-tree-sitter 0.25.10 下 parse 首调外置 scanner 抛 'TypeError: resolved is not a
   function'（本地 yaml 高亮恒静默降级 hljs）的缺陷随之消除。vue（嵌套 html scanner
   仍为 scanner.cc）维持 vendored，待上游 C 化后同法收口。
+- **状态：维持（2026-12-22 复核）**
