@@ -327,6 +327,7 @@
   let ptrId: number | null = null;
   let ptrMode: 'pending' | 'drag' | 'menu' | null = null;
   let ptrTab: Tab | null = null;
+  let ptrEl: HTMLElement | null = null; // 手势起始元素（失连自愈判据，评审 F3）
   let ptrStartX = 0;
   let ptrStartY = 0;
   let ptrX = 0; // 最新指针位（长按开菜单取坐标；move 中随行）
@@ -380,15 +381,24 @@
     ptrId = null;
     ptrMode = null;
     ptrTab = null;
+    ptrEl = null;
   }
 
   function ptrDown(e: PointerEvent, tab: Tab): void {
     if (e.pointerType === 'mouse') return; // 鼠标走 HTML5 drag，不进指针状态机
-    if (ptrId !== null) return; // 手势进行中：第二根手指不接管（单状态机）
+    if (ptrId !== null) {
+      // 失连自愈（评审 F3）：在途手势的起始元素已卸载——双指 A 拖 X 途中 B 指经关闭
+      // 钮 click（click 通道不经状态机）关掉 X，指针捕获随元素卸载隐式释放，A 指的
+      // move/up 落条外无人收尾 → ptrId 滞留会吞掉后续所有触屏 tab 手势（楔死）。
+      // 探测起始元素 isConnected，失连即清残态并由本指针接管。
+      if (ptrEl !== null && ptrEl.isConnected) return; // 手势进行中：第二根手指不接管（单状态机）
+      ptrCleanup(ptrMode === 'drag');
+    }
     const target = e.target instanceof Element ? e.target : null;
     if (target !== null && target.closest('.vv-tab-close') !== null) return; // 关闭钮保持纯 click 语义
     ptrId = e.pointerId;
     ptrTab = tab;
+    ptrEl = e.currentTarget as HTMLElement;
     ptrMode = 'pending';
     ptrStartX = e.clientX;
     ptrStartY = e.clientY;
