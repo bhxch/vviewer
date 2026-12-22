@@ -276,15 +276,20 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   翻红）、**鉴权头**（带 / 不带 `PRIVATE-TOKEN`）。GitHub 侧因清单条目带 size
   （`source.size` 已知）走单次全量读，读请求恰 1 次是可作精确值断言的。
 - **GitLab 读取面的请求计数须排除 git 可用性探测读**：文件渲染完成后
-  `ViewerPane.svelte:1076` fire-and-forget 调 `probeGitAvailability`，对**一切来源**读
-  一次 `.git/HEAD` 探 git 仓库（`git/gitProbe.ts:59-68`）——远端 git 直连挂载的清单面
-  永不含 `.git`（GitLab tree API 不暴露 `.git`），该读恒 404 → 负缓存同会话不重试
-  （`gitProbe.ts:23-25` 口径）。其 URL 形态是**全路径 encodeURIComponent 之后**的
-  `.git%2FHEAD`（`directGit.ts:1004-1006`），故按 `/.git/HEAD` **字面**过滤不命中——
-  须按编码形态判定（`isGitProbeRead`，`b-git-direct-stores.spec.ts:631-643`）。该读与
-  业务内容读不同源：去重/条数断言一律排除后统计（`b-mounts-direct-stores.spec.ts:474-478`
-  同款口径——S3 侧 URL 未编码 `.git/HEAD`，字面过滤即命中）。该探测读是**渲染后**的
-  fire-and-forget，落地时刻受时序影响，故只能「排除」不能「断言其存在」。
+  `ViewerPane.svelte:1076` fire-and-forget 调 `probeGitAvailability`，对**一切来源**逐级
+  探 git 仓库——每级先读 `.git` 判形态、非 gitdir: 文件回落读 `.git/HEAD`
+  （`git/gitProbe.ts:71-105`，2026-12-22 D1 读序）——远端 git 直连挂载的清单面
+  永不含 `.git`（GitLab tree API 不暴露 `.git`），两读恒 404 → 负缓存同会话不重试
+  （`gitProbe.ts` 失败口径）。其 URL 形态是**全路径 encodeURIComponent 之后**的
+  `.git`（形态判别读）与 `.git%2FHEAD`（回落读，`%2F` 亦可能小写 `%2f`）
+  （`directGit.ts:1004-1006`），故按 `/.git/HEAD` **字面**过滤不命中——须按编码形态
+  判定（`isGitProbeRead`：`.git` 按完整路径段匹配，段界 `%2f`/`/`/串尾/`?`/`#`，
+  `.gitignore` 等 `.git*` 同名业务文件不误伤）。该读与业务内容读不同源：去重/条数
+  断言一律排除后统计（`b-mounts-direct-stores.spec.ts` 的 `isGitProbeUrl` 同款口径——
+  S3/DAV 侧 URL 未编码，pathname 段匹配即命中）。该探测读是**渲染后**的
+  fire-and-forget，落地时刻受时序影响，故只能「排除」不能「断言其存在」。GitHub 侧
+  read 为清单门控（清单未含的 path 本地即抛 not-found，零网络请求）——探测读在
+  GitHub 侧不产生请求，剥离逻辑对齐 GitLab 形态防御性保留。
 
 - **GITX-13 三级匹配的落库顺序**：产品语义是「精确 owner → 通配 `*` → 未命中=匿名」
   （`mountsSync.ts:413-422`），**通配条目对同 host 的全部 owner 生效**。因此「匿名」

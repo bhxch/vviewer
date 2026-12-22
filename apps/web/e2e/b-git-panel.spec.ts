@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,14 +12,17 @@ import { menuConnectServer } from './tabbar-menu';
  * b-git-panel —— 右面板 Git 段：基础信息卡 + 三元切换器（Task 2，GIT-01..04）+
  * diff 视图 / 文件历史 log / 行级 blame hover（Task 3，GIT-05..08）+
  * 测绘差距新增锚（GIT-09..12：detached HEAD / blame 200 截断 / diff 截断上限 /
- * untracked 无 diff 提示态，场景文档 docs/e2e/git-panel.md §2.2）+ GIT-13（worktree
- * .git 文件形态保守负例）+ GIT-14（远端来源 Git 面板 × 服务端 watcher SSE changed
- * 实时刷新，同 tab 无切换 clean→modified）。
+ * untracked 无 diff 提示态，场景文档 docs/e2e/git-panel.md §2.2）+ GIT-13（.git
+ * 文件形态：worktree gitdir 指向子树外的保守负例 + GIT-13/正 子树内 gitdir 实体
+ * 正例——2026-12-22 D1 起探测先读 `.git` 判形态，真实 store 正分支可达）+ GIT-14
+ * （远端来源 Git 面板 × 服务端 watcher SSE changed 实时刷新，同 tab 无切换
+ * clean→modified）。
  * spec：docs/superpowers/specs/2026-10-31-git-panel-design.md。
  *
  * 链路事实（源码锚，写作时已读）：
  * - 探测：ViewerPane 渲染完成 fire-and-forget probeGitAvailability（gitProbe.ts：
- *   目录向上 ≤5 级读 .git/HEAD，命中返回 repoDir；目录级缓存 + 负缓存同会话不重试）
+ *   目录向上 ≤5 级，每级先读 .git 判形态（gitdir: 文件 → 子树前缀 + 可达校验），非
+ *   gitdir: 文件回落读 .git/HEAD，命中返回 repoDir；目录级缓存 + 负缓存同会话不重试）
  *   → ongitAvailable 上行 → AppShell gitInfo（per active tab，tab 切换即清空）。
  * - 切换器：三元 [目录|属性|Git]——Git 钮显隐 = gitInfo !== null（探测可用才出现，
  *   spec §4 显隐合并）；默认落位 effect 永不选 'git'（无 toc/outline 文件默认属性）；
@@ -67,6 +70,9 @@ let A_LAST_OID = '';
 /** repo2 单提交完整 oid（checkout --detach 后 HEAD 即指向它）——GIT-09 末次提交
  *  短 hash 断言锚（游离态下 last-commit 走 log(filepath)，与分支解析无关） */
 let DETACHED_OID = '';
+/** sub/ 唯一提交完整 oid（HEAD = x.txt 末次提交，两者同值）——GIT-13/正 末次提交
+ *  短 hash 断言锚（.git 文件形态正例：worker 链经 gitdir 实体读对象库） */
+let SUB_OID = '';
 
 /** 构建真实 git 仓库夹具（同步 execSync——beforeAll 装置期，CI runner 自带 git）。 */
 function buildGitFixture(root: string): void {
@@ -118,13 +124,33 @@ function buildGitFixture(root: string): void {
   );
   // untracked（GIT-03 载体）：工作区在、HEAD 树无
   writeFileSync(join(repo, 'new.txt'), 'brand new file\n');
-  // GIT-13 载体：真实 git worktree（`.git` 为文件形态）——git 在 <root>/wt/.git
+  // GIT-13 负例载体：真实 git worktree（`.git` 为文件形态）——git 在 <root>/wt/.git
   // 写入 `gitdir: <fixtureRoot>/repo1/.git/worktrees/wt`（落在主仓 .git 子树内、
-  // 但在 wt 子树外）。真实 store 读 `wt/.git/HEAD` 时 `.git` 是普通文件，读必然
-  // 失败（ENOTDIR/missing，先于 gitdir: 解析）→ gitProbe 保守判不可用；repo1 作
-  // 可用对照。（正值 `.git` 文件分支仅 gitProbe.test.ts 的 fake store 映射可达，
-  // 真实 store 不可达——既有产品缺口，非本批引入，待立项）
+  // 但在 wt 子树外）。gitProbe 先读 `wt/.git` 判形态 → 解析出 `gitdir:` 内容（宿主
+  // 绝对路径按 store 根相对解释）→ 前缀模型判定目标不在 wt/ 子树内 → 本级不可用
+  // 不触达目标读取（保守负例分支）；repo1 作目录形态可用对照。
   git('worktree add ../wt -b wt-branch');
+
+  // GIT-13/正 载体（2026-12-22 D1）：store 内 `.git` 文件指向**子树内** gitdir 实体。
+  // 手工构造——git 原生 `worktree add`/`--separate-git-dir` 写的 `gitdir:` 是宿主绝对
+  // 路径（probe 按 store 根相对解释后必在模型外，即上方负例），正例须相对目标收敛
+  // 子树内：先在 sub/ 建真仓库（真实 HEAD/objects/refs/index，isogit 可读），再把
+  // `.git` 目录平移为 `gitdir-entity/` 实体，最后手写 `sub/.git` 文件（相对目标
+  // `gitdir: gitdir-entity`——probe 的 resolveGitdirTarget 与 isogit 的
+  // discoverGitdir 双侧都以 `.git` 文件所在目录解析相对目标）。
+  const sub = join(root, 'sub');
+  mkdirSync(sub, { recursive: true });
+  const gitSub = (cmd: string): string => execSync(`git ${cmd}`, { cwd: sub, encoding: 'utf8' });
+  gitSub('init -b main');
+  gitSub('config user.email e2e@vviewer.local');
+  gitSub('config user.name e2e');
+  gitSub('config core.autocrlf false');
+  writeFileSync(join(sub, 'x.txt'), 'sub worktree-form carrier file\n');
+  gitSub('add -A');
+  gitSub('commit -m "sub worktree-form carrier commit"');
+  SUB_OID = gitSub('rev-parse HEAD').trim();
+  renameSync(join(sub, '.git'), join(sub, 'gitdir-entity'));
+  writeFileSync(join(sub, '.git'), 'gitdir: gitdir-entity\n');
 
   // ── GIT-09..11 夹具扩展（场景文档 §4：各 repo 独立 HEAD/对象库，互不共享，
   // 不污染 repo1 的 oid 断言锚 GIT-01/07）──
@@ -139,7 +165,8 @@ function buildGitFixture(root: string): void {
     return run;
   };
   // repo2（GIT-09 detached 载体）：单 commit + checkout --detach——.git/HEAD 变裸
-  // oid（gitProbe.ts:73 非 'gitdir:' 前缀照常命中），isogit currentBranch 返回
+  // oid（gitProbe.ts:101-105 目录形态回落读法：裸 oid 非 'gitdir:' 前缀照常命中），
+  // isogit currentBranch 返回
   // undefined（gitWorker.ts:272-280 detached → ok:true 无 branch → GitSection
   // 分支位兜底文案「（游离 HEAD）」）。subject 避开 'main'，供分支行负断言排除误显
   const git2 = mkRepo('repo2');
@@ -315,11 +342,12 @@ test('GIT-04 · 无 .git 来源：无 Git 段 + probe 负缓存（二次打开�
   await expect(page.locator('.vv-code-pre')).toBeVisible({ timeout: 30_000 });
 
   // 探测收敛 null：切换器整体不出现（无 toc/outline/git 的纯属性现状——spec §4
-  // 「探测不可用时无 Git 段，右面板不出现空段」）；.git/HEAD 读取已发生（nogit
-  // 级 + 根级各一次 404），poll 等 probe 链路落地而非即时断言（渲染与探测异步）
+  // 「探测不可用时无 Git 段，右面板不出现空段」）；每级先读 `.git` 判形态再回落
+  // `.git/HEAD`（2026-12-22 D1 读序）：nogit 级 + 根级各 2 次 404，poll 等 probe
+  // 链路落地而非即时断言（渲染与探测异步）
   await ensureRightDrawer(page, true);
   await expect(page.locator('.vv-right-switch')).toHaveCount(0, { timeout: 30_000 });
-  await expect.poll(() => gitReads.length, { timeout: 15_000 }).toBe(2);
+  await expect.poll(() => gitReads.length, { timeout: 15_000 }).toBe(4);
 
   // 负缓存：同目录二次打开（新 tab 渲染完成 → probe 再触发）命中 probeCache——
   // 零新增 .git 请求。渲染就绪后留实测窗口：负缓存若失效，新增读取在此窗口到账。
@@ -328,7 +356,7 @@ test('GIT-04 · 无 .git 来源：无 Git 段 + probe 负缓存（二次打开�
   await switchFile(page, 'second.txt');
   await expect(page.locator('.vv-code-pre')).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1_500);
-  expect(gitReads.length).toBe(2);
+  expect(gitReads.length).toBe(4);
   await expect(page.locator('.vv-right-switch')).toHaveCount(0);
 });
 
@@ -346,17 +374,16 @@ test('GIT-13 · 真实 worktree .git 文件形态（gitdir 指向主仓子树外
   await connect(page);
   // 负例：wt 是 buildGitFixture 经 `git worktree add ../wt -b wt-branch` 生成的真实
   // worktree——其 .git 为文件，内容 `gitdir: <fixtureRoot>/repo1/.git/worktrees/wt`
-  // 指向主仓 repo1 子树内、但在 wt 子树外。真实机制并非前缀模型：gitProbe.ts:59-73
-  // 直接读 `${dir}/.git/HEAD`；`.git` 是普通文件时该读到必失败（ENOTDIR/missing），
-  // 在 gitdir: 解析与子树前缀判定之前即返回不可用 → 保守判不可用。多级 gitdir:
-  // 正值分支（gitdir 收敛子树内）仅 gitProbe.test.ts 的 fake store 映射
-  // `'wt/.git/HEAD'` 为 `'gitdir: …'` 才可达，真实 store 不可达（既有产品缺口，
-  // 非本批引入，待立项）
+  // 指向主仓 repo1 的 .git 子树内、但在 wt 子树外。真实机制（2026-12-22 D1 起）：
+  // probeDir 先读 `${dir}/.git` 判形态 → 读到 `gitdir:` 内容 → 解析目标（宿主绝对
+  // 路径按 store 根相对解释）→ 前缀模型判定目标不以 'wt/' 开头 → 本级不可用，不
+  // 触达目标读取；继续向上根级补 `.git` 形态判别 + `.git/HEAD` 两读 → 保守判不可用
+  // （读取失败/模型外同一口径）。子树内正分支由 GIT-13/正覆盖。
   await openFile(page, 'wt', 'a.txt');
   await expect(page.locator('.vv-code-pre')).toContainText('alpha line 1', { timeout: 30_000 });
-  // 探测链路已跑：wt/.git/HEAD + 根 .git/HEAD 两次读取（同 GIT-04 计数门）
-  await expect.poll(() => gitReads.length, { timeout: 15_000, message: 'worktree 探测读取未发生' }).toBe(2);
-  await page.waitForTimeout(1_500); // 探测解析落定（response → read 失败 → ongitAvailable(null)）；观测窗对齐 GIT-04
+  // 探测链路已跑：wt/.git（形态判别）+ 根 .git + 根 .git/HEAD 三次读取（计数门）
+  await expect.poll(() => gitReads.length, { timeout: 15_000, message: 'worktree 探测读取未发生' }).toBe(3);
+  await page.waitForTimeout(1_500); // 探测解析落定（前缀模型拒绝 → ongitAvailable(null)）；观测窗对齐 GIT-04
   await ensureRightDrawer(page, true);
   await expect(page.locator('.vv-right-switch')).toHaveCount(0);
   await expect(page.locator('.vv-right-switch-btn', { hasText: 'Git' })).toHaveCount(0);
@@ -378,6 +405,43 @@ test('GIT-13 · 真实 worktree .git 文件形态（gitdir 指向主仓子树外
   const card = page.locator('.vv-git');
   await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(card.locator('.vv-git-row', { hasText: '分支' })).toContainText('main');
+});
+
+test('GIT-13/正 · store 内 .git 文件（gitdir 指向子树内实体）：探测命中 Git 段出现 + 信息卡可读', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  // 探测通道读取拦截（GIT-13 负例同款）：计数 .git 路径读取，作为探测已完成的前置证据
+  const gitReads: string[] = [];
+  await page.route('**/api/file*', (route) => {
+    const path = new URL(route.request().url()).searchParams.get('path') ?? '';
+    if (path.includes('.git')) gitReads.push(path);
+    return route.continue();
+  });
+  await connect(page);
+  // 正例：sub/.git 是文件，内容 `gitdir: gitdir-entity`（相对目标收敛 sub/ 子树内，
+  // gitdir-entity 为真实 git 目录含 HEAD/objects/refs/index——夹具构造见
+  // buildGitFixture）。probe 先读 `sub/.git` 判形态 → 解析目标 → 前缀模型内 +
+  // `sub/gitdir-entity/HEAD` 读可达 → 命中 repoDir 'sub'；worker 链 isogit 全部
+  // 命令经 discoverGitdir 原生跟随 gitdir 文件（适配层前缀映射 'sub/gitdir-entity/…'）
+  await openFile(page, 'sub', 'x.txt');
+  await expect(page.locator('.vv-code-pre')).toContainText('sub worktree-form carrier', { timeout: 30_000 });
+  // 探测正分支通道证据：`sub/.git` 文件读取已发生（形态判别读法），目录形态读法
+  // `sub/.git/HEAD` 从未发生（.git 是普通文件，读它必 404——旧缺陷实现即走该读）
+  await expect
+    .poll(() => gitReads.includes('sub/.git'), { timeout: 15_000, message: '.git 文件形态读取未发生' })
+    .toBe(true);
+  expect(gitReads).not.toContain('sub/.git/HEAD');
+  // 命中 → Git 钮出现 + 信息卡字段可读（probe 与 worker 双链都走 gitdir 实体）
+  const gitBtn = await waitGitButton(page);
+  await gitBtn.click();
+  const card = page.locator('.vv-git');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await expect(card.locator('.vv-git-row', { hasText: '分支' })).toContainText('main');
+  await expect(card.locator('.vv-git-dot-clean')).toBeVisible({ timeout: 30_000 });
+  await expect(card.locator('.vv-git-row', { hasText: '状态' })).toContainText('无改动');
+  await expect(card.locator('.vv-git-row', { hasText: '末次提交' })).toContainText(SUB_OID.slice(0, 7));
+  await expect(card.locator('.vv-git-row', { hasText: '说明' })).toContainText('sub worktree-form carrier commit');
 });
 
 test('GIT-14 · 远端来源 Git 面板 × 服务端 watcher SSE changed 实时刷新（同 tab 无切换 clean→modified）', async ({
@@ -615,8 +679,9 @@ test.describe('GIT-09..12（SW 阻断 + 外噪 mock 定态化）', () => {
     test.setTimeout(90_000);
     await mockGitNoise(page);
     const section = await openGitSectionIn(page, 'repo2', 'head.txt');
-    // 分支位（GitSection.svelte:378）：probe 命中（gitProbe.ts:73 裸 oid 非 'gitdir:'
-    // 前缀 → headOk:true），worker probe-head detached → 无 branch（gitWorker.ts:272-280）
+    // 分支位（GitSection.svelte:378）：probe 命中（gitProbe.ts:101-105 目录形态回落
+    // 读 `.git/HEAD`——裸 oid 非 'gitdir:' 前缀照常命中 → headOk:true），worker
+    // probe-head detached → 无 branch（gitWorker.ts:272-280）
     // → 固定兜底文案（实现为固定文案，非短 hash 标注——场景文档 §2.2 以实读为准注）
     await expect(section.locator('.vv-git-row', { hasText: '分支' })).toContainText('（游离 HEAD）');
     // 负断言：checkout --detach 后 main 分支仍存在但 HEAD 不指它——若游离态误显

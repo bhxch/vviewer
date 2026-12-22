@@ -91,14 +91,16 @@ export interface IoRecord {
 }
 
 /** git 探测通道请求判定：probeGitAvailability（ViewerPane 文件打开即探测，spec §2
- * 前端化探测）对远端来源逐级向上读 `.git/HEAD`（worktree gitdir 目标同为 `.git/`
+ * 前端化探测）对远端来源逐级向上探 git 仓库——每级先读 `.git` 判形态（2026-12-22
+ * D1 读序），非 gitdir: 文件回落读 `.git/HEAD`（worktree gitdir 目标同为 `.git/`
  * 段内寻址），无 Range 全量拉取、无 git 仓库时 404 收场——属探测通道语义，与业务
  * 文件的流式选路无关，不属本计量被测面（2026-11-01 git 面板 T4 全量门禁定性：
- * 计量不剥离则「无全量拉取」家族断言全数误翻红）。`.git/` 精确段匹配，`.gitignore`
- * 等 `.git*` 同名文件不误伤。 */
+ * 计量不剥离则「无全量拉取」家族断言全数误翻红）。`.git` 精确段匹配（段尾即形态
+ * 判别读、段后随 `/` 为回落读与 gitdir 目标），`.gitignore` 等 `.git*` 同名文件
+ * 不误伤。 */
 export function isGitProbeFileRequest(url: URL): boolean {
   const p = url.searchParams.get('path') ?? '';
-  return p === '.git' || p.startsWith('.git/') || p.includes('/.git/');
+  return p === '.git' || p.endsWith('/.git') || p.startsWith('.git/') || p.includes('/.git/');
 }
 
 /** 业务文件 /api/file 响应计量（page.on('response') 过滤，git 探测请求剥离）：

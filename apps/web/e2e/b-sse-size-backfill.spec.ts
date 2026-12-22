@@ -105,9 +105,11 @@ function makeFile(total: number, split: number): Uint8Array {
   return bytes;
 }
 
-/** git 探测通道请求判定（probeGitAvailability 逐级向上读 .git/HEAD）：非业务读 */
+/** git 探测通道请求判定（probeGitAvailability 逐级向上探：每级 `.git` 形态判别 + 非
+ *  gitdir: 文件回落 `.git/HEAD`——2026-12-22 D1 读序）：非业务读。`.git` 精确段匹配，
+ *  `.gitignore` 等 `.git*` 同名文件不误伤。 */
 function isGitProbePath(path: string): boolean {
-  return path === '.git' || path.startsWith('.git/') || path.includes('/.git/');
+  return path === '.git' || path.endsWith('/.git') || path.startsWith('.git/') || path.includes('/.git/');
 }
 
 /** 业务 /api/file 读（剥离 git 探测通道） */

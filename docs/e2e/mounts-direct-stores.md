@@ -57,7 +57,7 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
 | 探测留痕（挂载侧常驻面） | `apps/web/src/lib/mountsSync.ts:197`（`DirectMountRecord.lastProbe` 记录面）、`:392-399`（`saveDirectMountProbe`：先读后写合并落盘）、`apps/web/src/lib/mountsManager.ts:414-421`（`MountRowState` error 态）、`:498-506`（直连行状态派生）、`apps/web/src/lib/MountsManager.svelte:364-383`（探测结果落盘）、`:732-739`（状态列徽标钮）、`:768-777`（行内详情块） |
 | 记录变更 | `apps/web/src/lib/MountsManager.svelte:275-318`（`submitForm`：direct 分支 `old.id !== rec.id` → `deleteMount(old.id)` → `saveDirectMount(rec)` → `releaseDirectMountStore(rec.id)`）、`:455-495`（`removeRecord`：删除只摘记录面，运行中 tab 不中断） |
 | 占位回落 | `apps/web/src/lib/AppShell.svelte:1165-1196`（`addPlaceholderTab`：记录缺失 → 文件 tab 落占位，read 抛错 → 错误卡片） |
-| git 可用性探测 | `apps/web/src/lib/ViewerPane.svelte:1076` → `apps/web/src/lib/git/gitProbe.ts:60/68-70`（渲染完成后对一切来源读一次 `.git/HEAD`） |
+| git 可用性探测 | `apps/web/src/lib/ViewerPane.svelte:1076` → `apps/web/src/lib/git/gitProbe.ts:71-105`（渲染完成后对一切来源逐级探 git 仓库——每级先读 `.git` 判形态、非 gitdir: 文件回落读 `.git/HEAD`，2026-12-22 D1 读序） |
 | 越层防御 | `directS3.ts:771`（目录标记对象丢弃）、`:774`（嵌套 key 取末段）、`:787`（越层 CommonPrefix 丢弃）、`directDav.ts:201`（目录双信号） |
 | Range 分支 | `directS3.ts:818-823`（200 全量 → 切窗交付）、`:824-836`（206 窗不符 → 重取全量切窗）、`:559-562`（`normalizeMountPrefix` 前缀归一） |
 | 畸形响应 | `directS3.ts:529-532`（`<Contents>` 缺 `<Key>` → 抛错）、`directDav.ts:70-72`（parsererror → 静默空数组） |
@@ -354,9 +354,11 @@ core 包内英文缺省供独立消费。
 - 未命中兜底 **404**（不返回 200 空体——静默假绿温床；读错 key 也会显式翻红）。
 - 错误响应体参与文案断言（403 的 `boom` / 长体），故错误分支不吞体。
 - **对象 GET 计数须排除 git 可用性探测**：文件渲染完成后 `ViewerPane.svelte:1076`
-  fire-and-forget 调 `probeGitAvailability`，对**一切来源**读一次 `.git/HEAD`
-  （`git/gitProbe.ts:60/68-70`）——同一前缀下因此多一条同前缀 GET。对象读断言
-  （URL 形态、Range 头、取数次数）一律按 `/.git/HEAD` 路径过滤后统计。
+  fire-and-forget 调 `probeGitAvailability`，对**一切来源**逐级探 git 仓库——每级先读
+  `.git` 判形态、非 gitdir: 文件回落读 `.git/HEAD`（`git/gitProbe.ts:71-105`，2026-12-22
+  D1 读序，无 git 仓库时两读皆 404）——同一前缀下因此多两条同前缀 GET。对象读断言
+  （URL 形态、Range 头、取数次数）一律按探测读剥离后统计（`isGitProbeUrl`：pathname
+  以 `/.git` 结尾或含 `/.git/` 段——`.gitignore` 等 `.git*` 同名对象不误伤）。
 - **Range/206 分支的 mock 分流**：mock 的 GET 分支按「有无 Range 头」分流
   （`get` 钩子），并单独采集 Range 头（`rangeLog`，与 `getUrls` 同序 push，索引
   一一对应）——206 窗段不符分支需要「声明窗 ≠ 请求窗」且 `content-range` 经

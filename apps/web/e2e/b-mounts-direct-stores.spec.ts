@@ -83,8 +83,9 @@ import { waitAppMounted } from './helpers';
  *   ——网络不可达/CORS 未配置的特征——→ 传域码错误对象；超时另走 s3.direct-timeout）；
  * - apps/web/src/lib/FileTree.svelte:31-57（源级加载失败 → 状态栏一次性提示，失败源
  *   空列表不拖垮其他源）；
- * - apps/web/src/lib/ViewerPane.svelte:1076 → apps/web/src/lib/git/gitProbe.ts:60/68-70
- *   （渲染完成后对一切来源读一次 '.git/HEAD' 探 git 仓库——对象 GET 断言须排除它）；
+ * - apps/web/src/lib/ViewerPane.svelte:1076 → apps/web/src/lib/git/gitProbe.ts:71-105
+ *   （渲染完成后对一切来源探 git 仓库——每级先读 '.git' 判形态、非 gitdir: 文件回落
+ *   读 '.git/HEAD'（2026-12-22 D1 读序，共两次 404）——对象 GET 断言须排除两者）；
  * - apps/web/src/lib/i18n/catalogs/zh-CN/tree.ts:11（'来源 {label} 加载失败：{message}'）、
  *   zh-CN/errors.ts（T2 起：errors.s3.* / errors.dav.* / errors.git.* / errors.tree.*
  *   码目录——httpFailed/davHttpFailed/davCors/davAuth/s3VirtualHostIp/s3Truncated/
@@ -105,7 +106,7 @@ import { waitAppMounted } from './helpers';
  * - 树源/条目计数经页内 evaluate 取数（移动端 ≤900px 文件树收抽屉，locator 可见性
  *   口径不适用），且一律经 expect.poll 等网络往返落定（树源要等 listChildren 回包）；
  * - 请求计数一律用服务端请求计数表达（不用 Date.now 跨进程时序断言）；对象 GET 计数
- *   排除 git 可用性探测的 '.git/HEAD' 读（见上面 gitProbe 锚）。
+ *   排除 git 可用性探测读（'.git' + '.git/HEAD' 两读，见上面 gitProbe 锚）。
  */
 
 /** 跨源 mock 的 CORS 响应头（页面 origin :4173 → 各 mock 端口均为跨域 fetch；
@@ -497,15 +498,26 @@ function s3ListOneFileXml(key: string, size: number): string {
 }
 
 /**
- * 对象 GET 的（URL, Range 头）对——排除 git 可用性探测的 '.git/HEAD' 读
- * （ViewerPane.svelte:1076 → git/gitProbe.ts:60/68-70：文件渲染完成后对**一切来源**
- * 读一次 '.git/HEAD' 探 git 仓库）。mock 的 GET 分支同序 push getUrls 与
- * rangeLog，索引一一对应。
+ * git 可用性探测读判定（2026-12-22 D1 读序两读全剥离）：文件渲染完成后对**一切来源**
+ * 逐级探 git 仓库（ViewerPane.svelte:1076 → git/gitProbe.ts:71-105）——每级先读
+ * '.git' 判形态（'gitdir:' 文件 / 目录 / 不存在三态），非 gitdir: 文件回落读
+ * '.git/HEAD'，无 git 仓库时两读皆 404——属探测通道语义，与业务对象读断言无关。
+ * pathname 精确段匹配（'/.git' 结尾或 '/.git/' 段），'.gitignore' 等 '.git*' 同名
+ * 对象不误伤。
+ */
+function isGitProbeUrl(u: string): boolean {
+  const p = new URL(u).pathname;
+  return p.endsWith('/.git') || p.includes('/.git/');
+}
+
+/**
+ * 对象 GET 的（URL, Range 头）对——排除 git 可用性探测读（isGitProbeUrl，见上）。
+ * mock 的 GET 分支同序 push getUrls 与 rangeLog，索引一一对应。
  */
 function objectGetPairs(mock: S3Mock): Array<{ url: string; range: string }> {
   return mock.getUrls
     .map((url, i) => ({ url, range: mock.rangeLog[i] ?? '' }))
-    .filter((p) => !p.url.includes('/.git/HEAD'));
+    .filter((p) => !isGitProbeUrl(p.url));
 }
 
 test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
@@ -688,9 +700,9 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
     await closeDrawerIfOpened(page, drawer);
     await expect(page.locator('.vv-code-pre')).toContainText('const aPrefixed');
     await expect.poll(() => mock.getUrls.length).toBeGreaterThan(0);
-    // 对象读 URL 集合：渲染完成后 ViewerPane 的 git 可用性探测对**一切来源**读一次
-    // '.git/HEAD'（ViewerPane.svelte:1076 → git/gitProbe.ts:60/68-70），故同前缀下
-    // 另有一条探测 GET——按路径排除后只对对象读断言「前缀回补」。
+    // 对象读 URL 集合：渲染完成后 ViewerPane 的 git 可用性探测对**一切来源**探 git
+    // 仓库——每级 '.git' 形态判别 + '.git/HEAD' 两读（2026-12-22 D1 读序），同前缀下
+    // 另有两条探测 GET——经 objectGetPairs 排除后只对对象读断言「前缀回补」。
     const objectReads = objectGetPairs(mock);
     expect(objectReads.length, `实际 GET：${JSON.stringify(mock.getUrls)}`).toBeGreaterThan(0);
     expect(
@@ -749,9 +761,9 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
     await closeDrawerIfOpened(page, drawer);
     await expect(page.locator('.vv-code-pre')).toContainText('const davPrefixed');
     await expect.poll(() => mock.getUrls.length).toBeGreaterThan(0);
-    // 对象读 URL 集合：排除渲染后 git 可用性探测的 '.git/HEAD' 读
-    // （ViewerPane.svelte:1076 → git/gitProbe.ts:60/68-70，对一切来源发）
-    const objectReads = mock.getUrls.filter((u) => !u.includes('/.git/HEAD'));
+    // 对象读 URL 集合：排除渲染后 git 可用性探测读（'.git' + '.git/HEAD' 两读——
+    // ViewerPane.svelte:1076 → git/gitProbe.ts:71-105，对一切来源发）
+    const objectReads = mock.getUrls.filter((u) => !isGitProbeUrl(u));
     expect(objectReads.length, `实际 GET：${JSON.stringify(mock.getUrls)}`).toBeGreaterThan(0);
     expect(
       objectReads.every((u) => new URL(u).pathname === '/dav/sub/a.txt'),
@@ -1383,7 +1395,7 @@ test.describe('b-mounts-direct-stores S3/DAV 直连挂载链', () => {
     await expect
       .poll(() => mock.propfindUrls.some((u) => new URL(u).pathname === '/dav/sub2/'))
       .toBe(true);
-    expect(mock.getUrls.filter((u) => !u.includes('/.git/HEAD'))).toHaveLength(0);
+    expect(mock.getUrls.filter((u) => !isGitProbeUrl(u))).toHaveLength(0);
   });
 
   test('MMX-14：手动刷新「刷新当前文件」→ 整树重建 → 当前工作区全部源重列（现状记录）', async ({

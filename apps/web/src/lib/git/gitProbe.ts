@@ -1,20 +1,23 @@
 // gitProbe.ts — git 仓库可用性探测（主线程 store.read 直读，零 worker 启动成本——brief
-// 裁决）：从文件目录向上 ≤5 级读 `.git/HEAD`，命中即返回仓库根（repoDir）；模块级
-// 目录缓存 + 负缓存（同会话不重试）。
+// 裁决）：从文件目录向上 ≤5 级，每级先读 `${dir}/.git` 判形态（`gitdir:` 文件 → 解析
+// 指向；读失败/非 gitdir: → 目录形态读 `${dir}/.git/HEAD`），命中即返回仓库根
+// （repoDir）；模块级目录缓存 + 负缓存（同会话不重试）。
 //
 // 裁决备案（Review Focus）：可用性只随目录定（.git 在不在），缓存不掺 HEAD 内容——
 // 切分支不影响可用性判定，HEAD 现值由信息卡读取时经 worker 现取。
 //
-// `.git` 为文件的 worktree 形态（Global Constraints v1）：读 `gitdir: <path>` 指向并
-// 在 store 内可达（指向目录下再读 HEAD 成功）才判可用；不可达/路径逃逸 → 本级不命中
-// 继续向上（外层可能是独立仓库）。保守对齐（评审 I1，spec §2.2 v1「外链不可达则判定
-// 不可用」同款精神）：gitdir 实体还必须落在 `.git` 所在目录的前缀模型内——GitFsAdapter
-// 以 repoDir 为单根前缀供数（isogit dir:'/' 的全部 fs 路径映射进该前缀），指向 store
-// 他处（../main/.git 之类）即便可达，worker 链的路径映射也表达不了（越界 throw）。
+// `.git` 为文件的 worktree/子模块形态（Global Constraints v1；2026-12-22 D1 起真实
+// 可达）：`.git` 文件内容为 `gitdir: <path>`——解析指向并在 store 内可达（指向目录下
+// 再读 HEAD 成功）才判可用；不可达/路径逃逸 → 本级不命中继续向上（外层可能是独立
+// 仓库）。保守对齐（评审 I1，spec §2.2 v1「外链不可达则判定不可用」同款精神）：
+// gitdir 实体还必须落在 `.git` 所在目录的前缀模型内——GitFsAdapter 以 repoDir 为
+// 单根前缀供数（isogit dir:'/' 的全部 fs 路径映射进该前缀），指向 store 他处
+// （../main/.git 之类，git 原生 worktree 的 `gitdir:` 写的是宿主绝对路径、按 store
+// 根相对解释后必在模型外）即便可达，worker 链的路径映射也表达不了（越界 throw）。
 // 模型内形态（指向自身子树内实体）isogit 的 discoverGitdir 原生跟随，worker 侧无需特判。
 //
 // 来源天然不可用推演（补充上下文实测口径）：url/single 来源的 path 无目录层级（文件
-// 自身目录 = 根），probe 在根读 `.git/HEAD`——single/url store 只对自身唯一文件可读，
+// 自身目录 = 根），probe 在根读 `.git`/`.git/HEAD`——single/url store 只对自身唯一文件可读，
 // 其余 throw → 未命中负缓存，行为自然正确；zip 来源若含完整 .git 则 probe 与后续
 // worker 链路天然可用（无需来源特判）。服务端侧：/api/file 读取不过滤 dot 路径
 //（storage LocalFs「寻址/读取不过滤」），默认配置下列表也含 dot 条目；--hidden 服务器
@@ -60,27 +63,43 @@ function gitHeadPath(dir: string): string {
   return dir === '' ? '.git/HEAD' : `${dir}/.git/HEAD`;
 }
 
-/** 目录读 HEAD；`.git` 为文件时解析 gitdir: 指向并验证「前缀模型内 + store 内可达」，
- *  否则本级不可用（继续向上）。 */
+/** 目录的 `.git` 路径（形态判别读法）：dir='' 即 store 根。 */
+function gitDotPath(dir: string): string {
+  return dir === '' ? '.git' : `${dir}/.git`;
+}
+
+/** 目录探测：先读 `${dir}/.git` 判形态——内容以 `gitdir:` 开头即文件形态（worktree/
+ *  子模块），解析指向并验证「前缀模型内 + store 内可达」后判可用；读失败（`.git` 为
+ *  目录/不存在）或非 gitdir: 内容回落既有 `${dir}/.git/HEAD` 目录形态读法，命中即
+ *  返回。失败口径保持：一切读取失败 = 本级无可用 `.git`（继续向上）。 */
 async function probeDir(store: TreeStore, dir: string): Promise<GitProbeHit | null> {
-  let head: Uint8Array;
+  let dotgit: Uint8Array | null = null;
   try {
-    head = await store.read(gitHeadPath(dir));
+    dotgit = await store.read(gitDotPath(dir));
+  } catch {
+    // 目录形态或不存在 → 回落 `.git/HEAD` 读法（本级是否可用由该读定）
+  }
+  if (dotgit !== null) {
+    const text = new TextDecoder().decode(dotgit);
+    if (text.startsWith('gitdir:')) {
+      const target = resolveGitdirTarget(dir, text.slice('gitdir:'.length).trim());
+      if (target === null) return null; // 路径逃逸（.. 出根）→ 本级不可用
+      // 前缀模型判定（评审 I1 保守对齐）：gitdir 实体须在 .git 所在目录子树内——这是
+      // GitFsAdapter 单根前缀供数能表达的域；dir=''（store 根仓库）时根前缀恒涵盖。
+      // 判定在读可达性之前：模型外不产生第二次读取。
+      if (dir !== '' && !target.startsWith(`${dir}/`)) return null;
+      try {
+        await store.read(target === '' ? 'HEAD' : `${target}/HEAD`);
+      } catch {
+        return null; // gitdir: 指向 store 内不可达 → 本级不可用（v1）
+      }
+      return { repoDir: dir };
+    }
+  }
+  try {
+    await store.read(gitHeadPath(dir));
   } catch {
     return null; // 404/throw → 上一级（brief 口径：一切读取失败 = 此处无可用 .git）
-  }
-  const text = new TextDecoder().decode(head);
-  if (!text.startsWith('gitdir:')) return { repoDir: dir };
-  const target = resolveGitdirTarget(dir, text.slice('gitdir:'.length).trim());
-  if (target === null) return null;
-  // 前缀模型判定（评审 I1 保守对齐）：gitdir 实体须在 .git 所在目录子树内——这是
-  // GitFsAdapter 单根前缀供数能表达的域；dir=''（store 根仓库）时根前缀恒涵盖。
-  // 判定在读可达性之前：模型外不产生第二次读取。
-  if (dir !== '' && !target.startsWith(`${dir}/`)) return null;
-  try {
-    await store.read(target === '' ? 'HEAD' : `${target}/HEAD`);
-  } catch {
-    return null; // gitdir: 指向 store 内不可达 → 本级不可用（v1）
   }
   return { repoDir: dir };
 }

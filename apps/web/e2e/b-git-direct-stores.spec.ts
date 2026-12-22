@@ -630,16 +630,19 @@ async function seedMountRecord(page: Page, rec: Record<string, unknown>): Promis
 }
 
 /**
- * git 可用性探测读的判定（**排除项**）：文件渲染完成后 fire-and-forget 读 `.git/HEAD`
- * 探 git 仓库（ViewerPane.svelte:1076 → git/gitProbe.ts:59-68），对**一切来源**发一次
- * ——远端 git 直连挂载的清单面永不含 `.git`（GitLab tree API 不暴露），该读恒 404 →
- * 负缓存不再重试（gitProbe.ts:23-25 口径）。它与业务内容读不同源，去重/计数断言须
- * 排除（b-mounts-direct-stores.spec.ts:474-478 同款排除口径）。
+ * git 可用性探测读的判定（**排除项**）：文件渲染完成后 fire-and-forget 探 git 仓库
+ * （ViewerPane.svelte:1076 → git/gitProbe.ts:71-105），对**一切来源**逐级发——每级
+ * 先读 `.git` 判形态，非 gitdir: 文件回落读 `.git/HEAD`（2026-12-22 D1 读序，无 git
+ * 仓库时两读皆 404）——远端 git 直连挂载的清单面永不含 `.git`（GitLab tree API 不
+ * 暴露），两读恒 404 → 负缓存不再重试（gitProbe.ts 失败口径）。它与业务内容读不同源，
+ * 去重/计数断言须排除（b-mounts-direct-stores.spec.ts 的 isGitProbeUrl 同款排除口径）。
  * URL 形态：GitLab 通道路径段全路径 encodeURIComponent（directGit.ts:1004-1006）→
- * `.git` + `%2F` + `HEAD`（`%2F` 亦可能小写 `%2f`——正则大小写不敏感）。
+ * `.git`（形态判别读）与 `.git` + `%2F` + `HEAD`（回落读，`%2F` 亦可能小写 `%2f`）——
+ * `.git` 按完整路径段匹配（段界 `%2f`/`/`/串尾/`?`/`#`），`.gitignore` 等 `.git*`
+ * 同名业务文件不误伤。
  */
 function isGitProbeRead(url: string): boolean {
-  return /\.git(?:%2f|\/)HEAD/i.test(url);
+  return /(?:%2f|\/)\.git(?:%2f|\/|$|\?|#)/i.test(url);
 }
 
 /**
