@@ -149,8 +149,16 @@ input[type='checkbox'] { accent-color: var(--ui-accent); }
 .vv-image { height: 100%; overflow: auto; display: flex; touch-action: none; user-select: none; }
 .vv-image img { flex: none; margin: auto; max-width: none; }
 .vv-av { max-width: 100%; }
-/* ArtPlayer 容器（av.ts 视频分支）：ArtPlayer 需有尺寸的挂载块，16:9 黑底与播放器一致 */
-.vv-artplayer { width: 100%; aspect-ratio: 16 / 9; background: #000; }
+/* ArtPlayer 容器（av.ts 视频分支）：ArtPlayer 需有尺寸的挂载块，16:9 黑底与播放器一致。
+   position:relative + z-index:0 建独立 stacking context：ArtPlayer 内部层全部 position:absolute
+   且带高 z（.art-loading 70 / .art-bottom 60 / .art-mask 50 / .art-layers 40 / .art-video 10），
+   而其容器 .art-video-player 仅 position:relative 无 z（不建 context）——这些层原本直接参与
+   根层，压过抽屉 z 20（AppShell ≤900px .vv-side/.vv-right，z 20 是「压过 .art-video z 10」
+   的既有修复，但 ArtPlayer 高 z 内层不在其覆盖面）：mobile 上打开抽屉后树行点击会被播放器
+   中央播放态图标（.art-state 80×80，.art-state-show 时 pointer-events:auto）拦截——命中测试
+   落 .art-mask svg 而行无效（MEDIA-13 mobile 实证）。收敛后内部层间相对次序不变；本仓
+   buildArtConfig 未启 fullscreenWeb（原生全屏走 video 元素，不受 stacking context 影响）。 */
+.vv-artplayer { position: relative; z-index: 0; width: 100%; aspect-ratio: 16 / 9; background: #000; }
 .vv-error-card { padding: 2rem; display: flex; flex-direction: column; gap: .5rem; }
 .vv-error-title { font-weight: 600; }
 .vv-error-detail { color: var(--ui-fg-muted); white-space: pre-wrap; }
