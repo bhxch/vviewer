@@ -29,6 +29,12 @@
 //! `with_follow_symlinks(false)` 后两级后端都只在 root 内扫描；越界 symlink
 //! 目标内的变更本就在 root 外（collect_event 既有口径剔除），语义不变。
 //!
+//! 不可读子树容忍（D11）：root 内真实不可读目录（非 symlink）不再使整根
+//! 失败/降级——recommended 建监听改为受控遍历逐目录注册（read_dir 可读性
+//! 闸门，`recovery::watch_subtree`），不可读子树整棵跳过，其余可读目录实时
+//! 监听；新建目录/不可读目录转可读由事件驱动的补挂线程重入。root 自身不可
+//! 读仍走既有失败/降级口径。
+//!
 //! 目录化（BE-3，纯文件级移动）：本域按职责分四子模块——`health`（健康槽位
 //! 与 SSE 快照帧语义）、`recovery`（自愈状态机/限频/会话循环）、`hub`（变更
 //! 广播中心装配）、`inspect`（平台事件归集与文件系统诊断）；对外符号路径
@@ -154,5 +160,34 @@ mod testkit {
         std::fs::create_dir_all(&root).unwrap();
         std::os::unix::fs::symlink(&target, root.join("escape")).unwrap();
         root
+    }
+
+    /// 构造「root 内含真实不可读目录（非 symlink）」的场景（D11 夹具）：
+    /// root/{good/（可读）, locked/（chmod 0o000）}。旧实现：递归 walk 撞
+    /// locked 失败/报错 → 整根降级轮询；新实现：locked 子树跳过，good 实时。
+    #[cfg(unix)]
+    pub fn make_root_with_locked_subdir(dir: &std::path::Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let root = dir.join("root");
+        std::fs::create_dir_all(root.join("good")).unwrap();
+        std::fs::create_dir_all(root.join("locked")).unwrap();
+        std::fs::set_permissions(root.join("locked"), PermissionsExt::from_mode(0o000)).unwrap();
+        root
+    }
+
+    /// chmod 0o000 夹具对当前进程是否有效（不可读）：无效时测试应 skip 并
+    /// 说明（root/等特权运行可读一切，静默通过会伪造绿灯）。std 无 geteuid：
+    /// Linux 经 /proc/self 属主 uid 判定（procfs 目录属主 = 进程 fsuid，
+    /// 非 setuid 下等价 euid）；再以读目录实效探测兜底（覆盖非 Linux 与
+    /// 不落实 mode 位的环境）。
+    #[cfg(unix)]
+    pub fn chmod_fixture_effective(locked: &std::path::Path) -> bool {
+        #[cfg(target_os = "linux")]
+        if std::fs::metadata("/proc/self")
+            .is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0)
+        {
+            return false; // euid=0：跳过
+        }
+        std::fs::read_dir(locked).is_err()
     }
 }

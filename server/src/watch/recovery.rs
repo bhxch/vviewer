@@ -1,6 +1,10 @@
 //! 自愈状态机与聚合会话循环（BE-3 目录化自 watch.rs 迁入）：错误日志限频、
 //! watcher 建立工厂（recommended 退避重试 → PollWatcher 降级 → 探试回归）、
 //! 每根聚合/自愈主循环与 debounce 窗口聚合。
+//!
+//! recommended 建监听采用受控遍历逐目录注册（D11）：read_dir 失败的子树整棵
+//! 跳过（root 内真实不可读目录不再拖垮整根），新目录/转可读事件经补挂线程
+//! 重入；root 自身不可读仍走既有失败/降级口径（详见 `open_recommended`）。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -9,9 +13,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use notify::{
-    Config as NotifyConfig, Error as NotifyError, Event as NotifyEvent, PollWatcher,
-    RecommendedWatcher, RecursiveMode, Watcher,
+    Config as NotifyConfig, Error as NotifyError, ErrorKind as NotifyErrorKind,
+    Event as NotifyEvent, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
 };
+use notify::event::{EventKind, ModifyKind};
 use serde_json::json;
 use tokio::sync::broadcast;
 use tracing::{error, info, warn};
@@ -92,6 +97,24 @@ impl WatchSession {
         degraded: bool,
     ) -> Self {
         Self { _keepalive: keepalive, rx, backend, degraded }
+    }
+}
+
+/// D11 动态补挂消息：候选目录路径（事件侧投递）或停机指令（会话结束）。
+enum AttachMsg {
+    Dir(PathBuf),
+    Shutdown,
+}
+
+/// 补挂保活句柄：drop 时通知补挂线程停机（其持有 watcher，停机即释放 →
+/// raw 通道闭合 → 聚合循环 Disconnected 优雅退出）。
+struct AttachHandle {
+    tx: std::sync::mpsc::Sender<AttachMsg>,
+}
+
+impl Drop for AttachHandle {
+    fn drop(&mut self) {
+        let _ = self.tx.send(AttachMsg::Shutdown);
     }
 }
 
@@ -199,9 +222,8 @@ impl RetryFactory {
                         fault.map_or(0, |f| f.rec_open_fails)
                     ))));
                 }
-                let (w, rx) = open_recommended(&rec_root)?;
-                let backend = backend_name(&w);
-                Ok((Box::new(w) as Box<dyn Send>, rx, backend))
+                let (keep, rx, backend) = open_recommended(&rec_root)?;
+                Ok((keep, rx, backend))
             }),
             open_poll: Box::new(move || {
                 let (w, raw_rx) = open_poll(&poll_root, poll_interval)?;
@@ -509,21 +531,128 @@ fn session_loop(
     }
 }
 
-/// 创建 recommended watcher 并递归 watch root；事件经 raw channel 交给聚合线程。
-fn open_recommended(
-    root: &Path,
-) -> Result<(RecommendedWatcher, std::sync::mpsc::Receiver<RawEvent>), NotifyError> {
+/// 创建 recommended watcher 并建立监听（D11 受控遍历，替代整树递归注册）：
+/// notify 递归 walk 撞 root 内不可读目录（非 symlink）会失败（旧版）或把
+/// EACCES 以 Err 事件灌进通道（9.0.1 → 重建风暴）。改为 [`watch_subtree`]
+/// 逐目录 NonRecursive 注册：不可读子树整棵跳过，其余目录实时监听。事件经
+/// raw channel 交给聚合线程；可能引入新目录的事件（创建/改名/元数据）候选
+/// 投给补挂线程（新建可读目录 → 补挂；不可读目录转可读 → 补挂再试）。
+/// 返回（保活句柄、事件接收端、后端名）。root 自身不可读/不存在 → Err（既有
+/// 失败/退避/PollWatcher 降级路径不变）。
+fn open_recommended(root: &Path) -> OpenOutcome {
     let (raw_tx, raw_rx) = std::sync::mpsc::channel::<RawEvent>();
+    let (attach_tx, attach_rx) = std::sync::mpsc::channel::<AttachMsg>();
     let mut watcher = RecommendedWatcher::new(
-        move |res: RawEvent| {
-            let _ = raw_tx.send(res);
+        {
+            let raw_tx = raw_tx.clone();
+            let attach_tx = attach_tx.clone();
+            move |res: RawEvent| {
+                if let Ok(ev) = &res {
+                    if may_introduce_dir(&ev.kind) {
+                        for p in &ev.paths {
+                            let _ = attach_tx.send(AttachMsg::Dir(p.clone()));
+                        }
+                    }
+                }
+                let _ = raw_tx.send(res);
+            }
         },
         // BUG-68：扫描不跟随 symlink——越界 symlink（如 → /etc）内的权限错误
         // 不再使建监听失败/重扫报错；symlink 条目自身的增删改仍上报
         NotifyConfig::default().with_follow_symlinks(false),
     )?;
-    watcher.watch(root, RecursiveMode::Recursive)?;
-    Ok((watcher, raw_rx))
+    watch_subtree(&mut watcher, root, true)?;
+    let backend = backend_name(&watcher);
+    // watch 上限耗尽经 raw 通道回注 Err（自愈降级接管），其余补挂失败静默
+    let err_tx = raw_tx.clone();
+    std::thread::Builder::new()
+        .name("watch-attach".into())
+        .spawn(move || attach_loop(&mut watcher, attach_rx, err_tx))
+        .map_err(NotifyError::io)?;
+    Ok((Box::new(AttachHandle { tx: attach_tx }), raw_rx, backend))
+}
+
+/// 受控遍历并逐目录注册（D11）：从 `entry` 出发栈式 DFS，read_dir 失败的目录
+/// 整棵跳过（不 watch 不下钻）——不可读子树容忍；子目录下钻判据用 readdir 的
+/// `file_type`（d_type，symlink 为 false 不跟随——BUG-68 语义保持；DT_UNKNOWN
+/// 时 std 退 lstat，同语义）。`propagate` 仅入口目录（root）生效：错误上抛走
+/// 既有失败/退避/降级路径；其余（子目录与动态补挂候选）一律静默跳过，唯一
+/// 例外 inotify watch 上限耗尽（MaxFilesWatch）继续上抛——降级 PollWatcher
+/// 才有路走，硬扛只会在每个目录上空转失败。
+fn watch_subtree(
+    watcher: &mut RecommendedWatcher,
+    entry: &Path,
+    propagate: bool,
+) -> Result<(), NotifyError> {
+    // 入口 symlink 闸门（仅动态候选；root 按既有语义允许经 symlink 指向目录）
+    if !propagate {
+        match std::fs::symlink_metadata(entry) {
+            Ok(md) if !md.is_symlink() && md.is_dir() => {}
+            _ => return Ok(()),
+        }
+    }
+    let mut pending = vec![entry.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let is_entry = dir == entry;
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(e) if propagate && is_entry => return Err(NotifyError::io(e)),
+            // D11：不可读子树整棵跳过（其余可读目录不受影响）
+            Err(_) => continue,
+        };
+        if let Err(e) = watcher.watch(&dir, RecursiveMode::NonRecursive) {
+            if propagate && is_entry {
+                return Err(e);
+            }
+            if matches!(e.kind, NotifyErrorKind::MaxFilesWatch) {
+                return Err(e); // 上限耗尽：交自愈降级
+            }
+            // TOCTOU 消失等瞬态：跳过该目录（其子树一并放弃，等待补挂再试）
+            continue;
+        }
+        for e in entries.flatten() {
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                pending.push(e.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 事件种类 → 是否可能引入新目录（候选交补挂线程，[`watch_subtree`] 侧再按
+/// symlink/可读性过滤）：创建（Folder 直达；File/Symlink 由补挂闸门排除）、
+/// 改名（含移入目录 IN_MOVED_TO|ISDIR → Name(To)/Both）、元数据（chmod 转
+/// 可读的补挂再试入口）。
+fn may_introduce_dir(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Create(_)
+            | EventKind::Modify(ModifyKind::Name(_))
+            | EventKind::Modify(ModifyKind::Metadata(_))
+    )
+}
+
+/// 补挂线程循环：候选目录逐个受控遍历注册（全静默——不可读/非目录/symlink
+/// 候选跳过，等后续事件再试）；watch 上限耗尽经 raw 通道回注 Err 交自愈。
+/// Shutdown 或通道断开时退出并释放 watcher（raw 通道随之闭合 → 聚合循环
+/// Disconnected 优雅退出；会话销毁 → [`AttachHandle`] drop → 本循环停机）。
+fn attach_loop(
+    watcher: &mut RecommendedWatcher,
+    rx: std::sync::mpsc::Receiver<AttachMsg>,
+    err_tx: std::sync::mpsc::Sender<RawEvent>,
+) {
+    while let Ok(msg) = rx.recv() {
+        match msg {
+            AttachMsg::Shutdown => break,
+            AttachMsg::Dir(p) => {
+                if let Err(e) = watch_subtree(watcher, &p, false) {
+                    if matches!(e.kind, NotifyErrorKind::MaxFilesWatch) {
+                        let _ = err_tx.send(Err(e));
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// 创建 PollWatcher（轮询，跨文件系统可用）并递归 watch root。
@@ -595,7 +724,9 @@ mod tests {
         endless_ok_opener, factory, fail_n_then_ok_opener, fast_policy, scripted_opener,
     };
     #[cfg(unix)]
-    use super::super::testkit::make_root_with_escape_symlink;
+    use super::super::testkit::{
+        chmod_fixture_effective, make_root_with_escape_symlink, make_root_with_locked_subdir,
+    };
     use super::*;
 
     /// 限频器：窗口首条直记（First）；窗口内后续静默累计（Suppressed）；窗口过期后
@@ -737,5 +868,182 @@ mod tests {
             std::os::unix::fs::PermissionsExt::from_mode(0o700),
         )
         .ok();
+    }
+
+    /// 等待含 `needle` 路径片段的变更事件（D11 补挂是事件驱动的异步过程，用
+    /// 200ms 间隔的重试写入消除「写早于挂载」竞态：补挂完成前的写入丢事件、
+    /// 完成后的写入被捕获）。deadline（3s）内未捕获返回 false；收到 Err 事件
+    /// 直接 panic（错误事件即失败——不刷屏是 D11 的硬约束）。
+    #[cfg(unix)]
+    fn wait_for_path_event(
+        rx: &std::sync::mpsc::Receiver<RawEvent>,
+        needle: &str,
+        mut poke: impl FnMut(),
+    ) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut next_poke = Instant::now();
+        loop {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            if Instant::now() >= next_poke {
+                poke();
+                next_poke += Duration::from_millis(200);
+            }
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(Ok(ev)) => {
+                    if ev.paths.iter().any(|p| p.to_string_lossy().contains(needle)) {
+                        return true;
+                    }
+                }
+                Ok(Err(e)) => panic!("不得产生错误事件: {e:?}"),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => panic!("事件通道意外断开"),
+            }
+        }
+    }
+
+    /// D11 核心：root 内真实不可读目录（非 symlink）在场时 recommended 仍成功
+    /// （会话非降级、backend 非 Poll），可读文件变更照常投递（相对路径语义经
+    /// collect_event 钉住），不可读子树不产生错误事件（不刷屏、不触发重建链）。
+    /// 旧实现（整树递归注册）在该夹具上：walk 撞 locked 失败/报 Err 事件 → 红。
+    #[cfg(unix)]
+    #[test]
+    fn locked_subdir_keeps_recommended_realtime_without_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = make_root_with_locked_subdir(dir.path());
+        if !chmod_fixture_effective(&root.join("locked")) {
+            eprintln!("skip: chmod 000 夹具失效（root/特权运行可读一切），不静默通过");
+            return;
+        }
+        let stop = AtomicBool::new(false);
+        let mut f = RetryFactory::notify(root.clone(), fast_policy(), None);
+        let session = f.build(&stop).expect("不可读子树在场也应建立实时会话");
+        assert!(!session.degraded, "不可读子树不得触发 PollWatcher 降级");
+        assert_ne!(session.backend, "Poll", "backend 应为实时后端");
+
+        // 可读文件变更仍投递，且经 collect_event 归根为正确相对路径（多根
+        // changed 帧语义的源头不变）
+        let good = root.join("good/a.txt");
+        std::fs::write(&good, "x").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut saw = false;
+        while Instant::now() < deadline {
+            match session.rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(Ok(ev)) => {
+                    let mut out: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+                    collect_event(&ev, 0, &root, &mut out);
+                    if out.get(&0).is_some_and(|s| s.iter().any(|p| p == "good/a.txt")) {
+                        saw = true;
+                        break;
+                    }
+                }
+                Ok(Err(e)) => panic!("不可读子树不得产生错误事件: {e:?}"),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => panic!("事件通道意外断开"),
+            }
+        }
+        // 断言前先恢复权限，tempdir 清理不再受 0o000 影响（panic 路径同样安全）
+        std::fs::set_permissions(
+            dir.path().join("root/locked"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .ok();
+        assert!(saw, "3s 内应收到 good/a.txt 变更事件（相对路径 good/a.txt）");
+
+        // 静默窗：不可读子树不得产生错误事件（notify 递归 walk 的 Report 形态
+        // 会让 EACCES 以 Err 进通道 → 重建风暴；本断言钉住不回归）
+        let quiet_deadline = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < quiet_deadline {
+            match session.rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => panic!("静默窗内不得出现错误事件: {e:?}"),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => panic!("事件通道意外断开"),
+            }
+        }
+    }
+
+    /// D11 补挂：建立后新创建的可读目录（含 mkdir -p 一层建出多层嵌套）被
+    /// 挂上，其内文件变更照常投递——「新目录不永久失明」的保证。
+    #[cfg(unix)]
+    #[test]
+    fn new_dir_under_watched_root_gets_attached() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let stop = AtomicBool::new(false);
+        let mut f = RetryFactory::notify(root.clone(), fast_policy(), None);
+        let session = f.build(&stop).expect("普通目录应建立实时会话");
+        assert!(!session.degraded);
+
+        // 一级新目录：Create(Folder) 事件 → 补挂 → 其内写入捕获
+        let fresh = root.join("fresh");
+        std::fs::create_dir(&fresh).unwrap();
+        assert!(
+            wait_for_path_event(&session.rx, "fresh/probe.txt", || {
+                std::fs::write(fresh.join("probe.txt"), "x").unwrap();
+            }),
+            "新目录内文件变更应被补挂捕获"
+        );
+        // 嵌套新目录（多层同一瞬间建出：子树遍历补挂覆盖事件竞态窗口）
+        std::fs::create_dir_all(fresh.join("deep/nest")).unwrap();
+        let nest = fresh.join("deep/nest/b.txt");
+        assert!(
+            wait_for_path_event(&session.rx, "deep/nest/b.txt", || {
+                std::fs::write(&nest, "x").unwrap();
+            }),
+            "嵌套新目录内文件变更应被子树补挂捕获"
+        );
+    }
+
+    /// D11 补挂再试：不可读目录 chmod 转可读后，元数据事件（IN_ATTRIB 候选）
+    /// 驱动补挂，其内文件变更照常投递——「转可读即恢复」不用等会话重建。
+    #[cfg(unix)]
+    #[test]
+    fn locked_dir_becoming_readable_gets_attached() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = make_root_with_locked_subdir(dir.path());
+        let locked = root.join("locked");
+        if !chmod_fixture_effective(&locked) {
+            eprintln!("skip: chmod 000 夹具失效（root/特权运行可读一切），不静默通过");
+            return;
+        }
+        let stop = AtomicBool::new(false);
+        let mut f = RetryFactory::notify(root.clone(), fast_policy(), None);
+        let session = f.build(&stop).expect("不可读子树在场也应建立实时会话");
+        assert!(!session.degraded);
+        // 转可读 → IN_ATTRIB 候选 → 补挂 → 其内写入投递
+        std::fs::set_permissions(&locked, PermissionsExt::from_mode(0o755)).unwrap();
+        let inside = locked.join("late.txt");
+        let attached =
+            wait_for_path_event(&session.rx, "locked/late.txt", || {
+                std::fs::write(&inside, "x").unwrap();
+            });
+        std::fs::set_permissions(&locked, PermissionsExt::from_mode(0o700)).ok();
+        assert!(attached, "转可读后其内文件变更应被补挂捕获");
+    }
+
+    /// root 自身不可读（chmod 000 根目录）：保持既有失败口径——后台重试/
+    /// 降级接管，健康稳定非 Ok（不得因「子树跳过」闸门误把 root 也跳过）。
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_root_keeps_existing_failure_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::set_permissions(&root, PermissionsExt::from_mode(0o000)).unwrap();
+        if !chmod_fixture_effective(&root) {
+            eprintln!("skip: chmod 000 夹具失效（root/特权运行可读一切），不静默通过");
+            return;
+        }
+        let hub = ChangeHub::spawn(std::slice::from_ref(&root));
+        assert_ne!(hub.health(), WatchHealth::Ok, "root 自身不可读首建即非 Ok");
+        // 重试/降级稳定后仍非 Ok（poll 对 0o000 根扫描同样失败 → 不翻 Ok）
+        std::thread::sleep(Duration::from_millis(300));
+        assert_ne!(hub.health(), WatchHealth::Ok, "root 自身不可读不得转 Ok");
+        drop(hub); // stop 置位，聚合线程退出
+        std::fs::set_permissions(&root, PermissionsExt::from_mode(0o700)).ok();
     }
 }
