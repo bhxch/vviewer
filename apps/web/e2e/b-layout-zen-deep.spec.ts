@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { closeDrawerIfOpened, ensureRightDrawer, openDrawerIfNarrow } from './drawer';
+import { openMenu } from './tabbar-menu';
 
 /**
  * 布局与专注模式补强批（b-layout-zen-deep）：六批落地后的边界/负路径/组合交互。
@@ -41,10 +42,13 @@ import { closeDrawerIfOpened, ensureRightDrawer, openDrawerIfNarrow } from './dr
  *   （守卫重压）→ 返回键退 zen → toggles 回归 + 抽屉复用（mLZ-02/03/04 的次序组合）
  *
  * 窄视口（375×667，双 project）：
- * - LZ-31 抽屉 × overlay 叠加（P-C4）：左抽屉打开时开设置中心 / 快速打开——overlay
- *   可见、抽屉保持开态、遮罩垫底在场、无横向溢出；Esc 只关浮层、抽屉与遮罩状态
- *   不变；最后收抽屉。产品语义注：抽屉开合位独立于 overlay 状态（打开 overlay
- *   不自动收抽屉）。
+ * - LZ-31 抽屉 × overlay 叠加（P-C4）：左抽屉打开时开设置中心 / 快速打开 /
+ *   全局搜索（键盘通道三浮层）——overlay 可见、抽屉保持开态、遮罩垫底在场、
+ *   无横向溢出；Esc 只关浮层、抽屉与遮罩状态不变；最后收抽屉。融合菜单腿
+ *   实测定形（评审 F1）：无键盘通道、触发钮在 tabbar 被遮罩（z 20）拦截，
+ *   「抽屉开 × tbmenu-pop 开」叠加窄视口不可达——锚拦截面（elementsFromPoint
+ *   首位=遮罩）+ 收抽屉后可达 + Esc 只关菜单。产品语义注：抽屉开合位独立于
+ *   overlay 状态（打开 overlay 不自动收抽屉）。
  * - LZ-32 抽屉遮罩（D7 P-C4）：关态遮罩不在场；开态遮罩垫底在场；点遮罩（抽屉
  *   外）收抽屉且遮罩撤场；复开复点通道可重复；全程无横向溢出、zen 零联动。
  * - LZ-33 Esc 优先级链（overlay → 抽屉 → zen）：抽屉开无浮层 Esc 只关抽屉不退
@@ -602,7 +606,7 @@ test.describe('zen 移动端补强（mobile project）', () => {
 test.describe('窄视口抽屉遮罩/点外关闭/Esc 链（LZ-31~33，双 project）', () => {
   test.use({ viewport: { width: 375, height: 667 } });
 
-  test('LZ-31：抽屉打开时叠加设置中心/快速打开——overlay 可见、遮罩垫底在场、无横向溢出、Esc 只关浮层、抽屉保持', async ({
+  test('LZ-31：抽屉打开时叠加设置中心/快速打开/全局搜索 + 融合菜单遮罩拦截面定形——overlay 可见、遮罩垫底在场、无横向溢出、Esc 只关浮层、抽屉保持', async ({
     page
   }) => {
     test.setTimeout(60_000);
@@ -639,6 +643,47 @@ test.describe('窄视口抽屉遮罩/点外关闭/Esc 链（LZ-31~33，双 proje
     await expect(page.locator('.vv-quickopen')).toHaveCount(0);
     expect(await drawerOpen(page), 'Esc 关快速打开后抽屉应保持开态').toBe(true);
     await expect(backdrop).toBeVisible();
+
+    // ③ 开全局搜索（Ctrl+Shift+F，OVERLAY_SELECTOR 第三员）：同独立性断言面——
+    //    面板可见、抽屉仍开、遮罩仍在场；Esc 只关它、抽屉与遮罩保持（评审 F1：
+    //    D7 验收四浮层补齐，设置/快速打开之外的两员不缺席）
+    await openOverlayByKey(page, 'Control+Shift+f', '.vv-gsearch');
+    expect(await drawerOpen(page), '打开全局搜索不应自动收起抽屉').toBe(true);
+    await expect(backdrop).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-gsearch')).toHaveCount(0);
+    expect(await drawerOpen(page), 'Esc 关全局搜索后抽屉应保持开态').toBe(true);
+    await expect(backdrop).toBeVisible();
+
+    // ④ 融合菜单腿（评审 F1 补齐 + 实测定形）：融合菜单无键盘通道，触发钮在
+    //    tabbar（无 z-index）——抽屉开态下该点位被抽屉本体（z 20 模态层，宽
+    //    min(80vw,300px) 盖住 tabbar 左端触发面；遮罩与抽屉同层同拦截面）覆盖。
+    //    这是 D7 的直接行为后果而非缺陷：抽屉是模态层，tabbar 触发面在拦截面
+    //    内（点触发钮被拦截 = 点遮罩关抽屉，不误触菜单）；「抽屉开 × tbmenu-pop
+    //    开」叠加态窄视口不可达（反向路径同样不存在：浮层开后点 ☰ 会被融合
+    //    菜单的浮层外点击兜底先收菜单）。故本腿锚定：拦截面（触发钮点位被
+    //    .vv-side 覆盖）→ 点遮罩收抽屉（顺带复验点外关闭）→ 触发钮恢复可点 →
+    //    浮层可见 → Esc 只关浮层不退 zen（「抽屉保持」语义由 ①②③ 三腿锚定，
+    //    本腿抽屉已关）
+    const triggerCoveredByDrawer = async (): Promise<boolean> =>
+      page.evaluate(() => {
+        const el = document.querySelector('.vv-tabbar-menu .vv-tbmenu-trigger');
+        if (el === null) return false;
+        const r = el.getBoundingClientRect();
+        const top = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)[0];
+        return top !== null && top.closest('.vv-side') !== null;
+      });
+    await expect
+      .poll(triggerCoveredByDrawer, { timeout: 3_000, message: '抽屉开态触发钮点位应被抽屉层覆盖' })
+      .toBe(true);
+    await backdrop.click({ position: { x: 340, y: 333 } });
+    await expect.poll(() => drawerOpen(page), { timeout: 3_000 }).toBe(false);
+    await expect(backdrop).toHaveCount(0);
+    await openMenu(page); // openMenu 自校验重试装置（首击早于委托监听挂载被吞是 T13b 实证竞态）
+    await expect(page.locator('.vv-tbmenu-pop')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-tbmenu-pop')).toHaveCount(0);
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
 
     // 最后收抽屉：状态回落为关（.vv-side 出屏 / drawer 类移除），遮罩随 {#if} 撤场
     await closeDrawerIfOpened(page, true);

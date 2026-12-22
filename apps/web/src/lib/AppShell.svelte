@@ -1585,8 +1585,10 @@
          场」判据，遮罩入册会让浮层在场时 Esc 的 overlay 档判定失真——LZ-30/31
          语义依赖）；z-index 20 抽屉带成员（semantic-components §2 登记条目），置于
          .vv-body 之前——同档 DOM 序在后 = 抽屉/浮钮/右抽屉盖住遮罩，面板层 30/
-         chrome 条 50/菜单 90 依次压过。可见性双门：此处 {#if}（drawers/zen $state
-         响应式）+ 样式块媒体查询（.drawer/.rightopen × ≤900/≤600，resize 兜底），
+         chrome 条 50/菜单 90 依次压过。可见性双门**维度分工**：样式块媒体查询
+         （.drawer/.rightopen × ≤900/≤600）只覆盖「断点 × 开合」两维（resize 兜底），
+         **zen 排除单靠本 {#if} 的非 zen 门**（.zen 下媒体选择器不出现 zen 排除，
+         两处 zen 门不可删——删了 zen 目录入口开侧会出现悬挂遮罩）；
          条件同源见 shellDrawers.drawerBackdropVisible 注释 -->
     <div class="vv-drawer-backdrop" role="presentation" onclick={closeDrawersFromBackdrop}></div>
   {/if}
@@ -2070,7 +2072,9 @@
   /* 抽屉遮罩（D7 P-C4）：基态隐藏（桌面/zen/抽屉全关不亮），≤900px 抽屉开态在
      .vv-body 前按同档 DOM 序垫底（抽屉/浮钮盖住遮罩）；底色复用 --vv-scrim 令牌
      （SettingsCenter 模态背板现值，§12.1 #10——零新 token）。{#if} 是第一道门，
-     本媒体块是同条件第二道（resize 后模板未及重跑的兜底，条件同源见模板注释） */
+     本媒体块是同条件第二道（resize 后模板未及重跑的兜底，条件同源见模板注释）。
+     维度分工：本媒体门只覆盖「断点 × 开合」，zen 排除单靠 {#if}（两处 zen 门
+     不可删，删了 zen 侧会出现悬挂遮罩） */
   .vv-drawer-backdrop {
     display: none;
     position: fixed;

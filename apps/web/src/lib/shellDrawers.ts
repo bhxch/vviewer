@@ -57,7 +57,11 @@ export function openRightDrawerForMetaLang(d: ShellDrawersState): ShellDrawersSt
  * 的 drawerOpen 入参（可关判定）——「遮罩在场 ⇔ Esc 可关抽屉」。CSS 媒体查询
  *（.vv-shell.drawer/.rightopen × ≤900/≤600）是同条件的第二道门：resize 后模板
  * 未及重跑（matchMedia 非响应式信号）时 display:none 兜底——改断点与 AppShell
- * 媒体块三处同步（e2e/drawer.ts DRAWER_MEDIA_QUERY 同款约定）。
+ * 媒体块三处同步（e2e/drawer.ts DRAWER_MEDIA_QUERY 同款约定）。**维度分工**：
+ * CSS 媒体门只覆盖「断点 × 开合」两维（.zen 下这些选择器不出现 zen 排除），
+ * zen 排除**单靠本谓词的 zen 参数 / 模板 {#if}**——两处 zen 门不可删，删了会
+ * 在 zen 目录入口开侧（zenSide 复用抽屉通道、drawers.leftOpen=true）产生悬挂
+ * 遮罩（点外关闭会「关抽屉不关侧」——见上「半开态」注）。
  */
 export function drawerBackdropVisible(
   d: ShellDrawersState,

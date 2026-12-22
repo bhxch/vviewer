@@ -54,12 +54,12 @@
 | 档 | 值 | 成员（文件:行） | 语义 |
 |---|---|---|---|
 | 行内盖 | 1 | `.vv-tabbar-arrow`（app.css:552）；tab 滚动渐隐上的箭头（app.css:549-552） | 容器内局部盖序 |
-| 抽屉带 | 20 | `.vv-side` 抽屉态（AppShell.svelte:2094）、`.vv-right` ≤600px 抽屉态（:2131）、`.vv-drawer-toggle`（:2109）、`.vv-right-toggle`（:2146）、`.vv-drawer-backdrop`（:2078，D7 P-C4 抽屉遮罩——见下方登记条目）、`.vv-dl-progress` / `.vv-dl-confirm`（app.css:168/195，查看器内 absolute） | 压过 ArtPlayer `.art-video`（上游 absolute z-index:10）——PWA-09/2、MEDIA-11 修复口径 |
-| zen 浮钮 | 25 | `.vv-zen-exit`（AppShell.svelte:2292，≤900px 断点块内）、`.vv-zen-toc-btn`（AppShell.svelte:2210，全断点通用） | 刻意低于面板层 30：面板在场时返回键先关面板的视觉一致；zen 目录入口浮钮（spec A Task 4）与退出钮语义同层，禁新开档位 |
+| 抽屉带 | 20 | `.vv-side` 抽屉态（AppShell.svelte:2098）、`.vv-right` ≤600px 抽屉态（:2135）、`.vv-drawer-toggle`（:2113）、`.vv-right-toggle`（:2150）、`.vv-drawer-backdrop`（:2082，D7 P-C4 抽屉遮罩——见下方登记条目）、`.vv-dl-progress` / `.vv-dl-confirm`（app.css:168/195，查看器内 absolute） | 压过 ArtPlayer `.art-video`（上游 absolute z-index:10）——PWA-09/2、MEDIA-11 修复口径 |
+| zen 浮钮 | 25 | `.vv-zen-exit`（AppShell.svelte:2296，≤900px 断点块内）、`.vv-zen-toc-btn`（AppShell.svelte:2214，全断点通用） | 刻意低于面板层 30：面板在场时返回键先关面板的视觉一致；zen 目录入口浮钮（spec A Task 4）与退出钮语义同层，禁新开档位 |
 | 面板层 | 30 | overlay 族：`.vv-settings-center`（SettingsCenter.svelte:530）、`.vv-mounts-manager`（MountsManager.svelte:660）、`.vv-gsearch`（GlobalSearchPanel.svelte:330）、`.vv-quickopen`（QuickOpenPanel.svelte:208）、`.vv-wscreate-panel`（app.css:474-477）、`.vv-wspanel`（app.css:484）、`.vv-status-picker`（app.css:680）、`.vv-git-blame-pop`（app.css:799） | 同位面板/浮层/拾取器基准档 |
 | 确认/模态 | 31 / 32 | `.vv-sc-confirm` 31（SettingsCenter.svelte:731）、`.vv-sc-modal` 32（:749） | 面板层之上的次级弹层 |
 | chrome 条 | 50 | `.vv-chrome-off` / `.vv-chrome-temp`（app.css:392/397） | 标签栏隐藏后的临时条 |
-| 通知/搜索 | 60 | `.vv-toast`（AppShell.svelte:1901）、`.vv-search-panel`（app.css:329） | 瞬态告知与搜索条 |
+| 通知/搜索 | 60 | `.vv-toast`（AppShell.svelte:1903）、`.vv-search-panel`（app.css:329） | 瞬态告知与搜索条 |
 | 菜单 | 90 | `.vv-tabctx`（app.css:650）、`.vv-chromemenu`（app.css:420）、`.vv-tbmenu-pop`（app.css:579） | 瞬态操作面，不被任何浮层压住 |
 | 灯箱 | 100 | `.md-lightbox-overlay`（packages/vviewer-markdown/src/markdown.css:78；`css.ts` `RUNTIME_LIGHTBOX_CSS` 运行时同值） | markdown 包承载，全站最高 |
 
@@ -71,7 +71,7 @@
 
 | 类名/通道 | 宿主组件 | z-index 档 | OVERLAY 入册(是/否) | 关闭通道 | 机检载体 |
 |---|---|---|---|---|---|
-| `.vv-drawer-backdrop`（抽屉遮罩——窄断点抽屉视觉在场的点外关闭面，**非浮层**） | `AppShell.svelte`（shell 直下、`.vv-body` 之前的 `{#if drawerBackdropActive()}` 条件挂载，markup `:1591`；样式同文件基态 display:none `:2074` + ≤900px `.drawer` / ≤600px `.rightopen` 媒体块两道门 `:2101`/`:2138`；判定/转移纯模块 `apps/web/src/lib/shellDrawers.ts` `drawerBackdropVisible`/`closeVisibleDrawers`） | 20（抽屉带成员——置 `.vv-body` 之前，同档 DOM 序在后 = 抽屉/浮钮/右抽屉盖住遮罩；底色复用 `--vv-scrim` 令牌零新档） | **否**（非浮层：该册是 Esc「面板在场」判定通道，遮罩入册会让浮层在场时 Esc 的 overlay 档失真——LZ-30/31 语义依赖；不入册由 `appShellZenEsc.test.ts` 源码契约锚钉死） | 点遮罩 = `closeDrawersFromBackdrop`（关断点下视觉在场的抽屉，双开同关）；Esc 同动作面（`zenEscAction` 新档 `closeDrawer`，插在 overlay 与 zen 之间，layout.ts 纯函数）；zen 不渲染（`{#if}` 含非 zen 门）——zen 目录入口开侧走 zenSide 自有通道（浮钮/Esc/返回键）不受遮罩影响 | 单测：`shellDrawers.test.ts`（可见判定/关闭转移真值表）+ `layout.test.ts`（closeDrawer 档插位）+ `appShellZenEsc.test.ts`（不入册契约 + drawerOpen 接线源码锚）；e2e：LZ-31 扩展（遮罩在场与浮层叠加）、LZ-32（点外关闭/关态无遮罩）、LZ-33（Esc 浮层→抽屉→zen 逐层）、LZ-34（桌面无遮罩），均落 `apps/web/e2e/b-layout-zen-deep.spec.ts` |
+| `.vv-drawer-backdrop`（抽屉遮罩——窄断点抽屉视觉在场的点外关闭面，**非浮层**） | `AppShell.svelte`（shell 直下、`.vv-body` 之前的 `{#if drawerBackdropActive()}` 条件挂载，markup `:1593`；样式同文件基态 display:none `:2078` + ≤900px `.drawer` / ≤600px `.rightopen` 媒体块两道门 `:2105`/`:2142`；判定/转移纯模块 `apps/web/src/lib/shellDrawers.ts` `drawerBackdropVisible`/`closeVisibleDrawers`——**双门维度分工：CSS 媒体门只覆盖「断点 × 开合」两维，zen 排除单靠 `{#if}`/谓词 zen 参数，两处 zen 门不可删**（删了 zen 目录入口开侧——zenSide 复用抽屉通道 `drawers.leftOpen=true`——会出现悬挂遮罩，点外关闭即「关抽屉不关侧」半开态）） | 20（抽屉带成员——置 `.vv-body` 之前，同档 DOM 序在后 = 抽屉/浮钮/右抽屉盖住遮罩；底色复用 `--vv-scrim` 令牌零新档） | **否**（非浮层：该册是 Esc「面板在场」判定通道，遮罩入册会让浮层在场时 Esc 的 overlay 档失真——LZ-30/31 语义依赖；不入册由 `appShellZenEsc.test.ts` 源码契约锚钉死） | 点遮罩 = `closeDrawersFromBackdrop`（关断点下视觉在场的抽屉，双开同关）；Esc 同动作面（`zenEscAction` 新档 `closeDrawer`，插在 overlay 与 zen 之间，layout.ts 纯函数）；zen 不渲染（`{#if}` 含非 zen 门）——zen 目录入口开侧走 zenSide 自有通道（浮钮/Esc/返回键）不受遮罩影响 | 单测：`shellDrawers.test.ts`（可见判定/关闭转移真值表）+ `layout.test.ts`（closeDrawer 档插位）+ `appShellZenEsc.test.ts`（不入册契约 + drawerOpen 接线源码锚）；e2e：LZ-31 扩展（遮罩在场与浮层叠加）、LZ-32（点外关闭/关态无遮罩）、LZ-33（Esc 浮层→抽屉→zen 逐层）、LZ-34（桌面无遮罩），均落 `apps/web/e2e/b-layout-zen-deep.spec.ts` |
 
 ---
 
@@ -95,7 +95,7 @@
 |---|---|---|---|
 | **错误卡** | `.vv-error-card`（title/detail/meta/actions 四段，app.css:154-164）；**inline 变体 `.vv-error-card--inline`**（行内展开，复用 `.vv-error-card` 视觉段；与浮层形态**同视觉语言、同文案来源（目录值）**，仅承载位置不同——行内而非内容区卡片） | 渲染失败/加载失败等阻断性错误；**来源级/记录级/节点级**的错误留痕（inline 变体，仍属错误卡通道，**不是第四类通道**） | core dispatcher `showErrorCard`（packages/vviewer-core/src/dispatch/errorRenderer.ts:41-52）+ `errorRenderer` 兜底渲染器（:71-82）+ svelte:boundary failed 片段（AppShell.svelte:1497-1510 复用 `.vv-error-*` 视觉 + 「重载」）；inline 变体 `.vv-error-card--inline` **树源行侧 + 挂载直连行侧 + 树节点行侧均已实现**（2026-11-21 登记 + Task 12/13 实施，`FileTree.svelte:258` / `MountsManager.svelte:777`——见下方登记条目；树源行侧 actions 段 2026-11-28 增「重试」动作，见下方条目补注；树节点行侧 2026-11-29 L8 Task 18 实施，`TreeNodeRow.svelte:193`——见下方条目补注） |
 | **确认卡** | `.vv-dl-confirm`（role=alertdialog，DownloadConfirmCard.svelte:33）；`.vv-sc-confirm`（设置中心脏态条，z 31）；`.vv-storage-confirm`（role=alertdialog 危险确认面板，StorageSection.svelte:271-275，accent/danger 描边） | 不可逆/大代价动作前置确认 | 组件卡三形态（下载确认门 / 设置脏态关闭确认 / 存储七分类清除与恢复出厂确认面板）+ 原生轻确认 8 处（表 2） |
-| **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1310；2026-11-28 T2 读取失败卡对接 errorMessageOf 加行后行号回填）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1901 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:593-601）；读屏可达行 30 处穷举见表 1 |
+| **状态条** | `.vv-statusbar`（role=status，ViewerPane.svelte:1310；2026-11-28 T2 读取失败卡对接 errorMessageOf 加行后行号回填）；`.vv-toast`（zen 进入提示，z 60，AppShell.svelte:1903 role=status）；各面板内 `role="status"` 行 | 一次性非阻断反馈 | `showStatusNotice`（AppShell/serverConnect 出口）+ `showZenToast`（AppShell.svelte:593-601）；读屏可达行 30 处穷举见表 1 |
 
 **登记条目：错误卡 inline 变体（§7 模板；2026-11-21 登记——「先登记后使用」，§0 规则 2）**
 
@@ -112,7 +112,7 @@
 | 成员（文件:行） | 语义 |
 |---|---|
 | ViewerPane.svelte:1310 | 状态栏（含引擎指示/通知面） |
-| AppShell.svelte:1901 | zen 进入 toast（`.vv-toast`） |
+| AppShell.svelte:1903 | zen 进入 toast（`.vv-toast`） |
 | WorkspaceCreateModal.svelte:203 | 创建流提示（note） |
 | MetaPanel.svelte:320 | 导出结果回显 |
 | DownloadProgressCard.svelte:39 / :53 | 下载完成/进行中双态（另经 aria-label 双通道） |

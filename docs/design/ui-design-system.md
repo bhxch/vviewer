@@ -180,7 +180,7 @@ vviewer 是「只读文件查看器」：阅读面积最大化、chrome 极薄�
 
 | 层 | 值 | 成员 |
 | --- | --- | --- |
-| 抽屉带 | 20 | `.vv-side` / `.vv-right`（抽屉态，AppShell.svelte:2094/:2131）、`.vv-drawer-toggle` / `.vv-right-toggle`（:2109/:2146）、`.vv-drawer-backdrop`（:2078，D7 P-C4 抽屉遮罩——非浮层不入 OVERLAY 册，登记与行为规格见 semantic-components §2 条目）——PWA-09：压过 ArtPlayer `.art-video`（上游 absolute z-index:10），档 10 为修复前旧值 |
+| 抽屉带 | 20 | `.vv-side` / `.vv-right`（抽屉态，AppShell.svelte:2098/:2135）、`.vv-drawer-toggle` / `.vv-right-toggle`（:2113/:2150）、`.vv-drawer-backdrop`（:2082，D7 P-C4 抽屉遮罩——非浮层不入 OVERLAY 册，登记与行为规格见 semantic-components §2 条目）——PWA-09：压过 ArtPlayer `.art-video`（上游 absolute z-index:10），档 10 为修复前旧值 |
 | zen 退出钮 | 25 | `.vv-zen-exit`（AppShell.svelte 内 `.vv-zen-exit` 样式块） |
 | 面板层 | 30/31/32 | overlay 族 30（`.vv-settings-center`/`.vv-mounts-manager`/`.vv-gsearch`/`.vv-quickopen`/`.vv-wspanel`/`.vv-wscreate-panel`/`.vv-status-picker`——`.vv-ws-pop` 已随标签栏收敛退役删除）；`.vv-sc-confirm` 31；`.vv-sc-modal` 32 |
 | chrome 条 | 50 | `.vv-chrome-off` / `.vv-chrome-temp`（app.css:352-359） |
