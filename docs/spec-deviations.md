@@ -16,6 +16,9 @@
 
 ## 2. `?token=` URL 引导交换未实现
 
+- **状态**：已解除（2026-12-22，见残余收口设计 D3：`/?token=`/`/?server=` URL 引导连接 + 同步
+  `history.replaceState` 剥离 + sessionStorage lastServer 交换已落地，e2e 锚 TKN-01~04 落
+  `apps/web/e2e/b-url-token.spec.ts`，场景文档 `docs/e2e/app-shell-sources.md` §2.1）
 - **偏差**：spec 5.13"前端首次以 `?token=` 交换（随后从 URL 剥离、存 sessionStorage）"；
   实现为连接表单手动粘贴 token（`apps/web/src/lib/TopBar.svelte` → `connectServer`），
   会话内凭据存 sessionStorage（`openFlow.svelte.ts` LastServer），重连需手动。

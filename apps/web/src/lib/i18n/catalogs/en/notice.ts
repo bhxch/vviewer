@@ -12,5 +12,8 @@ export const messages = {
   'notice.openflow.tabsClosed': 'Closed {n} tabs (mount released)',
   'notice.openflow.urlIsDirectory':
     'URL ends with /: it points to a directory, not a file — not opened',
-  'notice.openflow.relativeMissing': 'Target not found: {path}'
+  'notice.openflow.relativeMissing': 'Target not found: {path}',
+  // —— ?token= URL bootstrap (D3: tokenBootstrap / AppShell startup wiring) ——
+  'notice.openflow.tokenServerInvalid': 'Invalid server parameter in link — not connected',
+  'notice.openflow.tokenOriginUnsupported': 'Link bootstrap connect is not supported from this page origin'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

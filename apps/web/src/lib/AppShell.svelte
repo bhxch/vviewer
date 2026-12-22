@@ -37,7 +37,7 @@
     storeRevisions,
     workspacesView
   } from './tabsModel.svelte';
-  import { reconnectRemoteStore, showStatusNotice } from './serverConnect.svelte';
+  import { reconnectRemoteStore, showStatusNotice, connectServer } from './serverConnect.svelte';
   import { loadLastServer } from './serverCapsCache';
   import {
     tryRestoreDirectory,
@@ -45,7 +45,8 @@
     createDirectMountStore,
     hasUserActivity,
     openDirectoryViaPicker,
-    openUrl
+    openUrl,
+    takeTokenBootstrap
   } from './openFlow.svelte';
   import {
     loadDirHandle,
@@ -151,6 +152,34 @@
     applyTouchDataset();
   };
   applyTouchProfileAtStartup();
+  // D3 `?token=` URL 引导（残余收口，修 spec-deviations #2）：组件实例化期同步
+  // 读参并剥离——先于首帧渲染与任何网络请求（restore 的快照重连探测全在 onMount
+  // 之后）。takeTokenBootstrap 内部在返回前同步 history.replaceState 剥离
+  // token/server 两参（非法 server/错误 token 等失败形态 URL 同样干净），返回
+  // { base, token } 走既有 connectServer 通道（health → ticket Bearer 预检 →
+  // lastServer 登记 → store/树）；失败落状态栏一次性提示（引导无表单挂点的既有
+  // 错误通道）。与 restore 快照恢复的并发仲裁（spec §9 留给实跑定形，TKN-01/04
+  // 实跑钉形）：引导连接与 restore 的 IndexedDB 读取并行竞速，restore 决策点的
+  // 既有 hasUserActivity() 分流自然吸收先后序——连接后到（实测常态，e2e mock
+  // 两跳 fetch 慢于 IndexedDB 空库读取）：决策点判假走 replaceAll 空快照，连接
+  // 完成时引导来源/tab 落模型（TKN-01 断言不重复建源）；连接先到（慢盘等环境
+  // 可达）：决策点判真走 mergeSnapshot，快照并入、引导数据保留。两序均不重复
+  // 建源、不丢 tab。
+  // SSR/构建期无 window：整块守卫跳过（既有 init 期 DOM 触点同守卫口径）。
+  if (typeof window !== 'undefined') {
+    const boot = takeTokenBootstrap(window.location, (issue) => {
+      showStatusNotice(
+        issue === 'invalid-server'
+          ? t('notice.openflow.tokenServerInvalid')
+          : t('notice.openflow.tokenOriginUnsupported')
+      );
+    });
+    if (boot !== null) {
+      void connectServer(boot.base, boot.token).catch((err: unknown) => {
+        showStatusNotice(err instanceof Error ? err.message : String(err));
+      });
+    }
+  }
   /** 移动端双抽屉开合（状态机在 shellDrawers.ts 纯模块，FE-2 抽出）：左=文件树
    *（≤900px 抽屉断点，shell .drawer 类）、右=MetaPanel/TOC（≤600px，.rightopen
    * 类，见样式媒体查询）——双抽屉独立开合（e937d05 钉死语义），断点门在事件侧

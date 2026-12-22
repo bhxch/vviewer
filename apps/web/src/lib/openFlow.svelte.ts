@@ -48,6 +48,10 @@ import { t } from './i18n/index.svelte';
 export * from './tabsModel.svelte';
 export * from './serverConnect.svelte';
 export * from './serverCapsCache';
+// D3 `?token=` URL 引导（残余收口，修 spec-deviations #2）：解析/剥离纯函数经
+// façade 再导出（AppShell 启动接线消费面）；本体在 tokenBootstrap.ts 纯模块
+//（无 runes、vitest 直测，见其头注）。
+export { takeTokenBootstrap, type TokenBootstrap, type TokenBootstrapIssue } from './tokenBootstrap';
 
 // 残余 A1 通知面接线：>1MB 流式面 SSE size 回填检出增长时的「文件已变更」提示走
 // 既有状态条通道。经 façade 注入而非 tabsModel 反向 import——依赖单向

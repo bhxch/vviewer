@@ -41,6 +41,31 @@
 | SHELL-13（partial） | 已打开文件；UI 可交互 | ① 经 UI 修改计算策略与代码主题；② eval 读取 localStorage 键 `vviewer:settings` 对照写入值；③ F5 刷新验证恢复；④ 遍历全部按钮/文本/dialog/右键/快捷键寻找排除规则与自动刷新开关入口 | ①③ 计算策略与代码主题修改后写入 localStorage、刷新后恢复逐字吻合 ✓（复核证实）；④ 排除规则与自动刷新应有 UI 入口且修改后持久恢复——实测无任何相关控件（全量 button 穷举无一相关、checkbox/switch 为 0、Ctrl+comma 无弹层，BUG-05；复核截图 SHELL-13 系列） | BUG-05 |
 | SHELL-14（续编；unconfirmed） | 已连接服务器；树中有 long-code.js。说明：报告未单列测试点编号，场景取自 BUG-08 复现步骤（SHELL-07 blocked 条目的附带发现），结果 unconfirmed | ① 连接服务器打开 long-code.js；② 设 `scrollTop=2500` 后 F5 刷新；③ 观察 tab 占位文案；④ 重连服务器后点击该 tab | 期望（spec L262，即修复后验收判据）：服务器文件刷新后可重新拉取、自动重读并保留滚动位置。实测现状（unconfirmed，未经独立复核）：刷新后该 tab 变为占位卡片「无法预览此文件 / 会话中的本地文件需要重新打开（浏览器不保留文件内容）」——服务器来源文件被误标为本地文件；④ 重连后点击该 tab 仍是占位（`.vv-code-pre` 不存在），服务器文件未被重读，滚动位置无从还原 | BUG-08 |
 
+### 2.1 续编：`?token=` URL 引导交换（TKN-01~04，2026-12-22 补）
+
+出处：残余收口设计 `docs/superpowers/specs/2026-12-22-residuals-closure-design.md` §6.1 D3，修
+`docs/spec-deviations.md` #2「`?token=` URL 引导交换未实现」（该条随本节落库标已解除）。
+现状脚本：`apps/web/e2e/b-url-token.spec.ts`（chromium + mobile 双 project）。行为契约：
+启动解析 `location.search`，非空 `token` 才生效；`base` = 显式 `http(s)` 的 `server` 参数 ?? 同源
+origin；`history.replaceState` 同步剥离 `token`/`server` 两参（保留 path/hash/其余 query）先于任何
+网络请求与 DOM 消费，失败形态（错误 token/非法 server）URL 同样剥离；连接走既有 `connectServer`
+通道（health → `/api/ticket` Bearer 预检 → sessionStorage lastServer 登记 → store/树），错误落
+状态栏一次性提示；token 不进 console/DOM 文本/非 document 请求 URL/持久存储（仅 lastServer 既有
+记录）。`?server=` 契约要求显式 scheme（`javascript:`/`ftp:`/不可解析串/裸 host 一律非法不连接 +
+提示），连接表单「缺 scheme 补 http://」的宽容归一不适用于 URL 参数通道（静默补全是降级面）。
+
+| 编号 | 前置条件 | 步骤 | 期望 | 关联偏差 |
+| --- | --- | --- | --- | --- |
+| TKN-01（pass） | 同源 `/api/**` 经 `page.route` mock（health/ticket/tree/file/events 全 200）；干净存储上下文 | 访问 `/?token=<T>&keep=1#frag`，等待连接成功 | 目录 tab（host 显示名）+ 树行出现；URL 剥离后仅剩 `?keep=1#frag`；ticket 请求携 `Bearer <T>`（预检 + SSE 换票两路）；sessionStorage `vviewer-last-server` 记录 `{baseUrl: 同源, token}`；token 不进任何非 document 请求 URL / console / 全 DOM 序列化 / 持久存储 | 偏差 #2 |
+| TKN-02（pass） | 跨源 Node fake 服务器（health/ticket/tree/file/events + CORS 预检应答；ticket 校验 Bearer） | 访问 `/?server=<fake>&token=<T>`（`server` 显式 `http://`，encodeURIComponent） | fake host 目录 tab + 树行 + 文件可读（跨源全链）；URL 无 `token`/`server`；lastServer.baseUrl = fake base；ticket Bearer 头齐 | 偏差 #2 |
+| TKN-03（pass） | 同上 fake 服务器；token 为错误值 | 访问 `/?server=<fake>&token=<错误值>` | 状态栏一次性提示「鉴权失败：令牌缺失或错误（HTTP 401）」（既有错误通道）；无目录 tab/树来源；URL 已剥离；sessionStorage 无 `vviewer-last-server`（失败不落）；错误值不进请求 URL/console/DOM/存储 | 偏差 #2 |
+| TKN-04（pass） | TKN-01 同款 mock；引导连接成功后 `page.reload()` | reload 后观察 | 引导零动作（URL 已无 token）→ 既有会话恢复（BUG-08 重连通道）接管：目录 tab + 树行复原、恰一个目录 tab（不重复建源）；URL 保持干净；lastServer 仍在（重连数据源） | 偏差 #2 |
+
+与 restore 的并发仲裁（设计 §9 留给实跑定形，本批探针实测钉形）：引导连接（AppShell 组件实例化期
+发起）与 restore 的 IndexedDB 读取并行竞速，实测常态为「连接后到」——restore 决策点 `hasUserActivity()`
+判假走 replaceAll 空快照，引导连接完成时来源/tab 落模型；「连接先到」序（慢盘等环境）由同一分流判真
+走 mergeSnapshot 吸收。两序均不重复建源、不丢 tab（TKN-01/04 断言钉住）。
+
 ## 3. 关联缺陷的验收行为
 
 每条：缺陷现状（引用报告证据）→ 修复后应有行为（作为回归验收依据）。

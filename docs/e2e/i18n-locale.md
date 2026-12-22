@@ -57,7 +57,7 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 | 设置中心节容器 | `apps/web/src/lib/SettingsCenter.svelte:436`（`<Section draft={draft} touch={touch} />`——同刻只挂载活动组一节）；各节组件自身渲染 `<section class="vv-sc-section">` |
 | 融合菜单浮层 | `apps/web/src/lib/TabBarMenu.svelte:257`（`.vv-tbmenu-pop`）；`:273-283`（工作区子项 + `.vv-tbmenu-sub` 就地手风琴） |
 | 工作区名承载 | `apps/web/src/lib/WorkspaceList.svelte:91`（`.vv-ws-name`，菜单侧）、`apps/web/src/lib/WorkspaceTabsPanel.svelte:217`（`.vv-wspanel-gname`，面板侧）；`apps/web/src/lib/workspaceStore.ts:18`（默认工作区名 = `默认`，**数据值恒 zh**，D8 审计裁决） |
-| tab 管理面板 | `apps/web/src/lib/AppShell.svelte:1412-1416`（`Alt+W` → `wsPanelOpen` 切换，按 `e.code === 'KeyW'` 判定）；`apps/web/src/lib/WorkspaceTabsPanel.svelte:187`（`.vv-wspanel` 根） |
+| tab 管理面板 | `apps/web/src/lib/AppShell.svelte:1441-1445`（`Alt+W` → `wsPanelOpen` 切换，按 `e.code === 'KeyW'` 判定）；`apps/web/src/lib/WorkspaceTabsPanel.svelte:187`（`.vv-wspanel` 根） |
 | 错误卡（core） | `packages/vviewer-core/src/dispatch/errorRenderer.ts:136-162`（`buildErrorCard`：标题 / detail / meta 三行 + 动作钮盒）、`:165-176`（`showErrorCard`）、`:195-212`（`errorRenderer` 渲染面：meta 行三片段；行号为 2026-11-28 L1 Task 8 复核——label 键化登记注释三处扩行整移，基线漂移一并订正）；`packages/vviewer-core/src/dispatch/dispatcher.ts:278/283/289/292/295`（失败卡的四个动作：重试 / 以 X 打开 / 以纯文本打开 / 以 hex 打开）、`:627`（渲染失败落卡） |
 | 错误卡 i18n 注入 | `apps/web/src/lib/viewer.ts:127-134`（core 错误卡族八缝：标题 / meta 三片段 / 重试 / 以 X 打开 / 以纯文本打开 / 以 hex 打开——选路失败 detail 两缝已废除（2026-11-28 Task 3/M23：产出只喂 throw），该面改挂 dispatch 域码经有码缝求值）、`:116`（`setRenderFailedText`）、`:162-163`（markdown 降级卡；行号为 2026-11-28 L1 Task 12 复核——Task 9/10/11/12 四批 UI 文案注入段置入致整移，基线漂移一并订正）；包内缝定义见 `packages/vviewer-core/src/dispatch/errorRenderer.ts:28-134` |
 | 错误卡文案目录 | `apps/web/src/lib/i18n/catalogs/en/errors.ts:13-21`（`errors.card.*`；原 `errors.route.*` 两键随 seam 废除移除，选路失败面键改落文件尾 `errors.dispatch.*` 域段）、`:66-78`（`errors.media.*` 域段——L6 Task 6：`errors.card.mediaDecodeFailed/svgParseFailed` 两键随 M23 seam 废除删除改挂 `errors.media.decode-failed/svg-parse-failed`，五档播放映射改码落 `errors.media.err-*`；L1 closure Task 11 T6 carry：`errors.card.localHlsUnsupported` 随静态缝废除删除改挂 `errors.media.local-hls-unsupported`） |
@@ -452,7 +452,7 @@ en 侧**零汉字 + 逐字节 + 裸码不上屏**，**不断反馈态**——同
    文本，`display:none` 不生效（实测）。
 6. **切换语言后要重开设置中心**：组名是挂载期取值（§3.5）。
 7. **错误卡载体文件名用 ASCII**：meta 行含文件名（数据值）。
-8. **`Alt+W` 前焦点须不在输入域**：AppShell 的按键分派在 `inField` 判定之后（`AppShell.svelte:1373-1376`）
+8. **`Alt+W` 前焦点须不在输入域**：AppShell 的按键分派在 `inField` 判定之后（`AppShell.svelte:1402-1405`）
    → 用例在关菜单后直接按 `Alt+W`（焦点在 body / 触发钮）。
 9. **域文档与用例注释双处登记未扫组**：域文档 §3.2 + 用例内 `UNSCANNED_GROUP_IDS` 常量与
    注释——避免口径再次漂移（plan §0 修订 #16 的教训：正文三处口径曾不一致）。
