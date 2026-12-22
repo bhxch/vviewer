@@ -578,10 +578,26 @@ export const avRenderer: Renderer = {
         if (released) return;
         showMediaError(videoErrorMessage(el.error?.code));
       });
-      const instance: RenderedInstance & { getMeta(): { size: number; encoding?: Encoding } } = {
+      // D10 B-12（spec 2026-12-22 §6.1）：音频分支 getMeta 扩展可选 duration——
+      // loadedmetadata（元数据解析完成，非播放开始）后记录，仅有限正数暴露
+      // （NaN/Infinity=流式未知时长）；released 收口——错误卡 release/destroy 后
+      // 迟到 loadedmetadata 不得写入旧实例（ViewerPane 轮询随实例销毁停止，双保险）。
+      let audioDuration = 0;
+      el.addEventListener('loadedmetadata', () => {
+        if (released) return;
+        const d = el.duration;
+        if (Number.isFinite(d) && d > 0) audioDuration = d;
+      });
+      const instance: RenderedInstance & {
+        getMeta(): { size: number; encoding?: Encoding; duration?: number }
+      } = {
         // BUG-04 握手点 2 代工：av 实例暴露大小与编码（SHELL-12 验收要求媒体至少大小+编码）；
         // BUG-32：二进制媒体 det.encoding 为 undefined，消费方对 undefined 隐藏「编码」段
-        getMeta: () => ({ size: buffer.length, encoding: det.encoding }),
+        getMeta: () => ({
+          size: buffer.length,
+          encoding: det.encoding,
+          ...(audioDuration > 0 ? { duration: audioDuration } : {})
+        }),
         destroy() {
           release(); // 幂等：错误卡片 release 后 destroy 为 no-op
           liveChild?.destroy(); // 级联：销毁重试/降级托管的成功实例（对齐视频实例）
@@ -649,10 +665,37 @@ export const avRenderer: Renderer = {
       showMediaError(videoErrorMessage(lastVideoErrCode ?? mediaErr?.code));
     });
 
-    const instance: RenderedInstance & { getMeta(): { size: number; encoding?: Encoding } } = {
+    // D10 B-12（spec 2026-12-22 §6.1）：视频分支 getMeta 扩展可选 width/height/
+    // duration——loadedmetadata（含 MSE 流，HLS/mpegts 挂同一 video 元素）后记录；
+    // 维度成对有限正数才暴露、时长独立有限正数（NaN=直播流未知时长）；released
+    // 收口——错误卡 release/destroy 后迟到 loadedmetadata 不得写入旧实例。
+    const artVideo = (art as unknown as { video?: HTMLVideoElement | null }).video;
+    let videoW = 0;
+    let videoH = 0;
+    let videoDur = 0;
+    const noteVideoMeta = (): void => {
+      if (released) return;
+      const w = artVideo?.videoWidth ?? 0;
+      const h = artVideo?.videoHeight ?? 0;
+      const d = artVideo?.duration ?? Number.NaN;
+      if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
+        videoW = w;
+        videoH = h;
+      }
+      if (Number.isFinite(d) && d > 0) videoDur = d;
+    };
+    artVideo?.addEventListener('loadedmetadata', noteVideoMeta);
+    const instance: RenderedInstance & {
+      getMeta(): { size: number; encoding?: Encoding; width?: number; height?: number; duration?: number }
+    } = {
       // BUG-04 握手点 2 代工：av 实例暴露大小与编码（SHELL-12 验收要求媒体至少大小+编码）；
       // BUG-32：二进制媒体 det.encoding 为 undefined，消费方对 undefined 隐藏「编码」段
-      getMeta: () => ({ size: buffer.length, encoding: det.encoding }),
+      getMeta: () => ({
+        size: buffer.length,
+        encoding: det.encoding,
+        ...(videoW > 0 && videoH > 0 ? { width: videoW, height: videoH } : {}),
+        ...(videoDur > 0 ? { duration: videoDur } : {})
+      }),
       destroy() {
         release(); // 幂等：错误卡片 release 后 destroy 为 no-op
         liveChild?.destroy(); // 级联：销毁重试/降级托管的成功实例

@@ -56,6 +56,89 @@ describe('imageRenderer getMeta（BUG-04 代工）', () => {
   });
 });
 
+// D10 B-12（spec 2026-12-22 §6.1）：getMeta 扩展可选 width/height——decode/load 后
+// 从 naturalWidth/naturalHeight 记录，仅成对有限正数时暴露；destroy 后迟到 load
+// 不再更新（迟到事件不得写入旧实例——镜像 image.ts R1 收口语义）。
+describe('imageRenderer getMeta 维度（D10 B-12）', () => {
+  const create = vi.fn(() => 'blob:mock');
+  const revoke = vi.fn();
+  beforeEach(() => {
+    create.mockClear();
+    revoke.mockClear();
+    Object.defineProperty(URL, 'createObjectURL', { value: create, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revoke, configurable: true });
+    (HTMLImageElement.prototype as { decode?: unknown }).decode = () => Promise.resolve();
+  });
+  afterEach(() => {
+    delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
+    document.body.innerHTML = '';
+  });
+  function fakeSource(name: string): FileSource {
+    return {
+      storeId: 'localfiles:s', storeLabel: 's', path: name, name,
+      store: { id: 'x', displayName: () => 'x', listChildren: async () => [], read: async () => new Uint8Array() }
+    };
+  }
+  type Meta = { size: number; encoding?: string; width?: number; height?: number };
+
+  it('初始（jsdom naturalWidth=0）getMeta 无 width/height 字段（decode-ok 主路径零宽高不上报）', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    const instance = await imageRenderer.render(new Uint8Array(16), target, fakeSource('a.png'), { ext: 'png' } as never);
+    expect(target.querySelector('.vv-image img')).not.toBeNull();
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 16,
+      encoding: undefined
+    });
+    instance.destroy();
+  });
+
+  it('load 事件成对记录 naturalWidth/Height → getMeta 带维度；非正数（0）不成对不上报', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    const instance = await imageRenderer.render(new Uint8Array(16), target, fakeSource('a.png'), { ext: 'png' } as never);
+    const img = target.querySelector('.vv-image img') as HTMLImageElement;
+    // jsdom 不为 blob src 解码：经 defineProperty 注入 natural 尺寸 + 手派 load（真实
+    // 浏览器里该监听在 decode 落定前注册，load 即事件回退路径的同款触发面）
+    Object.defineProperty(img, 'naturalWidth', { value: 320, configurable: true });
+    Object.defineProperty(img, 'naturalHeight', { value: 200, configurable: true });
+    img.dispatchEvent(new Event('load'));
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 16,
+      encoding: undefined,
+      width: 320,
+      height: 200
+    });
+    // 单边 0（width 0 / height 200）：不成对不上报，维度字段整体保持旧值（成对语义）
+    Object.defineProperty(img, 'naturalWidth', { value: 0, configurable: true });
+    img.dispatchEvent(new Event('load'));
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 16,
+      encoding: undefined,
+      width: 320,
+      height: 200
+    });
+    instance.destroy();
+  });
+
+  it('SVG 分支（无解码校验）load 后同样带维度；destroy 后迟到 load 不再更新', async () => {
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60"/></svg>');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const instance = await imageRenderer.render(svg, target, fakeSource('a.svg'), { ext: 'svg' } as never);
+    const img = target.querySelector('.vv-image img') as HTMLImageElement;
+    Object.defineProperty(img, 'naturalWidth', { value: 120, configurable: true });
+    Object.defineProperty(img, 'naturalHeight', { value: 60, configurable: true });
+    img.dispatchEvent(new Event('load'));
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toMatchObject({ width: 120, height: 60 });
+    instance.destroy();
+    Object.defineProperty(img, 'naturalWidth', { value: 640, configurable: true });
+    Object.defineProperty(img, 'naturalHeight', { value: 480, configurable: true });
+    img.dispatchEvent(new Event('load'));
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toMatchObject({ width: 120, height: 60 });
+  });
+});
+
 describe('imageRenderer 解码校验（BUG-53）', () => {
   const create = vi.fn(() => 'blob:mock');
   const revoke = vi.fn();

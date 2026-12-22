@@ -395,10 +395,35 @@ export const imageRenderer: Renderer = {
     // 纠偏，不达此处），ViewerPane 按 'getMeta' in 探测；BUG-32：二进制媒体的
     // det.encoding 为 undefined（编码检测对二进制无意义），消费方对 undefined 隐藏
     // 「编码」段——「至少含编码」语义由「文本媒体恒有、二进制媒体合理省略」取代
-    const instance: RenderedInstance & { getMeta(): { size: number; encoding?: Encoding } } = {
-      getMeta: () => ({ size: buffer.length, encoding: det.encoding }),
+    // D10 B-12（spec 2026-12-22 §6.1）：getMeta 扩展可选 width/height——raster 主
+    // 路径 decode 落定即记录一次（observeImageDecode 'ok' 时图已就绪）；SVG 分支
+    // （无解码校验）与超时放行路径靠 load 事件补记。成对有限正数才暴露（半边 0/
+    // NaN 无意义，整体保持旧值）；destroyed 收口——迟到 load 不得写入旧实例
+    // （ViewerPane 轮询随实例销毁停止，双保险）。load 监听在 destroy 摘除。
+    let metaW = 0;
+    let metaH = 0;
+    const noteSize = (): void => {
+      if (destroyed) return;
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
+        metaW = w;
+        metaH = h;
+      }
+    };
+    img.addEventListener('load', noteSize);
+    if (outcome.kind === 'ok') noteSize();
+    const instance: RenderedInstance & {
+      getMeta(): { size: number; encoding?: Encoding; width?: number; height?: number }
+    } = {
+      getMeta: () => ({
+        size: buffer.length,
+        encoding: det.encoding,
+        ...(metaW > 0 && metaH > 0 ? { width: metaW, height: metaH } : {})
+      }),
       destroy() {
         destroyed = true;
+        img.removeEventListener('load', noteSize);
         detach();
         detachImage();
         liveChild?.destroy();

@@ -41,6 +41,7 @@ const artMock = vi.hoisted(() => ({
       on(event: string, cb: (ev?: unknown) => void): void;
       emit(event: string, ev?: unknown): void;
       destroy(remove?: boolean): void;
+      video: HTMLVideoElement;
     }>
   }
 }));
@@ -48,8 +49,12 @@ const artMock = vi.hoisted(() => ({
 vi.mock('artplayer', () => ({
   default: class {
     private handlers = new Map<string, Array<(ev?: unknown) => void>>();
+    /** ArtPlayer 真实例经 .video 暴露播放器内 video 元素（D10 getMeta 维度/时长
+     * 监听挂载点）；mock 以真实 video 元素代工，供 loadedmetadata 手派 */
+    video: HTMLVideoElement;
     constructor() {
       if (artMock.state.failConstruct) throw new Error('artplayer 构造失败（测试注入）');
+      this.video = document.createElement('video');
       artMock.state.instances.push(this);
     }
     on(event: string, cb: (ev?: unknown) => void): void {
@@ -417,6 +422,144 @@ describe('avRenderer', () => {
     expect(detail).toContain('media.err-src-unsupported');
     expect(detail).not.toContain('media.err-unknown');
     expect(urlRevoke).toHaveBeenCalledTimes(1); // release 摘播放器并回收 blob
+    target.remove();
+  });
+});
+
+// ---------- D10 B-12：getMeta 扩展可选维度/时长（loadedmetadata 后更新） ----------
+//
+// 音频分支仅 duration；视频分支（ArtPlayer，art.video 为监听挂载点，HLS 同元素）
+// width/height/duration 三字段。仅有限正数时暴露；released（错误卡 release/destroy）
+// 后迟到 loadedmetadata 不再更新（迟到事件不得写入旧实例——镜像 image.ts R1 收口）。
+describe('avRenderer getMeta 维度/时长（D10 B-12）', () => {
+  let urlCreate: ReturnType<typeof vi.fn>;
+  let urlRevoke: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    urlCreate = vi.fn(() => 'blob:mock');
+    urlRevoke = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { value: urlCreate, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: urlRevoke, configurable: true });
+  });
+  afterEach(() => {
+    artMock.state.failConstruct = true;
+    artMock.state.instances = [];
+    delete (URL as unknown as { createObjectURL?: unknown }).createObjectURL;
+    delete (URL as unknown as { revokeObjectURL?: unknown }).revokeObjectURL;
+  });
+  function fakeSource(name: string): FileSource {
+    return {
+      storeId: 'localfiles:samples', storeLabel: 'samples', path: name, name,
+      store: { id: 'x', displayName: () => 'x', listChildren: async () => [], read: async () => new Uint8Array() }
+    };
+  }
+  type Meta = { size: number; encoding?: string; width?: number; height?: number; duration?: number };
+
+  it('音频分支：初始 getMeta 无 duration；loadedmetadata（duration>0）后带 duration；非有限正数不上报', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    const instance = await avRenderer.render(new Uint8Array(8), target, fakeSource('tone.wav'), { ext: 'wav' } as never);
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 8,
+      encoding: undefined
+    });
+    const el = target.querySelector('audio')!;
+    Object.defineProperty(el, 'duration', { value: 2.5, configurable: true });
+    el.dispatchEvent(new Event('loadedmetadata'));
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 8,
+      encoding: undefined,
+      duration: 2.5
+    });
+    // jsdom 默认 NaN / 0：非有限正数不上报，保持旧值
+    Object.defineProperty(el, 'duration', { value: Number.NaN, configurable: true });
+    el.dispatchEvent(new Event('loadedmetadata'));
+    Object.defineProperty(el, 'duration', { value: 0, configurable: true });
+    el.dispatchEvent(new Event('loadedmetadata'));
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 8,
+      encoding: undefined,
+      duration: 2.5
+    });
+    instance.destroy();
+    target.remove();
+  });
+
+  it('音频分支：destroy（release）后迟到 loadedmetadata 不再更新 duration', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    const instance = await avRenderer.render(new Uint8Array(8), target, fakeSource('tone.wav'), { ext: 'wav' } as never);
+    const el = target.querySelector('audio')!;
+    Object.defineProperty(el, 'duration', { value: 2.5, configurable: true });
+    el.dispatchEvent(new Event('loadedmetadata'));
+    instance.destroy();
+    Object.defineProperty(el, 'duration', { value: 9, configurable: true });
+    el.dispatchEvent(new Event('loadedmetadata'));
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 8,
+      encoding: undefined,
+      duration: 2.5
+    });
+    target.remove();
+  });
+
+  it('视频分支（ArtPlayer）：初始无维度；loadedmetadata 后带 width/height/duration；非正数不成对不上报', async () => {
+    artMock.state.failConstruct = false;
+    const target = document.createElement('div');
+    document.body.append(target);
+    const instance = await avRenderer.render(new Uint8Array(16), target, fakeSource('clip.mp4'), { ext: 'mp4' } as never);
+    const art = artMock.state.instances[0]!;
+    expect(art, '前置：ArtPlayer 已构造').toBeDefined();
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 16,
+      encoding: undefined
+    });
+    const v = art.video;
+    // 单边 0（height 缺席）：维度成对门不通过，不上报
+    Object.defineProperty(v, 'videoWidth', { value: 64, configurable: true });
+    Object.defineProperty(v, 'videoHeight', { value: 0, configurable: true });
+    Object.defineProperty(v, 'duration', { value: 0.16, configurable: true });
+    v.dispatchEvent(new Event('loadedmetadata'));
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 16,
+      encoding: undefined,
+      duration: 0.16
+    });
+    // 成对正数：width/height/duration 三字段齐
+    Object.defineProperty(v, 'videoHeight', { value: 64, configurable: true });
+    v.dispatchEvent(new Event('loadedmetadata'));
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 16,
+      encoding: undefined,
+      width: 64,
+      height: 64,
+      duration: 0.16
+    });
+    instance.destroy();
+    target.remove();
+  });
+
+  it('视频分支：destroy 后迟到 loadedmetadata 不再更新（宽度/时长钉在销毁前值）', async () => {
+    artMock.state.failConstruct = false;
+    const target = document.createElement('div');
+    document.body.append(target);
+    const instance = await avRenderer.render(new Uint8Array(16), target, fakeSource('clip.mp4'), { ext: 'mp4' } as never);
+    const v = artMock.state.instances[0]!.video;
+    Object.defineProperty(v, 'videoWidth', { value: 64, configurable: true });
+    Object.defineProperty(v, 'videoHeight', { value: 64, configurable: true });
+    Object.defineProperty(v, 'duration', { value: 0.16, configurable: true });
+    v.dispatchEvent(new Event('loadedmetadata'));
+    instance.destroy();
+    Object.defineProperty(v, 'videoWidth', { value: 1920, configurable: true });
+    Object.defineProperty(v, 'videoHeight', { value: 1080, configurable: true });
+    Object.defineProperty(v, 'duration', { value: 3600, configurable: true });
+    v.dispatchEvent(new Event('loadedmetadata'));
+    expect((instance as RenderedInstance & { getMeta(): Meta }).getMeta()).toEqual({
+      size: 16,
+      encoding: undefined,
+      width: 64,
+      height: 64,
+      duration: 0.16
+    });
     target.remove();
   });
 });
