@@ -52,7 +52,11 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
   的通配条目与挂载侧**拼写相同**、GITX-42/43 的跨拼写只覆盖**精确 owner** 档，本条补
   「通配 owner 档 × 跨拼写」这一未覆盖组合），以及**补测批的 GitHub 网络不可达面**（GITX-47：
   `git.github-cors-failure` 特征化文案整段逐字节 + GitLab 侧同码文案片段负断言 +
-  裸码不得上屏——GitHub 侧此前零断言，GitLab 侧只有 GIT-04b 的前缀级断言）。
+  裸码不得上屏——GitHub 侧此前零断言，GitLab 侧只有 GIT-04b 的前缀级断言），以及
+  **直连挂载来源的 Git 面板三态**（GITX-48，S-E4 补锚 2026-12-22 残余收口批：S3 带
+  `.git/HEAD` 对象探测可用 → Git 钮出现 / DAV 无 `.git` 两读皆 404 → 切换器整体不
+  出现 / GitHub 直连清单外路径清单 miss 即抛零 raw 探测读 → 不可用——GIT-14 只锚
+  远端 server 来源，直连 S3/DAV/Git 的 Git 段显隐由本条承接）。
 
 ### 1.1 链路源码锚
 
@@ -133,6 +137,7 @@ GitLab 项目缺 id / GitLab commits 缺 id / GitLab tree 非数组）。
 | GITX-45 | 组④表单新建凭据 host=`gitlab.test`（无 scheme）+ owner=`grp`（token=`T1`）；挂载 host=`gitlab.test`、项目=`grp/rp`（token 留空 → 走凭据库匹配面） | 读组④行文本 → 直读 `mounts` store → 建挂载 → 打开 → 读文件 → 再直读 `mounts` store | ①**展示面**：组④该行在场（防空基线——否则「直读不到」与「不存在」同形），文本含**原文** `gitlab.test:grp` 且**不含**归一形态的带 scheme 串 `https://gitlab.test`（判别点：`credRow` 用 `hasText` 子串匹配，归一串亦含 `gitlab.test:grp` 子串 → 行仍能定位，负断言才是真判别面）；②**落库键**：直读到的 gitcred 条目 id **逐字**等于归一形态 `gitcred:https://gitlab.test:grp`（`normalizeGitHost` 补 scheme 后落库）；③**直连记录面**：直连挂载记录的 `credentialKey` **逐字**等于归一形态 `https://gitlab.test:grp`（匹配面双侧归一同键命中）；④挂载行显示「凭据已存」（credentialKey 真解析到条目，非仅字符串落库）；⑤**判别点**：读请求头带 `PRIVATE-TOKEN: T1`（引用链闭合） |
 | GITX-46 | 组④加三条：host=`gitlab.test` + owner=`*`（token=`GLT`）、host=`gitlab.test` + owner=`other`（token=`OTHERT`，干扰）、host=`other.test` + owner=`*`（token=`FOREIGN`，干扰）；挂载 host=`https://gitlab.test/`、项目=`grp/rp`（token 留空） | 读组④行 → 建挂载 → 打开 → 读文件 | ①**防空基线**：组④恰 3 行、通配行在场且带通配徽标（`.vv-mm-badge[data-kind="wildcard"]`）、目标 owner 的精确条目 `gitlab.test:grp` **缺席**（缺席才使命中只可能来自通配分支）；②挂载行显示「凭据已存」（归一后跨拼写命中）；③**判别点**：读请求头带 `PRIVATE-TOKEN: GLT`（读只落在目标文件上、去重后恰 1 个 URL、条数 ≥2）；④**负断言**：两个干扰条目的 token 均**不上**任何请求头，全部请求只带 `GLT`（通配不误取别的条目） |
 | GITX-47 | `api.github.com` 全请求 `route.abort`（网络层不可达——fetch 抛 `TypeError`；GitHub 域名固定，只能拦真实域名形态） | 建 GitHub 挂载 → 「测试连接」→ 保存 → 打开（树源级 listChildren 失败） | ①**探测面** `.vv-mm-probe` **逐字节**等于 `连接失败：GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）`（`errors.git.github-cors-failure` 的 zh 译文整段）；②**状态栏**出现 `来源 e2e github 加载失败：GitHub 直连失败：网络不可达（api.github.com 恒支持 CORS）`；③**树源级常驻详情块**（点徽标展开）`.vv-error-detail` 逐字节等于同一译文（`tree.src.loadFailed` 前缀 + 该译文）；④**负断言（判别点）**：两面均**不含** GitLab 侧同码文案片段（`GitLab` / `实例 CORS 未配置`——两版共享片段仅「网络不可达」）；⑤**负断言**：两面均不含裸码（`git.github-cors-failure` 与目录键形态 `errors.git.github-cors-failure` 都不得上屏——message 兜底 = code 是核心契约）；⑥**防空基线**：错误面在场且文本非空；⑦网络层形态锚：确有 `api.github.com` 请求被拦下且第一跳是 `/commits/`（ref 解析） |
+| GITX-48 | 三态各一装置：① S3 直连桶带 `.git/HEAD` 对象（`ref: refs/heads/main`；delimiter=/ 语义 list）+ `a.txt`；② DAV 直连（PROPFIND `one.txt`，无 `.git`）；③ GitHub 直连（递归清单仅 `notes.md`） | 各建挂载 → 打开 → 点文件读内容 → 读右栏三元切换器（`.vv-right-switch`）与探测请求证据 | ① `a.txt` 渲染后 probe 两读证据（GET `.git` 404 形态判别 + GET `.git/HEAD` 200）→ 切换器出现且含 **Git** 钮与**属性**钮（probe 命中 repoDir 为空串（store 根仓库）——纯前端 git 链对任意 store 皆可达）、零错误卡；② `one.txt` 渲染后 probe 两读皆发（均 404）→ **切换器整体不出现**（同 GIT-04 无 .git 来源口径）、零错误卡；③ `notes.md` 渲染后切换器不出现，且 raw 通道**零 `.git` 探测读**（`isGitProbeRead` 全负——清单外路径清单 miss 即抛、探测不白发注定失败的请求，GITX-21 同语义）、raw 通道确有业务内容读（防空基线） |
 
 ## 3. 验收行为
 

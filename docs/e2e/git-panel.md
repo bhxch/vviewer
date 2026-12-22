@@ -43,7 +43,7 @@
 - **GIT-12**：提示态替代空 diff（spec §3.3「untracked 文件无 diff（提示态）」）；回归护栏：GIT-03 状态行锚、GIT-05/06 两模式折叠钮文案锚零翻转（diffLabel 三分支互斥）。
 - **全域回归护栏**：右面板三元切换器为 OUT/GIT 两域共享组件——本文档任何锚落点后与 `b-code-outline` 定向同跑（切换器显隐合并与 touched 台账双域互证）。
 - **GIT-13（`.git` 文件形态，2026-12-21 负例 + 2026-12-22 D1 正例）**：负例覆盖 `.git` 为文件、`gitdir:` 指向子树外的**保守不可用**分支——probe 先读 `wt/.git` 判形态读到 `gitdir:` 内容，解析目标（宿主绝对路径按 store 根相对解释）后**前缀模型拒绝**（目标不以 `wt/` 开头）→ 本级不可用不触达目标读取，判不可用、无 Git 段、不报错误卡；同 store 的 `repo1/a.txt` 目录形态 `.git` 正对照可用。正例（GIT-13/正）覆盖 **gitdir 指向子树内实体的判可用分支**（D1 起真实 store 可达——2026-12-21 批时该分支为产品缺口，`gitProbe.ts` 先读 `.git/HEAD` 导致 `.git` 文件形态读失败即判不可用，仅 fake store 单测可达；D1 修复为先读 `.git` 判形态）：`sub/.git` 文件相对目标收敛 `sub/` 子树内，probe 命中 repoDir=`sub`，Git 段出现 + 信息卡字段可读，worker 链 isogit discoverGitdir 原生跟随。读取失败口径不变：一切读失败 = 本级无仓库继续向上；坏指针等分支由单测覆盖（E1 矩阵状态由 Task 21 统一重算）。
-- **GIT-14（远端来源 Git 面板 × SSE changed 实时刷新，2026-12-22）**：覆盖 remote store（serverHarness 连接）下 GitSection 的 `rev` 重拉链——服务端 notify watcher 检测工作区修改后经 SSE changed 推送，`refreshPaths` 使活动 tab `rev++`，`GitSection` `$effect` 依赖 `rev` 重拉信息卡，状态 clean→modified 无需切换 tab；残余直连 S3/DAV/Git 挂载来源见 `coverage-matrix.md` §4.3（S-E4 partial）。
+- **GIT-14（远端来源 Git 面板 × SSE changed 实时刷新，2026-12-22）**：覆盖 remote store（serverHarness 连接）下 GitSection 的 `rev` 重拉链——服务端 notify watcher 检测工作区修改后经 SSE changed 推送，`refreshPaths` 使活动 tab `rev++`，`GitSection` `$effect` 依赖 `rev` 重拉信息卡，状态 clean→modified 无需切换 tab。残余直连 S3/DAV/Git 挂载来源的 Git 段显隐已由 **GITX-48**（2026-12-22 残余收口批 S-E4，`docs/e2e/git-direct-stores.md` §2）承接：S3 带 `.git/HEAD` 对象探测可用（Git 钮出现）/ DAV 无 `.git` 两读皆 404（切换器整体不出现）/ GitHub 直连清单外路径清单 miss 即抛零 raw 探测读（不可用）。
 
 ## 4. 环境与数据
 

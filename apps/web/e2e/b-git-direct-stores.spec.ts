@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
+import { closeDrawerIfOpened, ensureRightDrawer, openDrawerIfNarrow } from './drawer';
 import { openMenu } from './tabbar-menu';
 import { waitAppMounted } from './helpers';
 
@@ -74,6 +74,10 @@ import { waitAppMounted } from './helpers';
  * - GITX-47 GitHub 直连网络不可达（fetch 抛 TypeError）→ git.github-cors-failure
  *   特征化文案整段逐字节（探测面 + 树源级常驻详情块两处），且不出 GitLab 侧同码
  *   文案片段、不出裸码（码形态与目录键形态均不得上屏）
+ * - GITX-48 直连挂载来源的 Git 面板三态（S-E4 补锚，2026-12-22 残余收口批）：
+ *   S3 带 `.git/HEAD` 对象 → Git 钮出现（probe 两读命中）；DAV 无 `.git` 两读皆
+ *   404 → 切换器整体不出现；GitHub 直连清单外路径清单 miss 即抛（零 raw 探测读）
+ *   → 不可用、切换器不出现
  *
  * 来源 spec/plan：docs/superpowers/plans/2026-11-19-e2e-strengthening.md §3.1
  * （GITX- 段 31 场景 + mock 纪律）；既有直连域脚本 apps/web/e2e/b-git-remote-mounts.spec.ts
@@ -2892,5 +2896,214 @@ test.describe('b-git-direct-stores Git 远端直连 store 与凭据库', () => {
     // commits 请求（不可达发生在 rawFetch 的 TypeError → CORS 码转换面）
     expect(aborted.length).toBeGreaterThan(0);
     expect(aborted.some((u) => u.includes('/commits/'))).toBe(true);
+  });
+
+  // ─────────────────────────────── GITX-48（S-E4 补锚，2026-12-22 残余收口批）──
+  // 直连挂载来源的 Git 面板三态：GIT-14 只锚远端 server 来源，直连 S3/DAV/Git 挂载
+  // 来源的 Git 段显隐此前零锚。三态判据均为右栏三元切换器（AppShell：Git 钮 =
+  // gitInfo 非 null，探测可用才出现；无目录数据文件无 Git 时切换器整体不渲染）：
+  // ① 有仓库——S3 直连桶带 `.git/HEAD` 对象（纯前端 git 链对任意 store 皆可达）：
+  //    probe 两读（`.git` 404 形态判别 → `.git/HEAD` 200 命中）→ Git 钮出现；
+  // ② 无仓库——DAV 直连无 `.git`：两读皆 404 → 切换器整体不出现（同 GIT-04 无
+  //    .git 来源口径）；
+  // ③ 不可用——GitHub 直连：清单永不含 `.git`（tree API 不暴露），read 对清单外
+  //    路径清单 miss 即抛（零网络请求，GITX-21 同语义）→ 探测收敛 null → 切换器
+  //    不出现，且 raw 通道零 `.git` 探测读（短路面证据）。
+
+  /** S3 直连 mock（GITX-48 专用自备副本——b-mounts-direct-stores mockS3 的最小形态；
+   * 按端口匹配收 virtual-host/path-style 两种基址；未命中兜底 404 防静默假绿）。 */
+  async function mockS3ForGit(
+    page: Page,
+    port: string,
+    files: Record<string, string>,
+    getUrls: string[]
+  ): Promise<void> {
+    const cors: Record<string, string> = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': 'authorization,content-type,x-amz-content-sha256,x-amz-date',
+      'access-control-allow-methods': 'GET,OPTIONS'
+    };
+    await page.route(
+      (url) => url.port === port,
+      (route) => {
+        const req = route.request();
+        if (req.method() === 'OPTIONS') return void route.fulfill({ status: 200, headers: cors, body: '' });
+        const u = new URL(req.url());
+        if (req.method() === 'GET' && u.search.includes('list-type=2')) {
+          // delimiter=/ 语义（MMX mock 纪律：嵌套 key 进 CommonPrefixes——越层
+          // key 直排 Contents 会被直连 store 越层防御改写，树形失真）
+          const prefix = u.searchParams.get('prefix') ?? '';
+          const contents: string[] = [];
+          const prefixes: string[] = [];
+          for (const key of Object.keys(files).sort()) {
+            if (!key.startsWith(prefix)) continue;
+            const rest = key.slice(prefix.length);
+            const slash = rest.indexOf('/');
+            if (slash === -1) {
+              contents.push(`<Contents><Key>${key}</Key><Size>${files[key]!.length}</Size></Contents>`);
+            } else {
+              prefixes.push(`<CommonPrefixes><Prefix>${prefix}${rest.slice(0, slash + 1)}</Prefix></CommonPrefixes>`);
+            }
+          }
+          return void route.fulfill({
+            status: 200,
+            headers: { ...cors, 'content-type': 'application/xml' },
+            body:
+              `<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>` +
+              `${contents.join('')}${prefixes.join('')}</ListBucketResult>`
+          });
+        }
+        getUrls.push(req.url());
+        const path = u.pathname;
+        for (const [key, body] of Object.entries(files)) {
+          if (path.endsWith(`/${key}`)) {
+            return void route.fulfill({ status: 200, headers: cors, body });
+          }
+        }
+        return void route.fulfill({ status: 404, headers: cors, body: 'not found' });
+      }
+    );
+  }
+
+  /** DAV 直连 mock（GITX-48 专用自备副本：PROPFIND 207 + 对象 GET，未命中 404）。 */
+  async function mockDavForGit(
+    page: Page,
+    origin: string,
+    files: Record<string, string>,
+    getUrls: string[]
+  ): Promise<void> {
+    const cors: Record<string, string> = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': 'authorization,content-type,depth',
+      'access-control-allow-methods': 'GET,PROPFIND,OPTIONS'
+    };
+    const MULTISTATUS = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+      <D:response><D:href>/dav/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+      <D:response><D:href>/dav/one.txt</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>12</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+    </D:multistatus>`;
+    await page.route(`**${origin}/**`, (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') return void route.fulfill({ status: 200, headers: cors, body: '' });
+      if (req.method() === 'PROPFIND') {
+        return void route.fulfill({ status: 207, headers: { ...cors, 'content-type': 'application/xml' }, body: MULTISTATUS });
+      }
+      getUrls.push(req.url());
+      const path = new URL(req.url()).pathname;
+      for (const [key, body] of Object.entries(files)) {
+        if (path.endsWith(`/${key}`)) {
+          return void route.fulfill({ status: 200, headers: cors, body });
+        }
+      }
+      return void route.fulfill({ status: 404, headers: cors, body: 'not found' });
+    });
+  }
+
+  /** 直连 S3/WebDAV 表单 fill（#vv-mm-* 字段；b-mounts-manager fillS3Form 形态）。 */
+  async function fillDirectStoreForm(
+    page: Page,
+    f: { backend: 's3' | 'webdav'; label: string; endpoint: string; bucket?: string; username?: string; secret?: string }
+  ): Promise<void> {
+    await page.locator('#vv-mm-backend').selectOption(f.backend);
+    await page.locator('#vv-mm-label').fill(f.label);
+    await page.locator('#vv-mm-endpoint').fill(f.endpoint);
+    if (f.bucket !== undefined) await page.locator('#vv-mm-bucket').fill(f.bucket);
+    if (f.username !== undefined) await page.locator('#vv-mm-username').fill(f.username);
+    if (f.secret !== undefined) await page.locator('#vv-mm-secret').fill(f.secret);
+  }
+
+  test('GITX-48：直连挂载来源的 Git 面板三态——S3 带 .git 可用 / DAV 无 .git 与 GitHub 清单外路径不可用', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+
+    // ── ① 有仓库：S3 直连桶带 `.git/HEAD`（worktree 型纯对象仓库的探测可达面）──
+    const s3Urls: string[] = [];
+    await mockS3ForGit(
+      page,
+      '9171',
+      { '.git/HEAD': 'ref: refs/heads/main\n', 'a.txt': 'gitbucket body\n' },
+      s3Urls
+    );
+    await waitAppMounted(page);
+    await openMountsPanel(page);
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillDirectStoreForm(page, {
+      backend: 's3',
+      label: 'git-s3-e2e',
+      endpoint: 'http://127.0.0.1:9171',
+      bucket: 'gitbkt',
+      username: 'AK',
+      secret: 'SK'
+    });
+    await saveMountForm(page);
+    await openMountRow(page, 'git-s3-e2e');
+    await clickTreeRow(page, 'a.txt');
+    await expect(page.locator('.vv-viewer-host')).toContainText('gitbucket body', { timeout: 20_000 });
+
+    // 探测两读证据（`.git` 形态判别 404 → `.git/HEAD` 200 命中）后 Git 钮出现
+    await expect
+      .poll(() => s3Urls.some((u) => u.endsWith('/.git/HEAD')), { timeout: 10_000 })
+      .toBe(true);
+    expect(s3Urls.some((u) => u.endsWith('/.git'))).toBe(true);
+    await ensureRightDrawer(page, true); // ≤600px 右栏收抽屉：先开再断言（桌面 no-op）
+    const sw1 = page.locator('.vv-right-switch');
+    await expect(sw1).toBeVisible({ timeout: 10_000 });
+    await expect(sw1.getByRole('button', { name: 'Git', exact: true })).toBeVisible();
+    await expect(sw1.getByRole('button', { name: '属性', exact: true })).toBeVisible();
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+    await ensureRightDrawer(page, false); // 关右抽屉还内容区（mobile 背景 backdrop 会挡菜单触发钮）
+
+    // ── ② 无仓库：DAV 直连无 `.git` → 两读皆 404 → 切换器整体不出现 ──
+    const davUrls: string[] = [];
+    await mockDavForGit(page, 'http://127.0.0.1:9172', { 'one.txt': 'dav plain\n' }, davUrls);
+    await openMountsPanel(page);
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillDirectStoreForm(page, {
+      backend: 'webdav',
+      label: 'plain-dav-e2e',
+      endpoint: 'http://127.0.0.1:9172/dav',
+      username: 'davuser',
+      secret: 'pass'
+    });
+    await saveMountForm(page);
+    await openMountRow(page, 'plain-dav-e2e');
+    await clickTreeRow(page, 'one.txt');
+    await expect(page.locator('.vv-viewer-host')).toContainText('dav plain', { timeout: 20_000 });
+
+    // 探测两读均已发生（负断言防空探测未跑的假绿）后：切换器整体不出现（同 GIT-04）
+    await expect
+      .poll(
+        () =>
+          davUrls.some((u) => u.endsWith('/.git')) && davUrls.some((u) => u.endsWith('/.git/HEAD')),
+        { timeout: 10_000 }
+      )
+      .toBe(true);
+    await expect(page.locator('.vv-right-switch')).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+    // ── ③ 不可用：GitHub 直连——清单外路径清单 miss 即抛（零 raw 请求）→ 探测
+    //    收敛 null，切换器不出现；raw 通道零 `.git` 探测读为短路面证据 ──
+    const apiCalls: MockCall[] = [];
+    const rawCalls: MockCall[] = [];
+    await mockGithub(page, {
+      apiCalls,
+      rawCalls,
+      recursiveDefault: { truncated: false, tree: [{ path: 'notes.md', type: 'blob', sha: 'n1', size: 16 }] },
+      files: { 'notes.md': 'github notes\n' }
+    });
+    await openMountsPanel(page);
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await fillGithubForm(page, { label: 'gh-nogit-e2e', owner: 'octo', repo: 'repo', ref: 'main' });
+    await saveMountForm(page);
+    await openMountRow(page, 'gh-nogit-e2e');
+    await clickTreeRow(page, 'notes.md');
+    await expect(page.locator('.vv-viewer-host')).toContainText('github notes', { timeout: 20_000 });
+
+    await expect(page.locator('.vv-right-switch')).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+    // 短路面证据：raw 通道只有业务内容读，零 `.git` 探测读（清单 miss 即抛——
+    // 探测不白发注定失败的请求；isGitProbeRead 是本文件既有判定器）
+    expect(rawCalls.length).toBeGreaterThan(0);
+    expect(rawCalls.every((c) => !isGitProbeRead(c.url))).toBe(true);
   });
 });

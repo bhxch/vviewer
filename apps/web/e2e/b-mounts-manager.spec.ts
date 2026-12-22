@@ -22,6 +22,9 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * - MM-08 直连恢复链：快照+记录在场 → 刷新重建目录/文件 tab；记录删除 → 刷新
  *   落占位（评审带入①降级链）
  * - MM-09 代理注册→重连幂等（restore 对账 POST）→删除失效帧（DELETE 404 幂等）
+ * - MM-20 编辑代理挂载（S-D2 补锚，2026-12-22 残余收口批）：编辑预填（凭据明文
+ *   回填）→ 改 label（指纹/id 变更）→ DELETE 旧 rootIndex + POST 重注册新 rootIndex
+ *   + 旧记录清理 + 行更新；他机注册编辑阻断（offsiteBlock 文案，零注销零重注册）
  * - MM-10 断连→恢复→重连链（AppShell 重连，台账 3-8）：桩 5xx 断连面（组①清单
  *   获取失败+组②本地行留存）→恢复后连接服务器同 base 重连——connectServer 清扫
  *   重建（台账 3-21 状态栏提示「已关闭 N 个旧标签页」）+ 重连对账 POST + 挂载行
@@ -834,5 +837,118 @@ test.describe('b-mounts-manager 目录管理页', () => {
     await page.locator('.vv-tree-row', { hasText: 'notes.txt' }).click();
     await closeDrawerIfOpened(page, drawerC);
     await expect(page.locator('.vv-code-pre')).toContainText('reconnect notes body');
+  });
+
+  // S-D2 补锚（2026-12-22 残余收口批）：编辑代理挂载全流程——MM-09 只锚注册/对账/
+  // 删除，编辑链（预填明文回填 → label 变更走指纹变更 → 注销旧 rootIndex + 重注册
+  // 新 rootIndex + 旧记录本地清理 → 行更新）与他机注册编辑阻断（评审 M1 offsiteBlock）
+  // 此前零 e2e 锚。MM-18 已锚 direct 侧编辑轮换，本条补 proxy 侧（注册面分叉）。
+  test('MM-20 编辑代理挂载：表单预填回填→改 label 重注册（DELETE 旧 rootIndex+POST 新）→他机注册编辑阻断', async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+    const API = 'http://127.0.0.1:8797';
+    await seedServerSession(page, API, null);
+    const postBodies: string[] = [];
+    const deletePaths: string[] = [];
+    await page.route(`**${API}/**`, (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') return void route.fulfill({ status: 200, headers: CORS_HEADERS, body: '' });
+      const path = new URL(req.url()).pathname;
+      if (path === '/api/health') return jsonFulfill(route, { version: '1.0.0-e2e', capabilities: ['file-server'] });
+      if (path === '/api/mounts' && req.method() === 'GET') {
+        return jsonFulfill(route, { fsRoots: 1, staticMounts: [], runtimeMounts: [], mounts: [] });
+      }
+      if (path === '/api/mounts' && req.method() === 'POST') {
+        postBodies.push(req.postData() ?? '');
+        return jsonFulfill(route, { rootIndex: postBodies.length + 1 }); // 第 1 次 → 2，第 2 次 → 3
+      }
+      if (path.startsWith('/api/mounts/') && req.method() === 'DELETE') {
+        deletePaths.push(path);
+        return void route.fulfill({ status: 200, headers: CORS_HEADERS, body: '{}' });
+      }
+      if (path === '/api/ticket') return jsonFulfill(route, { ticket: 'e2e' });
+      if (path === '/api/events') {
+        return void route.fulfill({ status: 200, headers: { ...CORS_HEADERS, 'content-type': 'text/event-stream' }, body: '' });
+      }
+      return void route.fulfill({ status: 404, headers: CORS_HEADERS, body: '{}' });
+    });
+
+    // ① 注册基线（MM-09① 同款）：proxy-e2e → 已注册 rootIndex=2
+    await openManager(page);
+    await page.getByRole('button', { name: '＋ 新增挂载' }).click();
+    await page.locator('#vv-mm-mode').selectOption('proxy');
+    await page.locator('#vv-mm-label').fill('proxy-e2e');
+    await page.locator('#vv-mm-endpoint').fill('http://127.0.0.1:9005');
+    await page.locator('#vv-mm-bucket').fill('bkt');
+    await page.locator('#vv-mm-username').fill('AK');
+    await page.locator('#vv-mm-secret').fill('SK');
+    await page.locator('.vv-mm-form').getByRole('button', { name: '保存' }).click();
+    await expect(page.locator('.vv-mm-form')).toHaveCount(0);
+    await expect(page.locator('.vv-mm-item', { hasText: 'proxy-e2e' }).getByText('已注册 rootIndex=2')).toBeVisible();
+
+    // ② 编辑预填：标题 + 字段全量回填（凭据明文回填——管理页即凭据管理面，MM-18 同语义）
+    await page.locator('.vv-mm-item', { hasText: 'proxy-e2e' }).getByRole('button', { name: '编辑' }).click();
+    await expect(page.locator('.vv-mm-form')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '编辑挂载：proxy-e2e' })).toBeVisible();
+    await expect(page.locator('#vv-mm-label')).toHaveValue('proxy-e2e');
+    await expect(page.locator('#vv-mm-endpoint')).toHaveValue('http://127.0.0.1:9005');
+    await expect(page.locator('#vv-mm-bucket')).toHaveValue('bkt');
+    await expect(page.locator('#vv-mm-username')).toHaveValue('AK');
+    await expect(page.locator('#vv-mm-secret')).toHaveValue('SK');
+
+    // ③ 改 label 保存：label 进指纹 → id 变更 → 注销旧注册（DELETE rootIndex=2）+
+    //    重注册（POST → rootIndex=3）+ 旧记录本地删除 + 新记录落库
+    await page.locator('#vv-mm-label').fill('proxy-e2e-b');
+    await page.locator('.vv-mm-form').getByRole('button', { name: '保存' }).click();
+    await expect(page.locator('.vv-mm-form')).toHaveCount(0);
+    await expect(page.locator('.vv-mm-item', { hasText: 'proxy-e2e-b' }).getByText('已注册 rootIndex=3')).toBeVisible();
+    // 旧行不残留（hasText 子串会连新行 proxy-e2e-b 一起命中，须按 .vv-mm-name 精确锚）
+    await expect(
+      page
+        .locator('.vv-mm-item')
+        .filter({ has: page.locator('.vv-mm-name', { hasText: /^proxy-e2e$/ }) })
+    ).toHaveCount(0);
+    expect(deletePaths).toEqual(['/api/mounts/2']); // 旧注册注销恰一次
+    expect(postBodies).toHaveLength(2); // 注册 + 重注册
+    expect(JSON.parse(postBodies[1]!)).toMatchObject({ kind: 's3', label: 'proxy-e2e-b', bucket: 'bkt' });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
+
+    // ④ 他机注册编辑阻断（评审 M1）：seed 一条 serverBase 指向他机（≠ 当前连接）的
+    //    proxy 记录 → 编辑改 label 保存 → 表单错误行 offsiteBlock 文案（host 逐字）、
+    //    零注销/零重注册（阻断在 draftToProxyRecord/注册之前）、记录面不变
+    await seedMountRecord(page, {
+      id: 'mount:offsite-e2e',
+      kind: 'proxy',
+      backend: 's3',
+      label: 'offsite-e2e',
+      endpoint: 'http://127.0.0.1:9005',
+      bucket: 'bkt',
+      prefix: '',
+      username: 'AK',
+      secret: 'SK',
+      fingerprint: 'offsite-e2e-fp',
+      serverBase: 'http://127.0.0.1:8799',
+      createdAt: 1700000000000,
+      registeredRootIndex: 7
+    });
+    await openMountsPanel(page);
+    await page.locator('.vv-mm-item', { hasText: 'offsite-e2e' }).getByRole('button', { name: '编辑' }).click();
+    await expect(page.locator('.vv-mm-form')).toBeVisible();
+    await page.locator('#vv-mm-label').fill('offsite-e2e-b');
+    await page.locator('.vv-mm-form').getByRole('button', { name: '保存' }).click();
+    await expect(page.locator('.vv-mm-form .vv-mm-error')).toContainText(
+      '该挂载注册于 127.0.0.1:8799，与当前连接的服务器不一致',
+      { timeout: 10_000 }
+    );
+    await expect(page.locator('.vv-mm-form .vv-mm-error')).toContainText('请先连接该服务器再编辑注册');
+    expect(postBodies).toHaveLength(2); // 阻断生效：无第三次 POST
+    expect(deletePaths).toEqual(['/api/mounts/2']); // 无对 8799 记录的注销
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-mounts-manager')).toHaveCount(0);
+    await openMountsPanel(page);
+    await expect(page.locator('.vv-mm-item', { hasText: 'offsite-e2e' })).toBeVisible(); // 记录面不变
+    await page.keyboard.press('Escape');
   });
 });

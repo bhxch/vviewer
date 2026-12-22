@@ -15,8 +15,12 @@ prefix 变更清理、分页页数上限、无续传 token 的截断形态（**D
 - 现状脚本：`apps/web/e2e/b-mounts-direct-stores.spec.ts`（本域专属文件；spec 之间
   不得互相 import，mock 副本内联在本文件内）。
 - 与既有覆盖的分工（不重复）：
-  - `b-mounts-manager.spec.ts` MM-01~10 —— 直连主链（S3 全链 MM-06 / dav 全链
-    MM-07）、测试连接回显、代理注册对账、断连恢复；**MM-08 尾部「记录删除 → 刷新
+  - `b-mounts-manager.spec.ts` MM-01~10、MM-20 —— 直连主链（S3 全链 MM-06 / dav 全链
+    MM-07）、测试连接回显、代理注册对账、断连恢复、**编辑代理挂载全流程（MM-20：
+    编辑预填凭据明文回填 → 改 label 指纹/id 变更 → DELETE 旧 rootIndex + POST 重注册
+    新 rootIndex + 旧记录清理 + 行更新；他机注册编辑阻断 offsiteBlock 零注销零重注册
+    ——S-D2 补锚，2026-12-22 残余收口批；direct 侧编辑面为 MM-18/MMX-06/MMX-10，
+    proxy 侧注册面分叉由 MM-20 承接）**；**MM-08 尾部「记录删除 → 刷新
     落占位」与本域 MMX-09 的占位回落腿同锚**（占位回落由 AppShell 统一承接，与
     后端无关；MMX-09 的 DAV 特有增量在删除链前半段：删除记录后 store 实例仍存活、
     可新读一条未开过的文件）；
