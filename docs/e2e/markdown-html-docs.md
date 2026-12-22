@@ -259,3 +259,18 @@
 | EXP-COMB-01 | `apps/web/e2e/b-md-export.spec.ts:255`（nested describe，`serviceWorkers:'block'`，双 project） | 字体节经 mock URL `https://fonts.mock/export-font.woff2`（真 woff2 字节 `WOFF2_B64` + CORS 头）添加 `ExportFont` → 代码字体族选 `ExportFont` + 代码字号 16 回车 → 应用（`style#vv-font` 含 `--vv-code-font-size: 16px;`）；打开采样 md 导出：① HTML 下载内容匹配 `--vv-code-font:` 含 `ExportFont` 与 `--vv-code-font-size:\s*16px;`；自包含成品（doctype/title/KaTeX 2/mermaid svg 1），交互壳剥净（copyBadgeBtn/toggle/mediaLoadBtn 计数 0、copyBadgeSpan > 0、无 `meta-export-btn`）；② PDF 隐藏 print iframe srcdoc 含 `@page { size: A4 portrait; margin: 12mm; }` + 同字体变量正则 + 同无交互壳断言 | `MetaPanel.currentStyleCss` 样式合成（`style#vv-code-theme` + `style#vv-font`）；导出组合主干（自定义字体变量 + 字号）；搜索高亮态/图表源码态/打印不可用降级等子态仍留白（见 `coverage-matrix.md` §4.3） |
 
 > 注：MD-18/EXP-COMB-01 均不依赖 server，纯客户端断言；EXP-COMB-01 以 mock woff2（非真网）验证导出样式变量注入，不引入外部网络依赖。
+
+## 13. 灯箱触屏 pinch 与多渲染实例 owner（LE-13~15，2026-12-23 残余收口 Task 8，D9 P-H4/M-C3）
+
+载体 `apps/web/e2e/b-md-lightbox.spec.ts`（新增 describe「触屏 pinch 与多实例 owner」）。此前 M-C3 为 partial（仅 `lightbox.test.ts` 单测 + e2e 鼠标 pan/LE-08 按钮链）、P-H4 为 gap（无 pinch 断言，图片查看器仅 UFB-08c）；CDP 触摸合成走 `e2e/touch.ts` 共享 helper（`Input.dispatchTouchEvent`，UFB-08c `touchGesture` 的可导入版——spec 互导禁令故抽 helper，语义实证见其头注）。
+
+| 编号 | 场景 | 期望（用户可见结果） | 契约依据 |
+| --- | --- | --- | --- |
+| LE-13 | 双指捏合缩放（mobile，CDP 双指 touchStart→插值 move→touchEnd）：±40→±100 张开、±100→±50 合拢 | 张开 scale > 2（指距 ×2.5 → `zoomAt`，限幅 8 内）、合拢后 scale 回落、两次松手 overlay 均仍开（dragMoved 吞 click，捏合松手不误关） | `lightbox.ts` 指针手势段（`pointers` Map 双指捏合数学 + overlay/stage `touch-action: none`——无此声明则页面级手势认领 pointercancel，探针实证） |
+| LE-14 | 捏合抬一指接续平移 + 宿主不滚（mobile；长文档 30 段+图+90 段，宿主 `.vv-viewer-scroll` 可滚） | ① 双指张开后 `touchEnd` 只列一指（CDP 语义：所列=抬起）→ 灯箱 `rebase()` 以剩余指针现位为 panFrom；② 剩余指平移 +60/+30 → `translate = 基准 + 位移`（不跳变，漏 rebase 则基准错位指距量级即红）；③ 松手 overlay 仍开；④ 手势前后 `.vv-viewer-scroll.scrollTop` 恒等（灯箱手势不滚宿主） | `onPointerUp` 的 `pointers.size === 1 → rebase()` 接续语义；`touch-action: none` 把双指/单指手势全收进指针通道 |
+| LE-15 | 多渲染实例 owner 隔离（双 project）：owner-a.md（2 图）/ owner-b.md（3 图，计数徽标兼作归属判别面） | ① A 灯箱开着 Ctrl+P 切到 b.md → A 渲染实例 destroy → `removeLightboxOverlay(ownerA)` 命中自身代币摘除，overlay 不泄入 b.md 视图（无幽灵单例）；② B 开灯箱：单例归属换 B、视图态复位（计数 1/3、scale 1）；③ Esc 后切回 a.md 再开灯箱照常（计数 1/2）——两文档灯箱互不影响 | `LIGHTBOX_OWNER_ATTR` 「最后打开者即 owner、仅 owner 的 destroy 可摘」（U3）；`markdownRenderer.destroy` → `removeLightboxOverlay(doc, lightboxOwner)` 接线 |
+
+> 注：
+> - **P-H4 长按分支登记非目标（excluded）**：灯箱内长按无对应产品菜单（右键/长按菜单不在灯箱交互面内——灯箱手势面只承载 pan/pinch/关闭/导航/缩放键集），spec D9 授权「灯箱长按若产品无对应菜单 → 登记为非目标」。理由：灯箱是全屏模态查看器，菜单动作（导航/缩放/关闭）已全量在控制件条与键盘集上（LE-08 移动端按钮链已锚无键盘依赖），长按菜单无增量语义、反与捏合第二指落点冲突。
+> - **owner 跨例 skip 路径（非 owner destroy 不摘）在应用内不可达**：app 为单 `ViewerPane` 实例拓扑（切 tab 即 destroy 旧实例），destroy 恒为 overlay 当前 owner 自身——跨例 skip 由 `packages/vviewer-lightbox/test/lightbox.test.ts:172` 单测直测（`removeLightboxOverlay owner 校验`），e2e 锚产品可达面（自身 destroy 摘除防泄漏 + 单例复用复位 + 两文档互不影响）。
+> - LE-14 的图须滚到视口中部再 tap：文档尾部的图经最大滚动只落视口底缘，中心点被固定浮钮 `.vv-drawer-toggle`（触屏 40px 档）盖住 → tap 的 receives-events 永不过（诊断实证）——故长文档构图「图上文下」，`sc.scrollTop` 定位到视口中部。
