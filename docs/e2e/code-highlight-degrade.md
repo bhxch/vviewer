@@ -412,3 +412,26 @@ highlight 包（vviewer-highlight）错误结构化的枚举结论钉档——**
 | TSS-05 | 源码正则读 `DEFAULT_RUNTIME_DIR`（`@0.27/`）与 `RUNTIME_WASM_FILE`（`web-tree-sitter.wasm`）；默认直链真实抓取；pnpm-lock 解析 `packages/vviewer-highlight → web-tree-sitter` 实装精确版本 `0.27.3`；抓 `web-tree-sitter@0.27.3/web-tree-sitter.wasm`；读仓内 runtime wasm（候选 `apps/web/static` → `.svelte-kit/output/client` → `apps/web/build`） | 默认直链 200 + wasm 魔数；精确版本上游字节 sha256 与仓内 runtime wasm 相同（`b64cf74c14a04c90fd4fc8a343632fd25a29ef9d91ae0ada0fe3eaf80cdcd658`）；锁文件版本须完整语义化版本（精确对拍避免上游补丁漂移假红） |
 
 **与 WTS-01/04 的分工**：WTS-01 只断默认 URL/版本段/文件名契约（真网软锚）；TSS-05 补「默认直链真字节 + 锁文件精确版本字节 sha 对拍」；WTS-04 是病态查询护栏（§9），TSS 域不做重复断言。
+
+## 11. 换行 × tree-sitter 组合（HL-12，2026-12-23 残余收口批 C-A7 补锚）
+
+> 本节记录 2026-12-23 残余收口批新增的 HL-12 场景——coverage-matrix C-A7 残余
+> 「tree-sitter DOM × 换行组合仍留白」的补锚（字号/行高/行映射 FNT-26 已锚换行关
+> 形态、COMBO-01 锚主题×字体×tree-sitter，换行**开**形态下 tree-sitter 高亮与行
+> 几何此前零 e2e）。落点 `apps/web/e2e/b-code-highlight-degrade.spec.ts`（本地
+> 注入通道，__vvOpenDirImpl；javascript 载体在 CI 11 语集与本地全量均在清单）。
+
+产品链路锚：ViewerPane 状态栏「换行」开关（`.vv-status-wrap`，`aria-pressed`，
+Alt+Z 同链）落 `settings.codeWordWrap` → 存活实例 `setWordWrap` 原地切换
+（`packages/vviewer-render-text/src/code/renderCode.ts:682`：`.vv-code-wrap` 类 +
+滚动器按可变行高重装配；`code/wrap.ts` `measureWrapColumns` 量列宽、
+`wrappedRowHeight` 折行行高估算、渲染后实测修正；css `app.css:146` 行
+`white-space: pre-wrap` + `overflow-wrap: anywhere`）。
+
+| 编号 | 前置条件 | 步骤 | 期望 |
+| --- | --- | --- | --- |
+| HL-12 | 本地注入 wrap-ts.js（3 短行 + 1 条 ~500 字符长行 + 收尾行；javascript 在 CI 11 语集内）；默认视口 | ① 打开文件等 tree-sitter 在场；② 读换行关基线：短行（data-line=0）与长行（data-line=3）行盒等高、开关 `aria-pressed=false`；③ 点状态栏「换行」开；④ 读长行行盒与容器横向溢出；⑤ 读行内 ts-* 与 gutter；⑥ 点开关关；⑦ 读长行行盒与 wrap 类退场 | ① 状态栏「高亮: tree-sitter」+ ts- span 在场（组合前提：被折的行是 tree-sitter 产物）；② 等高（单视觉行）；③ `aria-pressed=true`；④ 长行行高 > 短行（折多视觉行）、`.vv-code-wrap` 类在位、`scrollWidth ≤ clientWidth`（无横向溢出）；⑤ 折行形态下 ts- 仍重建在场、gutter 序号 = 逻辑行（data-line=3 → gutter '4'，行号映射不受折行影响）；⑥ `aria-pressed=false`；⑦ 长行行盒还原等高、wrap 类退场、ts- 仍在、零错误卡 |
+
+与既有锚的分工：FNT-26（b-real-fonts）锚「真实字体 × 字号 16 × 行高 24 × `j` 步长
+× 行映射」但换行全程关；HL-12 只锚「换行开关 × tree-sitter」的行几何折叠/还原与
+高亮/行号不回退，不锚字体与字号数值。

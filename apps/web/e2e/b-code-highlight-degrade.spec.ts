@@ -451,3 +451,92 @@ test('PERF-LAZY：25MB 文件懒高亮性能锚点——首屏纯文本 <1s、�
   // 滚动全程提示条常驻不阻断（连发后仍可观察）
   await expect(page.locator('.vv-code-oversize-card')).toContainText('懒高亮');
 });
+
+// ---------------------------------------------------------------- HL-12
+// C-A7 补锚（2026-12-23 残余收口批）：换行 × tree-sitter 组合。矩阵 C-A7 残余
+// 「tree-sitter DOM × 换行组合仍留白」——FNT-26 锚字号/行高/行映射（换行关）、
+// COMBO-01 锚主题×字体×tree-sitter，换行开形态下 tree-sitter 高亮与行几何此前
+// 零 e2e。产品链路：ViewerPane 状态栏「换行」开关（.vv-status-wrap，aria-pressed）
+// 落 settings.codeWordWrap → 存活实例 setWordWrap 原地切换（renderCode.ts:682：
+// .vv-code-wrap 类 + 滚动器按可变行高重装配——measureWrapColumns 量列宽、
+// wrappedRowHeight 折行行高；css :146 行 white-space: pre-wrap + overflow-wrap）。
+test('HL-12：换行 × tree-sitter 组合——开关切换行几何折叠/还原，ts-* 高亮与行号映射全程不回退', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+
+  // javascript（CI 11 语集内）长行载体：短行若干 + 1 条 ~500 字符长行（默认视口
+  // 至少折 2 个视觉行）
+  const longTail =
+    'const wrapDemo = [' +
+    Array.from({ length: 30 }, (_, i) => `"item${i}value"`).join(', ') +
+    '];';
+  const src = [
+    'function greet(name) {',
+    '  return `hello ${name}`;',
+    '}',
+    longTail,
+    'greet("vviewer");'
+  ].join('\n') + '\n';
+  await openDir(page, [{ name: 'wrap-ts.js', type: 'text/javascript', content: src }]);
+  await openFile(page, 'wrap-ts.js');
+
+  const pre = page.locator('.vv-code-pre');
+  // tree-sitter 在场基线（组合前提：被折的行是 tree-sitter 高亮产物，非纯文本）
+  await expect(page.locator('.vv-statusbar')).toContainText('高亮: tree-sitter', {
+    timeout: 60_000
+  });
+  await expect(pre.locator('span[class^="ts-"]').first()).toBeVisible({ timeout: 30_000 });
+
+  const rowHeight = (line: number): Promise<number | null> =>
+    pre
+      .locator(`[data-line="${line}"]`)
+      .boundingBox()
+      .then((b) => b?.height ?? null);
+
+  // ① 换行关基线：短行（0）与长行（3）等高（单视觉行），开关态 aria-pressed=false
+  const wrapBtn = page.locator('.vv-status-wrap');
+  await expect(wrapBtn).toBeVisible();
+  await expect(wrapBtn).toHaveAttribute('aria-pressed', 'false');
+  const shortH = await rowHeight(0);
+  const longH = await rowHeight(3);
+  expect(shortH).not.toBeNull();
+  expect(longH).toBe(shortH);
+
+  // ② 开换行：长行折叠为多视觉行（行高 > 短行）、容器无横向溢出、wrap 类在位
+  await wrapBtn.click();
+  await expect(wrapBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .poll(async () => (await rowHeight(3)) ?? 0, {
+      timeout: 15_000,
+      message: '等待长行折行重排（可变行高装配）'
+    })
+    .toBeGreaterThan(shortH!);
+  expect(await pre.evaluate((el) => el.classList.contains('vv-code-wrap'))).toBe(true);
+  expect(
+    await pre.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    '换行后正文列无横向溢出（scrollWidth ≤ clientWidth）'
+  ).toBe(true);
+
+  // ③ 折行形态下 tree-sitter 高亮不回退（滚动器重装配后行内 ts-* 重建）、行号
+  //    映射保持逻辑行（gutter 序号 = data-line + 1 不受折行影响）
+  await expect(pre.locator('span[class^="ts-"]').first()).toBeVisible({ timeout: 30_000 });
+  const gutter = await pre
+    .locator('[data-line="3"] .vv-code-gutter')
+    .textContent();
+  expect(gutter).toBe('4');
+
+  // ④ 关换行：行几何还原（长行回到单视觉行高）、wrap 类退场、ts-* 仍在
+  await wrapBtn.click();
+  await expect(wrapBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect
+    .poll(async () => (await rowHeight(3)) ?? 0, {
+      timeout: 15_000,
+      message: '等待关闭换行后行几何还原（固定行高装配）'
+    })
+    .toBe(shortH!);
+  expect(await pre.evaluate((el) => el.classList.contains('vv-code-wrap'))).toBe(false);
+  await expect(pre.locator('span[class^="ts-"]').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+});
