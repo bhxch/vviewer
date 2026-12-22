@@ -6,6 +6,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { parseRoutes, resolveRoute, literalPrefix, type RouteRow } from './sw-route-helpers';
+import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 
 /**
@@ -1131,6 +1132,162 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
         await vvHolders(page, p.url),
         `非 .wasm 资源不得被任何 vv-* 族持有：${p.url}`
       ).toEqual([]);
+    }
+  });
+
+  // SWR-ROUTE-17 [C-C9 补锚，2026-12-23 残余收口批]：语法 CDN 资产 SW 路由归属的
+  // **产品路径活体**（SW 启用、零外网）。既有锚的分工缺口——TSS-04（真实 p3 CDN
+  // manifest/java.wasm 端到端）在 SW-block 下跑，page.route 拦不到经 SW 的请求，
+  // SW 路由归属不可观测；SWR-ROUTE-13 的活体装置是页面级探针 fetch（非产品请求
+  // 面）；SWR-ROUTE-16 的 manifest 负向面也是探针。本条把三者合流到产品链路：
+  // 同源清单删 java（context.route fulfill——SW 在位下 page.route 拦不到）→ cdn
+  // 层经 default 档 env base（构建注入 cdn.grammars.test）供 java → 打开 java 文件
+  // 触发 worker 经 SW 取 wasm。断言面：
+  //   ① 产品请求真的到达假 CDN（manifest + java.wasm 命中计数——防空断言）；
+  //   ② 请求经 SW（route.request().serviceWorker() 非空——CacheFirst 由 SW 回源的
+  //      产品面自证，M41 spike 结论）；
+  //   ③ java.wasm 恰被 1 个 vv-grammars-* 族持有（路由归属 + 不截胡：长度 1 即
+  //      「无 vv-cdn-engines/vv-foreign-assets 等其它族收留」）；
+  //   ④ manifest.json 形态的 URL 零持有者（.wasm 判别后缀的**产品请求**负向面——
+  //      与 SWR-ROUTE-16 的探针面互补，这是产品真实拉取的清单）；
+  //   ⑤ 渲染面 java 走 tree-sitter（CDN 包真的被装配进 worker，ts-* 在场无 hljs 兜底）。
+  test('SWR-ROUTE-17 [C-C9]: grammar CDN 产品路径活体（SW 启用 + mock CDN）——同源清单删 java、cdn 层经 default env base 补 java、wasm 恰入 vv-grammars- 族、清单不入族、tree-sitter 渲染', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    // 载体：真实构建产物的 manifest（删 java）与 java.wasm 字节（CI 11 语集与本地
+    // 全量盘面均含 java——盘面事实，缺失即响亮失败给修复指引，不 skip 掩盖）
+    const manifestPath = join(BUILD_DIR, 'grammars', 'manifest.json');
+    const wasmPath = join(BUILD_DIR, 'grammars', 'java.wasm');
+    for (const p of [manifestPath, wasmPath]) {
+      if (!existsSync(p)) {
+        throw new Error(
+          `SWR-ROUTE-17 载体缺失：${p}\n（盘面前置：pnpm gen:grammars + build:e2e 后` +
+            ' build/grammars/ 应含 manifest.json 与 java.wasm——CI 11 语集与本地全量均含 java）'
+        );
+      }
+    }
+    const localManifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      grammars: Record<string, unknown>;
+    };
+    expect(
+      localManifest.grammars.java,
+      '同源 manifest 应含 java（删前确认，防清单形态变化致静默 no-op）'
+    ).toBeDefined();
+    delete localManifest.grammars.java;
+    const javaWasm = readFileSync(wasmPath);
+
+    const ORIGIN_MANIFEST = `${fixture.base}/grammars/manifest.json`;
+    const CDN_BASE = 'https://cdn.grammars.test/grammars/';
+    const CDN_MANIFEST = `${CDN_BASE}manifest.json`;
+    const CDN_JAVA_WASM = `${CDN_BASE}java.wasm`;
+    const hits = new Map<string, { count: number; sw: boolean }>();
+    const touch = (url: string, sw: boolean): void => {
+      const cur = hits.get(url) ?? { count: 0, sw: false };
+      hits.set(url, { count: cur.count + 1, sw: cur.sw || sw });
+    };
+
+    // 假 CDN 装置（SW 启用 ⇒ 拦截必须 context 级——M41 spike 结论；两条路由谓词
+    // 不重叠：同源清单与 cdn.grammars.test 域）
+    await page.context().route(ORIGIN_MANIFEST, (route) => {
+      touch(ORIGIN_MANIFEST, route.request().serviceWorker() !== null);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(localManifest)
+      });
+    });
+    await page.context().route('**/cdn.grammars.test/**', (route) => {
+      const url = route.request().url();
+      touch(url, route.request().serviceWorker() !== null);
+      if (url === CDN_JAVA_WASM) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/wasm',
+          headers: { 'access-control-allow-origin': '*' },
+          body: javaWasm
+        });
+      }
+      if (url === CDN_MANIFEST) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          // cdn 层只须提供被同源删除的 java（三层 first-wins 合并：同源层在前）
+          body: JSON.stringify({ grammars: { java: { file: 'java.wasm' } } })
+        });
+      }
+      return route.fulfill({ status: 404, contentType: 'text/plain', body: 'nf' });
+    });
+
+    await page.goto(fixture.base);
+    await waitSwActivated(page);
+
+    // 注入 java 源并打开（产品链路：worker doPrepare 按 cdn 层 base 取 wasm）；
+    // 窄视口先开抽屉（mobile project 树行在抽屉内——ENC/UFB 适配惯例）
+    await page.waitForFunction(
+      () => typeof (window as unknown as { __vvOpenDirImpl?: unknown }).__vvOpenDirImpl === 'function'
+    );
+    await page.evaluate(() => {
+      const src =
+        'public class SwrRoute17 {\n    public static String greet(String name) {\n        return "hello " + name;\n    }\n}\n';
+      const f = new File([src], 'SwrRoute17.java', { type: 'text/x-java-source' });
+      Object.defineProperty(f, 'webkitRelativePath', { value: `swr17/${'SwrRoute17.java'}` });
+      return (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl([f]);
+    });
+    const drawer = await openDrawerIfNarrow(page);
+    await page
+      .locator('.vv-tree-row')
+      .filter({ hasText: /^\s*SwrRoute17\.java\s*$/ })
+      .click();
+    await closeDrawerIfOpened(page, drawer);
+    await expect(page.locator('.vv-tab.active', { hasText: 'SwrRoute17.java' })).toBeVisible({
+      timeout: 20_000
+    });
+
+    // ⑤ 渲染面：java 走 tree-sitter（CDN 包真的被装配），无 hljs 兜底、无错误卡
+    await expect(page.locator('.vv-statusbar')).toContainText('高亮: tree-sitter', {
+      timeout: 60_000
+    });
+    await expect(page.locator('.vv-code-pre span[class^="ts-"]').first()).toBeVisible({
+      timeout: 30_000
+    });
+    await expect(page.locator('.vv-code-pre')).toContainText('greet', { timeout: 20_000 });
+    await expect(page.locator('.vv-code-pre span[class^="hljs-"]')).toHaveCount(0);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+    // ① 产品请求真的到达假 CDN（同源清单 + cdn 清单 + cdn wasm 三 URL 各 ≥1 次）
+    for (const u of [ORIGIN_MANIFEST, CDN_MANIFEST, CDN_JAVA_WASM]) {
+      expect(
+        (hits.get(u)?.count ?? 0),
+        `产品应真实请求 ${u}（未命中 = mock 未生效或产品未走 cdn 层，防空断言红）`
+      ).toBeGreaterThanOrEqual(1);
+    }
+    // ② wasm 请求经 SW（CacheFirst 由 SW 回源的产品面自证）。manifest 两 URL 不作
+    //    SW 归属断言：应用启动即拉清单，首装激活窗口内页面尚未被 SW 接管（首请求
+    //    直连网络是 SW 首装的正常形态）——清单本就不入任何运行时缓存（④），经不经
+    //    SW 无产品语义；wasm 的取用发生在打开文件时（SW 已激活在位），必须经 SW。
+    expect(
+      hits.get(CDN_JAVA_WASM)?.sw,
+      `${CDN_JAVA_WASM} 的请求应归属 SW（route.request().serviceWorker() 非空——CacheFirst 由 SW 回源）`
+    ).toBe(true);
+
+    // ③ java.wasm 恰被 1 个 vv-grammars-* 族持有（路由归属 + 不截胡）
+    await expect
+      .poll(async () => (await vvHolders(page, CDN_JAVA_WASM)).length, {
+        timeout: 20_000,
+        message: '等待产品拉取的 CDN java.wasm 进运行时缓存'
+      })
+      .toBe(1);
+    expect(
+      (await vvHolders(page, CDN_JAVA_WASM))[0] ?? '',
+      '产品路径的 CDN wasm 应归 vv-grammars-* 族（恰一族持有 = 无截胡）'
+    ).toMatch(/^vv-grammars-/);
+
+    // ④ manifest.json 形态的 URL 零持有者（产品真实拉取的两份清单——同源删 java
+    //    件与 cdn 补 java 件——都不得被任何 vv-* 族收走；.wasm 判别后缀的产品路径面）
+    for (const u of [ORIGIN_MANIFEST, CDN_MANIFEST]) {
+      expect(await vvHolders(page, u), `manifest 不得被任何 vv-* 族持有：${u}`).toEqual([]);
     }
   });
 
