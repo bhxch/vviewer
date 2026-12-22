@@ -15,7 +15,7 @@
 
 ## 2. 场景清单表
 
-编号沿用报告测试点编号（BIN-01~10，报告 §8.7），无续编号。
+编号沿用报告测试点编号（BIN-01~10，报告 §8.7），无续编号（2026-12-22 Task 16 续编 BIN-11，见 §6）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -89,7 +89,7 @@
 | nested-5-levels.zip（5 层嵌套 zip，无加密） | BIN-08、BIN-10 对照组 | 域另造样例（报告 §2.3「5 层嵌套 zip」）；BUG-12/13 复核中作为无加密/正常命名对照组，均正常渲染 |
 | sample.tar（另备 sample.tar.gz：含 src/a.txt、src/b.txt） | BIN-09 | 基础数据集归档件（报告 §2.3「归档 3 件」）；以 tar -tvf 对照条目 |
 | zip-as-txt.txt | BIN-10 | `cp samples/m4/sample.zip zip-as-txt.txt`；file(1) 鉴定仍为 Zip archive data、md5 与原 zip 一致、头部 504b0304 |
-| truncated.zip（243→121B 半截断） | （本轮未设点） | 基础数据集归档件：unzip -t 确认 EOCD 缺失，与仓库近期 EOCD 修复相关（报告 §2.3）；报告 BIN-01~10 未针对该文件设测试点，本轮无任何断言结论，如实记录，回归补测时可作边界输入 |
+| truncated.zip（243→121B 半截断） | （报告轮未设点；2026-12-22 BIN-11 见 §6） | 基础数据集归档件：unzip -t 确认 EOCD 缺失，与仓库近期 EOCD 修复相关（报告 §2.3）；报告 BIN-01~10 未针对该文件设测试点，本轮无任何断言结论，如实记录，回归补测时可作边界输入 |
 | perf-1mb.bin（1,048,576B） | BUG-16 回归 | PWA-08 造样（报告 §5 BUG-16 复现步骤）；1MB 整即末偏移与分页口径的基准件 |
 
 ### 4.3 边界与环境限制（报告 §2.4、§3.1、§5、§7.1）
@@ -101,7 +101,7 @@
 5. **混合包构造方法**：必须两阶段构造（先建明文包、再向已有包追加 `zip -P` 加密条目）；报告原称的单条 `zip -P` 会把全部条目加密（复核纠正，BUG-12 仲裁备注）；构造结果用 zipinfo -v 与 `unzip -t -P` 双重验证。
 6. **BIN-10 双入口现状差异**：URL 入口的实测症状报告（code 乱码）与复核（「file」标签报「不支持的扩展名 "."」）不一致，属报告对第二入口的描述偏差；回归执行时两入口均要验证并分别记录（报告 §3.1 复核纠正、§5 BUG-13 证据）。
 7. **BUG-16 是跨域缺陷**：归属 pwa-mobile-performance（PWA-08），本域矩阵未计；hex 性能数字含 headless 容器噪声（报告 §7.1 未覆盖项 9），回归时多轮采样、勿以单轮定论。
-8. **未覆盖与本档边界**：报告 §7.1 未覆盖清单中没有本域专属条目；数据集中的 truncated.zip（EOCD 缺失）未被任何 BIN 测试点覆盖（见 4.2），本档对其不做任何行为断言。
+8. **未覆盖与本档边界**：报告 §7.1 未覆盖清单中没有本域专属条目；数据集中的 truncated.zip（EOCD 缺失）在报告轮未被任何 BIN 测试点覆盖（见 4.2），本档对其不做任何行为断言（2026-12-22 Task 16 补：BIN-11 已设点，见 §6）。
 
 ---
 
@@ -121,3 +121,15 @@ brief/plan M40 要求对「worker 执行面 throw」以 rg 消费链判「进 DO
 | hex 结构树 worker 面（binary.worker parseStruct catch-all `error: e.message`） | **无码化对象** | rg 实测 struct.ts 无中文 throw（结构解析纯函数）——错误帧透传的 message 全为英文/第三方内容 |
 
 另：hex.ts:148（renderHex size 未知 ctx 断言）经消费链判定**进 DOM 错误面**（hexRenderer.render reject → dispatcher generic → 错误卡，errorMessageOf 有码求值可达），已挂 `binary.render-ctx-size-unknown` 上键；hexSource 短读 / structReady 尾窗 / client 供数超时与短读四处 message 被消费点吞为固定串，按 M21 剔除英文缺省不上键。完整判据链与逐包清单见 `.superpowers/sdd/2026-11-28-l1-l9-closure/task-5-report.md`。
+
+---
+
+## 6. 补强批新增锚（BIN-11，2026-12-22 Task 16）
+
+> 脚本：`apps/web/e2e/b-binary-hex-archive.spec.ts`（现状 e2e 锚，非报告轮转写）。来源：spec `docs/superpowers/specs/2026-12-21-e2e-real-resource-coverage-design.md` / plan Task 16。
+
+| 编号 | 前置条件 | 步骤 | 期望 |
+| --- | --- | --- | --- |
+| BIN-11 | 页面注入两文件：`truncated.zip`（`MIXED_ZIP_B64` 取前 30B，保留 `PK\x03\x04` 头、EOCD 缺失）与 `fake.zip`（`not a zip` 字节）；`pageerror` 探针先于 goto 挂载 | 依次树点击打开 `truncated.zip`、`fake.zip` | ① 截断 zip（PK magic → jszip 分支 `loadAsync` 抛错非 encrypt）：`.vv-error-card` 可见且恰 1、`.vv-error-detail` 非空、无 `.vv-archive` 条目树；② 伪 zip（非 PK magic → libarchive 分支）：不挂起不崩，`.vv-error-card` + detail 含「无法识别的压缩包格式」、无 `.vv-archive`；③ 全程零未捕获 `pageerror` |
+
+- **判据说明**：两例错误面均由 dispatcher 错误卡承接（`archiveRenderer.render` throw → `showErrorCard`），不渲染任何正常条目树；与 PAT-07（路径穿越规范化）互补。残余 zip64、200MB 上限、rar/7z/cab/cpio 真渲染登记于 `docs/e2e/coverage-matrix.md` §4.3（B-36 partial）。

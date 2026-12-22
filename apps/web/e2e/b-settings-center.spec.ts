@@ -1,5 +1,5 @@
 import { MENU_POP, openMenu, openSubmenu } from './tabbar-menu';
-import { accessSync, constants as fsConstants, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +38,8 @@ import { readSettingsGroupIds, SETTINGS_GROUP_IDS } from './settings-groups';
  *   SC-07 正则子串判据的洞——丢插值（如 sourceLinkAria 退化为「（源码）」）即红
  * - SC-26 关于节构建块三外链 target="_blank" / rel 含 noreferrer 契约：外链开新标签
  *   且不带 Referer（缺 rel → 来源页 URL 泄漏给 github + opener 可回访本页）
+ * - SC-31 关于节余量：版本不一致 warn、持久化申请 deny/grant 两分支、关于↔存储互链、
+ *   许可/致谢外链 href/target/rel
  * - SC-08 常驻条精简回归：代码主题/计算策略两下拉迁出、⋯ 菜单「设置」指向设置中心、
  *   亮暗快切保留（双写同字段）
  * - SC-09 恢复出厂（**本文件最后**；且跑在独立 origin——spawn server :4183（二进制经 e2eServerBin），
@@ -430,6 +432,116 @@ test.describe('b-settings-center 统一设置中心', () => {
     await page.getByRole('button', { name: '刷新', exact: true }).click();
     await expect(usageRow).not.toHaveText(before ?? '');
     await expect(usageRow).toContainText('1.4 MB');
+  });
+
+  test('SC-31 关于节余量：版本不一致警示、持久化申请 deny/grant、关于↔存储互链、许可/致谢外链', async ({
+    page
+  }) => {
+    // 前端版本来自构建期注入的 apps/web/package.json version（vite define __APP_VERSION__），
+    // 测试直读同文件作期望（不硬编码版本号）；服务端版本经会话缓存注入为不相等值触发 warn。
+    const webVersion = (
+      JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+        version: string;
+      }
+    ).version;
+    const serverVersion = '9.9.9-mismatch';
+    await page.addInitScript((sv) => {
+      const w = window as unknown as { __vvPersistOk?: boolean };
+      w.__vvPersistOk = false; // 初始：未持久化 + persist 申请被拒
+      Object.defineProperty(navigator, 'storage', {
+        configurable: true,
+        value: {
+          estimate: async () => ({
+            usage: 2_048,
+            quota: 1_048_576,
+            usageDetails: { indexedDB: 1024 }
+          }),
+          persisted: async () => w.__vvPersistOk === true,
+          persist: async () => w.__vvPersistOk === true
+        }
+      });
+      sessionStorage.setItem(
+        'vv:server-health',
+        JSON.stringify({
+          version: sv,
+          capabilities: ['file-server', 'compute'],
+          searchEngine: 'rg',
+          roots: 1
+        })
+      );
+    }, serverVersion);
+    await page.goto('/');
+    await openSettings(page);
+    await gotoGroup(page, '关于');
+
+    // ① 前后端版本不一致警示（settings.about.mismatch 插值句式逐字：前端 package version + 服务端注入值）
+    const frontRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^前端版本$/ })
+    });
+    const serverRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^服务端版本$/ })
+    });
+    await expect(frontRow).toContainText(webVersion);
+    await expect(serverRow).toContainText(serverVersion);
+    const warn = page.locator('.vv-settings-warn');
+    await expect(warn).toBeVisible();
+    await expect(warn).toHaveAttribute('role', 'status');
+    await expect(warn).toHaveText(`前端（${webVersion}）与服务端（${serverVersion}）版本不一致`);
+
+    // ② 持久化状态行「未持久化」→ 点击申请（persist=false）→ persistDenied note
+    const statusRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^状态$/ })
+    });
+    await expect(statusRow).toContainText('未持久化');
+    await page.getByRole('button', { name: '申请持久化存储', exact: true }).click();
+    const note = page.locator('.vv-settings-note');
+    await expect(note).toBeVisible();
+    await expect(note).toHaveAttribute('role', 'status');
+    await expect(note).toHaveText(
+      '未获授予：浏览器按启发式判定（站点互动/通知/装为 PWA 可提高授予率）——安装为 PWA 通常自动持久化'
+    );
+    await expect(statusRow).toContainText('未持久化');
+
+    // 对照 grant 分支：mock 翻为已授予 → 刷新读回「已持久化」→ 再申请出 persistGranted
+    await page.evaluate(() => {
+      (window as unknown as { __vvPersistOk?: boolean }).__vvPersistOk = true;
+    });
+    await page.getByRole('button', { name: '刷新', exact: true }).click();
+    await expect(statusRow).toContainText('已持久化');
+    await page.getByRole('button', { name: '申请持久化存储', exact: true }).click();
+    await expect(note).toHaveText(
+      '已授予持久化存储：字体/主题/会话快照/离线缓存不再被磁盘压力驱逐'
+    );
+
+    // ③ 许可 / 第三方致谢外链：href 精确 + 新标签 + rel 含 noreferrer
+    const licenseRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^许可$/ })
+    });
+    const noticesRow = page.locator('.vv-about-row', {
+      has: page.locator('.vv-about-key', { hasText: /^第三方致谢$/ })
+    });
+    const licenseLink = licenseRow.locator('a');
+    await expect(licenseLink).toHaveAttribute(
+      'href',
+      'https://github.com/bhxch/vviewer/blob/main/LICENSE'
+    );
+    await expect(licenseLink).toHaveAttribute('target', '_blank');
+    await expect(licenseLink).toHaveAttribute('rel', /noreferrer/);
+    const noticesLink = noticesRow.locator('a');
+    await expect(noticesLink).toHaveAttribute(
+      'href',
+      'https://github.com/bhxch/vviewer/blob/main/THIRD_PARTY_NOTICES.md'
+    );
+    await expect(noticesLink).toHaveAttribute('target', '_blank');
+    await expect(noticesLink).toHaveAttribute('rel', /noreferrer/);
+
+    // ④ 关于 ↔ 存储互链：linklike 按钮跳 storage 组（左导航 active data-gid + 存储节内容可见）
+    await page.getByRole('button', { name: '存储与数据 →', exact: true }).click();
+    const active = page.locator('.vv-sc-navitem.active');
+    await expect(active).toHaveAttribute('data-gid', 'storage');
+    await expect(active).toHaveText('存储与数据');
+    await expect(page.locator('.vv-storage-cats')).toBeVisible();
+    await expect(page.locator('.vv-storage-cat').first()).toBeVisible();
   });
 
   test('SC-24 关于节构建块三外链 aria-label 逐字等值（含 {hash}/{tag} 插值，防插值丢失退化）', async ({

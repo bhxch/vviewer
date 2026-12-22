@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { fetchReal, realReachable, routeRealPrefix } from './realResources';
+import { clearRealCache, fetchReal, realReachable, routeRealPrefix } from './realResources';
 import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 
 /**
@@ -22,6 +22,9 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
 
 /** 真实 Rust 源码（与 TSS-01 同 pinned tag；含 pub/fn/use 等 keyword 捕获）。 */
 const RAW_URL = 'https://raw.githubusercontent.com/rust-lang/rust/1.80.0/library/core/src/option.rs';
+
+/** 真实外链 PNG（与 RRL-01/RRL-03 同源同 URL；只以 URL 常量出现，不提交二进制）。 */
+const PNG_URL = 'https://raw.githubusercontent.com/github/explore/main/topics/rust/rust.png';
 
 /** 真实 Open VSX 请求前缀（元数据/manifest/vsix 全走 open-vsx.org 域）。 */
 const OVX_PREFIX = 'https://open-vsx.org/';
@@ -462,5 +465,138 @@ test.describe('b-real-combos 真实资源组合（COMBO-01）', () => {
     await expectFirstLine(page, sourceText);
     await expect.poll(() => topRowBodies(page, topSnapshot.length)).toEqual(topSnapshot);
     await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  });
+
+  test('MRK-COMBO-01 真实外链图 × markdown 渲染/TOC/KaTeX/mermaid/搜索/灯箱组合', async ({
+    page
+  }, testInfo) => {
+    skipNonChromium(testInfo);
+    test.setTimeout(180_000);
+
+    // 离线探测：raw.githubusercontent.com 不可达 → skip；可达后预热真实 PNG 字节
+    // （网络异常/429/503 重试一次后 skip；404 等非 200 就地断言红，不被 skip 掩盖）
+    if (!(await realReachable(PNG_URL, 10_000))) {
+      test.skip(true, `离线：raw.githubusercontent.com 不可达（探测 ${PNG_URL}）`);
+    }
+    let pngRes: Awaited<ReturnType<typeof fetchReal>> | undefined;
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        pngRes = await fetchReal(PNG_URL, { timeoutMs: 30_000 });
+        lastErr = undefined;
+        if (pngRes.status !== 429 && pngRes.status !== 503) break;
+      } catch (err) {
+        lastErr = err;
+        pngRes = undefined;
+      }
+      if (attempt === 1) {
+        clearRealCache(PNG_URL);
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+      }
+    }
+    if (pngRes === undefined) {
+      test.skip(
+        true,
+        `离线：真实 PNG 抓取失败（${PNG_URL}）：${lastErr instanceof Error ? lastErr.message : String(lastErr)}`
+      );
+      throw lastErr instanceof Error ? lastErr : new Error('真实 PNG 抓取失败');
+    }
+    if (pngRes.status === 429 || pngRes.status === 503) {
+      test.skip(true, `真实 PNG 上游限流/暂不可用（HTTP ${pngRes.status}）：${PNG_URL}`);
+      throw new Error(`HTTP ${pngRes.status}`);
+    }
+    expect(pngRes.status, `真实 PNG 应返回 HTTP 200（${PNG_URL}）`).toBe(200);
+    expect(pngRes.body.length, '真实 PNG 响应体不得为空').toBeGreaterThan(0);
+
+    // 未捕获页面错误探针须先于 goto 挂载
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(String(err)));
+
+    // 真实 PNG 路由须先于 page.goto 注册
+    const { hits } = await routeRealPrefix(page, PNG_URL);
+
+    const mdText = [
+      '# Real Combo',
+      '',
+      '## Sub',
+      '',
+      `![real](${PNG_URL})`,
+      '',
+      'Inline math $E=mc^2$ and code comboNeedle.',
+      '',
+      '```mermaid',
+      'graph TD; A-->B;',
+      '```',
+      '',
+      '```js',
+      'const comboNeedle = 1;',
+      '```',
+      ''
+    ].join('\n');
+
+    await gotoApp(page);
+    await injectDir(page, [{ name: 'real-combo.md', content: mdText }]);
+    await openFile(page, 'real-combo.md');
+    const md = page.locator('.vv-markdown');
+    await expect(md).toBeVisible({ timeout: 20_000 });
+
+    // TOC 面板（右栏默认落 toc）+ 两个标题条目
+    await expect(page.locator('nav.toc li button')).toHaveCount(2, { timeout: 20_000 });
+    await expect(
+      page.locator('nav.toc li button', { hasText: 'Real Combo' })
+    ).toBeVisible();
+    await expect(page.locator('nav.toc li button', { hasText: 'Sub' })).toBeVisible();
+
+    // KaTeX 与本地 mermaid 渲染（异步动态 import）
+    await expect(md.locator('.katex').first()).toBeVisible({ timeout: 30_000 });
+    const mermaidView = md.locator('.md-diagram-view[data-mermaid]:not(.md-diagram-error)');
+    await expect(mermaidView).toHaveCount(1, { timeout: 30_000 });
+    await expect(mermaidView.locator('svg')).toBeVisible({ timeout: 30_000 });
+    await expect(md.locator('.md-diagram-error')).toHaveCount(0);
+
+    // 初始外链图：manual 档占位在场，放行前零真实 PNG 请求
+    const placeholder = md.locator('.md-ext-media-load');
+    await expect(placeholder).toBeVisible({ timeout: 20_000 });
+    await expect(placeholder).toHaveText('加载图片');
+    await expect(md.locator('.md-ext-media')).toHaveCount(1);
+    await page.waitForTimeout(300);
+    expect(hits, '放行前不得请求外链图片字节').toEqual([]);
+
+    // 点击放行 → 真实 PNG 字节经 route 下发并具备可点击灯箱属性
+    await placeholder.click();
+    const img = md.locator(`img[src="${PNG_URL}"]`);
+    await expect(img).toBeVisible({ timeout: 20_000 });
+    await expect
+      .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 15_000 })
+      .toBeGreaterThan(0);
+    await expect(md.locator('.md-ext-media')).toHaveCount(0);
+    await expect(md.locator('.md-ext-media-load')).toHaveCount(0);
+    await expect(img).toHaveAttribute('data-md-lightbox', '');
+
+    // 灯箱：点击真实外链图 → overlay 与同源 img.md-lightbox → Esc 关闭
+    const overlay = page.locator('#md-lightbox-overlay');
+    await img.click();
+    await expect(overlay).toBeVisible();
+    await expect(overlay.locator('img.md-lightbox')).toHaveAttribute('src', PNG_URL);
+    await page.keyboard.press('Escape');
+    await expect(overlay).toHaveCount(0);
+
+    // 文件内搜索 '/' 命中 markdown 渲染文本（计数 current/total，total ≥ 1）
+    await page.keyboard.press('/');
+    await expect(page.locator('.vv-search-panel')).toBeVisible();
+    await expect(page.locator('.vv-search-input')).toBeFocused();
+    await page.keyboard.insertText('comboNeedle');
+    const countText = page.locator('.vv-search-count');
+    await expect(countText).toHaveText(/^1\/[1-9]\d*$/, { timeout: 10_000 });
+    const total = Number((await countText.textContent())!.split('/')[1]);
+    expect(total, '搜索命中总数应 ≥ 1').toBeGreaterThanOrEqual(1);
+    await expect(page.locator('mark.vv-search-hit').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-search-panel')).toHaveCount(0);
+
+    // 全程无错误卡 / 无未捕获 pageerror / 真实 PNG 路由有命中
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
+    expect(hits, '点击放行后应真实经路由读取 PNG').toContain(PNG_URL);
   });
 });

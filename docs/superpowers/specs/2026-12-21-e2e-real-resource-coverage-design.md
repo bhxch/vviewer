@@ -295,19 +295,23 @@ File + `webkitRelativePath` 注入；SW block、chromium-only、离线/429/503 s
    场景行与 `docs/e2e/README.md` §2.1 索引同步。
 6. 缺陷修复均带先红后绿的回归锚（单元或 e2e）。
 
-### 7.1 已交付结果（2026-12-21）
+### 7.1 已交付结果（2026-12-21，2026-12-22 追加 Task 15 / Task 16）
 
-- **覆盖矩阵** `docs/e2e/coverage-matrix.md`：六簇 335 FP 台账；**covered 256 / partial 67 /
-  gap 10 / excluded 2**；核心覆盖率 **(256+67)/(335−2) = 323/333 = 97.00% ≥ 95%**（严格
-  covered-only 256/333 = 76.88%；含 excluded 总分母参考 323/335 = 96.42%）；簇 5 核心
-  51/53 = 96.23%（2026-12-22 Task 15 补强后），六簇均 ≥95.56%；P-D8 经复核维持 partial（LZ-30 仅锚三浮层，
-  HTML 沙箱/导出/代码大纲 zen 组合残余见矩阵 §4.3）。
-- **2026-12-22 追加（Task 15 簇 5 缺口补强 + 终审复核）**：Task 15 新增
+- **覆盖矩阵** `docs/e2e/coverage-matrix.md`：六簇 335 FP 台账；2026-12-22 Task 16 余量补强后终值
+  **covered 257 / partial 69 / gap 7 / excluded 2**；核心覆盖率
+  **(257+69)/(335−2) = 326/333 = 97.90% ≥ 95%**（严格 covered-only 257/333 = 77.18%；
+  含 excluded 总分母参考 326/335 = 97.31%）；簇 5 核心 51/53 = 96.23%，六簇核心覆盖全部
+  ≥95.56%；P-D8 经复核维持 partial（LZ-30 仅锚三浮层，HTML 沙箱/导出/代码大纲 zen 组合残余见矩阵 §4.3）。
+- **2026-12-22 追加（Task 15 簇 5 缺口补强 + 终审复核 + Task 16 余量补强）**：Task 15 新增
   **SWR-DATA-01 / LZ-31 / TP-10 / STR-FILTER-01** 四场景（见 §2 与 §4.6），
   P-B9/P-C4/P-E5/P-G6 由 gap 转 partial（簇 5 核心 47/53 → 51/53 = 96.23%）；
   终审复核将 6 条带未锚分支的 covered 改判 partial（M-C8、B-17、T-IC8、T-IC9、
-  T-I18N5、T-A11Y3，残余登记于矩阵 §4.3），终值 **covered 256 / partial 67 /
-  gap 10 / excluded 2**（核心 323/333 = 97.00% 不变，严格 covered-only 256/333 = 76.88%）。
+  T-I18N5、T-A11Y3，残余登记于矩阵 §4.3）；Task 16 再新增
+  **SC-31**（关于节版本不一致 warn/持久化申请 deny+grant/关于↔存储互链/许可致谢外链，T-SC14 gap→covered）、
+  **BIN-11**（截断 zip/伪 zip 错误面，B-36 gap→partial）、**GIT-14**（远端来源 Git 面板 × 服务端
+  watcher SSE changed 刷新，S-E4 gap→partial）与 **MRK-COMBO-01**（真实外链 PNG × markdown
+  渲染/TOC/KaTeX/mermaid/搜索/灯箱组合，无 FP 状态翻转）；终值 **covered 257 / partial 69 /
+  gap 7 / excluded 2**（核心 326/333 = 97.90%，严格 covered-only 257/333 = 77.18%）。
 - **域文档**：新建 `docs/e2e/real-resources.md`（helper 设计/不提交声明/场景表/真实 URL 表/
   缺陷 SHA/边界）、`docs/e2e/a11y-axe.md`（A11Y-01~15）；`docs/e2e/README.md` §2.1 索引新增
   三行并同步既有域计数；各落点域文档补 FNT-21..26 / OVX-05 迁移+06..11 / TSS-01..05 /

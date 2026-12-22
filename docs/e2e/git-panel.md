@@ -1,10 +1,10 @@
 # Git 信息面板 e2e — 场景（GIT 域）
 
-> 来源：spec `docs/superpowers/specs/2026-10-31-git-panel-design.md`（§2 机制 isomorphic-git 纯前端 / §3 四信息面 / §8 实现裁决记档）+ plan `docs/superpowers/plans/2026-10-31-git-panel.md`（Task 2 GIT-01..04、Task 3 GIT-05..08）。本文档为该域收册文档：既有 GIT-01..08 转录现状脚本，GIT-09..12 为测绘差距新增锚（detached HEAD / blame 200 截断 / diff 截断上限 / untracked 无 diff 提示态），GIT-13 为 worktree `.git` 文件形态的保守负例锚（2026-12-21 补强批）。
+> 来源：spec `docs/superpowers/specs/2026-10-31-git-panel-design.md`（§2 机制 isomorphic-git 纯前端 / §3 四信息面 / §8 实现裁决记档）+ plan `docs/superpowers/plans/2026-10-31-git-panel.md`（Task 2 GIT-01..04、Task 3 GIT-05..08）。本文档为该域收册文档：既有 GIT-01..08 转录现状脚本，GIT-09..12 为测绘差距新增锚（detached HEAD / blame 200 截断 / diff 截断上限 / untracked 无 diff 提示态），GIT-13 为 worktree `.git` 文件形态的保守负例锚（2026-12-21 补强批），GIT-14 为远端来源 Git 面板 × 服务端 watcher SSE changed 实时刷新锚（2026-12-22 Task 16）。
 
 ## 1. 目的与来源
 
-- **现状 e2e 文件**：`apps/web/e2e/b-git-panel.spec.ts`（GIT-01..08；夹具先例：mkdtemp + execSync 真实 git 仓库——三 commit 两作者、CRLF 钉死 `core.autocrlf=false`、未提交改动、untracked、无 .git 对照目录；serverHarness 全链路连接）。
+- **现状 e2e 文件**：`apps/web/e2e/b-git-panel.spec.ts`（GIT-01..14；夹具先例：mkdtemp + execSync 真实 git 仓库——三 commit 两作者、CRLF 钉死 `core.autocrlf=false`、未提交改动、untracked、无 .git 对照目录；serverHarness 全链路连接）。
 - **实现锚**：探测 `apps/web/src/lib/git/gitProbe.ts`（向上 ≤5 级读 `.git/HEAD`，目录缓存/负缓存）+ `gitWorker.ts:273-280`（probe-head：detached → `ok:true` 无 branch）；信息卡 `apps/web/src/lib/GitSection.svelte:379`（分支位 `{phase.headOk ? (phase.branch ?? '（游离 HEAD）') : '不可用'}`）、`:397-398`（blame 说明行插值 `BLAME_MAX_COMMITS`）、`:76-82`（diffLabel 模式标注）、`:222`（untracked diff empty 态 note「未跟踪文件无 diff（HEAD 树无此路径）」）；截断常量 `apps/web/src/lib/git/gitDiff.ts:20/24`（`DIFF_MAX_ROWS=2000` / `BLAME_MAX_COMMITS=200`）+ `:291-293`（截断尾注文案「diff 过大已截断（上限 N 行 / …KB），仅显示前段」）。
 - **测绘差距**（本文档新增面）：GIT-01..08 全部常规分支/干净仓库形态，**detached HEAD（spec §3.1）、blame 200 截断（spec §3.2）、diff 截断（spec §3.3——现仅 `gitDiff.test.ts:227-228` 常量语义单测，e2e 零锚）、untracked 无 diff 提示态（spec §3.3——GIT-03 只锚状态行，diff 折叠区提示态零锚）**四面零覆盖。
 
@@ -32,6 +32,7 @@
 | GIT-11 | 夹具 repo4：文件首提交少量行 + 第二提交追加 >2000 行（如 2500 行）未提交（modified）→ 打开激活 Git 段展开 diff | ① 读折叠钮与 diff 区；② 读 `.vv-git-diff-stat` 统计与着色行计数 | 截断尾注可见：`.vv-git-diff-trunc` 含「diff 过大已截断（上限 2000 行」（gitDiff.ts:291-293 + DIFF_MAX_ROWS:20）；stat 按**全量口径**钉死（gitDiff.ts:210/220「全量统计（含截断未显示部分——git diff --stat 同口径）」知情裁决）：夹具全量 +2500/−0 与窗内着色 1999 add **刻意不等，两面各自钉死**（2026-11-03 复审回写：原拟「stat=窗内着色行数」期望与实现矛盾，e2e 按实读行为落地，实现改窗内口径时本锚红即再回写）；渲染行数 ≤2000 有界 |
 | GIT-12 | GIT-03 装置（untracked `new.txt`）→ 打开激活 Git 段 | ① 读 diff 折叠钮文案；② 点开折叠区读内容 | ① 折叠钮标注「（未跟踪文件无 diff）」（`GitSection.svelte:80` diffLabel `commit === null` 分支）；② 展开后为提示态非空 diff：`.vv-git-diff-row-add`/`-del` 计数 0、note「未跟踪文件无 diff（HEAD 树无此路径）」可见（`GitSection.svelte:222` empty 态）——无截断尾注、无报错卡 |
 | GIT-13 | 夹具 `buildGitFixture` 追加真实 `git worktree add ../wt -b wt-branch`：`wt/.git` 为**文件**，内容 `gitdir: <fixtureRoot>/repo1/.git/worktrees/wt`；连接后打开 `wt/a.txt`（`page.route` 计数 `.git` 读取） | ① 探测链路已跑：`wt/.git/HEAD` + 根 `.git/HEAD` 两次读取（同 GIT-04 计数门）；② **保守判不可用**：`.vv-right-switch` 计数 0、`Git` 切换钮计数 0、`.vv-git` 计数 0、零 `.vv-error-card`，正文正常渲染（真实机制：`gitProbe.ts:59-73` 直接读 `${dir}/.git/HEAD`，`.git` 为普通文件时该读必失败（ENOTDIR/missing），在 `gitdir:` 解析与子树前缀判定之前即返回不可用——「读 .git/HEAD 失败即保守不可用」，并非前缀模型拒绝；**既有产品缺口待立项**：正值 `.git` 文件分支（gitdir 收敛子树内 → 可用）在真实 store 不可达，仅 `gitProbe.test.ts` 的 fake store 映射 `'wt/.git/HEAD'` 为 `'gitdir: …'` 才可达）；③ 主仓对照：折叠 `wt` 后打开 `repo1/a.txt` → Git 钮出现、`.vv-git` 信息卡可见、分支行含 `main` |
+| GIT-14 | 真实 server（serverHarness，`--root` 夹具）connect → 打开 `repo1/crlf.txt` → 激活 Git 段；先 `page.waitForResponse('/api/events', 200)` 等 SSE 挂连；Node `writeFileSync` 追加一行修改工作区（原字节备份，finally 还原） | ① 初始 `.vv-git-dot-clean` + 状态行「无改动」；② 写文件后同 tab 无切换：`.vv-git-dot-modified` 可见 + 状态行「已修改」（timeout 30s；服务端 watcher 500ms debounce → SSE changed → `refreshPaths` rev++ → GitSection rev 重拉）；③ 同一 tab 保持 active、tab 数不增；finally 还原原字节 |
 
 ## 3. 验收行为
 
@@ -41,6 +42,7 @@
 - **GIT-12**：提示态替代空 diff（spec §3.3「untracked 文件无 diff（提示态）」）；回归护栏：GIT-03 状态行锚、GIT-05/06 两模式折叠钮文案锚零翻转（diffLabel 三分支互斥）。
 - **全域回归护栏**：右面板三元切换器为 OUT/GIT 两域共享组件——本文档任何锚落点后与 `b-code-outline` 定向同跑（切换器显隐合并与 touched 台账双域互证）。
 - **GIT-13（worktree `.git` 文件形态，2026-12-21）**：覆盖 `.git` 为文件时的**保守不可用**分支——真实机制：`gitProbe.ts:59-73` 直接读 `${dir}/.git/HEAD`；`.git` 是普通文件时 `wt/.git/HEAD` 读取必失败（ENOTDIR/missing），在 `gitdir:` 解析与子树前缀判定之前即返回不可用 → 判不可用、无 Git 段、不报错误卡；同 store 的 `repo1/a.txt` 目录形态 `.git` 正对照可用。**既有产品缺口（待立项，不在本批改产品代码）**：`gitProbe.ts` 先读 `.git/HEAD` 而非先读 `.git` 文件内容，导致**正值 `.git` 文件（gitdir 收敛子树内 → 可用）分支在真实 store 不可达**——仅 `apps/web/src/lib/git/gitProbe.test.ts` 以 fake store 把 `'wt/.git/HEAD'` 映射为 `'gitdir: …'` 才走通该分支；坏指针等分支亦仅单测覆盖（E1 仍 partial）。
+- **GIT-14（远端来源 Git 面板 × SSE changed 实时刷新，2026-12-22）**：覆盖 remote store（serverHarness 连接）下 GitSection 的 `rev` 重拉链——服务端 notify watcher 检测工作区修改后经 SSE changed 推送，`refreshPaths` 使活动 tab `rev++`，`GitSection` `$effect` 依赖 `rev` 重拉信息卡，状态 clean→modified 无需切换 tab；残余直连 S3/DAV/Git 挂载来源见 `coverage-matrix.md` §4.3（S-E4 partial）。
 
 ## 4. 环境与数据
 

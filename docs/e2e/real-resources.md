@@ -2,7 +2,7 @@
 
 > 来源：spec `docs/superpowers/specs/2026-12-21-e2e-real-resource-coverage-design.md` + plan `docs/superpowers/plans/2026-12-21-e2e-real-resource-coverage.md`（2026-12-21 真实资源批）。
 >
-> 脚本：`apps/web/e2e/b-real-fonts.spec.ts`（FNT-21~26）、`apps/web/e2e/b-real-openvsx.spec.ts`（OVX-06~11）、`apps/web/e2e/b-real-tree-sitter.spec.ts`（TSS-01~05）、`apps/web/e2e/b-real-resources.spec.ts`（RRL-01~04）、`apps/web/e2e/b-real-combos.spec.ts`（COMBO-01）；OVX-05 迁移在既有 `apps/web/e2e/b-openvsx.spec.ts`。
+> 脚本：`apps/web/e2e/b-real-fonts.spec.ts`（FNT-21~26）、`apps/web/e2e/b-real-openvsx.spec.ts`（OVX-06~11）、`apps/web/e2e/b-real-tree-sitter.spec.ts`（TSS-01~05）、`apps/web/e2e/b-real-resources.spec.ts`（RRL-01~04）、`apps/web/e2e/b-real-combos.spec.ts`（COMBO-01、MRK-COMBO-01）；OVX-05 迁移在既有 `apps/web/e2e/b-openvsx.spec.ts`。
 >
 > 共用 helper：`apps/web/e2e/realResources.ts`（非 spec 文件，Playwright 自动收集面不含它）。
 
@@ -14,7 +14,7 @@
 2. 真实字体生效：`document.fonts.load`（faces 非空且 loaded）+ `check` + computed `fontFamily` 首项 + canvas 宽度差三证，reload 恢复与删除回落；
 3. tree-sitter 真实源码冒烟（CI 11 语矩阵 + 本地扩展语言）与真实 CDN 语法包端到端、运行时 wasm 精确版本对拍；
 4. 真实图片/PDF/Office/ZIP/源码经「打开 URL」源打开，真实 markdown 外链图 manual → 点击放行；
-5. 真实资源组合：One Dark Pro × 真实字体 × 真实 Rust 源码 tree-sitter × 代码字号；
+5. 真实资源组合：One Dark Pro × 真实字体 × 真实 Rust 源码 tree-sitter × 代码字号；真实外链 PNG × markdown 渲染/TOC/KaTeX/mermaid/搜索/灯箱（MRK-COMBO-01）；
 6. 顺带收掉基线本机 4 failed（foreign CDN 资产浏览器直连失败，见 §5）。
 
 ## 2. Helper 设计（`realResources.ts`）
@@ -67,6 +67,7 @@
 | RRL-03 | 同上 | 默认 manual 档注入含真实 PNG 外链的 markdown 并打开 → 静置 → 点「加载图片」 | 放行前 `.md-ext-media-load` 可见 + `.md-ext-media` 计数 1 + 300ms 内 hits 为空（零真实请求）；点击后 `img[src=PNG_URL]` 可见 naturalWidth > 0、占位清零、零错误卡、hits 含 PNG URL |
 | RRL-04 | 同上 | 经 URL 打开真实 C 源码（Linux v6.10 `kernel/fork.c`） | 首行 gutter=1 且正文与源首行逐字符一致；状态栏 `语言: c`、`行: <源行数>`；高亮 span（`ts-*` 或 `hljs-*`，按盘面拓扑安全）可见且 count > 0；首屏含 `/*` 与 `#include`；零错误卡；hits 命中 |
 | COMBO-01 | `b-real-combos.spec.ts` | 真实 Rust 源码 `option.rs`（2519 行）注入打开 → 初始 tree-sitter 锚 → 安装真实 One Dark Pro 应用亮色槽 → 添加真实字体 RealMono 应用代码槽（apply 段 1）→ 仅改代码字号 18 再应用（apply 段 2）→ 回顶比对 | 主题：`--ui-bg: #282c34;`、`--vv-ts-keyword: #c678dd` → 计算色 `rgb(198, 120, 221)` 随主题变化；字体：faces loaded/check、宽度差 > 0.5、computed 首项 RealMono、独立字号 apply 不覆盖字体槽；字号 18 → line-height 27px、行盒 27；全程 `ts-*` > 0、`.ts-keyword` > 0、`hljs-*` = 0、状态栏 tree-sitter/语言/行数不变；首屏行体快照不变、零错误卡 |
+| MRK-COMBO-01 | `b-real-combos.spec.ts` | 真实外链 PNG（`rust.png`，`routeRealPrefix` 下发）注入 md（`# Real Combo`/`## Sub`/外链图/KaTeX `$E=mc^2$`/mermaid 围栏/代码围栏）注入打开 | 放行前 `.md-ext-media-load`「加载图片」+ `.md-ext-media` 1 + 300ms 零 hits；TOC 两条目、`.katex`、本地 mermaid svg（无 `.md-diagram-error`）；点击放行 → `img[src=PNG_URL]` naturalWidth > 0、占位清零、`data-md-lightbox`；点击图 → `#md-lightbox-overlay` 可见 + `img.md-lightbox` src 同 URL → Esc 关闭；`/` 搜索 comboNeedle 计数 `1/<n≥1>` + mark 可见；全程零错误卡/零 pageerror、hits 含 PNG URL |
 
 ## 5. 真实 URL 表（运行期抓取，不提交）
 
@@ -79,7 +80,7 @@
 | 真实源码（tree-sitter） | rust `https://raw.githubusercontent.com/rust-lang/rust/1.80.0/library/core/src/option.rs`；typescript `…/microsoft/TypeScript/v5.5.4/src/compiler/core.ts`；python `…/python/cpython/v3.12.4/Lib/json/decoder.py`；java `…/openjdk/jdk/jdk-22%2B36/src/java.base/share/classes/java/util/List.java`；javascript `…/nodejs/node/v22.0.0/lib/fs.js`；bash `…/nvm-sh/nvm/v0.40.1/nvm.sh`；html `…/twbs/bootstrap/v5.3.3/site/content/docs/5.3/examples/carousel/index.html`；css `…/twbs/bootstrap/v5.3.3/dist/css/bootstrap.css`；json `…/microsoft/vscode/1.85.0/package.json`；ocaml `…/ocaml/ocaml/5.2.0/stdlib/list.ml`；go `…/golang/go/go1.22.5/src/fmt/print.go`；c `…/torvalds/linux/v6.10/kernel/fork.c`；cpp `…/llvm/llvm-project/llvmorg-18.1.8/clang/lib/Parse/ParseExpr.cpp` | TSS-01/02/03 + COMBO-01（option.rs 实测 2519 行）；CS 探针 `…/rust/1.80.0/library/core/src/option.rs`；抓取对 429/503/瞬时错误重试一次，仍失败 skip |
 | 真实 CDN 语法包 | `https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p3/grammars/manifest.json`、`…/grammars/java.wasm` | TSS-04 预检 manifest `java.file === 'java.wasm'` + wasm 魔数 `0061736d`；包名未带版本段（随 npm 最新） |
 | 运行时 wasm | `https://cdn.jsdelivr.net/npm/web-tree-sitter@0.27/web-tree-sitter.wasm`；精确 `https://cdn.jsdelivr.net/npm/web-tree-sitter@0.27.3/web-tree-sitter.wasm` | TSS-05；仓内 runtime sha256 `b64cf74c14a04c90fd4fc8a343632fd25a29ef9d91ae0ada0fe3eaf80cdcd658` |
-| 真实 PNG / PDF | `https://raw.githubusercontent.com/github/explore/main/topics/rust/rust.png`（12746B）；`https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf`（13264B） | RRL-01 + RRL-03；URL 以 URL 源打开 / 外链图放行 |
+| 真实 PNG / PDF | `https://raw.githubusercontent.com/github/explore/main/topics/rust/rust.png`（12746B）；`https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf`（13264B） | RRL-01 + RRL-03 + MRK-COMBO-01；URL 以 URL 源打开 / 外链图放行 / markdown 组合 |
 | 真实 Office / ZIP | docx `https://raw.githubusercontent.com/python-openxml/python-docx/master/tests/test_files/test.docx`（31773B）；xlsx `…/pandas-dev/pandas/main/pandas/tests/io/data/excel/test1.xlsx`（12074B）；pptx `…/scanny/python-pptx/master/tests/test_files/test.pptx`（37859B）；zip `https://raw.githubusercontent.com/bhxch/vviewer/main/samples/m4/sample.zip`（1393B） | RRL-02（ZIP 条目树含 `hello.txt`） |
 | 真实 C 源码（URL 源） | `https://raw.githubusercontent.com/torvalds/linux/v6.10/kernel/fork.c`（86171B） | RRL-04（与 TSS-03 c 同 URL） |
 | foreign CDN 资产（基线修复） | 探测 `https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.4.2/package.json`；前缀 `https://cdn.jsdelivr.net/npm/@file-viewer/` | Task 11：b-foreign-office / b-foreign-office-2 / b-user-feedback UFB-03 describe 经 `routeRealPrefix` 下发真实字节（含 blob worker 的动态 import 子 chunk），本机基线 4 failed 转绿 |
@@ -104,4 +105,4 @@
 - **TSS 边界**：CI 11 语矩阵排除 yaml（BUG-37 CI 敏感 fixme 先例）；html 经「打开方式 → 代码/文本」验证（默认 HTML 预览不暴露 code 引擎状态栏）；TSS-03 在 CI 11 语盘面无 go 时整例 skip；TSS-04 SW 被 block，不验证 SW 运行时缓存路由（真实 CDN 字节端到端与 SW 路由归属仍分属两域）；TSS 原 spec 设想的「TSS-04 大纲×搜索组合」未实现（无该场景，改用现有 5 条编号）；该缺口作为组合残余登记在 `docs/e2e/coverage-matrix.md` §3 组合矩阵与 §4.3 残余表（TSS 仅 tree-sitter 源码冒烟，tree-sitter × 大纲 × 搜索组合未锚）。
 - **RRL 边界**：RRL-02 使用内建简化渲染器（设置中心预设默认渲染器），不测 foreign 桥（避免 CDN 依赖）；RRL-03 用默认 manual 档 + 点击放行；RRL-04 高亮断言按盘面接受 `ts-*` 或 `hljs-*`（CI 11 语无 c grammar 时走 hljs 兜底，本地走 tree-sitter）。
 - **外网依赖语义**：真实用例依赖公网上游可用；不可达/429/503 → skip（不红），404/布局漂移 → 红；OVX-09 动态对拍线上最新版（若上游不再前进会按预期红）；p3 语法包 URL 未带版本段；所有真实用例仅 chromium project，mobile 全 skip；本机经 `HTTPS_PROXY` 等 env 代理，CI 无代理直连。
-- **定向门禁实测（各任务报告）**：FNT-21..26 chromium 6 passed / mobile 6 skipped；OVX-06..11 6 passed / 6 skipped，OVX-05 回归 `b-openvsx` 9 passed / 1 skipped；TSS-01..05 5 passed / 5 skipped；RRL-01..04 4 passed / 4 skipped；COMBO-01 1 passed / 1 skipped。
+- **定向门禁实测（各任务报告）**：FNT-21..26 chromium 6 passed / mobile 6 skipped；OVX-06..11 6 passed / 6 skipped，OVX-05 回归 `b-openvsx` 9 passed / 1 skipped；TSS-01..05 5 passed / 5 skipped；RRL-01..04 4 passed / 4 skipped；COMBO-01 1 passed / 1 skipped；MRK-COMBO-01 1 passed / 1 skipped（Task 16，t16 定向门禁）。

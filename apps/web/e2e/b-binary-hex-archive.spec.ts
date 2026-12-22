@@ -16,6 +16,8 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * - BIN-10 / BUG-13（树点击入口 + 正常命名对照）：zip 改名 .txt 后经 magic 预检
  *   重定向压缩包渲染器展示条目树，而非 code 渲染二进制乱码；URL 入口在服务端模式
  *   套件（e2e-server/b-binary-hex-archive.spec.ts）覆盖
+ * - BIN-11（错误面）：截断 zip（仅前 30B，EOCD 缺失）与伪 zip（`not a zip`）均不崩溃、
+ *   落 .vv-error-card 且 detail 非空、无 .vv-archive 条目树、无未捕获 pageerror
  * 通道同 m4：页面内构造 File 经 __vvOpenDirImpl 注入（纯前端本地 store；压缩包一律
  * 前端 jszip/libarchive 本地解包，偏差 #7 架构前提）。
  */
@@ -163,4 +165,46 @@ test('BIN-10/BUG-13（树点击入口）：zip 改名 .txt 经 magic 预检重�
   await expect(page.locator('.vv-archive .vv-tree-row', { hasText: 'notes.md' })).toBeVisible({
     timeout: 20_000
   });
+});
+
+test('BIN-11（错误面）：截断 zip（EOCD 缺失）与伪 zip 均落错误卡不崩、无条目树、无未捕获错误', async ({
+  page
+}) => {
+  test.setTimeout(90_000);
+  // 未捕获错误探针须先于 goto 挂载（渲染异常若逃出 dispatcher 才会被观测到）
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+
+  await page.goto('/');
+  // 截断夹具：MIXED_ZIP_B64 取前 30 字节（保留 PK\x03\x04 头 → 走 jszip 分支，
+  // loadAsync 因 EOCD 缺失抛错且非 encrypt 分支 → dispatcher 错误卡兜底）。
+  const truncated = b64Bytes(MIXED_ZIP_B64).slice(0, 30);
+  const fake = new TextEncoder().encode('not a zip');
+  await openDir(page, [
+    { name: 'truncated.zip', type: 'application/zip', bytes: truncated },
+    { name: 'fake.zip', type: 'application/zip', bytes: fake }
+  ]);
+
+  // ① truncated.zip：错误卡 + detail 非空 + 无 .vv-archive 正常条目树
+  await openFile(page, 'truncated.zip');
+  await expect(page.locator('.vv-error-card')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.vv-error-card')).toHaveCount(1);
+  await expect(page.locator('.vv-error-card .vv-error-detail')).toHaveText(/\S/, {
+    timeout: 15_000
+  });
+  await expect(page.locator('.vv-archive')).toHaveCount(0);
+
+  // ② fake.zip：非 zip 魔数走 libarchive 分支 → 格式错误归一为错误卡（不挂起、不崩）
+  await openFile(page, 'fake.zip');
+  await expect(page.locator('.vv-tab.active', { hasText: 'fake.zip' })).toBeVisible();
+  await expect(page.locator('.vv-error-card')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.vv-error-card')).toHaveCount(1);
+  await expect(page.locator('.vv-error-card .vv-error-detail')).toHaveText(/\S/, {
+    timeout: 15_000
+  });
+  await expect(page.locator('.vv-error-card .vv-error-detail')).toContainText('无法识别的压缩包格式');
+  await expect(page.locator('.vv-archive')).toHaveCount(0);
+
+  // 全程无未捕获页面错误（错误面由 dispatcher 错误卡承接，不冒泡逃逸）
+  expect(pageErrors).toEqual([]);
 });

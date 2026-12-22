@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,9 @@ import { menuConnectServer } from './tabbar-menu';
  * b-git-panel —— 右面板 Git 段：基础信息卡 + 三元切换器（Task 2，GIT-01..04）+
  * diff 视图 / 文件历史 log / 行级 blame hover（Task 3，GIT-05..08）+
  * 测绘差距新增锚（GIT-09..12：detached HEAD / blame 200 截断 / diff 截断上限 /
- * untracked 无 diff 提示态，场景文档 docs/e2e/git-panel.md §2.2）。
+ * untracked 无 diff 提示态，场景文档 docs/e2e/git-panel.md §2.2）+ GIT-13（worktree
+ * .git 文件形态保守负例）+ GIT-14（远端来源 Git 面板 × 服务端 watcher SSE changed
+ * 实时刷新，同 tab 无切换 clean→modified）。
  * spec：docs/superpowers/specs/2026-10-31-git-panel-design.md。
  *
  * 链路事实（源码锚，写作时已读）：
@@ -376,6 +378,57 @@ test('GIT-13 · 真实 worktree .git 文件形态（gitdir 指向主仓子树外
   const card = page.locator('.vv-git');
   await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(card.locator('.vv-git-row', { hasText: '分支' })).toContainText('main');
+});
+
+test('GIT-14 · 远端来源 Git 面板 × 服务端 watcher SSE changed 实时刷新（同 tab 无切换 clean→modified）', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  if (fixtureRoot === null) throw new Error('fixtureRoot 未初始化');
+  const crlfPath = join(fixtureRoot, 'repo1', 'crlf.txt');
+  const original = readFileSync(crlfPath);
+  let restored = false;
+  const restore = (): void => {
+    if (restored) return;
+    writeFileSync(crlfPath, original);
+    restored = true;
+  };
+  try {
+    // SSE 挂连响应须先于 connect 监听（connect 建 remote store → wireStoreWatch →
+    // EventSource /api/events；服务端在响应前已 subscribe，拿到响应即订阅在手）。
+    const sseReady = page.waitForResponse(
+      (res) => res.url().includes('/api/events') && res.status() === 200,
+      { timeout: 30_000 }
+    );
+    await connect(page);
+    await sseReady;
+
+    await openFile(page, 'repo1', 'crlf.txt');
+    await expect(page.locator('.vv-code-pre')).toBeVisible({ timeout: 30_000 });
+    const gitBtn = await waitGitButton(page);
+    await gitBtn.click();
+    const card = page.locator('.vv-git');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card.locator('.vv-git-dot-clean')).toBeVisible({ timeout: 30_000 });
+    await expect(card.locator('.vv-git-row', { hasText: '状态' })).toContainText('无改动');
+
+    const activeTab = page.locator('.vv-tab.active', { hasText: 'crlf.txt' });
+    await expect(activeTab).toBeVisible();
+    const tabsBefore = await page.locator('.vv-tab').count();
+
+    // Node 侧写入工作区文件（追加一行，保持 CRLF）→ 服务端 notify watcher 500ms
+    // debounce 广播 changed → remote store listener → refreshPaths rev++ → 同 tab
+    // 无切换重拉 GitSection 信息卡（rev 透传），状态行翻「已修改」。
+    writeFileSync(crlfPath, Buffer.concat([original, Buffer.from('git14 appended\r\n')]));
+    await expect(card.locator('.vv-git-dot-modified')).toBeVisible({ timeout: 30_000 });
+    await expect(card.locator('.vv-git-row', { hasText: '状态' })).toContainText('已修改');
+
+    // 刷新作用于同一 tab（无切换、不新增 tab）
+    await expect(activeTab).toBeVisible();
+    await expect(page.locator('.vv-tab')).toHaveCount(tabsBefore);
+  } finally {
+    restore();
+  }
 });
 
 /** 打开文件并激活 Git 段（T3 公共前缀：信息卡 ready 即 diff/log 数据链全通），
