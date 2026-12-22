@@ -236,6 +236,48 @@ async fn glob_filters_files() {
     assert_eq!(file_names(&hits), vec!["sub/b.rs".to_string()]);
 }
 
+/// C-F5 修复回归（2026-12-23 残余收口）：rg 单目录以 current_dir 进入（相对候选）
+/// 后，`-g` 的**路径 glob**（含 `/`）按根相对语义可用。缺陷态（目录以 canonical
+/// 绝对路径为目标）：globset 对绝对候选整体匹配 + 锚定前缀整树剪枝 → 含 `/` 的
+/// 包含 glob 恒空（basename glob 不受影响）。锚定（`pkg/*` 不吃 `deep/pkg/*`）、
+/// 双星全子树（`pkg/**` 只含根锚定的 pkg 子树）、首部双星跨深度三面各一断言。
+#[tokio::test]
+async fn glob_path_form_matches_root_relative() {
+    if !rg_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("pkg")).unwrap();
+    std::fs::create_dir_all(root.join("deep/pkg")).unwrap();
+    std::fs::write(root.join("pkg/a.txt"), "needle in pkg\n").unwrap();
+    std::fs::write(root.join("deep/pkg/b.txt"), "needle in deep pkg\n").unwrap();
+    let state = AppState::new(root.to_path_buf(), None, None, false, None);
+
+    // 锚定单星：`pkg/*` 只命中根下 pkg 的直接子级（deep/pkg 不吃——`*` 不跨段）
+    let (_, frames) = post_search(state.clone(), json!({ "pattern": "needle", "glob": "pkg/*" })).await;
+    assert_eq!(file_names(&match_frames(&frames)), vec!["pkg/a.txt".to_string()]);
+
+    // 双星全子树：`pkg/**` 根锚定的 pkg 子树（同样不含 deep/pkg——锚定语义）
+    let (_, frames) = post_search(state.clone(), json!({ "pattern": "needle", "glob": "pkg/**" })).await;
+    assert_eq!(file_names(&match_frames(&frames)), vec!["pkg/a.txt".to_string()]);
+
+    // 首部双星：`**/pkg/*` 命中任意深度的 pkg 直接子级（双文件、排序后比对）
+    let (_, frames) =
+        post_search(state.clone(), json!({ "pattern": "needle", "glob": "**/pkg/*" })).await;
+    let mut names = file_names(&match_frames(&frames));
+    names.sort();
+    assert_eq!(names, vec!["deep/pkg/b.txt".to_string(), "pkg/a.txt".to_string()]);
+
+    // 回归不破坏：basename glob 与无 glob 两形态照常
+    let (_, frames) = post_search(state.clone(), json!({ "pattern": "needle", "glob": "*.txt" })).await;
+    let mut names = file_names(&match_frames(&frames));
+    names.sort();
+    assert_eq!(names, vec!["deep/pkg/b.txt".to_string(), "pkg/a.txt".to_string()]);
+    let (_, frames) = post_search(state.clone(), json!({ "pattern": "needle" })).await;
+    assert_eq!(file_names(&match_frames(&frames)).len(), 2);
+}
+
 // ---------- path 限定与越界 ----------
 
 #[tokio::test]

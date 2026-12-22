@@ -376,9 +376,51 @@ pub async fn search(state: &CoreState, req: SearchRequest) -> Result<CoreRespons
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true); // 兜底：pump 任务整体被 drop 时也要杀掉子进程
-    // 根目录参数逐个追加（跨根 = 多目录单进程；rg/grep 对多目录语义一致）
-    for dir in &dirs {
-        command.arg(dir);
+    // 目录参数形态（C-F5 修复，2026-12-23 残余收口）：rg **单目录**（单根部署 /
+    // root 限定 / path 限定——现行部署与调用的主导形态）改为「current_dir 进入
+    // **所属根** + 目录以相对路径为目标」——rg 的候选与回显均为**根相对**：
+    // `glob` 含 `/` 的路径 glob（如 `sub/*`）按文档语义可用，且帧路径回显与缺陷
+    // 态逐字节一致（path 限定 'sub' 时旧形态回显绝对路径经 strip_root 剥前缀得
+    // 'sub/b.rs'，新形态直接回显 'sub/b.rs'——strip_root 对相对路径走回退分支
+    // 原样保留）。缺陷态（修复前）：目录以 canonical **绝对路径**为目标传入，
+    // rg 把 glob 对候选的**绝对路径**整体匹配（globset 剥模式前导 `/` 后与带
+    // `/` 的候选错位 + 锚定前缀让 walker 整树剪枝）→ 含 `/` 的包含 glob **恒空**
+    // （basename glob 不受影响——CMP-07 的 `*.txt` 一直正常）。多目录（跨根）
+    // 保留绝对目标形态：rg 多目录必须经目标传入，绝对候选下路径 glob 不可用是
+    // rg 既有边界（帧 root 归属依赖剥绝对前缀，改 current_dir 会破坏多根归属
+    // ——见 strip_root 回退分支），域文档 §2.3 注记该边界。
+    // grep 不参与此形态：`--include` 仅 basename、无路径 glob 语义，且 GNU grep
+    // 相对目标回显 `./` 前缀路径会改帧形状。
+    if engine == SearchEngine::Rg && dirs.len() == 1 {
+        let root_of_dir = match req.root {
+            Some(i) => state.roots.get(i).map(|r| r.canonical.clone()),
+            None => state.roots.first().map(|r| r.canonical.clone()),
+        };
+        let rel_to_root = root_of_dir.and_then(|root| {
+            dirs[0]
+                .strip_prefix(&root)
+                .ok()
+                .map(|rel| (root, rel.to_path_buf()))
+        });
+        match rel_to_root {
+            // path 限定 / 根限定：cwd = 所属根，目标 = 根相对路径；整根（rel 为
+            // 空）则无目标参数（rg 缺省搜 cwd）
+            Some((cwd, rel)) => {
+                command.current_dir(cwd);
+                if !rel.as_os_str().is_empty() {
+                    command.arg(rel);
+                }
+            }
+            // 相对化失败（dir 不在任何已登记根下——异常盘面）：回退绝对目标形态
+            None => {
+                command.arg(&dirs[0]);
+            }
+        }
+    } else {
+        // 根目录参数逐个追加（跨根 = 多目录单进程；rg/grep 对多目录语义一致）
+        for dir in &dirs {
+            command.arg(dir);
+        }
     }
     let mut child = match command.spawn() {
         Ok(c) => c,
