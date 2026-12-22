@@ -39,6 +39,17 @@
 | UFB-05 | docx 落版式还原（`.docx-wrapper`）；打开方式列出两个可区分的 Word 渲染器并可切简化视图 | chromium |
 | UFB-05b | xlsx 默认电子表格（`.excel-wrapper`），可切「Excel 表格（简化视图）」SheetJS 面 | chromium |
 | UFB-06 | 设置「打开方式」列出 csv/docx/pptx/xls/xlsm/xlsx；改 .docx 默认即生效、单标签手选优先、改回内置默认恢复 | chromium |
+| UFB-06/csv | 非 Office 扩展名（csv）默认渲染器：改「代码」即生效（csv 落 code 视图非电子表格桥）→ `vviewer:settings.rendererDefaults.csv` 落盘 → reload 后设置回显仍「代码」且重开 csv 仍 code 视图 → 改回内置默认后重开 csv 不再落 code 视图（电子表格桥接管，FO-08 同语义） | chromium |
+
+**登记（S-G5 残余，2026-12-22 残余收口批）**：spec §6.2 S-G5 行「默认渲染器偏好扩到非
+Office 扩展名（如 md/图片/hex）并持久」中 md/图片/hex 三例**不可自动化锚定为产品现状**——
+注册表对这三类扩展名无 `altExtensions` 候选声明（`packages/vviewer-render-*` 各渲染器仅
+docx/pptx/xlsx/xlsm/xls/csv 有候选），「打开方式」节行集由注册表派生（`rendererDefaults.ts`
+multiRendererFormats：有所有者**且**有候选才成行），且 `registry.byExtension` 对无候选扩展名
+**不应用偏好**（登记语义：未知扩展名走探测链，偏好无生效面）——故 md/图片/hex 的「默认渲染器」
+产品面不存在，UFB-06/csv 以 csv（唯一非 Office 多渲染器行）锚定「非 Office 扩展名默认渲染器
+生效 + 持久」机制面。md/图片/hex 级默认需先扩注册表候选声明（产品面扩展，非补锚范畴），
+触发条件：任一渲染器为 md/图片/hex 声明 `altExtensions` 候选时，本登记转为补锚任务。
 | UFB-07a | 800px：左栏抽屉化、右栏折叠钮可见可用（折叠→右竖条展开） | chromium（自设视口） |
 | UFB-07b | 桌面折叠右栏后缩窄到 800px：右栏保持折叠 | chromium（自设视口） |
 | UFB-07c | ≤600px 右抽屉形态（无折叠钮、ℹ 在）；桌面双折叠钮在 | chromium（自设视口） |

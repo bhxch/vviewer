@@ -10,6 +10,9 @@ import { openDirBytes, openFile, openRightIfNarrow, waitAppMounted } from './hel
  *   shift_jis，编码行显示 + 解码无乱码；
  * - ENC-02 UTF-32LE BOM（FF FE 00 00 为 FF FE 的前缀包含，Task 7 前置判）→
  *   编码行 utf-32le + 定长解码内容正确。
+ * - ENC-06 跨渲染器编码展示（S-G6 补锚，2026-12-22 残余收口批）：同一 GB18030 /
+ *   UTF-16LE BOM 文件在 code/markdown/hex 三渲染器的编码面（code·markdown getMeta
+ *   同帧保持精判编码；hex 无 getMeta 编码行收敛为不显示、不误报）。
  *
  * 校准事实（简报锚的实测修正，2026-10-28，Task 8 probe 佐证）：
  * ① ENC-01 fixture 换真 cp932 样本——简报原样本（ASCII 头 + あ×40 的 0x82 0x60）
@@ -57,6 +60,25 @@ async function openAndAssert(page: Page, name: string, bytes: Uint8Array, encodi
   await openRightIfNarrow(page);
   await expect(page.locator('.meta-panel')).toContainText(encoding, { timeout: 20_000 });
   await expect(page.locator('.vv-code-pre')).toContainText(content, { timeout: 20_000 });
+}
+
+/**
+ * 右抽屉关闭（状态驱动终态判定）：transform 读数在 software rendering 下会被主线程
+ * 忙等（编码精判/渲染）冻结在过渡中间值——ensureRightDrawer 的 transform 口径会把
+ * 「正在开」误读成「已关」而 no-op，随后 backdrop 拦截后续树行点击（本轮门禁实证）。
+ * backdrop 随 drawers 状态翻转即消失（非 transform 驱动），是唯一可靠终态信号。
+ */
+async function closeRightDrawer(page: Page): Promise<void> {
+  const hasBackdrop = await page.evaluate(
+    () => document.querySelectorAll('.vv-drawer-backdrop').length > 0
+  );
+  if (!hasBackdrop) return;
+  await page.locator('.vv-right-toggle').click();
+  await expect
+    .poll(() => page.evaluate(() => document.querySelectorAll('.vv-drawer-backdrop').length), {
+      timeout: 5_000
+    })
+    .toBe(0);
 }
 
 test.describe('编码探测升级（ENC）', () => {
@@ -110,5 +132,81 @@ test.describe('编码探测升级（ENC）', () => {
     await expect(page.locator('.vv-search-input')).toBeFocused();
     await page.keyboard.insertText('编码');
     await expect(page.locator('.vv-search-count')).toHaveText('1/1', { timeout: 10_000 });
+  });
+
+  // S-G6 补锚（2026-12-22 残余收口批）：跨渲染器编码展示——同一非 UTF-8 文件在
+  // code / markdown / hex 三渲染器下的编码面。dispatcher 渲染前精判单源（三渲染器
+  // 共用同一 det.encoding），code 与 markdown 实例 getMeta 上行编码（状态栏「编码:」
+  // 段 + MetaPanel 编码行同帧一致）；hex 实例无 getMeta → readInstanceMeta 单次读取
+  // 走「无 meta」支路（metaLabel ''、编码行收敛为不显示）——不误报 utf-8 是本锚的
+  // 负断言对象（MetaPanel.svelte 编码行仅 fileMeta.encoding 在场才渲染）。
+  test('ENC-06 跨渲染器编码展示：同一 GB18030 / UTF-16LE BOM 文件在 code/markdown/hex 的编码面一致', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    await waitAppMounted(page);
+
+    // GB18030 件（「中文测试 gb」：GB2312 双字节 + ASCII；无 BOM 非 UTF-8 → 精判
+    // gb18030，ENC-01 同款判定链）与 UTF-16LE BOM 件（BOM 直判，decodeText 剥 BOM）
+    const gb = new Uint8Array([
+      0xd6, 0xd0, 0xce, 0xc4, 0xb2, 0xe2, 0xca, 0xd4, 0x20, 0x67, 0x62, 0x0a
+    ]);
+    const utf16le = (() => {
+      const body = 'u16 cross\n';
+      const b = new Uint8Array(2 + body.length * 2);
+      b[0] = 0xff;
+      b[1] = 0xfe;
+      for (let i = 0; i < body.length; i++) {
+        b[2 + i * 2] = body.charCodeAt(i) & 0xff;
+        b[3 + i * 2] = body.charCodeAt(i) >> 8;
+      }
+      return b;
+    })();
+    await openDirBytes(page, 'enc6a', 'cross-gb.txt', gb);
+    await openDirBytes(page, 'enc6b', 'cross-u16.txt', utf16le);
+
+    // ── GB18030 件：code → markdown → hex ──
+    await openFile(page, 'cross-gb.txt');
+    await openRightIfNarrow(page);
+    await expect(page.locator('.meta-panel')).toContainText('gb18030', { timeout: 20_000 });
+    await expect(page.locator('.vv-code-pre')).toContainText('中文测试', { timeout: 20_000 });
+    await expect(page.locator('.vv-statusbar')).toContainText('编码: gb18030');
+
+    // markdown override：同一精判编码随实例 getMeta 保持，正文按 gb18030 解码无乱码
+    await page.locator('.meta-openwith').selectOption('markdown');
+    await expect(page.locator('.vv-markdown')).toContainText('中文测试', { timeout: 20_000 });
+    await expect(page.locator('.meta-panel')).toContainText('gb18030', { timeout: 20_000 });
+    await expect(page.locator('.vv-statusbar')).toContainText('编码: gb18030');
+    await expect(page.locator('.meta-openwith-manual')).toHaveCount(1); //（手动）徽标
+
+    // hex override：字节面渲染；编码行随 getMeta 缺席收敛为不显示（不误报 utf-8/
+    // gb18030），状态栏元数据段同样退场
+    await page.locator('.meta-openwith').selectOption('hex');
+    await expect(page.locator('.vv-hex')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.meta-panel .meta-row', { hasText: '编码' })).toHaveCount(0);
+    await expect(page.locator('.meta-panel')).not.toContainText('utf-8');
+    await expect(page.locator('.vv-statusbar')).not.toContainText('编码: gb18030');
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+    // ── UTF-16LE BOM 件：code → markdown → hex（BOM 直判跨渲染器同链）──
+    // mobile 右抽屉先收（backdrop 会拦截树行点击——UFB/ENC 抽屉适配惯例）
+    await closeRightDrawer(page);
+    await openFile(page, 'cross-u16.txt');
+    await openRightIfNarrow(page);
+    await expect(page.locator('.meta-panel')).toContainText('utf-16le', { timeout: 20_000 });
+    await expect(page.locator('.vv-code-pre')).toContainText('u16 cross', { timeout: 20_000 });
+    await expect(page.locator('.vv-statusbar')).toContainText('编码: utf-16le');
+
+    await page.locator('.meta-openwith').selectOption('markdown');
+    await expect(page.locator('.vv-markdown')).toContainText('u16 cross', { timeout: 20_000 });
+    await expect(page.locator('.meta-panel')).toContainText('utf-16le', { timeout: 20_000 });
+    await expect(page.locator('.vv-statusbar')).toContainText('编码: utf-16le');
+
+    await page.locator('.meta-openwith').selectOption('hex');
+    await expect(page.locator('.vv-hex')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.meta-panel .meta-row', { hasText: '编码' })).toHaveCount(0);
+    await expect(page.locator('.meta-panel')).not.toContainText('utf-16le');
+    await expect(page.locator('.vv-statusbar')).not.toContainText('编码: utf-16le');
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
   });
 });

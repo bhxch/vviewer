@@ -23,6 +23,7 @@
 | ENC-03 | `b-encoding-detect.spec.ts:78` | UTF-16BE BOM（FE FF）+ `'AB'`（00 41 00 42）经目录注入打开 → `.meta-panel` 编码行 `utf-16be`、`.vv-code-pre` 正文 `AB`（TextDecoder 剥 BOM 无 U+FEFF 残留） |
 | ENC-04 | `b-encoding-detect.spec.ts:86` | UTF-32BE BOM（00 00 FE FF）+ `'AB'` 定长码元 → 编码行 `utf-32be`、正文 `AB`（消费侧显式剥 BOM，对齐 TextDecoder 语义） |
 | ENC-05 | `b-encoding-detect.spec.ts:94` | UTF-8 BOM（EF BB BF）+ `'编码测试\n'` → 编码行 `utf-8`；首行 `.vv-code-body` 恰 `编码测试`、首字符码点 ≠ U+FEFF 且 = `'编'.codePointAt(0)`；`/` 文件内搜索 `编码` 计数 `1/1` |
+| ENC-06 | `b-encoding-detect.spec.ts`（S-G6 补锚，2026-12-22 残余收口批） | 同一 GB18030 件与同一 UTF-16LE BOM 件各在 code / markdown（`.meta-openwith` override）/ hex 三渲染器下读编码面 | code·markdown：dispatcher 渲染前精判单源（三渲染器共用同一 det.encoding），状态栏「编码:」段与 `.meta-panel` 编码行同帧一致（gb18030 / utf-16le）、markdown 正文按该编码解码无乱码、（手动）徽标在场；hex：实例无 getMeta → 编码行收敛为**不显示**（`MetaPanel` 编码行仅 `fileMeta.encoding` 在场才渲染）、状态栏元数据段退场——**不误报** utf-8/原编码是本锚负断言对象；全程零错误卡 |
 
 ### 2.2 新增面（测绘差距锚，编号接续 OWM）
 

@@ -33,7 +33,7 @@
 
 | 域 | 文档 | 场景编号 | 来源 spec |
 | --- | --- | --- | --- |
-| 渲染器自选与内容探测（更多渲染器/签名改派/编码精判） | [renderer-picker-signature-encoding.md](renderer-picker-signature-encoding.md) | OWM-01~07、SIG-01~04、ENC-01~05（ENC-03~05 续编） | 2026-10-28-renderer-picker-signature-encoding-design.md |
+| 渲染器自选与内容探测（更多渲染器/签名改派/编码精判） | [renderer-picker-signature-encoding.md](renderer-picker-signature-encoding.md) | OWM-01~07、SIG-01~04、ENC-01~06（ENC-03~06 续编） | 2026-10-28-renderer-picker-signature-encoding-design.md |
 | 侧栏多根与壳层动作（源头行/空态引导/徽标消歧） | [sidebar-shell-actions.md](sidebar-shell-actions.md) | SRC-01~08（FTSRC-01~04 既有域另收） | 2026-10-31-sidebar-roots-design.md |
 | 图标主题与 Open VSX 通道 | [icon-themes-openvsx.md](icon-themes-openvsx.md) | ICON-01~10、OVX-01~11（OVX-05 迁移 helper 下发；OVX-06~11 真实插件） | 2026-10-31-icon-themes-design.md + 2026-12-21-e2e-real-resource-coverage-design.md |
 | 代码大纲与右面板切换 | [code-outline-panel-switch.md](code-outline-panel-switch.md) | OUT-01~10 | 2026-10-31-code-outline-panel-switch-design.md |
@@ -47,7 +47,7 @@
 | 图表文件渲染器 29 型铺开（本地/npm/wasm/CDN/kroki/官方各档 + 大小门/单跳失败文案/sanitize） | [diagram-file-renderers.md](diagram-file-renderers.md) | DIA-LOCAL-01、DIA-KROKI-01~02、DIA-C4-01、DIA-CDN-01、DIA-SIZE-01、DIA-SRC-01、DIA-SAN-01、DIA-SERVER-01、DIA-OFFICIAL-01（10 场景编号 → 35 个 test） | 2026-11-04-file-viewer-integration-design.md §5.1/§5.2 + 计划 1（fv-plan1-hygiene-diagram-file） |
 | 扩展名绑定与抢占秩序（绑定清单一致性/签名改派绕行/探测链尾兜底/补空位扩展名/嵌套归档深度门） | [extension-bindings.md](extension-bindings.md) | BND-01~10（10） | 2026-11-04-file-viewer-integration-design.md §4（批次一卫生批）+ 计划 1（fv-plan1-hygiene-diagram-file） |
 | 路径规范化与穿越防御（bridge sibling 解析/markdown 相对图越界拒绝/嵌套附件名合成/归档条目穿越面） | [path-normalization.md](path-normalization.md) | PAT-01~09（9） | 残余 A4（2026-11-07 残余清理批一，commit 9471efd）+ 本轮测绘 PAT 域缺口清单 |
-| 用户反馈八项验收（代码自动换行/手机 PDF 适宽/pptx·docx 默认渲染器/旧浏览器 PDF/默认渲染器设置/平板段右栏折叠/图片拖动平移） | [user-feedback-2026-11-09.md](user-feedback-2026-11-09.md) | UFB-01a~e、UFB-02a~c、UFB-03a~b、UFB-04、UFB-04b、UFB-05、UFB-05b、UFB-06、UFB-07a~c、UFB-08a~d（22） | 2026-11-09 用户反馈（无 spec，根因与修复对照见文档 §2） |
+| 用户反馈八项验收（代码自动换行/手机 PDF 适宽/pptx·docx 默认渲染器/旧浏览器 PDF/默认渲染器设置/平板段右栏折叠/图片拖动平移） | [user-feedback-2026-11-09.md](user-feedback-2026-11-09.md) | UFB-01a~e、UFB-02a~c、UFB-03a~b、UFB-04、UFB-04b、UFB-05、UFB-05b、UFB-06、UFB-06/csv、UFB-07a~c、UFB-08a~d（23） | 2026-11-09 用户反馈（无 spec，根因与修复对照见文档 §2） |
 | Git 远端直连 store 与凭据库（GitHub/GitLab 直连：截断防线四处、prefix 下钻与回补、raw→blobs 兜底、分页退化、凭据三级匹配与轮换/删除生命周期、响应形态异常四缝） | [git-direct-stores.md](git-direct-stores.md) | GITX-01~31、GITX-32~42、GITX-45~48（46 编号；GITX-48 直连来源 Git 面板三态 = S-E4 补锚 2026-12-22） | 2026-11-19-e2e-strengthening.md §3.1 |
 | CDN 档位预设与校验面（unpkg/cn 预设档 URL 形态、切档生效时机、版本解析信息面与缓存、engines/foreign/多基输入校验、脏 localStorage 归位、非法 custom 值回落缺省 base） | [cdn-profiles-ext.md](cdn-profiles-ext.md) | CDPX-01~13、CDPX-14~19（19 编号） | 2026-11-19-e2e-strengthening.md §3.2 + 2026-11-12-cdn-packages-and-presets-design.md §3.2 |
 | grammar 资产分层链的多基合并与跳层（同源层与 CDN 层 first-wins 成对计数、中间层跳层后续层、三基合并、串行到达序） | [grammar-multi-base.md](grammar-multi-base.md) | GRF-09~12（4，续 GRF- 段） | 2026-11-19-e2e-strengthening.md §3.3 |

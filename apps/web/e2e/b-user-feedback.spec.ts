@@ -25,7 +25,9 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  * - UFB-05 docx 默认版式还原：落 docx-preview 系 .docx-wrapper，打开方式列出两个可区分
  *   的 Word 渲染器并可切到简化视图。
  * - UFB-06 默认渲染器设置：「打开方式」节列出多渲染器格式；改 .docx 默认后新打开即生效、
- *   改回即恢复；单标签手选优先于设置。
+ *   改回即恢复；单标签手选优先于设置。UFB-06/csv（S-G5 补锚，2026-12-22 残余收口批）：
+ *   非 Office 扩展名（csv）默认渲染器生效/持久/改回恢复；md/图片/hex 无候选渲染器
+ *   不成行为登记语义残余（域文档 §3 注记）。
  * - UFB-07 平板宽度段（601–900px）右栏折叠钮可见可用、折叠持久态在该段生效；≤600px
  *   与桌面维持原形态。
  * - UFB-08 图片拖动平移：鼠标拖动改 scrollLeft/Top、滚轮放大后可拖、触屏单指平移与双指
@@ -575,6 +577,61 @@ test.describe('UFB-05/06 docx 默认版式还原与默认渲染器设置', () =>
     await tabNamed(page, 'sample.docx').locator('.vv-tab-close').click();
     await openFile(page, 'sample.docx');
     await expect(host.locator('.docx-wrapper')).toBeVisible({ timeout: 60_000 });
+  });
+
+  // S-G5 补锚（2026-12-22 残余收口批）：默认渲染器偏好扩到非 Office 扩展名——csv
+  // 行（注册表派生：owner foreign-spreadsheet + code altExtensions 候选）改默认为
+  // 「代码」即生效、localStorage 落盘、跨刷新持久、改回内置默认恢复。md/图片/hex
+  // 无候选渲染器（注册表无 altExtensions 声明 → 不成行、byExtension 对无候选扩展名
+  // 不应用偏好）为登记的产品语义残余，见域文档 §3 UFB-06 注记。
+  test('UFB-06/csv 非 Office 扩展名默认渲染器：csv 改「代码」即生效、跨刷新持久、改回恢复', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    await waitAppMounted(page);
+    const csvBytes = new Uint8Array(new TextEncoder().encode('a,b\n1,2\n'));
+
+    // ① 改 .csv 默认渲染器 → 「代码」（按值选，label 随 locale 面变化不稳）
+    await openSettings(page);
+    await gotoGroup(page, '打开方式');
+    const csvSelect = page.getByRole('combobox', { name: '.csv 默认渲染器' });
+    await expect(csvSelect).toBeVisible();
+    await csvSelect.selectOption('code');
+    await applySettings(page);
+    await closeSettings(page);
+    expect(
+      await page.evaluate(
+        () => JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}').rendererDefaults?.csv
+      )
+    ).toBe('code');
+
+    // ② 即生效：打开 csv 落 code 视图（非默认电子表格桥）。各腿文件名唯一——reload
+    //    后 localfiles 文件 tab 落占位恢复（TAX-08 口径），同名重开会 strict violation
+    await openNamed(page, 'ufb6c', 'data-a.csv', csvBytes);
+    await expect(page.locator('.vv-code-pre')).toContainText('1,2', { timeout: 20_000 });
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+    // ③ 跨刷新持久：设置回显仍「代码」；重开 csv 仍 code 视图（本地注入源 reload
+    //    即失，重注入同形文件）
+    await page.reload();
+    await waitAppMounted(page);
+    await openSettings(page);
+    await gotoGroup(page, '打开方式');
+    await expect(csvSelect).toHaveValue('code');
+    await closeSettings(page);
+    await openNamed(page, 'ufb6d', 'data-b.csv', csvBytes);
+    await expect(page.locator('.vv-code-pre')).toContainText('1,2', { timeout: 20_000 });
+
+    // ④ 改回内置默认：重开 csv 不再落 code 视图（默认电子表格桥接渲染器接管——
+    //    FO-08 既有锚；CDN 资产不可达时为错误卡，两形态均非 code 视图）
+    await openSettings(page);
+    await gotoGroup(page, '打开方式');
+    await csvSelect.selectOption('');
+    await applySettings(page);
+    await closeSettings(page);
+    await openNamed(page, 'ufb6e', 'data-c.csv', csvBytes);
+    await expect(page.locator('.vv-code-pre')).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
   });
 });
 
