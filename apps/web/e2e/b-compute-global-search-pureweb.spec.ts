@@ -22,6 +22,10 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  *   设置中心加入 node_modules 与 *.log 后三入口一致——文件树隐藏（目录整棵子树）、
  *   QuickOpen 不列、本地全局搜索无命中（三者共用 excludeMatch 单一事实源）；正向
  *   基线先行（排除前三入口全部命中），取消排除恢复、reload 后排除持久
+ * - CMP-16（D6/C-F7 挂载根降级横幅，2026-12-22 残余收口 spec §6.1）：s3 直连挂载根
+ *   （IndexedDB 记录 + 快照恢复链）参与全局搜索——「该根不可服务端搜索」横幅
+ *   （search.mountDegradedHint）zh/en 目录值逐字节、零远端 /api/ 请求（挂载根
+ *   不白发注定失败的远端搜索）、本地补扫仍出命中、无错误卡
  */
 
 /** 页内构造 File（带 webkitRelativePath）经 __vvOpenDirImpl 注入（同 b-app-shell-sources 通道） */
@@ -71,6 +75,122 @@ async function removeExclusions(page: Page, patterns: string[]): Promise<void> {
   }
   await applySettings(page);
   await closeSettings(page);
+}
+
+// ---------- CMP-16 挂载根装置（自备副本——spec 间不得互相 import） ----------
+
+/** 直连挂载跨源 mock 的 CORS 响应头（SigV4 带 authorization/x-amz-* 头 → 预检放行；
+ * b-mounts-direct-stores CORS_HEADERS 的最小自备副本）。 */
+const M_CORS: Record<string, string> = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization,content-type,x-amz-content-sha256,x-amz-date',
+  'access-control-allow-methods': 'GET,OPTIONS'
+};
+
+/** FNV-1a hash8（core singleFile.ts 同算法镜像——b-mounts-manager MM-08 同款）：
+ * s3direct storeId = 记录 id（身份串不含凭据与 label），快照 storeId 须与直连工厂
+ * 精确闭环（身份串 ['s3', endpoint, bucket, prefix, pathStyle 形态].join('\u{1f}')）。 */
+function hash8(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * S3 直连挂载 mock（ListObjectsV2 + 对象 GET；按端口匹配——MMX mockS3 的前缀感知
+ * 最小自备副本）。list 响应按 prefix 参数从 files 派生（delimiter=/ 语义：顶层
+ * key 进 Contents、子目录进 CommonPrefixes——嵌套 key 会被直连 store 越层防御丢弃）；
+ * 对象 GET 按 pathname 尾段分发；未命中兜底 404（防读错 key 拿空串的静默假绿）。
+ * listUrls/getUrls 采集供「本地补扫确实触达 mock」正向证明（零 /api/ 断言的防空转）。
+ */
+async function mockDirectS3(
+  page: Page,
+  port: string,
+  files: Record<string, string>,
+  listUrls: string[],
+  getUrls: string[]
+): Promise<void> {
+  await page.route(
+    (url) => url.port === port,
+    (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') {
+        return void route.fulfill({ status: 200, headers: M_CORS, body: '' });
+      }
+      const u = new URL(req.url());
+      if (req.method() === 'GET' && u.search.includes('list-type=2')) {
+        listUrls.push(req.url());
+        const prefix = u.searchParams.get('prefix') ?? '';
+        const contents: string[] = [];
+        const prefixes: string[] = [];
+        for (const key of Object.keys(files).sort()) {
+          if (!key.startsWith(prefix)) continue;
+          const rest = key.slice(prefix.length);
+          const slash = rest.indexOf('/');
+          if (slash === -1) {
+            contents.push(`<Contents><Key>${key}</Key><Size>${files[key]!.length}</Size></Contents>`);
+          } else {
+            prefixes.push(`<CommonPrefixes><Prefix>${prefix}${rest.slice(0, slash + 1)}</Prefix></CommonPrefixes>`);
+          }
+        }
+        const body =
+          `<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>` +
+          `${contents.join('')}${prefixes.join('')}</ListBucketResult>`;
+        return void route.fulfill({
+          status: 200,
+          headers: { ...M_CORS, 'content-type': 'application/xml' },
+          body
+        });
+      }
+      getUrls.push(req.url());
+      const path = u.pathname;
+      for (const [key, body] of Object.entries(files)) {
+        if (path.endsWith(`/${key}`)) {
+          return void route.fulfill({ status: 200, headers: M_CORS, body });
+        }
+      }
+      return void route.fulfill({ status: 404, headers: M_CORS, body: 'not found' });
+    }
+  );
+}
+
+/**
+ * IndexedDB 直写直连挂载记录 + workspace 快照（b-mounts-manager MM-08 恢复链装置
+ * 的最小自备副本）：reload 后 AppShell 按 storeId 查记录重建直连 store，目录 tab
+ * （path===''）使来源进入 FileTree/全局搜索 sources。onupgradeneeded 五 store 幂等
+ * 补建（免版本 open——产品建库是异步的，evaluate 先到时防空库 NotFoundError）。
+ */
+async function seedDirectMountWorkspace(
+  page: Page,
+  rec: Record<string, unknown>,
+  snap: Record<string, unknown>
+): Promise<void> {
+  await page.evaluate(async ({ rec, snap }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('vviewer');
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        for (const s of ['kv', 'themes', 'fonts', 'mounts', 'iconThemes']) {
+          if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const put = (store: string, value: unknown, key: string): Promise<void> =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).put(value, key);
+        tx.oncomplete = () => resolve(undefined);
+        tx.onerror = () => reject(tx.error);
+      });
+    await put('mounts', rec, (rec as { id: string }).id);
+    await put('kv', snap, 'workspaces');
+    db.close();
+  }, { rec, snap });
 }
 
 test('CMP-10：本地文件夹搜索按文件分组，>2MB 与二进制文件被过滤不进搜索（全程零 /api/ 请求）', async ({
@@ -300,4 +420,125 @@ test('CMP-14：excludedPatterns 三入口一致——树隐藏/QuickOpen 不列/
   await openGlobalSearch(page, 'needle');
   await expect(status).toContainText('3 个命中', { timeout: 30_000 });
   await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(3);
+});
+
+test('CMP-16：挂载根全局搜索降级横幅（C-F7）——s3 直连挂载根零远端请求、本地补扫命中、zh/en 目录值', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  const apiRequests: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/api/')) apiRequests.push(r.url());
+  });
+
+  // 夹具：s3 直连挂载桶，根 + 子目录各一文件、共 3 行含专属关键词（子目录腿证明
+  // 本地补扫确实递归了挂载根而非只扫顶层）。Size 由 mock 按实体字节数派生（ASCII
+  // 逐字节等长——size 谎报会把读窗截在窗外，MM-06 截断实证同款纪律）。
+  const mFiles: Record<string, string> = {
+    'mroot-a.txt': 'mrootneedle alpha\nmrootneedle gamma\n',
+    'sub/mroot-b.txt': 'filler line\nmrootneedle beta\n'
+  };
+  const listUrls: string[] = [];
+  const getUrls: string[] = [];
+  await mockDirectS3(page, '9161', mFiles, listUrls, getUrls);
+
+  // 直连挂载记录 + workspace 快照（storeId = core s3DirectStoreId 同公式闭环）；
+  // reload 走 MM-08 同款恢复链：AppShell 按记录重建直连 store，目录 tab 使来源入
+  // 全局搜索 sources（s3direct: 前缀 → isMountRootStoreId 恒挂载根）
+  const recId = `s3direct:${hash8(['s3', 'http://127.0.0.1:9161', 'bkt', '', 'path'].join('\u{1f}'))}`;
+  await page.goto('/');
+  await expect(page.locator('.vv-tabbar')).toBeVisible();
+  await seedDirectMountWorkspace(
+    page,
+    {
+      id: recId,
+      kind: 'direct',
+      backend: 's3',
+      label: 'cgm挂载桶',
+      endpoint: 'http://127.0.0.1:9161',
+      bucket: 'bkt',
+      prefix: '',
+      username: 'AK',
+      secret: 'SK',
+      createdAt: 1700000000000
+    },
+    {
+      activeId: 'w1',
+      workspaces: [
+        {
+          id: 'w1',
+          name: '默认',
+          createdAt: 1700000000000,
+          sources: [{ kind: 'direct', storeId: recId, storeLabel: 'cgm挂载桶' }],
+          tabs: [
+            {
+              id: 't1',
+              storeId: recId,
+              storeLabel: 'cgm挂载桶',
+              path: '',
+              name: 'cgm挂载桶',
+              kind: 'rename-only',
+              scrollTop: 0,
+              active: false
+            }
+          ],
+          activeTabId: 't1'
+        }
+      ]
+    }
+  );
+  await page.reload();
+
+  // ① zh 腿（默认 locale）：恢复链就绪（树行在列）→ 挂载根搜索
+  await expect(page.locator('.vv-tree-row', { hasText: 'mroot-a.txt' })).toBeVisible({ timeout: 20_000 });
+  await openGlobalSearch(page, 'mrootneedle');
+  const status = page.locator('.vv-gsearch-status');
+  await expect(status).toContainText('3 个命中', { timeout: 30_000 });
+
+  // ② 降级横幅：search.mountDegradedHint zh 目录值逐字节。本场景无截断（不触发
+  //    serverSearchHint）、无 501 降级（degraded）、无服务端引擎徽标（未连接）——
+  //    提示条唯一 → toHaveCount(1) 钉死断言的不是混入的其它 hint
+  const hint = page.locator('.vv-gsearch-hint');
+  await expect(hint).toHaveCount(1);
+  await expect(hint).toHaveText('该根不可服务端搜索，已切换浏览器内搜索');
+
+  // ③ 本地补扫命中仍出结果：两文件分组（根文件 + 子目录文件）
+  const groups = page.locator('.vv-gsearch-file-path');
+  await expect(groups).toHaveCount(2);
+  await expect(groups.filter({ hasText: 'mroot-a.txt' })).toHaveCount(1);
+  await expect(groups.filter({ hasText: 'sub/mroot-b.txt' })).toHaveCount(1);
+  // 本地扫描确实触达 mock（根列表 + 子目录列表 ≥2 次、对象 GET 在场）——
+  // 「零远端请求」的正向对照：不是「零扫描」的恒真假绿
+  expect(listUrls.length).toBeGreaterThanOrEqual(2);
+  expect(getUrls.some((u) => u.endsWith('/mroot-a.txt'))).toBe(true);
+
+  // ④ 无错误卡 + 全程零 /api/ 请求（挂载根不白发注定失败的远端搜索——
+  //    runGlobalSearch 对挂载根来源不进远端成员、走浏览器内本地扫描）
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  expect(apiRequests).toEqual([]);
+  await page.keyboard.press('Escape');
+
+  // ⑤ en 腿：locale 切 en（settings localStorage 落盘——与设置中心 applySettings
+  //    同键同形）→ reload 复用同一 IndexedDB 记录/快照走恢复链（MM-08 同款）；
+  //    html[lang]=en 前置防「en 断言实际跑在 zh 下」的恒红假象
+  await page.evaluate(() => {
+    const raw = localStorage.getItem('vviewer:settings');
+    const s: Record<string, unknown> = raw === null ? {} : (JSON.parse(raw) as Record<string, unknown>);
+    s.locale = 'en';
+    localStorage.setItem('vviewer:settings', JSON.stringify(s));
+  });
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('.vv-tree-row', { hasText: 'mroot-a.txt' })).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.press('Control+Shift+F');
+  await expect(page.locator('.vv-gsearch')).toBeVisible();
+  await page.locator('.vv-gsearch-input').fill('mrootneedle');
+  await expect(status).toContainText('3 matches', { timeout: 30_000 });
+  await expect(page.locator('.vv-gsearch-hint')).toHaveCount(1);
+  await expect(page.locator('.vv-gsearch-hint')).toHaveText(
+    'This root cannot be searched server-side; switched to in-browser search'
+  );
+  await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(2);
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  expect(apiRequests).toEqual([]);
 });

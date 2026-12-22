@@ -22,10 +22,11 @@
   - BUG-22（low）——auto 策略执行位置指示不符期望路由，对应 CMP-03。
 
 - **2026-12-11 补测批续编（CMP-13）**：错误码化批（design 2026-11-28 L1-M22/M23）后 `errors.search.invalid-regex` 码的**面板译文面**此前 e2e 零覆盖——本域补 CMP-13（纯前端通道，非法正则 → 状态行上屏 zh 译文「无效正则表达式: [」逐字节）。链路事实与判据来源见 §2.1；本域场景数由 12 增至 13（`docs/e2e/README.md` §2.1 索引表随收口批统一同步）。
+- **2026-12-23 残余收口批续编（CMP-16）**：挂载根降级横幅（coverage-matrix §4.2 gap **C-F7**）此前零 UI e2e——产品已有 `search.mountDegradedHint` 降级提示（目录挂载 spec §3：挂载根无服务端搜索面，`runGlobalSearch` 对挂载根来源不白发远端 `/api/search`、走浏览器内本地补扫，`globalSearch.test.ts` 单测承载裁决面），本批补 CMP-16 黑盒锚（s3 直连挂载根参与全局搜索：横幅 zh/en 目录值逐字节、零远端请求、本地补扫命中、无错误卡）。本域场景数由 15 增至 16（`docs/e2e/README.md` §2.1 索引表同步）。
 
 ## 2. 场景清单表
 
-编号沿用报告测试点编号 CMP-01~12；**CMP-13 为续编点**（2026-12-11 补测批新增——报告未单列测试点，取自错误码化批的 `errors.search.invalid-regex` 码上行面；编号续用 CMP- 段下一空号，CMP-12 已被 `e2e-server/b-compute-global-search-server.spec.ts` 的「取消与重发」占用，跨 spec 文件重号违反 `tools/e2e-scenario-id-guard.mjs`）。**CMP-14/15 为续编点**（2026-12-23 D5/C-F10 排除三入口统一，2026-12-22 残余收口 spec §6.1——CMP-14 在 `e2e/b-compute-global-search-pureweb.spec.ts`（纯前端三入口）、CMP-15 在 `e2e-server/b-compute-global-search-server.spec.ts`（API + 远程 UI），两号分属两 spec 文件不触发跨文件重号）。
+编号沿用报告测试点编号 CMP-01~12；**CMP-13 为续编点**（2026-12-11 补测批新增——报告未单列测试点，取自错误码化批的 `errors.search.invalid-regex` 码上行面；编号续用 CMP- 段下一空号，CMP-12 已被 `e2e-server/b-compute-global-search-server.spec.ts` 的「取消与重发」占用，跨 spec 文件重号违反 `tools/e2e-scenario-id-guard.mjs`）。**CMP-14/15 为续编点**（2026-12-23 D5/C-F10 排除三入口统一，2026-12-22 残余收口 spec §6.1——CMP-14 在 `e2e/b-compute-global-search-pureweb.spec.ts`（纯前端三入口）、CMP-15 在 `e2e-server/b-compute-global-search-server.spec.ts`（API + 远程 UI），两号分属两 spec 文件不触发跨文件重号）。**CMP-16 为续编点**（2026-12-23 残余收口批 D6/C-F7——挂载根降级横幅，落 `e2e/b-compute-global-search-pureweb.spec.ts` 纯前端档；段内下一空号，跨文件无重号）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -44,6 +45,7 @@
 | CMP-13（续编） | 纯前端环境（同 CMP-10 通道：静态服务器提供页面、零 `/api/` 请求）；本地文件夹含 .txt 文件（非法正则只在 grepStoreLocal 扫到文件行时才触发 RegExp 构造失败，无文本文件则不进该分支） | ① 注入含 .txt 的本地文件夹；② Ctrl+Shift+F 开全局搜索面板，合法查询确认面板与状态行在场且能出结果；③ 开 `.*` 正则开关（`aria-pressed` 翻为 `true`）；④ 查询改为非法正则 `[` | ① 状态行 `.vv-gsearch-status` 文本含「无效正则表达式: [」（zh 目录值逐字节，`errors.search.invalid-regex` + `{query}` 插值）；② 状态行**不含**「无结果」（`search.noResults` 的 zh 值）——两者互斥，防「非法正则被吞成无结果」的假绿；③ 状态行**不含**裸码字面 `search.invalid-regex`（码上行后未接翻译缝即为此形态——本用例钉的回归）；④ 错误路径清空上轮结果（`matches` 归零 → `.vv-gsearch-results` 不渲染），旧命中不留屏 | — |
 | CMP-14（续编） | 纯前端环境（同 CMP-10 通道）；本地注入文件夹含 keep.txt + skip.log（log 在文本白名单——排除生效前可扫）+ node_modules/inner.txt（目录子树），三者均含关键词 | ① 正向基线：树三项在列（node_modules 展开可见 inner.txt）、QuickOpen 三行、本地搜索 3 命中/3 文件分组；② 设置中心「搜索与排除」加入 `node_modules` 与 `*.log` 并应用；③ 树/QuickOpen/搜索三入口复查；④ reload 后重新注入同形目录复查；⑤ 逐条删除排除规则复查 | ②③ 排除后三入口一致：树隐藏 node_modules（整棵子树）与 skip.log、QuickOpen 只剩 keep.txt、本地搜索仅 keep.txt 1 命中；④ reload 后排除持久（settings localStorage）同形态；⑤ 取消后三入口恢复基线（3 命中/3 分组） | — |
 | CMP-15（续编） | 已连接服务器（rg 可用实例）；夹具 `cg-ex/`：node_modules/x.txt + y.log + keep.txt 均含专属关键词 exneedle | ① API 层：POST /api/search 不带 exclude 对照，带 exact 目录两形态（`!**/node_modules/**`+`!node_modules`）、带 `!*.log`、带全组合各一查；② UI 层：连接后设排除再搜索并捕获请求体；③ 取消排除复查 | ① 不带 exclude 三文件命中（正例对照）；带 exact 目录 glob 后 node_modules 消失、其余在列；带 `!*.log` 后 y.log 消失、其余在列；全组合仅 keep.txt 命中；② 请求体携带 exclude glob（`toRgExcludeGlobs` 形态）且仅 keep.txt 1 命中（新服务端 rg `--glob` 早过滤；旧服务端忽略字段时由客户端 `isExcludedPath` 事后过滤兜底，单测承载）；③ 取消后恢复 3 命中 | — |
+| CMP-16（续编） | 纯前端环境（同 CMP-10 通道）；s3 直连挂载桶（IndexedDB 挂载记录 + workspace 快照恢复链；mock ListObjectsV2/对象 GET），根 + 子目录各一 .txt、共 3 行含专属关键词 mrootneedle | ① reload 恢复直连来源（树行在列）→ Ctrl+Shift+F 搜 mrootneedle；② 读状态行与提示条（zh）；③ 读命中分组；④ 校验扫描触达 mock 与网络面板；⑤ locale 切 en → reload 复跑同链 | ① 恢复链就绪、搜索出结果；② 「3 个命中」+ 提示条唯一且逐字节 `search.mountDegradedHint`（zh「该根不可服务端搜索，已切换浏览器内搜索」）；③ 两文件分组（根 + 子目录——补扫确实递归了挂载根）；④ ListObjectsV2 ≥2 次（根 + 子目录）+ 对象 GET 在场（「零远端」非「零扫描」的恒真假绿对照）、全程零 `/api/` 请求、无错误卡；⑤ en 腿同形态：`3 matches` + en 目录值逐字节 `This root cannot be searched server-side; switched to in-browser search` | — |
 
 ### 2.1 CMP-13 链路事实（码上行 → 译文上屏）
 
@@ -160,6 +162,7 @@
 | bulk2/（2050 个文件） | CMP-11 | 程序化写入 2050 个小文件、其中 41 个含 bulkword；须保证第 2001 个文件含关键词以验证截断止点（复核重建同口径） |
 | 本地文件夹（OPFS 注入） | CMP-10、CMP-11 | headless 无法驱动原生 picker，经 `window.__vvOpenDirImpl`（项目 e2e 调试钩子，与真实 input change 同路径）注入；CMP-10 文件夹另需 ≥1 个 >2MB 文件与 ≥1 个二进制文件验证过滤 |
 | cgre/regex-a.txt（1 行含本用例专属关键词 + 1 行 filler） | CMP-13 | 页内构造经 `__vvOpenDirImpl` 注入（同 CMP-10 通道）；关键词取用例专属串（避免与其它用例残留语料串扰命中计数）。**须为 .txt**：非法正则只在 `grepStoreLocal` 扫到文本扩展名文件的行时才进 `matchRanges` 的 RegExp 构造分支——空文件夹/无文本文件则不进该分支，用例将退化为「无结果」而假绿 |
+| cgm 挂载桶（s3 直连 mock：mroot-a.txt 2 行 + sub/mroot-b.txt 1 行，均含 mrootneedle） | CMP-16 | IndexedDB 直写挂载记录 + workspace 快照（MM-08 恢复链装置的 spec 内自备副本；storeId 经 FNV-1a hash8 与 core `s3DirectStoreId` 同公式闭环），S3 面 ListObjectsV2/对象 GET 经 `page.route` 前缀感知 mock（delimiter=/ 语义按 prefix 参数从文件表派生；Size 按实体字节数派生——谎报 size 会把读窗截在窗外，MM-06 实证纪律） |
 
 ### 4.3 边界与环境限制（报告 §2.4、§3.1、§5、§6、§7.1）
 

@@ -21,7 +21,7 @@
 | 图片、音视频、PDF 与 Office（M4） | [media-office-viewer.md](media-office-viewer.md) | 12（MEDIA-01~12） | BUG-01、BUG-14 |
 | hex/结构树与压缩包（M4） | [binary-hex-archive.md](binary-hex-archive.md) | 11（BIN-01~10、BIN-11） | BUG-12、BUG-13、BUG-16（跨域） |
 | 后端档 1 文件服务（M5） | [server-file-service.md](server-file-service.md) | 13（SRV-01~13） | BUG-02、BUG-04、BUG-05 |
-| 后端档 2 计算卸载与全局搜索（M6） | [compute-global-search.md](compute-global-search.md) | 15（CMP-01~15） | BUG-09、BUG-10、BUG-11、BUG-21、BUG-22 |
+| 后端档 2 计算卸载与全局搜索（M6） | [compute-global-search.md](compute-global-search.md) | 16（CMP-01~16） | BUG-09、BUG-10、BUG-11、BUG-21、BUG-22 |
 | PWA、移动端与性能预算（M7） | [pwa-mobile-performance.md](pwa-mobile-performance.md) | 9（PWA-01~09） | BUG-06、BUG-15、BUG-16、BUG-24、BUG-26 |
 | **合计** | 10 份 | **108**（报告 106 测试点 + 续编 SHELL-14 + BIN-11） | BUG-01~BUG-26 全部 26 条 |
 
