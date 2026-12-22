@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
+import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 
 /**
  * compute-global-search 域 · 纯前端档补缺（docs/e2e/compute-global-search.md
@@ -16,6 +18,10 @@ import { test, expect, type Page } from '@playwright/test';
  * - CMP-13：非法正则（'['）→ 状态行上屏 errors.search.invalid-regex 的 zh 译文
  *   「无效正则表达式: [」——码上行后接翻译缝（codedMessageOf）的黑盒护栏；与
  *   「无结果」互斥、且不落裸码字面
+ * - CMP-14（D5/C-F10 excludedPatterns 三入口统一，2026-12-22 残余收口 spec §6.1）：
+ *   设置中心加入 node_modules 与 *.log 后三入口一致——文件树隐藏（目录整棵子树）、
+ *   QuickOpen 不列、本地全局搜索无命中（三者共用 excludeMatch 单一事实源）；正向
+ *   基线先行（排除前三入口全部命中），取消排除恢复、reload 后排除持久
  */
 
 /** 页内构造 File（带 webkitRelativePath）经 __vvOpenDirImpl 注入（同 b-app-shell-sources 通道） */
@@ -41,6 +47,30 @@ async function openGlobalSearch(page: Page, query: string): Promise<void> {
   await page.keyboard.press('Control+Shift+F');
   await expect(page.locator('.vv-gsearch')).toBeVisible();
   await page.getByLabel('全局搜索内容').fill(query);
+}
+
+/** 设置中心「搜索与排除」逐条加入排除 pattern 并应用落盘（CMP-14 三入口一致共用） */
+async function addExclusions(page: Page, patterns: string[]): Promise<void> {
+  await openSettings(page);
+  await gotoGroup(page, '搜索与排除');
+  const addInput = page.getByLabel('添加排除规则');
+  for (const p of patterns) {
+    await addInput.fill(p);
+    await page.getByRole('button', { name: '添加', exact: true }).click();
+  }
+  await applySettings(page);
+  await closeSettings(page);
+}
+
+/** 设置中心逐条删除排除 pattern 并应用落盘（CMP-14「取消后恢复」共用） */
+async function removeExclusions(page: Page, patterns: string[]): Promise<void> {
+  await openSettings(page);
+  await gotoGroup(page, '搜索与排除');
+  for (const p of patterns) {
+    await page.getByRole('button', { name: `删除排除规则 ${p}` }).click();
+  }
+  await applySettings(page);
+  await closeSettings(page);
 }
 
 test('CMP-10：本地文件夹搜索按文件分组，>2MB 与二进制文件被过滤不进搜索（全程零 /api/ 请求）', async ({
@@ -187,4 +217,87 @@ test('CMP-13：全局搜索非法正则 → errors.search.invalid-regex 有码�
   await expect(status).not.toContainText('search.invalid-regex');
   // 附带：错误路径清空上轮结果（matches 归零 → 结果区不渲染），旧命中不留屏
   await expect(page.locator('.vv-gsearch-results')).toHaveCount(0);
+});
+
+test('CMP-14：excludedPatterns 三入口一致——树隐藏/QuickOpen 不列/本地搜索无命中；取消恢复、reload 持久', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  await page.goto('/');
+
+  // 夹具（嵌套 webkitRelativePath 注入）：keep.txt 命中；skip.log（log 在文本
+  // 白名单内——排除生效前可扫）与 node_modules/inner.txt（目录子树）均含关键词，
+  // 排除后三者全隐/全不命中，证明过滤生效而非语料本身无命中
+  const fixture = `
+    make('keep.txt', 'needle here\\n'),
+    make('skip.log', 'needle in log\\n'),
+    make('node_modules/inner.txt', 'needle deep\\n')
+  `;
+  await injectDir(page, 'cgex', fixture);
+
+  // ① 正向基线（防空断言）：树三项在列（node_modules 子树展开可见 inner.txt）、
+  //    QuickOpen 三行、本地搜索 3 命中/3 文件分组。树行点击经抽屉适配（mobile 档
+  //    ≤900px 树收进左抽屉，关闭态下点击落空——drawer.ts 同款先例）
+  const tree = page.locator('.vv-tree-row');
+  await expect(tree.filter({ hasText: 'keep.txt' })).toBeVisible({ timeout: 10_000 });
+  const drawer = await openDrawerIfNarrow(page);
+  await tree.filter({ hasText: 'node_modules' }).click();
+  await expect(tree.filter({ hasText: 'inner.txt' })).toBeVisible();
+  await closeDrawerIfOpened(page, drawer); // 还内容区给 QuickOpen/搜索面板（桌面空操作）
+
+  await page.keyboard.press('Control+p');
+  await expect(page.locator('.vv-quickopen')).toBeVisible();
+  const qrows = page.locator('.vv-quickopen-row');
+  await expect(qrows).toHaveCount(3);
+  await expect(qrows.filter({ hasText: 'inner.txt' })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  await openGlobalSearch(page, 'needle');
+  const status = page.locator('.vv-gsearch-status');
+  await expect(status).toContainText('3 个命中', { timeout: 30_000 });
+  await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+
+  // ② 设置中心加入排除 node_modules 与 *.log（应用落盘，settings.excludedPatterns）
+  await addExclusions(page, ['node_modules', '*.log']);
+
+  // ③ 三入口一致：树隐藏（排除规则入 treeKey → 整树重建，目录行整棵消失）、
+  //    QuickOpen 只剩 keep.txt、本地搜索仅 keep.txt 命中
+  await expect(tree.filter({ hasText: 'node_modules' })).toHaveCount(0);
+  await expect(tree.filter({ hasText: 'skip.log' })).toHaveCount(0);
+  await expect(tree.filter({ hasText: 'keep.txt' })).toBeVisible();
+
+  await page.keyboard.press('Control+p');
+  await expect(page.locator('.vv-quickopen')).toBeVisible();
+  await expect(qrows).toHaveCount(1);
+  await expect(qrows.filter({ hasText: 'keep.txt' })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  await openGlobalSearch(page, 'needle');
+  await expect(status).toContainText('1 个命中', { timeout: 30_000 });
+  await expect(page.locator('.vv-gsearch-file-path', { hasText: 'keep.txt' })).toHaveCount(1);
+  await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // ④ reload 持久：排除设置经 localStorage 存活整页重载——重载后重新注入同形
+  //    目录（注入源为内存态，重载即失），树在持久化排除下只显 keep.txt、搜索同
+  await page.reload();
+  await injectDir(page, 'cgex', fixture);
+  const tree2 = page.locator('.vv-tree-row');
+  await expect(tree2.filter({ hasText: 'keep.txt' })).toBeVisible({ timeout: 10_000 });
+  await expect(tree2.filter({ hasText: 'node_modules' })).toHaveCount(0);
+  await expect(tree2.filter({ hasText: 'skip.log' })).toHaveCount(0);
+  await openGlobalSearch(page, 'needle');
+  await expect(status).toContainText('1 个命中', { timeout: 30_000 });
+  await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // ⑤ 取消排除（逐条删除）→ 三入口恢复基线形态
+  await removeExclusions(page, ['node_modules', '*.log']);
+  await expect(tree2.filter({ hasText: 'node_modules' })).toBeVisible();
+  await expect(tree2.filter({ hasText: 'skip.log' })).toBeVisible();
+  await expect(tree2.filter({ hasText: 'keep.txt' })).toBeVisible();
+  await openGlobalSearch(page, 'needle');
+  await expect(status).toContainText('3 个命中', { timeout: 30_000 });
+  await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(3);
 });

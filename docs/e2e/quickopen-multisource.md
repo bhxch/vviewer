@@ -14,6 +14,14 @@ message 槽承载 `quickopen.warn.listFailed` 模板的**译文**（底层码 `e
 `quickOpen.ts` 的 `codedMessageOf` 求值——裸码不上屏）。QO-01..04 全是成功路径
 （QO-04 锚空来源），直连族失败文案零覆盖。
 
+**D5 排除语义单源化（2026-12-23，2026-12-22 残余收口 spec §6.1）**：排除判定自本批
+起收编共享模块 `apps/web/src/lib/excludeMatch.ts`（`isExcludedName`——`excludedName`
+改为委托再导出，导出名与行为零变化）；文件树（`FileTree`/`TreeNodeRow`）、QuickOpen
+与全局搜索三入口同一事实源，全局搜索自此消费排除设置（本地剪枝 + 远程
+`/api/search` `exclude` 字段 + 客户端事后过滤）。三入口一致性的端到端场景落在
+`docs/e2e/compute-global-search.md` CMP-14（本地）与 CMP-15（远程），本域 QO-03
+的 QuickOpen 侧断言不变。
+
 ### 1.1 链路源码锚
 
 | 语义 | 锚 |
@@ -55,8 +63,9 @@ label/owner/repo/ref →「保存」→「打开」）。直连记录保存纯�
 
 ## 4. 已知边界
 
-- 排除规则命中形态为文件名精确相等或 `*.ext` 后缀（`excluded()` 二分支），目录名
-  前缀形态不在快扫面。
+- 排除规则命中形态为文件名精确相等或 `*.ext` 后缀（共享模块 `excludeMatch`
+  的 `isExcludedName` 二分支——D5 起为三入口单一事实源），目录名前缀形态不在
+  快扫面。
 - BUG-27（单目录列举失败一票否决整表）**已修**：per-dir catch 降级为告警 + 跳过该
   子树（`quickOpen.ts` 的 `onWarn`），其余来源与其余条目照常可列可开。QO-05 钉告警
   文案面（译文非裸码 + `{count}` 槽实数 + 失败源不拖累其余来源）。

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
 import { stopServer, waitHealthy } from '../e2e/serverHarness';
+import { applySettings, closeSettings, gotoGroup, openSettings } from '../e2e/settings-center';
 import { SERVER_BIN as BIN } from './serverBin';
 import { assertInstanceMatches } from './instance';
 
@@ -32,6 +33,10 @@ import { assertInstanceMatches } from './instance';
  * - CMP-08：1000 命中止于上限 + truncated 终帧 + 远程 store 无服务器引导（BUG-11 远程侧护栏）
  * - CMP-09：无 rg 实例 501 + 前端降级提示「服务器 ripgrep 不可用」且结果可用
  * - CMP-12：搜索取消/重发——全部 POST 200、无 rg 进程残留
+ * - CMP-15（D5/C-F10 exclude 排除字段，2026-12-22 残余收口）：/api/search 带
+ *   exclude 无命中（exact 目录两形态 + `*.log`）、不带时命中（正例对照）；UI
+ *   设置排除后远程搜索仅正例命中且请求体携带 exclude glob（前端下发 + 新服务端
+ *   早过滤的三入口一致面；旧服务端兜底的事后过滤由 globalSearch.test 单测承载）
  *
  * 实例拓扑：主实例 :4174（webServer，无 compute）承担搜索类场景（search 属 file-server
  * 基础能力，不要求 --compute）；辅助 --compute 实例 :4178（带 token + cors-origin 指
@@ -121,6 +126,13 @@ test.beforeAll(async () => {
     writeFileSync(join(FIXTURE, `cg-flood-${String(i).padStart(2, '0')}.txt`), 'flood line here\n'.repeat(40));
   }
   writeFileSync(join(FIXTURE, 'cg-needle.txt'), 'needle in text\n');
+  // CMP-15（D5/C-F10 exclude 排除字段，2026-12-22 残余收口）：node_modules 子树 +
+  // 根级 *.log + keep 正例；关键词 exneedle 本 spec 专属（避开 fixtures.mjs 与
+  // 其它 cg- 语料的命中计数干扰）
+  mkdirSync(join(FIXTURE, 'cg-ex', 'node_modules'), { recursive: true });
+  writeFileSync(join(FIXTURE, 'cg-ex', 'node_modules', 'x.txt'), 'exneedle in nm\n');
+  writeFileSync(join(FIXTURE, 'cg-ex', 'y.log'), 'exneedle in log\n');
+  writeFileSync(join(FIXTURE, 'cg-ex', 'keep.txt'), 'exneedle plain\n');
 
   // ---- 辅助实例（重试安全复用，同 b-server-file-service.spec.ts 口径；复用前
   //      校验能力集——端口上若是配置不同的残留实例，显式报错而非静默改用） ----
@@ -582,5 +594,110 @@ test.describe('CMP-12 取消与重发', () => {
       execFile('pgrep', ['-af', 'rg --json'], (err, stdout) => resolve_(err ? '' : stdout));
     });
     expect(residue.split('\n').filter((l) => l.includes('-e flood'))).toEqual([]);
+  });
+});
+
+test.describe('CMP-15 排除字段（D5/C-F10 exclude，2026-12-22 残余收口）', () => {
+  /** /api/search NDJSON 文本 → 命中帧的 file 值集合（终帧无 file 字段自然落选） */
+  function hitFiles(text: string): string[] {
+    return text
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as { file?: string })
+      .filter((f) => typeof f.file === 'string')
+      .map((f) => f.file as string);
+  }
+
+  const EXCLUDE_GLOBS = ['!**/node_modules/**', '!node_modules', '!*.log'];
+
+  test('API：带 exclude 无命中（exact 目录 + *.log），不带时命中（正例对照）', async () => {
+    test.setTimeout(120_000);
+    const post = async (body: Record<string, unknown>): Promise<string> => {
+      const res = await fetch(`${BASE}/api/search`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      expect(res.ok).toBeTruthy();
+      return await res.text();
+    };
+
+    // ① 正例对照（不带 exclude）：node_modules 子树、y.log、keep.txt 三文件命中
+    const all = hitFiles(await post({ pattern: 'exneedle', caseSensitive: false, regex: false }));
+    expect(all).toContain('cg-ex/node_modules/x.txt');
+    expect(all).toContain('cg-ex/y.log');
+    expect(all).toContain('cg-ex/keep.txt');
+
+    // ② exact 目录（toRgExcludeGlobs 两形态）：node_modules 子树消失，其余在列
+    const noDir = hitFiles(
+      await post({
+        pattern: 'exneedle',
+        caseSensitive: false,
+        regex: false,
+        exclude: ['!**/node_modules/**', '!node_modules']
+      })
+    );
+    expect(noDir).not.toContain('cg-ex/node_modules/x.txt');
+    expect(noDir).toContain('cg-ex/y.log');
+    expect(noDir).toContain('cg-ex/keep.txt');
+
+    // ③ `*.log`：y.log 消失，其余在列
+    const noLog = hitFiles(await post({ pattern: 'exneedle', caseSensitive: false, regex: false, exclude: ['!*.log'] }));
+    expect(noLog).not.toContain('cg-ex/y.log');
+    expect(noLog).toContain('cg-ex/node_modules/x.txt');
+    expect(noLog).toContain('cg-ex/keep.txt');
+
+    // ④ 组合两形态：仅 keep.txt 命中（全排除后的等价形态）
+    const none = hitFiles(await post({ pattern: 'exneedle', caseSensitive: false, regex: false, exclude: EXCLUDE_GLOBS }));
+    expect(none).toEqual(['cg-ex/keep.txt']);
+  });
+
+  test('UI：设置排除后远程搜索仅正例命中，请求体携带 exclude glob；取消后恢复', async ({ page }) => {
+    test.setTimeout(120_000);
+    const searchBodies: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().includes('/api/search')) searchBodies.push(r.postData() ?? '');
+    });
+
+    await connectSameOrigin(page);
+    const status = page.locator('.vv-gsearch-status');
+
+    // ① 正向基线：未设排除时远程搜索三文件命中（请求体不带 exclude 字段）
+    await openGlobalSearch(page, 'exneedle');
+    await expect(status).toContainText('3 个命中', { timeout: 30_000 });
+    await expect(page.locator('.vv-gsearch-file-path', { hasText: 'keep.txt' })).toHaveCount(1);
+    const baseline = JSON.parse(searchBodies[searchBodies.length - 1]!) as { exclude?: string[] };
+    expect(baseline.exclude).toBeUndefined();
+    await page.keyboard.press('Escape');
+
+    // ② 设置中心加入 node_modules 与 *.log（与树/QuickOpen 同一 settings 源）→
+    //    远程搜索仅 keep.txt 命中；请求体携带 exclude glob（前端下发证据）
+    await openSettings(page);
+    await gotoGroup(page, '搜索与排除');
+    const addInput = page.getByLabel('添加排除规则');
+    for (const p of ['node_modules', '*.log']) {
+      await addInput.fill(p);
+      await page.getByRole('button', { name: '添加', exact: true }).click();
+    }
+    await applySettings(page);
+    await closeSettings(page);
+
+    await openGlobalSearch(page, 'exneedle');
+    await expect(status).toContainText('1 个命中', { timeout: 30_000 });
+    await expect(page.locator('.vv-gsearch-file-path', { hasText: 'keep.txt' })).toHaveCount(1);
+    await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(1);
+    const withExclude = JSON.parse(searchBodies[searchBodies.length - 1]!) as { exclude?: string[] };
+    expect(withExclude.exclude).toEqual(EXCLUDE_GLOBS);
+    await page.keyboard.press('Escape');
+
+    // ③ 取消排除 → 恢复三文件命中
+    await openSettings(page);
+    await gotoGroup(page, '搜索与排除');
+    await page.getByRole('button', { name: '删除排除规则 node_modules' }).click();
+    await page.getByRole('button', { name: '删除排除规则 *.log' }).click();
+    await applySettings(page);
+    await closeSettings(page);
+    await openGlobalSearch(page, 'exneedle');
+    await expect(status).toContainText('3 个命中', { timeout: 30_000 });
   });
 });

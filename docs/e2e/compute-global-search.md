@@ -25,7 +25,7 @@
 
 ## 2. 场景清单表
 
-编号沿用报告测试点编号 CMP-01~12；**CMP-13 为续编点**（2026-12-11 补测批新增——报告未单列测试点，取自错误码化批的 `errors.search.invalid-regex` 码上行面；编号续用 CMP- 段下一空号，CMP-12 已被 `e2e-server/b-compute-global-search-server.spec.ts` 的「取消与重发」占用，跨 spec 文件重号违反 `tools/e2e-scenario-id-guard.mjs`）。
+编号沿用报告测试点编号 CMP-01~12；**CMP-13 为续编点**（2026-12-11 补测批新增——报告未单列测试点，取自错误码化批的 `errors.search.invalid-regex` 码上行面；编号续用 CMP- 段下一空号，CMP-12 已被 `e2e-server/b-compute-global-search-server.spec.ts` 的「取消与重发」占用，跨 spec 文件重号违反 `tools/e2e-scenario-id-guard.mjs`）。**CMP-14/15 为续编点**（2026-12-23 D5/C-F10 排除三入口统一，2026-12-22 残余收口 spec §6.1——CMP-14 在 `e2e/b-compute-global-search-pureweb.spec.ts`（纯前端三入口）、CMP-15 在 `e2e-server/b-compute-global-search-server.spec.ts`（API + 远程 UI），两号分属两 spec 文件不触发跨文件重号）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -42,6 +42,8 @@
 | CMP-11（partial） | 同 CMP-10 纯前端环境；本地文件夹已写入 bulk2/ 共 2050 个文件、其中 41 个含关键词 bulkword（须保证第 2001 个含关键词文件存在，用于验证截断止点，见 4.2） | ① Ctrl+Shift+F 搜 bulkword，轮询至终态；② 核对命中清单止点与全部提示文案；③ 观察搜索全程状态栏文案变化（含扫描起始阶段） | 期望（修复后验收判据）：提示超限（truncated）并建议改用服务器模式（spec L257）。实测现状：② 2000 文件扫描上限与截断提示正常生效——「40 个命中（结果不完整，已达上限）」恰止于第 2000 个文件、第 2001 个含关键词文件缺席，但全程无任何服务器/切换后端引导文案；③ 附带发现：状态栏从「已扫描 2 个文件…」起即过早携带上次搜索遗留的「（结果不完整，已达上限）」（证据 cmp11-final-truncated.png；复核截图 cmp11-verify-06-final-truncated.png） | BUG-11 |
 | CMP-12（pass） | 已连接服务器（rg 可用实例） | ① 发起全局搜索并在进行中取消；② 连续重发多次搜索；③ 检查网络面板全部 POST /api/search 的状态与 console 报错；④ 服务器侧检查 rg 进程残留 | 全部 POST /api/search 返回 200、无 canceled/failed 请求堆积、无 rg 进程残留（报告为间接验证口径） | — |
 | CMP-13（续编） | 纯前端环境（同 CMP-10 通道：静态服务器提供页面、零 `/api/` 请求）；本地文件夹含 .txt 文件（非法正则只在 grepStoreLocal 扫到文件行时才触发 RegExp 构造失败，无文本文件则不进该分支） | ① 注入含 .txt 的本地文件夹；② Ctrl+Shift+F 开全局搜索面板，合法查询确认面板与状态行在场且能出结果；③ 开 `.*` 正则开关（`aria-pressed` 翻为 `true`）；④ 查询改为非法正则 `[` | ① 状态行 `.vv-gsearch-status` 文本含「无效正则表达式: [」（zh 目录值逐字节，`errors.search.invalid-regex` + `{query}` 插值）；② 状态行**不含**「无结果」（`search.noResults` 的 zh 值）——两者互斥，防「非法正则被吞成无结果」的假绿；③ 状态行**不含**裸码字面 `search.invalid-regex`（码上行后未接翻译缝即为此形态——本用例钉的回归）；④ 错误路径清空上轮结果（`matches` 归零 → `.vv-gsearch-results` 不渲染），旧命中不留屏 | — |
+| CMP-14（续编） | 纯前端环境（同 CMP-10 通道）；本地注入文件夹含 keep.txt + skip.log（log 在文本白名单——排除生效前可扫）+ node_modules/inner.txt（目录子树），三者均含关键词 | ① 正向基线：树三项在列（node_modules 展开可见 inner.txt）、QuickOpen 三行、本地搜索 3 命中/3 文件分组；② 设置中心「搜索与排除」加入 `node_modules` 与 `*.log` 并应用；③ 树/QuickOpen/搜索三入口复查；④ reload 后重新注入同形目录复查；⑤ 逐条删除排除规则复查 | ②③ 排除后三入口一致：树隐藏 node_modules（整棵子树）与 skip.log、QuickOpen 只剩 keep.txt、本地搜索仅 keep.txt 1 命中；④ reload 后排除持久（settings localStorage）同形态；⑤ 取消后三入口恢复基线（3 命中/3 分组） | — |
+| CMP-15（续编） | 已连接服务器（rg 可用实例）；夹具 `cg-ex/`：node_modules/x.txt + y.log + keep.txt 均含专属关键词 exneedle | ① API 层：POST /api/search 不带 exclude 对照，带 exact 目录两形态（`!**/node_modules/**`+`!node_modules`）、带 `!*.log`、带全组合各一查；② UI 层：连接后设排除再搜索并捕获请求体；③ 取消排除复查 | ① 不带 exclude 三文件命中（正例对照）；带 exact 目录 glob 后 node_modules 消失、其余在列；带 `!*.log` 后 y.log 消失、其余在列；全组合仅 keep.txt 命中；② 请求体携带 exclude glob（`toRgExcludeGlobs` 形态）且仅 keep.txt 1 命中（新服务端 rg `--glob` 早过滤；旧服务端忽略字段时由客户端 `isExcludedPath` 事后过滤兜底，单测承载）；③ 取消后恢复 3 命中 | — |
 
 ### 2.1 CMP-13 链路事实（码上行 → 译文上屏）
 
@@ -49,7 +51,7 @@
 
 | 段 | 锚 | 事实 |
 | --- | --- | --- |
-| 码产生 | `packages/vviewer-core/src/compute/search.ts:97` | `matchRanges` 构造 RegExp 失败 → `throw searchError('search.invalid-regex', { query })`——`query` 为用户原始输入（非法正则本体），随 `params` 透传 |
+| 码产生 | `packages/vviewer-core/src/compute/search.ts:111` | `matchRanges` 构造 RegExp 失败 → `throw searchError('search.invalid-regex', { query })`——`query` 为用户原始输入（非法正则本体），随 `params` 透传 |
 | 折叠面穿透 | `packages/vviewer-core/src/compute/router.ts:107`（`codedFrameOf`）、`:136` | 路由失败帧携带 `code` + `params` 原样穿透（`runRouted` 为进程内折叠，非 worker 通道） |
 | 面板求值 | `apps/web/src/lib/globalSearch.ts`（`runGlobalSearch` 失败帧 rethrow 携码）、`apps/web/src/lib/GlobalSearchPanel.svelte:157` | 面板 catch 经 `codedMessageOf(err)` 求值 `errors.<domain>.<code>` 目录值；无码错误回落 `message` 原提取链 |
 | 求值 helper | `apps/web/src/lib/codedErrors.ts:18`（`codedMessageOf`） | 键缺时 `translate` 抛错 → 回落 `errorMessageOf`（此回落路径即「裸码上屏」的形态来源） |
@@ -58,7 +60,20 @@
 
 **编号与「无结果」互斥的判据来源**：`search.noResults` 的 zh 值为「无结果」（`catalogs/zh-CN/search.ts:20`）——与「无效正则表达式: [」字符集不相交，故「状态行不含『无结果』」是可证伪的负断言（非法正则若被吞成空结果，本负断言即红）。
 
-**现状单测已覆盖同链**：`apps/web/src/lib/globalSearch.test.ts:470`（本地 grep 无效正则 → 抛错携 `search.invalid-regex` + `params`，`codedMessageOf` 还原 zh 译文逐字节）。CMP-13 补的是该链的**黑盒面**（面板 DOM 逐字节上屏 + 与「无结果」互斥 + 不落裸码），单测不覆盖 DOM 面。
+**现状单测已覆盖同链**：`apps/web/src/lib/globalSearch.test.ts:475`（本地 grep 无效正则 → 抛错携 `search.invalid-regex` + `params`，`codedMessageOf` 还原 zh 译文逐字节）。CMP-13 补的是该链的**黑盒面**（面板 DOM 逐字节上屏 + 与「无结果」互斥 + 不落裸码），单测不覆盖 DOM 面。
+
+### 2.2 CMP-14/15 链路事实（D5 排除三入口统一，2026-12-23）
+
+排除判定自 D5 起为单一事实源 `apps/web/src/lib/excludeMatch.ts`（`isExcludedName` 名字级、`isExcludedPath` 路径段级、`toRgExcludeGlobs` 线格式转换），三入口消费：
+
+| 入口 | 消费点 | 机制 |
+| --- | --- | --- |
+| 文件树 | `FileTree.svelte` 根列表过滤 + `TreeNodeRow.svelte` 展开子列表过滤 | `isExcludedName`（目录名命中即整棵子树不展开；排除规则入 AppShell `treeKey` → 整树重建） |
+| QuickOpen | `quickOpen.ts` `listFilesRecursively`（`excludedName` 委托再导出） | 目录命中整棵子树跳过（QO-03 场景不变） |
+| 全局搜索·本地 | `packages/vviewer-core/src/compute/search.ts` `GrepLocalOptions.exclude` 谓词 | `grepStoreLocal` 扫描途中剪枝：目录命中不入栈、文件命中不读不计上限；谓词由 `globalSearch.ts` 以 `isExcludedPath` 构造 |
+| 全局搜索·远程 | `/api/search` 请求体 `exclude?: string[]`（与既有 `glob?: string` 包含过滤字段区分不混用） | 请求带 `toRgExcludeGlobs(patterns)` 产出（exact 名两条 `!`+`**`+`/名/**` 与 `!名`，`*.ext` 单条）；服务端 `rg_args` 逐条 `--glob '!<glob>'` 早过滤（`server/core/src/search.rs`），grep 回退路径按形态翻译 `--exclude`/`--exclude-dir`（GNU grep `--exclude` 只匹配文件，同名目录须 `--exclude-dir` 对齐 rg 剪枝——真进程单测双引擎验证）；旧服务端忽略该字段 → 客户端对返回命中仍按 `isExcludedPath` 事后过滤，两端结果等价（`globalSearch.test.ts` 单测承载） |
+
+不可表达为 rg glob 的 pattern（含 `/`、glob 元字符 `?`/`[`/`]`、`!` 开头、`*.` 形态外的 `*`）跳过下发，命中排除仍由客户端事后过滤承担——保证新服务端（早过滤）与旧服务端（客户端过滤）结果一致。
 
 ## 3. 关联缺陷的验收行为
 
