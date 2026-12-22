@@ -21,9 +21,9 @@
 | 图片、音视频、PDF 与 Office（M4） | [media-office-viewer.md](media-office-viewer.md) | 12（MEDIA-01~12） | BUG-01、BUG-14 |
 | hex/结构树与压缩包（M4） | [binary-hex-archive.md](binary-hex-archive.md) | 11（BIN-01~10、BIN-11） | BUG-12、BUG-13、BUG-16（跨域） |
 | 后端档 1 文件服务（M5） | [server-file-service.md](server-file-service.md) | 13（SRV-01~13） | BUG-02、BUG-04、BUG-05 |
-| 后端档 2 计算卸载与全局搜索（M6） | [compute-global-search.md](compute-global-search.md) | 16（CMP-01~16） | BUG-09、BUG-10、BUG-11、BUG-21、BUG-22 |
+| 后端档 2 计算卸载与全局搜索（M6） | [compute-global-search.md](compute-global-search.md) | 17（CMP-01~17，CMP-16/17 续编） | BUG-09、BUG-10、BUG-11、BUG-21、BUG-22 |
 | PWA、移动端与性能预算（M7） | [pwa-mobile-performance.md](pwa-mobile-performance.md) | 9（PWA-01~09） | BUG-06、BUG-15、BUG-16、BUG-24、BUG-26 |
-| **合计** | 10 份 | **109**（报告 106 测试点 + 续编 SHELL-14/SHELL-15 + BIN-11） | BUG-01~BUG-26 全部 26 条 |
+| **合计** | 10 份 | **110**（报告 106 测试点 + 续编 SHELL-14/SHELL-15/CMP-17 + BIN-11） | BUG-01~BUG-26 全部 26 条 |
 
 域排序沿用源报告 §8 附录顺序；场景编号一律沿用报告测试点编号。首轮 10 域之外，后续特性 spec 驱动的域文档同落本目录（场景编号自成体系、与首轮测试点编号不连续，各域文档第 1 节载明 spec/plan 出处与现状脚本，体例同为「目的与来源 / 场景清单 / 验收行为 / 环境与数据」），不并入上表口径。
 

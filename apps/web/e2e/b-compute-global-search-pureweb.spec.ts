@@ -26,6 +26,9 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  *   （IndexedDB 记录 + 快照恢复链）参与全局搜索——「该根不可服务端搜索」横幅
  *   （search.mountDegradedHint）zh/en 目录值逐字节、零远端 /api/ 请求（挂载根
  *   不白发注定失败的远端搜索）、本地补扫仍出命中、无错误卡
+ * - CMP-17（S-C2 补锚，2026-12-22 残余收口批）：Aa/`.*` 开关的 UI 实匹配（大小写
+ *   敏感 4→2、正则 4→字面量 0 的语义分叉）+ 多根归属（两来源同名路径不并组、
+ *   打开各归各源）；挂载根降级提示腿由 CMP-16 承接不重复
  */
 
 /** 页内构造 File（带 webkitRelativePath）经 __vvOpenDirImpl 注入（同 b-app-shell-sources 通道） */
@@ -541,4 +544,87 @@ test('CMP-16：挂载根全局搜索降级横幅（C-F7）——s3 直连挂载�
   await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(2);
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
   expect(apiRequests).toEqual([]);
+});
+
+// ---------------------------------------------------------------- CMP-17（S-C2）
+
+// S-C2 补锚（2026-12-22 残余收口批）：Aa/`.*` 的 UI 实匹配与多根归属——CMP-13 只锚
+// 非法正则错误面、CMP-07（报告轮）只在服务器档记录过开关现象，两开关的真实过滤效果
+// 与「不同来源同名路径不并组、打开各归各源」（GlobalSearchPanel rows/counts 键带
+// storeId，T4 多源语义）此前零 UI e2e 锚。挂载根降级提示腿由 CMP-16 既有场景承接
+// （zh/en 目录值逐字节），此处不重复布点。
+test('CMP-17：全局搜索 Aa/.* 实匹配与多根归属——大小写/正则过滤真实生效，同名路径各归各源', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  await page.goto('/');
+
+  // 两来源（rootA 先注入）各一个同名 casefile.txt，四行语料两两对称：大写行 + 小写行。
+  // 同名路径是归属判别的最锐形态——分组键带 storeId，不并组即多根归属成立。
+  await injectDir(
+    page,
+    'cg17a',
+    `
+    make('casefile.txt', 'Cg17Needle upper\\ncg17needle lower\\n')
+    `
+  );
+  await injectDir(
+    page,
+    'cg17b',
+    `
+    make('casefile.txt', 'Cg17Needle beta\\ncg17needle gamma\\n')
+    `
+  );
+  await expect(page.locator('.vv-tree-row', { hasText: 'casefile.txt' }).first()).toBeVisible({
+    timeout: 10_000
+  });
+
+  // ① 正向基线（Aa 关，大小写不敏感）：4 命中、2 分组（同名路径不并组 = 多根归属成立）
+  await openGlobalSearch(page, 'cg17needle');
+  const status = page.locator('.vv-gsearch-status');
+  await expect(status).toContainText('4 个命中', { timeout: 30_000 });
+  await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(2);
+  await expect(page.locator('.vv-gsearch-file-path', { hasText: 'casefile.txt' })).toHaveCount(2);
+
+  // ② Aa 实匹配（大小写敏感开）：仅小写行命中——4 → 2
+  const caseToggle = page.locator('.vv-gsearch-btn', { hasText: 'Aa' });
+  await expect(caseToggle).toHaveAttribute('aria-pressed', 'false');
+  await caseToggle.click();
+  await expect(caseToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(status).toContainText('2 个命中', { timeout: 30_000 });
+  await expect(page.locator('.vv-gsearch-file-path')).toHaveCount(2); // 两根各余 1 行
+
+  // ③ .* 实匹配（正则语义）：Aa 复位、开正则后 'cg17ne.dle' 按正则命中 4 行
+  await caseToggle.click();
+  await expect(caseToggle).toHaveAttribute('aria-pressed', 'false');
+  const regexToggle = page.locator('.vv-gsearch-btn', { hasText: '.*' });
+  await expect(regexToggle).toHaveAttribute('aria-pressed', 'false');
+  await regexToggle.click();
+  await expect(regexToggle).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('全局搜索内容').fill('cg17ne.dle');
+  await expect(status).toContainText('4 个命中', { timeout: 30_000 });
+
+  // ④ 正则关 = 字面量语义：同一查询无命中（点语义分叉被钉死，非法正则错误面 CMP-13 已锚）
+  await regexToggle.click();
+  await expect(regexToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(status).toContainText('无结果', { timeout: 30_000 });
+  await expect(page.locator('.vv-gsearch-results')).toHaveCount(0);
+
+  // ⑤ 多根归属·打开面：恢复基线查询，两分组各点一条命中——内容各归各源
+  //   （open() 按 m.storeId 定位来源；rootA 内容 'upper' / rootB 内容 'beta' 恰各一次）
+  await page.getByLabel('全局搜索内容').fill('cg17needle');
+  await expect(status).toContainText('4 个命中', { timeout: 30_000 });
+  const rows = page.locator('.vv-gsearch-row');
+  await expect(rows).toHaveCount(4);
+  await rows.nth(0).click();
+  await expect(page.locator('.vv-tab.active', { hasText: 'casefile.txt' })).toBeVisible();
+  const first = await page.locator('.vv-code-pre').innerText();
+  await rows.nth(2).click();
+  const second = await page.locator('.vv-code-pre').innerText();
+  // 判别式归属（innerText 首行是行号 gutter，不能按行拆）——两次打开的内容恰各含
+  // 一个根的专属标记串（upper=rootA / beta=rootB），交叉串扰即翻红
+  const texts = [first, second];
+  expect(texts.filter((t) => t.includes('Cg17Needle upper'))).toHaveLength(1);
+  expect(texts.filter((t) => t.includes('Cg17Needle beta'))).toHaveLength(1);
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
 });

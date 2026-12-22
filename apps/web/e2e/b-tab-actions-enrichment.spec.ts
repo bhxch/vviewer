@@ -14,6 +14,8 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * - TAX-03：拖拽受理边界·pinned 区——普通 tab 恰区尾（第一个普通位）受理、落
  *   pinned 区内拒（悬停中无 dragover 指示）、pinned 越区尾拒（回弹=序不变）、
  *   pinned 区内受理（悬停中有指示 + data-drop-before）※仅 chromium
+ * - TAX-03/persist：拖拽重排 × pinned 边界后 reload——组序与 pinned 区按快照恢复
+ *   （S-B11 补锚，2026-12-22 残余收口批）※仅 chromium
  * - TAX-04：全 pinned 批量关闭——closeRight 置灰可点击无动作、closeOthers 无动作
  *   （全员豁免，含 pin 了 dir tab 的纯化形态）、unpin 后放行（非 pinned 被关）
  * - TAX-05：duplicate(pinned)——副本插原 tab 右侧（pinned 区内）继承 pinned 且激活；
@@ -463,6 +465,51 @@ test('TAX-03：拖拽受理边界·pinned 区——恰区尾受理、入区拒�
   await expect(tabNamed(page, 'bb.txt')).toHaveAttribute('data-pinned', 'true');
   await expect(tabNamed(page, 'cc.txt')).toHaveAttribute('data-pinned', 'true');
   await expect(tabNamed(page, 'aa.txt')).not.toHaveClass(/vv-tab-pinned/);
+});
+
+// ---------------------------------------------------------------- TAX-03/persist
+
+// S-B11 补锚（2026-12-22 残余收口批）：拖拽重排 × pinned 边界后的跨刷新持久——
+// 重排结果与 pinned 位随会话快照落盘（tabsModel pinned 仅置位写入 + 快照读回），
+// reload 后组序按快照原序恢复、pinned 区靠左连续保持（localfiles 目录条目跳过
+// 同 TAX-08/TA-05 口径；文件 tab 落占位——内容不跨刷新，序与 pinned 是本锚对象）。
+test('TAX-03/persist：拖拽重排×pinned 边界后 reload——组序持久与 pinned 区恢复', async ({
+  page
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', '375px 下多 tab 横向滚动拖拽坐标不可靠——桌面基准（TA-02 惯例）');
+  test.setTimeout(60_000);
+  await waitAppMounted(page);
+  await openDir(page, [
+    { name: 'aa.txt', type: 'text/plain', content: 'persist aa body\n' },
+    { name: 'bb.txt', type: 'text/plain', content: 'persist bb body\n' },
+    { name: 'cc.txt', type: 'text/plain', content: 'persist cc body\n' }
+  ]);
+  await openFile(page, 'aa.txt');
+  await openFile(page, 'bb.txt');
+  await openFile(page, 'cc.txt');
+  await expect.poll(() => tabNames(page)).toEqual(['ttab', 'aa.txt', 'bb.txt', 'cc.txt']);
+
+  // pin bb → pinned 区靠左：[bb, ttab, aa, cc]
+  await pinTab(page, 'bb.txt');
+  await expect.poll(() => tabNames(page)).toEqual(['bb.txt', 'ttab', 'aa.txt', 'cc.txt']);
+
+  // 拖 aa 到 ttab 左沿（pinned 恰区尾第一个普通位——TAX-03① 同落点）：受理
+  await tabNamed(page, 'aa.txt').dragTo(tabNamed(page, 'ttab'), {
+    targetPosition: { x: 3, y: 10 }
+  });
+  await expect.poll(() => tabNames(page)).toEqual(['bb.txt', 'aa.txt', 'ttab', 'cc.txt']);
+
+  // 快照落盘后刷新：组序与 pinned 按快照恢复
+  await waitSnapshotTabs(page, ['aa.txt', 'bb.txt', 'cc.txt']);
+  await page.reload();
+  await expect.poll(() => tabNames(page), { timeout: 15_000 }).toEqual(['bb.txt', 'aa.txt', 'cc.txt']);
+
+  // pinned 区靠左连续保持：bb 仍 data-pinned，aa/cc 落普通区
+  await expect(tabNamed(page, 'bb.txt')).toHaveAttribute('data-pinned', 'true');
+  await expect(tabNamed(page, 'aa.txt')).not.toHaveClass(/vv-tab-pinned/);
+  await expect(tabNamed(page, 'cc.txt')).not.toHaveClass(/vv-tab-pinned/);
+  // 文件 tab 恢复为占位（localfiles 内容不跨刷新——序是本锚对象，占位语义 TAX-08 既有锚）
+  await expect(page.locator('.vv-error-card').first()).toContainText('需要重新打开', { timeout: 15_000 });
 });
 
 // ---------------------------------------------------------------- TAX-04
