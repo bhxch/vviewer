@@ -4,7 +4,7 @@
 
 ## 1. 目的与来源
 
-- **现状 e2e 文件**：`apps/web/e2e/b-open-with-more.spec.ts`（OWM-01..03，三入口展开与全量选择）、`apps/web/e2e/b-file-detect-signature.spec.ts`（SIG-01..04，无扩展名 mp4/webp/gz/7z 改派）、`apps/web/e2e/b-encoding-detect.spec.ts`（ENC-01..05：Shift-JIS 精判、UTF-32LE/UTF-16BE/UTF-32BE BOM、UTF-8 BOM+中文+搜索矩阵）、`apps/web/e2e/t-open-with.spec.ts`（OWX 系候选集/override 快照落盘与 restore，BUG-69）。
+- **现状 e2e 文件**：`apps/web/e2e/b-open-with-more.spec.ts`（OWM-01..03，三入口展开与全量选择）、`apps/web/e2e/b-file-detect-signature.spec.ts`（SIG-01..04，无扩展名 mp4/webp/gz/7z 改派）、`apps/web/e2e/b-encoding-detect.spec.ts`（ENC-01..05：Shift-JIS 精判、UTF-32LE/UTF-16BE/UTF-32BE BOM、UTF-8 BOM+中文+搜索矩阵；ENC-06 跨渲染器编码展示；ENC-07 chardet 白名单语言矩阵 2026-12-23 补）、`apps/web/e2e/t-open-with.spec.ts`（OWX 系候选集/override 快照落盘与 restore，BUG-69）。
 - **实现锚**：哨兵常量 `apps/web/src/lib/RendererPickerMenu.ts:13-14`（`__more__`/`__less__`，UI 语义项不进数据面）；MetaPanel 壳 `apps/web/src/lib/MetaPanel.svelte:70-87`（`openWithOptions` 展开分支 + `onOpenWithChange` 哨兵拦截）；状态栏浮层壳 `apps/web/src/lib/ViewerPane.svelte:153-178`（`pickerItems` + `pickRenderer`）；TabCtx 壳 `apps/web/src/lib/TabBar.svelte:115-150`（「打开方式」children + 「更多渲染器」二级 = 「自动」头项 + registry 全量，434e6a4）；签名改派 `packages/core/src/detect/magic.ts` + `packages/core/src/dispatch/dispatcher.ts`（SIGNATURE_ROUTES）；编码精判 `packages/core/src/detect/encodingRefine.ts`（chardet 分层，gb18030 门控 + 置信 ≥0.90 白名单）。
 - **测绘差距**（本文档新增面）：现 OWM-01/02 只锚「展开与选择」，**收起动作零锚**（OWM-04）；展开态非持久与 TabCtx 子菜单复位语义零锚（OWM-05，434e6a4 修复面）；三场景无 reload 会话恢复面（OWM-06）；MetaPanel 主入口 → 状态栏指示器的回显方向零锚（OWM-07，OWM-02 只锚反向）。
 
@@ -24,6 +24,7 @@
 | ENC-04 | `b-encoding-detect.spec.ts:86` | UTF-32BE BOM（00 00 FE FF）+ `'AB'` 定长码元 → 编码行 `utf-32be`、正文 `AB`（消费侧显式剥 BOM，对齐 TextDecoder 语义） |
 | ENC-05 | `b-encoding-detect.spec.ts:94` | UTF-8 BOM（EF BB BF）+ `'编码测试\n'` → 编码行 `utf-8`；首行 `.vv-code-body` 恰 `编码测试`、首字符码点 ≠ U+FEFF 且 = `'编'.codePointAt(0)`；`/` 文件内搜索 `编码` 计数 `1/1` |
 | ENC-06 | `b-encoding-detect.spec.ts`（S-G6 补锚，2026-12-22 残余收口批） | 同一 GB18030 件与同一 UTF-16LE BOM 件各在 code / markdown（`.meta-openwith` override）/ hex 三渲染器下读编码面 | code·markdown：dispatcher 渲染前精判单源（三渲染器共用同一 det.encoding），状态栏「编码:」段与 `.meta-panel` 编码行同帧一致（gb18030 / utf-16le）、markdown 正文按该编码解码无乱码、（手动）徽标在场；hex：实例无 getMeta → 编码行收敛为**不显示**（`MetaPanel` 编码行仅 `fileMeta.encoding` 在场才渲染）、状态栏元数据段退场——**不误报** utf-8/原编码是本锚负断言对象；全程零错误卡 |
+| ENC-07 | `b-encoding-detect.spec.ts`（C-K2 补锚，2026-12-23 残余收口批） | chardet 白名单语言三夹具：cp1252（拉丁后缀高频词 ×100 + 0x80-0x9F 区排版字符，14.8KB）/ euc-kr（141B）/ big5（123B），各经 `openDirBytes` 注入打开 | 三语言各翻各标签 + 按该标签解码无乱码：`.meta-panel` 编码行 `windows-1252` / `euc-kr` / `big5`、`.vv-code-pre` 分别含 `informação` / `안녕하세요` / `這是一段繁體中文`（误判解码必 mojibake，与 ENC-01 同判据）；同组字节在 `packages/vviewer-detect/test/encodingRefine.test.ts` 真探针单测（不打 mock 直打 refineEncoding）承载校准回归——chardet 升级改变判识时红灯即校准失效信号 |
 
 ### 2.2 新增面（测绘差距锚，编号接续 OWM）
 
