@@ -15,7 +15,9 @@ import { gotoGroup, openSettings } from './settings-center';
  * - FNT-12 预设 npmmirror 源一键添加（css 型中文条目 Noto Sans SC）：link href 精确为
  *   npmmirror files 通道 URL、记录 sourceLabel=npmmirror、管理列表标「在线字体」、
  *   `document.fonts` 中出现 family 'Noto Sans SC' 的 @font-face（css 注册生效 ⇔ 样式表
- *   被成功解析应用）、**D-4**：行状态徽标「已载入」+ 记录 loadState=ready。
+ *   被成功解析应用）、**D-4**：行状态徽标「已载入」+ 记录 loadState=ready、
+ *   **T-FN12/D2**：列表条目显示来源标签 npmmirror（数据原样，2026-12-22 起由
+ *   「现状锚（不含来源）」翻转为正断言）。
  * - FNT-13 预设 npmmirror 源 403（白名单/权限失败形态）：添加**仍成功**（css 通道无
  *   装载验证面）、link 在位、零 FontFace 注册（样式表未生效）、记录落库、预设行「已添加」
  *   标注 + 三源按钮 disabled（同族第二源不可共存）、**D-4**：行状态徽标「载入失败」+
@@ -25,11 +27,13 @@ import { gotoGroup, openSettings } from './settings-center';
  * - FNT-15 预设 LXGW 文楷的 npmmirror 源 URL 形态（`style.css` 而非 `index.css`）
  *   添加成功——覆盖第二种中文 css 包形态。
  * - FNT-16 预设 unpkg 源 URL 形态（`@fontsource/<pkg>@<ver>/index.css`）——源矩阵三源
- *   里此前唯一缺的一源（既有 e2e 只点过 jsdelivr）。
+ *   里此前唯一缺的一源（既有 e2e 只点过 jsdelivr）；**T-FN12/D2**：列表条目显示 unpkg
+ *   来源而非 npmmirror（同族不同源各显各源——来源来自记录而非硬编码）。
  * - FNT-17 预设 single 源的失败面（`addPreset` 的 catch 分支，404 → 错误注记可见 +
  *   记录不落库 + 预设钮保持可点）——与 D10「css 通道失败不可见」的对偶面。
  * - FNT-18 css 型记录的 reload 恢复（`loadEnabledFontFaces` 的 css 分支：link 幂等重建
- *   + css 再次取数）。
+ *   + css 再次取数）；**T-FN12/D2**：reload 后管理列表条目仍显示来源标签（来源随记录
+ *   落库持久，重启恢复不丢）。
  * - FNT-19 `presetAdded` 按 family 键 → **手加同名字体遮蔽预设行**（预设误显「已添加」
  *   + 三源钮全禁用 + 预设从此加不上）——钉现状并登记缺陷项。
  * - FNT-20 多族连点的到达序 + 同族第二源不可共存（强制派发 click 到已禁用钮 →
@@ -45,11 +49,12 @@ import { gotoGroup, openSettings } from './settings-center';
  * - `apps/web/src/lib/fontPresets.ts:38-43`（SRC.npmmirror：`registry.npmmirror.com/<pkg>/<ver>/files/<file>`；
  *   `:40` SRC.unpkg = `https://unpkg.com/${path}`）、`:46-57`（fontsourceSingle 双源）、
  *   `:60-71`（fontsourceCss 三源）、`:73-91`（FONT_PRESETS 清单）。
- * - `apps/web/src/lib/settings/FontsSection.svelte:187`（`presetAdded` = 记录 family 集合）、
- *   `:192-211`（addPreset：`:193` 早退门、css → `addCssFont(url, family, label)`、
- *   `:201` 成功分支追加 fontRecords、`:206-207` 失败分支**对 single 源可达**）、
- *   `:421-441`（预设行 DOM 面）、`:470-472`（`.vv-settings-note` 注记面）、
- *   `:488-492`（管理列表行的 `.vv-settings-font-status` 载入状态徽标——D-4）。
+ * - `apps/web/src/lib/settings/FontsSection.svelte:195`（`presetAdded` = 记录 family 集合）、
+ *   `:200-219`（addPreset：`:201` 早退门、css → `addCssFont(url, family, label)`、
+ *   `:209` 成功分支追加 fontRecords、`:214-215` 失败分支**对 single 源可达**）、
+ *   `:427-450`（预设行 DOM 面）、`:478-480`（`.vv-settings-note` 注记面）、
+ *   `:501-504`（管理列表行的 `.vv-settings-font-status` 载入状态徽标——D-4）、
+ *   `:505-510`（管理列表行的 `.vv-settings-font-source` 来源标签——T-FN12/D2）。
  * - `apps/web/src/lib/stores/fontsStore.ts:255-273`（addFontFromUrl：https 门禁 + fetch +
  *   装载验证，失败抛错）、`:311-325`（insertCssLink：挂 load/error 监听回写 loadState）、
  *   `:341-373`（addCssFont：`:335` 注释「不做装载验证」；落库 cssUrl/sourceLabel +
@@ -414,7 +419,7 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
   // npmmirror files 通道 URL（jsdelivr/unpkg 形态不得混）、样式表确已应用、记录
   // sourceLabel=npmmirror、管理列表标「在线字体」、css 注册生效（document.fonts 出现
   // 该 family 的 @font-face）。
-  test('FNT-12 预设 npmmirror 源一键添加（Noto Sans SC）：link href 为 npmmirror files URL + sourceLabel=npmmirror + 在线字体标注', async ({
+  test('FNT-12 预设 npmmirror 源一键添加（Noto Sans SC）：link href 为 npmmirror files URL + sourceLabel=npmmirror + 在线字体标注 + 列表来源标签', async ({
     page
   }) => {
     test.setTimeout(60_000);
@@ -485,9 +490,9 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
         })
       ]);
 
-    // 现状锚（并入 D10 缺陷项）：sourceLabel 只写不读——管理列表条目不含来源文本，
-    // 用户看不出这条记录来自 jsdelivr/unpkg/npmmirror
-    expect(await recRow.textContent()).not.toContain('npmmirror');
+    // 来源标签可见（T-FN12/D2 修复）：管理列表条目显示记录来源——数据原样（不翻译），
+    // 与上一断言钉住的 IndexedDB 落库值（sourceLabel='npmmirror'）一致
+    await expect(recRow).toContainText('npmmirror');
   });
 
   // FNT-13：npmmirror 源 403（白名单/权限失败形态）——css 型通道不做装载验证，
@@ -662,7 +667,7 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
   // FNT-16：unpkg 源的 URL 形态——源矩阵三源里此前唯一缺的一源（既有 e2e 只点过
   // jsdelivr）。unpkg 入口形态与 npmmirror 不同：`@fontsource/<pkg>@<ver>/index.css`
   // （无 `/files/` 段、无版本路径段）。
-  test('FNT-16 预设 unpkg 源 URL 形态（Noto Sans SC）：link href 为 unpkg index.css + sourceLabel=unpkg', async ({
+  test('FNT-16 预设 unpkg 源 URL 形态（Noto Sans SC）：link href 为 unpkg index.css + sourceLabel=unpkg + 列表显示 unpkg 来源', async ({
     page
   }) => {
     test.setTimeout(60_000);
@@ -713,6 +718,17 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
           sourceLabel: 'unpkg'
         })
       ]);
+
+    // 来源标签随记录渲染（T-FN12/D2）：同族不同源各显各源——列表显示 unpkg 而非
+    // npmmirror，证明来源文本来自记录 sourceLabel 而非按 family 的硬编码表
+    const unpkgRecRow = page
+      .locator('.vv-settings-font', {
+        has: page.locator('.vv-settings-font-name', { hasText: /^Noto Sans SC$/ })
+      })
+      .filter({ has: page.locator('input[type="checkbox"]') });
+    await expect(unpkgRecRow).toBeVisible({ timeout: 20_000 });
+    await expect(unpkgRecRow).toContainText('unpkg');
+    await expect(unpkgRecRow).not.toContainText('npmmirror');
   });
 
   // FNT-17：预设 single 源的失败面（`addPreset` 的 catch 分支，**对 single 源可达**）——
@@ -787,6 +803,18 @@ test.describe('b-fonts-preset-sources 字体预设源矩阵（续 FNT-12）', ()
     await expect.poll(() => fontFaces(page), { timeout: 20_000 }).toContain('Noto Sans SC');
     // 记录仍在（落库 + 启动恢复）
     expect((await readFontRecords(page)).filter((r) => r.name === 'Noto Sans SC')).toHaveLength(1);
+
+    // 来源标签跨会话仍在（T-FN12/D2）：reload 后管理列表条目仍显示记录来源
+    // （sourceLabel 随记录落库，列表读记录渲染——重启恢复不丢来源）
+    await openSettings(page);
+    await gotoGroup(page, '字体');
+    const reloadedRecRow = page
+      .locator('.vv-settings-font', {
+        has: page.locator('.vv-settings-font-name', { hasText: /^Noto Sans SC$/ })
+      })
+      .filter({ has: page.locator('input[type="checkbox"]') });
+    await expect(reloadedRecRow).toBeVisible({ timeout: 20_000 });
+    await expect(reloadedRecRow).toContainText('npmmirror');
   });
 
   // FNT-19：`presetAdded` 按记录 family 判定（FontsSection.svelte:147）→ **手加一条

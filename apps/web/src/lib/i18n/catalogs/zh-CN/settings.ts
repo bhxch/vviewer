@@ -263,6 +263,9 @@ export const messages = {
   'settings.fonts.presetWeb.added': '已添加',
   'settings.fonts.presetWeb.addedCss': '已添加在线字体 {name}（切片 css，断网回退缺省）',
   'settings.fonts.presetWeb.addedSingle': '已添加 {name}（入库离线可用）',
+  // —— 管理列表来源标签（T-FN12/D2）：预设源记录 sourceLabel 的行内出口——标签键入
+  //    目录，值（源标识 npmmirror/jsdelivr/unpkg 等）是数据原样不翻译 ——
+  'settings.fonts.sourceLabel': '来源',
 
   // —— 「代码视图」节（settings.code.*）——
   'settings.code.wordWrap': '自动换行',

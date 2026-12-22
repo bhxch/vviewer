@@ -118,7 +118,7 @@
 | TreeNodeRow.svelte:190 | 树节点行**展开失败留痕详情块**（错误卡 inline 变体，aria-live="polite"；actions 段仅复制详情——节点级无重试钮，2026-11-29 L8 Task 18 补注见 §4 条目） |
 | SettingsCenter.svelte:371 / :447 | 脏态提示 / JSON 视图校验警示 |
 | AppearanceSection.svelte:440 / :454 / :480 | 亮槽警示 / 暗槽警示 / 导入错误摘要 |
-| FontsSection.svelte:479 / :501 / :537 | 字体操作提示（note）/ css 字体载入状态徽标（异步回写 loadState → 徽标文案翻转）/ 网络字体错误行 |
+| FontsSection.svelte:479 / :501 / :543 | 字体操作提示（note）/ css 字体载入状态徽标（异步回写 loadState → 徽标文案翻转）/ 网络字体错误行 |
 | CdnSection.svelte:100 / :144 / :169 | 网络资源节 custom 地址实时校验错误行（grammars / engines / foreign 三处同文案双用） |
 | StorageSection.svelte:285 / :295 | 清除操作提示 / 用量统计中 |
 | AboutSection.svelte:100 / :178 / :194 | 版本不一致警示 / 持久化状态行 / 持久化结果 |

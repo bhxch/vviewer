@@ -274,6 +274,10 @@ export const messages = {
   'settings.fonts.presetWeb.added': 'Added',
   'settings.fonts.presetWeb.addedCss': 'Added online font {name} (css slices; falls back to default when offline)',
   'settings.fonts.presetWeb.addedSingle': 'Added {name} (stored for offline use)',
+  // —— Management list source tag (T-FN12/D2): row-level outlet for the sourceLabel
+  //    recorded by preset sources — the label goes through the catalog; the value
+  //    (source id npmmirror/jsdelivr/unpkg etc.) is raw data, not translated ——
+  'settings.fonts.sourceLabel': 'Source',
 
   // —— 「代码视图」节（settings.code.*）——
   'settings.code.wordWrap': 'Word wrap',

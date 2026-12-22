@@ -497,10 +497,16 @@
               <!-- 载入状态徽标（D-4）：css 型 link 的 load/error 事件异步回写 loadState → 徽标
                    文案由「载入中」翻成「已载入/载入失败」（全程无用户动作）→ 异步结果须对读屏
                    可达（frontend-conventions §4.3/§6 A2）：本行入 role="status" 通道（与本节
-                   :537 网络字体错误行同形态），登记见 semantic-components.md 表 1。 -->
+                   :543 网络字体错误行同形态），登记见 semantic-components.md 表 1。 -->
               <span class="vv-settings-font-status" data-load-state={rec.loadState ?? 'unknown'} role="status"
                 ><span aria-hidden="true">{loadStateGlyph(rec.loadState)}</span>{t(loadStateKey(rec.loadState))}</span
               >
+            {/if}
+            {#if rec.sourceLabel}
+              <!-- 来源标签（T-FN12/D2）：预设源添加落库的 sourceLabel 在管理列表行的可见
+                   出口——数据原样（不翻译），无该字段的旧记录/本地字体不渲染本行。静态
+                   元数据（非异步回写通道）不入 role="status"，样式与状态徽标同档。 -->
+              <span class="vv-settings-font-source">{t('settings.fonts.sourceLabel')} {rec.sourceLabel}</span>
             {/if}
             <button
               type="button"
@@ -556,5 +562,12 @@
   }
   .vv-settings-font-status[data-load-state='error'] {
     color: var(--ui-danger);
+  }
+  /* 来源标签（T-FN12/D2）：视觉权重与状态徽标同档（muted + 2xs）——非交互、非
+     异步回写通道（与 .vv-settings-font-status 的读屏 live 通道区分，不加 role）。 */
+  .vv-settings-font-source {
+    flex: none;
+    color: var(--ui-fg-muted);
+    font-size: var(--vv-fs-2xs);
   }
 </style>
