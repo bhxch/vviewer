@@ -13,7 +13,7 @@
 
 | 域 | 文档 | 场景数 | 关联缺陷 |
 | --- | --- | --- | --- |
-| 应用外壳与文件来源（M1） | [app-shell-sources.md](app-shell-sources.md) | 14（SHELL-01~14，含续编 SHELL-14） | BUG-03、BUG-04、BUG-05、BUG-07、BUG-08、BUG-19、BUG-25 |
+| 应用外壳与文件来源（M1） | [app-shell-sources.md](app-shell-sources.md) | 15（SHELL-01~15 + SHELL-01b 兄弟号；含续编 SHELL-14 与 2026-12-22 S-A2/A5 补锚 §2.2） | BUG-03、BUG-04、BUG-05、BUG-07、BUG-08、BUG-19、BUG-25 |
 | 代码查看与高亮降级链（M2） | [code-highlight-degrade.md](code-highlight-degrade.md) | 15（HL-01~11、WTS-01、WTS-03、WTS-04） | BUG-04、BUG-06、BUG-07、BUG-20 |
 | 主题三层与外观（M2/M7） | [theme-system.md](theme-system.md) | 7（THEME-01~07） | BUG-06（佐证观察，非本域缺陷） |
 | Markdown 与 HTML 文档渲染（M3） | [markdown-html-docs.md](markdown-html-docs.md) | 16（MD-01~13、MD-14~16） | BUG-06（现象归属）、BUG-17 |
@@ -23,7 +23,7 @@
 | 后端档 1 文件服务（M5） | [server-file-service.md](server-file-service.md) | 13（SRV-01~13） | BUG-02、BUG-04、BUG-05 |
 | 后端档 2 计算卸载与全局搜索（M6） | [compute-global-search.md](compute-global-search.md) | 16（CMP-01~16） | BUG-09、BUG-10、BUG-11、BUG-21、BUG-22 |
 | PWA、移动端与性能预算（M7） | [pwa-mobile-performance.md](pwa-mobile-performance.md) | 9（PWA-01~09） | BUG-06、BUG-15、BUG-16、BUG-24、BUG-26 |
-| **合计** | 10 份 | **108**（报告 106 测试点 + 续编 SHELL-14 + BIN-11） | BUG-01~BUG-26 全部 26 条 |
+| **合计** | 10 份 | **109**（报告 106 测试点 + 续编 SHELL-14/SHELL-15 + BIN-11） | BUG-01~BUG-26 全部 26 条 |
 
 域排序沿用源报告 §8 附录顺序；场景编号一律沿用报告测试点编号。首轮 10 域之外，后续特性 spec 驱动的域文档同落本目录（场景编号自成体系、与首轮测试点编号不连续，各域文档第 1 节载明 spec/plan 出处与现状脚本，体例同为「目的与来源 / 场景清单 / 验收行为 / 环境与数据」），不并入上表口径。
 

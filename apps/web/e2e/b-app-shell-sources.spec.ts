@@ -1,4 +1,4 @@
-import { MENU_POP, menuOpenFolder, openMenu } from './tabbar-menu';
+import { MENU_POP, menuConnectServer, menuOpenFolder, openMenu } from './tabbar-menu';
 import { test, expect, type Page } from '@playwright/test';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
@@ -15,6 +15,12 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  * - SHELL-03/05 / BUG-07：无扩展名文件可预览（shebang→python、Makefile）；未知扩展名
  *   unknown.xyz（文本内容）经 C 项探测链同样落 code 视图（不再「不支持的扩展名」错误卡片）
  * - SHELL-01/08 / BUG-19/25：打开文件夹两通道均有可见反馈（取消提示），回退通道可达
+ * - SHELL-01b（S-A2 补锚，2026-12-22 残余收口批）：注入 fake `showDirectoryPicker`
+ *   解析目录句柄走 FS Access 句柄链——目录 tab 建树 + 文件可读（打开成功面；
+ *   AbortError 取消提示腿由 BUG-19/25/SHELL-01/08 既有场景承接，不重复）
+ * - SHELL-15（S-A5 补锚，同批）：连接表单错误面——错误 token（ticket 401）与网络
+ *   失败（health 请求 aborted）各自落 `.vv-server-error` 明确文案（`?token=` URL
+ *   引导同款文案链走 TKN-03 既有锚，不重复）
  */
 
 const LINE = 'const vv = 1; // c\n';
@@ -426,5 +432,137 @@ test('BUG-19/25/SHELL-01/08：打开文件夹两通道均有可见反馈（取�
     .toBe(true);
   // input.click() 被调用：headless 自动 cancel → 状态栏再次提示（无静默、无 JS 错误）
   await expect(page.locator('.vv-statusbar')).toContainText('已取消选择文件夹', { timeout: 10_000 });
+  expect(errors).toEqual([]);
+});
+
+// ---------------------------------------------------------------- SHELL-01b（S-A2）
+
+test('SHELL-01b：注入 fake showDirectoryPicker 句柄——FS Access 句柄链建树有可见反馈', async ({
+  page
+}) => {
+  test.setTimeout(60_000);
+  const errors: Error[] = [];
+  page.on('pageerror', (e) => errors.push(e));
+  await page.goto('/');
+  await page.waitForFunction(
+    () => typeof (window as unknown as { __vvOpenDirImpl?: unknown }).__vvOpenDirImpl === 'function'
+  );
+
+  // fake 句柄装置：类原型挂方法（结构化克隆只序列化自有数据属性——方法挂原型
+  // 才能过 saveDirHandle 的 IndexedDB put；函数值自有属性会 DataCloneError）。
+  // values() 异步生成器 + getFile() 返回 File——createLocalFsStore 的全部消费面。
+  await page.evaluate(() => {
+    class FakeFileHandle {
+      name: string;
+      kind = 'file';
+      body: string;
+      constructor(name: string, body: string) {
+        this.name = name;
+        this.body = body;
+      }
+      async getFile(): Promise<File> {
+        return new File([this.body], this.name, { type: 'text/plain' });
+      }
+    }
+    class FakeDirHandle {
+      name: string;
+      kind = 'directory';
+      children: unknown[];
+      constructor(name: string, children: unknown[]) {
+        this.name = name;
+        this.children = children;
+      }
+      async *values(): AsyncGenerator<unknown> {
+        for (const c of this.children) yield c;
+      }
+    }
+    const w = window as unknown as Record<string, unknown>;
+    w.__vvPickerCalls = 0;
+    w.showDirectoryPicker = () => {
+      w.__vvPickerCalls = ((w.__vvPickerCalls as number) ?? 0) + 1;
+      const pickerFolder = new FakeDirHandle('picker-fake-folder', [
+        new FakeFileHandle('alpha-picked.js', 'const pickedAlpha = 1;\n'),
+        new FakeDirHandle('docs', [new FakeFileHandle('inner-picked.txt', 'picked inner\n')])
+      ]);
+      return Promise.resolve(pickerFolder as unknown as FileSystemDirectoryHandle);
+    };
+  });
+
+  // 打开文件夹 → picker 被调（且以 {mode:'read'} 语义调用）→ 句柄链建树：目录 tab
+  // （displayName = handle.name）+ 树两行（文件 + 子目录）= 可见反馈
+  await menuOpenFolder(page);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __vvPickerCalls?: number }).__vvPickerCalls))
+    .toBe(1);
+  await expect(page.locator('.vv-tab', { hasText: 'picker-fake-folder' })).toBeVisible({
+    timeout: 10_000
+  });
+  const drawer = await openDrawerIfNarrow(page);
+  await expect(page.locator('.vv-tree-row', { hasText: 'alpha-picked.js' })).toBeVisible();
+  await closeDrawerIfOpened(page, drawer);
+
+  // 句柄链的读路径真实可达：树行点击 → 文件内容渲染（非仅 tab 空壳）
+  await openFile(page, 'alpha-picked.js');
+  await expect(page.locator('.vv-code-pre')).toContainText('pickedAlpha', { timeout: 20_000 });
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+  // 成功链不误报取消提示（BUG-19 取消文案腿由既有场景承接，此处负断言防两链串扰）
+  await expect(page.locator('.vv-statusbar')).not.toContainText('已取消选择文件夹');
+  expect(errors).toEqual([]);
+});
+
+// ---------------------------------------------------------------- SHELL-15（S-A5）
+
+test('SHELL-15：连接表单错误面——错误 token（ticket 401）与网络失败（health aborted）', async ({
+  page
+}) => {
+  test.setTimeout(60_000);
+  const errors: Error[] = [];
+  page.on('pageerror', (e) => errors.push(e));
+  await page.goto('/');
+  await page.waitForFunction(
+    () => typeof (window as unknown as { __vvOpenDirImpl?: unknown }).__vvOpenDirImpl === 'function'
+  );
+
+  // ① 错误 token：health 200 放行（能力校验过）→ ticket 校验 401 → 表单错误行
+  //   「鉴权失败：令牌缺失或错误（HTTP 401）」（connectServer 鉴权预检支路——与
+  //   TKN-03 的 `?token=` URL 引导同文案、不同入口：此处走连接表单 UI 面）
+  const ticketAuths: string[] = [];
+  await page.route('**/api/health', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ version: '1.0.0-e2e', capabilities: ['file-server'] })
+    })
+  );
+  await page.route('**/api/ticket', (route) => {
+    ticketAuths.push(route.request().headers()['authorization'] ?? '');
+    return route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"bad token"}' });
+  });
+  const form = await menuConnectServer(page);
+  await form.getByLabel('服务器地址').fill('http://127.0.0.1:9391');
+  await form.getByLabel('访问令牌').fill('wrong-token');
+  await form.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.locator('.vv-server-error')).toContainText('鉴权失败：令牌缺失或错误（HTTP 401）', {
+    timeout: 10_000
+  });
+  // 预检确实发出且带 Bearer（防空转假绿：文案在场必须由真实 401 驱动）
+  expect(ticketAuths).toEqual(['Bearer wrong-token']);
+  // 失败不落任何会话痕迹：无目录 tab、lastServer 不登记（失败不落语义同 TKN-03）
+  await expect(page.locator('.vv-tab', { hasText: '127.0.0.1:9391' })).toHaveCount(0);
+  const lastServer = await page.evaluate(() => sessionStorage.getItem('vviewer-last-server'));
+  expect(lastServer).toBeNull();
+
+  // ② 网络失败：health 请求 aborted（fetch 抛 TypeError）→「无法连接 <base>：网络
+  //    错误或地址不可达」（connectServer 的 catch 支路；base 为归一形态——去尾斜杠）
+  await page.unroute('**/api/health');
+  await page.route('**/api/health', (route) => route.abort());
+  await form.getByLabel('服务器地址').fill('http://127.0.0.1:9391/');
+  await form.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.locator('.vv-server-error')).toContainText(
+    '无法连接 http://127.0.0.1:9391：网络错误或地址不可达',
+    { timeout: 10_000 }
+  );
+  await expect(page.locator('.vv-tab', { hasText: '127.0.0.1:9391' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

@@ -14,6 +14,7 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  * - SHELL-01①：sort-demo 树序（目录优先 + a2<a10 自然排序）
  * - SHELL-02：两文件追加 tab 接管激活、原 tab 保留、内容不串扰
  * - SHELL-03①：合成 drop（DataTransfer）通道新建 tab 渲染 + 无扩展名 drop 不被拒
+ *   + 多文件 drop 一次新建多 tab（S-A3 补锚，2026-12-22 残余收口批）
  * - SHELL-04：文件 URL 三路径（有效渲染 / 404 / CORS 失败原因提示）
  * - SHELL-06：3 tab 切换内容跟随、逐个关闭递减、全关空态；目录 tab 追加/去重
  *   语义（workspace T3：废除替换扫描——第二文件夹为追加、同 storeId 激活既有）
@@ -175,6 +176,23 @@ test('SHELL-03：合成 drop 通道——单文件 drop 新建 tab 渲染，无�
   await expect(page.locator('.vv-tab.active', { hasText: 'Makefile' })).toBeVisible();
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
   await expect(page.locator('.vv-code-pre')).toContainText('echo hi', { timeout: 20_000 });
+
+  // ③（S-A3 补锚）一次 drop 多文件（同一 DataTransfer 两 File）：逐个新建 tab
+  //   （openFiles 循环 addTab，末个接管激活），内容各归各 store 不串扰
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['const multiA = 1;\n'], 'multi-a.js', { type: 'text/javascript' }));
+    dt.items.add(new File(['const multiB = 2;\n'], 'multi-b.js', { type: 'text/javascript' }));
+    window.dispatchEvent(
+      new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })
+    );
+  });
+  await expect(page.locator('.vv-tab.active', { hasText: 'multi-b.js' })).toBeVisible();
+  await expect(page.locator('.vv-tab', { hasText: 'multi-a.js' })).toBeVisible();
+  await expect(page.locator('.vv-code-pre')).toContainText('multiB', { timeout: 20_000 });
+  await page.locator('.vv-tab', { hasText: 'multi-a.js' }).click();
+  await expect(page.locator('.vv-code-pre')).toContainText('multiA', { timeout: 20_000 });
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
 });
 
 // ---------------------------------------------------------------- SHELL-04
