@@ -1,7 +1,9 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { openDirText, openFile, waitAppMounted } from './helpers';
-import { applySettings, closeSettings, openCdnGroup } from './settings-center';
+import { openDirBytes, openDirText, openFile, waitAppMounted } from './helpers';
+import { applySettings, closeSettings, openCdnGroup, setForeignCdnCustom } from './settings-center';
 import { realPptx } from './pptx-fixture';
+import { injectDir } from './b-markdown-html-docs-helpers';
+import { fetchReal, realReachable } from './realResources';
 
 /**
  * b-cdn-profiles-ext —— CDN 档位预设与校验面扩展域（CDPX-01~13）。
@@ -39,6 +41,10 @@ import { realPptx } from './pptx-fixture';
  * - CDPX-17 foreign custom 非法值应用并刷新后回落缺省资产链（非法域零命中）
  * - CDPX-18 版本信息面 / 「重新解析」钮 / cnWarn 的负向渲染条件（default·custom 档不出现）
  * - CDPX-19 草稿切档不应用 → 运行时不变（运行时层仍命中缺省 base，unpkg 零命中）
+ * - CDPX-20（Task 17，B-40）foreign custom 域真资产端到端：镜像域回源真实
+ *   assets-standard → pptx 幻灯片面（自定义域成功面，域内唯一真网例外已显式钉）
+ * - CDPX-21（Task 17，B-40）foreign 全阻断：资产组收口引导失败错误卡、零资产组
+ *   照常渲染（阻断面双向锚）
  *
  * 链路源码锚：
  * - apps/web/src/lib/cdnProfiles.ts:86-88 unpkgGrammarsBases、:91-93 npmmirrorGrammarsBases、
@@ -1242,4 +1248,120 @@ test('CDPX-19：草稿切档不应用 → 运行时不变（运行时层仍命�
     unpkgHits.filter((u) => u.endsWith('/grammars/manifest.json') || u.endsWith('/grammars/java.wasm')).length,
     '草稿未应用 → 运行时 CDN 层不得请求 unpkg'
   ).toBe(0);
+});
+
+// ---- Task 17（B-40 CDN 自定义域/全阻断补锚，CDPX-20/21）----
+
+test('CDPX-20：foreign custom 域真资产端到端——镜像域伺服真实 assets-standard → pptx 落幻灯片面', async ({
+  page
+}, testInfo) => {
+  test.setTimeout(240_000);
+  testInfo.skip(testInfo.project.name !== 'chromium', '真网镜像面（桌面基准，FO 系同口径）');
+  // 真网前置：镜像域的回源目标即真实 jsdelivr——不可达时对离线容错 skip（CDPX 域
+  // 「零外网」约定外的唯一例外，例外理由在此显式钉：本锚的语义是「自定义域端到端
+  // 成功面」，假字节伺服只能证明请求命中、证明不了资产装载成功）
+  if (!(await realReachable('https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.4.2/package.json'))) {
+    test.skip(true, '离线：真实 CDN 不可达');
+  }
+  const mirrorHits: string[] = [];
+  // 镜像域：/viewer/<rest> → 回源真实 jsdelivr assets-standard@3.4.2 同路径
+  //（fetchReal 模块级缓存 + 逐跳头剔除，realResources 机制复用）
+  const mirror = page.route('**/foreign-mirror.test/**', async (route) => {
+    const url = new URL(route.request().url());
+    const rest = url.pathname.replace(/^\/viewer\//, '');
+    mirrorHits.push(url.href);
+    try {
+      const res = await fetchReal(
+        `https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.4.2/viewer/${rest}`
+      );
+      await route.fulfill({
+        status: res.status,
+        headers: {
+          'content-type': res.headers['content-type'] ?? 'application/octet-stream',
+          'access-control-allow-origin': '*'
+        },
+        body: res.body
+      });
+    } catch (err) {
+      await route.fulfill({ status: 502, headers: { 'access-control-allow-origin': '*' }, body: String(err) });
+    }
+  });
+  // 缺省 jsdelivr foreign 域全 abort：镜像命中即证明资产**全部**来自自定义域（零兜底）
+  await page.route('**/cdn.jsdelivr.net/**', (route) => route.abort());
+
+  await page.goto('/');
+  await waitAppMounted(page);
+  // foreign custom 档：保存 → 刷新生效（装配级快照语义，CDNP-04 同流程）
+  await setForeignCdnCustom(page, 'https://foreign-mirror.test/viewer/');
+  await page.reload();
+  await waitAppMounted(page);
+
+  await openDirBytes(page, 'cdpx20', 'cdpx20.pptx', realPptx(['CDPX-20 首页', 'CDPX-20 次页']));
+  await openFile(page, 'cdpx20.pptx');
+
+  // 真实资产经镜像域装载成功：presentation 引擎逐页幻灯片（成功面 = 404 伺服的
+  // CDNP-04 之上的增量锚：自定义域不但被命中，还能完整承载 foreign 资产链）
+  const host = page.locator('.vv-viewer-host');
+  await expect(host.locator('.pptx-viewer-shell')).toBeVisible({ timeout: 120_000 });
+  await expect(host.locator('.slide').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  await mirror;
+  expect(
+    mirrorHits.some((u) => u.includes('/vendor/')),
+    `镜像域资产命中（实得 ${JSON.stringify(mirrorHits.slice(0, 5))}…）`
+  ).toBe(true);
+});
+
+test('CDPX-21：foreign 全阻断——资产组收口引导失败错误卡、零资产组照常渲染（阻断面双向锚）', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  // jsdelivr 全 abort（foreign 资产唯一缺省域，e2e 构建无 env 注入）：
+  // ① 零资产组（email/epub/ofd 随 dist 打包）不受阻断影响——eml 照常渲染（阻断
+  //    不误伤无外呼渲染器）；
+  // ② 资产组（presentation→assets-standard pptx worker）收口为引导失败错误卡
+  //    （FOM-CDN-01 同款「foreign worker bootstrap failed」归因串）
+  await page.route('**/cdn.jsdelivr.net/**', (route) => route.abort());
+
+  const EML = [
+    'From: CDPX Probe <probe@example.invalid>',
+    'To: CDPX Receiver <receiver@example.invalid>',
+    'Subject: CDPX-21 blocked-mail',
+    'Date: Mon, 02 Jan 2006 15:04:05 -0700',
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=utf-8',
+    '',
+    'CDPX-21 body text.',
+    ''
+  ].join('\n');
+  await page.goto('/');
+  await waitAppMounted(page);
+  // 两文件一次注入（__vvOpenDirImpl 同 label 二次注入会同 storeId 去重吞掉第二批
+  // ——FOM 系 injectDir 单批多文件惯例）
+  await injectDir(page, [
+    { name: 'blocked.eml', content: EML, type: 'text/plain' },
+    {
+      name: 'blocked.pptx',
+      content: '',
+      type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      b64: Buffer.from(realPptx(['CDPX-21 触发页'])).toString('base64')
+    }
+  ]);
+
+  // ① 零资产组照常渲染（阻断面负向控制——若阻断误伤无外呼渲染器即红）
+  await openFile(page, 'blocked.eml');
+  const host = page.locator('.vv-viewer-host');
+  await expect(host.locator('.email-viewer')).toBeVisible({ timeout: 45_000 });
+  await expect(host.locator('.email-header h2')).toHaveText('CDPX-21 blocked-mail');
+
+  // ② 资产组收口错误卡（worker 不可达 → 引擎诊断错误 → dispatcher 错误卡）。
+  // detail 形态随引擎诊断通道而异（pptx 引擎自有 worker 失败面「PPTX Worker 运行
+  // 失败。」/ wordperfect 走桥接层 'foreign worker bootstrap failed'——FOM-CDN-01
+  // 已锚后者归因），此处钉「失败有界收口」本体：卡在、detail 非空且指向 worker、
+  // 引擎壳缺席
+  await openFile(page, 'blocked.pptx');
+  const card = host.locator('.vv-error-card');
+  await expect(card).toBeVisible({ timeout: 60_000 });
+  await expect(card.locator('.vv-error-detail')).toHaveText(/Worker/i, { timeout: 15_000 });
+  await expect(host.locator('.pptx-viewer-shell')).toHaveCount(0);
 });

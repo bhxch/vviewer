@@ -2,7 +2,7 @@
 
 > 来源：spec `docs/superpowers/specs/2026-11-14-spec-C-cdn-packages-and-presets-design.md` §3.2（settings.cdn 三作用面档位预设与包拆分）+ plan `docs/superpowers/plans/2026-11-14-spec-C-cdn-packages-and-presets.md`（Task 3 产品侧落地）；e2e 计划 `docs/superpowers/plans/2026-11-19-e2e-strengthening.md` §3.2（CDPX-01~13 场景表 + 装置硬约束 + 决策 D3/D7/D9/D11）。
 >
-> 脚本：`apps/web/e2e/b-cdn-profiles-ext.spec.ts`（CDPX-01~19，22 个 test——CDPX-04 拆三子情形、CDPX-07 拆两子情形；CDPX-14~19 为复核补面）。
+> 脚本：`apps/web/e2e/b-cdn-profiles-ext.spec.ts`（CDPX-01~21，24 个 test——CDPX-04 拆三子情形、CDPX-07 拆两子情形；CDPX-14~19 为复核补面；CDPX-20/21 为 2026-12-23 残余收口批 Task 17 增补，B-40 CDN 自定义域成功面/全阻断双向锚）。
 > **2026-11-21 缺陷收官轮（D-2）**：CDPX-04/缓存热子情形的断言已从「钉现状（钮是空操作）」翻成「期望（钮绕开缓存强制重解析）」——翻转面见 §1.3。
 > 既有同族脚本：`apps/web/e2e/b-cdn-profiles.spec.ts`（CDNP-01~05，custom 档运行时翻转）、`apps/web/e2e/b-grammar-layers.spec.ts`（资产三层链与多基合并）、`apps/web/e2e/b-sw-runtime-cache.spec.ts`（SW 路由面）——本域不与既有 spec 交叉注册，只复用其装置形态与断言口径。
 
@@ -79,6 +79,8 @@ spec C §3.2 落地了 `settings.cdn` 的三作用面档位预设（grammars 四
 | CDPX-17 | mock `**/x.test/**`（记录，非法 custom 域）+ `**/cdn.jsdelivr.net/**`（记录） | 「外部文档资产 CDN 档位」选 custom → 填 `not-a-url`（非法）→ 应用 → **刷新**（foreign 是装配级快照）→ 打开真 PPTX | foreign 资产请求落**缺省** jsdelivr 链（URL 含 `/npm/@file-viewer/`）；非法 custom 域**零命中**——钉 `resolveForeignBase`（`cdnProfiles.ts:132-135`）经归位后回落缺省三层链 |
 | CDPX-18 | unpkg / npmmirror 请求一律 abort（守零外网） | 网络资源组：default 档 → custom 档 → cn 档 → unpkg 档，逐档读条件渲染面 | 版本信息面行与「重新解析」钮**仅** unpkg/cn 档渲染（default/custom 档不出现）；cnWarn 警示行**仅** cn 档渲染（default/custom/unpkg 档不出现）——钉 `CdnSection.svelte:101-118` 的条件分支 |
 | CDPX-19 | mock unpkg（记录）+ 缺省层 abort（记录） | grammars 档位切 unpkg（**只切草稿不应用**）→ 断言落盘值未变 → 放弃草稿关面板 → 打开 .java | ① 草稿不落盘（已生效值不得为 unpkg）；② 运行时 CDN 层仍命中**构建期缺省 base**，unpkg 的 manifest/wasm **零命中**——钉「档位只在「应用」后落盘生效」的草稿/应用隔离 |
+| CDPX-20（Task 17，B-40） | **域内唯一真网例外（离线 skip 容错）**：镜像域路由 `**/foreign-mirror.test/**` 按 `/viewer/<rest>` 回源真实 jsdelivr assets-standard@3.4.2 同路径（fetchReal 模块缓存）；缺省 jsdelivr foreign 域全 abort（零兜底证明） | foreign 档选 custom → 填 `https://foreign-mirror.test/viewer/` → 应用 → 刷新（装配级快照）→ 打开真 PPTX | ① presentation 引擎逐页幻灯片渲染成功（`.pptx-viewer-shell` + `.slide`）——自定义域不但被命中还能完整承载 foreign 资产链（CDNP-04 的 404 伺服之上的成功面增量）；② 镜像域命中含 `/vendor/` 资产；③ 零错误卡 |
+| CDPX-21（Task 17，B-40） | `**/cdn.jsdelivr.net/**` 全 abort（foreign 资产唯一缺省域） | 注入 eml + 真 PPTX → 先开 eml 再开 pptx | ① 零资产组（email 随 dist 打包）照常渲染（Subject 内容级，阻断不误伤无外呼渲染器）；② 资产组（presentation → assets-standard pptx worker）收口失败有界错误卡（detail 指向 worker 失败——pptx 引擎自有诊断面「PPTX Worker 运行失败。」；wordperfect 走桥接层 `foreign worker bootstrap failed` 由 FOM-CDN-01 锚归因）、`.pptx-viewer-shell` 缺席——阻断面双向锚 |
 
 ## 3. 验收行为
 
@@ -111,7 +113,7 @@ spec C §3.2 落地了 `settings.cdn` 的三作用面档位预设（grammars 四
 | 套件 | default 套件（`apps/web/e2e/`，Playwright；`apps/web/playwright.config.ts`） |
 | project | chromium + mobile（双 project 全跑；本域**无**桌面专属场景，故无 `testInfo.skip(project !== 'chromium')`） |
 | 预览面 | `vite preview`（`http://127.0.0.1:4173`，config 的 `webServer`）+ `apps/web/build` 产物；同源 `/grammars/manifest.json`、`/grammars/java.wasm` 经 APIRequestContext 取真实产物（不走 page.route） |
-| 外网依赖 | **零外网**：unpkg / npmmirror / 缺省层 / 脏值域全部经 `page.route` mock 或 abort；本域无真网锚 |
+| 外网依赖 | **零外网**：unpkg / npmmirror / 缺省层 / 脏值域全部经 `page.route` mock 或 abort；本域无真网锚——**唯一例外 CDPX-20**（2026-12-23 Task 17）：镜像域按 `/viewer/<rest>` 回源真实 jsdelivr assets-standard（fetchReal 模块缓存），语义是「自定义域端到端成功面」——假字节伺服只能证明请求命中、证明不了资产装载成功；离线 realReachable 容错 skip（FO 系同款），例外理由在 §2 场景行显式钉 |
 | SW | `test.use({ serviceWorkers: 'block' })`（文件级）——SW 的 `/grammars/*.wasm` 路径型 CacheFirst 会吞掉跨域请求且不经 page.route（同 `b-grammar-layers.spec.ts:23-28` 口径） |
 | 桌面跳过 | 无（全部场景双 project 覆盖；≤900px 抽屉适配由 `helpers.openFile` 承接，≤600px 右栏本域不涉及） |
 | 用例时限 | 180s（CDPX-16/17——引擎 import 与 foreign 资产链加载）/ 120s（CDPX-01/02/03/04×3/05/06/07×2/11/13/14/15/19——含 highlight 初始化、settings 面板往返与多层请求等待）/ 90s（CDPX-08/09/10/12/18——纯面板与归位面） |
