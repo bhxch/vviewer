@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// check-notices.mjs — THIRD_PARTY_NOTICES 完整性辅助检查（warning-only，恒 exit 0）。
+// check-notices.mjs — THIRD_PARTY_NOTICES 完整性检查（默认 warning-only；--strict 缺登记 exit 1）。
 // 汇总 pnpm-lock importers 的运行时直接依赖（dependencies 段；跳过 @bhxch/vviewer-* workspace
 // 链接与 devDependencies——后者不随运行时分发），从 node_modules/<pkg>/package.json 读
-// license 字段，与 NOTICES 表格登记名对比，缺登记者列出。作为 ci.yml web job 末尾
-// 辅助步骤输出提示，不阻断（引入新运行时依赖忘登记时在 CI 日志可见）。
-// 用法：node tools/check-notices.mjs
+// license 字段，与 NOTICES 表格登记名对比，缺登记者列出。
+// --emit-bundle <dir>：调 license-bundle 采集运行时 JS 依赖许可全文写入 <dir>（缺许可文件 fail-fast）。
+// 用法：node tools/check-notices/check-notices.mjs [--strict] [--emit-bundle <dir>]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { collectJsLicenseEntries, writeLicenseBundle } from '../license-bundle/license-bundle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../..');
@@ -89,7 +90,14 @@ export function readLicense(dir, name) {
 
 /** 依次在根与各 workspace 包的 node_modules 找依赖的 license（pnpm 符号链接按 importer 就近） */
 export function findLicense(repoRoot, name) {
-  const candidates = [repoRoot, path.join(repoRoot, 'apps/web'), ...fs.readdirSync(path.join(repoRoot, 'packages')).map((p) => path.join(repoRoot, 'packages', p))];
+  const candidates = [repoRoot, path.join(repoRoot, 'apps/web')];
+  try {
+    for (const p of fs.readdirSync(path.join(repoRoot, 'packages'))) {
+      candidates.push(path.join(repoRoot, 'packages', p));
+    }
+  } catch {
+    // fixture repo 可能没有 packages/ 目录
+  }
   for (const dir of candidates) {
     const lic = readLicense(dir, name);
     if (lic !== null) return lic;
@@ -97,23 +105,86 @@ export function findLicense(repoRoot, name) {
   return null;
 }
 
-export function main() {
-  const deps = collectRuntimeDeps(fs.readFileSync(PATHS.lock, 'utf8'));
-  const registered = parseNoticesNames(fs.readFileSync(PATHS.notices, 'utf8'));
+/**
+ * @param {{
+ *   strict?: boolean,
+ *   emitBundle?: string | null,
+ *   lock?: string,
+ *   notices?: string,
+ *   repoRoot?: string
+ * }} [options]
+ * @returns {{
+ *   deps: string[],
+ *   registered: string[],
+ *   missing: Array<{ name: string, license: string }>,
+ *   exitCode: number
+ * }}
+ */
+export function main(options = {}) {
+  const strict = options.strict === true;
+  const lockPath = options.lock ?? PATHS.lock;
+  const noticesPath = options.notices ?? PATHS.notices;
+  const root = options.repoRoot ?? PATHS.repoRoot;
+
+  const deps = collectRuntimeDeps(fs.readFileSync(lockPath, 'utf8'));
+  const registered = parseNoticesNames(fs.readFileSync(noticesPath, 'utf8'));
   const missing = [];
   for (const dep of deps) {
     if (!isRegistered(dep, registered)) {
-      missing.push({ name: dep, license: findLicense(repoRoot, dep) ?? 'unknown（node_modules 未安装）' });
+      missing.push({ name: dep, license: findLicense(root, dep) ?? 'unknown（node_modules 未安装）' });
     }
   }
   if (missing.length > 0) {
-    console.warn(`[check-notices] ${missing.length} 个运行时直接依赖未在 THIRD_PARTY_NOTICES.md 登记（warning-only）：`);
-    for (const m of missing) console.warn(`  - ${m.name}（license: ${m.license}）`);
-    console.warn('[check-notices] 请补登记或确认其为开发期依赖（devDependencies 不检查）。');
+    const log = strict ? console.error : console.warn;
+    log(
+      `[check-notices] ${missing.length} 个运行时直接依赖未在 THIRD_PARTY_NOTICES.md 登记${strict ? '（strict 硬门禁）' : '（warning-only）'}：`
+    );
+    for (const m of missing) log(`  - ${m.name}（license: ${m.license}）`);
+    log('[check-notices] 请补登记或确认其为开发期依赖（devDependencies 不检查）。');
   } else {
     console.log(`[check-notices] OK：${deps.length} 个运行时直接依赖均已登记。`);
   }
-  return { deps, registered, missing };
+
+  if (options.emitBundle) {
+    const js = collectJsLicenseEntries({ lockPath, repoRoot: root });
+    const summary = writeLicenseBundle({ outDir: options.emitBundle, js, rust: [], extras: [] });
+    console.log(`[check-notices] 已写出 JS 许可 bundle：${options.emitBundle}（js=${summary.js}）`);
+  }
+
+  const exitCode = strict && missing.length > 0 ? 1 : 0;
+  return { deps, registered, missing, exitCode };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+function parseCliArgs(argv) {
+  const opts = { strict: false, emitBundle: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--strict') {
+      opts.strict = true;
+      continue;
+    }
+    if (arg === '--emit-bundle') {
+      const value = argv[i + 1];
+      if (value === undefined) throw new Error('缺少 --emit-bundle 的参数值');
+      i += 1;
+      opts.emitBundle = value;
+      continue;
+    }
+    if (arg.startsWith('--emit-bundle=')) {
+      opts.emitBundle = arg.slice('--emit-bundle='.length);
+      continue;
+    }
+    throw new Error(`未知参数：${arg}（用法：node tools/check-notices/check-notices.mjs [--strict] [--emit-bundle <dir>]）`);
+  }
+  return opts;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    const result = main(parseCliArgs(process.argv.slice(2)));
+    if (result.exitCode !== 0) process.exitCode = result.exitCode;
+  } catch (err) {
+    console.error(`[check-notices] ${err?.message ?? err}`);
+    process.exitCode = 1;
+  }
+}

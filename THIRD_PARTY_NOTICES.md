@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-本仓库运行时分发的第三方依赖及其许可。本项目的第三方引入约束：仅接受 MIT / Apache-2.0 / BSD / ISC / MPL-2.0 许可（双许可取其中之一）。MPL-2.0 组件以文件级 Copyleft 为边界：仅在分发的源文件上保留声明并标注修改（见 `packages/vviewer-highlight/assets/LICENSE-README.md`），不传染仓库其余代码。
+本仓库运行时分发的第三方依赖及其许可。本项目的第三方引入约束（许可政策允许清单）：仅接受 MIT / Apache-2.0 / BSD / ISC / MPL-2.0 许可（双许可取其中之一），以及 CC0-1.0、Unlicense、Apache-2.0 WITH LLVM-exception、Artistic-2.0（均为宽松/非传染性许可，逐包附全文）。MPL-2.0 组件以文件级 Copyleft 为边界：仅在分发的源文件上保留声明并标注修改（见 `packages/vviewer-highlight/assets/LICENSE-README.md` 与 `packages/vviewer-highlight/assets/MPL-2.0.txt`），不传染仓库其余代码。
 
 | 组件 | 许可 | 用途 | 引入里程碑 |
 | --- | --- | --- | --- |
@@ -58,4 +58,4 @@
 | microsoft/vscode | MIT | `packages/vviewer-highlight/assets/vscode/dark_modern.json`、`light_modern.json`（theme-defaults 扩展主题，JSONC 规范化与 include 内联后 vendor，色值未改动） | B |
 | microsoft/vscode（extensions/theme-seti） | MIT | `packages/vviewer-highlight/assets/vscode-icons/seti/`（Seti 图标主题，清单 JSONC 规范化与格式改写后 vendor、`seti.woff` 原样拷贝；字形上游 jesseweed/seti-ui 同 MIT），溯源与修改明细见 `packages/vviewer-highlight/assets/vscode-icons/README.md` | 图标主题 T4 |
 
-各组件的完整许可文本随其 npm 包分发（`node_modules/<pkg>/LICENSE`），构建产物不含许可文本裁剪。
+各组件的完整许可全文（LICENSE/LICENCE/COPYING/NOTICE 原文）随分发产物 `licenses/` 目录统一分发：由 `tools/license-bundle/license-bundle.mjs` 自 `pnpm-lock.yaml` 运行时闭包与 `cargo metadata` 采集至 `licenses/js/<pkg>/`、`licenses/rust/<crate>/`（缺失许可文件或未登记依赖 fail-fast 人工裁定）；开发期 `node_modules/<pkg>/LICENSE` 与 cargo registry 原文为采集来源。

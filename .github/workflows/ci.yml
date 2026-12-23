@@ -136,8 +136,8 @@ jobs:
       # 无 foreign-*.js / @file-viewer URL、dist 无 file-viewer 资产目录——不得放宽门禁
       - name: foreign 预算门禁
         run: node tools/foreign-budget.mjs --check
-      # 第三方声明完整性辅助检查（warning-only，恒 exit 0；新依赖忘登记时在日志可见）
-      - run: node tools/check-notices/check-notices.mjs
+      # 第三方声明完整性硬门禁（--strict：运行时直接依赖缺登记即 exit 1）
+      - run: node tools/check-notices/check-notices.mjs --strict
 
   vscode:
     name: vscode（扩展构建 + 打包门）

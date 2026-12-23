@@ -1,6 +1,31 @@
 // check-notices.test.ts — NOTICES 完整性检查的纯函数单测（fixture 内联，不依赖真实 lock）。
-import { describe, expect, it } from 'vitest';
-import { collectRuntimeDeps, findLicense, isRegistered, parseNoticesNames, readLicense } from '../check-notices.mjs';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { collectRuntimeDeps, findLicense, isRegistered, main, parseNoticesNames, readLicense } from '../check-notices.mjs';
+
+// vitest 根配置 cwd = 仓库根（与既有 readLicense/findLicense 用例一致）
+const REPO_ROOT = process.cwd();
+
+function writeFile(file: string, content: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+}
+
+function quietly<T>(fn: () => T): T {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    return fn();
+  } finally {
+    log.mockRestore();
+    warn.mockRestore();
+    error.mockRestore();
+  }
+}
 
 const LOCK_FIXTURE = `
 importers:
@@ -84,5 +109,110 @@ describe('readLicense / findLicense', () => {
 
   it('未安装的包返回 null', () => {
     expect(findLicense(process.cwd(), 'vv-definitely-not-installed')).toBeNull();
+  });
+});
+
+describe('main strict / emit-bundle', () => {
+  let tmpRoot: string;
+  let fixtureRoot: string;
+  let fixtureLock: string;
+  let noticesOnlyPresent: string;
+  let noticesBoth: string;
+
+  beforeAll(() => {
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-check-notices-'));
+    fixtureRoot = path.join(tmpRoot, 'repo');
+    fixtureLock = path.join(fixtureRoot, 'pnpm-lock.yaml');
+    writeFile(
+      fixtureLock,
+      `lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      present-pkg:
+        specifier: ^1.0.0
+        version: 1.0.0
+      missing-pkg:
+        specifier: ^1.0.0
+        version: 1.0.0
+
+packages: {}
+`
+    );
+    for (const name of ['present-pkg', 'missing-pkg']) {
+      writeFile(path.join(fixtureRoot, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '1.0.0', license: 'MIT' }));
+      writeFile(path.join(fixtureRoot, 'node_modules', name, 'LICENSE'), `${name} license\n`);
+    }
+    const tableHead = '# Third-Party Notices\n\n| 组件 | 许可 | 用途 |\n| --- | --- | --- |\n';
+    noticesOnlyPresent = path.join(tmpRoot, 'notices-present.md');
+    writeFile(noticesOnlyPresent, `${tableHead}| present-pkg | MIT | test |\n`);
+    noticesBoth = path.join(tmpRoot, 'notices-both.md');
+    writeFile(noticesBoth, `${tableHead}| present-pkg | MIT | test |\n| missing-pkg | MIT | test |\n`);
+  });
+
+  afterAll(() => {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  it('strict 对缺登记返回 exitCode=1，非 strict 仍为 warning-only（exitCode=0）', () => {
+    const strict = quietly(() => main({ strict: true, lock: fixtureLock, notices: noticesOnlyPresent, repoRoot: fixtureRoot }));
+    expect(strict.exitCode).toBe(1);
+    expect(strict.missing.map((m) => m.name)).toEqual(['missing-pkg']);
+
+    const nonStrict = quietly(() => main({ strict: false, lock: fixtureLock, notices: noticesOnlyPresent, repoRoot: fixtureRoot }));
+    expect(nonStrict.exitCode).toBe(0);
+    expect(nonStrict.missing.map((m) => m.name)).toEqual(['missing-pkg']);
+  });
+
+  it('全部登记时 strict 通过（exitCode=0）', () => {
+    const res = quietly(() => main({ strict: true, lock: fixtureLock, notices: noticesBoth, repoRoot: fixtureRoot }));
+    expect(res.exitCode).toBe(0);
+    expect(res.missing).toEqual([]);
+  });
+
+  it('emitBundle 调 license-bundle 采集 JS 许可并写盘', () => {
+    const outDir = path.join(tmpRoot, 'bundle-out');
+    const res = quietly(() =>
+      main({ lock: fixtureLock, notices: noticesBoth, repoRoot: fixtureRoot, emitBundle: outDir })
+    );
+    expect(res.exitCode).toBe(0);
+    expect(fs.readFileSync(path.join(outDir, 'js/present-pkg/LICENSE'), 'utf8')).toBe('present-pkg license\n');
+    expect(fs.readFileSync(path.join(outDir, 'js/missing-pkg/LICENSE'), 'utf8')).toBe('missing-pkg license\n');
+  });
+
+  it('CLI --strict 缺登记进程退出码为 1', () => {
+    const script = path.join(REPO_ROOT, 'tools/check-notices/check-notices.mjs');
+    const res = spawnSync(process.execPath, [script, '--strict'], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, VV_PNPM_LOCK: fixtureLock, VV_NOTICES: noticesOnlyPresent },
+      encoding: 'utf8'
+    });
+    expect(res.status).toBe(1);
+    expect(`${res.stdout}\n${res.stderr}`).toContain('missing-pkg');
+  });
+});
+
+describe('MPL-2.0 文本与许可政策', () => {
+  it('packages/vviewer-highlight/assets/MPL-2.0.txt 存在且为 MPL-2.0 全文', () => {
+    const text = fs.readFileSync(path.join(REPO_ROOT, 'packages/vviewer-highlight/assets/MPL-2.0.txt'), 'utf8');
+    expect(text).toContain('Mozilla Public License Version 2.0');
+    expect(text).toContain('Exhibit A - Source Code Form License Notice');
+    expect(text).toContain('Exhibit B - "Incompatible With Secondary Licenses" Notice');
+    expect(text.length).toBeGreaterThan(10000);
+  });
+
+  it('LICENSE-README.md 引用本地 MPL-2.0.txt 全文', () => {
+    const readme = fs.readFileSync(path.join(REPO_ROOT, 'packages/vviewer-highlight/assets/LICENSE-README.md'), 'utf8');
+    expect(readme).toContain('MPL-2.0.txt');
+    expect(readme).not.toContain('本仓库不随资产内嵌副本');
+  });
+
+  it('THIRD_PARTY_NOTICES.md 许可政策允许新增四项并标注 licenses/ 全文分发', () => {
+    const md = fs.readFileSync(path.join(REPO_ROOT, 'THIRD_PARTY_NOTICES.md'), 'utf8');
+    for (const lic of ['CC0-1.0', 'Unlicense', 'Apache-2.0 WITH LLVM-exception', 'Artistic-2.0']) {
+      expect(md).toContain(lic);
+    }
+    expect(md).toContain('licenses/');
   });
 });
