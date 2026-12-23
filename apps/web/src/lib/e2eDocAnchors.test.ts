@@ -207,7 +207,7 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   },
   {
     file: 'apps/web/src/lib/i18n/catalogs/en/errors.ts',
-    spec: '300',
+    spec: '302',
     token: /errors\.highlight\.theme-type-invalid/
   }
 ];
