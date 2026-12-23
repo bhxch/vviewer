@@ -293,6 +293,17 @@ const CDN05_ENGINES: ReadonlyArray<{
 test.describe('b-cdn-diagram-engines CDN-05 8 引擎真网经 routeRealPrefix（SW block：下发必须经页面网络栈）', () => {
   test.use({ serviceWorkers: 'block' });
 
+  // 仅 chromium project：Node 侧 fetchReal 缓存按 worker 进程隔离，mobile 复跑会重复
+  // 抓取 35MB+ 级真字节（excalidraw 18.74MB + d2 11.5MB）纯浪费零增量——b-real-resources
+  // 「真实资源用例仅 chromium project」先例（渲染面与视口无关）
+  test.beforeEach(({}, testInfo) => {
+    testInfo.skip(
+      testInfo.project.name !== 'chromium',
+      '真网抓取面仅 chromium project（渲染面与视口无关，避免双 project 重复抓取 35MB+ 真字节）'
+    );
+  });
+
+
   for (const e of CDN05_ENGINES) {
     test(`CDN-05/${e.id}: ${e.id} 引擎真网实渲染（routeRealPrefix Node 下发，skipIf offline）`, async ({
       page
