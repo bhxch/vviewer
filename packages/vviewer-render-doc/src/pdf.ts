@@ -465,7 +465,19 @@ export const pdfRenderer: Renderer = {
       readAbort.abort();
       externalSignal?.removeEventListener('abort', onExternalAbort);
       void loadingTask.destroy().catch(() => {});
+      // 加密 PDF 判定**先于** M1 读失败门（F1，2026-12-23 残余收口批评审收尾）：m1 块的
+      // generic 重建会剥掉 PasswordException 的 name 身份——transport 口令保护件与窗段
+      // 读失败并发时（onReadFailure 先置 m1ReadFailed、密码拒绝随后定格 race 的窄窗），
+      // 若走 m1 块则裸英文「No password given」上卡。上提后并发的口令保护文件恒产
+      // doc.pdf-encrypted 有码卡；非口令读失败仍走下方 m1 块（M1 语义零变化）。
+      // cause 留诊断链；口令输入为非目标（残余收口 spec §6.2 B-17 处置），错误卡文案
+      // 明示不支持输入密码——e2e 锚 PDF-RANGE-11（b-pdf-range），竞态序单测
+      // pdf-password-race.test.ts。
+      if (!cancelled && (e as { name?: unknown }).name === 'PasswordException') {
+        throw docError('doc.pdf-encrypted', undefined, e);
+      }
       if (m1ReadFailed && !cancelled) {
+
         // destroy 中段挂起（setup await）→ 其内部 worker terminate 不可达：显式终止
         // 卡在 pending range reader 的 worker（仅 M1 错误路径触达，防每次读失败重试
         // 泄漏一个假死 worker）。
@@ -497,15 +509,6 @@ export const pdfRenderer: Renderer = {
         // cause 只留诊断链，不回流 abort 身份：isAbortError / classifyDispatchError 只看
         // 顶层 name，不沿 cause 回溯
         throw new Error(e instanceof Error ? e.message : String(e), { cause: e });
-      }
-      // 加密 PDF（B-17，2026-12-23 残余收口批）：口令保护文件在 loadingTask 无
-      // onPassword 回调时经 pdfjs PasswordRequest → reject PasswordException
-      // （name='PasswordException'）——原样重抛以裸英文「No password given」上错误
-      // 卡（无码、未译）。改挂 doc 域码上行（cause 留诊断链）；cancelled 时维持既有
-      // abort/generic 分类语义不加码面。口令输入为非目标（残余收口 spec §6.2 B-17
-      // 处置），错误卡文案明示不支持输入密码——e2e 锚 PDF-RANGE-11（b-pdf-range）。
-      if (!cancelled && (e as { name?: unknown }).name === 'PasswordException') {
-        throw docError('doc.pdf-encrypted', undefined, e);
       }
       throw e;
     }
