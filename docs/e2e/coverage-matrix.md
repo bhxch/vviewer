@@ -45,6 +45,7 @@
 - **2026-12-23 残余收口批（B 簇 partial 补锚 I：媒体/文档，Task 16）**：B-1/4/5/6/7/9/14/17/19/22 十条 partial → **covered**（MEDIA-14 八格式解码矩阵 / MEDIA-15 SVG foreignObject·外链剥除·内链保留 / MEDIA-16 EXIF Orientation 1~8 全矩阵像素级判向 / MEDIA-17·18 decode 缝确定性驱动——10s 超时放行+迟到兜底卡、切 tab 取消静默+重派零污染 / MEDIA-19·20 mov·webm·ogg 视频分派与 aac·opus 音频分派 + blob Content-Type MIME 表对照 / MEDIA-21 flac·aac·m4a·opus·oga·weba 音频控件播放面 / MEDIA-22 xlsx 220 列截断·空表·xls·xlsm / MEDIA-23 畸形 OOXML 三件错误卡；B-14 由 Task 15 的 PDF-RANGE-08~10 逐腿覆盖直接翻行、零新锚；B-17 走 PDF-RANGE-11 加密 PDF 错误面）。**批内产品变更一件**：口令保护 PDF 原样重抛 pdfjs PasswordException 曾以裸英文「No password given」上卡，改挂 `doc.pdf-encrypted` 有码码面上行（render-doc 码单源 4 码 + pdf.ts catch 映射 + 双端 catalogs 四文件；口令输入登记非目标，§4.3 专行）。本轮终值 **covered 284 / partial 43 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **284/333 = 85.29%**，含 excluded 参考 **327/335 = 97.61%**。
 - **2026-12-23 残余收口批（B 簇 partial 补锚 II：二进制/归档/foreign，Task 17）**：B-26/30/37/40/41/42 六条 partial → **covered**（BIN-12 结构树其余 magic 七格式逐字段 + BIN-13 EOCD 尾窗；BIN-14/15 hex 窗口搜索中途取消/供数失败收口——延迟 Range 假服务器装置把忙碌窗口撑到可观测；BIN-16 zip64 真渲染 + BIN-17 加密 zip64 哨兵错误卡 + BIN-18 200MB 上限 zip-n·archive-n 双分支 + BIN-19 7z/cpio 真渲染（嵌入常量经产品 libarchive wasm Node 路径预校）；FO2-15~18 四组桥接面（heic/heif 分派、pgp/gpg/jws 真实解析、ppt/pot legacy 分流、design psb/eps/ai 分派）；FO-10 mount 串行交叉窗；FOM-LIFE-01~04 生命周期四腿（销毁/SSE 重渲染/512MB 默认门/检索降级）；CDPX-20/21 CDN 自定义域真资产端到端与全阻断双向；FO-00/FO2-00 语料一致性强断言三面）。**残余登记 §4.3**：B-36 rar/cab 真渲染（无本地生成器 + wasm 静默拒读）；B-26 截断后缀（budgetMs 黑盒不可控）；B-30 worker URL 缺失/ErrorResponse（单测缝）；B-37 真渲染级（HEVC 语料/design 真 wasm）；B-41 signal 中途 abort 腿。产品零变更（纯测试锚批次）。本轮终值 **covered 290 / partial 37 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **290/333 = 87.09%**，含 excluded 参考 **327/335 = 97.61%**。
 - **2026-12-23 残余收口批（P 簇 partial 补锚，Task 18）**：P-A4/A8/B9/C7/D8/E5/F5/G7 八条 partial → **covered**（SWR-AUTO-01 autoUpdate 自动 reload 接管——`registration.update()` 等价通道 + sessionStorage 加载计数证「未经测试导航的自行 reload」；PWA-13 setOffline 真离线失败面 + IDB 字体/导入主题离线恢复组合；SWR-DATA-02 换版四件数据保持 + precache 单份轮询到落定态；TP-16 状态栏 ≤600px 档 40px 让位双档对照 + 右浮钮 ≥40；LZ-35 zen × HTML 沙箱/代码大纲（zen 目录入口放行 + 关闭侧零污染，chromium 桌面几何面）；mLZ-07 mobile 天然 coarse × zen 显式锚；PWA-14 移动 md/PDF/Office 首帧量级上限 + 堆预算保守绝对上限；STR-TREE-01 树重建展开态复位用户语义）；**P-B6/P-F3 两条登记维持 partial**（理由与触发条件见 §4.3 专行：P-B6 为 SW 作用域内 QuotaExceeded 缝不可诚实触达；P-F3 为惯性合成时序敏感）。**装置纪律实录**：SWR-DATA-02 的 precache 落定读数（接管窗内旧 REV SW 在途 fetch 短暂双写 index.html 缓存键并复活旧族，旧 REV SW 终止后 activate 清理落定——首轮门禁实测 t+5s 起恒 1）；移动端抽屉纪律（抽屉开着时 `.vv-drawer-toggle` 被本体盖住、点击永不落地——PWA-13/STR-TREE-01 依 BUG-61 文件打开自动收抽屉）。产品零变更（纯测试锚批次）。本轮终值 **covered 298 / partial 29 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **298/333 = 89.49%**，含 excluded 参考 **327/335 = 97.61%**。
+- **2026-12-23 残余收口批（T 簇 partial 补锚，Task 19，Phase 2 收官）**：T 簇 12 条 partial → **covered**（SC-32 嵌套节校验五节径 / SC-33 多组同改整体放弃 BF#5 / SC-34 导入负路径三型 / SC-09 扩 IDB 四 store 种子（T-SC3/5/8/12）；THEME-09 导入校验其余错误面（T-TH10）；FNT-27 上传格式矩阵 ttf/otf/woff+损坏文件（T-FN5）；ICON-11/12 vsix 直导错误面三型+reload 持久、OVX-12/13 vsix 直链形态+四类拒绝+元数据异常四型+网络失败引导+多主题原子回滚（T-IC4/8/9）；I18N-25 en 动态设置态六面（T-I18N5）；A11Y-16~18 AA color-contrast 十四组×亮暗+动态弹层六态+en/dark 全扫（T-A11Y3）；MEN-06 菜单主题 ✓ ↔ 设置中心联动双写（T-TB4））。**批内产品变更一件**：A11Y-16 首捕真缺陷——存储禁用行行级 `opacity: 0.5` 把 muted 文本混底到亮 3.41:1 / 暗 2.42:1（< 4.5 AA；token 配对机检测不到 opacity 混底故漏网），去行级 opacity 改 token 弱化（`3029a810`，A11Y-16 computed opacity=1 锚回归）。本轮终值 **covered 310 / partial 17 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **310/333 = 93.09%**，含 excluded 参考 **327/335 = 97.61%**。
 - 相对六簇测绘报告的状态翻转：**15 条升级为 covered**（C-K1；M-B8；B-23；P-A2、P-A6、P-B10、P-G4、P-G5；T-SC6、T-SC11、T-TH11、T-FN6、T-FN11、T-IC5、T-IC10），**6 条原升级后经终审复核改判 partial**（M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3——未锚分支残余见 §4.3）；**2 条定性为 excluded**（B-31、P-A3）；**P-D8 维持 partial**（LZ-30 仅锚全局搜索/文件内搜索/灯箱三浮层，HTML 沙箱/导出/代码大纲 zen 组合残余见 §4.3）；其余 partial/gap 维持原判但更新锚与残余说明（如 S-E1 增 GIT-13、S-G6 增 ENC-03..05、C-B1 增 TSS-01..03、C-C9 增 TSS-04、P-F5 增 PWA-12、T-TB3 补 TAX-11..13 域文档）。
 
 ## 2. FP 台账
@@ -525,16 +526,16 @@
 | --- | --- | --- | --- | --- |
 | T-SC1 | 双入口（菜单「设置」/Ctrl+,）、dialog、十四组定稿序、data-gid 守恒、切组/关闭 | SettingsCenter.svelte；settings-groups.ts | SC-01；SC-20/21 | covered |
 | T-SC2 | 草稿深拷贝、脏态、表单↔JSON 双视图、非法 JSON 阻断/文本不丢 | SettingsCenter.svelte | SC-02 | covered |
-| T-SC3 | JSON 校验三分类（未知/类型/clamp）+ 四舍五入落值 + 行号栏 | settingsDraft.ts | SC-13；SC-19（iconThemes/cdn/layout/markdown/storage 嵌套校验无 e2e） | partial |
+| T-SC3 | JSON 校验三分类（未知/类型/clamp）+ 四舍五入落值 + 行号栏 | settingsDraft.ts | SC-13；SC-32（iconThemes/cdn/layout/markdown/storage 五嵌套节点径违规逐条可见 + 归一化放行，2026-12-23 补） | covered |
 | T-SC4 | 应用链 mergeDraftOnto + 外部直写共存（不复活） | SettingsCenter.svelte；settingsDraft.ts | SC-03/12；SC-12 | covered |
-| T-SC5 | 放弃/脏态关闭三选、Esc 连按不绕过、✕/Esc 同通道 | SettingsCenter.svelte | SC-05/18；BF#5（多组同改后整体放弃无专例） | partial |
+| T-SC5 | 放弃/脏态关闭三选、Esc 连按不绕过、✕/Esc 同通道 | SettingsCenter.svelte | SC-05/18；SC-33（外观+字体+布局三组各改一笔整体放弃，三组全回默认+落盘键缺省，BF#5 专例，2026-12-23 补） | covered |
 | T-SC6 | 左导航 ↑↓ 切组、挂载焦点/关闭还原、导入弹层 Esc 分层 | SettingsCenter.svelte | SC-30（ArrowDown/ArrowUp 含首尾循环、视图随组切换、Esc 关闭后焦点回面板外 connected 元素） | covered |
 | T-SC7 | 导入 merge/replace、字段级 diff、modes 增量、类型违规不部分应用 | SettingsCenter.svelte；settingsDraft.ts | SC-04；SC-11 | covered |
-| T-SC8 | 高 schemaVersion 警告尽力合并、缺 settings 报错弹层、非法 JSON 导入 | settingsDraft.ts | SC-14（不可解析 JSON/schemaVersion 非法/非对象仅单测） | partial |
+| T-SC8 | 高 schemaVersion 警告尽力合并、缺 settings 报错弹层、非法 JSON 导入 | settingsDraft.ts | SC-14；SC-34（不可解析 JSON `(JSON)` 径报错弹层 / 顶层非对象「必须是 JSON 对象」/ schemaVersion 非法字符串字面警告不阻断尽力合并，2026-12-23 补） | covered |
 | T-SC9 | 导出文件名/形状（schemaVersion+exportedAt+settings）、导入重建草稿 | settingsDraft.ts | SC-17（复杂字段往返未断言） | covered |
 | T-SC10 | 存储分类清除：设置/会话/句柄/主题/字体/运行时缓存/挂载禁用 | StorageSection.svelte；storageHealth.ts | SC-06/06-2/09；SC-15/16；b-save-as 阈值输入 | covered |
 | T-SC11 | 存储第八分类「导入图标主题」清除 + 引用回落 | StorageSection.svelte（八分类 icon-themes） | SC-29（导入 json+woff 图标主题 → 存储行清除确认「回落「无」」→ IDB 空/槽位 none/树图标消失 caret 回归/字体 face 注销/重开面板读回 none） | covered |
-| T-SC12 | 恢复出厂（全分类 + caches + SW + reload 默认） | StorageSection.svelte；storageHealth.ts | SC-09（只种子 settings/cache/SW；themes/iconThemes/fonts/mounts store 未种子与断言） | partial |
+| T-SC12 | 恢复出厂（全分类 + caches + SW + reload 默认） | StorageSection.svelte；storageHealth.ts | SC-09（2026-12-23 扩容：IDB 四 store 种子——themes/iconThemes/fonts 清空断言（种子前置防空恒真）+ mounts no-op 保留（Spec 5 前向兼容，factoryReset 不含该分类）） | covered |
 | T-SC13 | 关于：health 摘要、estimate 用量/细分/刷新、persist 状态 | AboutSection.svelte | SC-07 | covered |
 | T-SC14 | 关于：申请持久化按钮（grant/deny）、前后端版本不一致 warn、关于↔存储互链、许可/致谢外链 | AboutSection.svelte | SC-31（deny→persistDenied + grant→persistGranted 两分支；版本不一致 warn 逐字含前端 package version 与服务端 9.9.9-mismatch；关于→存储互链 data-gid=storage；许可/致谢外链 href/target/rel）；SC-07（persisted 状态） | covered |
 | T-SC15 | 关于构建信息块 commit/tag/源码链（aria 逐字/target/rel）+ 无 git/无 tag 变体 | AboutSection.svelte；buildInfo.ts | SC-24/26；SC-22/23 | covered |
@@ -553,7 +554,7 @@
 | T-TH7 | hljs 兜底 9 个 `--hljs-*` 全量跟随 + 视口 span 计算色 | theme.ts | THEME-06；THEME-06/2 | covered |
 | T-TH8 | VSCode 内置外观（Dark/Light Modern）tokenColors 接管、不匹配提醒、回 default | theme.ts | B-THEME-1、B-THEME-4 | covered |
 | T-TH9 | 导入颜色主题 JSON/VSIX、应用、IDB+刷新恢复 | vsixImport；theme | B-THEME-2、B-THEME-3 | covered |
-| T-TH10 | 主题导入校验/部分失败（type 非法译文、坏 JSON、vsix 无 themes、超 1MB） | vscode.ts；vsixImport.ts | ICON-10；I18N-18（其余单测） | partial |
+| T-TH10 | 主题导入校验/部分失败（type 非法译文、坏 JSON、vsix 无 themes、超 1MB） | vscode.ts；vsixImport.ts | ICON-10（type 越界 zh）；I18N-18（type 越界 en）；THEME-09（坏 JSON 逐条记 / vsix 无 themes 整包拒 / 超 1MB 体积闸先于解析，2026-12-23 补） | covered |
 | T-TH11 | 外观页删除已导入颜色主题并回落被引用槽 | AppearanceSection.svelte；theme store | THEME-08（导入 Export Test → 选亮色槽应用注入 #123456 → 删除确认 → 槽回 default / IDB 0 / 注入回 onelight → reload 仍持久 default 无死引用） | covered |
 | T-TH12 | 捕获类名归约（数字/布尔/存储类着色随主题变） | vscode.ts | BUG-50 | covered |
 
@@ -565,7 +566,7 @@
 | T-FN2 | markdown 行内 code 相对字号与 family 联动 | fonts.ts | FNT-05 | covered |
 | T-FN3 | 预设/自定义/逗号栈/family 转义对抗/`style#vv-font` 注入 | fonts.ts；theme.ts | FNT-03；BF#4 | covered |
 | T-FN4 | URL 添加：https 门禁、fetch、30MB、FontFace 装载校验、重名/逗号/哨兵、错误重试/忽略 | fontsStore.ts | FNT-07/08；BF#3；FNT-21（真实字节 URL 全链） | covered |
-| T-FN5 | 本地上传 woff2（样张/体积/下拉/FontFace/同名/30MB） | fontsStore.ts；FontsSection | FNT-06；FNT-24（真实字节上传）（ttf/otf/woff 与损坏文件未测） | partial |
+| T-FN5 | 本地上传 woff2（样张/体积/下拉/FontFace/同名/30MB） | fontsStore.ts；FontsSection | FNT-06；FNT-24；FNT-27（ttf/otf/woff 真字节逐一入库（样张/FontFace/下拉）+ 损坏文件「字体解析失败」拒收零入库，2026-12-23 补） | covered |
 | T-FN6 | IDB 持久化、reload 重建、停用/再启用 | fontsStore.ts | FNT-09；FNT-21/23/24/26（真实字体 reload 后 faces loaded/宽度差/样张仍就绪；css 停用重探测见 FNT-12/13） | covered |
 | T-FN7 | 删除回落：槽位草稿回落、M2 放弃后悬空、存储清除回落 | fontsStore.ts；FontsSection | BF#3/#5；SC-06；FNT-21（删除后 face 注销 + 回默认栈） | covered |
 | T-FN8 | 配额超限引导文案 + 不落库 | fontsStore.ts | FNT-10 | covered |
@@ -581,12 +582,12 @@
 | T-IC1 | seti 预置 + scopes（tree/tabs/quickOpen/search）门控 | iconTheme.svelte.ts；icon-themes-openvsx.md | ICON-01/02/03 | covered |
 | T-IC2 | 匹配链优先级（fileNames > 多级后缀 > languageIds 反向表 > _file；表外静默零位移） | vscodeIcon.ts | ICON-06/07/07表外/08 | covered |
 | T-IC3 | folder/caret 替代、hidesExplorerArrows、损坏字体回退、未命中零位移、json+woff 导入、删除回落 none | vscodeIcon.ts；iconTheme | ICON-04/04附/05 | covered |
-| T-IC4 | 手动 .vsix 直导、source 投影、主题校验失败文案（zh/en） | vsixImport.ts；iconTheme | ICON-09/10；I18N-18（缺字体/坏 JSON/超 1MB 错误面仅单测；无 reload 持久恢复） | partial |
+| T-IC4 | 手动 .vsix 直导、source 投影、主题校验失败文案（zh/en） | vsixImport.ts；iconTheme | ICON-09/10；I18N-18；ICON-11（缺字体/坏 JSON/超 1MB 错误面三型逐字节 title 清单，2026-12-23 补）；ICON-12（reload 后 IDB 重建 + 设置槽位持久 + 字形恢复，2026-12-23 补） | covered |
 | T-IC5 | 图标主题字体真实加载（FontFace loaded/computed fontFamily/字形宽度）与存储清除 | vscodeIcon；iconTheme；AppearanceSection | OVX-07（真实 seti：glyph/FontFace loaded/computed family/reload/删除）；OVX-08（多字体 face≥2）；SC-29（存储清除 face 注销） | covered |
 | T-IC6 | OVX mock 安装（图标/颜色）、manifest 预检拒非主题零整包、30MB 拒绝不部分入库 | openVsx.ts；vsixImport.ts | OVX-01/02/04；OVX-03 颜色阶段 | covered |
 | T-IC7 | OVX mock 更新闭环（图标+颜色 v1→v2、id 不变、运行时刷新、降级不提示） | openVsx.ts | OVX-03 | covered |
-| T-IC8 | OVX 输入三形态（页面 URL/标识/vsix 直链）、`@version` 固定、http/外域/非法输入拒绝 | openVsx.ts | 标识 OVX-06/07/08/10；页面 URL OVX-11；`@version` 固定 OVX-09（残余：vsix 直链形态与 http/外域/非法输入拒绝仅 openVsx.test.ts 单测，见 §4.3） | partial |
-| T-IC9 | OVX 元数据/manifest 异常（404/缺 manifest/download/version/不可解析）、网络失败引导、全部检查、多主题更新原子回滚、双通道包 | openVsx.ts | OVX-11（真实 404 错误面）；OVX-09（真实更新闭环）；OVX-10（真实预检拒）；OVX-01..04 mock 面（残余：缺 manifest/download/version/不可解析/网络失败引导/多主题原子回滚仅单测，见 §4.3） | partial |
+| T-IC8 | OVX 输入三形态（页面 URL/标识/vsix 直链）、`@version` 固定、http/外域/非法输入拒绝 | openVsx.ts | 标识 OVX-06/07/08/10；页面 URL OVX-11；`@version` 固定 OVX-09；OVX-12（vsix 直链形态安装 + http/外域/非法输入/域内形态不识别四类拒绝且零网络请求，2026-12-23 补） | covered |
+| T-IC9 | OVX 元数据/manifest 异常（404/缺 manifest/download/version/不可解析）、网络失败引导、全部检查、多主题更新原子回滚、双通道包 | openVsx.ts | OVX-11（真实 404 错误面）；OVX-09（真实更新闭环）；OVX-10（真实预检拒）；OVX-01..04 mock 面；OVX-13（缺 manifest/download/version/manifest 不可解析四型 + route.abort 网络失败引导逐字 + 多主题更新原子回滚（临时记录零残留 reload 旁证），2026-12-23 补） | covered |
 | T-IC10 | OVX 真网真实插件（颜色应用/图标主题/更新/版本固定/URL 形态/预检/失败面） | openVsx.ts；vsixImport.ts；vscodeIcon.ts | OVX-05（迁移后 helper 真字节）；OVX-06（颜色主题真生效）；OVX-07/08（真实图标主题）；OVX-09（真更新）；OVX-10（真预检拒）；OVX-11（真 URL 形态+404） | covered |
 
 #### i18n / a11y / 用户反馈 / TabBar（13）
@@ -597,16 +598,16 @@
 | T-I18N2 | reduceMotion 三态 data 属性/移除 | i18n-locale.md | I18N-05 | covered |
 | T-I18N3 | en 下设置 14 组 / 融合菜单 / tab 面板零汉字 | i18n-locale.md | I18N-06/07 | covered |
 | T-I18N4 | en 错误卡族、降级卡、动作钮、hex/pdf/office/jsonl/html/diagram/md/av/code、主题导入失败/加密/非法正则/GitLab401/挂载探测 | i18n-locale.md | I18N-08~23（含 I18N-22 本批收册域文档） | covered |
-| T-I18N5 | en 下动态设置态：字体 loadState 徽标/错误行/删除确认、图标导入错误、OVX 提示与错误、存储确认、关于构建链接 aria | i18n-locale.md | I18N-24（字体 404 错误行显示/属性面零汉字+无裸码；OVX 404 note 显示/title 零汉字+无裸码）（残余：6 动态面仅锚 2；图标导入错误/存储确认/关于 aria/字体删除确认等未逐一覆盖，见 §4.3） | partial |
+| T-I18N5 | en 下动态设置态：字体 loadState 徽标/错误行/删除确认、图标导入错误、OVX 提示与错误、存储确认、关于构建链接 aria | i18n-locale.md | I18N-24（字体 404 错误行；OVX 404 note）；I18N-25（六面补全：图标导入错误 / OVX 安装成功提示 / 关于构建链接 aria 逐字节 / 字体删除确认 / loadState 徽标 `Load failed` / 存储清除确认 aria+后果文案，2026-12-23 补） | covered |
 | T-A11Y1 | axe（wcag2a+wcag21a）空壳/md/code/设置默认/QuickOpen/目录/搜索/菜单/源级·节点级错误详情 | a11y-axe.md；b-a11y-axe | A11Y-01~08/12/13 | covered |
 | T-A11Y2 | axe 设置中心 语言/CDN/Markdown/关于 组（+默认外观组） | a11y-axe.md | A11Y-09/10/11/14（A11Y-04） | covered |
-| T-A11Y3 | axe 其余 9 组（字体/代码/图表/打开方式/布局/搜索/自动刷新/计算/存储）+ 确认/导入/错误弹层/导入主题/图标/OVX 行 + en/dark；AA 对比度/键盘/焦点陷阱 | a11y-axe.md | A11Y-15（设置中心剩余九组 wcag2a+wcag21a 零违规；修复字体按钮 label-content-name-mismatch bf4bf7a4）；SC-30 键盘/焦点（AA color-contrast 与动态弹层扫描仍不在集内，见 §4.3） | partial |
+| T-A11Y3 | axe 其余 9 组（字体/代码/图表/打开方式/布局/搜索/自动刷新/计算/存储）+ 确认/导入/错误弹层/导入主题/图标/OVX 行 + en/dark；AA 对比度/键盘/焦点陷阱 | a11y-axe.md | A11Y-15（剩余九组 wcag2a+wcag21a）；A11Y-16（十四组×亮/暗 AA color-contrast 零违规 + 禁用行 opacity=1 回归锚——首捕真缺陷修复 3029a810）；A11Y-17（动态弹层六态 A 档+AA 双扫描 + 暗三代表态）；A11Y-18（en 设置中心/存储组/清除弹层 + dark 空壳/设置中心全扫）；SC-30 键盘/焦点（2026-12-23 补） | covered |
 | T-UFB1 | 换行（状态栏/设置/Alt+Z/HTML 源码/滚动/搜索）、手机 PDF 适宽与拖拽、PDF Iterator 构建选择 | user-feedback-2026-11-09.md | UFB-01a~e、02a~c、04/04b | covered |
 | T-UFB2 | Office 默认渲染器（pptx/docx/xlsx）、「打开方式」设置、右栏折叠、图片平移/捏合/灯箱 | user-feedback-2026-11-09.md | UFB-03a/b、05/05b、06、07a~c、08a~d | covered |
 | T-TB1 | 融合菜单 8 首层行触达、三子菜单手风琴、三关闭通道、与 tab 右键互斥、管理▾、移动端超高 | tabbar-menu.md | MEN-01~05、MOB-01；TAX-14 | covered |
 | T-TB2 | tab 条滚动：箭头/连滚/滚轮/激活滚入/滚动条隐藏/拖拽自动滚/触屏滑动 | tabbar-scroll | SCRL-01~08 | covered |
 | T-TB3 | tab 动作：撤销栈容量/LIFO/豁免、拖拽/pinned/中键/焦点/快照/重连/复制/override/溢出菜单 | t-tab-actions；tab-actions-enrichment.md | TA-01~08；TAX-01~14（TAX-11~13 本批补录域文档） | covered |
-| T-TB4 | 菜单主题 ✓ 态与设置中心主题改动联动、菜单/设置双写一致性 | tabbar-menu；theme-system | THEME-01、SC-08、MEN-01 各自独立断言（无交叉联动） | partial |
+| T-TB4 | 菜单主题 ✓ 态与设置中心主题改动联动、菜单/设置双写一致性 | tabbar-menu；theme-system | THEME-01、SC-08、MEN-01；MEN-06（设置中心改亮暗 → 菜单 ✓ 回显 / 菜单选择 → 设置中心控件读回，双向交替不串态，2026-12-23 补） | covered |
 
 ## 3. 组合场景矩阵
 
@@ -674,8 +675,8 @@
 | B-26/30/37/41/42 深度残余（2026-12-23 残余收口批 Task 17 后的余量） | 六条已按 §6.2 补锚翻 covered（BIN-12~19、FO2-15~18、FO-10、FOM-LIFE-01~04、CDPX-20/21、FO-00/FO2-00 强断言）；**余量三件如实登记**：① B-26 EOCD **截断后缀**（解析预算耗尽 `structTruncatedSuffix`）——`budgetMs` 黑盒不可控（默认 2s 无确定性耗尽输入），`struct.test.ts` 单测钉死；② B-30 worker **URL 缺失**（注入缝为非 vite 宿主专用，apps/web 不注入；e2e 拦 worker chunk 复现历史挂死本体无断言价值，`hexWorkerUrl.test.ts` 缝契约）与 worker **ErrorResponse 异常收口**（`client.test.ts` 钉死，e2e 无确定性构造面）；③ B-37 **真渲染级**：heic/heif 真解码需 HEVC 位流语料（无本地生成器）、design 组真 wasm 渲染仅锚 psd（其余扩展名分派面已锚 FO2-18）；B-41 signal **中途 abort** 腿（渲染进行中取消，dispatcher 泵装置覆盖 abort 贯穿、桥接侧无独立可观测面） | ① 出现确定性 >2s 解析输入后补 truncated e2e；② 非 vite 宿主（VSCode 扩展 webview）冒烟覆盖缝面时补；③ HEVC 语料入库后补 heic 真解码；④ 桥接层暴露 signal 可观测面后补 |
 | P-B6（QuotaExceeded 缝登记，2026-12-23 残余收口批 Task 18） | `purgeOnQuotaError` 的**配置面**（SWR-TABLE-01 逐路由 `purgeOnQuotaError=true`+maxEntries）与 **LRU 逐出运行期**（SWR-EXP-01）已锚；残余 = workbox `ExpirationPlugin` 的 QuotaExceededError **捕获路径本身**——运行在 SW 作用域内的 `cache.put` 失败分支：`caches.open().put` 的 mock 需注入 SW 作用域（产品/装置均无此缝），真实配额溢出需写入 GB 级数据（门禁预算不可行，CI 磁盘配额因机而异） | workbox 暴露可注入 quota 缝（plugin 钩子测试导出）或 Chrome 提供配额注入 API 后补端到端锚并翻 covered |
 | P-F3（惯性时序敏感登记，2026-12-23 残余收口批 Task 18） | 1:1 跟手硬门已锚（PWA-06）；**快滑惯性续滚**不做正式断言——依赖合成器动量交接三重时序（手势速度采样/帧调度/滚动接管时机），域内实测虚拟滚动路径惯性逐轮漂移（0~数百 px）、markdown 原生容器对照 0~1263px 不稳定，与 BUG-26 复核结论（5 中 4 有惯性、1/5 偶发无）互证：单轮确定性断言必 flaky（实测记录见 PWA-06 用例 `[perf]` 输出） | 浏览器提供确定性 fling 注入通道（CDP 合成动量 API）或产品侧显式接管 touchend 动量计算后补硬门并翻 covered |
-| T-SC3 / T-SC5 / T-SC8 / T-SC12 / T-TH10 / T-FN5 / T-IC4 / T-TB4 | 嵌套校验/多组整体放弃/非法 JSON 导入/schemaVersion 非法；恢复出厂全 store 种子；导入校验其余错误面；字体 ttf/otf/woff 上传；图标导入错误面与 reload；菜单主题 ✓ 联动 | 逐项深化 |
-| T-IC8 / T-IC9 / T-I18N5 / T-A11Y3 | 四行均经终审复核由 covered 改判 partial：T-IC8：OVX vsix 直链形态/非法输入拒绝仅单测；T-IC9：缺 manifest/version/网络失败引导/多主题原子回滚仅单测；T-I18N5：6 动态面仅锚 2（字体 404 / OVX 404）——en 动态图标导入错误/存储确认/关于构建链接 aria/字体删除确认等未逐一覆盖；T-A11Y3：已锚 wcag2a+wcag21a（A 档）与 SC-30 键盘/焦点——**AA color-contrast 扫描、动态弹层（确认/导入/主题/图标/OVX 行）与 en/dark 全扫仍残余**（不在本域当前规则集/扫描矩阵内） | 对应域补 e2e / 规则集扩展 |
+| T-SC3 / T-SC5 / T-SC8 / T-SC12 / T-TH10 / T-FN5 / T-IC4 / T-TB4 | **已收口（2026-12-23 残余收口批 Task 19）**：SC-32（嵌套节校验五节径）/ SC-33（多组整体放弃 BF#5）/ SC-34（导入负路径三型）/ SC-09 扩 IDB 四 store 种子 / THEME-09（导入校验其余错误面）/ FNT-27（上传格式矩阵）/ ICON-11/12（vsix 直导错误面+reload 持久）/ MEN-06（菜单↔设置联动双写）八行翻 covered | — |
+| T-IC8 / T-IC9 / T-I18N5 / T-A11Y3 | **已收口（2026-12-23 残余收口批 Task 19）**：OVX-12（vsix 直链形态+http/外域/非法输入拒绝零请求）/ OVX-13（元数据四型异常+网络失败引导+多主题原子回滚）/ I18N-25（en 动态设置态六面补全）/ A11Y-16~18（AA color-contrast 十四组×亮暗、动态弹层六态、en/dark 全扫——A11Y-16 首捕真缺陷已修 3029a810）四行翻 covered | — |
 | M-C5（页型枚举登记，2026-12-23 残余收口批） | 非 A4 页型（a3/letter/legal/dynamic）无 e2e：UI 固定 A4 为产品面（`MetaPanel.onExportPdf` 硬编码 `collectPrintHtml(printSource, { page: 'a4' })`，导出区仅两钮无页型选择器），`PAGE_SIZES` 其余页型与 dynamic 回写机制仅 `export.test.ts` 单测可达，黑盒无入口；A4 主面 + print 不可用降级已锚（b-md-export PDF / EXP-COMB-05 / EXP-COMB-02） | 产品新增页型选择 UI 后补「页型 → `@page` 模板」黑盒锚；既有 `@page A4` + `data-vv-page="a4"` 断言不重复 |
 | M-D9·allowRemote（外联闸登记，2026-12-23 残余收口批 Task 15） | `allowRemote=false` 外联闸为 spec H T5 的**包内 additive 缝**且产品装配零注入（`apps/web/src/lib/viewer.ts` setDiagramOptions 无该字段、全仓 apps/web 零生产者——RF 1 兼容锚设计使然），黑盒 e2e 无入口；两分支行为由包内单测钉死（`packages/vviewer-markdown/test/allowRemote.test.ts`：缺省 undefined 既有链不变 / false 直落源码块零 kroki URL） | 装配未来接入 allowRemote（如离线偏好设置）后，按 CDN-02 同款拦截面补 e2e 锚并翻 covered（cdn-diagram-engines.md §5 同源登记） |
 | B-17（口令输入登记，2026-12-23 残余收口批 Task 16） | PDF-RANGE-11 已锚加密 PDF 错误面（`doc.pdf-encrypted` 有码卡 + 零未捕获异常，§4.3 原残余行收口）；**口令输入 UI（密码框/解锁交互）为登记非目标**——产品不提供口令输入（错误卡明示不支持即终态），黑盒无入口 | 产品未来提供口令输入后补「输错口令 → INCORRECT_PASSWORD 面」与解锁成功链 e2e |
@@ -686,4 +687,5 @@
 - **恒真性**：covered/partial 至少一条可证伪断言（正断言先行 + 负断言），无「空扫描面 / 零请求」恒真项（见各域文档 §恒真性自查）。本矩阵不把单测计作 e2e 锚。
 - **不照单全收**：测绘报告给出 335 条 FP；本批按源码与定向门禁实测更新了 20+ 条状态（如 P-A2/A6/B10、P-G4/5、S-E1、C-B1/C-C8/C-K1/C-M1/M2、B-23、T-SC6/11、T-TH11、T-FN6/11、T-IC5/10 等）；其中 M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3 经终审复核由 covered 改判 partial（未锚分支登记 §4.3）；P-D8 经复核维持 partial 并补残余登记；另把 2 条判定为 excluded（B-31、P-A3）。
 - **Task 16 翻转**：T-SC14 gap→covered（SC-31）、B-36/S-E4 gap→partial（BIN-11/GIT-14），MRK-COMBO-01 补真实外链图 × markdown 组合锚；**2026-12-23 残余收口批 Task 16 增量：B-1/4/5/6/7/9/14/17/19/22 十条 partial→covered（MEDIA-14~23 + PDF-RANGE-11；B-14 纯记账零新锚）**；§1.2 计数已同步重算（covered 284 / partial 43 / gap 6 / excluded 2）。
+- **Task 19 翻转（T 簇 Phase 2 收官）**：T-SC3/5/8/12、T-TH10、T-FN5、T-IC4/8/9、T-I18N5、T-A11Y3、T-TB4 十二条 partial→covered（锚见 §1.2 该批条目）；§1.2 计数已同步（covered 310 / partial 17 / gap 6 / excluded 2；核心分母与逐簇计数的全量重算归 Task 20 收口）。
 - **可复算**：§1.2 的每簇计数与 §2 各表状态值一一对应；任何新增/翻转锚应同步本矩阵与对应域文档。
