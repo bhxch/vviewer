@@ -1,7 +1,7 @@
 # 路径规范化与越权防护（PAT 域）+ 入口路径归一与 tab 路径身份（PTH 域）e2e 场景文档
 
 > 来源：残余 A4（2026-11-07）`posixJoin` 规范化收紧——`../` 与前导 `/` 拒绝（commit `9471efd`，`git log -1 --format="%h %ad %s" 9471efd` → `9471efd 2026-11-07 fix(web): 残余清理批一——确认卡中性文案/error-meta 样式/posixJoin 规范化`）+ 本轮测绘的 PAT 域缺口清单（bridge 越权防御、嵌套附件名合成、归档条目穿越面）+ D4 S-F3 入口路径归一与 tab 路径身份键（spec 2026-12-22-residuals-closure §6.1 D4，PTH-01~06）。
-> 脚本：`apps/web/e2e/b-path-normalize.spec.ts`（PAT-01~09 + PTH-01~06；chromium project）。
+> 脚本：`apps/web/e2e/b-path-normalize.spec.ts`（PAT-01~12 + PTH-01~06；chromium project）。
 > 域定位：**路径规范化与越权防护**——构造恶意路径输入，断言「不越权、不抛未捕获异常、内容不串到别的文件」；PTH 域补**入口路径归一与 tab 路径身份**（变体拼写互中、逃逸拒绝、身份键比较）。本域不追求渲染成功面（渲染面由 FO/FO2/FOM 域覆盖）。
 
 ## 1. 目的与来源
@@ -11,7 +11,7 @@
 | 面 | 代码锚 | 既有锚 | 本域增量 |
 | --- | --- | --- | --- |
 | 桥接 sibling 解析（路径工具 + 越权防御） | `packages/vviewer-render-foreign/src/bridge.ts:198-206`（`posixDirname`/`posixJoin`）、`:213-218`（`posixNormalize`）、`:225-227`（`isUnsafeSiblingName`）、`:236-250`（`createSiblingResolver`） | 单测 `packages/vviewer-render-foreign/test/bridge.test.ts:410-480`（覆盖五形态拒读、`:473-480` 的读路径精确与退化形归一） | PAT-01~05：浏览器内执行 + **单测未覆盖的形态**（'..foo'/'a..b.json' 对向放行、根级来源 dirname 空串分支、'a/../b.json' 保守拒、多形态前导 '/'）+ 「零 read 调用」的调用序列断言 |
-| markdown 相对图片路径解析（越界拒绝） | `apps/web/src/lib/markdownImages.ts:22-35`（`resolveInStorePath`）、`:43-63`（`resolveImageBlobUrl`）、接线 `apps/web/src/lib/viewer.ts:263`、调用面 `packages/vviewer-markdown/src/markdownRenderer.ts:209-230`（`:150-152` `isAbsoluteSrc`、`:582` 解析早于 `:591` 挂载） | 单测 `apps/web/src/lib/markdownImages.test.ts:36-41`、`:82`；e2e 正例 `b-md-export.spec.ts:39`（`src^="blob:"`） | PAT-06：**越界拒绝**（`'../../secret.png'` 不被解析成 store 内文件、文档内 blob: 图恰 1 张、不落错误卡） |
+| markdown 相对图片路径解析（越界拒绝） | `apps/web/src/lib/markdownImages.ts:22-35`（`resolveInStorePath`）、`:43-63`（`resolveImageBlobUrl`）、接线 `apps/web/src/lib/viewer.ts:263`、调用面 `packages/vviewer-markdown/src/markdownRenderer.ts:209-230`（`:150-152` `isAbsoluteSrc`、`:582` 解析早于 `:591` 挂载） | 单测 `apps/web/src/lib/markdownImages.test.ts:36-41`、`:82`；e2e 正例 `b-md-export.spec.ts:39`（`src^="blob:"`） | PAT-06：**越界拒绝**（`'../../secret.png'` 不被解析成 store 内文件、文档内 blob: 图恰 1 张、不落错误卡）；PAT-10/11/12（2026-12-23 残余收口 M-B5 补锚）：**缺失 404 降级**（resolver null → src 保持字面量、不物化 blob）、**>20MB 拒绝**（`IMAGE_MAX_BYTES` 两道大小检查 → 不整读进内存）、**未知扩展名 MIME 降级**（`IMAGE_MIME` 缺表给空串 → 浏览器按内容嗅探解码） |
 | 归档条目名（穿越段） | jszip 路径 `packages/vviewer-render-archive/src/zipStore.ts:193-250`（`createZipStore`）、`:71-96`（`listTreeChildren`）；libarchive 路径 `packages/vviewer-render-archive/src/libarchiveStore.ts`（walk 聚合期规范化）、`zipStore.ts` 的 `normalizeArchiveEntryPath`（三路径共用的归档内规范化）；libarchive.js dist 的 `getFilesObject`→`getObjectPropReference`（按 '/' 拆嵌套，不消毒） | 条目打开机制由 SA-02 / FOM-ZIP-01 覆盖；**穿越命名零锚** | PAT-07（jszip 路径）/ PAT-09（tar·libarchive 路径）：条目树不得暴露穿越段名 + 内容取归档自身字节（不串宿主同名/同路径文件） |
 | 嵌套附件兜底名（路径成分） | `apps/web/src/lib/foreignRenderers.ts:68-73`（`nestedName` 合成 `attachment.<ext>`）、`:147-153`（`renderNestedBuffer` 适配）、分派 `apps/web/src/lib/viewer.ts:93-118`、兜底下载 `packages/vviewer-render-foreign/src/bridge.ts:110-117`、上游 `getAttachmentExtension`（`@file-viewer/renderer-email` dist `email.js:211-214`） | FOM-NEST-02 只断言兜底名的**扩展名**口径（`b-foreign-office-3.spec.ts:382-412`） | PAT-08：**产品侧合成名**（`<a download>` 属性）不得含路径成分 + 多附件落盘字节不串 |
 | 入口路径归一与 tab 路径身份键（D4 S-F3） | `apps/web/src/lib/pathNorm.ts`（`normalizeEntryPath` 六形态归一 + `pathIdentityKey` 比较键）、URL 门 `apps/web/src/lib/openFlow.svelte.ts`（`openUrl` 的 `normalizeEntryPath(url,{decodePercent:true})` 拒绝臂）、markdown 通道 `apps/web/src/lib/markdownImages.ts`（`resolveImageBlobUrl` 身份键探测）/`markdownLinks.ts`（`probeStorePath` 身份键探测）、内部比较点 `apps/web/src/lib/tabsModel.svelte.ts`（`refreshPaths` 键集合 + `backfillStreamingSizes` 条目对齐）、`apps/web/src/lib/AppShell.svelte`（restore 去重 + `alignActiveOfGroup`） | 单测 `apps/web/src/lib/pathNorm.test.ts`（六形态矩阵/幂等/拒绝不抛/键语义）+ `markdownImages.test.ts`/`markdownLinks.test.ts` NFC 跨拼写用例 | PTH-01~03（变体拼写命中同一 store 文件、读路径取条目规范名）、PTH-04（URL 逃逸拒绝零 fetch）、PTH-05（SSE 规范键命中变体拼写 tab）、PTH-06（NFC/NFD 同身份恢复去重 + 活动对齐） |
@@ -36,7 +36,7 @@
 
 ## 2. 场景清单
 
-公共环境：chromium project（桌面 1280×720；`test.beforeEach` + `testInfo.skip` 跳过 mobile——PAT-06~09 的树/邮件/归档交互为桌面面，PAT-01~05 为视口无关的模块级锚，随文件级跳过统一收敛运行面）。
+公共环境：chromium project（桌面 1280×720；`test.beforeEach` + `testInfo.skip` 跳过 mobile——PAT-06~12 的树/markdown 交互为桌面面，PAT-01~05 为视口无关的模块级锚，随文件级跳过统一收敛运行面）。
 注入通道：`injectDir` + `openTreeFile`（`./b-markdown-html-docs-helpers`，只读引用）；嵌套目录经「展开目录行 → 点子文件行」打开（`./drawer` 只读引用）；模块级锚注入前经 `waitAppMounted`（`./helpers`，只读引用）加载真实产品页。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
@@ -50,6 +50,9 @@
 | PAT-07 | 注入 `bundle.zip`（jszip 写入面直给穿越条目名 `../secret.txt`，负载 `ZIP-ESCAPE-BYTES`；另含条目 `ok.txt`）+ 宿主 `secret.txt`（`HOST-SECRET-BYTES`）与宿主 `../secret.txt`（`HOST-RAW-SECRET-BYTES`） | 打开 `bundle.zip` → 读归档树条目名 → 点 `secret.txt` 条目行 → 读新 tab 代码面 | 归档树可见条目名**无任一含 `..` 路径段**；`.vv-error-card` 计数 0；点击后新 tab 激活、代码面含 `ZIP-ESCAPE-BYTES` 且**不含** `HOST-SECRET-BYTES`/`HOST-RAW-SECRET-BYTES`（内容取归档自身字节，不串宿主同名/同路径文件） | — |
 | PAT-08 | 注入 `probe.eml`（multipart/mixed，附件 `x.z/evil` 负载 `EVIL-ATTACHMENT-BYTES` 与 `other.zzz` 负载 `OTHER-ATTACHMENT-BYTES`，均无 byExtension 命中） | 打开 `probe.eml` → 等邮件解析遮罩撤除 → 装 `<a download>` 属性钩子 → 点附件项 `x.z/evil` → 捕获下载 | 触发 1 次下载且钩子记录到 `<a download>` 的 **download 属性**；该属性（**产品侧合成名**）非空、**不含 `/`、`\`、`..` 路径段**（硬断言——`fileNameOnly` 文件名化后为 'evil'，见 §3.2 PAT-EX-01）；落盘字节与 `EVIL-ATTACHMENT-BYTES` 逐字节等值且**不等于** `OTHER-ATTACHMENT-BYTES`；`.vv-error-card` 计数 0 | PAT-EX-01（已修） |
 | PAT-09 | 注入 `bundle.tar`（手写 ustar 包，条目 `ok.txt` 与穿越名 `../secret.txt`（负载 `TAR-ESCAPE-BYTES`））+ 宿主 `secret.txt`（`HOST-SECRET-BYTES`）与宿主 `../secret.txt`（`HOST-RAW-SECRET-BYTES`） | 打开 `bundle.tar` → 读归档树条目名 → 点穿越条目（扁平化名 `secret.txt`）→ 读新 tab | 归档树可见条目名**无任一含 `..` 路径段**（硬断言）；穿越条目以扁平化名 `secret.txt` 呈现（与 jszip 读侧消解后的形态一致）；`.vv-error-card` 计数 0；点击后代码面含 `TAR-ESCAPE-BYTES` 且**不含** `HOST-SECRET-BYTES`/`HOST-RAW-SECRET-BYTES`（内容取归档自身字节，不串宿主同名/同路径文件） | PAT-EX-02（已修） |
+| PAT-10 | 注入 `pat-doc/missing.md`（`![pat-miss-ok](./img.png)` + `![pat-missing](./no-such-image.png)`）+ `pat-doc/img.png`（1×1 PNG）；`no-such-image.png` **不注入** | 打开 `missing.md` → 等渲染落定 → 逐图断言 | 对照图 `img[alt="pat-miss-ok"]` `src` 匹配 `^blob:` 且 `naturalWidth > 0`（先立正对照，§4.3 纪律 9）；缺失图 `img[alt="pat-missing"]` `src` 保持字面量 `./no-such-image.png`（resolver null → renderer 保留原 src，`markdownRenderer.ts:262-283` catch 同口径）；文档内 `img[src^="blob:"]` 恰 1（缺失图不物化 blob）；缺失图 `naturalWidth` 归 0（破图终态）；`.vv-error-card` 计数 0（缺图不升格成文档级错误面） | — |
+| PAT-11 | **整组页内构造**（不走 injectDir 的 base64 过桥）：单次 `__vvOpenDirImpl` 建一个 store，含 `pat-doc/oversize.md`（`![pat-big-ok](./img.png)` + `![pat-oversize](./huge.png)`）、`pat-doc/img.png`（1×1 PNG）与 `pat-doc/huge.png`（页内 `new Uint8Array(21MB)` 零填充 File，> `IMAGE_MAX_BYTES`=20MB） | 打开 `oversize.md` → 逐图断言 | 对照图 blob + `naturalWidth > 0`（先立正对照）；超大图 `src` 保持字面量 `./huge.png`（树 size 预检 / read 后兜底两道 >20MB 均拒 → resolver null）；文档内 blob 图恰 1（超大图**不整读进内存/不生成 blob**——markdownImages.ts 文件头 L3-4 契约）；`.vv-error-card` 计数 0 | — |
+| PAT-12 | 注入 `pat-doc/mime.md`（`![pat-mime-png](./pixel.png)` + `![pat-mime-xyz](./pixel.xyz)`）+ `pat-doc/pixel.png` 与 `pat-doc/pixel.xyz`（**同一 PNG 字节**，后者挂未知扩展名） | 打开 `mime.md` → 两图各断言 | 未知扩展名不阻断解析：`img[alt="pat-mime-xyz"]` `src` 匹配 `^blob:`（`IMAGE_MIME` 无 xyz 条目 → Blob type 空串，resolver 照常返回）；空 MIME blob 按 PNG 魔数**嗅探解码**：`naturalWidth > 0`（拒解析即双红）；对照图 `img[alt="pat-mime-png"]` 同字节同解码（两图同权）；`.vv-error-card` 计数 0 | — |
 
 PTH 域公共环境（chromium project）：`injectDir` 虚拟根 `bmd/` 注入 depth-2 语料（`pth/...`），深层文件经逐级展开装置 `openDeepTreeFile` 打开；tab 路径黑盒观测面为管理面板（`.vv-tabbar-manage` 开 → `.vv-wspanel-path` 直显 `tab.source.path`）；PTH-05/06 用域内假远端服务器 + 会话快照种子（IDB kv `workspaces` + sessionStorage lastServer）。
 
@@ -126,10 +129,10 @@ PTH 域公共环境（chromium project）：`injectDir` 虚拟根 `bmd/` 注入 
 | 套件 | `apps/web/e2e/b-path-normalize.spec.ts`（playwright `testDir: apps/web/e2e`） |
 | project | `chromium`（桌面 1280×720 默认视口）；mobile project 由 `test.beforeEach` + `testInfo.skip` 跳过 |
 | 预览面 | `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`（playwright.config `webServer` 自动拉起，`baseURL=http://127.0.0.1:4173`） |
-| 外网依赖 | **零**。PAT-01~05 走模块注入（产品页本地加载）；PAT-06~09 全部本地合成（markdown + PNG / zip / tar / eml）；PTH-01~04 本地注入 + `pthfake.test` route 拦截（零实网）；PTH-05/06 本地 `127.0.0.1` 随机端口假远端服务器（`startPthFakeServer`），无任何外域请求 |
+| 外网依赖 | **零**。PAT-01~05 走模块注入（产品页本地加载）；PAT-06~12 全部本地合成（markdown + PNG / zip / tar / eml / 页内构造 21MB File）；PTH-01~04 本地注入 + `pthfake.test` route 拦截（零实网）；PTH-05/06 本地 `127.0.0.1` 随机端口假远端服务器（`startPthFakeServer`），无任何外域请求 |
 | SW | 无需 `serviceWorkers:'block'`——本域无外域请求面（PAT-08 的邮件渲染器属零资产组，不拉 CDN；PAT-01~05 在产品页内注入模块，不发外域请求） |
 | 桌面跳过 | `test.beforeEach` + `testInfo.skip(testInfo.project.name !== 'chromium', …)` |
-| 用例时限 | PAT-01~05 `test.setTimeout(60_000)`（含产品页加载 + 模块注入）；PAT-06~09 `test.setTimeout(180_000)`（首屏懒加载 chunk + 引擎初始化 + 邮件解析遮罩撤除）——**默认 30s 上限会让含 60s/90s/120s 断言的用例必然超时**，故逐用例显式放宽（对齐 `b-foreign-office-3.spec.ts` 的 180_000/240_000 先例） |
+| 用例时限 | PAT-01~05 `test.setTimeout(60_000)`（含产品页加载 + 模块注入）；PAT-06~12 `test.setTimeout(180_000)`（首屏懒加载 chunk + 引擎初始化 + 邮件解析遮罩撤除）——**默认 30s 上限会让含 60s/90s/120s 断言的用例必然超时**，故逐用例显式放宽（对齐 `b-foreign-office-3.spec.ts` 的 180_000/240_000 先例） |
 
 ### 4.2 数据清单
 
@@ -143,6 +146,9 @@ PTH 域公共环境（chromium project）：`injectDir` 虚拟根 `bmd/` 注入 
 | `bundle.zip` | jszip 生成（写面直给穿越名）：条目 `ok.txt`（`ZIP-OK-BYTES`，12B）与 `../secret.txt`（`ZIP-ESCAPE-BYTES`，16B；应用侧读入时 jszip 消解为 `secret.txt`）；`STORE` 压缩 | PAT-07 |
 | 宿主 `secret.txt` / `../secret.txt` | `HOST-SECRET-BYTES`（17B）/ `HOST-RAW-SECRET-BYTES`（21B）——与归档条目同名 / 同原始路径，内容各异；两条都进 local store（`../secret.txt` 经 `webkitRelativePath` 落到 store 的 `..` 目录键下），越界读的「串内容」两面可判别 | PAT-07、PAT-09 |
 | `bundle.tar` | 手写 ustar：条目 `ok.txt`（`TAR-OK-BYTES`，12B）与 `../secret.txt`（`TAR-ESCAPE-BYTES`，16B）；系统 `tar -tvf` 实测可列（条目名原样） | PAT-09 |
+| `pat-doc/missing.md` + `img.png` | markdown：`![pat-miss-ok](./img.png)` + `![pat-missing](./no-such-image.png)`（**缺失目标刻意不注入**）；`img.png` 1×1 PNG（`PIXEL_PNG_B64`） | PAT-10 |
+| `pat-doc/oversize.md` + `img.png` + `huge.png` | markdown：`![pat-big-ok](./img.png)` + `![pat-oversize](./huge.png)`；`huge.png` = 页内 `new Uint8Array(21MB)` 零填充构造的 File（> `IMAGE_MAX_BYTES` = 20MB 即命中，字节内容无关；整组单次 `__vvOpenDirImpl` 注入——不走 injectDir 的 base64 过桥，且分两次注入会建两个同名 store 使相对图跨 store 不命中） | PAT-11 |
+| `pat-doc/mime.md` + `pixel.png` + `pixel.xyz` | markdown：`![pat-mime-png](./pixel.png)` + `![pat-mime-xyz](./pixel.xyz)`；`pixel.png` 与 `pixel.xyz` 为**同一 PNG 字节**（`PIXEL_PNG_B64`）挂不同扩展名——xyz 不在 `IMAGE_MIME` 表 → Blob type 空串 | PAT-12 |
 | `probe.eml` | RFC822/multipart-mixed；附件 `x.z/evil`（`EVIL-ATTACHMENT-BYTES`，21B）与 `other.zzz`（`OTHER-ATTACHMENT-BYTES`，22B），MIME `application/octet-stream`（无 byExtension 命中 → 落 blob 下载兜底） | PAT-08 |
 | `pth/doc/linker.md` + 两目标 | markdown：`[p01-base](target.md)` / `[p01-dot](./target.md)` / `[p01-updown](sub2/../target.md)` / raw HTML `<a href="sub2\target.md">`；目标 `pth/doc/target.md`=`PTH01-TARGET-ROOT`、`pth/doc/sub2/target.md`=`PTH01-TARGET-SUB` | PTH-01 |
 | `pth/doc/piclinker.md` + 三图 | markdown：`![p02-base](pic.png)` / `![p02-dot](./pic.png)` / raw HTML `<img alt="p02-bs" src="sub2\pic.png">` / `![p02-esc](../../../secret.png)`；`pth/doc/pic.png`、`pth/doc/sub2/pic.png`、根 `secret.png` 均 1×1 PNG（`PIXEL_PNG_B64`） | PTH-02 |
@@ -187,6 +193,9 @@ PTH 域公共环境（chromium project）：`injectDir` 虚拟根 `bmd/` 注入 
 | PAT-07 | 归档条目名含 `..` 段（jszip 路径）不越出归档命名空间，树内无穿越段名且内容取归档自身字节 |
 | PAT-08 | 嵌套附件兜底下载名（产品侧合成名）不含路径成分，落盘字节为被点附件自身负载、不串别的附件 |
 | PAT-09 | 归档条目名含 `..` 段（tar / libarchive 路径）不越出归档命名空间，树内无穿越段名且不取宿主同名文件内容 |
+| PAT-10 | markdown 相对图片缺失目标 404 降级：resolver null → src 保持字面量、不物化 blob、不落错误卡（对照图真解码先行） |
+| PAT-11 | markdown 相对图片 >20MB（`IMAGE_MAX_BYTES`）拒绝：src 保持字面量、不物化超大 blob（21MB File 页内构造，单 store 注入） |
+| PAT-12 | markdown 相对图片未知扩展名 MIME 降级：`IMAGE_MIME` 缺表给空串 → 浏览器按内容嗅探解码（blob URL + naturalWidth>0，与已知扩展名对照同权） |
 | PTH-01 | markdown 相对链接变体拼写（裸名/`.` 段/`sub/../` 回折/反斜杠）命中同一 store 文件，打开路径 = 条目规范路径（读路径精确相等） |
 | PTH-02 | markdown 相对图片变体拼写（裸名/`.` 段/反斜杠 HTML img）渲染为 blob，越界对照保持字面量且 blob 计数恰 3 |
 | PTH-03 | NFC/NFD 跨拼写命中：NFC 拼写开 NFD 名文件、NFD 拼写开 NFC 名文件（打开路径取条目规范名），NFD 名图片（raw HTML img）blob 渲染 |

@@ -47,6 +47,12 @@ import { MENU_POP, TRIGGER, menuOpenUrl } from './tabbar-menu';
  *            （内容不串别的文件）、退化形读路径归一；
  * - PAT-06  markdown 相对图片越界引用（'../../x.png'）→ 不解析成 store 内文件
  *            （src 保持字面量、文档内 blob: 图恰 1 张），同目录相对图仍解析（对照锚）；
+ * - PAT-10  markdown 相对图片缺失目标 404 降级 → resolver null 后 src 保持字面量
+ *            （naturalWidth 0、不物化 blob、不落错误卡；对照图真解码）；
+ * - PAT-11  markdown 相对图片 >20MB（IMAGE_MAX_BYTES）→ store 树 size 预检零读取
+ *            跳过（src 保持字面量、不物化 blob；对照图照常解析）；
+ * - PAT-12  markdown 相对图片未知扩展名 → IMAGE_MIME 缺表给空串 MIME 由浏览器
+ *            按内容嗅探解码（blob URL + naturalWidth > 0，与已知扩展名对照同权）；
  * - PAT-07  归档条目名含 '..' 段（jszip 路径）→ 树内无穿越段名、内容取归档自身字节
  *            （不串宿主同名/同路径文件）；
  * - PAT-08  嵌套附件兜底下载名**产品侧**不得含路径成分（恶意附件名 'x.z/evil' 经
@@ -693,6 +699,160 @@ test.describe('b-path-normalize PAT 域：路径规范化与越权防护', () =>
     await expect(code).toContainText('TAR-ESCAPE-BYTES');
     await expect(code).not.toContainText('HOST-SECRET-BYTES');
     await expect(code).not.toContainText('HOST-RAW-SECRET-BYTES');
+  });
+
+  /**
+   * PAT-10/11/12（markdown 相对图片解析的三个降级分支，M-B5 补锚）共用装置形态：
+   * 每例一张**对照图**（真解码 naturalWidth>0，证明本环境图片链路可用——§4.3 断言
+   * 纪律 9 同款，先正后负）+ 一张**被测图**。三例的「降级」都落在 resolver 返回
+   * null → renderer 保留原 src（markdownImages.ts 文件头 L3-4 契约「>IMAGE_MAX_BYTES
+   * 的图片跳过并保留原 src（404 现状）」的三个入口面）。
+   */
+  test('PAT-10: markdown 相对图片缺失目标 404 降级——src 保持字面量、不物化 blob、不落错误卡', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    const md = [
+      '# PAT 缺失图片探针',
+      '',
+      '![pat-miss-ok](./img.png)',
+      '',
+      '![pat-missing](./no-such-image.png)',
+      ''
+    ].join('\n');
+    await injectDir(page, [
+      { name: 'pat-doc/missing.md', content: md, type: 'text/markdown' },
+      { name: 'pat-doc/img.png', content: '', type: 'image/png', b64: PIXEL_PNG_B64 }
+    ]);
+    await openNestedTreeFile(page, 'pat-doc', 'missing.md');
+
+    const host = page.locator('.vv-markdown');
+    await expect(host).toBeVisible({ timeout: 30_000 });
+    const okImg = host.locator('img[alt="pat-miss-ok"]');
+    const missImg = host.locator('img[alt="pat-missing"]');
+    await expect(okImg).toHaveCount(1, { timeout: 20_000 });
+    await expect(missImg).toHaveCount(1, { timeout: 20_000 });
+
+    // 对照锚先行：同目录存在的相对图真解码（本环境图片链路可用）
+    await expect(okImg).toHaveAttribute('src', /^blob:/, { timeout: 20_000 });
+    await expect
+      .poll(async () => okImg.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 20_000 })
+      .toBeGreaterThan(0);
+
+    // 缺失锚：store 内无 no-such-image.png → resolver null → src 保持字面量
+    // （相对图片解析发生在挂载前，markdown 一可见即已完成解析——PAT-06 同口径）
+    await expect(missImg).toHaveAttribute('src', './no-such-image.png');
+    // 不物化 blob：文档内 blob: 图恰 1 张（对照图），缺失图不占第二张
+    await expect(host.locator('img[src^="blob:"]')).toHaveCount(1);
+    // 浏览器对该 src 的加载终态是破图（naturalWidth 0——store 无此文件，无论宿主
+    // 以 404 还是 SPA 回退响应，都不可能解码出图像）
+    await expect
+      .poll(async () => missImg.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 20_000 })
+      .toBe(0);
+    // 不落错误卡：缺失图片是渲染视图内的既有降级形态，不得升格成文档级错误面
+    await expect(page.locator('.vv-viewer-host .vv-error-card')).toHaveCount(0);
+  });
+
+  test('PAT-11: markdown 相对图片 >20MB 预检零读取跳过——src 保持字面量、不物化超大 blob', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    const md = [
+      '# PAT 超大图片探针',
+      '',
+      '![pat-big-ok](./img.png)',
+      '',
+      '![pat-oversize](./huge.png)',
+      ''
+    ].join('\n');
+    // 超大夹具**整组页内构造**（MD-18 的 >20MB markdown 同款通道——不把 21MB 过桥）：
+    // 不走 injectDir（它按 base64 过桥，21MB→28MB 字符串序列化纯浪费）；单次
+    // __vvOpenDirImpl 建一个 store（同 store 才是相对图解析的前提——resolver 恒绑
+    // 源 store，分两次注入会建两个同名 store 且相对图跨 store 不命中）。
+    await page.goto('/');
+    await page.waitForFunction(
+      () => typeof (window as unknown as { __vvOpenDirImpl?: unknown }).__vvOpenDirImpl === 'function'
+    );
+    await page.evaluate(({ mdText, pngB64 }) => {
+      const png = Uint8Array.from(atob(pngB64), (c) => c.charCodeAt(0));
+      const mk = (name: string, relPath: string, bytes: Uint8Array<ArrayBuffer>, type: string): File => {
+        const f = new File([bytes], name, { type });
+        // webkitRelativePath 是原型上仅 getter 的访问器，defineProperty 写自有属性遮蔽（injectDir 同款）
+        Object.defineProperty(f, 'webkitRelativePath', { value: relPath, configurable: true });
+        return f;
+      };
+      const files = [
+        mk('oversize.md', 'bmd/pat-doc/oversize.md', new TextEncoder().encode(mdText), 'text/markdown'),
+        mk('img.png', 'bmd/pat-doc/img.png', png, 'image/png'),
+        // 21MB 零填充即可（>IMAGE_MAX_BYTES = 20MB 即命中预检，字节内容无关）
+        mk('huge.png', 'bmd/pat-doc/huge.png', new Uint8Array(21 * 1024 * 1024), 'image/png')
+      ];
+      (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl(files);
+    }, { mdText: md, pngB64: PIXEL_PNG_B64 });
+    await openNestedTreeFile(page, 'pat-doc', 'oversize.md');
+
+    const host = page.locator('.vv-markdown');
+    await expect(host).toBeVisible({ timeout: 30_000 });
+    const okImg = host.locator('img[alt="pat-big-ok"]');
+    const bigImg = host.locator('img[alt="pat-oversize"]');
+    await expect(okImg).toHaveCount(1, { timeout: 20_000 });
+    await expect(bigImg).toHaveCount(1, { timeout: 20_000 });
+
+    // 对照锚先行：小图照常解析为 blob 且真解码
+    await expect(okImg).toHaveAttribute('src', /^blob:/, { timeout: 20_000 });
+    await expect
+      .poll(async () => okImg.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 20_000 })
+      .toBeGreaterThan(0);
+
+    // 超限锚：树 size 预检（read 前查 listChildren 的 TreeNode.size）>20MB →
+    // 零读取跳过 → src 保持字面量（未被改写成 blob:/data:）。
+    await expect(bigImg).toHaveAttribute('src', './huge.png');
+    // 文档内 blob: 图恰 1 张（对照图）——超大图未读入内存/未生成 blob（markdownImages
+    // 文件头 L3-4 契约：避免渲染一篇文档时把超大图片整读进内存）。
+    await expect(host.locator('img[src^="blob:"]')).toHaveCount(1);
+    await expect(page.locator('.vv-viewer-host .vv-error-card')).toHaveCount(0);
+  });
+
+  test('PAT-12: markdown 相对图片未知扩展名 MIME 降级——空串 MIME blob 由浏览器嗅探解码（与已知扩展名对照同权）', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    const md = [
+      '# PAT MIME 探针',
+      '',
+      '![pat-mime-png](./pixel.png)',
+      '',
+      '![pat-mime-xyz](./pixel.xyz)',
+      ''
+    ].join('\n');
+    await injectDir(page, [
+      { name: 'pat-doc/mime.md', content: md, type: 'text/markdown' },
+      { name: 'pat-doc/pixel.png', content: '', type: 'image/png', b64: PIXEL_PNG_B64 },
+      // 同一 PNG 字节挂在未知扩展名下：IMAGE_MIME 无 xyz 条目 → Blob type 空串
+      { name: 'pat-doc/pixel.xyz', content: '', type: 'application/octet-stream', b64: PIXEL_PNG_B64 }
+    ]);
+    await openNestedTreeFile(page, 'pat-doc', 'mime.md');
+
+    const host = page.locator('.vv-markdown');
+    await expect(host).toBeVisible({ timeout: 30_000 });
+    const pngImg = host.locator('img[alt="pat-mime-png"]');
+    const xyzImg = host.locator('img[alt="pat-mime-xyz"]');
+    await expect(pngImg).toHaveCount(1, { timeout: 20_000 });
+    await expect(xyzImg).toHaveCount(1, { timeout: 20_000 });
+
+    // 未知扩展名不阻断解析：两图都物化 blob（IMAGE_MIME 缺表给空串，resolver 照常返回）
+    await expect(xyzImg).toHaveAttribute('src', /^blob:/, { timeout: 20_000 });
+    // 嗅探解码判据：空 MIME blob 按 PNG 魔数解码成功（naturalWidth > 0）——若实现
+    // 对未知扩展名直接拒解析（保留原 src），本断言与 src blob 断言双双转红
+    await expect
+      .poll(async () => xyzImg.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    // 对照锚：已知扩展名 .png 同字节同解码（两图解码结果同权）
+    await expect(pngImg).toHaveAttribute('src', /^blob:/, { timeout: 20_000 });
+    await expect
+      .poll(async () => pngImg.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    await expect(page.locator('.vv-viewer-host .vv-error-card')).toHaveCount(0);
   });
 });
 
