@@ -11,7 +11,8 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
 
 /**
  * b-sw-runtime-cache —— SW 运行时缓存路由域（SWR-ROUTE-01~16 / SWR-TABLE-01~03 /
- * SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03 / SWR-DATA-01 / WTS-03）。
+ * SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03 / SWR-DATA-01~02 / SWR-AUTO-01 /
+ * WTS-03）。
  *
  * 覆盖对象：apps/web/vite.config.ts 的 workbox `runtimeCaching` 路由表（先匹配先赢，
  * 数组顺序即优先级）与 `genSwCleanup` 跨版本清理脚本（构建期生成 static/vv-sw-cleanup.js
@@ -2125,6 +2126,418 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
         await expect
           .poll(() => faceStates('SwFont'), { timeout: 20_000, message: '换版后应恢复 SwFont FontFace' })
           .toContain('loaded');
+      } finally {
+        await local.close();
+      }
+    }
+  );
+
+  test(
+    'SWR-AUTO-01: autoUpdate 自动 reload 接管——新版 SW 激活时打开中的页面自行重载并落新 REV 健康会话（P-A4）',
+    async ({ page }) => {
+      test.setTimeout(240_000);
+      // 契约源（node_modules vite-plugin-pwa dist/client/build/register.js:39-47，
+      // registerType autoUpdate 编译期 __SW_AUTO_UPDATE__==='true' 分支）：
+      //   wb.addEventListener('activated', (event) => {
+      //     if (event.isUpdate || event.isExternal) { window.location.reload(); }
+      //   });
+      // 与产物 sw.js 烘焙的 skipWaiting()/clientsClaim()（workbox-build generateSW
+      // autoUpdate 默认，实测产物各恰 1 处）合链：新 SW 装升激活 → claim 在位页面 →
+      // workbox-window 的 activated(isUpdate) → 页面自行 location.reload()。
+      // 装置：REV 改写与 SWR-CLEAN-01 同源（伺服面全量替换 sw.js/vv-sw-cleanup.js
+      // 的 BUILD_REVISION）。触发通道用 registration.update()——浏览器导航期 update
+      // check 的等价 API：导航路径上「新装先于新页面注册完成」的安装竞态会让
+      // activated(isUpdate) 落空（新页面注册时已是新 SW，无 isUpdate 可言），而本页
+      // 的 workbox-window 在 boot 期即注册完毕、监听在位，update() 触发链路时序确定。
+      // 断言纪律：页面加载计数经 addInitScript 写 sessionStorage（init 先于应用脚本，
+      // 每次导航 +1）——测试只执行 goto 一次，此后计数器再增长即「未经测试动作的
+      // 自行导航」＝自动 reload 本体的直接证据（manual-reload 接管面归 SWR-CLEAN-01）。
+      await page.addInitScript(() => {
+        const n = Number(sessionStorage.getItem('vv-swr-auto-loads') ?? '0') + 1;
+        sessionStorage.setItem('vv-swr-auto-loads', String(n));
+      });
+
+      const swText = await readFile(join(BUILD_DIR, 'sw.js'), 'utf8');
+      const rev1 = swText.match(/vv-grammars-([^"'`\\]+)/)?.[1];
+      expect(rev1, 'sw.js 应含 vv-grammars-<BUILD_REVISION> 缓存名').toBeTruthy();
+      const rev = rev1 as string;
+      const rev2 = `${rev}-swauto1`;
+
+      const local = await startFixture(BUILD_DIR);
+      try {
+        await page.goto(local.base);
+        await waitSwActivated(page);
+        // 前提守卫：首装激活（无前代 SW → 非 update）不得触发自动 reload——
+        // 计数应为恰 1（本测试只 goto 过一次）
+        await expect
+          .poll(
+            () => safeEval(page, () => sessionStorage.getItem('vv-swr-auto-loads')),
+            { timeout: 10_000, message: '读取页面加载计数' }
+          )
+          .toBe('1');
+
+        // 部署 v2：产物内 REV 改写（真实换版时随部署同步换新）→ 注册级 update check
+        local.setRevRewrite(rev, rev2);
+        await page.evaluate(() => {
+          return navigator.serviceWorker.getRegistration().then((reg) => {
+            if (!reg) throw new Error('registration 缺失');
+            return reg.update();
+          });
+        });
+
+        // 自动 reload 本体：除 goto 外零测试导航，计数再增长 = 页面自行重载发生过
+        await expect
+          .poll(
+            async () => {
+              const v = await safeEval(page, () => sessionStorage.getItem('vv-swr-auto-loads'));
+              return v === null ? 0 : Number(v);
+            },
+            { timeout: 120_000, message: '等待 autoUpdate 自动 reload（页面自行导航）' }
+          )
+          .toBeGreaterThan(1);
+
+        // 接管信号：新 REV SW 已控制会话并建立新 REV 运行时缓存（探针 workerPath
+        // 触发 vv-worker-wasm-<rev2> 写入；旧 REV 缓存清理主责归 SWR-CLEAN-01，
+        // 此处只留「旧族已不在」的最小护栏）
+        const workerPath = '/_app/immutable/workers/assets/swr-probe.wasm';
+        await expect
+          .poll(
+            async () => {
+              try {
+                await probe(page, `${local.base}${workerPath}`);
+                const keys = await cacheNames(page);
+                return keys?.includes(`vv-worker-wasm-${rev2}`) ?? false;
+              } catch {
+                return false;
+              }
+            },
+            { timeout: 120_000, message: '等待新 REV SW 接管并建立新 REV 运行时缓存' }
+          )
+          .toBe(true);
+
+        // 自动 reload 落点为健康会话：壳在位、无 chrome-error、旧 REV worker-wasm 族
+        // 不再在场（activate 清理已跑）
+        await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+        await expect(page.locator('#main-frame-error')).toHaveCount(0);
+        await expect
+          .poll(
+            async () => {
+              const keys = await cacheNames(page);
+              if (keys === null) return -1;
+              return keys.filter((k) => k.startsWith('vv-worker-wasm-') && k !== `vv-worker-wasm-${rev2}`).length;
+            },
+            { timeout: 60_000, message: '等待旧 REV vv-worker-wasm 缓存被清理' }
+          )
+          .toBe(0);
+      } finally {
+        await local.close();
+      }
+    }
+  );
+
+  test(
+    'SWR-DATA-02: 换版后本地数据保持 II——会话快照（kv tabs）/workspace 结构/主题/图标主题记录保留 + precache 单份（P-B9）',
+    async ({ page }) => {
+      test.setTimeout(300_000);
+      // P-B9 扩展（SWR-DATA-01 的姊妹锚）：SWR-DATA-01 钉设置（localStorage）+ IDB
+      // fonts + FontFace 恢复；本锚补钉会话与主题面四件——
+      // ① kv 'tabs'（旧键，AppShell 只读迁移源，persist 不回写 → 严格逐字节等）；
+      // ② kv 'workspaces'（v2 快照，AppShell.restore 消费。restore 会对「来源不可
+      //    重建」的 tab 落占位并经 addTab → persist() **重写**本键——故本键不做
+      //    逐字节等，钉「换版后快照身份仍完整」（workspace id / 来源 storeId /
+      //    tab 名与路径保留）+ UI 面：占位 tab 'big.bin' 在标签栏可见（会话跨
+      //    换版恢复的用户语义）；
+      // ③ themes store / ④ iconThemes store（导入记录，boot 期只在设置引用时读，
+      //    本锚不引用 → 严格逐字节等）。
+      // precache 单份：换版接管后 workbox-precache-* 缓存名恰 1 个、index.html 恰
+      // 1 条（workbox-build 对 additional 条目不去重的双 revision 冲突面——
+      // vite.config.ts html 不入 glob 的防线语义，换版后仍成立）。
+      // 装置复用 SWR-DATA-01/SWR-CLEAN-01：REV 改写 + reload。
+      const swText = await readFile(join(BUILD_DIR, 'sw.js'), 'utf8');
+      const rev1 = swText.match(/vv-grammars-([^"'`\\]+)/)?.[1];
+      expect(rev1, 'sw.js 应含 vv-grammars-<BUILD_REVISION> 缓存名').toBeTruthy();
+      const rev = rev1 as string;
+      const rev2 = `${rev}-swdata2`;
+
+      // 期望值两侧（Node 侧构造，evaluate 只收 JSON 字符串做严格比对）
+      const tabsSeed = [
+        {
+          id: 'tab:swdata2',
+          storeId: 'remote:swd2host',
+          storeLabel: 'swd2host',
+          storeBase: 'http://swd2host:9',
+          path: 'sub/big.bin',
+          name: 'big.bin',
+          kind: 'restorable',
+          scrollTop: 0,
+          active: true,
+          size: 2097152
+        }
+      ];
+      const themesSeed = {
+        id: 'imported:swdata2',
+        name: 'SwData2Theme',
+        kind: 'dark',
+        colors: { 'editor.background': '#112233' },
+        tokenColors: [{ scope: ['comment'], settings: { foreground: '#445566' } }],
+        source: 'json',
+        addedAt: 1_700_000_000_000
+      };
+      const iconThemesSeed = {
+        id: 'imported:swdata2i',
+        name: 'SwData2Icons',
+        manifest: {
+          name: 'SwData2Icons',
+          fileNames: {},
+          fileExtensions: {},
+          languageIds: {},
+          folderNames: {},
+          folderNamesExpanded: {},
+          hidesExplorerArrows: false,
+          fonts: [],
+          fontsById: {}
+        },
+        fonts: [],
+        source: 'json',
+        addedAt: 1_700_000_000_000
+      };
+      const workspacesSeed = {
+        activeId: 'w9',
+        workspaces: [
+          {
+            id: 'w9',
+            name: 'SwData2',
+            sources: [
+              { kind: 'remote', storeId: 'remote:swd2host', storeLabel: 'swd2host', storeBase: 'http://swd2host:9' }
+            ],
+            createdAt: 1_700_000_000_000,
+            tabs: tabsSeed,
+            activeTabId: 'tab:swdata2'
+          }
+        ]
+      };
+
+      const idbGetAll = (store: string): Promise<unknown[]> =>
+        page.evaluate(
+          (s) =>
+            new Promise((resolve) => {
+              const open = indexedDB.open('vviewer');
+              open.onupgradeneeded = () => {
+                const d = open.result;
+                for (const st of ['kv', 'themes', 'fonts', 'mounts', 'iconThemes']) {
+                  if (!d.objectStoreNames.contains(st)) d.createObjectStore(st);
+                }
+              };
+              open.onsuccess = () => {
+                const d = open.result;
+                try {
+                  const req = d.transaction(s, 'readonly').objectStore(s).getAll();
+                  req.onsuccess = () => resolve((req.result as unknown[]) ?? []);
+                  req.onerror = () => resolve([]);
+                } catch {
+                  resolve([]);
+                } finally {
+                  d.close();
+                }
+              };
+              open.onerror = () => resolve([]);
+            }),
+          store
+        );
+      const kvRead = (key: string): Promise<unknown> =>
+        page.evaluate(
+          (k) =>
+            new Promise((resolve) => {
+              const open = indexedDB.open('vviewer');
+              open.onsuccess = () => {
+                const d = open.result;
+                try {
+                  const req = d.transaction('kv', 'readonly').objectStore('kv').get(k);
+                  req.onsuccess = () => resolve(req.result ?? null);
+                  req.onerror = () => resolve(null);
+                } catch {
+                  resolve(null);
+                } finally {
+                  d.close();
+                }
+              };
+              open.onerror = () => resolve(null);
+            }),
+          key
+        );
+      // 换版 reload 与 autoUpdate 自动 reload 竞态：读 IDB 的 evaluate 可能撞上
+      // 「Execution context was destroyed」（autoUpdate reload 在途销毁页面上下文，
+      // t18 门禁 mobile 首轮实证）——IDB 读为纯读，撞毁即重试（playwright expect.poll
+      // 对 evaluate 抛错同样按可重试失败处理，此处显式包装令深比较断言可复用）。
+      const stableRead = async <T>(fn: () => Promise<T>, tries = 6): Promise<T> => {
+        let lastErr: unknown;
+        for (let i = 0; i < tries; i++) {
+          try {
+            return await fn();
+          } catch (e) {
+            lastErr = e;
+            await page.waitForTimeout(300);
+          }
+        }
+        throw lastErr;
+      };
+      const seedAll = (): Promise<void> =>
+        page.evaluate(
+          async ({ tabs, workspaces, themes, iconThemes }) => {
+            const open = indexedDB.open('vviewer');
+            open.onupgradeneeded = () => {
+              const d = open.result;
+              for (const st of ['kv', 'themes', 'fonts', 'mounts', 'iconThemes']) {
+                if (!d.objectStoreNames.contains(st)) d.createObjectStore(st);
+              }
+            };
+            const db: IDBDatabase = await new Promise((resolve, reject) => {
+              open.onsuccess = () => resolve(open.result);
+              open.onerror = () => reject(open.error);
+            });
+            try {
+              await new Promise<void>((resolve, reject) => {
+                const tx = db.transaction(['kv', 'themes', 'iconThemes'], 'readwrite');
+                tx.objectStore('kv').put(tabs, 'tabs');
+                tx.objectStore('kv').put(workspaces, 'workspaces');
+                tx.objectStore('themes').put(themes, (themes as { id: string }).id);
+                tx.objectStore('iconThemes').put(iconThemes, (iconThemes as { id: string }).id);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+              });
+            } finally {
+              db.close();
+            }
+          },
+          { tabs: tabsSeed, workspaces: workspacesSeed, themes: themesSeed, iconThemes: iconThemesSeed }
+        );
+
+      const local = await startFixture(BUILD_DIR);
+      try {
+        await page.goto(local.base);
+        await waitSwActivated(page);
+        await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+
+        // 换版前播种（boot 已建 v5 五 store——先于首 reload 消费）
+        await seedAll();
+
+        // 换版前 reload：restore 消费快照（占位 tab 在场）+ 播种记录不被 boot 清写
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+        await expect(page.locator('.vv-tab', { hasText: 'big.bin' })).toBeVisible({ timeout: 20_000 });
+        expect(JSON.stringify(await stableRead(() => kvRead('tabs'))), 'kv tabs（旧键，无回写通道）应逐字节保留').toBe(
+          JSON.stringify(tabsSeed)
+        );
+        const themesPre = await stableRead(() => idbGetAll('themes'));
+        expect(themesPre, 'themes store 应恰 1 条播种记录').toHaveLength(1);
+        expect(JSON.stringify(themesPre[0]), 'themes 记录应逐字节保留').toBe(JSON.stringify(themesSeed));
+        const iconsPre = await stableRead(() => idbGetAll('iconThemes'));
+        expect(iconsPre, 'iconThemes store 应恰 1 条播种记录').toHaveLength(1);
+        expect(JSON.stringify(iconsPre[0]), 'iconThemes 记录应逐字节保留').toBe(JSON.stringify(iconThemesSeed));
+
+        // 部署换版模拟：改写 BUILD_REVISION + reload → 新 REV SW 接管
+        local.setRevRewrite(rev, rev2);
+        try {
+          await page.reload({ waitUntil: 'domcontentloaded' });
+        } catch {
+          // 换版 reload 与 autoUpdate reload 竞态：页面上下文在途销毁，判定交给轮询
+        }
+        const workerPath = '/_app/immutable/workers/assets/swr-probe.wasm';
+        await expect
+          .poll(
+            async () => {
+              try {
+                await probe(page, `${local.base}${workerPath}`);
+                const keys = await cacheNames(page);
+                return keys?.includes(`vv-worker-wasm-${rev2}`) ?? false;
+              } catch {
+                return false;
+              }
+            },
+            { timeout: 150_000, message: '等待新 REV SW 接管并建立新 REV 运行时缓存' }
+          )
+          .toBe(true);
+
+        // 换版后：页面正常出壳（非 chrome-error）
+        await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+        await expect(page.locator('#main-frame-error')).toHaveCount(0);
+
+        // ① 会话快照跨换版恢复（用户语义）：占位 tab 'big.bin' 仍在标签栏；
+        //    kv 'workspaces' 经 restore 占位链被产品重写（预期内），钉身份保留——
+        //    workspace id / 来源 storeId / tab 名与路径在重写后快照中仍完整
+        await expect(page.locator('.vv-tab', { hasText: 'big.bin' })).toBeVisible({ timeout: 20_000 });
+        const wsAfter = (await stableRead(() => kvRead('workspaces'))) as {
+          activeId?: string;
+          workspaces?: Array<{
+            id?: string;
+            sources?: Array<{ storeId?: string }>;
+            tabs?: Array<{ name?: string; path?: string; storeId?: string }>;
+          }>;
+        } | null;
+        expect(wsAfter, '换版后 kv workspaces 快照应在场').not.toBeNull();
+        const ws0 = wsAfter?.workspaces?.[0];
+        expect(ws0?.id, 'workspace id 应保留').toBe('w9');
+        expect(ws0?.sources?.some((s) => s.storeId === 'remote:swd2host'), '来源 storeId 应保留').toBe(true);
+        expect(
+          ws0?.tabs?.some((t) => t.name === 'big.bin' && t.path === 'sub/big.bin'),
+          'tab 名与路径应保留'
+        ).toBe(true);
+
+        // ② kv 'tabs'（persist 不回写的旧键）：逐字节保留
+        expect(JSON.stringify(await stableRead(() => kvRead('tabs'))), '换版后 kv tabs 应逐字节保留').toBe(
+          JSON.stringify(tabsSeed)
+        );
+
+        // ③④ themes / iconThemes：逐字节保留
+        const themesAfter = await stableRead(() => idbGetAll('themes'));
+        expect(themesAfter, '换版后 themes store 应仍恰 1 条').toHaveLength(1);
+        expect(JSON.stringify(themesAfter[0]), '换版后 themes 记录应逐字节保留').toBe(
+          JSON.stringify(themesSeed)
+        );
+        const iconsAfter = await stableRead(() => idbGetAll('iconThemes'));
+        expect(iconsAfter, '换版后 iconThemes store 应仍恰 1 条').toHaveLength(1);
+        expect(JSON.stringify(iconsAfter[0]), '换版后 iconThemes 记录应逐字节保留').toBe(
+          JSON.stringify(iconThemesSeed)
+        );
+
+        // ⑤ precache 单份：换版后 PWA-12 不变量——index.html 恰 1 条。读数走轮询到
+        //     落定态：接管窗内旧 REV SW 的在途 fetch 可短暂双写 index.html 缓存键
+        //     （index.html 的 manifest revision 即 BUILD_REVISION，改写 sw.js 即换键）
+        //     与复活旧 REV 运行时缓存族；旧 REV SW 终止后 workbox activate 清理落定，
+        //     单份不变量成立（首轮门禁实测 t+5s 起恒 1，此后 40s 稳定）。
+        //     旧族判据用缓存名后缀 `-${rev2}` 精确匹配（新 REV 族名 = `vv-<族>-<rev2>`；
+        //     rev2 是 rev 的超串，按 rev 前缀 includes 会把新族误计为旧——按 rev2 后缀
+        //     不匹配才计旧）。
+        let precacheStable = { indexCount: -1, count: -1, oldRevFamilies: -1 };
+        await expect
+          .poll(
+            async () => {
+              const snap = await page.evaluate(async (revPrefix) => {
+                const names = await caches.keys();
+                const pc = names.filter((n) => n.startsWith('workbox-precache-'));
+                if (pc.length !== 1) return null;
+                const reqs = await (await caches.open(pc[0] as string)).keys();
+                return {
+                  indexCount: reqs.filter((r) => {
+                    const p = new URL(r.url).pathname;
+                    return p === '/' || p.endsWith('/index.html');
+                  }).length,
+                  count: reqs.length,
+                  oldRevFamilies: names.filter((n) => n.startsWith('vv-') && !n.endsWith(`-${revPrefix}`)).length,
+                  oldNames: names.filter((n) => n.startsWith('vv-') && !n.endsWith(`-${revPrefix}`))
+                };
+              }, rev2);
+              if (snap === null) return 'no-precache';
+              precacheStable = snap;
+              return `${snap.indexCount}/${snap.oldRevFamilies}:${snap.oldNames.join(',')}`;
+            },
+            {
+              timeout: 90_000,
+              message: '等待换版落定：precache index.html 单份 + 旧 REV 运行时缓存族清零'
+            }
+          )
+          .toMatch(/^1\/0:$/);
+        expect(precacheStable.count, 'precache 条目数 > 10').toBeGreaterThan(10);
       } finally {
         await local.close();
       }

@@ -6,7 +6,7 @@
 > （env `VV_FOREIGN_ASSETS` 跨域镜像域路由）的 e2e 补强。
 >
 > 脚本：`apps/web/e2e/b-sw-runtime-cache.spec.ts`（SWR-ROUTE-01~13 / **SWR-ROUTE-16 / SWR-ROUTE-17** / SWR-TABLE-01~03 /
-> SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03 / **SWR-DATA-01** / **WTS-03**）。共享 helper（非 spec 文件）：
+> SWR-MIRROR-01 / SWR-EXP-01 / SWR-CLEAN-01~03 / **SWR-DATA-01~02** / **SWR-AUTO-01** / **WTS-03**）。共享 helper（非 spec 文件）：
 > `apps/web/e2e/sw-route-helpers.ts`（产物层路由解析器，见 §4.1）。既有锚（相邻域，未改动）：
 > `m7.spec.ts:30`、`fix-pwa.spec.ts:59,87,107`、`t-pwa.spec.ts:206,230,251,263,303,352,550,649,736`。
 >
@@ -150,6 +150,8 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-CLEAN-02 | `apps/web/build/vv-sw-cleanup.js` 存在 | 解析产物的 current 清单与删除过滤正则 | **正向**：current 清单里的每个缓存名都被删除正则覆盖（漏族 → 旧 REV 缓存永久残留）——产品侧已修（漏 `vv-worker-wasm` 已补） | **已修**（同上，产物层正向不变量转为回归护栏） |
 | SWR-CLEAN-03 | 同上；`apps/web/build/sw.js` 存在 | 解析产物路由表的每条 cacheName，与 current 清单双向比对 | **反向**：每条运行时路由的 cacheName 都在 current 清单里（新增族忘进清单 → 静默泄漏）；清单亦无多余条目 | 同上（产物层反向不变量） |
 | SWR-DATA-01 | 假静态服务器 + 产物内 REV 全量替换；换版前经设置中心「字体」组把代码字号改 16 并应用（落 localStorage `vviewer:settings`）+ IDB `vviewer` 的 `fonts` store 直写一条合法字体记录（vendor `seti.woff` 字节，`kind='url'` / `enabled=true` / out-of-line key=id，形制对齐 fontsStore.ts FontRecord）；先 reload 确认启动恢复链（`style#vv-font` 含 `--vv-code-font-size: 16px` + `document.fonts` 有 SwFont face loaded） | 改写 `BUILD_REVISION`（`rev → rev2`）+ reload → 等新 REV SW 接管（`vv-worker-wasm-${rev2}` 出现，同 SWR-CLEAN-01 轮询） | ① 页面正常出壳：`.vv-tabbar` 可见、`#main-frame-error` 计数 0；② 设置保持：localStorage `fonts.codeSize` 仍 16、`style#vv-font` 仍含 `--vv-code-font-size: 16px`；③ 字体保持：IDB `fonts` store 仍 1 条 SwFont 记录（id/name/kind/enabled 匹配）、`document.fonts` 仍恢复 SwFont face 且 status=loaded | P-B9（换版 + 本地数据保持 partial；2026-12-22 簇 5 缺口补强） |
+| SWR-AUTO-01（P-A4 补锚，2026-12-23 残余收口批 Task 18） | 假静态服务器 + 产物内 REV 全量替换（装置同 SWR-CLEAN-01）；`page.addInitScript` 维护 sessionStorage 页面加载计数（init 先于应用脚本，每次导航 +1）；先等 SW 首装 activated（**前提守卫**：首装非 update 不得触发自动 reload——计数恰 1） | `registration.update()`（浏览器导航期 update check 的等价 API——导航路径上「新装先于新页面注册」的安装竞态会让 `activated(isUpdate)` 落空，本页 workbox-window 在 boot 期已注册、监听在位，update() 链路时序确定）触发换版检查 | ① **自动 reload 本体**：除 goto 外零测试导航，计数再增长 = 页面自行重载发生过（vite-plugin-pwa autoUpdate 分支：`activated(isUpdate‖isExternal)` → `location.reload()`，与产物 sw.js 烘焙的 `skipWaiting()/clientsClaim()` 合链）；② 接管信号：探针 workerPath 后 `vv-worker-wasm-${rev2}` 出现；③ 落点健康会话：`.vv-tabbar` 可见、`#main-frame-error` 计数 0、旧 REV 的 `vv-worker-wasm-*` 族清零 | P-A4（SWR-CLEAN-01 只钉手动 reload 接管，未断言自动 reload 本身） |
+| SWR-DATA-02（P-B9 补锚 II，2026-12-23 残余收口批 Task 18） | 装置同 SWR-DATA-01；换版前播种四件：kv `tabs`（旧键，persist 不回写 → 严格逐字节等）、kv `workspaces`（v2 快照——restore 对不可重建来源的 tab 落占位并经 addTab→persist **重写**本键，故钉身份保留非逐字节）、`themes` store、`iconThemes` store（boot 期不引用 → 严格逐字节等）；先 reload 确认 restore 消费（占位 tab `big.bin` 在标签栏） | 改写 `BUILD_REVISION` + reload → 等新 REV SW 接管；读四件 + precache | ① 会话跨换版恢复：`.vv-tab` `big.bin` 可见、重写后 `workspaces[0]` 仍含 id `w9` / 来源 storeId `remote:swd2host` / tab 名与路径 `sub/big.bin`；② kv `tabs` 逐字节保留；③④ themes / iconThemes 各恰 1 条且逐字节保留；⑤ **precache 单份（轮询到落定态）**：`workbox-precache-*` 缓存名恰 1、index.html 恰 1 条、旧 REV 运行时缓存族（后缀 `-${rev2}` 不匹配者）清零——接管窗内旧 REV SW 在途 fetch 可短暂双写 index.html 缓存键（其 manifest revision 即 BUILD_REVISION）并复活旧族，旧 REV SW 终止后 workbox activate 清理落定（首轮门禁实测 t+5s 起恒 1，40s 稳定）；precache 条目数 > 10 | P-B9（会话快照/workspace/主题记录 + precache 单份残余收口）；P-A4 的 autoUpdate reload 竞态由 SWR-AUTO-01 承接 |
 | WTS-03 | 同上（**纯产物层**：无浏览器、无网络、无外网、无 skip 分支）；`apps/web/build/`、`apps/web/.svelte-kit/output/client/`、`apps/web/static/` 三个目录面 | ① 解析产物路由表；② 按 workbox 匹配语义（正则对完整 URL 匹配）分别用**新名** `/web-tree-sitter.wasm` 与**旧名** `/tree-sitter.wasm` 两个同源 URL 求首个命中路由；③ 查三个目录面下旧名 wasm 文件是否存在 | ① **防空**：`vv-runtime` 族路由在场可解析；新名 URL 的首个命中路由归 `vv-runtime-*` 族、其源（转义归一后）点名新名且**不点名旧名**；② **核心**：该路由的 `urlPattern` **匹配新名**、**不匹配旧名**；③ **族级负向**：`vv-runtime` 族内**无任何一条**路由匹配旧名；④ **全表负向**：旧名路径**不被任何**运行时路由接管；⑤ **产物面**：三个目录面均**不存在**旧名 `tree-sitter.wasm` 文件（部署产物面与 kit client 树另附「新名在场」正向断言防空） | **运行时更名旧名残留零锚**（0.25→0.27 更名，`2be93a1`；CI 缓存旧 key restore 把旧名文件放回 `apps/web/static/` → 产物里新旧两个 runtime 并存，且该文件被 `*.wasm` 通配 gitignore → `git status` 看不见） |
 
 ### 2.1 skipIf 策略
@@ -201,6 +203,8 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-MIRROR-01 条数 + 字面匹配 + 族归属 | env 为空时仍生成镜像路由（条数多一条）；env 非空时不生成镜像路由（条数少一条）；镜像路由 base 未转义（`re.test(mutated)` 转真）；镜像路由归错族；jsdelivr 规则族归属错位 |
 | SWR-EXP-01 配额与逐出 | 删 ExpirationPlugin / maxEntries 放宽 → 族内条数超配额；逐出逻辑改为清空族 → 本用例写入条目全灭 |
 | SWR-CLEAN-01/02/03 清理不变量 | 删除正则漏族（正向红）；新增族忘进 current 清单（反向红）；current 清单含多余条目（反向红）；当前 REV 缓存被误删（护栏红） |
+| SWR-AUTO-01 自动 reload 计数 | 计数器经 addInitScript 写 sessionStorage（每次导航 +1，测试仅 goto 一次）——「计数再增长」只能由页面自行导航产生（自动 reload 拆掉/改成 prompt 弹条 → 计数恒 1 红）；首装守卫（计数恰 1）防「首装也 reload」的假阳；接管信号缓存名 `vv-worker-wasm-${rev2}` 写死新 REV——旧 REV 名不匹配；旧族清零轮询（后缀 `-${rev2}` 精确匹配）在 activate 清理被拆时恒 2 红 |
+| SWR-DATA-02 换版数据保持 | kv `tabs`/themes/iconThemes 逐字节等——换版清理误清 IDB 或 persist 误回写旧键即红；`workspaces` 身份三件（id/来源 storeId/tab 名与路径）在重写快照中缺席即红；占位 tab `big.bin` 消失即红（restore 链断）；precache 单份轮询——双 revision 冲突（html 入 glob 的 vite.config 防线被拆）恒 2 红；旧族清零在清理正则再次漏族时恒 >0 红 |
 | SWR-DATA-01 换版本地数据保持 | 换版清理误清 localStorage / IDB（设置或字体记录丢失 → 对应断言红）；reload 启动恢复链断（applyFonts/loadEnabledFontFaces 未跑 → 16px 或 FontFace 断言红）；换版 reload 落入 chrome-error → `.vv-tabbar` 可见/无 `#main-frame-error` 红；字体种子无效（非真 woff）→ `FontFace.load` reject → face 永不 loaded 红 |
 | WTS-03 只认新名（路由面 + 产物面） | `vv-runtime` 族路由整体消失 → ① 红；运行时路由改名回旧名（`/\/tree-sitter\.wasm$/`）→ ②「新名可解析 / 归族」红、③「不匹配旧名」红；运行时路由放宽成 `/\/.*tree-sitter\.wasm$/` → ②「源点名新名」红、③ 红；新增一条认领旧名的路由 → ③ 族级负向 + ④ 全表负向红；产物面残留旧名 `tree-sitter.wasm` 文件（CI 缓存旧 key restore 事故原型）→ ⑤ 红；产物面连新名都没有（运行时 wasm 未随包提供）→ ⑤「新名在场」红（防空断言） |
 
@@ -361,7 +365,8 @@ helper 文件（非 `.spec.` / `.test.` 后缀）**可跨 spec 导入**；**spec
 
 ### 4.4 已知状态与未覆盖项
 
-- **SWR-DATA-01 为 2026-12-22 新增**（簇 5 缺口补强 Task 15，P-B9 partial）：断言面 = 换版后设置（localStorage）+ IDB 字体 + FontFace 恢复 + 正常出壳；残余（会话快照/workspace/主题记录、precache 单份、autoUpdate 自动 reload 竞态）见 `coverage-matrix.md` §4.3。
+- **SWR-DATA-01 为 2026-12-22 新增**（簇 5 缺口补强 Task 15，P-B9）：断言面 = 换版后设置（localStorage）+ IDB 字体 + FontFace 恢复 + 正常出壳。**2026-12-23 残余收口批（Task 18）残余收口**：会话快照/workspace/主题记录 + precache 单份由 **SWR-DATA-02** 承接（P-B9 翻 covered）；autoUpdate 自动 reload 本体由 **SWR-AUTO-01** 承接（P-A4 翻 covered）——SWR-DATA-01/SWR-CLEAN-01 的手动 reload 装置保持不变（真实部署的换版落盘路径仍以手动 reload 轮询判定，自动 reload 的契约面独立成锚）。
+- **P-B6（配额溢出运行期兜底）登记维持 partial（2026-12-23 残余收口批 Task 18）**：`purgeOnQuotaError` 的**配置面**已由 SWR-TABLE-01 钉死（产物路由表逐路由 `purgeOnQuotaError === true` + `maxEntries`）；**LRU 配额运行期**已由 SWR-EXP-01 钉死（逐出语义）；残余是 workbox `ExpirationPlugin` 的 **QuotaExceededError 捕获路径本身**——它运行在 SW 作用域内的 `cache.put` 失败分支，e2e 无法诚实触达：`caches.open().put` 在 SW 内部被 mock 需注入 SW 作用域（产品/装置均无此缝），构造真实配额溢出需写入超过浏览器配额的 GB 级数据（门禁预算不可行，且 CI 磁盘配额因机而异）。**触发条件**：workbox 暴露可注入的 quota 缝（如 plugin 钩子测试导出）或 Chrome 提供配额注入 API（`--quota` 类 flag）后补端到端锚；在此之前维持 partial，理由与触发条件在案（coverage-matrix §4.3 专行）。
 - **WTS-03 为 2026-12-14 新增**（运行时 wasm 更名的旧名残留锚）：本机未复跑 playwright
   （批量补测批约定不并行占用 4173 端口），实跑待 CI/实机复核；断言面为**纯产物层**
   （读 `apps/web/build/sw.js` 路由表 + 三个目录面的文件存在性，零浏览器、零网络、零时序），
