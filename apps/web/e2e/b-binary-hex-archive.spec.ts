@@ -142,7 +142,7 @@ function makeClassMagic(): Uint8Array {
 
 /**
  * 大体量 stored zip（单条目，EOCD 落在 8KB head 覆盖不到的尾部）——BIN-13 EOCD
- * 尾窗扫描锚：payloadSize 取 16384 使 EOCD 绝对偏移 ≈ 16204 > 8192（STRUCT_HEAD_BYTES），
+ * 尾窗扫描锚：payloadSize 取 16384 使 EOCD 绝对偏移 16470 > 8192（STRUCT_HEAD_BYTES），
  * 头内反向扫描必空手，tail 反向扫描才命中。返回各字段精确值供 DOM 断言对照。
  */
 function makeTailZip(payloadSize: number): {
@@ -577,7 +577,7 @@ test('BIN-13：ZIP EOCD 尾窗扫描——EOCD 在 8KB head 之外的 >8KB 归�
 }) => {
   test.setTimeout(90_000);
   await page.goto('/');
-  // EOCD 绝对偏移 = 30 + 4(name) + 16384(payload) + 50(cd) = 16468 > 8192 head 窗——
+  // EOCD 绝对偏移 = 30 + 5(name) + 16384(payload) + 51(cd) = 16470 > 8192 head 窗——
   // 头内反向扫描必空手（tail 参数引入前的旧实现即此形态），EOCD 节点缺席即红
   const zip = makeTailZip(16_384);
   expect(zip.eocdOffset).toBeGreaterThan(8192);

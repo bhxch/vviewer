@@ -65,7 +65,10 @@ import { openSettings, gotoGroup, applySettings, closeSettings } from './setting
  *   通道（single: 来源）——与 injectDir 的目录注入通道（localfiles 来源）互斥，
  *   「裸单文件」形态只有这条通道造得出来。
  *
- * 桌面专属（仅 chromium project，b-save-as/b-diagram-file beforeEach 跳过同款）。
+ * 桌面专属口径：describe 内既有用例仅 chromium project（beforeEach + testInfo.skip，
+ * b-save-as/b-diagram-file 同款）；**Task 17 新增 FOM-LIFE-01~04 为顶层 test、双
+ * project 全跑**（切 tab/SSE 重渲染/确认门/检索降级经 helpers 抽屉适配，mobile 复跑
+ * 有增量价值——生命周期面不依赖桌面交互面）。
  */
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));

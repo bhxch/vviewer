@@ -1355,10 +1355,10 @@ test('CDPX-21：foreign 全阻断——资产组收口引导失败错误卡、�
   await expect(host.locator('.email-header h2')).toHaveText('CDPX-21 blocked-mail');
 
   // ② 资产组收口错误卡（worker 不可达 → 引擎诊断错误 → dispatcher 错误卡）。
-  // detail 形态随引擎诊断通道而异（pptx 引擎自有 worker 失败面「PPTX Worker 运行
-  // 失败。」/ wordperfect 走桥接层 'foreign worker bootstrap failed'——FOM-CDN-01
-  // 已锚后者归因），此处钉「失败有界收口」本体：卡在、detail 非空且指向 worker、
-  // 引擎壳缺席
+  // detail 形态随引擎诊断通道而异（pptx 引擎自有 worker 失败面两态「PPTX Worker
+  // 启动失败。」/「PPTX Worker 运行失败。」——viewer.js 实查，阻断下实测命中运行
+  // 态条；wordperfect 走桥接层 'foreign worker bootstrap failed'——FOM-CDN-01 已锚
+  // 后者归因），此处钉「失败有界收口」本体：卡在、detail 非空且指向 worker、引擎壳缺席
   await openFile(page, 'blocked.pptx');
   const card = host.locator('.vv-error-card');
   await expect(card).toBeVisible({ timeout: 60_000 });

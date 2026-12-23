@@ -53,7 +53,10 @@ import { realReachable, routeRealPrefix } from './realResources';
  * 深断言——file-viewer 渲染内部结构非本仓契约面。全部经 .vv-viewer-host 作用域
  * （b-save-as 同款宿主锚）。
  *
- * 桌面专属（仅 chromium project，b-save-as/b-diagram-file beforeEach 跳过同款）：
+ * 桌面专属口径：describe 内既有用例仅 chromium project（beforeEach + testInfo.skip，
+ * b-save-as/b-diagram-file 同款）；**Task 17 新增 FO-10 为顶层 test、双 project 全跑**
+ * （树点击与 tab 切换经 helpers 抽屉适配，mobile 复跑有增量价值——基座交叉窗不依赖
+ * 桌面交互面）：
  * 状态栏打开方式浮层与多 tab 交互均为桌面交互面，mobile 375px 复跑无增量覆盖。
  *
  * 注入通道：injectDir + openTreeFile（b-md-corpus-multisource 同款 openFlow

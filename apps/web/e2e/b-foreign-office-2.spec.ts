@@ -483,7 +483,7 @@ test.describe('b-foreign-office-2 file-viewer 第二波桥接渲染（SAVE-FOREI
   const PGP_ARMORED =
     '-----BEGIN PGP MESSAGE-----\nVersion: e2e-fixture\n\nrgAAAB10CWhlbGxvLnR4dAAAAABoZWxsbyBmcm9tIHBncA==\n=3IXa\n-----END PGP MESSAGE-----\n';
 
-  /** 合法形态 JWS compact（RS256 头 + 载荷 + 64B 垃圾签名）：结构解析真实走
+  /** 合法形态 JWS compact（RS256 头 + 载荷 + ≈61B/82 base64url 字符垃圾签名）：结构解析真实走
    * renderer-signature 的 JWS 检查面（无密钥 → 「已解析 JWS；需要验证密钥或载荷」） */
   const JWS_COMPACT =
     'eyJhbGciOiJSUzI1NiJ9.eyJ2IjoiZTJlIn0.WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWg';
