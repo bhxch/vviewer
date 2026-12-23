@@ -66,6 +66,8 @@
 
 ### 3.3 A11Y-16 首捕并修复的产品缺陷（2026-12-23）
 
-- **缺陷**：存储「挂载配置」禁用行以**行级 `opacity: 0.5`** 弱化——muted 文本（`--ui-fg-muted`）混底后亮 3.41:1 / 暗 2.42:1，双双 < 4.5 AA（axe `color-contrast` 十四组 × 亮暗全扫首捕；token 配对机检 `contrast.test.ts` 只测 token 直配、测不到 opacity 混底，故漏网）。
-- **修复**（`3029a810`）：行级 opacity 去除，文本弱化改走 token（muted 亮 5.25:1 / 暗 6.17:1）；禁用观感由「清除」钮 `[disabled]` 自身 opacity .5（§2.3 disabled 豁免面）承担——符合 ui-design-system §2.4「opacity 弱化禁用于文本——一律 `color: var(--ui-fg-muted)`」既有规则（该行此前即违规态）。类名保留（SC-06 断言锚不动）。
+- **缺陷**：存储「挂载配置」禁用行以**行级 `opacity: 0.5`** 弱化——muted 文本（`--ui-fg-muted`）混底后亮 2.04:1 / 暗 2.43:1（最差 2.04:1），双双 < 4.5 AA（axe `color-contrast` 十四组 × 亮暗全扫首捕；token 配对机检 `contrast.test.ts` 只测 token 直配、测不到 opacity 混底，故漏网）。
+- **修复**（`3029a810`）：行级 opacity 去除，文本弱化改走 token（muted 亮 5.25:1 / 暗 6.15:1，与设计系统 §2.3 表同值）；禁用观感由「清除」钮 `[disabled]` 自身 opacity .5（§2.3 disabled 豁免面）承担——符合 ui-design-system §2.4「opacity 弱化禁用于文本——一律 `color: var(--ui-fg-muted)`」既有规则（该行此前即违规态）。类名保留（SC-06 断言锚不动）。
 - **回归**：A11Y-16 双模式全组扫描转绿 + computed `opacity === '1'` 锚；SC-06 禁用行断言（class + 清除钮 disabled）不受影响。
+- **对比度数字口径（2026-12-23 评审订正）**：本节初稿误记「亮 3.41:1 / 暗 6.17:1」为不可复算值——按 WCAG 公式复算（muted/fg 各自与底色 50% α 混合后取混色对底色比值）：修复前 muted 混底亮 **2.04:1**（#b2b6bb on #ffffff）/ 暗 **2.43:1**（#4c535b on #0d1117，axe 面板上报 2.42 为舍入差），最差 **2.04:1**；fg 混底亮 3.16:1；修复后 muted 亮 5.25:1 / 暗 **6.15:1**（与 ui-design-system §2.3 表同值）。
+- **组件等价说明（评审 F2）**：A11Y-17 未逐一扫描的三处动态 note（图标导入失败 note / OVX 安装成功·失败 note）与已扫⑤（主题导入失败 note）同为 `.vv-settings-note` 组件样式（同注释块同 token 面）——组件级对比度由⑤承载，不逐 note 重复布点。

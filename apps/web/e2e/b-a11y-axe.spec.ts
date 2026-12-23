@@ -32,8 +32,8 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * AA 档扩展（2026-12-23 T-A11Y3，残余收口批）：A 档（wcag2a+wcag21a）之外把
  * **color-contrast（wcag2aa）** 与**动态弹层态**、**en/dark 全扫**纳入本域：
  * - A11Y-16 设置中心十四组 × 亮/暗双模式 AA 对比度扫描（零违规；首捕真缺陷
- *   ——存储禁用行行级 opacity .5 把 muted 文本混底到亮 3.41:1 / 暗 2.42:1，
- *   产品修复 3029a810 后本用例为回归锚）；
+ *   ——存储禁用行行级 opacity .5 把 muted 文本混底到亮 2.04:1 / 暗 2.43:1
+ *   （最差 2.04:1），产品修复 3029a810 后本用例为回归锚）；
  * - A11Y-17 动态弹层态（脏态关闭确认/存储清除确认/导入确认含警告/导入错误
  *   alertdialog/主题导入失败 note/JSON 校验错误态）A 档 + AA 对比度双扫描
  *   （亮全态 + 暗三代表态）；
