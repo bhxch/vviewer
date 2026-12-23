@@ -40,6 +40,13 @@ import { openSettings, gotoGroup, applySettings, closeSettings } from './setting
  *                 .prj 边车（spec §6.4「裸单文件维持降级错误卡」），geo 引擎壳缺席、
  *                 错误卡三动作在；对照面：同通道注入 .geojson（单文件自足格式）
  *                 照常渲染 .geo-viewer——拦截是扩展名特异而非通道特异。
+ * - FOM-LIFE-01  （Task 17，B-41）切 tab 销毁 foreign 实例不留残骸、切回复渲染；
+ * - FOM-LIFE-02  （Task 17，B-41）SSE watch changed 命中已开 foreign tab → 实例
+ *                 销毁重建出新内容（startFakeVVServer 扩 setFile/emitChanged）；
+ * - FOM-LIFE-03  （Task 17，B-41）512MB 确认门默认阈值面：600MB 声明体积出门、
+ *                 泵零请求、取消收口；
+ * - FOM-LIFE-04  （Task 17，B-41）foreign tab 按 / 开检索面板降级「此视图不支持
+ *                 搜索」（无禁用态入口的现状语义锚）。
  *
  * 内容级断言纪律（本域首轮返工要点，务必守住）：
  * `.email-viewer` 容器可见**不证明邮件渲染成功**——上游先建 root 再解析
@@ -62,6 +69,10 @@ import { openSettings, gotoGroup, applySettings, closeSettings } from './setting
  */
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+
+/** FOM-LIFE 系首屏渲染锚时限（懒加载 chunk，FO/FO2 系 FIRST_RENDER_TIMEOUT 同口径；
+ * FOM-3 既有用例均逐处显式时限，本常量仅 Task 17 新增用例消费） */
+const FIRST_RENDER_TIMEOUT = 45_000;
 
 /** PDF 负载（仓内样本，620B 真 PDF——嵌套附件渲染面用真 PDF 而非伪字节：
  * 伪字节会在 pdfjs 打开阶段失败，测不出「嵌套附件真渲染」这条语义） */
@@ -286,11 +297,16 @@ interface FakeVVServer {
   base: string;
   /** '/api/file' 请求记录：`${path} :: ${rangeHeader ?? '(no-range)'}`（含 git 面板等旁路请求，按 path 过滤） */
   fileRequests: string[];
+  /** 改写内存文件表（FOM-LIFE-02 SSE 重渲染装置：服务端「磁盘变更」由本方法模拟） */
+  setFile(name: string, bytes: Buffer): void;
+  /** 向挂连的 SSE 客户端推 changed 帧（wire 格式与 core remote.ts onChangedFrame 逐字同构） */
+  emitChanged(paths: string[]): void;
   close(): Promise<void>;
 }
 
 async function startFakeVVServer(files: Record<string, Buffer>): Promise<FakeVVServer> {
   const fileRequests: string[] = [];
+  const sseClients: http.ServerResponse[] = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const cors: Record<string, string> = { 'Access-Control-Allow-Origin': '*' };
@@ -340,7 +356,8 @@ async function startFakeVVServer(files: Record<string, Buffer>): Promise<FakeVVS
     }
     if (url.pathname === '/api/events') {
       res.writeHead(200, { ...cors, 'Content-Type': 'text/event-stream' });
-      return; // SSE 挂起、无数据帧（测试结束统一断连）
+      sseClients.push(res); // 挂起连接登记（FOM-LIFE-02 推帧用）；测试结束统一断连
+      return;
     }
     res.writeHead(404, cors);
     res.end();
@@ -350,6 +367,13 @@ async function startFakeVVServer(files: Record<string, Buffer>): Promise<FakeVVS
   return {
     base,
     fileRequests,
+    setFile(name, bytes) {
+      files[name] = bytes;
+    },
+    emitChanged(paths) {
+      const frame = `data: ${JSON.stringify({ type: 'changed', paths })}\n\n`;
+      for (const res of sseClients) res.write(frame);
+    },
     close: async () => {
       server.close();
       server.closeAllConnections();
@@ -998,4 +1022,162 @@ test.describe('b-foreign-office-3 foreign 桥接渲染器的跨边界行为（FO
     // 旧错误卡随 tab 切换销毁（共享单 host：内容随活动 tab 替换）
     await expect(host.locator('.vv-error-card')).toHaveCount(0);
   });
+});
+
+// ---- Task 17（B-41 foreign 生命周期面补锚，FOM-LIFE 系）----
+
+test('FOM-LIFE-01 销毁/取消链：切 tab 销毁 foreign 实例不留残骸，切回重渲染（不悬挂不落卡）', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  const host = page.locator('.vv-viewer-host');
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+  // email 组（零 CDN 资产外呼）× spreadsheet 组（无嵌套）：切 tab 走
+  // disposeForeignRendered 销毁上游实例（spec §6.1 signal/destroy 语义）——
+  // 销毁残留（旧引擎 DOM 悬挂）或销毁异常（错误卡）都直接红
+  await injectDir(page, [
+    { name: 'life.eml', content: '', type: 'message/rfc822', b64: buildEml({ subject: 'FOM LIFE-01', boundary: 'FOMBOUNDL1', parts: [] }).toString('base64') },
+    { name: 'life.csv', content: 'name,age\nAlice,30\n', type: 'text/csv' }
+  ]);
+
+  await openTreeFile(page, 'life.eml');
+  const mail = host.locator('.email-viewer');
+  await expect(mail).toBeVisible({ timeout: FIRST_RENDER_TIMEOUT });
+  await expectMailContent(page, mail, { subject: 'FOM LIFE-01' });
+
+  // 切走：email 引擎 DOM 随销毁移除（单激活宿主），零错误卡、零未捕获
+  await openTreeFile(page, 'life.csv');
+  await expect(host.locator('.excel-wrapper')).toBeVisible({ timeout: FIRST_RENDER_TIMEOUT });
+  await expect(host.locator('.email-viewer')).toHaveCount(0);
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+  // 切回：foreign 实例全新 mount（复渲染而非残留），内容级守门复验
+  await tabNamed(page, 'life.eml').click();
+  const mail2 = host.locator('.email-viewer');
+  await expect(mail2).toBeVisible({ timeout: FIRST_RENDER_TIMEOUT });
+  await expectMailContent(page, mail2, { subject: 'FOM LIFE-01' });
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
+
+test('FOM-LIFE-02 SSE 重渲染链：watch changed 命中已开 foreign tab → 实例销毁重建出新内容', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  const host = page.locator('.vv-viewer-host');
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+  const eml1 = buildEml({ subject: 'FOM LIFE-02 BEFORE', boundary: 'FOMBOUNDL2', parts: [] });
+  const srv = await startFakeVVServer({ 'sse.eml': eml1 });
+  try {
+    await seedRemoteTabs(page, {
+      base: srv.base,
+      tabs: [
+        { path: '', name: 'e2e-fake', active: false },
+        { path: 'sse.eml', name: 'sse.eml', size: eml1.length, active: true }
+      ]
+    });
+    await page.goto('/');
+    await waitSeedReady(page);
+    await expect(tabNamed(page, 'sse.eml')).toBeVisible({ timeout: 30_000 });
+
+    // 首渲染：BEFORE 内容（服务端磁盘上的「旧文件」）
+    const mail = host.locator('.email-viewer');
+    await expect(mail).toBeVisible({ timeout: 120_000 });
+    await expectMailContent(page, mail, { subject: 'FOM LIFE-02 BEFORE' });
+
+    // 服务端「磁盘变更」+ SSE changed 帧（autoRefresh 默认开）→ tab rev++ →
+    // 重读重渲染：foreign 实例销毁重建，Subject 翻成 AFTER（内容级可证伪——
+    // 「destroy 不发生/重渲染未重读」两态都出不来 AFTER）
+    const eml2 = buildEml({ subject: 'FOM LIFE-02 AFTER', boundary: 'FOMBOUNDL2', parts: [] });
+    srv.setFile('sse.eml', eml2);
+    srv.emitChanged(['sse.eml']);
+
+    await expect
+      .poll(
+        async () => {
+          const h2 = host.locator('.email-header h2');
+          return (await h2.count()) > 0 ? (await h2.textContent()) ?? '' : '';
+        },
+        { timeout: 60_000, message: 'SSE changed 后 foreign tab 未重渲染出新内容' }
+      )
+      .toBe('FOM LIFE-02 AFTER');
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('FOM-LIFE-03 512MB 确认门默认阈值：600MB 声明体积远端 foreign 文件即出门（零阈值改动、泵未启动）', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  const host = page.locator('.vv-viewer-host');
+  // 默认阈值 512MB（settings.storage.remoteDownloadConfirmMb 缺省值）对 foreign 声明
+  // 体积生效——声明 600MB（>512MB）即出门：确认卡出现、泵零请求（体量只有声明值，
+  // 零真实分配——门公式在物化之前拦截，spec §6.4「512MB 防线改确认门」的产品面）
+  const eml = buildEml({ subject: 'FOM LIFE-03', boundary: 'FOMBOUNDL3', parts: [] });
+  const declared = 600 * 1024 * 1024; // 600MB 声明（bytes 表内仍是 ~140B 真实字节）
+  const srv = await startFakeVVServer({ 'huge.eml': eml });
+  const reqs = (): string[] => srv.fileRequests.filter((r) => r.startsWith('huge.eml ::'));
+  try {
+    await seedRemoteTabs(page, {
+      base: srv.base,
+      tabs: [
+        { path: '', name: 'e2e-fake', active: true },
+        { path: 'huge.eml', name: 'huge.eml', size: declared, active: false }
+      ]
+    });
+    await page.goto('/');
+    await waitSeedReady(page);
+    await expect(tabNamed(page, 'huge.eml')).toBeVisible({ timeout: 30_000 });
+
+    await tabNamed(page, 'huge.eml').click();
+    const card = page.locator('.vv-dl-confirm');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card.locator('.vv-dl-confirm-name')).toHaveText('huge.eml');
+    // 体积文案 = vviewer 自有面 formatBytes（600 MiB → '600.0 MB'）
+    await expect(card.locator('.vv-dl-confirm-size')).toHaveText('大小 600.0 MB');
+    // 门拦截期泵未启动：静默窗内零 /api/file 请求（FOM-CONFIRM-01 同口径）
+    await settleWindow(page, 1000);
+    expect(reqs()).toEqual([]);
+
+    // 取消收口：卡撤除且依旧零请求（默认阈值面 ≠ 放行面）
+    await card.locator('.vv-dl-confirm-cancel').click();
+    await expect(page.locator('.vv-dl-confirm')).toHaveCount(0);
+    await settleWindow(page, 500);
+    expect(reqs()).toEqual([]);
+    await expect(host.locator('.email-viewer')).toHaveCount(0);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('FOM-LIFE-04 检索降级态：foreign tab 按 / 开文件内搜索面板 → 「此视图不支持搜索」（不崩不禁用面缺失）', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  const host = page.locator('.vv-viewer-host');
+  await injectDir(page, [
+    { name: 'search.eml', content: '', type: 'message/rfc822', b64: buildEml({ subject: 'FOM LIFE-04', boundary: 'FOMBOUNDL4', parts: [] }).toString('base64') }
+  ]);
+  await openTreeFile(page, 'search.eml');
+  const mail = host.locator('.email-viewer');
+  await expect(mail).toBeVisible({ timeout: FIRST_RENDER_TIMEOUT });
+  await expectMailContent(page, mail, { subject: 'FOM LIFE-04' });
+
+  // '/' 开面板：email 实例无 search 鸭子接口 → 面板降级「此视图不支持搜索」
+  // （产品无禁用态入口，降级面即现状语义锚——面板不炸、Esc 可关、零错误卡）
+  await page.keyboard.press('/');
+  const panel = page.locator('.vv-search-panel');
+  await expect(panel).toBeVisible({ timeout: 10_000 });
+  await expect(panel.locator('.vv-search-count')).toHaveText('此视图不支持搜索');
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+
+  // Esc 关闭（面板内部处理），输入焦点归还不炸
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(host.locator('.email-viewer')).toBeVisible();
 });

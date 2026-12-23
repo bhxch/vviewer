@@ -1,7 +1,7 @@
 # file-viewer 桥接渲染器跨边界 e2e — FOM 域场景
 
 > 来源：spec `2026-11-04-file-viewer-integration` §6.1（桥接契约）/ §6.3（20 组桥接渲染器装配）/ §6.4（嵌套附件、远端确认门、归档条目、CDN 资产降级、边车组）与 `docs/superpowers/plans/` 计划 3 Task 2/Task 5、计划 4 Task 2 的装配实现。
-> 脚本：`apps/web/e2e/b-foreign-office-3.spec.ts`（FOM-NEST-01~05、FOM-REMOTE-01、FOM-CONFIRM-01、FOM-ZIP-01、FOM-CDN-01、FOM-SHP-01；chromium project）。
+> 脚本：`apps/web/e2e/b-foreign-office-3.spec.ts`（FOM-NEST-01~05、FOM-REMOTE-01、FOM-CONFIRM-01、FOM-ZIP-01、FOM-CDN-01、FOM-SHP-01、FOM-LIFE-01~04〔Task 17〕；chromium project）。
 > 域定位：**钉 foreign 桥与 vviewer 自有面之间的边界**（嵌套附件回流、foreign × 远端 R1、foreign × 确认门、归档条目 × foreign 路由、CDN 资产失败收口），**不是**钉 foreign 引擎自身出图——后者由 `b-foreign-office.spec.ts`（FO-01~09，含 FO-08 csv 转移锚与 FO-09 ctrl+滚轮缩放锚）与 `b-foreign-office-2.spec.ts`（FO2 系）覆盖。
 > 本轮（复核返工轮）新增 FOM-NEST-04/05 两场景、并把七个既有场景的断言从「容器可见」升级为「内容级 + 可打红」，详见 §6。
 
@@ -101,25 +101,25 @@
 
 ### 3.3 本域未覆盖的已知缺口（逐条核对后登记，交分诊阶段处置）
 
-**既有四条（本轮复核逐条核对，全部仍开）**：
+**既有四条（本轮复核逐条核对；③④ 已于 2026-12-23 残余收口批 Task 17 收口）**：
 
 | 缺口 | 核验结论与依据 |
 | --- | --- |
 | ① 兄弟边车（sibling）是死缝 | **仍开（知情记档，不做拦截）**：`apps/web/src/lib/foreignRenderers.ts:133-152` 构造 `FileRenderContext` 只给 `filename`/`sourceFile`/`signal`/`renderNestedBuffer`，`args.resolveSibling`（桥接层 `bridge.ts:182` 白造的入参）从未进入上游上下文；上游 `@file-viewer/core` 的 `FileRenderContext` 契约亦无 sibling 字段。`.shp` 的 `.shx`/`.dbf`/`.prj` 边车链路端到端不通——**resolveSibling 边车链路死缝（上游 FileRenderContext 无 sibling 字段）→ .shp 边车不被上游消费，目录/远端/zip 来源静默出无属性几何 = 现状语义**（这些来源的 sibling 读取面存在，边车能否取到取决于用户数据里是否真有边车文件，属数据问题不该由装配层一刀切拒绝）；**裸单文件（single: 来源）例外——边车原理上不可能存在（单文件来源没有「同目录」），落降级错误卡（FOM-SHP-01 钉死，见 §3.4）** |
 | ② 裸单文件 `.shp` 的错误卡未实现 | **已闭（2026-11-08，见 §3.4）**：装配层前置拦截落地，FOM-SHP-01 钉死；此前为静默出无属性几何（spec §6.4:239 要求落错误卡） |
-| ③ 组宽度零锚 | **仍开**：presentation 组（`foreignRenderers.ts:321-325`）无任何 e2e 锚；signature 的 OpenPGP 族 `pgp`/`gpg`/`jws`（`:407`）零锚；image 的 `heic`/`heif`（`:379`）零锚 |
-| ④ 语料一致性锚脆弱 | **仍开**：FO-00（`b-foreign-office.spec.ts:118-137`）的 `FIXTURES ⊆ manifest.files` 在两侧同空时恒真；缺「manifest 必须覆盖本组绑定扩展名全集」断言（注册面会变，不得写成硬编码数量） |
+| ③ 组宽度零锚 | **已闭（2026-12-23 残余收口批 Task 17）**：signature 的 OpenPGP 族 `pgp`/`gpg`/`jws` 落 **FO2-16**（pgp/gpg armor 字面消息真实解析——rpgp wasm 检查面 + 字面数据嵌套 code 预览真渲染；jws compact 结构检查面）；image 的 `heic`/`heif` 落 **FO2-15**（分派面锚：真解码需 HEVC 位流无本地生成器，垃圾字节落桥失败有界「无法预览此文件」≠「不支持的扩展名」）；presentation 的 `ppt`/`pot` 落 **FO2-17**（legacy 管线分派面锚）；design 组其余（`psb`/`eps`/`ai`）落 **FO2-18**（分派面锚，title 面即 wireDesignOrDataSeam 回退证伪点）。真渲染级残余（heic/heif 真解码、design 真 wasm 渲染）登记 coverage-matrix §4.3 |
+| ④ 语料一致性锚脆弱 | **已闭（2026-12-23 残余收口批 Task 17）**：FO-00/FO2-00 强化三面——manifest 源 files 非空（「双空恒真」口子封死）+ FIXTURES ⊆ manifest.files（原锚）+ manifest 每条目在盘（拉取中断显式红）。「manifest 必须覆盖绑定扩展名全集」未采纳：注册面会变且语料源是上游夹具仓（maxPerExtension=1 不保证全扩展名），硬覆盖断言会随上游正常漂移假红——如实记档不设 |
 
-**本轮复核新登记的六条**：
+**本轮复核新登记的六条（⑤⑥⑦⑨⑩ 已于 2026-12-23 残余收口批 Task 17 收口；⑧ 归 B-39 残余）**：
 
 | 缺口 | 现状 |
 | --- | --- |
-| ⑤ 取消/销毁链 | spec §6.1:123「opts.signal 透传 … abort 语义对齐 abortReadError」零锚：切 tab/关 tab 时 foreign 实例须经 `foreignRenderers.ts:167` `disposeForeignRendered`（`bridge.ts:124-130`、`186-188`）销毁上游实例，且不留错误卡/不悬挂 |
-| ⑥ SSE 变更重渲染链 | spec §6.4:228「SSE watch 命中变更 → 桥接实例 destroy → 重渲染」零锚（远端 watch 命中 → 桥接实例销毁重建） |
-| ⑦ 512MB 全局防线一致性 | spec §6.4:241「512MB 全局防线对全部桥接渲染器一致生效」对 foreign 侧零锚 |
-| ⑧ R2（direct S3/WebDAV）来源面 | spec §6.4:191/214-223 明写 R2 与 R1 同构；本域只覆盖 R1，R2 面既无锚也未登记——本轮补登 |
-| ⑨ 挂载串行队列面 | `foreignRenderers.ts:100-116` 的资产基座切换原子性（已知残余「并发兄弟嵌套同时跨组的基座交叉」`:114-115`）零锚 |
-| ⑩ 检索入口禁用态 | spec §6.1:122 要求桥接渲染器 tab 显示「当前渲染器不支持检索」禁用态；仓内**无该文案**（`grep -rn "不支持检索" apps/web/src packages` 无命中），实际 `'/'` 键无条件开面板（`ViewerPane.svelte:372`），SearchPanel 对无 search 的实例降级为「无结果」（`SearchPanel.svelte:79`）→ 既无锚也未登记——本轮补登 |
+| ⑤ 取消/销毁链 | **已闭（Task 17，FOM-LIFE-01）**：切 tab 断言 `disposeForeignRendered` 销毁面的用户可见语义——email 引擎 DOM 随切走移除、零错误卡零未捕获、切回全新 mount 复渲染出内容（销毁残留/销毁异常即红）。opts.signal 中途 abort（渲染进行中取消）未单列：dispatcher 侧 abort 信号贯穿由 FOM-REMOTE/CONFIRM 泵装置覆盖，桥接侧无独立可观测面 |
+| ⑥ SSE 变更重渲染链 | **已闭（Task 17，FOM-LIFE-02）**：mini 假服务器扩 `emitChanged`（SSE `{"type":"changed","paths":[…]}` 帧与 core remote.ts onChangedFrame 同构）→ 已开 eml tab 重读重渲染，Subject BEFORE→AFTER 内容级翻转（destroy 不发生/重渲染未重读两态均出不来 AFTER） |
+| ⑦ 512MB 全局防线一致性 | **已闭（Task 17，FOM-LIFE-03）**：默认阈值面锚——声明 600MB 远端 foreign 文件（零真实分配）在**零设置改动**下出门：确认卡出现（大小 600.0 MB）、泵零请求、取消收口依旧零请求。spec §6.4「512MB 硬防线」在桥接通路即此确认门（默认 512），FOM-CONFIRM-01 锚阈值改动后的拦截/放行、FOM-LIFE-03 锚缺省值本身生效 |
+| ⑧ R2（direct S3/WebDAV）来源面 | spec §6.4:191/214-223 明写 R2 与 R1 同构；本域只覆盖 R1——**归 coverage-matrix §4.3 B-39 残余行**（需 direct 假服务装置，另立项） |
+| ⑨ 挂载串行队列面 | **已闭（Task 17，FO-10，锚落 b-foreign-office 域）**：跨资产包组（docx×assets-standard ∥ chm×assets-chm）连续树点击不留等待制造基座切换交叉窗——双双落正确引擎面（队列失效即 chm worker 挂错基座 404 → 引导失败错误卡）。已知残余「并发兄弟嵌套同时跨组的基座交叉」保持知情记档（email 附件预览单激活槽互斥，不可叠加） |
+| ⑩ 检索入口禁用态 | **已闭（Task 17，FOM-LIFE-04）**：产品确无「当前渲染器不支持检索」禁用态（维持现状语义锚）——foreign tab 按 `/` 开面板降级显示「此视图不支持搜索」（SearchPanel unsupportedView 分支），面板不炸、Esc 可关、零错误卡 |
 
 **附：可借本域装置覆盖但因 ① 未通的缺口**——L3 归档面的 sibling 读（`.shp` 与 `.shx`/`.dbf`/`.prj` 同处一 zip 的边车读取，spec §6.4:239）：FOM-ZIP-01 已搭好归档装置（jszip 内存 zip → 注入 → 条目点击开 tab），但 ① 的死缝使该链路端到端不通，故本域未落锚。
 
@@ -200,6 +200,10 @@
 | FOM-ZIP-01 | 压缩包条目开新 tab，条目字节按扩展名派发到 foreign 桥接管 |
 | FOM-CDN-01 | CDN 资产不可达时跨域 worker 引导失败收口成错误卡且归因可核验 |
 | FOM-SHP-01 | 裸单文件 .shp（single: 来源）落降级错误卡提示补齐边车；同通道 .geojson 照常渲染（拦截扩展名特异） |
+| FOM-LIFE-01 | 切 tab 销毁 foreign 实例不留残骸（引擎 DOM 移除、零错误卡零未捕获），切回全新 mount 复渲染（Task 17，B-41） |
+| FOM-LIFE-02 | SSE watch changed 命中已开 foreign tab → 实例销毁重建出新内容（Subject BEFORE→AFTER 内容级翻转）（Task 17，B-41） |
+| FOM-LIFE-03 | 512MB 确认门默认阈值面：600MB 声明体积远端 foreign 文件零设置改动即出门（确认卡 + 泵零请求 + 取消收口）（Task 17，B-41） |
+| FOM-LIFE-04 | foreign tab 按 / 开检索面板降级「此视图不支持搜索」（无禁用态入口的现状语义锚，Esc 可关零错误卡）（Task 17，B-41） |
 
 ## 6. 本轮复核返工要点（2026-11-08）
 
