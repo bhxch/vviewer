@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 所有实现必须服从 spec 的裁决：core=285 / gpl=10（blueprint、jinja2、jq、hare、drools、vala、spade、gas、prolog、slint）/ exclude=1（groovy）；copyleft 不得进入主资产、server 主二进制与 grammar 库、web-dist、vsix、桌面安装包、Pages。
+- 所有实现必须服从 spec 的裁决：manifest 301 条（296 wasm + 5 无 wasm 缺口 djot/gitcommit/ink/nim/wit 归 core）；core=289（wasm core 284）/ gpl=11（blueprint、jinja2、jq、hare、drools、vala、spade、gas、prolog、slint、nginx）/ exclude=1（groovy）；copyleft 不得进入主资产、server 主二进制与 grammar 库、web-dist、vsix、桌面安装包、Pages。
 - 许可全文要求覆盖全部 JS/Rust 运行时依赖 + grammar + helix queries + 离线引擎/foreign 资产；GPL 可选包源码交付按 GPLv3 §6(d) / 同 Release 资产，MPL 按许可全文 + 固定 commit 源码说明 + 修改补丁。
 - 体积硬门限（超限即红）：online vsix ≤ 50 MiB；offline vsix ≤ 500 MiB；online web-dist ≤ 40 MiB；offline web-dist ≤ 500 MiB；server 主二进制 ≤ 80 MiB；grammar 库 ≤ 300 MiB；offline server 单包 ≤ 600 MiB；online 桌面 ≤ 150 MiB/个；offline 桌面 ≤ 600 MiB/个；GPL 可选 npm 包（含源码）≤ 50 MiB；单产物许可目录 ≤ 10 MiB。
 - VSCode offline 扩展 ID 必须为 `bhxch.vviewer-vscode-offline`（显示名 `VViewer Offline`）；online 保持 `bhxch.vviewer-vscode`。
@@ -25,7 +25,7 @@
 
 1. **online vsix 的 CDN 版本与 `publish-npm` 不一致** → 404 静默无高亮：由 Task 17 的 release wiring 测试断言使用 `publish-npm` outputs 的 `version`/`packages`，`NPM_SCOPE` 未配置时构建 fail-fast。
 2. **grammar 库缺失/损坏/ABI 不匹配导致 server 崩溃或误宣告**：由 Task 6/7 测试覆盖启动成功、health 无 `compute-highlight`/`computeLanguages`、markdown/diagram `--compute` 仍可用、auto 回退本地。
-3. **copyleft grammar 泄漏进主产物或 server 库**：由 Task 1/3/5/7 的内容扫描/过滤测试断言 core manifest 与所有 core 包不含 10 个 gpl 语言与 groovy。
+3. **copyleft grammar 泄漏进主产物或 server 库**：由 Task 1/3/5/7 的内容扫描/过滤测试断言 core manifest 与所有 core 包不含 11 个 gpl 语言与 groovy。
 4. **离线资产缺失/断网时渲染崩溃或挂起**：由 Task 10/12/13/15 测试覆盖 hljs/源码块/错误卡回退与无外网请求。
 5. **运行时依赖与 MPL/GPL 许可文本缺项**：由 Task 2/3 的 check-notices 硬门禁、license bundle 与 source manifest 测试覆盖。
 
@@ -39,14 +39,14 @@
 - Create: `tools/grammar-builder/test/gen-licenses.test.ts`
 
 **Interfaces:**
-- 策略 JSON：`{ schemaVersion: 1, policies: [{ grammar, class: 'core'|'gpl'|'exclude', license?, reason? }] }`，覆盖全部 296 个 manifest 语言（core 285 / gpl 10 / exclude 1，名单按 spec §5.1）。
+- 策略 JSON：`{ schemaVersion: 1, policies: [{ grammar, class: 'core'|'gpl'|'exclude', license?, reason? }] }`，覆盖全部 301 个 manifest 语言（core 289 / gpl 11 / exclude 1，名单按 spec §5.1）。
 - `gen-licenses.mjs` 导出 `loadPolicy(policyPath)`、`validatePolicy(policy, manifestNames)`（缺条目/重复/未知 class 抛错）与 `buildLicenseArtifacts({ sourcesDir, manifestPath, policyPath, outRoot })` → `{ index, coreManifest }`。
 - 产物：`server/GRAMMAR_LICENSES.md`（含 class 列）、`server/grammar-licenses/<lang>/LICENSE`（真实许可文本，缺失回退 canonical 文本并记录）、`server/grammar-licenses/index.json`、`server/grammars-core-manifest.json`（仅 core 的 manifest，结构同原 manifest）。
 
 - [ ] Step 1: 写失败测试：fixture manifest 4 语言（core/gpl/exclude/缺 policy），断言 `validatePolicy` 缺条目抛错、`buildLicenseArtifacts` 的 coreManifest 排除 gpl/exclude、LICENSES 文本复制且 index 含 class/license。
 - [ ] Step 2: 运行 `pnpm vitest run tools/grammar-builder/test/gen-licenses.test.ts`，确认因导出缺失/功能缺失失败。
-- [ ] Step 3: 写入 `grammar-policy.json`（全部 296 条按 spec 审计结果）并实现上述导出与 CLI 写盘（保持原 CLI 行为，增量生成新产物）。
-- [ ] Step 4: 运行同测试 + `node tools/grammar-builder/gen-licenses.mjs`（本机已有全量源树）确认产物生成且 core manifest 计数 285。
+- [ ] Step 3: 写入 `grammar-policy.json`（全部 301 条按 spec 审计结果）并实现上述导出与 CLI 写盘（保持原 CLI 行为，增量生成新产物）。
+- [ ] Step 4: 运行同测试 + `node tools/grammar-builder/gen-licenses.mjs`（本机已有全量源树）确认产物生成且 core manifest 计数 289。
 - [ ] Step 5: `git add` 策略/脚本/测试并 commit：`feat(grammar): 许可证分类策略与 core manifest 生成`。
 
 ### Task 2: 全量运行时依赖许可采集、check-notices 硬门禁与 MPL 文本

@@ -854,8 +854,9 @@
     },
     {
       "grammar": "nginx",
-      "class": "core",
-      "license": "MIT"
+      "class": "gpl",
+      "license": "GPL-3.0-only",
+      "notes": "上游 package.json/Cargo.toml 声明 MIT，但 grammar.js 头为 @license GPLv3 且 LICENSE.md 为 GPLv3 正文——按更严格口径（保守）归 gpl"
     },
     {
       "grammar": "nickel",

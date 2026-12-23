@@ -94,7 +94,7 @@
 | 扩展已有 i18n | `apps/vscode/src/i18n/catalogs/{zh-CN,en}.ts` 已预置 `errors.archive.*`/`errors.doc.*`/`errors.foreign.*` 等目录键，渲染面补齐后直接消费 |
 | web 解析链 | `apps/web/src/lib/grammarLayers.ts`：同源 → 服务端 → CDN 三层 first-wins；`packages/vviewer-markdown/src/highlightDefault.ts` 默认多基 jsdelivr `@bhxch/vviewer-grammars-full-p1..pN`；queries base 由 grammar base 推导 |
 | web 构建 | `release.yml` web job：`setup-grammars(lite)` + `VV_GRAMMAR_CDN` 多基 + `VV_GRAMMAR_PACK_COUNT=6`；Pages（`pages-deploy.yml`）同样 lite 34 |
-| 资产体积 | 本地实测：全量 296 wasm 232.3 MiB（lite 34 为 46.4 MiB），queries 5.0 MiB；`/api/build` 全量 web 284 MiB（不含 foreign/引擎） |
+| 资产体积 | 本地实测：全量 296 wasm 232.3 MiB（lite 34 为 46.4 MiB），queries 5.0 MiB；manifest 301 条 = 296 wasm + 5 无 wasm 缺口（djot/gitcommit/ink/nim/wit）；`/api/build` 全量 web 284 MiB（不含 foreign/引擎） |
 | server 构建 | `server/core/build.rs` 静态编译全部 `grammars-manifest.json` 条目（301 行清单），生成 `grammar_entries.rs`；本地 `server/target/release/vviewer` 264 MiB；`native` feature 同时门控 watch/reqwest/comrak/layout-rs/svgbob |
 | compute 路由 | `server/src/routes/mod.rs`：`--compute` 同时挂 `/api/compute/{markdown,highlight,diagram}`；`server/core/src/health.rs`：`--compute` 且 native → `capabilities += "compute"` + `computeLanguages` + `diagrams` |
 | 前端路由/回退 | `apps/web/src/lib/highlightRouter.ts`、`highlightClient.ts`：`computePolicy` 默认 `auto`；无 `compute` 能力或语言未宣告 → 零远程请求直落本地；auto 远程失败 → 本地回退；显式 remote 抛错卡片；`settings.ts:168` 默认 `auto` |
@@ -103,7 +103,7 @@
 | CDN 图表引擎 | `packages/vviewer-render-diagram/src/markdown/cdnEngines.ts`：8 个引擎；+esm 实测：excalidraw/utils 19.7 MB、d2 11.5 MB、bytefield-svg 0.84 MB、hpcc 0.82 MB、其余小计 <0.2 MB |
 | 许可证现状 | `server/GRAMMAR_LICENSES.md`（301 行汇总表，仅声明名+构建机路径）；`tools/grammar-builder/pack-npm.mjs:46` files 仅 `grammars/queries/GRAMMAR_LICENSES.md`；`packages/vviewer-highlight/assets/LICENSE-README.md`（MPL 声明）；`THIRD_PARTY_NOTICES.md`；`apps/web/src/lib/settings/AboutSection.svelte:32-33` 仅外链 GitHub LICENSE/NOTICES |
 | lite 34 许可证 | 全部宽松：typescript/tsx/php/ocaml 实读上游 LICENSE 为 MIT；其余 MIT/ISC/Apache-2.0 |
-| 问题 grammar | 明确 copyleft：blueprint(GPL-3.0)、jinja2/jq(GPL-3.0-or-later)、hare(GNU GPL)、drools(AGPLv3)、vala(LGPL-2.1-only)、spade(EUPL-1.2)；另 pod(Artistic-2.0)、groovy 未找到、33 个「见文件」待审计；MPL-2.0：ink/inko/nim |
+| 问题 grammar | 审计裁决见 §5.1：manifest 301 条 = 296 wasm + 5 无 wasm 缺口（djot/gitcommit/ink/nim/wit，归 `core`）；`gpl` 11（blueprint、jinja2、jq、hare、drools、vala、spade、gas、prolog、slint、nginx）、`exclude` 1（groovy 未找到）、`core` 289（wasm core 284，含 pod Artistic-2.0、MPL-2.0 ink/inko/nim 与 34 个「见文件」实读放行）；nginx 的 package.json/Cargo.toml 声明 MIT，但 grammar.js `@license GPLv3`、LICENSE.md 为 GPLv3 正文——声明冲突按保守口径归 `gpl` |
 | 图表引擎许可 | excalidraw/utils MIT、bpmn-js bpmn.io 自定义许可（MIT 正文+必须保留水印）、vega-embed BSD-3、hpcc Apache-2.0、wavedrom MIT、bytefield-svg **EPL-2.0**（不在仓内白名单）、dbml-renderer ISC、d2 MPL-2.0 |
 | Helix 先例 | 仓库不含 grammar 源/产物；`languages.toml` 记 git+rev；release workflow `fetch-grammars` 拉源树 → 各平台编译为 `runtime/grammars/*.so` → 打包前删除 `runtime/grammars/sources`；同 Release 附 `helix-<tag>-source.tar.xz`（25.07.1 为 162.2 MiB，含全部 grammar 源码与 LICENSE）；grammar 作为独立动态库加载，不静态进主二进制 |
 
@@ -184,26 +184,31 @@
 - 由 `gen-licenses.mjs` 扩展生成机器可读索引（`license-index.json`）与全文拷贝目录
   `LICENSES/<grammar>/`（上游 LICENSE/COPYING 原文 + 来源 URL + 版权行 + pin commit），
   并强制每个 manifest 语言都有 policy 条目；缺条目即 fail-fast。
-- **审计方法与已知项**：33 个「见文件」+ groovy 逐个人工/脚本读取许可证文本后归类；
-  未定性的一律 `exclude`（宁缺不错）。MPL-2.0（ink/inko/nim）进 `core`。
-- **审计裁决（已执行实读，296 个 wasm 全集）**：
-  - `core`（285 个）：其余全部；其中新增/明确允许：
+- **审计方法与已知项**：34 个「见文件」（含 markdown_inline，实读 LICENSE 为 MIT）+ groovy
+  逐个人工/脚本读取许可证文本后归类；未定性的一律 `exclude`（宁缺不错）。MPL-2.0（ink/inko/nim）
+  进 `core`。声明与上游许可文件不一致时按更严格口径（保守）归档并留 notes。
+- **审计裁决（已执行实读；manifest 301 条 = 296 wasm + 5 无 wasm 缺口 djot/gitcommit/ink/nim/wit，
+  全部入 policy）**：
+  - `core`（289 个：wasm 集 284 个 + 无 wasm 缺口 5 个 djot/gitcommit/ink/nim/wit——缺口语言
+    许可为 MIT/WTFPL/MPL-2.0 均属允许项）：其余全部；其中新增/明确允许：
     - MIT/ISC 见文件已逐条实读确认：ada（MIT）、d（MIT）、elvish（ISC）、fsharp（MIT）、
       hocon（MIT）、jsonnet（MIT）、kcl（MIT）、koka（MIT）、ld（MIT）、markdown（MIT）、
-      nearley（MIT）、ocaml/ocaml-interface（MIT）、pem（MIT）、php/php-only（MIT）、
-      rpmspec（MIT）、scfg（MIT）、svelte（MIT）、tsx（MIT）、typescript（MIT）、
-      typespec（MIT）、varlink（MIT）、xtc（MIT）；ptx（README 明示 MIT，作者见
-      Cargo.toml）；
+      markdown_inline（MIT）、nearley（MIT）、ocaml/ocaml-interface（MIT）、pem（MIT）、
+      php/php-only（MIT）、rpmspec（MIT）、scfg（MIT）、svelte（MIT）、tsx（MIT）、
+      typescript（MIT）、typespec（MIT）、varlink（MIT）、xtc（MIT）；ptx（README 明示
+      MIT，作者见 Cargo.toml）；
     - CC0-1.0：clojure、janet-simple；Unlicense：fish；
-    - Apache-2.0 WITH LLVM-exception：wast、wat；
+    - Apache-2.0 WITH LLVM-exception：wast、wat（上游 LICENSE 仅 SPDX 单行 → 回退 canonical 全文）；
     - Artistic-2.0：pod（LICENSE 全文随包；未修改，附源码获取说明）。
     - 白名单扩展：在 `THIRD_PARTY_NOTICES.md` 许可政策中登记允许 CC0-1.0、Unlicense、
       Apache-2.0 WITH LLVM-exception、Artistic-2.0（均为宽松/非传染性，逐包含全文）。
-  - `gpl`（10 个）：原 7 个 + **gas**（LICENSE/Cargo.toml 为 GPL-3.0）、**prolog**
+  - `gpl`（11 个）：原 7 个 + **gas**（LICENSE/Cargo.toml 为 GPL-3.0）、**prolog**
     （package.json 为 AGPL-3.0-or-later，LICENSE 为 AGPLv3）、**slint**（仓库头声明
     `GPL-3.0-only OR LicenseRef-Slint-Royalty-free-1.1 OR LicenseRef-Slint-commercial`，
     选 GPL-3.0-only 口径；grammar.js 同时 MIT——随包带 GPL-3.0 全文 + 上游 README/MIT
-    说明，进 GPL 可选包）。
+    说明，进 GPL 可选包）、**nginx**（package.json/Cargo.toml 声明 MIT，但 grammar.js 头
+    `@license GPLv3` 且 LICENSE.md 为 GPLv3 正文——声明冲突按更严格口径归 gpl，license
+    记 GPL-3.0-only，notes 留痕，进 GPL 可选包）。
   - `exclude`（1 个）：**groovy**——Cargo.toml 是未改模板（`tree-sitter-YOUR-LANGUAGE-NAME`、
     license = "MIT" 不构成有效声明），package.json 无 license，仓库无 LICENSE/版权主体 →
     不得分发，引擎回退 hljs。
@@ -383,8 +388,8 @@
   README.md                         # 多许可声明 + 源码获取说明 + AGPL/LGPL/EUPL 特别说明
   ```
 
-  这满足 GPLv3 §6(d)“同一分发渠道等价提供源码”。GPL 语言源码体积小（7 个整树约
-  9.5 MiB 原始），整套随包可接受；`nim` 等非 GPL 不进此包。
+  这满足 GPLv3 §6(d)“同一分发渠道等价提供源码”。GPL 语言源码体积小（11 个 gpl 语言整树约
+  14.4 MiB 原始），整套随包可接受；`nim` 等非 GPL 不进此包。
 - GitHub Release 同一 tag 另附：
   - `vviewer-grammars-gpl-<ver>.tar.zst`：`grammars/` + `queries/` + `LICENSES/` +
     `SOURCE-MANIFEST.json`；
@@ -403,8 +408,11 @@
   强 copyleft（GPL/AGPL/LGPL/EUPL），不适用于 MPL-2.0 的法定告知方式。
 - 许可证差异处理：
   - **GPL-3.0 / GPL-3.0-or-later / GNU GPL**（blueprint、jinja2、jq、hare、gas、
-    slint［按 GPL-3.0-only 口径，附 MIT grammar.js 说明］）：GPL 全文 + 源码 + 版权；
-    不得加额外限制。
+    slint［按 GPL-3.0-only 口径，附 MIT grammar.js 说明］、nginx［包元数据声明 MIT 但
+    grammar.js/LICENSE.md 为 GPLv3，按更严格口径归档］）：GPL 全文 + 源码 + 版权；
+    不得加额外限制。声明与上游许可文件不一致的 gpl 语言（jq 声明 GPL-3.0-or-later 而
+    LICENSE 为 BSD-3-Clause 文案、spade 声明 EUPL-1.2 而 LICENSE.txt 为 MIT 文案、slint
+    上游仅 LICENSES/MIT.txt）按更严格口径归档并随包附 policy 对应许可的 canonical 全文。
   - **AGPLv3**（drools、prolog）：同上 + 网络条款说明；**不进 server 库**；若未来联网服务
     使用须向网络用户提供对应源码（本期不做）。
   - **LGPL-2.1-only**（vala）：LGPL 全文 + 源码；wasm 作为独立文件运行时加载可替换，
@@ -666,7 +674,7 @@ void vv_grammar_free(char *ptr);                  /* 释放返回字符串 */
 
 ## 7. 分阶段实施顺序（供 writing-plans 拆任务）
 
-1. **策略与许可生成**：`grammar-policy.json` + 33 个「见文件」/groovy 审计；`gen-licenses`
+1. **策略与许可生成**：`grammar-policy.json` + 「见文件」/groovy/nginx 审计；`gen-licenses`
    产全文/索引；`README`/`THIRD_PARTY_NOTICES`/MPL 全文。
 2. **npm grammar 拆包**：core 包（含 licenses）+ GPL 可选包（含 source/licenses/manifest）；
    pack-npm 门禁；旧版本 deprecate 脚本/记录。
@@ -704,8 +712,9 @@ void vv_grammar_free(char *ptr);                  /* 释放返回字符串 */
    单一离线包交付；online vsix 注入 `publish-npm` 解析版本；MPL-2.0 以许可全文+固定
    commit 源码获取说明履约（修改文件附补丁）。
 7. **遗留小项已全部裁决**（不再挂待确认）：
-   - **33 个「见文件」+ groovy + pod 归类**：见 §5.1 审计裁决——`core` 285（含 CC0/
-     Unlicense/LLVM-exception/Artistic-2.0 逐条放行）、`gpl` 10（原 7 + gas/prolog/slint）、
+   - **「见文件」+ groovy + pod + nginx 归类**：见 §5.1 审计裁决——manifest 301 条 = 296 wasm +
+     5 无 wasm 缺口（djot/gitcommit/ink/nim/wit，归 `core`）；`core` 289（wasm core 284；含 CC0/
+     Unlicense/LLVM-exception/Artistic-2.0 逐条放行）、`gpl` 11（原 7 + gas/prolog/slint/nginx）、
      `exclude` 1（groovy）。
    - **体积硬门限**（发版 CI 强制，超限即红并回评审改设计；实测值记入 release notes）：
      online vsix ≤ 50 MiB；offline vsix ≤ 500 MiB；online web-dist ≤ 40 MiB；offline
@@ -725,7 +734,8 @@ void vv_grammar_free(char *ptr);                  /* 释放返回字符串 */
 - **离线包体积**：foreign 150 MiB + 全量 grammar 232 MiB + 引擎，web/desktop/vsix offline
   可能数百 MB（VSCode 补齐 foreign 渲染器后 offline vsix 也需内嵌 foreign 资产）；构建/
   下载/解压耗时与 CI 存储上涨，VSCode `Install from VSIX` 大包体验需实测。
-- **审计结果不确定**：33 个未知许可可能包含更多 copyleft/禁止项，core 集可能缩水。
+- **审计结果不确定**：审计已落地（§5.1）；声明与上游许可文件冲突的 nginx/jq/spade/slint 已按
+  更严格口径归档（nginx 归 gpl），后续若发现新的冲突仍须复审分类、core 集可能缩水。
 - **ABI/跨平台**：cdylib ABI 版本化与 macOS/Windows 加载路径、Tauri sidecar 布局易错；
   需要单元/集成与 CI 真实加载测试。
 - **CDN 依赖**：online vsix/web 首用依赖网络；jsdelivr 不可达时回退 hljs，用户需知。

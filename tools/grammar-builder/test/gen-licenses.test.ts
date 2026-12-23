@@ -329,7 +329,7 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
 describe('grammar-policy.json（入库策略）', () => {
   const policy = loadPolicy(repoPolicyPath) as GrammarPolicy;
 
-  it('覆盖 server manifest 全部 301 个语言：core 290 / gpl 10 / exclude 1', () => {
+  it('覆盖 server manifest 全部 301 个语言：core 289 / gpl 11 / exclude 1', () => {
     expect(policy.schemaVersion).toBe(1);
     const names = policy.policies.map((p) => p.grammar);
     expect(new Set(names).size).toBe(names.length);
@@ -337,12 +337,12 @@ describe('grammar-policy.json（入库策略）', () => {
     const counts: Record<string, number> = {};
     for (const p of policy.policies) counts[p.class] = (counts[p.class] ?? 0) + 1;
     expect(policy.policies.length).toBe(301);
-    expect(counts).toEqual({ core: 290, gpl: 10, exclude: 1 });
+    expect(counts).toEqual({ core: 289, gpl: 11, exclude: 1 });
   });
 
   it('gpl 集与 exclude 集精确符合 spec §5.1 审计裁决', () => {
     const gpl = policy.policies.filter((p) => p.class === 'gpl').map((p) => p.grammar).sort();
-    expect(gpl).toEqual(['blueprint', 'drools', 'gas', 'hare', 'jinja2', 'jq', 'prolog', 'slint', 'spade', 'vala']);
+    expect(gpl).toEqual(['blueprint', 'drools', 'gas', 'hare', 'jinja2', 'jq', 'nginx', 'prolog', 'slint', 'spade', 'vala']);
     const exclude = policy.policies.filter((p) => p.class === 'exclude').map((p) => p.grammar);
     expect(exclude).toEqual(['groovy']);
     // 缺口 5 语（wasm 构建失败但仍是 server manifest 语言）同属 core，避免 core manifest 丢语言
@@ -363,6 +363,7 @@ describe('grammar-policy.json（入库策略）', () => {
     expect(licenseOf.get('ink')).toBe('MPL-2.0');
     expect(licenseOf.get('inko')).toBe('MPL-2.0');
     expect(licenseOf.get('nim')).toBe('MPL-2.0');
+    expect(licenseOf.get('nginx')).toBe('GPL-3.0-only');
     expect(licenseOf.get('drools')).toBe('AGPL-3.0-only');
     expect(licenseOf.get('prolog')).toBe('AGPL-3.0-or-later');
     expect(licenseOf.get('vala')).toBe('LGPL-2.1-only');
