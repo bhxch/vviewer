@@ -590,3 +590,111 @@ test('ICON-10：主题 JSON 导入校验失败——type 越界进失败清单�
   // 计数 0 的旁证面：失败主题未入库（导入列表仍空——计数文案非空洞）
   await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
 });
+
+/** 变体 vsix 夹具（ICON-11 错误面装置）：iconTheme 条目在清单、包内资源可控——
+ * withFont=false 剥字体（缺字体拒）、themeJson 换内容（坏 JSON/超限注入点）。 */
+async function iconVsixVariantFixture(opts: { withFont?: boolean; themeJson?: string }): Promise<Buffer> {
+  const zip = new JSZip();
+  zip.file(
+    'extension/package.json',
+    JSON.stringify({ name: 'variant-icons', contributes: { iconThemes: [{ label: 'Variant Icons', path: './icons/variant.json' }] } })
+  );
+  zip.file(
+    'extension/icons/variant.json',
+    opts.themeJson ??
+      JSON.stringify({
+        name: 'Variant Icons',
+        iconDefinitions: { f: { fontCharacter: '\\e6d3' } },
+        fonts: [{ id: 'm', src: ['./m.woff'] }],
+        fileExtensions: { ts: 'f' }
+      })
+  );
+  if (opts.withFont !== false) zip.file('extension/icons/m.woff', readFileSync(WOFF_PATH));
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+test('ICON-11：vsix 直导错误面三型——缺字体 / 坏 JSON / 超 1MB（逐条错误清单，零整条入库）', async ({ page }) => {
+  await page.goto('/');
+  await openSettings(page);
+  await gotoGroup(page, '外观');
+  const fileInput = page.locator('.vv-settings-center input[type="file"][accept*="woff"]');
+  const note = page.locator('.vv-settings-note');
+
+  // ① 缺字体：清单条目在、包内无 m.woff → fonts[].src 基名关联落空 → 主题整条拒绝
+  await fileInput.setInputFiles({
+    name: 'no-font.vsix',
+    mimeType: 'application/octet-stream',
+    buffer: await iconVsixVariantFixture({ withFont: false })
+  });
+  await expect(note).toHaveText('已导入 0 个，失败 1 个');
+  await expect(note).toHaveAttribute(
+    'title',
+    'Variant Icons: 缺少字体文件 m.woff（图标主题字体须同批提供），已跳过'
+  );
+  await expect(note).not.toHaveAttribute('title', /vsix\.fontMissing/); // 裸码不上屏
+  await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
+
+  // ② 坏 JSON：包内主题条目不可解析 → 解析失败逐条记，包内其余不涉及
+  await fileInput.setInputFiles({
+    name: 'bad-json.vsix',
+    mimeType: 'application/octet-stream',
+    buffer: await iconVsixVariantFixture({ themeJson: '{"name": "Variant", ' })
+  });
+  await expect(note).toHaveText('已导入 0 个，失败 1 个');
+  await expect(note).toHaveAttribute('title', 'Variant Icons: 主题 JSON 解析失败');
+  await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
+
+  // ③ 超 1MB：包内主题条目 >1MB → 体积闸先于解析（读字节后按长度拒）
+  const big = JSON.stringify({
+    name: 'Variant Icons',
+    iconDefinitions: { f: { fontCharacter: '\\e6d4' } },
+    fonts: [{ id: 'm', src: ['./m.woff'] }],
+    fileExtensions: { ts: 'f' },
+    pad: 'x'.repeat(1024 * 1024)
+  });
+  expect(Buffer.byteLength(big)).toBeGreaterThan(1024 * 1024);
+  await fileInput.setInputFiles({
+    name: 'big-json.vsix',
+    mimeType: 'application/octet-stream',
+    buffer: await iconVsixVariantFixture({ themeJson: big })
+  });
+  await expect(note).toHaveText('已导入 0 个，失败 1 个');
+  await expect(note).toHaveAttribute('title', 'Variant Icons: 主题 JSON 超过 1MB 上限，已跳过');
+  await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
+  await closeSettings(page);
+});
+
+test('ICON-12：vsix 直导 reload 持久——重载后 IDB 重建图标主题，字形随设置槽位恢复', async ({ page }) => {
+  await mockIconNoise(page);
+  await page.goto('/');
+  await openDir(page, [{ name: 'app.ts', content: 'const a = 1;\n' }]);
+  await expect(page.locator('.vv-tree-row').first()).toBeVisible();
+
+  const vsix = await iconVsixFixture('\\e6d5');
+  await openSettings(page);
+  await gotoGroup(page, '外观');
+  await page.locator('.vv-settings-center input[type="file"][accept*="woff"]').setInputFiles({
+    name: 'persist.vsix',
+    mimeType: 'application/octet-stream',
+    buffer: vsix
+  });
+  await expect(page.locator('.vv-settings-note')).toHaveText('已导入 1 个图标主题');
+  await page.getByLabel('图标主题', { exact: true }).selectOption({ label: 'Local Vsix（vsix）' });
+  await applySettings(page);
+  await closeSettings(page);
+  await expect(treeRowByName(page, 'app.ts').locator('.vv-file-icon')).toHaveText('\ue6d5');
+
+  // reload：图标主题库从 IDB 重建、设置槽位持久 → 字形照常渲染（T-IC4 残余：
+  // 手动 vsix 通道此前无 reload 恢复锚——OVX-07 只锚网络路 origin 通道）
+  await page.reload();
+  await openDir(page, [{ name: 'app.ts', content: 'const a = 1;\n' }]);
+  await expect(treeRowByName(page, 'app.ts').locator('.vv-file-icon')).toHaveCount(1);
+  await expect(treeRowByName(page, 'app.ts').locator('.vv-file-icon')).toHaveText('\ue6d5');
+  // 面板读回：下拉仍选中该导入主题（设置槽位持久）
+  await openSettings(page);
+  await gotoGroup(page, '外观');
+  const sel = page.getByLabel('图标主题', { exact: true });
+  await expect(sel.locator('option', { hasText: 'Local Vsix' })).toHaveCount(1);
+  await closeSettings(page);
+});
+

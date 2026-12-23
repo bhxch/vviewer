@@ -1,6 +1,6 @@
 # 图标主题与 Open VSX 通道 e2e — 场景（ICON / OVX 两子域）
 
-> 来源：spec `docs/superpowers/specs/2026-10-31-icon-themes-design.md`（§2 数据面 / §3 消费面 / §6 Open VSX 安装与更新通道）+ plan `docs/superpowers/plans/2026-10-31-icon-themes.md`（Task 4 ICON-01..05、Task 5 OVX-01..05）。本文档为该域收册文档：既有 ICON-01..05 与 OVX-01..05 转录现状脚本，ICON-06..09 为测绘差距新增锚（匹配链三面 / 手动 VSIX 导入通道），ICON-10 为导入校验失败面新增锚（theme 校验码译文上屏 + 失败计数）。**2026-12-21 补**：OVX-05 迁移为 `realResources` helper 下发真实字节（保留原编号）+ 新增 OVX-06..11 真实插件场景（`b-real-openvsx.spec.ts`，详表见 `real-resources.md` §4）；产品修复 `fonts[].src` 对象形态与 NLS `%key%` 标签解析（commit `1b0ef68b`）。
+> 来源：spec `docs/superpowers/specs/2026-10-31-icon-themes-design.md`（§2 数据面 / §3 消费面 / §6 Open VSX 安装与更新通道）+ plan `docs/superpowers/plans/2026-10-31-icon-themes.md`（Task 4 ICON-01..05、Task 5 OVX-01..05）。本文档为该域收册文档：既有 ICON-01..05 与 OVX-01..05 转录现状脚本，ICON-06..09 为测绘差距新增锚（匹配链三面 / 手动 VSIX 导入通道），ICON-10 为导入校验失败面新增锚（theme 校验码译文上屏 + 失败计数）。**2026-12-21 补**：OVX-05 迁移为 `realResources` helper 下发真实字节（保留原编号）+ 新增 OVX-06..11 真实插件场景（`b-real-openvsx.spec.ts`，详表见 `real-resources.md` §4）；产品修复 `fonts[].src` 对象形态与 NLS `%key%` 标签解析（commit `1b0ef68b`）。**2026-12-23 补（残余收口批 Task 19）**：新增 ICON-11（vsix 直导错误面三型：缺字体/坏 JSON/超 1MB）、ICON-12（vsix 直导 reload 持久）、OVX-12（vsix 直链形态 + http/外域/非法输入拒绝）、OVX-13（元数据/manifest 异常四型 + 网络失败引导 + 多主题更新原子回滚）——T-IC4/T-IC8/T-IC9 残余翻 covered。
 
 ## 1. 目的与来源
 
@@ -32,6 +32,8 @@
 | ICON-08 | Mini 夹具变体：`iconDefinitions { dt: charDT, ts: charTS }` + `fileExtensions { 'd.ts': 'dt', ts: 'ts' }`；注入 `a.d.ts` 与 `b.ts` | 选主题应用 → 分别读两行字形 | `a.d.ts` 命中 **charDT**：多级扩展名全后缀尝试最长优先（`fileSuffixes('a.d.ts')` = ['d.ts','ts']，`:187-193`；先试 `.d.ts` 再 `.ts`）——专属字形非单级 `.ts` 字形；`b.ts` 对照命中 charTS（单级路径不回归） |
 | ICON-09 | jszip Node 侧构造含 `contributes.iconThemes[].path` + 字体的小 vsix 夹具（`b-openvsx.spec.ts:35-52` iconVsix 同构） | 图标主题导入区 file input `setInputFiles([xxx.vsix])`（`AppearanceSection.svelte:550-552` accept 含 .vsix）→ 选新主题应用 → 读树字形与已导入列表 | 导入生效：`.vv-settings-note`「已导入 1 个图标主题」、select label 带「（vsix）」后缀（source 投影，OVX-01 `:171` 同锚）、树行字形在场；记录 `source='vsix'`（`session.ts:50`）——与 OVX-01 网络路产物同型（同一 `importIconVsixFile` 内核），区别仅在 vsix 由本机 file input 直供 |
 | ICON-10 | 颜色主题 JSON 内存构造（`{name:'Neon', type:'neon', colors:{'editor.background':'#101010'}}`：合法 JSON / 合法 name / 合法 colors，仅 type 越出白名单，保证失败点唯一落在 type 校验）；文件名字面量 `neon.json` 决定失败清单的 `displayName` 前缀；零字体依赖（不进字体分支） | 设置中心「外观」组 → 颜色主题 file input（`accept=".json,.vsix"`，`AppearanceSection.svelte:460`）`setInputFiles([neon.json])` | 导入校验失败面四件：① 失败计数「已导入 0 个，失败 1 个」逐字节在 `.vv-settings-note` 可见文本（`settings.appearance.importedPartial`）；② 失败清单落 note 的 `title` tooltip 载体 = `neon.json: type 须为 dark/light/hc-black/hc-light，收到 neon`（`errors.highlight.theme-type-invalid` 的 zh 译文，`codedTextOf` 按码求值）；③ 裸码 `highlight.theme-type-invalid` 不上屏（标题与可见文本皆无）；④ 失败主题未入库（导入列表零行——计数 0 的旁证面） |
+| ICON-11 | jszip 变体 vsix 夹具（清单条目在、包内资源可控：`withFont=false` 剥字体 / `themeJson` 注入坏 JSON / 注入 >1MB pad JSON）；图标主题导入区 file input | ① 导入缺字体 vsix（清单引用 m.woff、包内无）→ ② 导入坏 JSON vsix → ③ 导入超 1MB vsix | 三型各自：note 逐字「已导入 0 个，失败 1 个」+ title 失败清单逐字节（①「Variant Icons: 缺少字体文件 m.woff（图标主题字体须同批提供），已跳过」裸码 `vsix.fontMissing` 不上屏；②「Variant Icons: 主题 JSON 解析失败」；③「Variant Icons: 主题 JSON 超过 1MB 上限，已跳过」）+ `.vv-settings-theme` 计数 0（整条拒绝零入库）（T-IC4 残余半：错误面此前仅单测） |
+| ICON-12 | 同 ICON-09 成功链路（`iconVsixFixture`，字形 `\ue6d5`）+ 注入 `app.ts` 目录 | 导入 → 选为当前主题应用 → 树字形断言 → `page.reload()` → 重注入目录 → 重开面板读 select | reload 持久：重载后 IDB 重建图标主题 + 设置槽位持久 → 树行字形照常渲染（`\ue6d5`）；重开面板下拉仍含该导入主题 option（T-IC4 残余半：手动 vsix 通道此前无 reload 恢复锚——OVX-07 只锚网络路 origin 通道） |
 
 ### 2.3 真实插件面（OVX-05 迁移 + OVX-06..11，2026-12-21）
 
@@ -46,6 +48,8 @@
 | OVX-09 | `:251` | 固定 `@3.20.6` 安装 → 检查更新读线上最新 → 更新 → 1 行 pill 刷 live / 4 行仍 3.20.6、引用 value 不变、应用仍注入 `--ui-bg: #282c34;` |
 | OVX-10 | `:311` | `esbenp.prettier-vscode` 非主题扩展 → 预检拒绝（note「该扩展不含主题」）、`.vsix` 请求计数 0、零主题行 |
 | OVX-11 | `:330` | 页面 URL `https://open-vsx.org/extension/zhuangtongfa/material-theme` 安装成功（5 主题）；不存在标识 `no-such-publisher.no-such-ext-xyz` 真实 HTTP 404 错误面（不崩、不落库） |
+| OVX-12 | `b-openvsx.spec.ts:342`（mock 面） | vsix 直链形态 `…/api/{p}/{e}/{v}/file/*.vsix` 安装成功（元数据走带版本端点、@version 固定入 origin pill）；http 直链 / 外域 https 直链 / 非 URL 非标识输入 / open-vsx.org 域内形态不识别四类拒绝 | 拒绝各型 note 文案（仅支持 https 链接 / 仅支持 open-vsx.org 链接 / 无法识别的输入 / 无法识别的 open-vsx.org 链接）且 **open-vsx.org 零网络请求**（输入解析即拒，预检/下载从未发生）+ 零主题行；直链形态正向对照：请求计数 > 0 + note「已从 Open VSX 安装 1 个主题」+ 行 pill `v1.0.0`（T-IC8：直链形态与拒绝面此前仅 openVsx.test 单测） |
+| OVX-13 | `b-openvsx.spec.ts:400`（mock 面，元数据形状按段切换） | 安装期四型异常（缺 manifest / manifest 不可解析 / 缺 download / 缺 version）→ 网络失败（route.abort）→ 多主题更新原子回滚（v1 单主题 OVX Mini → 线上翻 v2 双主题 Alpha/Beta 无同名 → 检查更新 → 更新） | 四型各型 note 文案（元数据缺少 manifest 文件 / 该扩展不含主题 / 元数据缺少 vsix 下载地址 / 元数据缺少版本号）；网络失败引导逐字「Open VSX 安装失败（需网络与 CORS，或改用手动导入 vsix）」；回滚：note 含「包内未找到同名主题「OVX Mini」」+ 列表仍仅 OVX Mini v1.0.0 一行（Alpha/Beta 临时记录零残留）+ reload 后仍一行（IDB 端零半截状态）（T-IC9：四型异常/网络失败引导/原子回滚此前仅单测） |
 
 ## 3. 验收行为
 

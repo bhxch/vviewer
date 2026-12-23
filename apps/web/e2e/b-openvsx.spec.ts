@@ -336,4 +336,228 @@ test.describe('b-openvsx Open VSX 安装与更新通道（SW block，CDN-02 备�
     // 已导入列表出现 One Dark Pro 行（ODP 包多主题变体并列 → .first() 防 strict 冲突）
     await expect(page.locator('.vv-settings-theme', { hasText: 'One Dark' }).first()).toBeVisible();
   });
+
+  // ---------- T-IC8 / T-IC9 残余补锚（OVX-12/13，mock 面——真网形态已由 OVX-06..11 承接） ----------
+
+  test('OVX-12：vsix 直链形态安装（@version 固定）+ http/外域/非法输入拒绝（零网络请求）', async ({ page }) => {
+    const v1 = await iconVsix('1.0.0', '\\e6d6');
+    await mockOvx(page, (pathname) => {
+      // 直链形态带 @version → 元数据走带版本端点 /api/{p}/{e}/{v}（与标识形态同款）
+      if (pathname === META_PATH || pathname === `${META_PATH}/1.0.0`) return { body: metaJson('1.0.0') };
+      if (pathname === `${META_PATH}/1.0.0/file/pub.mini-icons-1.0.0.manifest`)
+        return {
+          body: JSON.stringify({ name: 'mini-icons', contributes: { iconThemes: [{ label: 'OVX Mini', path: './icons/mini.json' }] } })
+        };
+      if (pathname.endsWith('.vsix')) return { body: v1, contentType: 'application/octet-stream' };
+      return undefined;
+    });
+    // 拒绝面计数器：输入拒绝发生在 fetch 之前 → open-vsx.org 零请求
+    const hits: string[] = [];
+    page.on('request', (r) => {
+      if (/open-vsx\.org/.test(r.url())) hits.push(r.url());
+    });
+
+    await page.goto('/');
+    await openSettings(page);
+    await gotoGroup(page, '外观');
+    const iconInput = page.getByLabel('从 Open VSX 安装图标主题');
+    const iconForm = ovxForm(page, '图标主题');
+
+    // ① http 直链：混合内容防线（URL 形态强制 https），输入解析即拒
+    await iconInput.fill('http://open-vsx.org/extension/pub/mini-icons');
+    await iconForm.getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toContainText('仅支持 https 链接');
+
+    // ② 外域 https 直链：host 恒 open-vsx.org（v1 固定公共实例）
+    await iconInput.fill('https://evil.example/api/pub/mini-icons/1.0.0/file/pub.mini-icons-1.0.0.vsix');
+    await iconForm.getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toContainText('仅支持 open-vsx.org 链接');
+
+    // ③ 非法输入（非 URL 非标识）：无法识别的输入
+    await iconInput.fill('just some words');
+    await iconForm.getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toContainText('无法识别的输入');
+
+    // ④ open-vsx.org 域内但形态不识别：无法识别的链接（支持 /extension/{p}/{e}[/v] 或 vsix 直链）
+    await iconInput.fill('https://open-vsx.org/foo/bar');
+    await iconForm.getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toContainText('无法识别的 open-vsx.org 链接');
+
+    // 四连拒绝零网络请求（预检/下载从未发生；导入列表仍空）
+    expect(hits).toHaveLength(0);
+    await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
+
+    // ⑤ vsix 直链形态（DOWNLOAD_RE）：/api/{p}/{e}/{v}/file/*.vsix → @version 固定入 origin
+    await iconInput.fill(`${OVX}/api/pub/mini-icons/1.0.0/file/pub.mini-icons-1.0.0.vsix`);
+    await iconForm.getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toHaveText('已从 Open VSX 安装 1 个主题');
+    // version 取直链段（origin 投影到行内 pill——OVX-01 同锚形态）
+    const row = page.locator('.vv-settings-theme', { hasText: 'OVX Mini' });
+    await expect(row.locator('.vv-settings-theme-src', { hasText: 'v1.0.0' })).toHaveCount(1);
+    expect(hits.length).toBeGreaterThan(0); // 正向对照：直链形态走完整下载链
+  });
+
+  test('OVX-13：元数据/manifest 异常四型 + 网络失败引导 + 多主题更新原子回滚（临时记录零残留）', async ({ page }) => {
+    /** 元数据形状变体（缺字段用；version 可控供回滚段翻版） */
+    const metaVariant = (fields: Record<string, unknown>): string => JSON.stringify(fields);
+
+    // ---- 段 A：安装期四型异常（每次独立 mock，错误面逐一可见）----
+    // ① 缺 manifest 文件
+    await mockOvx(page, (pathname) => {
+      if (pathname === META_PATH)
+        return { body: metaVariant({ version: '1.0.0', files: { download: `${OVX}${META_PATH}/1.0.0/file/x.vsix` } }) };
+      return undefined;
+    });
+    await page.goto('/');
+    await openSettings(page);
+    await gotoGroup(page, '外观');
+    await page.getByLabel('从 Open VSX 安装图标主题').fill('pub.mini-icons');
+    await ovxForm(page, '图标主题').getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toContainText('元数据缺少 manifest 文件');
+
+    // ② manifest 不可解析 → contributes 读空 →「该扩展不含主题」（预检快速报错）
+    await page.unroute('**/open-vsx.org/**');
+    await mockOvx(page, (pathname) => {
+      if (pathname === META_PATH) return { body: metaJson('1.0.0') };
+      if (pathname.endsWith('.manifest')) return { contentType: 'application/json', body: 'not json at all' };
+      return undefined;
+    });
+    await page.getByLabel('从 Open VSX 安装图标主题').fill('pub.mini-icons');
+    await ovxForm(page, '图标主题').getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toContainText('该扩展不含主题');
+
+    // ③ 缺 vsix 下载地址（manifest 在且含主题）
+    await page.unroute('**/open-vsx.org/**');
+    await mockOvx(page, (pathname) => {
+      if (pathname === META_PATH)
+        return {
+          body: metaVariant({
+            version: '1.0.0',
+            files: { manifest: `${OVX}${META_PATH}/1.0.0/file/m.manifest` }
+          })
+        };
+      if (pathname.endsWith('.manifest'))
+        return {
+          body: JSON.stringify({ name: 'mini-icons', contributes: { iconThemes: [{ label: 'OVX Mini', path: './icons/mini.json' }] } })
+        };
+      return undefined;
+    });
+    await page.getByLabel('从 Open VSX 安装图标主题').fill('pub.mini-icons');
+    await ovxForm(page, '图标主题').getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toContainText('元数据缺少 vsix 下载地址');
+
+    // ④ 缺版本号（元数据无 version 且输入无 @version——诚实抛错不假版本入库）
+    await page.unroute('**/open-vsx.org/**');
+    await mockOvx(page, (pathname) => {
+      if (pathname === META_PATH)
+        return {
+          body: metaVariant({
+            files: {
+              manifest: `${OVX}${META_PATH}/file/m.manifest`,
+              download: `${OVX}${META_PATH}/file/x.vsix`
+            }
+          })
+        };
+      if (pathname.endsWith('.manifest'))
+        return {
+          body: JSON.stringify({ name: 'mini-icons', contributes: { iconThemes: [{ label: 'OVX Mini', path: './icons/mini.json' }] } })
+        };
+      return undefined;
+    });
+    await page.getByLabel('从 Open VSX 安装图标主题').fill('pub.mini-icons');
+    await ovxForm(page, '图标主题').getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toContainText('元数据缺少版本号');
+
+    // ---- 段 B：网络失败引导（断网类文案点名「可改用手动导入 vsix」）----
+    await page.unroute('**/open-vsx.org/**');
+    await page.route('**/open-vsx.org/**', (route) => route.abort());
+    await page.getByLabel('从 Open VSX 安装图标主题').fill('pub.mini-icons');
+    await ovxForm(page, '图标主题').getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toContainText(
+      'Open VSX 安装失败（需网络与 CORS，或改用手动导入 vsix）'
+    );
+    await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
+    await page.unroute('**/open-vsx.org/**');
+
+    // ---- 段 C：多主题更新原子回滚（v1 单主题 → 线上翻 v2 双主题且无同名 →
+    // 回滚=临时记录清理 + 原 id 不变，零半截状态）----
+    /** 双主题 vsix（v2 线上包：Alpha/Beta 两主题并列，均不与 v1 的 OVX Mini 同名） */
+    const dualVsix = async (): Promise<Buffer> => {
+      const zip = new JSZip();
+      zip.file(
+        'extension/package.json',
+        JSON.stringify({
+          name: 'mini-icons',
+          contributes: {
+            iconThemes: [
+              { label: 'Alpha', path: './icons/a.json' },
+              { label: 'Beta', path: './icons/b.json' }
+            ]
+          }
+        })
+      );
+      for (const [n, char] of [
+        ['a', '\\e6d7'],
+        ['b', '\\e6d8']
+      ] as const) {
+        zip.file(
+          `extension/icons/${n}.json`,
+          JSON.stringify({
+            name: n === 'a' ? 'Alpha' : 'Beta',
+            iconDefinitions: { f: { fontCharacter: char } },
+            fonts: [{ id: 'm', src: [`./../fonts/${n}/m.woff`] }],
+            fileExtensions: { ts: 'f' }
+          })
+        );
+        // 包内字体按**基名**关联（vsixImport.ts byBase first-wins）——两主题各携
+        // 一份 m.woff 于不同路径，基名同为 m.woff，双双可关联
+        zip.file(`extension/fonts/${n}/m.woff`, readFileSync(WOFF_PATH));
+      }
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+    let lineVersion = '1.0.0';
+    const v1 = await iconVsix('1.0.0', '\\e6d9');
+    await page.route('**/open-vsx.org/**', async (route) => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === META_PATH) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: metaJson(lineVersion) });
+        return;
+      }
+      if (pathname.endsWith('.vsix')) {
+        const buf = lineVersion === '1.0.0' ? v1 : await dualVsix();
+        await route.fulfill({ status: 200, contentType: 'application/octet-stream', body: buf });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ name: 'mini-icons', contributes: { iconThemes: [{ label: 'OVX Mini', path: './icons/mini.json' }] } })
+      });
+    });
+
+    // v1 装入（单主题 OVX Mini）
+    await page.getByLabel('从 Open VSX 安装图标主题').fill('pub.mini-icons');
+    await ovxForm(page, '图标主题').getByRole('button').click();
+    await expect(page.locator('.vv-settings-note')).toHaveText('已从 Open VSX 安装 1 个主题');
+    await expect(page.locator('.vv-settings-theme')).toHaveCount(1);
+
+    // 线上翻 v2（双主题、无同名）→ 检查有更新 → 更新失败回滚
+    lineVersion = '2.0.0';
+    await page.getByLabel('检查更新图标主题 OVX Mini').click();
+    await page.getByLabel(/更新图标主题 OVX Mini 到 2\.0\.0/).click();
+    await expect(page.locator('.vv-settings-note')).toContainText('包内未找到同名主题「OVX Mini」');
+
+    // 原子性旁证：临时记录 Alpha/Beta 零残留（列表仍仅 OVX Mini v1.0.0 一行），
+    // 原记录 id/版本不变；reload 后仍一行（IDB 端同样零半截状态）
+    await expect(page.locator('.vv-settings-theme')).toHaveCount(1);
+    await expect(page.locator('.vv-settings-theme-name', { hasText: 'OVX Mini' })).toHaveCount(1);
+    await expect(page.locator('.vv-settings-theme-src', { hasText: 'v1.0.0' })).toHaveCount(1);
+    await page.reload();
+    await openSettings(page);
+    await gotoGroup(page, '外观');
+    await expect(page.locator('.vv-settings-theme')).toHaveCount(1);
+    await expect(page.locator('.vv-settings-theme-src', { hasText: 'v1.0.0' })).toHaveCount(1);
+    await closeSettings(page);
+  });
 });
+
