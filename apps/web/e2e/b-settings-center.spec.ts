@@ -64,6 +64,117 @@ function exportFileBuffer(settings: Record<string, unknown>): Buffer {
   );
 }
 
+/**
+ * IDB store 键清单直读（SC-09 恢复出厂种子面；b-settings-center-deep 同款内联
+ * ——spec 之间不得互相 import；免版本 open + 五 store 幂等补建防早挂载竞态）。
+ */
+function storeKeys(page: Page, store: string): Promise<string[]> {
+  return page.evaluate(async (st) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('vviewer');
+      open.onupgradeneeded = () => {
+        const d = open.result;
+        for (const s of ['kv', 'themes', 'fonts', 'mounts', 'iconThemes']) {
+          if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
+        }
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise<string[]>((resolve, reject) => {
+        const rq = db.transaction(st, 'readonly').objectStore(st).getAllKeys();
+        rq.onsuccess = () => resolve(rq.result as string[]);
+        rq.onerror = () => reject(rq.error);
+      });
+    } finally {
+      db.close();
+    }
+  }, store);
+}
+
+/**
+ * 四 store 种子（SC-09 恢复出厂的脏数据面扩容，T-SC12）：themes/iconThemes/fonts/
+ * mounts 各一条记录——fonts 记录 enabled:false（启动恢复不建 face，免 FontFace
+ * 报错噪声）、mounts 为 proxy 形态占位（连接服务器前 sync 不消费，SC-09 不连服）。
+ */
+async function seedUserStores(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('vviewer');
+      open.onupgradeneeded = () => {
+        const d = open.result;
+        for (const s of ['kv', 'themes', 'fonts', 'mounts', 'iconThemes']) {
+          if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
+        }
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(['themes', 'iconThemes', 'fonts', 'mounts'], 'readwrite');
+        tx.objectStore('themes').put(
+          {
+            id: 'imported:sc09theme',
+            name: 'Sc09 Theme',
+            kind: 'dark',
+            colors: { 'editor.background': '#101010' },
+            tokenColors: [],
+            source: 'json',
+            addedAt: 1
+          },
+          'imported:sc09theme'
+        );
+        tx.objectStore('iconThemes').put(
+          {
+            id: 'imported:sc09icon',
+            name: 'Sc09 Icons',
+            manifest: { iconDefinitions: {}, fileExtensions: {} },
+            fonts: [],
+            source: 'json',
+            addedAt: 1
+          },
+          'imported:sc09icon'
+        );
+        tx.objectStore('fonts').put(
+          {
+            id: 'f-sc09',
+            name: 'Sc09Font',
+            family: 'Sc09Font',
+            kind: 'file',
+            data: new ArrayBuffer(8),
+            size: 8,
+            enabled: false,
+            addedAt: 1
+          },
+          'f-sc09'
+        );
+        tx.objectStore('mounts').put(
+          {
+            id: 'm-sc09',
+            kind: 'proxy',
+            backend: 'webdav',
+            label: 'Sc09Mount',
+            endpoint: 'https://dav.example/',
+            prefix: '/',
+            username: 'u',
+            secret: 'p',
+            fingerprint: 'seed',
+            serverBase: 'https://dav.example',
+            createdAt: 1
+          },
+          'm-sc09'
+        );
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+}
+
 test.describe('b-settings-center 统一设置中心', () => {
   test('SC-01 骨架与双入口：融合菜单「设置」/Ctrl+, 开合、十四组定稿序、切组、Esc 关闭', async ({ page }) => {
     await page.goto('/');
@@ -752,6 +863,14 @@ test.describe('b-settings-center 统一设置中心', () => {
         )
         .toBe(true);
       await page.evaluate(() => void caches.open('vv-sc-probe').then((c) => c.put('/probe', new Response('x'))));
+      // IDB 四 store 种子（T-SC12）：themes/iconThemes/fonts/mounts 各一条——恢复
+      // 出厂此前只种子 settings/cache/SW，用户数据 store 的清除面仅单测锁定
+      await seedUserStores(page);
+      // 正向前置：四 store 种子确实在库（后续空断言非空集恒真）
+      await expect.poll(async () => (await storeKeys(page, 'themes')).length).toBe(1);
+      await expect.poll(async () => (await storeKeys(page, 'iconThemes')).length).toBe(1);
+      await expect.poll(async () => (await storeKeys(page, 'fonts')).length).toBe(1);
+      await expect.poll(async () => (await storeKeys(page, 'mounts')).length).toBe(1);
       await openSettings(page);
       await gotoGroup(page, '字体');
       await page.locator('input[aria-label="代码字号（px）"]').fill('16');
@@ -771,6 +890,13 @@ test.describe('b-settings-center 统一设置中心', () => {
         .poll(() => page.evaluate(() => localStorage.getItem('vviewer:settings')))
         .toBeNull(); // 设置回落默认
       await expect.poll(() => fontCss(page)).toContain('--vv-code-font-size: 13px');
+      // 用户数据 store 清除面（T-SC12）：themes/iconThemes/fonts 三 store 全清；
+      // mounts 是 Spec 5 前向兼容的 no-op 分类（storageHealth.factoryReset 不含
+      // purgeCategory('mounts')，单测锁同口径）——种子记录原样保留，非「漏清」
+      await expect.poll(async () => storeKeys(page, 'themes')).toEqual([]);
+      await expect.poll(async () => storeKeys(page, 'iconThemes')).toEqual([]);
+      await expect.poll(async () => storeKeys(page, 'fonts')).toEqual([]);
+      await expect.poll(async () => storeKeys(page, 'mounts')).toEqual(['m-sc09']);
       // 伪造缓存被清（重载新页面不会重建该名）；SW 注册面已在 storageHealth 单测
       // 锁全序列——重载后 PWA 自动重注册属预期行为，此处不断言注册数（竞态面）
       await expect

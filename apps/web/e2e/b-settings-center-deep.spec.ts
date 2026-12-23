@@ -42,6 +42,15 @@ import { readSettingsGroupIds, SETTINGS_GROUP_IDS } from './settings-groups';
  *   并启用（树 glyph + folder caret 替代 + document.fonts 导入家族）→ 存储节清除
  *   导入图标主题 → 槽位回落 none、IDB iconThemes 空、树图标消失/caret 回归、
  *   导入字体 face 注销、重开面板读回 none（themes 分类 SC-16 的图标主题对应面）。
+ * - SC-32 嵌套节校验（T-SC3）：iconThemes/cdn/layout/markdown/storage 五节点径
+ *   违规（未知字段/枚举/布尔/白名单条目/clamp）逐条可见 → 修复后放行且归一化
+ *   落值（clamp 480/4096、枚举原样）——SC-13 只锚顶层三分类，五嵌套节此前仅单测。
+ * - SC-33 多组同改整体放弃（T-SC5，BF#5）：外观+字体+布局三组各改一笔后
+ *   「放弃并关闭」一次清空全部组草稿——三组落盘值/生效面均回默认（SC-05/18
+ *   只锚单字段放弃与负路径，多组整体放弃无专例）。
+ * - SC-34 导入负路径三型（T-SC8）：不可解析 JSON / 顶层非对象 / schemaVersion
+ *   非法（非数字）——前两型报错弹层不部分应用，schemaVersion 非法为警告注记
+ *   不阻断（尽力合并；SC-14 只锚高版本警告与缺 settings）。
  */
 
 /** 图标主题存储键清单（IDB iconThemes store；SC-29 清除后空断言） */
@@ -87,6 +96,11 @@ const WOFF_PATH = new URL(
 /** 持久化设置（vviewer:settings 单键对象；b-settings-center 同款） */
 function savedSettings(page: Page): Promise<Record<string, unknown>> {
   return page.evaluate(() => JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}'));
+}
+
+/** style#vv-font 注入文本（b-settings-center 同款；SC-33 字号回落断言用） */
+function fontCss(page: Page): Promise<string> {
+  return page.evaluate(() => document.getElementById('vv-font')?.textContent ?? '');
 }
 
 /** 导入文件构造（spec §4 导出同形；schemaVersion 可调供高版本警告面用例） */
@@ -868,5 +882,189 @@ test.describe('b-settings-center-deep 设置中心补强', () => {
         })
       )
       .toMatchObject({ connected: true, inSettings: false, isHost: true });
+  });
+
+  test('SC-32 嵌套节校验：iconThemes/cdn/layout/markdown/storage 五节点径违规逐条可见，修复后归一化放行', async ({
+    page
+  }) => {
+    await page.goto('/');
+    await openSettings(page);
+    const area = page.locator('textarea[aria-label="设置 JSON"]');
+    await page.locator('.vv-sc-viewbtn', { hasText: 'JSON' }).click();
+
+    // 五嵌套节各携违规：iconThemes（未知字段+scopes 布尔脏值）/ cdn（枚举+custom
+    // 形态）/ layout（clamp 越界）/ markdown（外链档位+白名单条目）/ storage（阈值
+    // clamp）——违规互不重叠，逐条断 field 径 + 消息文案（validateSettings 白名单
+    // 镜像的嵌套半，此前仅 settingsDraft.test 单测覆盖）
+    await area.fill(
+      JSON.stringify({
+        iconThemes: { bogus: 1, scopes: { tree: 'yes' } },
+        cdn: { grammars: 'nope', enginesCustom: 'not-a-url' },
+        layout: { leftWidth: 99999 },
+        markdown: { externalImages: 'sometimes', externalImagesAllowlist: ['http://x.com'] },
+        storage: { remoteDownloadConfirmMb: 99999 }
+      })
+    );
+    await page.locator('.vv-sc-apply').click();
+
+    // 八条问题全量收集且各在一条错误行（field 点径 + 文案；code 径**锚定全等**——
+    // markdown.externalImages 是 externalImagesAllowlist[i] 的前缀，子串匹配 strict 撞双）
+    const errors = page.locator('.vv-sc-jsonerrors .vv-sc-jsonerror');
+    await expect(errors).toHaveCount(8);
+    const lineOf = (field: string) =>
+      page.locator('.vv-sc-jsonerror', {
+        has: page.locator('code', {
+          hasText: new RegExp(`^${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+        })
+      });
+    await expect(lineOf('iconThemes.bogus')).toContainText('未知字段');
+    await expect(lineOf('iconThemes.scopes.tree')).toContainText('应为布尔值');
+    await expect(lineOf('cdn.grammars')).toContainText('须为 default / unpkg / cn / custom 之一');
+    await expect(lineOf('cdn.enginesCustom')).toContainText('须为以 / 结尾的 https 地址');
+    await expect(lineOf('layout.leftWidth')).toContainText('将修正为 480');
+    await expect(lineOf('markdown.externalImages')).toContainText('外链图片档位必须是');
+    await expect(lineOf('markdown.externalImagesAllowlist[0]')).toContainText(
+      '白名单条目必须是域名'
+    );
+    await expect(lineOf('storage.remoteDownloadConfirmMb')).toContainText(
+      '超出范围 1–4096，将截断为 4096'
+    );
+
+    // 阻断语义：标错停留 JSON 视图（SC-02/13 同口径轻锚）
+    await expect(page.locator('.vv-sc-viewbtn.active')).toHaveText('JSON');
+
+    // 修复为全合法值后放行：storage 阈值以「四舍五入可入界」小数过校验（4095.6
+    // →4096，clamp 落值语义同 SC-13 的 27.6→28）；layout 宽为严格等值校验（sanitize
+    // 后逐键比对，小数即使可入界也标错——SC-32 首段的 99999 越界同判据），修复用
+    // 界内整数 480；枚举/布尔/形态值原样
+    await area.fill(
+      JSON.stringify({
+        iconThemes: { scopes: { tree: false } },
+        cdn: { grammars: 'unpkg', enginesCustom: 'https://cdn.example.com/engines/' },
+        layout: { leftWidth: 480 },
+        markdown: {
+          externalImages: 'manual',
+          externalImagesAllowlist: ['img.example.com']
+        },
+        storage: { remoteDownloadConfirmMb: 4095.6 }
+      })
+    );
+    await page.locator('.vv-sc-apply').click();
+    await expect(page.locator('.vv-sc-jsonerrors')).toHaveCount(0);
+    const saved = (await savedSettings(page)) as {
+      iconThemes?: { scopes?: { tree?: boolean } };
+      cdn?: { grammars?: string; enginesCustom?: string };
+      layout?: { leftWidth?: number };
+      markdown?: { externalImages?: string; externalImagesAllowlist?: string[] };
+      storage?: { remoteDownloadConfirmMb?: number };
+    };
+    expect(saved.iconThemes?.scopes?.tree).toBe(false);
+    expect(saved.cdn?.grammars).toBe('unpkg');
+    expect(saved.cdn?.enginesCustom).toBe('https://cdn.example.com/engines/');
+    expect(saved.layout?.leftWidth).toBe(480); // clampWidth 夹紧落值
+    expect(saved.markdown?.externalImages).toBe('manual');
+    expect(saved.markdown?.externalImagesAllowlist).toEqual(['img.example.com']);
+    expect(saved.storage?.remoteDownloadConfirmMb).toBe(4096); // clampSize 夹紧落值
+    await closeSettings(page);
+  });
+
+  test('SC-33 多组同改整体放弃（BF#5）：外观+字体+布局三组各改一笔，放弃后三组全回默认', async ({
+    page
+  }) => {
+    await page.goto('/');
+    await openSettings(page);
+
+    // 三组各改一笔（草稿跨组累积、不落盘）：外观暗色 / 字体界面字号 20 / 布局隐藏标签栏
+    await page.getByLabel('亮暗模式').selectOption('dark');
+    await gotoGroup(page, '字体');
+    await page.locator('input[aria-label="界面字号（px）"]').fill('20');
+    await page.locator('input[aria-label="界面字号（px）"]').press('Enter');
+    await gotoGroup(page, '布局');
+    await page.locator('input[aria-label="显示标签栏"]').uncheck();
+    await expect(page.locator('.vv-sc-dirty')).toHaveText('未应用'); // 切组不丢草稿
+
+    // 整体放弃：三组草稿一次清空（BF#5 专例——SC-05/18 只锚单字段与负路径）
+    await page.keyboard.press('Escape');
+    const confirm = page.getByRole('alertdialog', { name: '未应用的修改' });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '放弃并关闭' }).click();
+    await expect(page.locator(SETTINGS_ROOT)).toHaveCount(0);
+
+    // 三组生效面全回默认：主题 system / 界面字号 16px（UI_SIZE 默认）/ 标签栏在场；落盘键缺省
+    //（未应用过即无键——loadSettings 回落 DEFAULTS）
+    await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'system');
+    await expect(page.locator('.vv-tabbar')).toBeVisible();
+    await expect.poll(() => fontCss(page)).toContain('--vv-ui-font-size: 16px');
+    const saved = (await savedSettings(page)) as {
+      themeMode?: string;
+      fonts?: { uiSize?: number };
+      layout?: { tabBarVisible?: boolean };
+    };
+    expect(saved.themeMode).toBeUndefined();
+    expect(saved.fonts?.uiSize).toBeUndefined();
+    expect(saved.layout?.tabBarVisible).toBeUndefined();
+
+    // 重开面板读回默认值（草稿确被丢弃，非仅未生效）：三控件回到出厂态
+    await openSettings(page);
+    await expect(page.getByLabel('亮暗模式')).toHaveValue('system');
+    await gotoGroup(page, '字体');
+    await expect(page.locator('input[aria-label="界面字号（px）"]')).toHaveValue('16');
+    await gotoGroup(page, '布局');
+    await expect(page.locator('input[aria-label="显示标签栏"]')).toBeChecked();
+    await closeSettings(page);
+  });
+
+  test('SC-34 导入负路径三型：不可解析 JSON / 顶层非对象报错弹层不部分应用，schemaVersion 非法警告不阻断', async ({
+    page
+  }) => {
+    await page.goto('/');
+    // 现状值（阻断型的「原值未动」对照锚）
+    await page.addInitScript(() => {
+      localStorage.setItem('vviewer:settings', JSON.stringify({ themeMode: 'light' }));
+    });
+    await page.goto('/');
+    await openSettings(page);
+    const importInput = page.locator('.vv-sc-navactions input[type="file"]');
+
+    // ① 不可解析 JSON：语法错误进报错弹层（(JSON) 径 + 行号缺省形态），不部分应用
+    await importInput.setInputFiles({
+      name: 'broken.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{"settings": ')
+    });
+    const err = page.getByRole('alertdialog', { name: '导入设置错误' });
+    await expect(err).toBeVisible();
+    await expect(err.locator('.vv-sc-jsonerror code')).toHaveText('(JSON)');
+    await expect(err.locator('.vv-sc-jsonerror')).toContainText('JSON 语法错误');
+    await err.getByRole('button', { name: '关闭' }).click();
+    expect((await savedSettings(page)).themeMode).toBe('light'); // 原值未动
+
+    // ② 顶层非对象（数组）：明确「必须是 JSON 对象」，不部分应用
+    await importInput.setInputFiles({
+      name: 'array.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify([1, 2, 3]))
+    });
+    await expect(err).toBeVisible();
+    await expect(err.locator('.vv-sc-jsonerror')).toContainText('导入文件必须是 JSON 对象');
+    await err.getByRole('button', { name: '关闭' }).click();
+    expect((await savedSettings(page)).themeMode).toBe('light'); // 原值未动
+
+    // ③ schemaVersion 非法（非数字字面）：警告注记不阻断，尽力合并照常应用
+    // （exportFile 便利器只出数字版本，此处按 parseImportFile 输入形状直构）
+    await importInput.setInputFiles({
+      name: 'badschema.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({ schemaVersion: '2', exportedAt: 'x', settings: { themeMode: 'dark' } })
+      )
+    });
+    await expect(page.getByRole('dialog', { name: '导入设置' })).toBeVisible();
+    await expect(page.locator('.vv-settings-warn')).toHaveText(
+      'schemaVersion 非法（"2"），按当前版本处理'
+    );
+    await page.getByRole('button', { name: '导入并应用' }).click();
+    expect((await savedSettings(page)).themeMode).toBe('dark'); // 尽力合并生效
+    await closeSettings(page);
   });
 });

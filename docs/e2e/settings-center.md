@@ -1,8 +1,8 @@
-# 设置中心（SC 域：十四组导航 / 草稿双视图 / 导入导出 / 存储管理 / 组序守恒）— e2e 场景（SC-01~31）
+# 设置中心（SC 域：十四组导航 / 草稿双视图 / 导入导出 / 存储管理 / 组序守恒）— e2e 场景（SC-01~31 + SC-32~34）
 
 > 来源 spec `docs/superpowers/specs/2026-10-19-settings-center-design.md`（设置中心：全屏页 + 草稿语义 + 分组导航 + 导入导出 + 存储管理 + 关于分节）+ spec `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.3（P3 组一：SC-20/21 设置中心组序守恒，用户裁决 6）+ plan `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 19（`data-gid` 落地）/ Task 20（SC-20/21）。
 >
-> 脚本：`apps/web/e2e/b-settings-center.spec.ts`（SC-01~09 + SC-24/26 + SC-31）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21 + SC-29/30）+ `apps/web/e2e/b-about-build-info.spec.ts`（SC-22/23，自起静态伺服、临时端口 origin）。
+> 脚本：`apps/web/e2e/b-settings-center.spec.ts`（SC-01~09 + SC-24/26 + SC-31）+ `apps/web/e2e/b-settings-center-deep.spec.ts`（SC-10~21 + SC-29/30 + SC-32~34）+ `apps/web/e2e/b-about-build-info.spec.ts`（SC-22/23，自起静态伺服、临时端口 origin）。
 >
 > 编号段：`SC-`（Settings Center）。
 >
@@ -11,6 +11,8 @@
 > **2026-12-21 补（真实资源 / 覆盖补强批）**：新增 **SC-29**（存储「导入图标主题」分类清除 + 引用回落）与 **SC-30**（左导航键盘 ↑↓ 循环 + 关闭焦点还原）；存储分类口径由七分类订正为**八分类**（`StorageSection.svelte` 已含 `icon-themes`「导入图标主题」）。跨域落点：THEME-08 → `theme-system.md`；I18N-24 → `i18n-locale.md`；EXP-COMB-01 + MD-18 → `markdown-html-docs.md`；PWA-10..12 → `pwa-mobile-performance.md`；STR-AUTO-01/STR-WATCH-01 → `sse-size-backfill.md`；GIT-13 → `git-panel.md`；ENC-03..05 → `renderer-picker-signature-encoding.md`；A11Y-15 → `a11y-axe.md`；LZ-30 → `shell-zen-breakpoints.md`；OVX-05 迁移与 OVX-06..11 → `icon-themes-openvsx.md` / `real-resources.md`；FNT-21..26 → `fonts-preset-sources.md` / `real-resources.md`；TSS-01..05 → `code-highlight-degrade.md` / `real-resources.md`；RRL-01..04 / COMBO-01 → `real-resources.md`。`SC-27/SC-28` 为旧计划表预留空号（未落地，不复用），故新编号从 SC-29 起。
 >
 > **2026-12-22 补（Task 16 余量缺口）**：新增 **SC-31**（关于节余量：前后端版本不一致 warn、申请持久化 deny/grant 两分支、关于↔存储互链、许可/致谢外链）；T-SC14 gap→covered。
+>
+> **2026-12-23 补（残余收口批 Task 19，T 簇四条 partial）**：新增 **SC-32**（T-SC3 嵌套节校验：iconThemes/cdn/layout/markdown/storage 五节点径违规 → 归一化放行）、**SC-33**（T-SC5 多组同改整体放弃专例，BF#5）、**SC-34**（T-SC8 导入负路径三型：不可解析 JSON / 顶层非对象 / schemaVersion 非法警告）；**SC-09 扩容**（T-SC12：恢复出厂前种子 IDB themes/iconThemes/fonts/mounts 四 store，清除断言三空 + mounts no-op 保留——Spec 5 前向兼容口径）。T-SC3/5/8/12 → 矩阵 covered。
 
 ## 1. 目的与来源
 
@@ -52,7 +54,7 @@
 | SC-06/2 | 开设置中心 → 字体组 | 改代码字号 16 → 应用 → 存储组清「设置」分类 | ① 清除走确认面板（列明「全部回落默认值」）→ **面板关闭**；② `localStorage.vviewer:settings` 键被删（回落 null）；③ 字号回落 DEFAULTS 13px |
 | SC-07 | `navigator.storage` mock（estimate 递增 / persisted=true）+ `sessionStorage.vv:server-health` 注入 | 开设置中心 → 关于组 | ① health 摘要四行（服务端版本 / 能力 / 搜索引擎 / 数据根）读会话缓存；② 用量行「1.3 MB / 64.7 MB」+ `usageDetails` 细分行（IndexedDB / caches）；③ 持久化状态行「已持久化」；④ 点「刷新」→ 用量递增（1.4 MB）；⑤ 构建信息块（commit 短 hash 链接 GitHub commit 页；HEAD 命中 tag 时 tag 名链 release 页 +「（源码）」链 tree 页）——**e2e 经固定注入恒在场**（构建期注入 `VV_BUILD_COMMIT` / `VV_BUILD_TAG`，见 §4.2；无 git 的普通构建下该块整体不渲染） |
 | SC-08 | 应用挂载完成 | 未开设置中心时查两个 select → 融合菜单「设置」开页 → 主题子菜单切「亮」 | ① 全局无「代码主题」「计算策略」两个 select（两下拉已迁入设置中心）；② 菜单「设置」指向设置中心；③ 亮暗快切保留（与设置中心双写同字段）：`html[data-theme-mode=light]` + 落盘 `themeMode=light` |
-| SC-09 | chromium only；server 二进制在位（经 `e2eServerBin` 解析：CI 恒在、本地缺件 skip） | 独立 origin（:4183）自起 server → 预置 SW + 设置 + 伪缓存 → 存储组「恢复出厂…」 | ① 确认面板措辞最强（「此操作不可恢复」）→ 执行 → 面板关闭并重载；② 设置回落默认（localStorage 键被删）；③ 字号回落 13px；④ 伪缓存被清 |
+| SC-09 | chromium only；server 二进制在位（经 `e2eServerBin` 解析：CI 恒在、本地缺件 skip） | 独立 origin（:4183）自起 server → 预置 SW + 设置 + 伪缓存 + **IDB 四 store 种子**（themes/iconThemes/fonts/mounts 各一条，T-SC12 扩容）→ 存储组「恢复出厂…」 | ① 确认面板措辞最强（「此操作不可恢复」）→ 执行 → 面板关闭并重载；② 设置回落默认（localStorage 键被删）；③ 字号回落 13px；④ 伪缓存被清；⑤ **用户数据 store 清除面**：themes/iconThemes/fonts 三 store 全清（种子前置防空恒真）、**mounts 记录保留**（Spec 5 前向兼容 no-op，`storageHealth.factoryReset` 不含该分类） |
 | SC-10 | 真实 kroki.io 全部 abort（环境无关） | 图表组：30 类型模式网格 → 改 host + plantuml→source → 应用 → 打开 plantuml md → 改非法 host → 应用 | ① 模式网格 30 行（注册表全量），行=注册表 id；② plantuml 默认 kroki / graphviz 默认 local；「官方服务器」档仅 officialServer 类型出 option；③ 应用后落盘 `diagrams` 五键全形；④ source 模式文档级生效（无切换钮 + 源码面板展开 + 视图无 img）；⑤ 非法 host 不落盘，输入框立即回落空（读回归位） |
 | SC-11 | 预置 `fonts.codeSize=16` + `diagrams.modes.plantuml=kroki` | 导入只携 `fonts.uiSize` 的文件 → 再导入只携 `diagrams.modes.graphviz` 的文件 | ① 节内单字段覆盖、其余字段保留（`codeSize` 仍 16）；② 字段级 diff 行可见（`fonts.uiSize: 16 → 20`）；③ `modes` **增量合并**（graphviz 新增、plantuml 保留） |
 | SC-12 | 开设置中心 | 草稿两笔变更（暗色 + 代码字号 27）→ 打开期间外部直写 `autoRefresh=false` → 应用 | ① 脏态照常（外部直写不重置草稿）；② 应用后三方共存：草稿变更写入 + 外部字段保留（**整体写回会复活 true**，故断言 false） |
@@ -72,6 +74,9 @@
 | **SC-29** | 外观组导入 json+woff 同批图标主题（`Sc29`，含 folderNames.pkg + hidesExplorerArrows + `\ea0b`/`\e6e4` 字形）→ 选为当前图标主题并应用；注入 `pkg/app.ts` 展开目录 | ① 正向前驱（防空集恒真）：note「已导入 1 个图标主题」、树源行/目录/子行 glyph（子行 `\ue6e4`）、目录行 `.vv-tree-caret` 计数 0（被 folder 图标替代）、`document.fonts` 含 `vv-iconfont-imported:`、IDB iconThemes 非空；② 存储与数据 →「导入图标主题」行「（1 条）」→ 清除 → alertdialog「删除导入图标主题确认」含「回落「无」」→ 确认清除 →「已清除 1 项」；③ 四通道回落：IDB `iconThemes` 空、持久化 `iconThemes.theme === 'none'`、树 `.vv-file-icon` 计数 0、目录 caret 回归 `▾`、导入字体 face 注销；④ 脏态确认条（I-2）→「放弃并关闭」→ 重开面板图标主题 select = `none`、导入列表空，关闭后树面仍持久无图标 |
 | **SC-30** | 注入打开 `focus.txt`（使关闭焦点回落 `.vv-viewer-host` 真实存在）→ 开设置中心（默认激活 appearance，`aria-current=true`）→ 聚焦首个 `.vv-sc-navitem` | ① ArrowDown → active 切 `data-gid=languageA11y`（文案「语言与辅助功能」，内容 `select[aria-label="界面语言"]` 可见）；② ArrowUp → 回 `appearance`（「亮暗模式」可见）；③ 首组再 ArrowUp → 循环到末组 `about`（「关于」+ `.vv-about-row` 可见）；④ 末组 ArrowDown → 循环回首组 `appearance`；⑤ Esc 关闭 → 设置根卸载且 `document.activeElement` 为面板外且 `isConnected` 的 `.vv-viewer-host`（焦点还原） |
 | **SC-31** | `addInitScript` mock `navigator.storage`（初始 `persisted=false`/`persist=false`，`estimate` 正常返回；`window.__vvPersistOk` 可翻 true 作 grant 对照）+ `sessionStorage.vv:server-health` 注入 version=`9.9.9-mismatch` → 开设置中心 → 关于组 | ① 前端版本行含 `apps/web/package.json` version、服务端版本行含 `9.9.9-mismatch`，`.vv-settings-warn` 可见 `role=status` 且逐字「前端（<web>）与服务端（9.9.9-mismatch）版本不一致」；② 状态行含「未持久化」→ 点「申请持久化存储」→ `.vv-settings-note` 逐字 `settings.about.persistDenied`；翻 mock 为授予 → 点「刷新」读回「已持久化」→ 再申请 → note 逐字 `settings.about.persistGranted`；③ 许可/第三方致谢外链 href 精确（LICENSE / THIRD_PARTY_NOTICES.md）、`target=_blank`、`rel` 含 noreferrer；④ 点 linklike「存储与数据 →」→ 左导航 active `data-gid=storage` + `.vv-storage-cats` / `.vv-storage-cat` 可见 |
+| **SC-32** | 开设置中心 → JSON 视图（zh 态） | 填五嵌套节违规 JSON（iconThemes 未知字段 + scopes 布尔脏值 / cdn 枚举脏值 + custom 形态脏值 / layout 宽度越界 / markdown 外链档位脏值 + 白名单条目含路径 / storage 阈值越界）→ 应用 → 修为合法值再应用 | ① 八条问题全量收集且各在一条错误行（field 点径 + 文案；`markdown.externalImages` 与 `…Allowlist[0]` 前缀撞名 → code 径**锚定全等**匹配）；② 标错停留 JSON 视图（阻断）；③ 修复后放行且归一化落值：`scopes.tree=false` 原样、`grammars=unpkg` / `enginesCustom` 形态值原样、`leftWidth=480` / `remoteDownloadConfirmMb=4096` clamp 截断、allowlist 归一保留（T-SC3：五嵌套节此前仅 settingsDraft 单测，e2e 由本条起锚；layout 宽为严格等值校验——小数即使可入界也标错） |
+| **SC-33** | 开设置中心 | 外观暗色 + 字体界面字号 20 + 布局隐藏标签栏（三组各改一笔，切组不丢草稿）→ Esc → 「放弃并关闭」 | ① 脏态跨三组保留（「未应用」）；② 整体放弃后三组生效面全回默认：`data-theme-mode=system`、`--vv-ui-font-size: 16px`、`.vv-tabbar` 在场；③ 落盘三键缺省（`themeMode` / `fonts.uiSize` / `layout.tabBarVisible` 均 undefined——草稿确被丢弃非仅未生效）；④ 重开面板三控件读回出厂态（system / 16 / 勾选）（T-SC5，BF#5：多组同改后整体放弃此前无专例——SC-05/18 只锚单字段与负路径） |
+| **SC-34** | 预置 `themeMode=light` → 开设置中心 | 导入不可解析 JSON 文件 → 导入顶层数组文件 → 导入 `schemaVersion:"2"`（字符串字面）文件 | ① 不可解析：报错弹层 `(JSON)` 径 + 「JSON 语法错误」，**不部分应用**（原值未动）；② 顶层数组：报错弹层「导入文件必须是 JSON 对象」，不部分应用；③ schemaVersion 非法（非数字）：`.vv-settings-warn` 逐字「schemaVersion 非法（"2"），按当前版本处理」——**警告不阻断**，尽力合并照常应用（`themeMode=dark` 落盘）（T-SC8：三型此前仅 parseImportFile 单测，e2e 由本条起锚；SC-14 只锚高版本数字警告与缺 settings） |
 
 ### 2.1 恒真性自查（关键断言对应的「产品改动会打红」）
 
@@ -137,7 +142,7 @@
 | project | chromium（桌面 1280）+ mobile（375×667 hasTouch）；**SC-09 限 chromium**（自起独立 origin 实例，且需 server 二进制在位，经 `e2eServerBin` 解析），其余双 project 跑 |
 | 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`）；**SC-22/23 例外**：spec 内 `node:http` 静态伺服两份构建变体（`listen(0)` 临时端口、独立 origin），不经 4173 |
 | 外网依赖 | **零**（SC-06 的网络字体经 `page.route` 拦截返本地 WOFF2 base64；SC-10 的 kroki.io 全量 abort；SC-09 自起本地 server :4183；SC-22/23 的 `cdn.grammars.test` 全域 abort） |
-| 用例规模 | 29 个场景（SC-01~09 十条 + SC-10~21 十二条 + SC-22/23 两条 + SC-24/26 两条 + SC-29/30 两条 + SC-31 一条）× 2 project = 58 个 test；原 22 场景面定向门禁实测 **43 passed / 1 skipped**（唯一的 skip 是 SC-09 的 project 级取舍：mobile 不跑独立 origin 实例）；SC-22/23 本地缺变体产物时 skip（CI 不缺、缺件硬失败），SC-24 / SC-26 均为纯 DOM 断言（无时序面）；SC-29/SC-30 经 t9-fix（78 passed / 8 skipped，含 SC-29）与 t10a（121 passed / 3 skipped，含 SC-30）双 project 定向门禁全绿；SC-31 经 t16 双 project 定向门禁全绿 |
+| 用例规模 | 32 个场景（SC-01~09 十条 + SC-10~21 十二条 + SC-22/23 两条 + SC-24/26 两条 + SC-29/30 两条 + SC-31~34 四条）× 2 project = 64 个 test（SC-09 限 chromium）；原 22 场景面定向门禁实测 **43 passed / 1 skipped**（唯一的 skip 是 SC-09 的 project 级取舍：mobile 不跑独立 origin 实例）；SC-22/23 本地缺变体产物时 skip（CI 不缺、缺件硬失败），SC-24 / SC-26 均为纯 DOM 断言（无时序面）；SC-29/SC-30 经 t9-fix（78 passed / 8 skipped，含 SC-29）与 t10a（121 passed / 3 skipped，含 SC-30）双 project 定向门禁全绿；SC-31 经 t16 双 project 定向门禁全绿 |
 | 装置 | `e2e/settings-center.ts`（开页 / 切组 / 应用 / 关闭）、`e2e/settings-groups.ts`（期望清单 + `data-gid` 序列读取）、`e2e/tabbar-menu.ts`（融合菜单）、`e2e/b-markdown-html-docs-helpers.ts`（`injectDir` / `openTreeFile`，SC-10 注入 md 源）；`b-about-build-info.spec.ts` 内置静态伺服（域特有装置，照 `b-sw-runtime-cache.spec.ts` 的 `startFixture` 形态收窄） |
 | 定向门禁 | `node .temp/e2e-gate/run.mjs --label p3-sc --spec e2e/b-settings-center.spec.ts --spec e2e/b-settings-center-deep.spec.ts --spec e2e/b-about-build-info.spec.ts --no-build`（门禁执行器为本机工具，不入库——`.temp/` 在 `.gitignore`；`--no-build` 时须先备好主产物与两份变体产物 `pnpm --filter web build:e2e:variants`） |
 
