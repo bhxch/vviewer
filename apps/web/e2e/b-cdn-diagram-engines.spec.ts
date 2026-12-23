@@ -287,7 +287,7 @@ const CDN05_ENGINES: ReadonlyArray<{
   { id: 'wavedrom', token: 'wavedrom', src: WAVEDROM_SRC, timeoutMs: 120_000, text: 'clk' },
   { id: 'bytefield', token: 'bytefield-svg', src: '(draw-box "A" {:span 4})\n', timeoutMs: 120_000, text: 'A' },
   { id: 'dbml', token: 'dbml-renderer', src: 'Table users {\n  id int\n}\n', timeoutMs: 120_000, text: 'users' },
-  { id: 'd2', token: '@d2lang/d2', src: 'x -> y\n', timeoutMs: 180_000 }
+  { id: 'd2', token: '@d2lang/d2', src: 'x -> y\n', timeoutMs: 180_000, text: 'x' }
 ];
 
 test.describe('b-cdn-diagram-engines CDN-05 8 引擎真网经 routeRealPrefix（SW block：下发必须经页面网络栈）', () => {

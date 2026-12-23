@@ -668,7 +668,10 @@ test.describe('b-diagram-file-2 图表文件渲染器 29 型扩面（DIA 域）'
     // 用户已切源码视图 → 降级 kroki img 不得挂载（kroki 零请求）、源码视图原样、
     // 不复活失败卡——「不把用户拽回渲染面」的端到端语义。
     injectSettings(page, { diagrams: { modes: { plantuml: 'official' } } });
-    const OFFICIAL_LATE_MS = 2_000;
+    // 悬挂 3.5s（慢 CI 容忍窗：连切与新链落地须在迟到 error 之前完成——2s 级在
+    // CI 共享 runner 的页面装配/点击延迟下余量偏紧，3.5s 仍在 120s 用例时限内；
+    // 对应等待窗同取该常量，改一处即同步）
+    const OFFICIAL_LATE_MS = 3_500;
     const officialUrls: string[] = [];
     const krokiUrls: string[] = [];
     await page.context().route(THIRD_PARTY_RE, async (route) => {
@@ -703,7 +706,7 @@ test.describe('b-diagram-file-2 图表文件渲染器 29 型扩面（DIA 域）'
 
     // 越过迟到窗（2s 悬挂 abort → 游离 img 迟到 error → officialImgError 落定）：
     // view 守卫在案时降级 kroki img 不得挂载
-    await page.waitForTimeout(OFFICIAL_LATE_MS + 800);
+    await page.waitForTimeout(OFFICIAL_LATE_MS + 800); // 越过慢 CI 容忍窗（含落定结算余量）
 
     // 视图不被拽回：源码视图原样、零图形面、零失败卡
     await expect(pane.locator('.vv-html-content .vv-code')).toBeVisible();
