@@ -363,3 +363,300 @@ test.describe('b-md-export 导出字体组合（EXP-COMB-01）', () => {
     expect(srcdoc).not.toContain('meta-export-btn');
   });
 });
+
+/**
+ * EXP-COMB-02..05 导出组合子态（2026-12-23 残余收口 Task 14，M-C7/M-C8 补锚）：
+ * 主干（EXP-COMB-01：字体变量 + 字号 + @page A4 + 无交互壳）之外的四个组合子态——
+ * 已放行外链图导出策略（M-C7）、搜索高亮态、图表源码视图态、打印不可用降级（M-C8）。
+ * 与主干分工：本 describe 只锚「导出克隆文档对运行态的组合保真/策略分流」，不复测
+ * 主干已锁的自包含性与壳剥离全断言面（probe 只取本条判据所需字段）。
+ */
+test.describe('b-md-export 导出组合子态（EXP-COMB-02..05，M-C7/M-C8）', () => {
+  /** 打印 srcdoc 探针（「导出 PDF」用例同款：MutationObserver 创建即记录，免 remove 时序） */
+  function addPrintProbe(page: Page): void {
+    void page.addInitScript(() => {
+      const w = window as unknown as { __vvPrintFrames?: Array<{ srcdoc: string; removed: boolean }> };
+      w.__vvPrintFrames = [];
+      new MutationObserver((muts) => {
+        for (const m of muts) {
+          for (const n of Array.from(m.addedNodes)) {
+            if (!(n instanceof HTMLIFrameElement) || !n.hasAttribute('srcdoc')) continue;
+            const rec = { srcdoc: n.getAttribute('srcdoc') ?? '', removed: false };
+            w.__vvPrintFrames!.push(rec);
+            const timer = setInterval(() => {
+              if (!n.isConnected) {
+                rec.removed = true;
+                clearInterval(timer);
+              }
+            }, 25);
+            setTimeout(() => clearInterval(timer), 60_000);
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+  }
+
+  /** srcdoc 探针读取（removed 计数 ≥ n 等待 onload 已跑 = print 已尝试） */
+  async function waitPrintRemoved(page: Page, n: number): Promise<void> {
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () =>
+              (window as unknown as { __vvPrintFrames: Array<{ removed: boolean }> }).__vvPrintFrames.filter(
+                (f) => f.removed
+              ).length,
+            n
+          ),
+        { timeout: 30_000 }
+      )
+      .toBeGreaterThanOrEqual(n);
+  }
+
+  // ── EXP-COMB-02（M-C7 已放行外链图导出策略）─────────────────────────────
+  // 策略面（markdownExport.ts resolveExportImage）：外域 http(s) 返回 null 不强拉
+  //（CORS 不可控）→ collectExportHtml 的 inlineImages 对 null 保留原 URL。故「已放行
+  // 外链图」导出的契约 = 原外链 URL 原样保留（不 data URI 化、不剥除），且产品装配
+  // 阶段对该 URL **零 fetch 强拉**（与本地图 blob→data URI 内联形成策略分流判据）。
+  // 「零强拉」按请求形态判（fetch/xhr ≠ image 元素加载）：导出克隆 img 换属主文档
+  // 的重载与 PDF srcdoc 文档加载外链 img 均为 image 形态（判据依据见用例内注）。
+  test.describe('EXP-COMB-02 已放行外链图导出策略（M-C7）', () => {
+    // 外域 mock 经 page.route 下发：阻断 SW 防 SW fetch 绕过 route 触发真实 DNS（域惯例）
+    test.use({ serviceWorkers: 'block' });
+
+    test('已放行外链图导出：HTML 与 PDF srcdoc 均保留原外链 URL（不内联不剥除），导出装配零追加请求', async ({
+      page
+    }) => {
+      test.setTimeout(120_000);
+      // mediaHits 全量计数（含 img 元素加载）；mediaFetches 只计**非 image 形态**
+      //（fetch/xhr 等）——产品装配面（resolveExportImage）是 fetch 通道，img 元素
+      // 加载不是。img 加载的噪声源有两处且不可从断言面排除：① 导出克隆 DOMParser
+      // 文档的 img 节点换属主文档触发 Chromium 的 update-the-image-data 重载
+      //（browser 行为，非产品代码）；② PDF srcdoc iframe 的真实文档加载外链 img
+      //（打印预览面语义）。故「产品零强拉」判据只认 fetch 形态。
+      let mediaHits = 0;
+      let mediaFetches = 0;
+      await page.route('https://media.mock/**', (route) => {
+        mediaHits += 1;
+        if (route.request().resourceType() !== 'image') mediaFetches += 1;
+        return route.fulfill({
+          status: 200,
+          headers: { 'content-type': 'image/png', 'access-control-allow-origin': '*' },
+          body: Buffer.from(PIXEL_PNG_B64, 'base64')
+        });
+      });
+      addPrintProbe(page);
+
+      const DOC = [
+        '# 已放行外链图导出策略',
+        '',
+        '![本地图](./local-comb02.png)',
+        '',
+        '![已放行外链图](https://media.mock/allowed-comb02.png)',
+        ''
+      ].join('\n');
+      await injectDir(page, [
+        { name: 'comb02.md', content: DOC },
+        { name: 'local-comb02.png', type: 'image/png', b64: PIXEL_PNG_B64, content: '' }
+      ]);
+      await openTreeFile(page, 'comb02.md');
+      const md = page.locator('.vv-markdown');
+      await expect(md).toBeVisible({ timeout: 20_000 });
+
+      // manual 档先放行外链图（「已放行」前提；本地图 blob 解析不受影响）
+      await expect(md.locator('img[data-vv-blocked-external]')).toHaveCount(1);
+      await md.getByRole('button', { name: '加载图片：media.mock' }).click();
+      const extImg = md.locator('img[src="https://media.mock/allowed-comb02.png"]');
+      await expect(extImg).toHaveCount(1);
+      await expect
+        .poll(async () => extImg.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 20_000 })
+        .toBeGreaterThan(0);
+      await expect(md.locator('img[src^="blob:"]')).toHaveCount(1);
+      await expect(md.locator('.md-ext-media')).toHaveCount(0);
+      expect(mediaHits).toBe(1); // 放行恰一条请求（img 元素加载，image 形态）
+
+      // ── HTML 导出：外链 URL 原样保留（策略分流判据：本地图内联 data URI、外链不内联）──
+      await openExportArea(page);
+      const download = await Promise.all([
+        page.waitForEvent('download', { timeout: 30_000 }),
+        page.locator('.meta-export-btn', { hasText: '导出 HTML' }).click()
+      ]).then(([d]) => d);
+      expect(download.suggestedFilename()).toBe('comb02.html');
+      const html = readFileSync(await download.path(), 'utf-8');
+      const probe = await page.evaluate((src) => {
+        const doc = new DOMParser().parseFromString(src, 'text/html');
+        return {
+          srcs: Array.from(doc.querySelectorAll('img')).map((i) => i.getAttribute('src') ?? ''),
+          blocked: doc.querySelectorAll('img[data-vv-blocked-external]').length,
+          shells: doc.querySelectorAll('.md-ext-media').length
+        };
+      }, html);
+      expect(probe.srcs).toEqual([
+        expect.stringMatching(/^data:image\/png;base64,/), // 本地图：blob→data URI 内联
+        'https://media.mock/allowed-comb02.png' // 外链图：原 URL 原样保留
+      ]);
+      expect(probe.blocked).toBe(0);
+      expect(probe.shells).toBe(0);
+      // 导出装配零强拉：resolveExportImage 对外域直接 null（返回 null，不经 fetch 通道）
+      expect(mediaFetches).toBe(0);
+
+      // ── PDF 打印模板：同策略（打印源=导出装配同链），外链 URL 同样保留 ──
+      await page.locator('.meta-export-btn', { hasText: '导出 PDF' }).click();
+      await waitPrintRemoved(page, 1);
+      const srcdoc = await page.evaluate(
+        () => (window as unknown as { __vvPrintFrames: Array<{ srcdoc: string }> }).__vvPrintFrames[0]!.srcdoc
+      );
+      expect(srcdoc).toContain('@page { size: A4 portrait; margin: 12mm; }');
+      expect(srcdoc).toContain('src="https://media.mock/allowed-comb02.png"');
+      expect(srcdoc).toContain('data:image/png;base64,');
+      expect(mediaFetches).toBe(0); // PDF 装配同链同策略（零强拉）
+    });
+  });
+
+  // ── EXP-COMB-03（M-C8 搜索高亮态导出）───────────────────────────────────
+  // getExportDocument 克隆的是挂载后 DOM——搜索 mark（mark.vv-search-hit / active
+  // 变体）是 DOM 的一部分且不在剥离清单（STRIP_SELECTORS 无 mark），导出快照按当
+  // 前高亮态保真。Esc/清空会还原包裹（domSearch.restore），故导出必须在高亮态在场
+  // 时点击（本条即锚「高亮态在场 → 产物携带同态」的现状契约）。
+  test('EXP-COMB-03 导出 × 搜索高亮态：HTML 产物携带 mark.vv-search-hit 与 active 变体（与实时 DOM 同态）', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    await openSampler(page);
+    await openExportArea(page);
+
+    // 文件内搜索（FSEARCH 通道：/ 开面板 → 输词 → Enter 步进置 active）
+    await page.keyboard.press('/');
+    await expect(page.locator('.vv-search-panel')).toBeVisible();
+    await page.keyboard.insertText('质能方程');
+    await expect(page.locator('.vv-search-count')).toHaveText('1/1', { timeout: 10_000 });
+    await expect(page.locator('.vv-markdown mark.vv-search-hit')).toHaveCount(1);
+    await page.keyboard.press('Enter'); // gotoMatch(0)：active 变体上屏
+    await expect(page.locator('.vv-markdown mark.vv-search-hit-active')).toHaveCount(1);
+
+    // 高亮态在场时导出：产物携带同态（计数与实时 DOM 一致）
+    const live = await page.evaluate(() => ({
+      hits: document.querySelectorAll('.vv-markdown mark.vv-search-hit').length,
+      active: document.querySelectorAll('.vv-markdown mark.vv-search-hit-active').length
+    }));
+    const download = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      page.locator('.meta-export-btn', { hasText: '导出 HTML' }).click()
+    ]).then(([d]) => d);
+    const html = readFileSync(await download.path(), 'utf-8');
+    const probe = await page.evaluate((src) => {
+      const doc = new DOMParser().parseFromString(src, 'text/html');
+      return {
+        hits: doc.querySelectorAll('mark.vv-search-hit').length,
+        active: doc.querySelectorAll('mark.vv-search-hit-active').length,
+        hitText: doc.querySelector('mark.vv-search-hit')?.textContent ?? ''
+      };
+    }, html);
+    expect(probe.hits).toBe(live.hits);
+    expect(probe.hits).toBeGreaterThan(0);
+    expect(probe.active).toBe(live.active);
+    expect(probe.active).toBe(1);
+    expect(probe.hitText).toBe('质能方程');
+    // 面板仍开（导出点击不关面板、不清高亮——Esc 才还原），产物标题不受影响
+    await expect(page.locator('.vv-search-panel')).toBeVisible();
+  });
+
+  // ── EXP-COMB-04（M-C8 图表源码视图态导出）───────────────────────────────
+  // stripInteractiveShells 对图表 wrapper 按**视图可见性**分叉：默认视图态剥源码面板
+  // （.md-diagram-source 不在产物）；源码视图态（.md-diagram-view 带 hidden）是唯一
+  // 内容 → 保留。本条两段导出对照把分叉钉死。
+  test('EXP-COMB-04 导出 × 图表源码视图态：视图态剥源码面板、源码态保留源码面板（toggle 两态均剥）', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    await openSampler(page);
+    await openExportArea(page);
+    const wrap = page.locator('.vv-markdown .md-diagram').first();
+    await expect(wrap.locator('.md-diagram-view svg')).toBeVisible({ timeout: 30_000 });
+
+    // ① 默认视图态导出：源码面板剥净（视图可见 → 面板是切换备胎）
+    const download1 = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      page.locator('.meta-export-btn', { hasText: '导出 HTML' }).click()
+    ]).then(([d]) => d);
+    const probe1 = await page.evaluate((src) => {
+      const doc = new DOMParser().parseFromString(src, 'text/html');
+      return {
+        source: doc.querySelectorAll('.md-diagram-source').length,
+        view: doc.querySelectorAll('.md-diagram-view').length,
+        toggle: doc.querySelectorAll('.md-diagram-toggle').length
+      };
+    }, readFileSync(await download1.path(), 'utf-8'));
+    expect(probe1.source).toBe(0);
+    expect(probe1.view).toBe(1);
+    expect(probe1.toggle).toBe(0); // 交互壳剥净（STRIP_SELECTORS 主干判据的对照面）
+
+    // ② 切源码视图（toggle → view hidden、source 可见）再导出：源码面板保留。
+    // toggle 前先收右抽屉（窄视口抽屉开着时内容区被遮罩盖住，toggle 点击必超时）；
+    // 导出前再拉出抽屉（窄视口下导出钮在抽屉内，offscreen 不可点）。
+    await ensureRightDrawer(page, false);
+    await wrap.locator('.md-diagram-toggle').click();
+    await expect(wrap.locator('.md-diagram-source')).toBeVisible();
+    await expect(wrap.locator('.md-diagram-view')).toBeHidden();
+    const liveSource = await wrap.locator('.md-diagram-source code').textContent();
+    await ensureRightDrawer(page, true);
+    await expect(page.locator('.meta-export-btn', { hasText: '导出 HTML' })).toBeVisible();
+    const download2 = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      page.locator('.meta-export-btn', { hasText: '导出 HTML' }).click()
+    ]).then(([d]) => d);
+    const probe2 = await page.evaluate((src) => {
+      const doc = new DOMParser().parseFromString(src, 'text/html');
+      return {
+        source: doc.querySelectorAll('.md-diagram-source').length,
+        sourceText: doc.querySelector('.md-diagram-source code')?.textContent ?? '',
+        view: doc.querySelectorAll('.md-diagram-view').length,
+        toggle: doc.querySelectorAll('.md-diagram-toggle').length
+      };
+    }, readFileSync(await download2.path(), 'utf-8'));
+    expect(probe2.source).toBe(1);
+    expect(probe2.sourceText).toBe(liveSource); // 快照保真（源码文本逐字一致）
+    expect(probe2.view).toBe(1); // 隐藏视图一并保留（hidden 形态在产物中维持）
+    expect(probe2.toggle).toBe(0);
+  });
+
+  // ── EXP-COMB-05（M-C8 打印不可用降级）───────────────────────────────────
+  // printDocument 的降级通道（printAvailable 特性检测 → catch → onUnavailable 通知，
+  // 不静默）：headless 环境 print 恒可用、降级分支黑盒不可达 → addInitScript 把
+  // srcdoc iframe 的 contentWindow 读面置 null（仅本用例页面作用域；hasAttribute
+  // ('srcdoc') 条件收窄，产品其他 iframe 面不受影响），printAvailable(null) 命中
+  // 「print 非函数」→ 降级通知。断言：srcdoc 探针记录到装配成品（降级发生在真实
+  // 打印链路上）+ 通知文案上屏（i18n viewer.export.printUnavailable）。
+  test('EXP-COMB-05 导出 × 打印不可用降级：print 特性缺失走 onUnavailable 通知（不静默），srcdoc 成品已装配', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    addPrintProbe(page);
+    // 仅 srcdoc iframe 的 contentWindow 读面置 null（printAvailable 探测点）；
+    // 其他 iframe（本用例无）走原 getter 不受影响
+    await page.addInitScript(() => {
+      const desc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
+      Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+        configurable: true,
+        get(this: HTMLIFrameElement) {
+          if (this.hasAttribute('srcdoc')) return null;
+          return desc ? desc.get!.call(this) : null;
+        }
+      });
+    });
+    await openSampler(page);
+    await openExportArea(page);
+    await page.locator('.meta-export-btn', { hasText: '导出 PDF' }).click();
+    // 降级通知上屏（printStarted 先行、onload 后 onUnavailable 覆写为终态文案）
+    await expect(page.locator('.meta-export-notice')).toContainText('无法唤起打印', { timeout: 30_000 });
+    // 降级发生在真实装配链上：srcdoc 探针记录到成品且生命周期走完（onload→finally remove）
+    await waitPrintRemoved(page, 1);
+    const srcdoc = await page.evaluate(
+      () => (window as unknown as { __vvPrintFrames: Array<{ srcdoc: string }> }).__vvPrintFrames[0]!.srcdoc
+    );
+    expect(srcdoc).toContain('@page { size: A4 portrait; margin: 12mm; }');
+    expect(srcdoc).toContain('data:font/woff2;base64,');
+    // 不静默的第二判据：printStarted 文案被终态覆写（同一 notice 元素不再含「已唤起」）
+    await expect(page.locator('.meta-export-notice')).not.toContainText('已唤起系统打印');
+  });
+});
