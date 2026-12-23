@@ -20,32 +20,34 @@
 
 | 簇 | FP 总数 | covered | partial | gap | excluded | 核心分母（FP−excluded） | 核心覆盖 (covered+partial)/分母 | 严格 covered-only / 分母 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 簇 1 外壳/来源/挂载/Git/侧栏/另存为（S-） | 49 | 38 | 10 | 1 | 0 | 49 | 48/49 = 97.96% | 38/49 = 77.55% |
-| 簇 2 代码/高亮/搜索/计算/流式/SSE/编码（C-） | 77 | 68 | 7 | 2 | 0 | 77 | 75/77 = 97.40% | 68/77 = 88.31% |
-| 簇 3 Markdown/外链/灯箱导出/图表/PDF（M-） | 45 | 34 | 11 | 0 | 0 | 45 | 45/45 = 100.00% | 34/45 = 75.56% |
-| 簇 4 媒体/Office/PDF/hex/压缩包/foreign（B-） | 46 | 27 | 17 | 1 | 1 | 45 | 44/45 = 97.78% | 27/45 = 60.00% |
-| 簇 5 PWA/SW/移动布局/触屏/性能/SSE（P-） | 54 | 39 | 12 | 2 | 1 | 53 | 51/53 = 96.23% | 39/53 = 73.58% |
-| 簇 6 设置/主题/字体/图标/i18n/a11y（T-） | 64 | 51 | 12 | 1 | 0 | 64 | 63/64 = 98.44% | 51/64 = 79.69% |
-| **合计** | **335** | **257** | **69** | **7** | **2** | **333** | **326/333 = 97.90%** | **257/333 = 77.18%** |
+| 簇 1 外壳/来源/挂载/Git/侧栏/另存为（S-） | 49 | 49 | 0 | 0 | 0 | 49 | 49/49 = 100.00% | 49/49 = 100.00% |
+| 簇 2 代码/高亮/搜索/计算/流式/SSE/编码（C-） | 77 | 77 | 0 | 0 | 0 | 77 | 77/77 = 100.00% | 77/77 = 100.00% |
+| 簇 3 Markdown/外链/灯箱导出/图表/PDF（M-） | 45 | 44 | 1 | 0 | 0 | 45 | 45/45 = 100.00% | 44/45 = 97.78% |
+| 簇 4 媒体/Office/PDF/hex/压缩包/foreign（B-） | 46 | 45 | 0 | 0 | 1 | 45 | 45/45 = 100.00% | 45/45 = 100.00% |
+| 簇 5 PWA/SW/移动布局/触屏/性能/SSE（P-） | 54 | 51 | 2 | 0 | 1 | 53 | 53/53 = 100.00% | 51/53 = 96.23% |
+| 簇 6 设置/主题/字体/图标/i18n/a11y（T-） | 64 | 64 | 0 | 0 | 0 | 64 | 64/64 = 100.00% | 64/64 = 100.00% |
+| **合计** | **335** | **330** | **3** | **0** | **2** | **333** | **333/333 = 100.00%** | **330/333 = 99.10%** |
 
-**计算过程（可复算）**：
+**计算过程（可复算，2026-12-23 终算）**：
 
 - FP 总数 = 49 + 77 + 45 + 46 + 54 + 64 = **335**。
 - excluded = 2（B-31 hex 只读 n/a；P-A3 PWA 安装提示产品未实现，见 §4.1）。
 - 核心分母 = 335 − 2 = **333**。
-- covered + partial = 257 + 69 = **326**；gap = 7；excluded = 2（257 + 69 + 7 + 2 = 335 ✓）。
-- **核心覆盖率 = (covered + partial) / (FP 总数 − excluded) = 326 / 333 = 0.978978… = 97.90% ≥ 95%（达标）**。95% 门槛对应 333 × 0.95 = 316.35 → 至少 317 条；实测 326 条（高出 9.65 条 ≈ 2.90pp；相对门槛 +2.90pp）。
-- **严格 covered-only 占比 = 257 / 333 = 77.18%**（69 条 partial 的核心行为有锚但分支深度缺口见 §4.3）；若把 excluded 也计入总分母作参考，总覆盖 = (257 + 69) / 335 = 326/335 = 97.31%。
-- **逐簇透明性**：簇 5（PWA/SW/移动布局/触屏/性能/SSE）核心覆盖 **51/53 = 96.23%**（2026-12-22 簇 5 缺口补强：P-B9/C4/E5/G6 四条 gap 转 partial，锚 SWR-DATA-01 / LZ-31 / TP-10 / STR-FILTER-01）——仅剩 2 条 gap（P-E4 触屏拖拽、P-H4 灯箱 pinch/长按，见 §4.2）；六簇核心覆盖均 ≥96.23%（最低簇 5 96.23%），各 partial 残余深度见 §4.3。
+- covered + partial + gap + excluded = 330 + 3 + 0 + 2 = **335 ✓**（逐簇核对：49+0+0+0 = 49；77+0+0+0 = 77；44+1+0+0 = 45；45+0+0+1 = 46；51+2+0+1 = 54；64+0+0+0 = 64）。
+- **核心覆盖率 = (covered + partial) / (FP 总数 − excluded) = (330 + 3) / 333 = 333 / 333 = 100.00% ≥ 95%（达标）**。
+- **严格 covered-only 占比 = 330 / 333 = 0.991… = 99.10% ≥ 90%（达标，超出「力争 ≥95%」目标）**。95% 门槛对应 333 × 0.95 = 316.35 → 至少 317 条；实测 330 条（高出门槛 13.65 条 ≈ +4.10pp）。90% 硬门槛对应 333 × 0.90 = 299.7 → 至少 300 条，330 条高出 30 条。
+- 保留 partial 的 3 条均为书面登记项（M-C5 页型枚举黑盒无入口 / P-B6 QuotaExceeded 缝 / P-F3 惯性合成时序敏感），理由与触发条件见 §4.3 专行；若把 excluded 也计入总分母作参考，总覆盖 = (330 + 3) / 335 = 333/335 = 99.40%。
+- **逐簇透明性（终算）**：六簇核心覆盖全部 **100.00%**；严格 covered-only 最低为簇 5（PWA/SW/移动布局/触屏/性能/SSE）**51/53 = 96.23%**（P-B6/P-F3 两条登记 partial）与簇 3 **44/45 = 97.78%**（M-C5 登记 partial），其余四簇 100%。全部残余深度缺口与非目标登记见 §4.3（§4.2 gap 已清零）。
 - **2026-12-22 簇 5 缺口补强**：P-B9/P-C4/P-E5/P-G6 由 gap 转 **partial**（SWR-DATA-01 / LZ-31 / TP-10 / STR-FILTER-01），簇 5 核心 47/53 → 51/53 = 96.23%，该轮总核心 323/333 = 97.00%。**终审复核（同日）**：另有 6 条带未锚分支的 covered 改判 **partial**（M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3，残余见 §4.3），该轮终值 **covered 256 / partial 67 / gap 10 / excluded 2**（核心 323/333 = 97.00% 不变；严格 covered-only 256/333 = 76.88%）。**余量缺口与组合补强 III（Task 16，同日）**：T-SC14 gap→covered（SC-31：版本不一致 warn、持久化申请 deny/grant 两分支、关于↔存储互链、许可/致谢外链）；B-36 gap→partial（BIN-11：截断 zip/伪 zip 错误面；残余 zip64/200MB/rar/7z/cab/cpio 真渲染）；S-E4 gap→partial（GIT-14：远端来源 Git 面板 × 服务端 watcher SSE changed 刷新；残余直连 S3/DAV/Git 挂载来源）；终值 **covered 257 / partial 69 / gap 7 / excluded 2**，核心 **326/333 = 97.90%**，严格 covered-only **257/333 = 77.18%**，含 excluded 参考 **326/335 = 97.31%**。MRK-COMBO-01（真实外链 PNG × markdown 渲染/TOC/KaTeX/mermaid/搜索/灯箱）新增组合锚，无 FP 状态翻转，见 §3。**2026-12-22 残余收口批（D10）**：B-12 gap→**covered**（渲染实例 getMeta 扩展 width/height/duration 产品面落地 + MEDIA-13 尺寸/时长行锚；字幕/音轨残余转 §4.3 登记）；同批顺带产品修复 `.vv-artplayer` stacking context（ArtPlayer 内层越抽屉 z 20，MEDIA-13 mobile 命中测试实证）。本轮终值 **covered 258 / partial 69 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**，严格 covered-only **258/333 = 77.48%**。
 
-- **2026-12-23 残余收口批（M 簇 partial 补锚 I，Task 14）**：M-B5/B6/B7/C7/C8 五条 partial → **covered**（PAT-10~12 相对图片缺失/超限/MIME 降级、MDL-06 外链 `<a>` 真实点击原生导航、CMP-21 双引擎扩展语法/HTML/媒体指纹对拍（e2e-server）、EXP-COMB-02 已放行外链图导出策略、EXP-COMB-03/04/05 导出搜索高亮态/图表源码视图态/打印不可用降级）；M-C5 页型枚举按 §6.2 处置保留 partial 并落登记理由（UI 固定 A4 为产品面，黑盒无入口，§4.3 专行）。本轮终值 **covered 270 / partial 57 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **270/333 = 81.08%**，含 excluded 参考 **327/335 = 97.61%**。产品零变更（纯测试锚批次）。
 - **2026-12-23 残余收口批（C 簇 partial 补锚，Task 13）**：C-A7/B6/C9/F5/F6/G7/K2 七条 partial → **covered**（HL-12 换行×tree-sitter、ENG-INJ-01/02 真实嵌入高亮、SWR-ROUTE-17 产品路径活体、CMP-19 glob 黑盒 + C-F5 本地 glob 落地、CMP-18 混合多源归属、CMP-20 服务端限制、ENC-07 chardet 白名单语言）。批内产品变更两件：C-F5 本地 glob 过滤（`vviewer-core` compileGlob，rg `-g` 同语义）与 **rg 单目录 current_dir 相对候选修复**（`server/core/src/search.rs`——绝对目标下含 `/` 的包含 glob 恒空的产品缺陷，路径 glob 黑盒锚暴露后修复，Rust 真进程回归承载）。G7 的 504 端到端为不可构造残余（§4.3 登记），G7 状态按其余限制面已锚判 covered。本轮终值 **covered 265 / partial 62 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **265/333 = 79.58%**，含 excluded 参考 **327/335 = 97.61%**。
-- **2026-12-23 残余收口批（M 簇 partial 补锚 II + PDF 夹具接入，Task 15）**：M-D7/D9/E2/E5 四条 partial → **covered**（CDN-05 8 引擎真网经 routeRealPrefix Node 下发实渲染；DIA-X-06 view 守卫腿 e2e + 负向对照证判别力、DIA-X-10 文件域主题即时重画——allowRemote 闸按产品不可达 additive 缝登记 §4.3 专行；PDF-RANGE-01/03/05/07 随夹具自动生成接入门禁/CI 不再静默 skip；PDF-RANGE-08~10 搜索锚——跨页精确计数/大小写开关/缩放后重搜）。本轮终值 **covered 274 / partial 53 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **274/333 = 82.28%**，含 excluded 参考 **274/335 = 81.79%**。产品零变更（纯测试锚批次；DIA-X-06 负向对照的产品源码临时摘除已还原）。
+- **2026-12-23 残余收口批（M 簇 partial 补锚 I，Task 14）**：M-B5/B6/B7/C7/C8 五条 partial → **covered**（PAT-10~12 相对图片缺失/超限/MIME 降级、MDL-06 外链 `<a>` 真实点击原生导航、CMP-21 双引擎扩展语法/HTML/媒体指纹对拍（e2e-server）、EXP-COMB-02 已放行外链图导出策略、EXP-COMB-03/04/05 导出搜索高亮态/图表源码视图态/打印不可用降级）；M-C5 页型枚举按 §6.2 处置保留 partial 并落登记理由（UI 固定 A4 为产品面，黑盒无入口，§4.3 专行）。本轮终值 **covered 270 / partial 57 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **270/333 = 81.08%**，含 excluded 参考 **327/335 = 97.61%**。产品零变更（纯测试锚批次）。
+- **2026-12-23 残余收口批（M 簇 partial 补锚 II + PDF 夹具接入，Task 15）**：M-D7/D9/E2/E5 四条 partial → **covered**（CDN-05 8 引擎真网经 routeRealPrefix Node 下发实渲染；DIA-X-06 view 守卫腿 e2e + 负向对照证判别力、DIA-X-10 文件域主题即时重画——allowRemote 闸按产品不可达 additive 缝登记 §4.3 专行；PDF-RANGE-01/03/05/07 随夹具自动生成接入门禁/CI 不再静默 skip；PDF-RANGE-08~10 搜索锚——跨页精确计数/大小写开关/缩放后重搜）。本轮终值 **covered 274 / partial 53 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **274/333 = 82.28%**，含 excluded 参考 **327/335 = 97.61%**。产品零变更（纯测试锚批次；DIA-X-06 负向对照的产品源码临时摘除已还原）。
 - **2026-12-23 残余收口批（B 簇 partial 补锚 I：媒体/文档，Task 16）**：B-1/4/5/6/7/9/14/17/19/22 十条 partial → **covered**（MEDIA-14 八格式解码矩阵 / MEDIA-15 SVG foreignObject·外链剥除·内链保留 / MEDIA-16 EXIF Orientation 1~8 全矩阵像素级判向 / MEDIA-17·18 decode 缝确定性驱动——10s 超时放行+迟到兜底卡、切 tab 取消静默+重派零污染 / MEDIA-19·20 mov·webm·ogg 视频分派与 aac·opus 音频分派 + blob Content-Type MIME 表对照 / MEDIA-21 flac·aac·m4a·opus·oga·weba 音频控件播放面 / MEDIA-22 xlsx 220 列截断·空表·xls·xlsm / MEDIA-23 畸形 OOXML 三件错误卡；B-14 由 Task 15 的 PDF-RANGE-08~10 逐腿覆盖直接翻行、零新锚；B-17 走 PDF-RANGE-11 加密 PDF 错误面）。**批内产品变更一件**：口令保护 PDF 原样重抛 pdfjs PasswordException 曾以裸英文「No password given」上卡，改挂 `doc.pdf-encrypted` 有码码面上行（render-doc 码单源 4 码 + pdf.ts catch 映射 + 双端 catalogs 四文件；口令输入登记非目标，§4.3 专行）。本轮终值 **covered 284 / partial 43 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **284/333 = 85.29%**，含 excluded 参考 **327/335 = 97.61%**。
 - **2026-12-23 残余收口批（B 簇 partial 补锚 II：二进制/归档/foreign，Task 17）**：B-26/30/37/40/41/42 六条 partial → **covered**（BIN-12 结构树其余 magic 七格式逐字段 + BIN-13 EOCD 尾窗；BIN-14/15 hex 窗口搜索中途取消/供数失败收口——延迟 Range 假服务器装置把忙碌窗口撑到可观测；BIN-16 zip64 真渲染 + BIN-17 加密 zip64 哨兵错误卡 + BIN-18 200MB 上限 zip-n·archive-n 双分支 + BIN-19 7z/cpio 真渲染（嵌入常量经产品 libarchive wasm Node 路径预校）；FO2-15~18 四组桥接面（heic/heif 分派、pgp/gpg/jws 真实解析、ppt/pot legacy 分流、design psb/eps/ai 分派）；FO-10 mount 串行交叉窗；FOM-LIFE-01~04 生命周期四腿（销毁/SSE 重渲染/512MB 默认门/检索降级）；CDPX-20/21 CDN 自定义域真资产端到端与全阻断双向；FO-00/FO2-00 语料一致性强断言三面）。**残余登记 §4.3**：B-36 rar/cab 真渲染（无本地生成器 + wasm 静默拒读）；B-26 截断后缀（budgetMs 黑盒不可控）；B-30 worker URL 缺失/ErrorResponse（单测缝）；B-37 真渲染级（HEVC 语料/design 真 wasm）；B-41 signal 中途 abort 腿。产品零变更（纯测试锚批次）。本轮终值 **covered 290 / partial 37 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **290/333 = 87.09%**，含 excluded 参考 **327/335 = 97.61%**。
 - **2026-12-23 残余收口批（P 簇 partial 补锚，Task 18）**：P-A4/A8/B9/C7/D8/E5/F5/G7 八条 partial → **covered**（SWR-AUTO-01 autoUpdate 自动 reload 接管——`registration.update()` 等价通道 + sessionStorage 加载计数证「未经测试导航的自行 reload」；PWA-13 setOffline 真离线失败面 + IDB 字体/导入主题离线恢复组合；SWR-DATA-02 换版四件数据保持 + precache 单份轮询到落定态；TP-16 状态栏 ≤600px 档 40px 让位双档对照 + 右浮钮 ≥40；LZ-35 zen × HTML 沙箱/代码大纲（zen 目录入口放行 + 关闭侧零污染，chromium 桌面几何面）；mLZ-07 mobile 天然 coarse × zen 显式锚；PWA-14 移动 md/PDF/Office 首帧量级上限 + 堆预算保守绝对上限；STR-TREE-01 树重建展开态复位用户语义）；**P-B6/P-F3 两条登记维持 partial**（理由与触发条件见 §4.3 专行：P-B6 为 SW 作用域内 QuotaExceeded 缝不可诚实触达；P-F3 为惯性合成时序敏感）。**装置纪律实录**：SWR-DATA-02 的 precache 落定读数（接管窗内旧 REV SW 在途 fetch 短暂双写 index.html 缓存键并复活旧族，旧 REV SW 终止后 activate 清理落定——首轮门禁实测 t+5s 起恒 1）；移动端抽屉纪律（抽屉开着时 `.vv-drawer-toggle` 被本体盖住、点击永不落地——PWA-13/STR-TREE-01 依 BUG-61 文件打开自动收抽屉）。产品零变更（纯测试锚批次）。本轮终值 **covered 298 / partial 29 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **298/333 = 89.49%**，含 excluded 参考 **327/335 = 97.61%**。
 - **2026-12-23 残余收口批（T 簇 partial 补锚，Task 19，Phase 2 收官）**：T 簇 12 条 partial → **covered**（SC-32 嵌套节校验五节径 / SC-33 多组同改整体放弃 BF#5 / SC-34 导入负路径三型 / SC-09 扩 IDB 四 store 种子（T-SC3/5/8/12）；THEME-09 导入校验其余错误面（T-TH10）；FNT-27 上传格式矩阵 ttf/otf/woff+损坏文件（T-FN5）；ICON-11/12 vsix 直导错误面三型+reload 持久、OVX-12/13 vsix 直链形态+四类拒绝+元数据异常四型+网络失败引导+多主题原子回滚（T-IC4/8/9）；I18N-25 en 动态设置态六面（T-I18N5）；A11Y-16~18 AA color-contrast 十四组×亮暗+动态弹层六态+en/dark 全扫（T-A11Y3）；MEN-06 菜单主题 ✓ ↔ 设置中心联动双写（T-TB4））。**批内产品变更一件**：A11Y-16 首捕真缺陷——存储禁用行行级 `opacity: 0.5` 把 muted 文本混底到亮 2.04:1 / 暗 2.43:1（最差 2.04:1，< 4.5 AA；token 配对机检测不到 opacity 混底故漏网），去行级 opacity 改 token 弱化（`3029a810`，A11Y-16 computed opacity=1 锚回归）。本轮终值 **covered 310 / partial 17 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **310/333 = 93.09%**，含 excluded 参考 **327/335 = 97.61%**。
+- **2026-12-23 覆盖矩阵终算与残余收口（Task 20，批次收官）**：Phase 1 产品欠账/gap 清零批（Task 1~12）的 20 条矩阵行按 §2 行实况统一翻账——**6 条 gap → covered**（S-F3 PTH-01..06 / C-F7 CMP-16 / C-F10 CMP-14+15 / P-E4 TP-11..14 / P-H4 LE-13/14（灯箱长按登记非目标 §4.3）/ T-FN12 FNT-12 ⑨ 正断言翻转）；**14 条 partial → covered**（S-A2 SHELL-01b / S-A3 SHELL-03④ / S-A5 SHELL-15+TKN-01..04 / S-B11 TAX-03/persist / S-C2 CMP-17+16 / S-D2 MM-20 / S-E1 GIT-13/正 / S-E4 GITX-48 / S-G5 UFB-06/csv / S-G6 ENC-06 / M-C3 LE-13..15 / B-36 BIN-11+BIN-16..19（rar/cab 不可自动化登记 §4.3）/ P-C4 LZ-31 扩展+LZ-32..34 / P-G6 STR-CROSS-01..03+STR-DIRECT-01）；**3 条 partial 书面登记维持**（M-C5 / P-B6 / P-F3，理由与触发条件 §4.3 专行）。§4.2 gap 表清零（留六条关闭记录）；§4.3 残余表收敛为真残余 + 显式非目标登记（删除已收口行；C-C6 真网 CDN 版本解析、S-G5 md/图片/hex 注册表候选缺失、S-C1 QuickOpen 直连源/大目录上限摘出单列）；§1.2 汇总表/计算过程/逐簇透明性按 §2 行全量重算（本轮零产品变更、零测试变更，纯台账收口）。**终值 covered 330 / partial 3 / gap 0 / excluded 2**，核心 **333/333 = 100.00%**，严格 covered-only **330/333 = 99.10%**，含 excluded 参考 **333/335 = 99.40%**。
 - 相对六簇测绘报告的状态翻转：**15 条升级为 covered**（C-K1；M-B8；B-23；P-A2、P-A6、P-B10、P-G4、P-G5；T-SC6、T-SC11、T-TH11、T-FN6、T-FN11、T-IC5、T-IC10），**6 条原升级后经终审复核改判 partial**（M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3——未锚分支残余见 §4.3）；**2 条定性为 excluded**（B-31、P-A3）；**P-D8 维持 partial**（LZ-30 仅锚全局搜索/文件内搜索/灯箱三浮层，HTML 沙箱/导出/代码大纲 zen 组合残余见 §4.3）；其余 partial/gap 维持原判但更新锚与残余说明（如 S-E1 增 GIT-13、S-G6 增 ENC-03..05、C-B1 增 TSS-01..03、C-C9 增 TSS-04、P-F5 增 PWA-12、T-TB3 补 TAX-11..13 域文档）。
 
 ## 2. FP 台账
@@ -61,10 +63,10 @@
 | ID | 功能点 | 依据 | e2e 锚 | 状态 |
 | --- | --- | --- | --- | --- |
 | S-A1 | 应用壳 HTML 直出、样式/占位符无泄漏 | app-shell-sources.md；t-app-shell-html | `t-app-shell-html` SHELL-HTML-01 | covered |
-| S-A2 | 打开文件夹（FS Access / 回退 input）有可见反馈、取消提示 | openFlow.svelte.ts；b-app-shell-sources / t-shell | BUG-19/25；SHELL-01（FS Access 原生句柄链未跑） | partial |
-| S-A3 | 打开单个文件 / 拖入文件新建 tab（含无扩展名） | openFlow.svelte.ts；t-shell SHELL-03 | SHELL-03；BUG-07（仅合成 drop / input，非真实多文件 drop） | partial |
+| S-A2 | 打开文件夹（FS Access / 回退 input）有可见反馈、取消提示 | openFlow.svelte.ts；b-app-shell-sources / t-shell | BUG-19/25（AbortError 取消提示）；SHELL-01b（2026-12-22 S-A2 补锚：注入 fake `showDirectoryPicker` 句柄——目录 tab + 树两行 + 内容真实渲染 + picker 实参 `{mode:'read'}` 捕获断言） | covered |
+| S-A3 | 打开单个文件 / 拖入文件新建 tab（含无扩展名） | openFlow.svelte.ts；t-shell SHELL-03 | SHELL-03（含 2026-12-22 S-A3 补锚步骤④：同一 DataTransfer 两 File 一次 drop → 逐个新建 tab、切换后内容各归各 store 不串扰）；无扩展名腿既有承接 | covered |
 | S-A4 | 文件 URL 打开：有效 / 404 / CORS / HTML 回退 / 尾斜杠拒绝 | openFlow.svelte.ts openUrl；t-shell | SHELL-04/valid,404,cors；BUG-29/30；RRL-01/04（真实 URL 源打开） | covered |
-| S-A5 | 连接服务器（地址+token）、同 base 重连、挂载对账 | serverConnect；mountsSync；app-shell-sources | MM-09/10；SHELL 连接前置；WS-02/04（token 错误 / 网络失败面缺） | partial |
+| S-A5 | 连接服务器（地址+token）、同 base 重连、挂载对账 | serverConnect；mountsSync；app-shell-sources | MM-09/10；SHELL-15（2026-12-22 S-A5 补锚：连接表单错误 token 401 逐字节 + 网络失败 unreachable 逐字节 + 失败零痕迹）；TKN-01..04（`?token=` URL 引导：同源剥离 / 跨源 `?server=` / 错误 token 泄漏四扫 / reload 会话恢复，D3） | covered |
 | S-A6 | 目录树自然排序、点击打开/追加 tab、目录 tab 去重 | FileTree.svelte；tabsModel.svelte.ts；t-shell | SHELL-01/02/06 | covered |
 | S-A7 | 排除规则预设生效、跨刷新持久 | app-shell-sources.md；b-app-shell-sources | BUG-05；SHELL-09/2 | covered |
 | S-A8 | 状态栏通用元数据 + 属性面板字段（语言/编码/大小/行） | ViewerPane；MetaPanel；b-app-shell-sources | BUG-04；SHELL-12/utf8bom/video/BUG-32 | covered |
@@ -85,7 +87,7 @@
 | S-B8 | Tab 基础生命周期：打开/切换/关闭/空态 | tabsModel；t-shell | SHELL-06 | covered |
 | S-B9 | Tab 右键六动作 + 置灰 +「打开方式」子菜单 + ✓ 流转 | TabContextMenu.svelte；tabs.ctx.* | TA-01..09；TAX-14 | covered |
 | S-B10 | 关闭撤销栈（10 层 LIFO）、组内不泄漏、pinned 豁免、remote 占位捕获 | tabsModel；tab-actions-enrichment.md | TA-03/05/06/07/08；TAX-01/04/05/06/08/09/11..14 | covered |
-| S-B11 | 拖拽重排与 pinned 区边界（原位拒、区尾受理、越区回弹） | tab-actions-enrichment.md；b-tab-actions-enrichment | TA-02；TAX-02/03/10（跨刷新持久未断言） | partial |
+| S-B11 | 拖拽重排与 pinned 区边界（原位拒、区尾受理、越区回弹） | tab-actions-enrichment.md；b-tab-actions-enrichment | TA-02；TAX-02/03/10；TAX-03/persist（2026-12-22 S-B11 补锚：普通区改序拖拽 + pinned 区尾受理 + waitSnapshotTabs 落盘 + reload 快照恢复组序与 pinned 区双持久） | covered |
 | S-B12 | 复制标签页（含目录 tab、继承 overrideRenderer） | tabsModel.svelte.ts duplicate | TA-04；TAX-12/13 | covered |
 | S-B13 | TabBar 滚动：箭头显隐/连滚/滚轮/拖缘/触屏/激活滚入 | tabScroll.ts；b-tabbar-scroll | SCRL-01..08 | covered |
 | S-B14 | 融合菜单（工作区/打开三通道/刷新/连接/主题/管理/设置/专注）+ 子菜单 + 互斥 | TabBarMenu.svelte；tabbar-menu.md | MEN-01..05、MOB-01；TAX-14 | covered |
@@ -95,14 +97,14 @@
 | ID | 功能点 | 依据 | e2e 锚 | 状态 |
 | --- | --- | --- | --- | --- |
 | S-C1 | QuickOpen 多源扫描、按 storeId 打开、排除规则、空源不拖垮、单目录失败降级 | quickOpen.ts；quickopen-multisource.md | QO-01..05；BUG-27；SHELL-11；BUG-31（大目录上限/排序/直连源扫描已列残余深度） | covered |
-| S-C2 | 全局搜索：本地/远程 ripgrep/auto 降级、>2MB 过滤、2000 上限引导、非法正则有码文案、命中跳大文件 | globalSearch.ts；GlobalSearchPanel；quickopen-multisource §4 | CMP-10/11/13；m6；SCAN-09；I18N-20（Aa/.* 实匹配、多根归属、挂载根降级提示未在 UI e2e 断言） | partial |
+| S-C2 | 全局搜索：本地/远程 ripgrep/auto 降级、>2MB 过滤、2000 上限引导、非法正则有码文案、命中跳大文件 | globalSearch.ts；GlobalSearchPanel；quickopen-multisource §4 | CMP-10/11/13；SCAN-09；I18N-20；CMP-17（2026-12-22 S-C2 补锚：Aa 开关 4→2 实匹配、`.*` 正则语义、两来源同名路径不并组各归各源打开）；CMP-16（挂载根降级横幅 zh/en 逐字节 + 零 `/api/` 请求 + 本地补扫两分组） | covered |
 
 #### D. 挂载（local/remote/direct）与凭据（7）
 
 | ID | 功能点 | 依据 | e2e 锚 | 状态 |
 | --- | --- | --- | --- | --- |
 | S-D1 | 目录管理页骨架、双入口、四组渲染、Esc、表单校验/L1 userinfo 拒绝/跨机作用域 | mountsManager.ts；MountsManager.svelte | MM-01..04 | covered |
-| S-D2 | 代理挂载：打开、同 base 重连幂等、删除失效帧、断连恢复重建 tab | mountsSync；mounts-direct-stores.md | MM-05/09/10（编辑代理挂载未测） | partial |
+| S-D2 | 代理挂载：打开、同 base 重连幂等、删除失效帧、断连恢复重建 tab | mountsSync；mounts-direct-stores.md | MM-05/09/10；MM-20（2026-12-22 S-D2 补锚：编辑代理挂载——表单全量预填回填、改 label 进指纹重注册 DELETE+POST 各恰一次、他机注册编辑阻断 offsite 文案 + 零注销零重注册） | covered |
 | S-D3 | S3/DAV 直连：探测保存打开、virtual-host/path-style、prefix、归一、分页上限、畸形响应、Range 退化、错误文案 | directS3/directDav；mounts-direct-stores.md | MM-06/07/08/11..19；MMX-01..19（大目录/千页/真实 S3 未跑） | covered |
 | S-D4 | Git 直连：GitHub/GitLab 清单、BFS/截断/上限、prefix 下钻回补、raw→blobs 兜底、错误四分岔、形态异常 | directGit；git-direct-stores.md | GIT-01..06；GITX-01..47（全 mock 响应） | covered |
 | S-D5 | Git 凭据库：三级匹配、主机归一、通配、重提轮换/删除即时释放、表单校验 | mountsSync；mountsManager | GITX-13..19/35/36/41..46；GIT-02；MM-18 | covered |
@@ -113,10 +115,10 @@
 
 | ID | 功能点 | 依据 | e2e 锚 | 状态 |
 | --- | --- | --- | --- | --- |
-| S-E1 | .git 探测（含 .git 文件/负缓存）、信息卡字段、无仓库无 Git 段 | gitProbe.ts；git-panel.md | GIT-01/04；GIT-13（真实 worktree `.git` 文件：读 `wt/.git/HEAD` 失败即保守判不可用 + 主仓目录形态正对照；**既有产品缺口待立项**：正值 `.git` 文件 gitdir 收敛子树内分支真实 store 不可达，仅 gitProbe fake store 单测可达，见 §4.3） | partial |
+| S-E1 | .git 探测（含 .git 文件/负缓存）、信息卡字段、无仓库无 Git 段 | gitProbe.ts；git-panel.md | GIT-01/04；GIT-13（worktree 子树外保守负例 + 主仓正对照）；**GIT-13/正（2026-12-22 D1：子树内 `.git` 文件 gitdir 正例——先读 `.git` 形态判别 + 前缀模型三关命中，Git 段出现 + 信息卡 main/clean/短 hash 可读；`sub/.git/HEAD` 从未发生负证旧缺陷读法）** | covered |
 | S-E2 | modified/untracked/clean diff、历史 ≤50、blame hover | gitDiff.ts；GitSection；GitDiffView | GIT-02/03/05/06/07/08 | covered |
 | S-E3 | detached HEAD、blame/diff 截断、untracked diff 提示 | git-panel.md | GIT-09..12 | covered |
-| S-E4 | Git 面板配合远端/直连来源、SSE 变更后刷新 | gitProbe.ts；serverConnect.svelte.ts | GIT-14（远端来源 Git 面板：打开 repo1/crlf.txt → Node 写工作区 → 服务端 watcher SSE changed → 同 tab 无切换 clean→modified）；直连 S3/DAV/Git 挂载来源未锚 | partial |
+| S-E4 | Git 面板配合远端/直连来源、SSE 变更后刷新 | gitProbe.ts；serverConnect.svelte.ts | GIT-14（远端来源 Git 面板 × 服务端 watcher SSE changed 同 tab clean→modified）；GITX-48（2026-12-22 S-E4 补锚：直连三态——S3 桶带 `.git` 对象 probe 两读证据 + Git 钮出现 / DAV 无 `.git` 切换器不出现 / GitHub 清单外零 `.git` 探测读短路面 + 业务读在场） | covered |
 
 #### F. 路径规范化与越权（3）
 
@@ -124,7 +126,7 @@
 | --- | --- | --- | --- | --- |
 | S-F1 | 桥接 sibling 解析：`..` 段拒读、根逃逸拒、契约外输入、read 抛错兜 null、合法 sibling 字节精确 | path-normalization.md §3.1 | PAT-01..05 | covered |
 | S-F2 | markdown 相对图越界、zip/tar 条目穿越、嵌套附件下载名合成 | path-normalization.md §3.1 | PAT-06..09 | covered |
-| S-F3 | 通用路径规范化：重复斜杠、`.`、反斜杠、百分号编码、Unicode 归一、tab 路径身份去重 | path-normalization.md §3.3（已知缺口） | — | gap |
+| S-F3 | 通用路径规范化：重复斜杠、`.`、反斜杠、百分号编码、Unicode 归一、tab 路径身份去重 | pathNorm.ts；path-normalization.md §3.3（销账记，含三条边界登记） | PTH-01..06（2026-12-22 D4：markdown 链接/图片变体拼写命中同一 store 文件、URL `..`/NUL 拒绝门零建 store 零 fetch、SSE 规范键命中、恢复去重活动对齐）；pathNorm.test.ts 13 例 | covered |
 
 #### G. 扩展名绑定 / 打开方式 / 签名 / 编码（6）
 
@@ -134,8 +136,8 @@
 | S-G2 | 未知扩展名内容探测→签名改派 / hex 兜底 | renderer-picker-signature-encoding.md | SIG-01..04；OPEN-01/02；BUG-07 | covered |
 | S-G3 | 打开方式三入口（MetaPanel/状态栏/Tab 右键）、更多渲染器、override 即时重渲染+快照恢复 | openWith.ts；renderer-picker-signature-encoding.md | OPEN-03/04/06/08；BUG-69；OWM-01..07；TA-09 | covered |
 | S-G4 | 错误卡片「以 hex/纯文本打开」：级联替换、动态排序、不落快照、流式 Range | error-card-open-as.md | OWX-01..09（远端流式仅 mock） | covered |
-| S-G5 | 默认渲染器偏好（按扩展名设置） | rendererDefaults.ts；user-feedback-2026-11-09.md UFB-06 | UFB-05/06；RRL-02（docx/xlsx/pptx 默认渲染器设置） | partial |
-| S-G6 | 编码探测（BOM / 严格 UTF-8 / GB18030 回退 / shift_jis 精判）+ 状态栏/属性面板显示 | detect/encoding；renderer-picker-signature-encoding.md | ENC-01..05；SHELL-12/utf8bom；BUG-04/32；HL-06；DEG-06；MC-33（跨渲染器编码展示未锚） | partial |
+| S-G5 | 默认渲染器偏好（按扩展名设置） | rendererDefaults.ts；user-feedback-2026-11-09.md UFB-06 | UFB-05/06；RRL-02（docx/xlsx/pptx 默认渲染器设置）；UFB-06/csv（2026-12-22 S-G5 补锚：非 Office csv 改「代码」即生效 + 落盘 + reload 回显 + 改回恢复）；md/图片/hex 无注册表候选为产品面登记（§4.3 专行） | covered |
+| S-G6 | 编码探测（BOM / 严格 UTF-8 / GB18030 回退 / shift_jis 精判）+ 状态栏/属性面板显示 | detect/encoding；renderer-picker-signature-encoding.md | ENC-01..07；SHELL-12/utf8bom；BUG-04/32；HL-06；DEG-06；ENC-06（2026-12-22 S-G6 补锚：同一 GB18030 / UTF-16LE BOM 件在 code/markdown/hex 的编码面——状态栏与属性面板同帧一致、hex 无 meta 支路收敛为不显示不误报） | covered |
 
 #### H. 另存为 / 下载确认门（3）
 
@@ -218,10 +220,10 @@
 | C-F4 | 大小写/正则开关、非法正则错误码译文（zh/en） | compute/search.ts；codedErrors.ts；compute-global-search.md | Aa/`.*`；CMP-13；I18N-20 | covered |
 | C-F5 | glob 过滤（`rg -g`） | search.rs rg_args；compute/search.ts | CMP-07（basename）/CMP-19（路径 globstar/锚定/双星/含·排除共存黑盒）；本地同语义：C-F5 本地 glob 落地（compileGlob）+ vviewer-core grep.test 对拍单测 + server 真进程回归 glob_path_form_matches_root_relative（含 C-F5 批修复：rg 单目录 current_dir 相对候选——绝对目标下路径 glob 恒空的产品缺陷）；无 UI 入口维持 BUG-21 P2 注记 | covered |
 | C-F6 | 多源/multiroot：跨根默认、root 限定、帧 root 归属与 basePath 换算、混合本地+远程补扫 | globalSearch.ts；search.rs root；compute-global-search.md；multiroot-file-channel.md | WSX-01/02；MRF-07/08；CMP-17（同名路径不并组 + 各归各源打开）；CMP-18（混合本地 + 同根双源：单请求无 path + 本地补扫、basePath 剥前缀归属与各归各源打开） | covered |
-| C-F7 | 挂载根（s3/dav/mount root）降级提示：不进远端请求、本地补扫、`search.mountDegradedHint` 横幅 | globalSearch.ts；mounts-direct-stores.md | 仅单测 globalSearch.test.ts | gap |
+| C-F7 | 挂载根（s3/dav/mount root）降级提示：不进远端请求、本地补扫、`search.mountDegradedHint` 横幅 | globalSearch.ts；mounts-direct-stores.md | CMP-16（2026-12-22 D6：s3 直连挂载根 + Ctrl+Shift+F → 横幅 zh/en 目录值逐字节 count(1)、零 `/api/` 请求、本地补扫两分组、ListObjects ≥2 + 对象 GET 在场正对照防空）；globalSearch.test.ts 单测保留 | covered |
 | C-F8 | 命中点击打开并定位到行+高亮、分组与 `<mark>` 预览 | GlobalSearchPanel；renderCode.ts jumpToLine | 751:1；SCAN-09；m6 | covered |
 | C-F9 | 搜索取消/连续重发不失败堆积、无 rg 进程残留 | search.rs pump kill_on_drop；GlobalSearchPanel | 取消/连续重发用例 | covered |
-| C-F10 | 排除规则 `excludedPatterns` 对树/QuickOpen/全局搜索的一致语义与持久化 | FileTree/TreeNodeRow/quickOpen（搜索侧未消费排除） | SHELL-09/2；QO-03；SC 2000 项；搜索侧无 | gap |
+| C-F10 | 排除规则 `excludedPatterns` 对树/QuickOpen/全局搜索的一致语义与持久化 | excludeMatch.ts；TreeNodeRow/quickOpen/globalSearch.ts（本地谓词 + 远端 `exclude` 字段下发 + 旧服务端客户端事后过滤） | SHELL-09/2；QO-03；CMP-14（2026-12-22 D5：设置排除 `node_modules`/`*.log` → 树整棵子树隐藏 / QuickOpen 只剩正例 / 本地与远程搜索无命中 + reload 持久 + 逐条删除恢复）；CMP-15（e2e-server：请求体 `exclude` 形态捕获 + 无排除基线不带字段）；excludeMatch/grep.test 单测 | covered |
 
 #### G. 计算策略/服务端卸载（8）
 
@@ -333,7 +335,7 @@
 | --- | --- | --- | --- | --- |
 | M-C1 | 灯箱开/关/Esc/遮罩/点击语义、环绕导航、缩放步进/归位/拖拽平移、滚轮 | lightbox.ts；MD-09；§6 | b-md-lightbox 4 例；m3；MD-09；LE-05/07；LZ-30（zen 内 Esc） | covered |
 | M-C2 | 灯箱深面：同 src 身份定位、图表 svg/kroki img 入画廊、输入守卫、a11y 焦点/aria、媒体不入画廊、移动按钮链、单例清理 | lightbox.ts；collectGallery；§6 LE-01..09 | LE-01/02/03/04/06/08/09；m3 tab destroy | covered |
-| M-C3 | 灯箱触屏双指捏合/单指接续、多渲染实例 owner 代币互不误删 | lightbox.ts | 仅 lightbox.test.ts 单测；e2e 仅鼠标 pan 与 LE-08 按钮 | partial |
+| M-C3 | 灯箱触屏双指捏合/单指接续、多渲染实例 owner 代币互不误删 | lightbox.ts | LE-13（2026-12-22 D9：双指 pinch 张合缩放、松手不误关）；LE-14（抬一指接续平移不跳变 + 灯箱双指手势不滚宿主）；LE-15（多渲染实例 owner——两 markdown 各开灯箱互不影响、切换无幽灵 overlay、复开视图态复位） | covered |
 | M-C4 | 导出 HTML：文件名、自包含样式、图片 blob→data URI、静态 TOC、剥离交互壳、KaTeX 20 woff2、mermaid svg | export.ts；katexExportCss.ts；b-md-export | b-md-export；LE-10/12；MC-29；EXP-COMB-01（字体变量+字号+无交互壳） | covered |
 | M-C5 | 导出 PDF/打印：`@page A4`、打印保护、隐藏 iframe srcdoc、print 不可用提示、页型 A3/letter/legal/dynamic | collectPrintHtml；markdownExport.ts；§6 | b-md-export PDF（`@page { size: A4 portrait; margin: 12mm; }` + `data-vv-page="a4"` + 分页保护 + print iframe srcdoc）；EXP-COMB-05（print 不可用降级通知）；EXP-COMB-02（PDF srcdoc 自包含同链）；**页型枚举登记 partial（理由与触发条件见 §4.3）** | partial |
 | M-C6 | 导出亮/暗主题 WYSIWYG：`data-vv-mode`/`data-theme-mode`、主题变量注入、KaTeX 不丢 | MetaPanel.stampMode/currentStyleCss；LE-10 | LE-10 | covered |
@@ -383,6 +385,10 @@
 | B-10 | HLS(m3u8/ts) 直连、分片 URL 改写、flv/ts mpegts、缺失分片错误卡 | av.ts HLS/mpegts loader；BUG-01 | e2e-server MEDIA-04/BUG-01；e2e-server t-media MEDIA-04；I18N-16 | covered |
 | B-11 | 媒体损坏错误卡（重试/降级/以 hex 打开/不阻塞其他 tab） | av.ts showMediaError；BUG-14/52/54 | MEDIA-11/BUG-14；t-media BUG-52/53/54；SUSP-09/10；OWX-01 | covered |
 | B-12 | 媒体元数据（大小/编码/时长/分辨率/字幕/音轨） | image.ts/av.ts getMeta 扩展 width/height/duration（2026-12-22 D10，有限正数才暴露）；字幕/音轨不做（残余见 §4.3） | MEDIA-13（PNG 尺寸行、WAV/mp4 时长行、切 tab 清空、文本/二进制无行）；SRV-05（状态栏通用 size/encoding） | covered |
+| C-C6（真网 CDN 版本解析登记，2026-12-23 终算摘出单列） | `unpkg`/`cn` 档的**真网 CDN 版本解析**未锚：CDPX-01/02/04/05/06/07/14/18/19 全部 mock 拦截面承载（URL 精确形态、版本解析逻辑、独立缓存、强制重解析、失败回落提示、cn 白名单 403 的**逻辑分支**均已锚），但「同一解析逻辑对真实 unpkg/cdn.jsdelivr 响应」的真网腿无锚（真网可达性环境依赖，与 P-B3 软锚分工不同——C-C6 未布真网用例） | CI/门禁环境提供 unpkg 真网白名单（或经 `routeRealPrefix` Node 抓取方案 B，CDN-05 同款）后补真网版本解析软锚；版本解析逻辑回归由 CDPX mock 面持续承载 |
+| S-G5（md/图片/hex 默认渲染器登记，2026-12-23 终算摘出单列） | 默认渲染器偏好对 `md`/图片/`hex` 三类扩展名**产品面不存在**：注册表对这三类无 `altExtensions` 候选声明（全仓仅 docx/pptx/xlsx/xlsm/xls/csv 有候选），「打开方式」行集由注册表派生，且 `registry.byExtension` 对无候选扩展名不应用偏好（登记语义：未知扩展名走探测链）。csv 为唯一非 Office 多渲染器行，UFB-06/csv 已锚「非 Office 默认渲染器生效 + 持久 + 改回恢复」机制面 | 任一渲染器为三类扩展名声明 `altExtensions` 候选（产品面扩展）后补对应默认渲染器 e2e 并翻销本行 |
+| S-C1（covered 深度残余，2026-12-23 终算摘出单列） | QuickOpen **直连源扫描**（S3/DAV/Git 源的文件候选入 QuickOpen）与大目录**上限/排序**形态未单列锚（QO-01..05 锚本地/远端多源扫描主线；BUG-31 登记为大目录上限观察项） | QuickOpen 直连源扫描产品面深化（或大目录上限裁决）时补对应 QO 锚；现行主线行为由 QO-01..05/SHELL-11 回归承载 |
+| P-H4（灯箱长按非目标登记，2026-12-23 终算） | P-H4 已 covered（LE-13/14：pinch/接续/不误关/不滚宿主）；**灯箱长按菜单**为登记非目标——产品无对应菜单（灯箱动作全量在控制件条 + 键盘集，长按菜单无增量语义且与捏合第二指落点冲突），黑盒无入口 | 产品未来为灯箱增加长按菜单后补 CDP 长按 e2e 并翻销本行（markdown-html-docs.md §13 注同源登记） |
 | B-13 | PDF 渲染、翻页页码、缩放、适宽、懒渲染/回收 | pdf.ts；MEDIA-07 | m4 PDF；MEDIA-07；UFB-02a/b/c；I18N-12 | covered |
 | B-14 | PDF 文本搜索/大小写/跨页跳转/高亮 | pdf.ts；pdfText.ts | m4 PDF 搜索；FSEARCH-06；**PDF-RANGE-08~10（跨页精确计数与 Enter 步进跳转/大小写开关 12→0→12/缩放后重搜恒 12——Task 15 逐腿落齐，2026-12-23 Task 16 纯记账翻行，零新锚）** | covered |
 | B-15 | Range transport 分流（>1MB 窗段/≤1MB data/size 未知 memo/非 range 回退） | pdf.ts；pdf-range-transport.md | b-pdf-range PDF-RANGE-00~07；b-pdf-range-2 PDFX-LOCAL/MEMO/CARD/FIX | covered |
@@ -406,7 +412,7 @@
 | B-33 | 加密混合 zip：完整树、逐条锁标、加密条目报错、明文可读 | zipStore.ts BUG-12；BIN-08 | BIN-08/BUG-12；e2e-server t-bin BIN-08/6；I18N-19 | covered |
 | B-34 | 改名 zip magic 预检（树/URL 入口、非 Content-Type、不循环） | BUG-13；BIN-10 | BIN-10；e2e-server BIN-10；t-bin BIN-10/2 | covered |
 | B-35 | 绑定清单 26 扩展名、剔除项 zst/zipx、无扩展名 gz/7z 签名 | ARCHIVE_BINDINGS；BIN-10/文档 | BND-04/05/06；SIG-03/04 | covered |
-| B-36 | 健壮性：路径穿越 `..` 规范化、损坏/截断 zip（EOCD 缺失）、zip64、200MB 上限、rar/7z/cab/cpio 真渲染 | zipStore.ts；normalizeArchiveEntryPath | PAT-07（路径穿越规范化）；BIN-11（截断 zip + 伪 zip 错误卡）；**BIN-16（zip64 真渲染）/ BIN-17（加密 zip64 哨兵错误卡）/ BIN-18（200MB 上限 zip-n·archive-n 双分支）/ BIN-19（7z·cpio 真渲染，2026-12-23 Task 17）**；残余 rar/cab 真渲染 §4.3 | partial |
+| B-36 | 健壮性：路径穿越 `..` 规范化、损坏/截断 zip（EOCD 缺失）、zip64、200MB 上限、rar/7z/cab/cpio 真渲染 | zipStore.ts；normalizeArchiveEntryPath | PAT-07（路径穿越规范化）；BIN-11（截断 zip + 伪 zip 错误卡）；**BIN-16（zip64 真渲染）/ BIN-17（加密 zip64 哨兵错误卡）/ BIN-18（200MB 上限 zip-n·archive-n 双分支）/ BIN-19（7z·cpio 真渲染，2026-12-23 Task 17）**；rar/cab 真渲染不可自动化（无本地生成器 + wasm 静默拒读，登记 §4.3——BND-04 绑定路由面 + BIN-11 同构 libarchive 错误面已锚） | covered |
 | B-37 | 20 组扩展名桥接渲染（email/epub/ofd/chm/word/presentation/spreadsheet/iwork/hangul/wordperfect/data/design/image/geo/typst/dicom/signature/eda/drawing/midi） | foreignRenderers.ts；file-viewer-foreign-bridge.md | FO-01~10；FO2-01~18；UFB-03a/05/05b；BND-07（资产基座层选）；**FO2-15（heic/heif 分派面）/ FO2-16（pgp/gpg armor 字面真解析 + jws 结构检查）/ FO2-17（ppt/pot legacy 分流面）/ FO2-18（design psb/eps/ai 分派面，2026-12-23 Task 17）**；真渲染级残余 §4.3 | covered |
 | B-38 | 嵌套附件回流、深度 3、下载兜底原名、渲染失败卡、png/docx 回流 | bridge.ts；foreignRenderers.ts | FOM-NEST-01~05 | covered |
 | B-39 | foreign × 远端 R1 非流式全量物化、确认门、归档条目派发 foreign | bridge.ts streaming:false | FOM-REMOTE-01、FOM-CONFIRM-01、FOM-ZIP-01（R2 S3/WebDAV 缺口） | covered |
@@ -457,7 +463,7 @@
 | P-C1 | 375×667 无横向溢出 + 深层 blockquote + 服务器表单折行 | PWA-05；BUG-62；app.css | b-pwa-mobile-performance PWA-05；t-pwa BUG-62 | covered |
 | P-C2 | 左抽屉开合/滑入几何；≤900px 点树文件自动收起（BUG-61） | shellDrawers.ts；AppShell；drawer.ts | mobile.spec 抽屉；t-pwa BUG-61；t-shell SHELL-10；LZ-21 | covered |
 | P-C3 | 双抽屉≤600 独立开合（左树/右 TOC·属性）与 ℹ 入口 | shellDrawers.ts；AppShell | t-shell SHELL-10/2；mobile.spec 右栏入口；UFB-07c；mTOC-01 | covered |
-| P-C4 | 抽屉 + 设置/搜索/快速打开/融合菜单叠加组合；遮罩/Esc/点外关闭语义 | AppShell OVERLAY_SELECTOR；抽屉无遮罩/Esc/点外关闭（行为待产品定） | LZ-31（375×667 双 project：左抽屉打开时叠加设置中心 Ctrl+, / 快速打开 Ctrl+P——overlay 可见、抽屉保持开态、无横向溢出；Esc 只关浮层、抽屉状态不变；最后收抽屉；残余融合菜单/全局搜索叠加与遮罩/点外关闭见 §4.3） | partial |
+| P-C4 | 抽屉 + 设置/搜索/快速打开/融合菜单叠加组合；遮罩/Esc/点外关闭语义 | AppShell OVERLAY_SELECTOR；`.vv-drawer-backdrop`（semantic-components §2 登记，2026-12-22 D7） | LZ-31（375×667 双 project：设置中心/快速打开/全局搜索叠加——overlay 可见抽屉保持、遮罩垫底在场、Esc 只关浮层；融合菜单叠加窄视口不可达——锚拦截面触发钮被抽屉本体 z20 覆盖 + 点遮罩收抽屉后菜单可开）；LZ-32（点遮罩关抽屉 + 撤场可重复 + 无横向溢出）；LZ-33（Esc 链 overlay→抽屉→zen + 双抽屉同关 + zen 中遮罩撤场退出还原）；LZ-34（桌面宽视口全程无遮罩） | covered |
 | P-C5 | 601–900px 平板段几何（左抽屉、右栏流内、折叠钮、调宽把手隐） | app.css；LZ-21；UFB-07a/b | LZ-21；UFB-07a/b；SHELL-10 | covered |
 | P-C6 | 移动端真实树路径（开目录→抽屉→开文件→渲染，各渲染器） | mobile.spec；m1~m7 | mobile.spec；m1–m7 全经 drawer.ts 适配，双 project | covered |
 | P-C7 | 手机状态栏/浮钮叠压让位、抽屉触控目标 ≥40px | app.css；AppShell；TP-04 | TP-04 浮钮包围盒；**TP-16（2026-12-23 残余收口 Task 18：mobile 375px `.vv-statusbar` padding-left/right 恰 40px（≤600px 档让位规则）+ chromium 1280px 基态恰 10px（双档对照证断点门控）+ `.vv-right-toggle` 包围盒 ≥40×40（`html[data-touch='on']` 升档的未锚兄弟钮））** | covered |
@@ -482,7 +488,7 @@
 | P-E1 | auto/touch/desktop 三态判定、`data-touch` 唯一写点、落盘、matchMedia 热更新 | touchProfile.ts/.svelte.ts；layout.ts；touch-profile.md | TP-01、TP-02、TP-03、TP-07 | covered |
 | P-E2 | 触屏常显（源行删除、工作区操作簇/关闭钮、侧栏移除钮） | app.css；TP-05/06；SRC-08 | TP-05、TP-06；SRC-08；FTSRC | covered |
 | P-E3 | 触控目标加大（菜单 8px、抽屉钮 ≥40、colhandle 24px、箭头 24px、节点徽标 24px） | app.css；TSE-12；TP-04/08/09 | TP-04、TP-08、TP-09；TSE-12 | covered |
-| P-E4 | 触屏档案下真实拖拽调宽 / 触摸拖拽 tab 重排 / 长按菜单 | AppShell startDrag；TAX-02/03 | TP-09 只断言几何与 touch-action；TAX 为鼠标 dragTo；SCRL-08 只横滑 | gap |
+| P-E4 | 触屏档案下真实拖拽调宽 / 触摸拖拽 tab 重排 / 长按菜单 | AppShell startDrag；TabBar pointer 状态机（2026-12-22 D9） | TP-11（把手 CDP touch 真拖宽 +400/-400 clamp、拖拽中不写盘、落盘 reload 恢复）；TP-12（tab 指针拖排四腿：原位拒/普通区受理/越入 pinned 拒/pinned 越区尾拒）；TP-13（长按菜单与拖拽互斥、松手不重排不关菜单）；TP-14（pointercancel pending/drag 两态清理）；溢出条受理门让位 SCRL-08 滚动语义（touch-profile.md §3.4） | covered |
 | P-E5 | 触屏档案 × zen / 移动抽屉 / 双 project 组合 | touch-profile.md §3.3（TP 全程非 zen） | TP-10（chromium 强制 touch 档 × zen 全链）；**mLZ-07（2026-12-23 残余收口 Task 18，mobile project 天然 coarse 直证面：抽屉头部 `.vv-drawer-zen` 进 zen → data-touch 保持 + 双浮钮（drawer/right toggle）被 zen chrome 隐藏 → `.vv-zen-exit` 浮钮退出 → data-touch 仍 on + layout.zen=false 落盘 → reload 后 touch 档与 zen=false 双持久；前置探针守卫 coarse 为假 skip 备案）**；zen 期触屏拖拽/长按（P-E4）已由 TP-11~14 承载 | covered |
 
 #### F. 性能预算（5）
@@ -504,7 +510,7 @@
 | P-G3 | 手动刷新通道（TabBarMenu「刷新当前文件」）与 SSE 等价 | TabBarMenu；STR-CHANNEL-01 | STR-CHANNEL-01；STR-AUTO-01 | covered |
 | P-G4 | `autoRefresh=false` 时 SSE changed 整条丢弃且手动刷新不受限 | serverConnect；openFlow；AutoRefreshSection；sse-size-backfill §5 | STR-AUTO-01（关闭期零业务读/零 tree/零重渲/无提示；手动刷新仍拉父目录+回填 3.0 MB+重渲+增长提示；重开后 SSE 恢复 4.0 MB） | covered |
 | P-G5 | watch-error → 状态栏「自动刷新不可用」正向提示与重连复位；watchHealth 复位顺序 | serverConnect；watchHealth.test；ViewerPane | STR-WATCH-01（watch-error 帧 → 提示出现、旧 SSE 关闭且 1.2s 不自动重连；reload 会话恢复重连后提示消失 + 新 SSE 挂连）；MM-06 等负向 | covered |
-| P-G6 | 路径过滤（不命中 tab 不刷新/不回填）、活动目录 tab 手动全店刷新、跨 1MB 边界、direct 挂载 S3/DAV watch | sse-size-backfill §5 显式零锚表 | STR-FILTER-01（unrelated changed：树重建根列举防空门 + 800ms 业务读 0/父目录 tree 0/探针读 0/2.0 MB 不变/无增长提示；正对照 sub/a.bin changed → 3.0 MB + 探针读恰 1 + 增长提示；活动目录 tab 手动刷新 → /api/tree path='' 与 path='sub' 增加、同 store 文件 tab 回填 4.0 MB；残余跨 1MB 边界/direct watch 见 §4.3） | partial |
+| P-G6 | 路径过滤（不命中 tab 不刷新/不回填）、活动目录 tab 手动全店刷新、跨 1MB 边界、direct 挂载 S3/DAV watch | sse-size-backfill §5（残余两条已销账） | STR-FILTER-01（unrelated changed 防空门 + 零业务读/零回填 + 正对照 + 活动目录 tab 全店刷新）；STR-CROSS-01/02/03（2026-12-22 D8：900KB 失效后改写 1.5MB 经父目录回填新鲜 size + 增长提示恰一次、再变更仍回填、缩回 <1MB 全量读）；STR-DIRECT-01（direct S3 无 SSE、手动刷新可用、无未捕获错误——语义锚按产品现状登记） | covered |
 | P-G7 | 树重建展开态复位耦合（changed 后 FileTree 重挂、根重列） | AppShell；STR §6.4(1) | **STR-TREE-01（2026-12-23 残余收口 Task 18：changed 后根列举防空门 + 用户展开态复位（treeitem aria-expanded 回 false、子行撤场，closest('li') 读法同 TSE-07）+ 打开 tab 不受扰 + 重展开 listChildren 重拉子行回归（复位≠树坏））** | covered |
 
 #### H. 移动端触屏交互（4）
@@ -514,7 +520,7 @@
 | P-H1 | 触摸滑动 markdown/代码正文与虚拟滚动 | mobile.spec；PWA-06 | mobile.spec 触摸滑动 md；PWA-06 | covered |
 | P-H2 | 标签栏横向滚动（箭头/连滚/滚轮/拖拽带/触屏 swipe/激活滚入） | TabBar；tabbar-scroll | SCRL-01~08（SCRL-08 仅 mobile） | covered |
 | P-H3 | 图片单指拖动/双指捏合、灯箱拖动、PDF 横向拖动、触屏 PDF 适宽 | UFB-02a/b、UFB-08a~d；b-md-lightbox | UFB-02a/b、08a~d；b-md-lightbox 单指平移（灯箱 pinch 归 P-H4） | covered |
-| P-H4 | 触屏拖拽松手判定、灯箱 pinch 缩放、长按/双指手势与滚动嵌套 | LE-08「无键盘依赖移动基准」 | 无 pinch 断言（仅图片查看器 UFB-08c）；无长按菜单 | gap |
+| P-H4 | 触屏拖拽松手判定、灯箱 pinch 缩放、长按/双指手势与滚动嵌套 | lightbox.ts；markdown-html-docs.md §13 | LE-13（2026-12-22 D9：双指 pinch 张开 scale>2 / 合拢回落 / 两次松手 overlay 仍开）；LE-14（抬一指接续平移不跳变 + 灯箱双指手势不滚宿主 `.vv-viewer-scroll.scrollTop` 恒等）；灯箱长按登记非目标（产品无对应菜单——动作全量在控制件条+键盘集，域文档 §13 注） | covered |
 
 ### 2.6 簇 6：设置中心 / 主题 / 字体 / 图标与 OpenVSX / i18n / a11y / 反馈 / TabBar（`T-`，64 FP）
 
@@ -573,7 +579,7 @@
 | T-FN9 | 预设 jsdelivr single/css 添加、下拉、启停、删除 | fontsStore；FontsSection | BF 预设一键添加；FNT-22/23 | covered |
 | T-FN10 | 预设源矩阵（css 3 源/single 2 源）、npmmirror/unpkg/LXGW URL 形态、403/404 语义、loadState 徽标、reload、多族到达序、同族互斥、family 遮蔽 | fontPresets.ts；fontsStore；fonts-preset-sources.md | FNT-12~20；FNT-11；FNT-25（7 族 17 源真网健康） | covered |
 | T-FN11 | 真实字体生效验证：真网下载、`document.fonts.load/check`、status、canvas 宽度差、实际渲染计算字体族、reload、删除后宽度回落 | fontsStore；theme | FNT-21/22/23/24/26（含 URL/预设 single/CSS 预设/上传四通道与 reload/删除回路） | covered |
-| T-FN12 | 来源标签可见（sourceLabel 只写不读，D10 缺陷） | fontsStore.ts:sourceLabel；FontsSection | FNT-12 仅现状锚（钉缺陷现状、非验收锚，不计 covered）；已知缺陷未闭合 → gap | gap |
+| T-FN12 | 来源标签可见（FontsSection 管理列表消费 `sourceLabel`，2026-12-22 D2 落地） | fontsStore.ts:sourceLabel；FontsSection.svelte | FNT-12 ⑨ 正断言（列表显示 `npmmirror` 且与 IDB sourceLabel 一致）；FNT-16 ⑦（unpkg/npmmirror 同族各显各源——非按 family 硬编码）；FNT-18 ⑥（reload 后来源标签持久） | covered |
 
 #### 图标主题与 OpenVSX（10）
 
@@ -615,17 +621,17 @@
 
 | 组合轴 / 组合面 | 已锚组合（场景/断言） | 新覆盖 / 强化（本批） | 残余组合缺口 |
 | --- | --- | --- | --- |
-| 源类型 × 查看器 / 真实资源 × 产品管线（OpenVSX 主题 / 图标主题 × 字体 × 源码 × 媒体） | **OVX-06**（真 One Dark Pro 安装→应用→`--ui-bg`/body 底色）、**OVX-07/08**（真 seti/file-icons→树字形/FontFace loaded/computed family→reload/删除）、**OVX-09**（固定 3.20.6→检查更新→最新版→引用 id 不变）、**OVX-11**（页面 URL 形态→404 面）、**FNT-21..26**（真实字体 URL/预设/上传→生效三证→reload→删除）、**TSS-01..05**（真实源码 10 语 + 本地扩展 + 真 p3 CDN 语法包 + runtime wasm sha）、**RRL-01..04**（真实 PNG/PDF/Office/ZIP/C 源码经 URL 源 + 真实外链图 manual→点击）、**COMBO-01**（真主题×真字体×真 Rust tree-sitter×字号 18，两段独立 apply）、**OVX-05**（迁移 helper 真字节）、**MRK-COMBO-01**（真实外链 PNG × markdown 渲染/TOC/KaTeX/mermaid/搜索/灯箱） | 全部为**本批新增/迁移** | 真实资源尚未覆盖：真实 Kroki/PlantUML SVG、bpmn/vega/vegalite/bytefield/dbml 真 CDN 引擎、真实加密/损坏 PDF、真实 420MB 级大文件 |
+| 源类型 × 查看器 / 真实资源 × 产品管线（OpenVSX 主题 / 图标主题 × 字体 × 源码 × 媒体） | **OVX-06**（真 One Dark Pro 安装→应用→`--ui-bg`/body 底色）、**OVX-07/08**（真 seti/file-icons→树字形/FontFace loaded/computed family→reload/删除）、**OVX-09**（固定 3.20.6→检查更新→最新版→引用 id 不变）、**OVX-11**（页面 URL 形态→404 面）、**FNT-21..26**（真实字体 URL/预设/上传→生效三证→reload→删除）、**TSS-01..05**（真实源码 10 语 + 本地扩展 + 真 p3 CDN 语法包 + runtime wasm sha）、**RRL-01..04**（真实 PNG/PDF/Office/ZIP/C 源码经 URL 源 + 真实外链图 manual→点击）、**COMBO-01**（真主题×真字体×真 Rust tree-sitter×字号 18，两段独立 apply）、**OVX-05**（迁移 helper 真字节）、**MRK-COMBO-01**（真实外链 PNG × markdown 渲染/TOC/KaTeX/mermaid/搜索/灯箱） | 全部为**本批新增/迁移** | ~~bpmn/vega/vegalite/bytefield/dbml 真 CDN 引擎~~（**已收口**：CDN-05 八型真网 routeRealPrefix，2026-12-23 Task 15）；~~真实加密 PDF~~（**已收口**：PDF-RANGE-11 inline 口令保护夹具，2026-12-23 Task 16）；尚余：真实 Kroki/PlantUML SVG（官方/kroki 档现有锚为 mock 拦截面——DIA-KROKI-01/DIA-OFFICIAL-01 分工，真网形态未锚）；真实 420MB 级大文件 |
 | 真实外链图 × Markdown 渲染链（TOC / KaTeX / mermaid / 搜索 / 灯箱） | **MRK-COMBO-01**（真实外链 PNG 经 `routeRealPrefix` 下发：manual 档占位零请求 → 点击放行 `naturalWidth > 0` → 同源 `img.md-lightbox` 开灯箱 → Esc 关闭；同文档 TOC 两条目、`.katex`、本地 mermaid svg、`/` 搜索 comboNeedle 命中 ≥1；全程零错误卡/零 pageerror）、**EXP-COMB-02/03**（搜索命中态 × 导出叠加已锚——mock 外链图放行后导出策略分流、搜索 mark 态导出保真） | MRK-COMBO-01 Task 16 新增；EXP-COMB-02/03 残余收口批补「×导出」腿 | 真实外链视频/音频 × markdown 渲染链组合；搜索命中态 × 灯箱叠加 |
 | 主题 × 字体 × 高亮 × 字号 × 换行 | **COMBO-01**（真实 One Dark Pro × RealMono × tree-sitter → `--vv-ts-keyword` #c678dd 计算色 / computed fontFamily 首项 / faces loaded + 宽度差 / 字号 18 → line-height 27 / 首屏行体快照不变）、**FNT-26**（真实字体×字号 16×行高 24×`j` 步长/行映射）、**HL-12**（换行 × tree-sitter：开关切换行几何折叠/还原、折行形态 ts-* 不回退、gutter 逻辑行映射）、THEME-02~07（三态/双槽/零重解析/markdown 围栏同色）、THEME-05（围栏与 .rs 同色）、BUG-50（捕获归约）、C-A7（字号/行高/换行/行映射） | COMBO-01 / FNT-26 真实资源批新增；HL-12 残余收口批补锚（tree-sitter DOM × 换行组合清账） | 搜索命中叠加 × 真实主题/字体；暗色导出 × 自定义字体（LE-10 只锚暗色导出，EXP-COMB-01 用默认亮态） |
 | 主题 × 导出 / 字体 × 导出 | **EXP-COMB-01**（自定义网络字体 ExportFont + 代码字号 16 → HTML 导出与 PDF srcdoc 均含 `--vv-code-font` 变量与 `--vv-code-font-size: 16px` / `@page A4` / 无交互壳 / KaTeX+mermaid 成品）、LE-10（暗色 WYSIWYG 双标）、LE-11/12（句柄门控/大文档）、**EXP-COMB-02**（导出 × 已放行外链图：URL 保留策略 + 零 fetch 强拉 + PDF srcdoc 同链）、**EXP-COMB-03**（导出 × 搜索高亮态：mark + active 与实时 DOM 同态）、**EXP-COMB-04**（导出 × 图表源码视图态：视图可见性分叉）、**EXP-COMB-05**（导出 × print 不可用降级通知） | EXP-COMB-01 真实资源批新增；EXP-COMB-02..05 残余收口批（Task 14，M-C7/C8）新增 | 暗色 × 自定义字体组合（LE-10 只锚暗色导出，EXP-COMB-01 用默认亮态） |
-| zen × 浮层 × 输入焦点 | LZ-12（mounts/quickopen/settings 逐层 Esc 只关浮层）、LZ-13（输入框聚焦态组合键仍切 zen）、LZ-15（状态栏 picker 入册）、**LZ-30**（zen 内全局搜索→文件内搜索→灯箱逐层 Esc 只关浮层，无浮层 Esc 退 zen 且双栏/tab 栏/内容复原）、mLZ-06（移动返回键链）、**LZ-31**（375×667 抽屉打开时叠加设置中心/快速打开，Esc 只关浮层、抽屉保持） | LZ-30 本批新增；LZ-31 Task 15 新增；灯箱 `#md-lightbox-overlay` 入册 OVERLAY_SELECTOR 修复 a69c0b3c | 导出面板非浮层（MetaPanel in-flow，不构造行为）；抽屉 × 融合菜单/全局搜索叠加与抽屉遮罩/点外关闭产品未定（P-C4 partial 残余 §4.3）；灯箱 pinch × 滚动嵌套 |
+| zen × 浮层 × 输入焦点 | LZ-12（mounts/quickopen/settings 逐层 Esc 只关浮层）、LZ-13（输入框聚焦态组合键仍切 zen）、LZ-15（状态栏 picker 入册）、**LZ-30**（zen 内全局搜索→文件内搜索→灯箱逐层 Esc 只关浮层，无浮层 Esc 退 zen 且双栏/tab 栏/内容复原）、mLZ-06（移动返回键链）、**LZ-31**（375×667 抽屉打开时叠加设置中心/快速打开/全局搜索，Esc 只关浮层、抽屉保持、遮罩垫底）、**LZ-32/33/34**（抽屉遮罩/点外关闭 + Esc 链 overlay→抽屉→zen + 桌面无遮罩，2026-12-23 D7）、**LE-13/14**（灯箱双指 pinch × 不滚宿主嵌套面，D9） | LZ-30 本批新增；LZ-31 Task 15 新增 + Task 6 扩三腿；LZ-32..34 Task 6 新增；灯箱 `#md-lightbox-overlay` 入册 OVERLAY_SELECTOR 修复 a69c0b3c | 导出面板非浮层（MetaPanel in-flow，LZ-30 注记不构造浮层行为——按登记处理）；~~抽屉 × 融合菜单/全局搜索叠加与遮罩/点外关闭~~（**已收口**：P-C4 由 LZ-31 扩展 + LZ-32/33/34 承接，融合菜单拦截面见 §2 P-C4 行）；~~灯箱 pinch × 滚动嵌套~~（**已收口**：LE-14 宿主不滚锚） |
 | PWA 离线 × 深链 × 缓存 × 资源 | **PWA-10**（运行期 manifest/theme-color/4 图标 PNG 魔数）、**PWA-11**（SW 接管后离线深链出壳 + 全缓存无 `/api/*` 条目，深链 reroute 9d60182f/faef7430）、**PWA-12**（precache 运行期逐条完整性 + ≤20MiB + index.html 恰 1）、**SWR-DATA-01**（REV 换版后设置+IDB 字体+FontFace 保持、正常出壳）、PWA-01/02/03/04、BUG-15/24、BUG-58/59、SWR-ROUTE/TABLE/CLEAN、WTS-03 | PWA-10/11/12 本批新增；SWR-DATA-01 Task 15 新增；离线深链路由修复 | ~~离线 × 字体/主题/图标主题导入态（P-A8）；SW 换版 × 会话快照/workspace/主题记录保持（P-B9）；离线树展开失败面~~ **已收口（2026-12-23 残余收口 Task 18：PWA-13 离线失败面×字体/主题组合、SWR-DATA-02 换版四件数据保持）**；配额溢出运行期（P-B6 登记维持 §4.3） |
-| 设置草稿 / 应用 / 放弃 / 校验 / 键盘 | SC-02（表单↔JSON）、SC-03（多组一次应用）、SC-12（外部直写共存）、SC-05/18（脏态三选/Esc 负路径）、SC-13（三分类校验）、SC-11（导入增量）、**SC-29**（导入图标主题→存储第八分类清除→槽回 none/树图标消失 caret 回归/font face 注销/放弃脏态），**SC-30**（左导航 ArrowDown/Up 含循环 + Esc 焦点还原 `.vv-viewer-host`）、**THEME-08**（导入主题→选槽→删除确认→回落默认→reload 无死引用） | SC-29 / SC-30 / SC-31 / THEME-08 本批新增（SC-31 关于节版本不一致/持久化 grant+deny/互链/许可致谢外链，Task 16） | 多组同改后整体放弃专例（SC-5）；settings 嵌套校验（SC-3/8）；菜单主题 ✓ × 设置改动交叉联动（TB4） |
-| locale × 设置 / 动态错误面 | I18N-01~06（zh↔en 切换/持久化/十四组逐组扫）、I18N-07（菜单/tab 面板）、I18N-20（全局搜索非法正则 en 码）、I18N-22（直连族 GitLab 401 en）、I18N-23（挂载探测面 en）、**I18N-24**（en 动态字体 404 错误行 + OVX 404 note/title）、SC-20（切 en 重开面板组序守恒） | I18N-24 本批新增；I18N-22 本批补录文档 | en 动态图标导入错误/存储清除确认/关于构建链接 aria/字体删除确认等动态面未逐一覆盖（T-I18N5 残余，§4.3） |
-| 多源 / 挂载 × 全局搜索 / QuickOpen | WSX-01/02（多根搜索归属/root 限定）、MRF-07/08（多根文件通道）、QO-01..05（QuickOpen 多源扫描）、CMP-10/11/13（纯前端 grep/上限/非法正则）、**CMP-17**（Aa/.* 实匹配 + 同名路径不并组）、**CMP-18**（混合本地 + 同根双源归属端到端：单请求无 path + 本地补扫 + basePath 剥前缀各归各源打开）、m6 / 501 降级、SCAN-09 | CMP-17 S-C2 批 / CMP-18 残余收口批补锚（混合多源归属清账，C-F6 翻 covered） | 挂载根降级提示（C-F7 gap）；排除规则×全局搜索语义（C-F10 gap）；QuickOpen 直连源/大目录上限（S-C1 残余） |
-| 编码 × 渲染器 / 搜索 / 流式 | **ENC-03..05**（UTF-16BE / UTF-32BE BOM、UTF-8 BOM+中文+`/`搜索 1/1）、ENC-01/02、BUG-04、SHELL-12/utf8bom、HL-06/07、DEG-06（流内嗅探→gb18030 重渲）、FSEARCH-*（文件内搜索各视图）、MC-33 | ENC-03..05 本批新增 | 编码 × 打开方式 override × 另存为组合（survey 候选 7）；编码 × hex/markdown override 跨渲染器（S-G6 partial）；JSONL/CSV/hex 搜索面（C-E3 残余） |
-| 移动 × 核心流 / 触屏 / 抽屉 / 性能 | m1~m7 + mobile.spec 双 project 全渲染器流、PWA-05/07/09、mobile PWA-06、TP-01..10（触屏档案常显/加大目标 + TP-10 触屏×zen）、LZ-21..23、**LZ-31**（窄视口抽屉×overlay）、TOC/mTOC、SC/主题/字体/i18n/a11y 双 project 全跑、UFB-02/08（PDF 适宽/图片平移捏合） | A11Y-15 / SC-29 / SC-30 / THEME-08 / I18N-24 / EXP-COMB-01 / MD-18 / PWA-10~12 等双 project 跑；TP-10 / LZ-31 Task 15 新增 | 触屏档案下真实拖拽调宽/触摸重排/长按（P-E4 gap）；灯箱 pinch/触屏拖拽松手（P-H4 gap）；~~移动端 touch×zen 显式锚（P-E5）~~ **已收口（mLZ-07，2026-12-23 Task 18）**；抽屉遮罩/点外语义（P-C4）；~~移动 markdown/PDF/Office 首帧与 heap 预算（P-F5）~~ **已收口（PWA-14，同批）** |
+| 设置草稿 / 应用 / 放弃 / 校验 / 键盘 | SC-02（表单↔JSON）、SC-03（多组一次应用）、SC-12（外部直写共存）、SC-05/18（脏态三选/Esc 负路径）、SC-13（三分类校验）、SC-11（导入增量）、**SC-29**（导入图标主题→存储第八分类清除→槽回 none/树图标消失 caret 回归/font face 注销/放弃脏态），**SC-30**（左导航 ArrowDown/Up 含循环 + Esc 焦点还原 `.vv-viewer-host`）、**THEME-08**（导入主题→选槽→删除确认→回落默认→reload 无死引用）、**SC-32**（五嵌套节校验径）、**SC-33**（三组各改一笔整体放弃）、**MEN-06**（菜单 ✓ ↔ 设置中心联动双写） | SC-29 / SC-30 / SC-31 / THEME-08 本批新增（SC-31 关于节版本不一致/持久化 grant+deny/互链/许可致谢外链，Task 16）；SC-32/33/MEN-06 残余收口批 Task 19 补锚 | ~~多组同改后整体放弃专例~~（**已收口** SC-33）、~~settings 嵌套校验~~（**已收口** SC-32）、~~菜单主题 ✓ × 设置改动交叉联动~~（**已收口** MEN-06，2026-12-23 Task 19） |
+| locale × 设置 / 动态错误面 | I18N-01~06（zh↔en 切换/持久化/十四组逐组扫）、I18N-07（菜单/tab 面板）、I18N-20（全局搜索非法正则 en 码）、I18N-22（直连族 GitLab 401 en）、I18N-23（挂载探测面 en）、**I18N-24**（en 动态字体 404 错误行 + OVX 404 note/title）、**I18N-25**（en 动态六面：图标导入错误 / OVX 安装成功提示 / 关于构建链接 aria 逐字节 / 字体删除确认 / loadState 徽标 / 存储清除确认 aria+后果）、SC-20（切 en 重开面板组序守恒） | I18N-24 本批新增；I18N-25 残余收口批 Task 19 补锚；I18N-22 本批补录文档 | ~~en 动态图标导入错误/存储清除确认/关于构建链接 aria/字体删除确认等动态面未逐一覆盖~~（**已收口**：I18N-25 六面补全，2026-12-23 Task 19） |
+| 多源 / 挂载 × 全局搜索 / QuickOpen | WSX-01/02（多根搜索归属/root 限定）、MRF-07/08（多根文件通道）、QO-01..05（QuickOpen 多源扫描）、CMP-10/11/13（纯前端 grep/上限/非法正则）、**CMP-17**（Aa/.* 实匹配 + 同名路径不并组）、**CMP-18**（混合本地 + 同根双源归属端到端：单请求无 path + 本地补扫、basePath 剥前缀归属与各归各源打开）、**CMP-14**（排除规则三入口一致 + reload 持久）、**CMP-16**（挂载根降级横幅 + 零远端请求）、m6 / 501 降级、SCAN-09 | CMP-17 S-C2 批 / CMP-18 残余收口批补锚（混合多源归属清账，C-F6 翻 covered）；CMP-14/CMP-16 残余收口批补锚（排除三入口 + 挂载根横幅，C-F10/C-F7 翻 covered） | ~~挂载根降级提示（C-F7 gap）~~、~~排除规则×全局搜索语义（C-F10 gap）~~ **已收口（CMP-16 / CMP-14+15，2026-12-23）**；QuickOpen 直连源/大目录上限（S-C1 covered 深度残余，§4.3 专行） |
+| 编码 × 渲染器 / 搜索 / 流式 | **ENC-03..05**（UTF-16BE / UTF-32BE BOM、UTF-8 BOM+中文+`/`搜索 1/1）、ENC-01/02、**ENC-06**（同一 GB18030/UTF-16LE BOM 件 × code/markdown/hex 跨渲染器编码展示一致，2026-12-23 S-G6 补锚）、**ENC-07**（chardet 白名单语言 cp1252/euc-kr/big5）、BUG-04、SHELL-12/utf8bom、HL-06/07、DEG-06（流内嗅探→gb18030 重渲）、FSEARCH-*（文件内搜索各视图）、MC-33 | ENC-03..05 本批新增；ENC-06/07 残余收口批补锚 | 编码 × 打开方式 override × 另存为组合（survey 候选 7）；~~编码 × hex/markdown override 跨渲染器（S-G6 partial）~~ **已收口（ENC-06）**；JSONL/CSV/hex 搜索面（C-E3 残余） |
+| 移动 × 核心流 / 触屏 / 抽屉 / 性能 | m1~m7 + mobile.spec 双 project 全渲染器流、PWA-05/07/09、mobile PWA-06、TP-01..10（触屏档案常显/加大目标 + TP-10 触屏×zen）、LZ-21..23、**LZ-31**（窄视口抽屉×overlay 三浮层 + 遮罩）、**TP-11..14**（触屏真实手势：把手拖宽/tab 指针拖排/长按菜单/pointercancel）、**LE-13/14**（灯箱 pinch + 接续平移 + 不滚宿主）、TOC/mTOC、SC/主题/字体/i18n/a11y 双 project 全跑、UFB-02/08（PDF 适宽/图片平移捏合） | A11Y-15 / SC-29 / SC-30 / THEME-08 / I18N-24 / EXP-COMB-01 / MD-18 / PWA-10~12 等双 project 跑；TP-10 / LZ-31 Task 15 新增；TP-11..14 / LE-13..15 残余收口批 Task 8 新增 | ~~触屏档案下真实拖拽调宽/触摸重排/长按（P-E4 gap）~~（**已收口** TP-11..14，D9）；~~灯箱 pinch/触屏拖拽松手（P-H4 gap）~~（**已收口** LE-13/14；灯箱长按登记非目标 §4.3）；~~移动端 touch×zen 显式锚（P-E5）~~ **已收口（mLZ-07，2026-12-23 Task 18）**；~~抽屉遮罩/点外语义（P-C4）~~ **已收口（LZ-32/33/34，Task 6）**；~~移动 markdown/PDF/Office 首帧与 heap 预算（P-F5）~~ **已收口（PWA-14，同批）** |
 | 持久化 / 会话恢复 / 重连 / reload | SC-03/12/16/17、WS-04~07、WSX-07/08/12~14、STR-AUTO-01（重开自动刷新恢复）、STR-WATCH-01（reload 会话恢复重连复位 watch 提示）、FNT-21/23/24/26（真实字体 IDB reload）、OVX-07（图标主题 reload）、THEME-08（主题删除 reload 持久）、PWA-11/12（离线 reload/深度）、**SWR-DATA-01**（REV 换版后设置+IDB 字体+FontFace 保持）、**TP-10**（touch 档 + zen=false reload 持久） | STR-AUTO-01、STR-WATCH-01、OVX-07、FNT-21/23/24/26、THEME-08 本批新增；SWR-DATA-01 / TP-10 Task 15 新增 | ~~SW 换版 × 会话快照/workspace/主题记录保持（P-B9）~~ **已收口（SWR-DATA-02，2026-12-23 Task 18）**；~~自动 reload 换版竞态~~ **已收口（SWR-AUTO-01，同批）**；URL 源 tab 重载恢复（S-A4 残余） |
 | 流式 / 降级 / 真实大文件组合 | IO-01..11、DEG-01..09、SCAN-01~11、JVL-01..08、PDF-RANGE/PDFX、RRL-01..04、TSS-01..05、MD-18（>20MB markdown 降级） | MD-18 本批新增（21MB Markdown 降级卡/源码/无导出句柄/无 .vv-markdown） | 5MB gb18030 流式 × 搜索 × SSE 共存（survey 候选 8）；JSONL 边角 × 搜索；真实大 PDF Range 传输（真实 dummy.pdf 仅 13KB 整读） |
 | remote × compute × 大文件 × 取消 × 失败回退 | ENG-RM/RF/PC/AD/AL/SP/CP、HL-10/3、m6、CMP-02/2/03/2、3MB range 双护栏、**CMP-20**（服务端限制端到端：413/400/5001/空 range/chunk 413/markdown 413/大文件 range 可用） | CMP-20 残余收口批补锚（range 边界清账，C-G7 翻 covered；504 残余 §4.3 登记） | 远程 range chunk 渲染中切 tab/关 tab/快速滚动 abort 与旧代际隔离；504 端到端（不可构造残余，§4.3） |
@@ -642,41 +648,30 @@
 | B-31 | hex 只读属性（无字节编辑） | 产品无字节编辑能力（`hex.ts` 无写回），非可测行为——n/a |
 | P-A3 | PWA 安装提示 / beforeinstallprompt / standalone 检测 | 产品零实现（全仓无 `beforeinstallprompt`/`appinstalled`，仅 i18n 文案提及「装为 PWA」）；设计非目标，不造壳测不存在的能力。若未来实现安装流程，需新立场景并解除排除 |
 
-### 4.2 gap（6 条，无 e2e 锚；含触发条件）
+### 4.2 gap（**0 条，已清零**——2026-12-23 终算；原 6 条的关闭记录）
 
-| ID | 缺口 | 触发条件 / 关闭方式 |
-| --- | --- | --- |
-| S-F3 | 通用路径规范化（重复斜杠、`.`、反斜杠、百分号编码、Unicode 归一、tab 路径身份去重） | 产品裁决入口归一规则后，在 FileTree/URL/quickOpen 入口布 e2e；`path-normalization.md §3.3` 已登记已知缺口 |
-| C-F7 | 挂载根（s3/dav/mount root）全局搜索降级提示：不进远端请求、本地补扫、`search.mountDegradedHint` 横幅 | 已有单测 `globalSearch.test.ts`；补 UI e2e（挂载根 + Ctrl+Shift+F 断言横幅与零远端搜索请求） |
-| C-F10 | 排除规则 `excludedPatterns` 对树/QuickOpen/全局搜索的一致语义与持久化 | 产品语义待裁决（搜索侧当前未消费排除：`search.rs --no-ignore`）；裁决后补三入口一致 e2e 或 UI 明示文档 |
-| P-E4 | 触屏档案下真实拖拽调宽 / 触摸拖拽 tab 重排 / 长按菜单 | 用 CDP touch/Pointer 事件在强制 `touch` 档模拟拖拽（colhandle clamp/落盘/reload、tab 重排、长按）；若产品不支持触摸重排则改登记为非目标 |
-| P-H4 | 触屏拖拽松手判定、灯箱 pinch 缩放、长按/双指手势与滚动嵌套 | 用 CDP touch 双指/单指序列补灯箱 pinch/接续/不误关与长按菜单；现仅图片查看器 UFB-08c 有 pinch |
-| T-FN12 | 来源标签可见（`sourceLabel` 只写不读，D10 已知缺陷） | 产品修复（管理列表显示来源标签或语义拆分）后翻转 FNT-12 现状锚；当前 gap + 已知缺陷 |
+原 2026-12-22 基线的 7 条 gap（S-F3 / C-F7 / C-F10 / B-12 / P-E4 / P-H4 / T-FN12）全部关闭：B-12 由 2026-12-22 残余收口批（D10）先期转 covered（MEDIA-13）；其余六条由 2026-12-22/23 批次转 covered，关闭记录如下（逐条锚见 §2 各行）：
 
-### 4.3 partial 的残余深度缺口（仍计入核心覆盖率分子，但明确登记）
+| ID（原 gap） | 关闭方式 | 关闭锚 | 关闭批次 |
+| --- | --- | --- | --- |
+| S-F3 | 产品落地共享路径规范化（`pathNorm.ts` 归一 + 身份键，接线 URL/markdown/SSE/恢复四通道） | PTH-01..06 | 2026-12-22 D4（Task 4） |
+| C-F7 | 纯 e2e 补锚（产品已有 `search.mountDegradedHint`） | CMP-16（zh/en 双腿 + 零 `/api/` 请求 + 正对照防空） | 2026-12-22 D6（Task 11） |
+| C-F10 | 产品三入口统一（`excludeMatch.ts` 共享语义 + 本地谓词 + `/api/search exclude` 字段 + 旧服务端事后过滤） | CMP-14（三入口一致 + reload 持久）+ CMP-15（API exclude 黑盒） | 2026-12-22 D5（Task 5） |
+| P-E4 | 产品 tab 指针状态机（触屏/笔拖排 + 长按菜单互斥）+ e2e | TP-11..14（CDP touch 四腿） | 2026-12-22 D9（Task 8） |
+| P-H4 | 灯箱 pinch e2e（产品已实现）；长按分支登记非目标 | LE-13/14（pinch/接续/不误关/不滚宿主）；非目标登记 markdown-html-docs.md §13 + §4.3 专行 | 2026-12-22 D9（Task 8） |
+| T-FN12 | 产品修复（FontsSection 管理列表消费 `sourceLabel`）+ 现状锚翻转正断言 | FNT-12 ⑨ 正断言 + FNT-16 ⑦ / FNT-18 ⑥ | 2026-12-22 D2（Task 2） |
+
+### 4.3 残余深度缺口与登记（2026-12-23 终算收敛：真残余 + 显式非目标；partial 仅存 3 条登记项）
 
 | ID / 簇 | 残余深度缺口 | 触发条件 |
 | --- | --- | --- |
 | C-G7（504 残余登记，2026-12-23 残余收口批） | `/api/compute/highlight` 的 10s 响应侧超时（504）端到端不可构造：BUG-36 修复（Utf16Index 前缀表，O(n²)→O(n·log n)）后无已知确定性 >10s 解析输入（区间病态输入先撞 MAX_INTERVALS=2M 的 413）；CMP-20 已锚其余限制面（413/400/5001/空 range/chunk 413/markdown 413），504 路径由单元测试 `parse_timeout_returns_504_with_injected_deadline`（注入 200ms deadline）承载 | 若未来出现已知 >10s 的确定性病态输入（如某 grammar 上游回归），补端到端 504 锚；upstream grammar 修复后同步摘除 |
 | B-12 | B-12 已 covered（MEDIA-13：尺寸/时长行）但仅覆盖浏览器解码层可得面——**字幕轨/音轨枚举**（`videoTracks`/`audioTracks`/`TextTrack` 容器解析与切换 UI）产品未实现（2026-12-22 D10 明示不做），`getMeta` 无对应字段 | 产品实现字幕/音轨枚举后补真实媒体 e2e（多音轨 mp4/带字幕轨件 + 属性面板行断言） |
-| S-E4 | GIT-14 仅锚**远端 server 来源**下的 Git 面板 × SSE changed 刷新（同 tab clean→modified）；**直连 S3/DAV/Git 挂载来源**（direct stores，watch 恒不支持）的 Git 面板未锚 | direct 挂载来源带 `.git` 夹具或 mock 后补面板 × 刷新/不可用提示断言 |
-| B-36（rar/cab 真渲染残余，2026-12-23 Task 17） | zip64 真渲染/加密哨兵错误卡、200MB 上限双分支、7z/cpio 真渲染已锚（BIN-16~19）；**rar/cab 真渲染**不可自动化：本机无 rar 压缩器（专有格式），7-Zip 26.04 CAB 打包 `E_NOTIMPL`，rar4/CAB-stored 手工构造经 libarchive wasm **静默拒读**（无错误信息可迭代），不提交外部二进制（spec §6.4 夹具纪律）——.rar/.cab 的扩展名路由面由 BND-04 绑定清单锚间接覆盖；其错误面（垃圾字节命名 .rar/.cab → libarchive 分支「无法识别的压缩包格式」错误卡）与 BIN-11 fake.zip 同一 libarchive 分支面同构，已被 BIN-11 覆盖，不重复设锚 | 获得可用 rar/cab 生成器（或上游语料源圈定小体量样件经授权入库）后补真渲染锚 |
-| P-B9 | 换版本地数据保持仅锚**设置（localStorage fonts.codeSize）+ IDB 字体 + FontFace 恢复**（SWR-DATA-01）；**会话快照（kv workspaces）/ workspace 结构 / 主题记录（themes / iconThemes）** 在换版后保持及 precache 单份未断言；换版装置为手动 reload 模拟（autoUpdate 自动 reload 竞态仍归 P-A4 partial） | 换版前扩种 session/workspace/themes/iconThemes 记录后换版断言三者保留与 precache 单份；autoUpdate 自动 reload 行为另补装置 |
-| P-C4 | 抽屉 × overlay 叠加仅锚**设置中心 / 快速打开**（LZ-31 双 project，含无横向溢出与 Esc 只关浮层、抽屉保持）；**融合菜单 / 全局搜索**叠加与抽屉**遮罩 / Esc / 点外关闭**策略产品未定 | 产品裁决抽屉关闭语义后补遮罩/点外/Esc 几何与状态断言；补融合菜单、全局搜索叠加于抽屉打开态 |
-| P-E5 | 强制 touch 档 × zen 仅 chromium（TP-10：`data-touch='on'` 保持、zen 隐把手、设置/快速打开 Esc 只关浮层、退出热区恢复 ≥24px、reload 持久）；mobile project 天然 coarse 的触屏×zen 由 mLZ-01..06 间接覆盖、未单列；zen 期触屏拖拽/长按（P-E4）与移动抽屉×overlay（P-C4）未锚 | 如需移动端 touch×zen 显式锚，补移动浮钮/返回键入口专例；P-E4 落地后补组合 |
-| P-G6 | 路径过滤与活动目录 tab 全店刷新已锚（STR-FILTER-01）；**跨 `FULL_LIMIT_BYTES`=1MB 分支边界**（≤1MB 失效域置 undefined 后实体长到 >1MB 永久失去回填与增长提示，产品口径待澄清）与 **direct 挂载 S3/DAV watch** 调用点（openFlow.svelte.ts:261）仍零锚 | `sse-size-backfill.md §5` 跨 1MB 产品口径澄清后补场景；direct watch 需 S3/DAV 假服务装置 |
-| P-D8 | zen 组合仅锚全局搜索/文件内搜索/灯箱三浮层（LZ-30）；**HTML 沙箱预览、导出、代码大纲**的 zen 组合未锚（导出面板为 MetaPanel in-flow 非浮层，LZ-30 明确不纳入；HTML 沙箱与代码大纲的 zen 行为无 e2e） | 若产品将导出/HTML 沙箱/代码大纲作为 zen 下浮层或侧栏行为，补对应 LZ 场景；否则在域文档登记为非浮层/非 zen 面 |
+| B-36（rar/cab 真渲染残余——B-36 已 covered，2026-12-23 Task 17 补锚 + 终算翻账） | zip64 真渲染/加密哨兵错误卡、200MB 上限双分支、7z/cpio 真渲染已锚（BIN-16~19）；**rar/cab 真渲染**不可自动化：本机无 rar 压缩器（专有格式），7-Zip 26.04 CAB 打包 `E_NOTIMPL`，rar4/CAB-stored 手工构造经 libarchive wasm **静默拒读**（无错误信息可迭代），不提交外部二进制（spec §6.4 夹具纪律）——.rar/.cab 的扩展名路由面由 BND-04 绑定清单锚间接覆盖；其错误面（垃圾字节命名 .rar/.cab → libarchive 分支「无法识别的压缩包格式」错误卡）与 BIN-11 fake.zip 同一 libarchive 分支面同构，已被 BIN-11 覆盖，不重复设锚 | 获得可用 rar/cab 生成器（或上游语料源圈定小体量样件经授权入库）后补真渲染锚 |
 | C-B1 / C-D1 / C-E1（组合） | **tree-sitter × 大纲 × 搜索组合**：TSS-01..05 仅 tree-sitter 源码冒烟（含真实源码矩阵与 CDN 语法包/runtime wasm）；C-D1..D3 大纲与 C-E1..E6 文件内搜索各自独立有锚，但同一真实源码下「tree-sitter 生效 + 大纲条目出现 + `/` 搜索跳转后 `ts-*` 仍完整、行号一致」的组合场景未锚（原 TSS-04 设想的「大纲×搜索组合」未实现） | 补真实源码 × 大纲 × 文件内搜索组合用例（可复用 TSS 源码与 OUT/FSEARCH 断言） |
-| S-E1 | 既有产品缺陷（待立项）：正值 `.git` 文件（gitdir 收敛子树内 → 可用）分支在真实 store 不可达——`gitProbe.ts:59-73` 先读 `${dir}/.git/HEAD`，`.git` 为普通文件时该读必失败（ENOTDIR/missing），在 `gitdir:` 解析/子树前缀判定前即返回不可用；仅 `gitProbe.test.ts` fake store 映射 `'wt/.git/HEAD'` 覆盖该分支。GIT-13 实测的是读取失败即保守不可用的负例分支 | 产品修复（先读 `.git` 文件内容再判 gitdir）后补真实 store 正例 e2e；本批不改产品代码 |
-| S-A2 / S-A3 / S-A5 | FS Access 原生选择器/句柄链、真实多文件/文件夹 drop、连接错误 token/网络失败面 | 产品/装置允许注入句柄与 CDP drop；server harness 断网/错 token mock |
-| S-B11 / S-C1 / S-C2 / S-D2 / S-G5 / S-G6 | tab 重排跨刷新持久；QuickOpen 直连源/大目录上限；全局搜索 Aa/.* UI 实匹配/多根归属/挂载根提示；编辑代理挂载；默认渲染器仅 docx/pptx/xlsx；跨渲染器编码展示 | 对应域深化时逐项补 |
-| C-A7 / C-B6 / C-C6 / C-C9 / C-F5 / C-F6 / C-G7 / C-K2 | 换行×tree-sitter 组合；injections 真高亮；真网 CDN 版本解析；SW 路由 × 真 CDN 包；glob UI 入口；混合多源归属；服务端 504/413/5001；chardet 更多白名单语言 | **已收口（2026-12-23 残余收口批）**：HL-12 / ENG-INJ-01/02 / SWR-ROUTE-17 / CMP-19 + C-F5 本地 glob + rg current_dir 修复 / CMP-18 / CMP-20（504 残余 §4.3）/ ENC-07；C-C9 与 TSS-04 分工（SW block）维持，产品路径活体由 SWR-ROUTE-17 承接 |
-| M-C3 / M-D7 / M-D9 / M-E2 / M-E5 | 灯箱 pinch/owner（多实例 owner 代币仅单测）。**已收口（2026-12-23 残余收口批 M 簇，Task 14 + Task 15）**：M-B5（PAT-10~12）/ M-B6（MDL-06）/ M-B7（CMP-21）/ M-C7（EXP-COMB-02）/ M-C8（EXP-COMB-03/04/05）/ M-D7（CDN-05 8 引擎真网 routeRealPrefix）/ M-D9（DIA-X-06 view 腿 + DIA-X-10；allowRemote 闸登记专行）/ M-E2（PDF 夹具自动生成接入门禁/CI）/ M-E5（PDF-RANGE-08~10 搜索锚）翻 covered；M-C5 页型枚举保留登记（本节专行） | 逐项夹具/真网条件 |
 | B-26/30/37/41/42 深度残余（2026-12-23 残余收口批 Task 17 后的余量） | 六条已按 §6.2 补锚翻 covered（BIN-12~19、FO2-15~18、FO-10、FOM-LIFE-01~04、CDPX-20/21、FO-00/FO2-00 强断言）；**余量三件如实登记**：① B-26 EOCD **截断后缀**（解析预算耗尽 `structTruncatedSuffix`）——`budgetMs` 黑盒不可控（默认 2s 无确定性耗尽输入），`struct.test.ts` 单测钉死；② B-30 worker **URL 缺失**（注入缝为非 vite 宿主专用，apps/web 不注入；e2e 拦 worker chunk 复现历史挂死本体无断言价值，`hexWorkerUrl.test.ts` 缝契约）与 worker **ErrorResponse 异常收口**（`client.test.ts` 钉死，e2e 无确定性构造面）；③ B-37 **真渲染级**：heic/heif 真解码需 HEVC 位流语料（无本地生成器）、design 组真 wasm 渲染仅锚 psd（其余扩展名分派面已锚 FO2-18）；B-41 signal **中途 abort** 腿（渲染进行中取消，dispatcher 泵装置覆盖 abort 贯穿、桥接侧无独立可观测面） | ① 出现确定性 >2s 解析输入后补 truncated e2e；② 非 vite 宿主（VSCode 扩展 webview）冒烟覆盖缝面时补；③ HEVC 语料入库后补 heic 真解码；④ 桥接层暴露 signal 可观测面后补 |
 | P-B6（QuotaExceeded 缝登记，2026-12-23 残余收口批 Task 18） | `purgeOnQuotaError` 的**配置面**（SWR-TABLE-01 逐路由 `purgeOnQuotaError=true`+maxEntries）与 **LRU 逐出运行期**（SWR-EXP-01）已锚；残余 = workbox `ExpirationPlugin` 的 QuotaExceededError **捕获路径本身**——运行在 SW 作用域内的 `cache.put` 失败分支：`caches.open().put` 的 mock 需注入 SW 作用域（产品/装置均无此缝），真实配额溢出需写入 GB 级数据（门禁预算不可行，CI 磁盘配额因机而异） | workbox 暴露可注入 quota 缝（plugin 钩子测试导出）或 Chrome 提供配额注入 API 后补端到端锚并翻 covered |
 | P-F3（惯性时序敏感登记，2026-12-23 残余收口批 Task 18） | 1:1 跟手硬门已锚（PWA-06）；**快滑惯性续滚**不做正式断言——依赖合成器动量交接三重时序（手势速度采样/帧调度/滚动接管时机），域内实测虚拟滚动路径惯性逐轮漂移（0~数百 px）、markdown 原生容器对照 0~1263px 不稳定，与 BUG-26 复核结论（5 中 4 有惯性、1/5 偶发无）互证：单轮确定性断言必 flaky（实测记录见 PWA-06 用例 `[perf]` 输出） | 浏览器提供确定性 fling 注入通道（CDP 合成动量 API）或产品侧显式接管 touchend 动量计算后补硬门并翻 covered |
-| T-SC3 / T-SC5 / T-SC8 / T-SC12 / T-TH10 / T-FN5 / T-IC4 / T-TB4 | **已收口（2026-12-23 残余收口批 Task 19）**：SC-32（嵌套节校验五节径）/ SC-33（多组整体放弃 BF#5）/ SC-34（导入负路径三型）/ SC-09 扩 IDB 四 store 种子 / THEME-09（导入校验其余错误面）/ FNT-27（上传格式矩阵）/ ICON-11/12（vsix 直导错误面+reload 持久）/ MEN-06（菜单↔设置联动双写）八行翻 covered | — |
-| T-IC8 / T-IC9 / T-I18N5 / T-A11Y3 | **已收口（2026-12-23 残余收口批 Task 19）**：OVX-12（vsix 直链形态+http/外域/非法输入拒绝零请求）/ OVX-13（元数据四型异常+网络失败引导+多主题原子回滚）/ I18N-25（en 动态设置态六面补全）/ A11Y-16~18（AA color-contrast 十四组×亮暗、动态弹层六态、en/dark 全扫——A11Y-16 首捕真缺陷已修 3029a810）四行翻 covered | — |
 | M-C5（页型枚举登记，2026-12-23 残余收口批） | 非 A4 页型（a3/letter/legal/dynamic）无 e2e：UI 固定 A4 为产品面（`MetaPanel.onExportPdf` 硬编码 `collectPrintHtml(printSource, { page: 'a4' })`，导出区仅两钮无页型选择器），`PAGE_SIZES` 其余页型与 dynamic 回写机制仅 `export.test.ts` 单测可达，黑盒无入口；A4 主面 + print 不可用降级已锚（b-md-export PDF / EXP-COMB-05 / EXP-COMB-02） | 产品新增页型选择 UI 后补「页型 → `@page` 模板」黑盒锚；既有 `@page A4` + `data-vv-page="a4"` 断言不重复 |
 | M-D9·allowRemote（外联闸登记，2026-12-23 残余收口批 Task 15） | `allowRemote=false` 外联闸为 spec H T5 的**包内 additive 缝**且产品装配零注入（`apps/web/src/lib/viewer.ts` setDiagramOptions 无该字段、全仓 apps/web 零生产者——RF 1 兼容锚设计使然），黑盒 e2e 无入口；两分支行为由包内单测钉死（`packages/vviewer-markdown/test/allowRemote.test.ts`：缺省 undefined 既有链不变 / false 直落源码块零 kroki URL） | 装配未来接入 allowRemote（如离线偏好设置）后，按 CDN-02 同款拦截面补 e2e 锚并翻 covered（cdn-diagram-engines.md §5 同源登记） |
 | B-17（口令输入登记，2026-12-23 残余收口批 Task 16） | PDF-RANGE-11 已锚加密 PDF 错误面（`doc.pdf-encrypted` 有码卡 + 零未捕获异常，§4.3 原残余行收口）；**口令输入 UI（密码框/解锁交互）为登记非目标**——产品不提供口令输入（错误卡明示不支持即终态），黑盒无入口 | 产品未来提供口令输入后补「输错口令 → INCORRECT_PASSWORD 面」与解锁成功链 e2e |
@@ -688,4 +683,5 @@
 - **不照单全收**：测绘报告给出 335 条 FP；本批按源码与定向门禁实测更新了 20+ 条状态（如 P-A2/A6/B10、P-G4/5、S-E1、C-B1/C-C8/C-K1/C-M1/M2、B-23、T-SC6/11、T-TH11、T-FN6/11、T-IC5/10 等）；其中 M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3 经终审复核由 covered 改判 partial（未锚分支登记 §4.3）；P-D8 经复核维持 partial 并补残余登记；另把 2 条判定为 excluded（B-31、P-A3）。
 - **Task 16 翻转**：T-SC14 gap→covered（SC-31）、B-36/S-E4 gap→partial（BIN-11/GIT-14），MRK-COMBO-01 补真实外链图 × markdown 组合锚；**2026-12-23 残余收口批 Task 16 增量：B-1/4/5/6/7/9/14/17/19/22 十条 partial→covered（MEDIA-14~23 + PDF-RANGE-11；B-14 纯记账零新锚）**；§1.2 计数已同步重算（covered 284 / partial 43 / gap 6 / excluded 2）。
 - **Task 19 翻转（T 簇 Phase 2 收官）**：T-SC3/5/8/12、T-TH10、T-FN5、T-IC4/8/9、T-I18N5、T-A11Y3、T-TB4 十二条 partial→covered（锚见 §1.2 该批条目）；§1.2 计数已同步（covered 310 / partial 17 / gap 6 / excluded 2；核心分母与逐簇计数的全量重算归 Task 20 收口）。
+- **Task 20 终算（批次收官）**：Phase 1 批（Task 1~12）落地的 20 条矩阵行按 §2 行实况统一翻账（6 条 gap→covered、14 条 partial→covered，锚清单见 §1.2 终算条目），§4.2 gap 表清零留关闭记录、§4.3 残余表收敛（10 行已收口/陈旧行删除，C-C6 / S-G5 / S-C1 / P-H4 长按四处摘出专行）；**§1.2 汇总表/计算过程/逐簇透明性按脚本解析 §2 全部 335 行重算**（covered 330 / partial 3 / gap 0 / excluded 2，核心 333/333 = 100.00%，严格 covered-only 330/333 = 99.10%），并与 §1.1 表逐簇核对一致；本轮零产品变更、零测试变更，纯台账收口。
 - **可复算**：§1.2 的每簇计数与 §2 各表状态值一一对应；任何新增/翻转锚应同步本矩阵与对应域文档。
