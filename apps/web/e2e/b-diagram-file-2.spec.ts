@@ -679,7 +679,7 @@ test.describe('b-diagram-file-2 图表文件渲染器 29 型扩面（DIA 域）'
       if (url.includes('plantuml.com')) {
         officialUrls.push(url);
         if (officialUrls.length === 1) {
-          // 首次官方请求：悬挂 2s 后 abort——img 虽被卸载，在飞请求的迟到 error 仍
+          // 首次官方请求：悬挂 3.5s 后 abort——img 虽被卸载，在飞请求的迟到 error 仍
           // 派发于游离元素（监听器随元素存活，officialImgError 触发前提）
           await new Promise((resolve) => setTimeout(resolve, OFFICIAL_LATE_MS));
         }
@@ -704,7 +704,7 @@ test.describe('b-diagram-file-2 图表文件渲染器 29 型扩面（DIA 域）'
     await pane.locator('.vv-html-btn-source').click();
     await expect(pane.locator('.vv-html-content .vv-code')).toBeVisible({ timeout: 15_000 });
 
-    // 越过迟到窗（2s 悬挂 abort → 游离 img 迟到 error → officialImgError 落定）：
+    // 越过迟到窗（3.5s 悬挂 abort → 游离 img 迟到 error → officialImgError 落定）：
     // view 守卫在案时降级 kroki img 不得挂载
     await page.waitForTimeout(OFFICIAL_LATE_MS + 800); // 越过慢 CI 容忍窗（含落定结算余量）
 
