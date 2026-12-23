@@ -439,22 +439,24 @@
 - `tools/check-notices` 由 warning-only 升级为发版硬门禁，并新增产物内许可覆盖检查
   （对照锁文件/metadata，缺文本或版权行即红）；产物增加数 MB 量级，经体积门记录。
 
-**D. 既有已发布资产补救（已裁决：全部执行）**
+**D. 既有已发布资产补救（用户裁决：新版本完成后由用户执行旧包弃用 + 旧 Release 删除）**
 
-- npm：旧版本 tarball 不能修改；**对受影响的全部 grammar 包版本**（`@bhxch/vviewer-grammars-full`
-  与 `-p1..-p6` 已发布的 `0.0.0-stage`/`0.0.0`/`0.1.0`~`0.1.5`）执行 `npm deprecate`，
-  消息指向新拆分版本与对应 GitHub Release source 资产；npm 令牌无 deprecate 权限时改由
-  用户在 npm 网页逐包操作并留记录。
-- 旧 GitHub Release：为 **v0.1.0、v0.1.1、v0.1.2、v0.1.3、v0.1.4、v0.1.5** 每个 tag 生成
-  对应 `vviewer-grammars-source-<tag>.tar.zst`（按该 tag 的 helix pin + 构建脚本 + 各
-  grammar LICENSE 全文 + SOURCE-MANIFEST）并上传到对应 Release；v0.1.1/v0.1.2 无既有
-  Release 时创建仅含 source 资产的补救 Release；release notes 追加许可与源码说明。旧
-  二进制/`grammar-wasm.tar.zst` 保持不动（不能改写）。
-- 旧 npm 源码包（`@bhxch/vviewer-*`）缺 MPL 全文：新版本补 `LICENSES/` 后随发版修复；
-  旧版本不 deprecate（非 copyleft 违规），在补救说明中记录。
-- Pages：下一次部署即切换 `/licenses/` 与 online 构建，旧 gh-pages 单提交历史被
-  force_orphan 覆盖。
-- 源码仓库：补 `MPL-2.0.txt` 与 THIRD_PARTY_NOTICES 更新，不涉及历史移除。
+- **npm（弃用，不删除）**：新版本完成并验证后，由用户在 npm 执行 `npm deprecate`，范围 =
+  受影响的 grammar 包旧版本（`@bhxch/vviewer-grammars-full` 与 `-p1..-p6` 已发布的
+  `0.0.0-stage`/`0.0.0`/`0.1.0`~`0.1.5`），消息指向新拆分版本与 `@bhxch/vviewer-grammars-gpl`。
+  只做 deprecate 不下架：npm 发布超 72h 的版本不能 unpublish，且旧 web 构建的 CDN URL
+  按版本钉死，保持可下载才不破坏旧客户端；deprecate 只打警告不删包。
+- **GitHub Release（删除）**：新版本完成并验证后，由用户删除旧 Release（如
+  `gh release delete <tag> --yes`，**不要加 `--cleanup-tag`**，保留 tag 以免破坏源码树
+  链接与 About 节 tag 链接的 tree 页；旧 Release 页链接会 404，需确认文档/README 已改指
+  新版本）。不再向旧 Release 补传 source 资产，也不创建 v0.1.1/v0.1.2 补救 Release。
+  说明：删除 Release 只停止后续分发，不能召回已下载副本；已存在副本的许可义务不因删除
+  而消失，但仍按用户裁决执行以收紧暴露面。
+- **旧 npm 源码包（`@bhxch/vviewer-*`）**：旧版本不 deprecate（无 copyleft 问题，仅缺
+  MPL 全文）；新版本补 `LICENSES/` 后随发版修复，重建说明中记录。
+- **Pages**：下一次部署即切换 `/licenses/` 与 online 构建，旧 gh-pages 单提交历史被
+  force_orphan 覆盖（无需手工删旧页面）。
+- **源码仓库**：补 `MPL-2.0.txt` 与 THIRD_PARTY_NOTICES 更新，不涉及历史移除。
 
 ### 5.6 server 主体 + grammar 动态库
 
@@ -658,8 +660,9 @@ void vv_grammar_free(char *ptr);                  /* 释放返回字符串 */
     offline web-dist ≤ 500 MiB、server 主二进制 ≤ 80 MiB、grammar 库 ≤ 300 MiB、
     offline server 包 ≤ 600 MiB、online 桌面 ≤ 150 MiB/个、offline 桌面 ≤ 600 MiB/个、
     GPL 包含源码 ≤ 50 MiB、单产物许可目录 ≤ 10 MiB）。
-13. 补救动作有记录：受影响 npm grammar 版本 deprecate 清单与结果、v0.1.0~v0.1.5 source
-    资产上传记录、v0.1.1/v0.1.2 补救 Release 存在性。
+13. 补救动作（用户执行）完成记录：受影响 npm grammar 包旧版本 deprecate 清单与结果；
+    旧 GitHub Release 删除清单；tag 保留、旧 tag tree 页可访问；文档/README 的下载链接
+    均已指向新版本。
 
 ## 7. 分阶段实施顺序（供 writing-plans 拆任务）
 
@@ -709,9 +712,10 @@ void vv_grammar_free(char *ptr);                  /* 释放返回字符串 */
      web-dist ≤ 500 MiB；server 主二进制 ≤ 80 MiB；独立 grammar 库 ≤ 300 MiB；offline
      server 单包 ≤ 600 MiB；online 桌面安装包 ≤ 150 MiB/个；offline 桌面安装包 ≤ 600 MiB/个；
      GPL 可选 npm 包（含源码）≤ 50 MiB；单产物许可全文目录 ≤ 10 MiB。
-   - **旧版本补救**：见 §5.5 D——全部受影响 npm grammar 版本 `npm deprecate`（令牌不足时
-     用户网页操作留记录）；v0.1.0~v0.1.5 全部补传/创建 source 资产 Release；旧源码包
-     不 deprecate、随新版本修复；旧 Pages 由下一次部署覆盖。
+   - **旧版本补救**：见 §5.5 D——新版本完成后由**用户**执行：受影响 npm grammar 包旧版本
+     `npm deprecate`（不下架）；删除旧 GitHub Release（保留 tag，不加 `--cleanup-tag`）；
+     不补传旧 Release source 资产；旧源码包不 deprecate、随新版本修复；旧 Pages 由下一次
+     部署覆盖。
 
 ## 9. 风险
 
