@@ -86,6 +86,20 @@ describe('watchHealth 复位方向（台账 3-2：remote 创建链接线写点�
     expect(fn.indexOf('wireStoreWatch(')).toBeGreaterThan(fn.indexOf('createRemoteStore('));
   });
 
+  it('reconnectRemoteStore 同 id 存活实例复用防线（终审 Low：罕序双 SSE）：deriveRemoteStoreId 纯派生查重 + storeById 命中早退先于 createRemoteStore（不再造同 id 新实例），构造/接线只落在未命中分支', () => {
+    const fn = fnWindow(
+      scSrc,
+      /export async function reconnectRemoteStore\(\n[\s\S]*?\n\}/
+    );
+    const reuse = fn.indexOf('storeById(deriveRemoteStoreId(');
+    expect(reuse).toBeGreaterThan(-1); // 纯派生查重在位（构造有 remoteBaseById 副作用，不可试构造）
+    const earlyReturn = fn.indexOf('return existing;');
+    expect(earlyReturn).toBeGreaterThan(reuse); // 命中早退（syncMountsOnConnect 幂等对账仍触发）
+    const create = fn.indexOf('createRemoteStore(');
+    expect(create).toBeGreaterThan(earlyReturn); // 构造只在未命中分支
+    expect(fn.indexOf('wireStoreWatch(')).toBeGreaterThan(create); // 接线只在构造分支
+  });
+
   it('direct 链不入全局通道（「只置本源」构成面）：createDirectMountStore 零 watchHealth 写点；per-source 文案由 isMountRootStoreId 派生', () => {
     const fn = fnWindow(ofSrc, /export function createDirectMountStore\(rec: DirectMountRecord\): DirectStore \{[\s\S]*?\n\}/);
     expect(fn).not.toMatch(/watchHealth\./); // 防线主锚在 directMountFlow.test.ts（终审 I-1），此处跨文件桥锚

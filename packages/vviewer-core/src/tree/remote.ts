@@ -151,6 +151,30 @@ export interface RemoteStoreOptions {
  * GET /api/events?ticket=（EventSource 无法自带头）；断线手动重连接（ticket 一次性，
  * EventSource 原生自动重连会复用已消费的 ticket 永远 401，必须关掉重开）。
  */
+/**
+ * storeId 派生（纯函数，零副作用）：base 归一 + label hash + 多根段，与
+ * createRemoteStore 内部编码逐字同源。构造前的存活实例查重用——
+ * reconnectRemoteStore 的「同 id 存活实例复用」防线（终审 Low）需要在不构造的
+ * 前提下预判 id：createRemoteStore 构造期即写 remoteBaseById（副作用），不可
+ * 「试构造再回收」。
+ */
+export function deriveRemoteStoreId(
+  baseUrl: string,
+  dirLabel: string,
+  opts?: RemoteStoreOptions
+): string {
+  const base = normalizeServerBase(baseUrl);
+  const rootIndex = opts?.rootIndex ?? 0;
+  const basePathOpt = opts?.basePath?.replace(/^\/+|\/+$/g, '');
+  const basePath = basePathOpt !== undefined && basePathOpt !== '' ? basePathOpt : undefined;
+  const hash = hash8(`${base}:${dirLabel}`);
+  // 默认形态（根 0、无 basePath）沿用旧编码：恢复路径/占位 id/资源表键零迁移；
+  // 其余形态追加段保证互异（同 base+label 的 hash 段不变，编码只追加后缀）
+  return rootIndex === 0 && basePath === undefined
+    ? `remote:${hash}`
+    : `remote:${hash}:r${rootIndex}${basePath !== undefined ? `:${hash8(basePath)}` : ''}`;
+}
+
 export function createRemoteStore(
   baseUrl: string,
   token: string | null,
@@ -161,13 +185,10 @@ export function createRemoteStore(
   const rootIndex = opts?.rootIndex ?? 0;
   const basePathOpt = opts?.basePath?.replace(/^\/+|\/+$/g, '');
   const basePath = basePathOpt !== undefined && basePathOpt !== '' ? basePathOpt : undefined;
-  const hash = hash8(`${base}:${dirLabel}`);
-  // 默认形态（根 0、无 basePath）沿用旧编码：恢复路径/占位 id/资源表键零迁移；
-  // 其余形态追加段保证互异（同 base+label 的 hash 段不变，编码只追加后缀）
-  const id =
-    rootIndex === 0 && basePath === undefined
-      ? `remote:${hash}`
-      : `remote:${hash}:r${rootIndex}${basePath !== undefined ? `:${hash8(basePath)}` : ''}`;
+  const id = deriveRemoteStoreId(base, dirLabel, {
+    rootIndex,
+    ...(basePath !== undefined ? { basePath } : {})
+  });
   remoteBaseById.set(id, base);
   // base 带非根 path（归一化后仍保留，可能是反向代理前缀）：请求失败时在错误信息提示
   let baseHasPath = false;

@@ -2,7 +2,7 @@
 // 旧格式解析兼容、request 拼合与 watch 帧换算。默认形态（根 0、无 basePath）
 // 的行为回归由 treeRemote.test.ts 护航，本文件只锁扩展语义。
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRemoteStore, parseRemoteStoreId } from '../src/tree/remote';
+import { createRemoteStore, deriveRemoteStoreId, parseRemoteStoreId } from '../src/tree/remote';
 
 /** fetch 响应桩（tree 响应） */
 function treeResponse(body: unknown, status = 200): unknown {
@@ -114,6 +114,23 @@ describe('RemoteStore storeId 编码（rootIndex/basePath）', () => {
     r1.close();
     bp.close();
     both.close();
+  });
+
+  it('deriveRemoteStoreId 与 createRemoteStore 派生逐字同源（终审 Low：reconnect 复用防线构造前预判 id），归一/多根/basePath 各形态一致', () => {
+    const shapes: Array<[string, string, { rootIndex?: number; basePath?: string } | undefined]> = [
+      ['http://127.0.0.1:8321', 'srv', undefined],
+      ['http://127.0.0.1:8321', 'srv', { rootIndex: 2 }],
+      ['http://127.0.0.1:8321', 'srv', { basePath: 'docs/sub' }],
+      ['http://127.0.0.1:8321', 'srv', { rootIndex: 1, basePath: 'docs' }],
+      // 归一同源：尾斜杠 / /api 前缀在派生侧与构造侧同样剥净
+      ['http://127.0.0.1:8321/', 'srv', undefined],
+      ['http://127.0.0.1:8321/api', 'srv', { rootIndex: 1 }]
+    ];
+    for (const [base, label, opts] of shapes) {
+      const store = createRemoteStore(base, null, label, opts);
+      expect(deriveRemoteStoreId(base, label, opts)).toBe(store.id);
+      store.close();
+    }
   });
 });
 

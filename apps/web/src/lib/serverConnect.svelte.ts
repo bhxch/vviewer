@@ -9,7 +9,13 @@
  * direct 链（createDirectMountStore）的 watch 接线有意不经 wireStoreWatch——
  * 见 openFlow.svelte.ts 该函数注释（双锚测锁死的有意分叉）。
  */
-import { createRemoteStore, getRemoteBase, normalizeServerBase, type TreeStore } from '@bhxch/vviewer-core';
+import {
+  createRemoteStore,
+  deriveRemoteStoreId,
+  getRemoteBase,
+  normalizeServerBase,
+  type TreeStore
+} from '@bhxch/vviewer-core';
 import { t } from './i18n/index.svelte';
 import { loadSettings } from './stores/settings';
 import { workspaceStore } from './workspaceStore';
@@ -307,6 +313,10 @@ export function applyMountRootIndexMigrations(moves: RootIndexMove[], token: str
  *（树行消失/tab 分叉/二次重启落占位/来源复用防线失效）。
  * FE-2 自 AppShell.svelte 迁入本模块（AppShell.restore 的 reconnectOf 消费），
  * SSE 接线同步归一 wireStoreWatch（复位/置位写点与 connectServer 家族收敛单点）。
+ * 同 id 存活实例复用防线（终审 Low）：罕序（restore 双跑/恢复与手动打开竞态）下
+ * 恢复重连会为已存活来源再造同 id 新实例而旧实例 SSE 未关（双流+注册表覆写）——
+ * 先以 deriveRemoteStoreId 纯派生预判 id，storeById 命中即复旧实例（接线已就绪，
+ * 只补挂载对账后早退）；派生与 createRemoteStore 内部编码逐字同源（core 单点）。
  */
 export async function reconnectRemoteStore(
   base: string,
@@ -324,6 +334,14 @@ export async function reconnectRemoteStore(
     if (!res.ok) return null;
   } catch {
     return null; // 网络不可达/超时：恢复降级为占位，不阻塞启动
+  }
+  // 同 id 存活实例复用（见函数 doc）：命中即复旧，不再 createRemoteStore/register/
+  // wire（旧实例三者已齐），挂载对账仍触发（幂等——旧实例若出自 openRemoteSource
+  // 则该 base 从未对过账，恢复链契约要求重连成功即对账）。
+  const existing = storeById(deriveRemoteStoreId(base, storeLabel, opts));
+  if (existing !== null) {
+    void syncMountsOnConnect(base, token, (ms) => applyMountRootIndexMigrations(ms, token)).catch(() => {});
+    return existing;
   }
   // 不重算 host：label 用快照原值（见函数 doc——label 参与 storeId hash）
   const store = createRemoteStore(base, token, storeLabel, opts);
