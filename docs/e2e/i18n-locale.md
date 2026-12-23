@@ -26,6 +26,8 @@ e2e 缺陷收官批 **P3 组一** 的收口项（用户裁决 7「I18N-08 en loc
 **I18N-22**（既有实现、本批补录域文档）——en locale 直连族错误英文渲染：GitLab 直连挂载清单层 401 → 有码错误 `git.auth-failed-gitlab` → 探测回显 `.vv-mm-probe` 逐字节 `Connection failed: GitLab request failed: HTTP 401 (authentication failed: check token validity and access scope)` + 状态栏历史探针含 `Failed to load source …` + 零汉字 + 裸码负断言。
 **I18N-24**（2026-12-21 真实资源补强批）——en 下**动态设置错误面**无汉字：字体 404 错误行（`.vv-settings-font-failed` / `.vv-settings-font-errmsg` 含 `Font download failed` + `404`）与 Open VSX 404 错误 note（`.vv-settings-note` 含 `Open VSX install failed` + `HTTP 404`，title 属性载体）显示面/属性面双扫描零汉字、无 `errors.*` 裸码。
 
+**I18N-25**（2026-12-23 残余收口批 Task 19）——en 动态设置态补全六面（T-I18N5 残余，I18N-24 只锚其中两面）：① 图标导入错误（json 无同批字体 → note title 失败清单逐字节 en 目录值）；② OVX 安装成功提示（mock 全链 → note 逐字节 en 计数文案）；③ 关于构建链接 aria（en 目录插值值逐字节等值）；④ 字体删除确认（`window.confirm` message 逐字节）；⑤ 字体 loadState 徽标（css 源 404 → `Load failed`）；⑥ 存储清除确认（alertdialog aria + 后果文案 en 目录值）。
+
 - 来源 spec/plan：spec
   `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.4
   （I18N-06/07/08 · en locale chrome 面；§3.2 M1 范围切分、§3.1 用户裁决 7）+ plan
@@ -102,6 +104,8 @@ DOM（I18N-11..15）+ code 超限提示条（I18N-17）+ av 错误卡（I18N-16�
 | I18N-19 | 切 en | 注入 ZipCrypto 混合包（明文条目 `plain/open.txt` + 加密条目 `secret/locked.txt`，traditional PKWARE；base64 内联常量，域内副本自备——spec 之间不得互相 import）→ 打开 → 归档面板 `.vv-archive` 展开 `secret/` → 点 `locked.txt`（带 `🔒` 标记）→ 归档条目读取失败 | ① **正向基线**（防空）：`.vv-archive` 可见 + `secret/` 目录行可见 + 加密条目行可见且含 `🔒`；② 错误卡 `.vv-error-card` 可见 + `.vv-error-detail` **非空**（防空：扫描面为空则「零汉字」恒真）；③ detail 逐字节含 `Encryption not supported for preview`（en 目录 `errors.archive.entry-encrypted` = `Encryption not supported for preview: this entry is encrypted`）——**逐字节断的是「逐条拦截」而非「整包拒绝」**（整包拒绝的 detail 是 jszip 原文 `Encrypted zip are not supported`，非码化、非本译文 → 断言即红）；④ detail 不含裸码 `archive.entry-encrypted`（码上行后未接翻译缝即为此 ASCII 裸码形态——**「无汉字」断言抓不到，只有本条能钉住**）；⑤ 整卡零汉字 |
 | I18N-22 | 切 en（先经 `switchToEnglish`）；域内 GitLab mock（`https://gitlab.test`）：项目探测 200（id=7）、commit 探测 200、**清单层恒 401**；`installStatusHistoryProbe` 录制状态栏历史 | 融合菜单「Mounts」开挂载面板 → 新增直连 GitLab 挂载（endpoint gitlab.test、repo `grp/rp`、ref main）→ 行内「Test」→ 点「Open」并 Esc 关面板 | ① 防空正向前置：`.vv-mm-probe` 可见且非空；② 回显逐字节含 `Connection failed: GitLab request failed: HTTP 401 (authentication failed: check token validity and access scope)`；③ 回显显示面零汉字、无 `git.auth-failed-gitlab` 码本体、无 `errors.git.` 键形态；④ 状态栏历史曾出现 `Failed to load source <label>: GitLab request failed: HTTP 401 (authentication failed: check token validity and access scope)` 且零汉字、无裸码；⑤ 挂载行不含 `errors.*` 键形态 |
 | I18N-24 | 切 en；`page.route` 对 `**/fonts.mock/**` 与 `**/open-vsx.org/**` 返回 404（CORS + text/plain），SW block | 设置中心字体组：填 `https://fonts.mock/missing.woff2` 提交 → 断言错误行；外观组：Open VSX 颜色表单填 `pub.none` 提交 → 断言 note | ① 字体错误行 `.vv-settings-font-failed` 可见、`.vv-settings-font-errmsg` 非空且含 `Font download failed` / `404`；显示面 `cjkLines` 与属性面 `cjkAttrLines` 零汉字、文本无 `errors.` 裸码；② OVX note 可见非空且含 `Open VSX install failed` / `HTTP 404`；显示面零汉字、note 根节点 `title` 属性非空且零汉字且无 `errors.` 裸码 |
+| I18N-25 · 外观组三面 | 切 en；SW block；`**/open-vsx.org/**` mock 三端点（元数据带版本端点 + manifest + jszip vsix，`b-openvsx.spec.ts` iconVsix 同构、本文件内独立副本） | 外观组（data-gid 定位——组名挂载期翻英）：图标导入 input 传**无同批字体**的 json → 断失败 note；Open VSX 图标表单填 `pub.i18n-icons` 安装 → 断成功 note；关于组读构建块三外链 `aria-label` | ① 图标导入错误：note 逐字 `Imported 0, 1 failed` + title 逐字节 `lone.json: missing font file m.woff (icon theme fonts must be provided together), skipped`（直读 .json 通道 displayName = 文件名）——title 零汉字、无 `vsix.` 裸码；② OVX 成功：note 逐字节 `Installed 1 themes from Open VSX`、显示面零汉字、**失败清单 title 随成功摘除**；③ 构建 aria 逐字节 `Commit abc1234` / `Release v9.9.9-e2e` / `(source) v9.9.9-e2e`（en 目录插值值）+ 关于组属性面零汉字 |
+| I18N-25 · 字体与存储组三面 | 切 en；`**/cdn.jsdelivr.net/**` 全域 404（css 预设与切片统一拒，不硬编码具体 URL） | 字体组（data-gid）：Noto Serif SC 预设 jsdelivr 钮 → 断 loadState 徽标；行删除钮（dialog accept）→ 断 confirm 文案；存储组（data-gid）：Web fonts 行 Purge → 断 alertdialog aria + 后果文案 | ④ 删除确认 `window.confirm` message 逐字节 `Delete web font "Noto Serif SC"?`（en 目录 `settings.fonts.deleteConfirm`）、接受后行移除；⑤ loadState 徽标 `.vv-settings-font-status` 逐字含 `Load failed`（css load/error 异步回写）——**零汉字判据只扫徽标**（行内样张文本 `AaBbYyZz…永江流千里…` 是刻意的字形数据面、locale 无关，不入扫描面）；⑥ 存储确认 alertdialog aria 逐字节 `Confirm Delete web fonts`（`Confirm {label}` 插值）+ 后果文案含 `fall back to the default font stack` + 显示面零汉字 + 容器根 aria 零汉字（cjkAttrLines 不含根节点，显式读属性补判） |
 
 ### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
 
@@ -432,7 +436,7 @@ en 侧**零汉字 + 逐字节 + 裸码不上屏**，**不断反馈态**——同
 | project | `chromium` + `mobile`（375×667）**双 project 全跑**（无 desktop-only skip） |
 | 预览面 | `http://127.0.0.1:4173`（`use.baseURL`；playwright config 的 `webServer` 自动拉起 `pnpm vite preview --host 127.0.0.1 --port 4173 --strictPort`） |
 | 外网依赖 | **零**（失败渲染载体为页内构造字节，不读仓库样例文件；I18N-10 额外拦截非预览服务器请求；I18N-23 的 S3 mock 为 `page.route` 拦截——不连任何真实主机） |
-| 桌面跳过 | 无（24 个场景编号在 chromium 与 mobile 双 project 同参执行；I18N-22/24 取证见本表新增行） |
+| 桌面跳过 | 无（26 个场景编号在 chromium 与 mobile 双 project 同参执行；I18N-22/24/25 取证见本表新增行） |
 | 用例时限 | 走 playwright 缺省 30s；错误卡出现等待 20s（降级卡/断网载体 60s；I18N-23 用例级 120s——建挂载 + 探测 + 留痕落盘 + 详情展开） |
 
 ### 4.2 夹具与 mock 数据

@@ -1,6 +1,6 @@
-# 全页可达性 axe 扫描域（A11Y-01~15）— e2e 场景
+# 全页可达性 axe 扫描域（A11Y-01~18）— e2e 场景
 
-> 来源：a11y 重构 spec Task 2（`@axe-core/playwright` 全页扫描；本域首份域文档于 2026-12-21 真实资源补强批一并收册）。既有 A11Y-01~14 散在 `apps/web/e2e/b-a11y-axe.spec.ts` 头注与用例标题内，此前无域文档；本轮补 **A11Y-15**（设置中心剩余九组）并建立本文档。
+> 来源：a11y 重构 spec Task 2（`@axe-core/playwright` 全页扫描；本域首份域文档于 2026-12-21 真实资源补强批一并收册）。既有 A11Y-01~14 散在 `apps/web/e2e/b-a11y-axe.spec.ts` 头注与用例标题内，此前无域文档；本轮补 **A11Y-15**（设置中心剩余九组）并建立本文档。**2026-12-23 补（残余收口批 Task 19，T-A11Y3）**：新增 **A11Y-16**（设置中心十四组 × 亮/暗 AA 对比度扫描）、**A11Y-17**（动态弹层态 A 档+AA 双扫描）、**A11Y-18**（en locale 与 dark 模式全扫）；A11Y-16 首捕真缺陷（存储禁用行行级 opacity 混底 < AA）→ 产品修复 `3029a810`（§3.3）。
 >
 > 脚本：`apps/web/e2e/b-a11y-axe.spec.ts`（playwright `testDir: apps/web/e2e`，chromium + mobile 双 project 各跑一遍）。
 >
@@ -40,6 +40,9 @@
 | A11Y-13 | 文件树 + 节点级展开失败详情（L8 节点级常驻错误面） | 零 violation |
 | A11Y-14 | 设置中心「关于」组（含构建信息块三外链） | 零 violation；三外链 aria 可见文字包含关系由 axe `label-content-name-mismatch` 裁决 |
 | A11Y-15 | 设置中心**剩余九组**：字体 / 代码视图 / 图表 / 打开方式 / 布局 / 搜索与排除 / 自动刷新 / 计算 / 存储与数据 | 每组激活项文本正确、节区可见且非空（正扫防空）后零 violation；九组 + 既有五组（外观 A11Y-04、语言与辅助功能 A11Y-09、网络资源 A11Y-10、Markdown A11Y-11、关于 A11Y-14）= 设置中心十四组全覆盖（守恒注记见用例：新增分组须同步本清单或补独立扫描态） |
+| A11Y-16 | 设置中心（开页后亮暗经外观组控件定态）；AA 档扩展首态 | 十四组（`data-gid` 全集，locale 无关）× 亮/暗双模式逐一 `withRules(['color-contrast'])` 扫描，每组节区可见 + 非空（正扫防空）后零违规；收尾回归锚：禁用挂载行 `.vv-storage-cat-disabled` computed `opacity === '1'`（行级 opacity 弱化文本的缺陷形态一去不返——文本弱化已改 token，见 §3.3） |
+| A11Y-17 | 设置中心 + 动态弹层装置（脏态 Esc 确认 / 存储清除确认 / 导入确认含高版本警告 / 导入错误 alertdialog / 主题导入失败 note / JSON 校验错误态——六态顺序铺开、各态先正断言在场再扫） | 六态各跑 A 档（wcag2a+wcag21a）+ AA（color-contrast）双扫描零违规（亮全态）；暗色复扫三代表态（清除确认 / 导入错误 / JSON 错误——alertdialog/警告/note 三类视觉形态各一）；收尾经「未应用的修改」确认条放弃关闭（JSON buffer 态 canApply 真脏） |
+| A11Y-18 | en locale（UI 管线切语言 → 重开面板）与 dark 模式（`emulateMedia` + reload） | ① en：设置中心默认组 + 存储组（含禁用行）+ 清除确认弹层（en 文案长度与 zh 不同，换行形态不复用 zh 结论）A 档 + AA 双扫描零违规；② dark：空壳态 + 设置中心默认组 A 档全扫零违规（A11Y-01/04 的 dark 对应态） |
 
 ## 3. 验收行为
 
@@ -60,3 +63,9 @@
 - **扫描实现**：`new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze()`；零 `exclude` / 零 `withRules`。
 - **夹具**：markdown 样例（标题/段落/列表/引用/表格）、code 样例为页内文字构造；A11Y-12/13 的失败源走 route mock（S3 清单恒 500 / 节点读取失败，域内副本自备，零外网）；A11Y-15 只操作设置中心本地 UI。
 - **与设置中心域的关系**：组态扫描覆盖设置中心渲染面，不重复 SC 域的功能断言；SC 域只管组序/草稿/导入导出/存储/键盘等行为。
+
+### 3.3 A11Y-16 首捕并修复的产品缺陷（2026-12-23）
+
+- **缺陷**：存储「挂载配置」禁用行以**行级 `opacity: 0.5`** 弱化——muted 文本（`--ui-fg-muted`）混底后亮 3.41:1 / 暗 2.42:1，双双 < 4.5 AA（axe `color-contrast` 十四组 × 亮暗全扫首捕；token 配对机检 `contrast.test.ts` 只测 token 直配、测不到 opacity 混底，故漏网）。
+- **修复**（`3029a810`）：行级 opacity 去除，文本弱化改走 token（muted 亮 5.25:1 / 暗 6.17:1）；禁用观感由「清除」钮 `[disabled]` 自身 opacity .5（§2.3 disabled 豁免面）承担——符合 ui-design-system §2.4「opacity 弱化禁用于文本——一律 `color: var(--ui-fg-muted)`」既有规则（该行此前即违规态）。类名保留（SC-06 断言锚不动）。
+- **回归**：A11Y-16 双模式全组扫描转绿 + computed `opacity === '1'` 锚；SC-06 禁用行断言（class + 清除钮 disabled）不受影响。

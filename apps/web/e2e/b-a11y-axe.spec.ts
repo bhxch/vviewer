@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import { openDirText, openFile, tabNamed, waitAppMounted } from './helpers';
-import { gotoGroup, openSettings } from './settings-center';
+import { applySettings, closeSettings, gotoGroup, openSettings, SETTINGS_ROOT } from './settings-center';
 import { openMenu, MENU_POP } from './tabbar-menu';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 
@@ -28,6 +28,17 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * 文件树 + 展开的错误详情（A11Y-12：源级错误常驻面——徽标 + 行内详情块）/
  * 文件树 + 节点级展开失败详情（A11Y-13：L8 节点级常驻面——徽标 + 行内详情块，
  * 2026-11-29 Task 18 同法增态）。
+ *
+ * AA 档扩展（2026-12-23 T-A11Y3，残余收口批）：A 档（wcag2a+wcag21a）之外把
+ * **color-contrast（wcag2aa）** 与**动态弹层态**、**en/dark 全扫**纳入本域：
+ * - A11Y-16 设置中心十四组 × 亮/暗双模式 AA 对比度扫描（零违规；首捕真缺陷
+ *   ——存储禁用行行级 opacity .5 把 muted 文本混底到亮 3.41:1 / 暗 2.42:1，
+ *   产品修复 3029a810 后本用例为回归锚）；
+ * - A11Y-17 动态弹层态（脏态关闭确认/存储清除确认/导入确认含警告/导入错误
+ *   alertdialog/主题导入失败 note/JSON 校验错误态）A 档 + AA 对比度双扫描
+ *   （亮全态 + 暗三代表态）；
+ * - A11Y-18 en locale（设置中心 + 清除确认弹层）与 dark 模式（壳层 + 设置中心）
+ *   A 档全扫。
  * 双 project（桌面 + mobile 375×667）各跑一遍：抽屉/触屏形态若引出额外违规，
  * 按 D9 真修；确属移动形态固有且桌面已覆盖的，允许用例级 test.skip 限定
  * project 并注明理由（用例级取舍，不是规则豁免）。
@@ -46,6 +57,48 @@ async function expectNoAxeViolations(page: Page, context = ''): Promise<void> {
   );
   expect(results.violations, context === '' ? detail : `${context}: ${detail}`).toEqual([]);
 }
+
+/**
+ * AA 对比度扫描（color-contrast 单规则；wcag2aa/wcag21aa 的其余规则——如
+ * target-size——不在本域承诺面，§4 口径「对比度由对比度机检承接」的 e2e 端）。
+ * 违规必须真修产品（T-A11Y3 首捕：StorageSection 禁用行 opacity 混底），不允许
+ * AxeBuilder.exclude/withRules 豁免。
+ */
+async function expectNoContrastViolations(page: Page, context: string): Promise<void> {
+  const results = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+  const detail = JSON.stringify(
+    results.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      nodes: v.nodes.map((n) => ({ target: n.target, summary: n.failureSummary }))
+    }))
+  );
+  expect(results.violations, `${context}: ${detail}`).toEqual([]);
+}
+
+/** 设置中心左导航按 data-gid 切组（组名随 locale 变、id 不变；A11Y-16/18 用）。 */
+async function gotoGroupById(page: Page, gid: string): Promise<void> {
+  await page.locator(`.vv-sc-navitem[data-gid="${gid}"]`).click();
+  await expect(page.locator('.vv-sc-navitem.active')).toHaveAttribute('data-gid', gid);
+}
+
+/** 十四组 data-gid 全集（A11Y-16 扫描面；与 SETTINGS_GROUP_IDS 同源手工清单）。 */
+const ALL_GROUP_GIDS = [
+  'appearance',
+  'languageA11y',
+  'fonts',
+  'code',
+  'diagrams',
+  'renderers',
+  'markdown',
+  'layout',
+  'search',
+  'autorefresh',
+  'compute',
+  'storage',
+  'cdn',
+  'about'
+] as const;
 
 const MARKDOWN_SAMPLE = [
   '# a11y 探针样例',
@@ -426,5 +479,283 @@ test.describe('b-a11y-axe 全页可达性扫描（wcag2a+wcag21a 零违规）', 
     await closeDrawerIfOpened(page, drawer);
 
     await expectNoAxeViolations(page);
+  });
+
+  // ---------- AA 档扩展（T-A11Y3）：对比度 / 动态弹层 / en/dark ----------
+
+  test('A11Y-16 设置中心十四组 × 亮/暗 AA 对比度扫描（零违规；存储禁用行混底缺陷回归锚）', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto('/');
+    await waitAppMounted(page);
+    await openSettings(page);
+
+    for (const mode of ['light', 'dark'] as const) {
+      // 亮暗切换走外观组控件（组切换会使 select 卸载——每轮先回外观组再选模式）
+      await gotoGroupById(page, 'appearance');
+      await page.getByLabel('亮暗模式').selectOption(mode);
+      await applySettings(page);
+      await expect(page.locator('html')).toHaveAttribute('data-theme-mode', mode);
+      for (const gid of ALL_GROUP_GIDS) {
+        await gotoGroupById(page, gid);
+        // 正扫防空：组内容非空（A11Y-15 同口径——空节点集上零违规是恒真假象）
+        const section = page.locator('.vv-sc-section').first();
+        await expect(section, `设置组「${gid}」节区应可见`).toBeVisible();
+        await expect
+          .poll(async () => ((await section.textContent()) ?? '').trim().length, {
+            timeout: 5_000,
+            message: `设置组「${gid}」节内容非空（防空扫）`
+          })
+          .toBeGreaterThan(0);
+        await expectNoContrastViolations(page, `AA 对比度 ${mode}「${gid}」组`);
+      }
+    }
+
+    // 缺陷回归锚（3029a810）：禁用挂载行不再靠行级 opacity 弱化文本——行元素
+    // computed opacity 恒 1（否则 muted 文本混底必掉 AA，本用例首段扫描即红）
+    await gotoGroupById(page, 'storage');
+    const disabledCat = page.locator('.vv-storage-cat.vv-storage-cat-disabled');
+    await expect(disabledCat).toBeVisible();
+    await expect(disabledCat.locator('.vv-storage-catdesc')).toBeVisible();
+    expect(
+      await disabledCat.evaluate((el) => getComputedStyle(el).opacity),
+      '禁用挂载行行级 opacity 应为 1（文本弱化已改 token，不靠混底）'
+    ).toBe('1');
+  });
+
+  test('A11Y-17 动态弹层态扫描：确认/清除/导入（警告+错误）/主题导入失败 note/JSON 错误（A 档+AA，亮全态+暗三代表态）', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+
+    /** A 档 + AA 双扫描（动态态一次到位；context 供失败定位） */
+    const scanState = async (context: string): Promise<void> => {
+      const a = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
+      const b = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+      const detail = JSON.stringify(
+        [...a.violations, ...b.violations].map((v) => ({
+          id: v.id,
+          impact: v.impact,
+          nodes: v.nodes.map((n) => ({ target: n.target, summary: n.failureSummary }))
+        }))
+      );
+      expect(detail, context).toBe('[]');
+    };
+
+    const seedOverlays = async (): Promise<void> => {
+      // ① 脏态关闭确认（内联 alertdialog）
+      await page.goto('/');
+      await waitAppMounted(page);
+      await openSettings(page);
+      await gotoGroup(page, '字体');
+      const size = page.locator('input[aria-label="界面字号（px）"]');
+      await size.fill('20');
+      await size.press('Enter');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('alertdialog', { name: '未应用的修改' })).toBeVisible();
+      await scanState('弹层① 脏态关闭确认');
+      await page
+        .getByRole('alertdialog', { name: '未应用的修改' })
+        .getByRole('button', { name: '放弃并关闭' })
+        .click();
+      await expect(page.locator(SETTINGS_ROOT)).toHaveCount(0);
+
+      // ② 存储清除确认 alertdialog
+      await openSettings(page);
+      await gotoGroup(page, '存储与数据');
+      await page
+        .locator('.vv-storage-cat', { hasText: '会话快照' })
+        .getByRole('button', { name: '清除' })
+        .click();
+      await expect(page.getByRole('alertdialog', { name: '清除会话快照确认' })).toBeVisible();
+      await scanState('弹层② 存储清除确认');
+      await page
+        .getByRole('alertdialog', { name: '清除会话快照确认' })
+        .getByRole('button', { name: '取消' })
+        .click();
+
+      // ③ 导入确认对话框（警告形态：高 schemaVersion 注记在场）
+      await page.locator('.vv-sc-navactions input[type="file"]').setInputFiles({
+        name: 'a11y-future.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify({ schemaVersion: 2, exportedAt: 'x', settings: { themeMode: 'dark' } })
+        )
+      });
+      await expect(page.getByRole('dialog', { name: '导入设置' })).toBeVisible();
+      await expect(page.locator('.vv-settings-warn')).toContainText('schemaVersion 2 > 1');
+      await scanState('弹层③ 导入确认（警告）');
+      await page.getByRole('button', { name: '取消' }).click();
+
+      // ④ 导入错误 alertdialog（类型违规）
+      await page.locator('.vv-sc-navactions input[type="file"]').setInputFiles({
+        name: 'a11y-bad.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify({ schemaVersion: 1, exportedAt: 'x', settings: { computePolicy: 'nope' } })
+        )
+      });
+      await expect(page.getByRole('alertdialog', { name: '导入设置错误' })).toBeVisible();
+      await scanState('弹层④ 导入错误');
+      await page
+        .getByRole('alertdialog', { name: '导入设置错误' })
+        .getByRole('button', { name: '关闭' })
+        .click();
+
+      // ⑤ 主题导入失败 note（失败计数 + title 失败清单在场的 note 态）
+      await gotoGroup(page, '外观');
+      await page.locator('.vv-sc-section input[type="file"][accept=".json,.vsix"]').setInputFiles({
+        name: 'neon.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify({ name: 'Neon', type: 'neon', colors: { 'editor.background': '#101010' } })
+        )
+      });
+      const note = page.locator('.vv-settings-note');
+      await expect(note).toBeVisible();
+      await expect(note).toContainText('失败 1 个');
+      await scanState('弹层⑤ 主题导入失败 note');
+
+      // ⑥ JSON 视图校验错误态（标红停留 JSON 视图）
+      await page.locator('.vv-sc-viewbtn', { hasText: 'JSON' }).click();
+      const area = page.locator('textarea[aria-label="设置 JSON"]');
+      await area.fill('{"themeMode": ');
+      await page.locator('.vv-sc-viewbtn', { hasText: '表单' }).click();
+      await expect(page.locator('.vv-sc-jsonerrors')).toBeVisible();
+      await scanState('弹层⑥ JSON 校验错误');
+
+      // 收尾：⑥ 的未应用 JSON buffer 使 canApply 真脏（canApply = dirty ||
+      // jsonDirtyBuffer !== null）→ Esc 弹确认条，放弃并关闭（jsonDirtyBuffer 随之清）
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('alertdialog', { name: '未应用的修改' })).toBeVisible();
+      await page
+        .getByRole('alertdialog', { name: '未应用的修改' })
+        .getByRole('button', { name: '放弃并关闭' })
+        .click();
+      await expect(page.locator(SETTINGS_ROOT)).toHaveCount(0);
+    };
+
+    await seedOverlays();
+
+    // 暗色三代表态（②④⑥——alertdialog/警告/note 三类视觉形态各一）
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.reload();
+    await waitAppMounted(page);
+    await openSettings(page);
+    await gotoGroup(page, '存储与数据');
+    await page
+      .locator('.vv-storage-cat', { hasText: '会话快照' })
+      .getByRole('button', { name: '清除' })
+      .click();
+    await expect(page.getByRole('alertdialog', { name: '清除会话快照确认' })).toBeVisible();
+    await scanState('暗·弹层② 存储清除确认');
+    await page
+      .getByRole('alertdialog', { name: '清除会话快照确认' })
+      .getByRole('button', { name: '取消' })
+      .click();
+    await page.locator('.vv-sc-navactions input[type="file"]').setInputFiles({
+      name: 'a11y-bad.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({ schemaVersion: 1, exportedAt: 'x', settings: { computePolicy: 'nope' } })
+      )
+    });
+    await expect(page.getByRole('alertdialog', { name: '导入设置错误' })).toBeVisible();
+    await scanState('暗·弹层④ 导入错误');
+    await page
+      .getByRole('alertdialog', { name: '导入设置错误' })
+      .getByRole('button', { name: '关闭' })
+      .click();
+    await page.locator('.vv-sc-viewbtn', { hasText: 'JSON' }).click();
+    await page.locator('textarea[aria-label="设置 JSON"]').fill('{"themeMode": ');
+    await page.locator('.vv-sc-viewbtn', { hasText: '表单' }).click();
+    await expect(page.locator('.vv-sc-jsonerrors')).toBeVisible();
+    await scanState('暗·弹层⑥ JSON 校验错误');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('alertdialog', { name: '未应用的修改' })).toBeVisible();
+    await page
+      .getByRole('alertdialog', { name: '未应用的修改' })
+      .getByRole('button', { name: '放弃并关闭' })
+      .click();
+    await expect(page.locator(SETTINGS_ROOT)).toHaveCount(0);
+  });
+
+  test('A11Y-18 en locale 与 dark 模式全扫：设置中心默认组 + 清除确认弹层（en）/ 壳层 + 设置中心（dark）', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto('/');
+    await waitAppMounted(page);
+
+    // ① en locale（UI 管线切语言：语言与辅助功能 → 界面语言 en → 应用 → 重开面板），
+    // A 档 + AA 扫设置中心默认组与清除确认弹层（面板 chrome 翻英后的再扫面）
+    await openSettings(page);
+    await gotoGroup(page, '语言与辅助功能');
+    await page.getByLabel('界面语言').selectOption('en');
+    await applySettings(page);
+    await closeSettings(page);
+    await openSettings(page);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.locator('.vv-sc-navitem.active')).toHaveText('Appearance');
+    {
+      const a = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
+      const b = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+      const detail = JSON.stringify(
+        [...a.violations, ...b.violations].map((v) => ({
+          id: v.id,
+          impact: v.impact,
+          nodes: v.nodes.map((n) => ({ target: n.target, summary: n.failureSummary }))
+        }))
+      );
+      expect(detail, 'en 设置中心默认组').toBe('[]');
+    }
+    // 切到含八分类 + 禁用行的存储组再扫（en 文案长度与 zh 不同，换行形态不复用 zh 结论）
+    await gotoGroupById(page, 'storage');
+    await expect(page.locator('.vv-storage-cat-disabled')).toBeVisible();
+    {
+      const a = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
+      const b = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+      const detail = JSON.stringify(
+        [...a.violations, ...b.violations].map((v) => ({
+          id: v.id,
+          impact: v.impact,
+          nodes: v.nodes.map((n) => ({ target: n.target, summary: n.failureSummary }))
+        }))
+      );
+      expect(detail, 'en 存储组').toBe('[]');
+    }
+    await page
+      .locator('.vv-storage-cat', { hasText: 'Session snapshots' })
+      .getByRole('button', { name: 'Purge' })
+      .click();
+    await expect(page.getByRole('alertdialog', { name: 'Confirm Purge session snapshots' })).toBeVisible();
+    {
+      const a = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
+      const b = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+      const detail = JSON.stringify(
+        [...a.violations, ...b.violations].map((v) => ({
+          id: v.id,
+          impact: v.impact,
+          nodes: v.nodes.map((n) => ({ target: n.target, summary: n.failureSummary }))
+        }))
+      );
+      expect(detail, 'en 清除确认弹层').toBe('[]');
+    }
+    await page
+      .getByRole('alertdialog', { name: 'Confirm Purge session snapshots' })
+      .getByRole('button', { name: 'Cancel' })
+      .click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator(SETTINGS_ROOT)).toHaveCount(0);
+
+    // ② dark 模式全扫：壳层（A11Y-01 空壳的 dark 对应态）+ 设置中心默认组
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.reload();
+    await waitAppMounted(page);
+    await expectNoAxeViolations(page, 'dark 空壳态');
+    await openSettings(page);
+    await expect(page.locator('.vv-sc-section').first()).toBeVisible();
+    await expectNoAxeViolations(page, 'dark 设置中心');
   });
 });

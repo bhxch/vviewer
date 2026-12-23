@@ -1,4 +1,5 @@
 import { MENU_POP, TRIGGER, menuConnectServer, menuOpenFile, menuOpenFolder, menuOpenUrl, openMenu, openSubmenu } from './tabbar-menu';
+import { applySettings, closeSettings, openSettings } from './settings-center';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 
 /**
- * TabBar 左端融合菜单新域（MEN-01..05 + MOB-01；标签栏收敛 spec §6.2 / plan Task 4）。
+ * TabBar 左端融合菜单新域（MEN-01..06 + MOB-01；标签栏收敛 spec §6.2 / plan Task 4）。
  * 域文档 docs/e2e/tabbar-menu.md 统一收册本文件与 b-tabbar-scroll.spec.ts（SCRL-01..07
  * ——spec §6.2「新域 b-tabbar-menu」的结构性拆分：箭头/滚动用例 Task 2 独立成文件，
  * 编号体系不变）。本文件场景：
@@ -25,6 +26,8 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  *   类名已随迁）：融合菜单开（含子菜单展开态）→ tab 右键开菜单 → 菜单收；反向同刻至多一个
  * - MEN-05 管理 ▾ 触发：[aria-label="管理标签"] 点击 → wspanel 开
  *   （data-vv-wspanel-trigger 面板可见），Esc 收（Task 3 图标化形态回归）
+ * - MEN-06 主题 ✓ 与设置中心联动双写（T-TB4）：设置中心改亮暗 → 菜单 ✓ 回显；
+ *   菜单选择 → 设置中心控件读回（同字段双写、两通道交替不串态）
  * - MOB-01 浮层触顶：5 工作区 modal 循环 → 开菜单+工作区子菜单+连接服务器表单叠加
  *   展开 → mobile project 断 pop scrollHeight > clientHeight 且内部可滚、top 未越
  *   视口、bottom ≤ 视口高 − 8（评审焦点 1，spec §3.3 超高策略；首版实现底缘 +2px
@@ -555,4 +558,54 @@ test('MOB-01：浮层触顶——子菜单+连接服务器表单叠加，mobile 
     expect(collapsed.scrollHeight).toBeLessThanOrEqual(collapsed.clientHeight);
     expect(collapsed.bottom).toBeLessThanOrEqual(collapsed.viewportH);
   }
+});
+
+// ---------------------------------------------------------------- MEN-06
+
+test('MEN-06：主题 ✓ 与设置中心联动双写——设置中心改亮暗 → 菜单 ✓ 回显；菜单选择 → 设置中心控件读回', async ({
+  page
+}) => {
+  // T-TB4 残余：THEME-01/SC-08/MEN-01 各自独立断言（菜单切换生效、设置中心控件
+  // 生效、菜单三态 ✓），但「菜单 ↔ 设置中心」的**交叉联动**（一侧改动后另一侧
+  // 的态读回一致——双写同字段的用户语义面）无专例。
+  const saved = (): Promise<Record<string, unknown>> =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}'));
+  const themeItem = (label: string) => page.locator(MENU_POP).getByRole('button', { name: label });
+
+  await page.goto('/');
+  await expect(page.locator('.vv-tabbar')).toBeVisible();
+
+  // ---- 方向 A：设置中心 → 菜单 ✓（草稿应用经 saveSettings 订阅链 → 菜单态跟随）----
+  await openSettings(page);
+  await page.getByLabel('亮暗模式').selectOption('dark');
+  await applySettings(page);
+  await closeSettings(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'dark');
+  expect((await saved()).themeMode).toBe('dark');
+  await openSubmenu(page, '主题');
+  await expect(themeItem('暗')).toHaveText('✓ 暗'); // ✓ 回显设置中心的应用值
+  await expect(themeItem('亮')).toHaveText('亮'); // 非当前项无 ✓
+  await page.keyboard.press('Escape');
+  await expect(page.locator(MENU_POP)).toHaveCount(0);
+
+  // ---- 方向 B：菜单 → 设置中心控件读回（三显项直选即收菜单，选择写同字段）----
+  await openSubmenu(page, '主题');
+  await themeItem('亮').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'light');
+  await expect(page.locator(MENU_POP)).toHaveCount(0); // 选择即收菜单
+  expect((await saved()).themeMode).toBe('light');
+  await openSettings(page);
+  await expect(page.getByLabel('亮暗模式')).toHaveValue('light'); // 控件读回菜单写入值
+
+  // 双向各再走一拍（收敛断言：两通道交替写不串态）——设置中心→system、菜单读回 ✓
+  await page.getByLabel('亮暗模式').selectOption('system');
+  await applySettings(page);
+  await closeSettings(page);
+  await openSubmenu(page, '主题');
+  await expect(themeItem('跟随系统')).toHaveText('✓ 跟随系统');
+  await page.keyboard.press('Escape');
+  await expect(page.locator(MENU_POP)).toHaveCount(0);
+  await openSettings(page);
+  await expect(page.getByLabel('亮暗模式')).toHaveValue('system');
+  await closeSettings(page);
 });

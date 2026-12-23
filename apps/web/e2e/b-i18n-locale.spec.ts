@@ -1595,4 +1595,200 @@ async function expectStatusHistoryContains(page: Page, needle: string): Promise<
       expect(await cjkLines(note, [], 'Open VSX 错误 note')).toEqual([]);
     });
   });
+
+  /**
+   * I18N-25：en locale 动态设置态补全（T-I18N5 残余——I18N-24 只锚字体 404 错误行
+   * 与 OVX 404 note 两面）。六面逐一：
+   * ① 图标导入错误（缺字体拒收 → note title 失败清单逐字节 en 目录值）
+   * ② OVX 安装成功提示（mock 全链 → note 逐字节 en 计数文案）
+   * ③ 关于构建链接 aria（en 目录插值值逐字节等值——构建注入恒在场面）
+   * ④ 字体删除确认（window.confirm message 逐字节 en 目录值）
+   * ⑤ 字体 loadState 徽标（css 源 404 → 「Load failed」徽标）
+   * ⑥ 存储清除确认（alertdialog aria + 后果文案 en 目录值）
+   * 判据统一：en 目录值逐字节 + 零汉字（cjkLines/cjkAttrLines）+ 裸码不上屏。
+   */
+  test.describe('en locale 动态设置态（I18N-25）', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('I18N-25 · 外观组三面：图标导入错误 / OVX 安装成功提示 / 关于构建链接 aria', async ({ page }) => {
+      test.setTimeout(60_000);
+      // OVX 安装成功提示：mock 元数据/manifest/vsix 三端点（b-openvsx iconVsix 同构、
+      // 本文件内独立副本——真实 woff 字节复用 vendor seti）
+      const WOFF = new URL(
+        '../../../packages/vviewer-highlight/assets/vscode-icons/seti/seti.woff',
+        import.meta.url
+      );
+      const JSZip = (await import('jszip')).default;
+      const zip = new JSZip();
+      zip.file(
+        'extension/package.json',
+        JSON.stringify({ name: 'mini-icons', contributes: { iconThemes: [{ label: 'I18N Mini', path: './icons/mini.json' }] } })
+      );
+      zip.file(
+        'extension/icons/mini.json',
+        JSON.stringify({
+          name: 'I18N Mini',
+          iconDefinitions: { f: { fontCharacter: '\\e6da' } },
+          fonts: [{ id: 'm', src: ['./m.woff'] }],
+          fileExtensions: { ts: 'f' }
+        })
+      );
+      zip.file('extension/icons/m.woff', readFileSync(WOFF));
+      const vsix = await zip.generateAsync({ type: 'nodebuffer' });
+      await page.route('**/open-vsx.org/**', async (route) => {
+        const pathname = new URL(route.request().url()).pathname;
+        if (pathname === '/api/pub/i18n-icons') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              version: '1.0.0',
+              files: {
+                manifest: 'https://open-vsx.org/api/pub/i18n-icons/1.0.0/file/m.manifest',
+                download: 'https://open-vsx.org/api/pub/i18n-icons/1.0.0/file/x.vsix'
+              }
+            })
+          });
+          return;
+        }
+        if (pathname.endsWith('.manifest')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ name: 'mini-icons', contributes: { iconThemes: [{ label: 'I18N Mini', path: './icons/mini.json' }] } })
+          });
+          return;
+        }
+        if (pathname.endsWith('.vsix')) {
+          await route.fulfill({ status: 200, contentType: 'application/octet-stream', body: vsix });
+          return;
+        }
+        await route.fulfill({ status: 404, contentType: 'text/plain', body: 'not mocked' });
+      });
+
+      await waitAppMounted(page);
+      await switchToEnglish(page);
+      await openSettings(page);
+
+      // ① 图标导入错误：json 无同批字体 → fontMissing 拒收（整条拒绝零入库）
+      const appearanceNav = page.locator('.vv-sc-navitem[data-gid="appearance"]');
+      await appearanceNav.click();
+      await expect(appearanceNav).toHaveAttribute('aria-current', 'true');
+      const iconInput = page.locator('.vv-settings-center input[type="file"][accept*="woff"]');
+      await iconInput.setInputFiles({
+        name: 'lone.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify({
+            name: 'Lone',
+            iconDefinitions: { f: { fontCharacter: '\\e6db' } },
+            fonts: [{ id: 'm', src: ['./m.woff'] }],
+            fileExtensions: { ts: 'f' }
+          })
+        )
+      });
+      const note = page.locator('.vv-settings-note');
+      await expect(note).toBeVisible();
+      // 逐字节 en 目录值：settings.appearance.importedPartial + errors.vsix.fontMissing
+      await expect(note).toHaveText('Imported 0, 1 failed');
+      // 直读 .json 通道 displayName = 文件名（非主题 name——vsixImport.ts:205）
+      await expect(note).toHaveAttribute(
+        'title',
+        'lone.json: missing font file m.woff (icon theme fonts must be provided together), skipped'
+      );
+      expect(await note.getAttribute('title')).not.toContain('vsix.');
+      expect(HAN.test((await note.getAttribute('title')) ?? ''), '图标导入错误 title 含汉字').toBe(false);
+
+      // ② OVX 安装成功提示：mock 全链走通 → en 计数文案逐字节
+      const colorForm = page.locator('form.vv-settings-ovx').filter({
+        has: page.getByLabel('Install an icon theme from Open VSX')
+      });
+      await colorForm.locator('input').fill('pub.i18n-icons');
+      await colorForm.locator('button[type="submit"]').click();
+      await expect(note).toHaveText('Installed 1 themes from Open VSX', { timeout: 20_000 });
+      expect(await cjkLines(note, [], 'OVX 成功 note')).toEqual([]);
+      // 失败清单随成功清空（title 摘除——②的 note 与①共用节点，title 应已不在）
+      expect(await note.getAttribute('title')).toBeNull();
+
+      // ③ 关于构建链接 aria（en）：三外链 aria-label 逐字节 en 目录插值值
+      // （构建期注入 abc1234/v9.9.9-e2e → 构建块恒在场；en 目录
+      // settings.about.commitLinkAria='Commit {hash}' / tagLinkAria='Release {tag}' /
+      // sourceLinkAria='(source) {tag}'）
+      const aboutNav = page.locator('.vv-sc-navitem[data-gid="about"]');
+      await aboutNav.click();
+      await expect(aboutNav).toHaveAttribute('aria-current', 'true');
+      const commitRow = page.locator('.vv-about-row', {
+        has: page.locator('.vv-about-key', { hasText: /^Commit$/ })
+      });
+      const tagRow = page.locator('.vv-about-row', {
+        has: page.locator('.vv-about-key', { hasText: /^Tag$/ })
+      });
+      await expect(commitRow.locator('a')).toHaveAttribute('aria-label', 'Commit abc1234');
+      await expect(tagRow.locator('a').first()).toHaveAttribute('aria-label', 'Release v9.9.9-e2e');
+      await expect(tagRow.locator('a').nth(1)).toHaveAttribute('aria-label', '(source) v9.9.9-e2e');
+      const aboutSection = page.locator('.vv-sc-section').first();
+      expect(await cjkAttrLines(aboutSection, '关于组属性面(en)')).toEqual([]);
+      await closeSettings(page);
+    });
+
+    test('I18N-25 · 字体与存储组三面：loadState 徽标 / 删除确认 / 存储清除确认', async ({ page }) => {
+      test.setTimeout(60_000);
+      // css 型字体源 404（loadState 徽标载体；css 添加成功后 load/error 异步回写）
+      // ——jsdelivr 全域 404：预设 css 与切片统一拒（不硬编码具体 css URL）
+      await page.route('**/cdn.jsdelivr.net/**', (route) =>
+        route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: 'not found' })
+      );
+      await waitAppMounted(page);
+      await switchToEnglish(page);
+      await openSettings(page);
+
+      // ⑤ 字体 loadState 徽标：css 预设（Noto Serif SC）404 → 行徽标「Load failed」
+      const fontsNav = page.locator('.vv-sc-navitem[data-gid="fonts"]');
+      await fontsNav.click();
+      await expect(fontsNav).toHaveAttribute('aria-current', 'true');
+      const presetRow = page.locator('.vv-settings-preset-font', { hasText: 'Noto Serif SC' });
+      await presetRow.locator('button', { hasText: 'jsdelivr' }).click();
+      const recRow = page
+        .locator('.vv-settings-font', {
+          has: page.locator('.vv-settings-font-name', { hasText: /^Noto Serif SC$/ })
+        })
+        .filter({ has: page.locator('input[type="checkbox"]') });
+      const badge = recRow.locator('.vv-settings-font-status');
+      await expect(badge).toHaveText(/Load failed/, { timeout: 20_000 });
+      // 零汉字判据只扫状态徽标（行内样张文本 AaBbYyZz…永江流千里… 是刻意的字形
+      // 数据面、locale 无关——非文案，不入扫描面）
+      expect(HAN.test((await badge.textContent()) ?? ''), 'loadState 徽标含汉字').toBe(false);
+
+      // ④ 字体删除确认：window.confirm message 逐字节 en 目录值
+      let confirmMessage: string | null = null;
+      page.once('dialog', async (d) => {
+        confirmMessage = d.message();
+        await d.accept();
+      });
+      await recRow.locator('.vv-settings-remove').click();
+      await expect
+        .poll(() => confirmMessage, { timeout: 10_000 })
+        .toBe('Delete web font "Noto Serif SC"?');
+      await expect(recRow).toHaveCount(0); // 接受后行移除（确认真承接删除）
+
+      // ⑥ 存储清除确认：网络字体分类 → alertdialog aria + 后果文案 en 目录值
+      const storageNav = page.locator('.vv-sc-navitem[data-gid="storage"]');
+      await storageNav.click();
+      await expect(storageNav).toHaveAttribute('aria-current', 'true');
+      const fontsCat = page
+        .locator('.vv-storage-cat')
+        .filter({ has: page.locator('.vv-storage-catname', { hasText: /^Web fonts$/ }) });
+      await fontsCat.getByRole('button', { name: 'Purge', exact: true }).click();
+      const confirm = page.getByRole('alertdialog', { name: 'Confirm Delete web fonts' });
+      await expect(confirm).toBeVisible();
+      await expect(confirm).toContainText('fall back to the default font stack');
+      expect(await cjkLines(confirm, [], '存储清除确认(en)')).toEqual([]);
+      // 容器根 aria-label 自身（cjkAttrLines 不含根节点）：逐字节 en 目录插值值 + 零汉字
+      const confirmAria = await confirm.getAttribute('aria-label');
+      expect(confirmAria).toBe('Confirm Delete web fonts');
+      expect(HAN.test(confirmAria ?? ''), '清除确认 aria 含汉字').toBe(false);
+      await confirm.getByRole('button', { name: 'Cancel' }).click();
+      await closeSettings(page);
+    });
+  });
 });
