@@ -42,6 +42,7 @@
 - **2026-12-23 残余收口批（M 簇 partial 补锚 I，Task 14）**：M-B5/B6/B7/C7/C8 五条 partial → **covered**（PAT-10~12 相对图片缺失/超限/MIME 降级、MDL-06 外链 `<a>` 真实点击原生导航、CMP-21 双引擎扩展语法/HTML/媒体指纹对拍（e2e-server）、EXP-COMB-02 已放行外链图导出策略、EXP-COMB-03/04/05 导出搜索高亮态/图表源码视图态/打印不可用降级）；M-C5 页型枚举按 §6.2 处置保留 partial 并落登记理由（UI 固定 A4 为产品面，黑盒无入口，§4.3 专行）。本轮终值 **covered 270 / partial 57 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **270/333 = 81.08%**，含 excluded 参考 **327/335 = 97.61%**。产品零变更（纯测试锚批次）。
 - **2026-12-23 残余收口批（C 簇 partial 补锚，Task 13）**：C-A7/B6/C9/F5/F6/G7/K2 七条 partial → **covered**（HL-12 换行×tree-sitter、ENG-INJ-01/02 真实嵌入高亮、SWR-ROUTE-17 产品路径活体、CMP-19 glob 黑盒 + C-F5 本地 glob 落地、CMP-18 混合多源归属、CMP-20 服务端限制、ENC-07 chardet 白名单语言）。批内产品变更两件：C-F5 本地 glob 过滤（`vviewer-core` compileGlob，rg `-g` 同语义）与 **rg 单目录 current_dir 相对候选修复**（`server/core/src/search.rs`——绝对目标下含 `/` 的包含 glob 恒空的产品缺陷，路径 glob 黑盒锚暴露后修复，Rust 真进程回归承载）。G7 的 504 端到端为不可构造残余（§4.3 登记），G7 状态按其余限制面已锚判 covered。本轮终值 **covered 265 / partial 62 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **265/333 = 79.58%**，含 excluded 参考 **327/335 = 97.61%**。
 - **2026-12-23 残余收口批（M 簇 partial 补锚 II + PDF 夹具接入，Task 15）**：M-D7/D9/E2/E5 四条 partial → **covered**（CDN-05 8 引擎真网经 routeRealPrefix Node 下发实渲染；DIA-X-06 view 守卫腿 e2e + 负向对照证判别力、DIA-X-10 文件域主题即时重画——allowRemote 闸按产品不可达 additive 缝登记 §4.3 专行；PDF-RANGE-01/03/05/07 随夹具自动生成接入门禁/CI 不再静默 skip；PDF-RANGE-08~10 搜索锚——跨页精确计数/大小写开关/缩放后重搜）。本轮终值 **covered 274 / partial 53 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **274/333 = 82.28%**，含 excluded 参考 **274/335 = 81.79%**。产品零变更（纯测试锚批次；DIA-X-06 负向对照的产品源码临时摘除已还原）。
+- **2026-12-23 残余收口批（B 簇 partial 补锚 I：媒体/文档，Task 16）**：B-1/4/5/6/7/9/14/17/19/22 十条 partial → **covered**（MEDIA-14 八格式解码矩阵 / MEDIA-15 SVG foreignObject·外链剥除·内链保留 / MEDIA-16 EXIF Orientation 1~8 全矩阵像素级判向 / MEDIA-17·18 decode 缝确定性驱动——10s 超时放行+迟到兜底卡、切 tab 取消静默+重派零污染 / MEDIA-19·20 mov·webm·ogg 视频分派与 aac·opus 音频分派 + blob Content-Type MIME 表对照 / MEDIA-21 flac·aac·m4a·opus·oga·weba 音频控件播放面 / MEDIA-22 xlsx 220 列截断·空表·xls·xlsm / MEDIA-23 畸形 OOXML 三件错误卡；B-14 由 Task 15 的 PDF-RANGE-08~10 逐腿覆盖直接翻行、零新锚；B-17 走 PDF-RANGE-11 加密 PDF 错误面）。**批内产品变更一件**：口令保护 PDF 原样重抛 pdfjs PasswordException 曾以裸英文「No password given」上卡，改挂 `doc.pdf-encrypted` 有码码面上行（render-doc 码单源 4 码 + pdf.ts catch 映射 + 双端 catalogs 四文件；口令输入登记非目标，§4.3 专行）。本轮终值 **covered 284 / partial 43 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **284/333 = 85.29%**，含 excluded 参考 **327/335 = 97.61%**。
 - 相对六簇测绘报告的状态翻转：**15 条升级为 covered**（C-K1；M-B8；B-23；P-A2、P-A6、P-B10、P-G4、P-G5；T-SC6、T-SC11、T-TH11、T-FN6、T-FN11、T-IC5、T-IC10），**6 条原升级后经终审复核改判 partial**（M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3——未锚分支残余见 §4.3）；**2 条定性为 excluded**（B-31、P-A3）；**P-D8 维持 partial**（LZ-30 仅锚全局搜索/文件内搜索/灯箱三浮层，HTML 沙箱/导出/代码大纲 zen 组合残余见 §4.3）；其余 partial/gap 维持原判但更新锚与残余说明（如 S-E1 增 GIT-13、S-G6 增 ENC-03..05、C-B1 增 TSS-01..03、C-C9 增 TSS-04、P-F5 增 PWA-12、T-TB3 补 TAX-11..13 域文档）。
 
 ## 2. FP 台账
@@ -367,28 +368,28 @@
 
 | ID | 功能点 | 依据 | e2e 锚 | 状态 |
 | --- | --- | --- | --- | --- |
-| B-1 | 图片基础渲染与格式集合 png/jpeg/gif/webp/avif/bmp/ico/svg | render-media/src/image.ts | MEDIA-01（PNG）；t-media MEDIA-01；SIG-02（无扩展名 webp）；m4/m1 pixel.png；RRL-01（真实 PNG URL 源） | partial |
+| B-1 | 图片基础渲染与格式集合 png/jpeg/gif/webp/avif/bmp/ico/svg | render-media/src/image.ts | MEDIA-01（PNG）；t-media MEDIA-01；SIG-02（无扩展名 webp）；m4/m1 pixel.png；RRL-01（真实 PNG URL 源）；**MEDIA-14（八格式解码矩阵——png/jpeg/gif/webp/avif/bmp/ico/svg natural 尺寸逐一对照，全程序化/inline 夹具，2026-12-23 Task 16）** | covered |
 | B-2 | 图片滚轮缩放 1.1×/0.9×、10/0.1 限位、双击复位 | image.ts attachZoom | MEDIA-01；t-media MEDIA-01 | covered |
 | B-3 | 鼠标拖动平移、触屏单指拖动/双指捏合 | image.ts pointer events | UFB-08a/b/c | covered |
-| B-4 | SVG 消毒（script/foreignObject/on*/javascript:/外链 href/src） | image.ts sanitizeSvg | MEDIA-02；OWX-02/04（foreignObject、外链 href/src 剥除无锚） | partial |
-| B-5 | EXIF Orientation 方向显示 | image.ts；MEDIA-06 | MEDIA-06（仅 Orientation=6） | partial |
-| B-6 | 图片解码失败/超时/取消 Abort、错误卡 | image.ts observeImageDecode；media.decode-failed | t-media BUG-53；OWX-09（10s 超时、切 tab 取消无 e2e） | partial |
-| B-7 | 音视频类型分派与 MIME 表（mov/mpeg/weba 等） | av.ts MIME/VIDEO_EXTS/streamProtocolOf | BND-02/03；SIG-01（mov/webm/ogg/aac/opus 未锚） | partial |
+| B-4 | SVG 消毒（script/foreignObject/on*/javascript:/外链 href/src） | image.ts sanitizeSvg | MEDIA-02（script/onload/javascript:）；OWX-02/04；**MEDIA-15（foreignObject 整段移除、外链 href/xlink:href 剥除、内链 #local/#base 外科手术式保留，2026-12-23 Task 16）** | covered |
+| B-5 | EXIF Orientation 方向显示 | image.ts；MEDIA-06 | MEDIA-06（Orientation=6）；**MEDIA-16（Orientation 1~8 全值矩阵：natural 翻转 + canvas 四角象限色像素级判向——镜像/180°/转置族内部可辨，2026-12-23 Task 16）** | covered |
+| B-6 | 图片解码失败/超时/取消 Abort、错误卡 | image.ts observeImageDecode；media.decode-failed | t-media BUG-53；OWX-09；**MEDIA-17（10s 超时放行——img 照常挂载 + 迟到 error 渲染器内构兜底卡 2 钮）/MEDIA-18（切 tab abort 静默零卡 + 切回重派零污染；decode 观测缝确定性构造——blob 源黑盒不可达，PDFX-MEMO worker patch 同款先例，2026-12-23 Task 16）** | covered |
+| B-7 | 音视频类型分派与 MIME 表（mov/mpeg/weba 等） | av.ts MIME/VIDEO_EXTS/streamProtocolOf | BND-02/03；SIG-01；**MEDIA-19（mov/webm/ogg → ArtPlayer 视频分支 + blob Content-Type 三值逐字节 + mov 真解码推进）/MEDIA-20（aac/opus → 原生 audio 音频分支 + MIME + readyState=4，2026-12-23 Task 16）** | covered |
 | B-8 | mp4 ArtPlayer 挂载/readyState/播放推进/结束 | av.ts buildArtConfig | m4 artplayer；MEDIA-03；t-media MEDIA-03；I18N-16 | covered |
-| B-9 | 音频原生 `<audio controls>` 播放/暂停 | av.ts | MEDIA-05（mp3/wav）；t-media BUG-52（flac/aac/m4a/opus/oga/weba 未锚） | partial |
+| B-9 | 音频原生 `<audio controls>` 播放/暂停 | av.ts | MEDIA-05（mp3/wav）；t-media BUG-52；**MEDIA-21（flac/aac/m4a/opus/oga/weba 六格式 controls + readyState=4 + duration>0 + blob Content-Type 六值，2026-12-23 Task 16）** | covered |
 | B-10 | HLS(m3u8/ts) 直连、分片 URL 改写、flv/ts mpegts、缺失分片错误卡 | av.ts HLS/mpegts loader；BUG-01 | e2e-server MEDIA-04/BUG-01；e2e-server t-media MEDIA-04；I18N-16 | covered |
 | B-11 | 媒体损坏错误卡（重试/降级/以 hex 打开/不阻塞其他 tab） | av.ts showMediaError；BUG-14/52/54 | MEDIA-11/BUG-14；t-media BUG-52/53/54；SUSP-09/10；OWX-01 | covered |
 | B-12 | 媒体元数据（大小/编码/时长/分辨率/字幕/音轨） | image.ts/av.ts getMeta 扩展 width/height/duration（2026-12-22 D10，有限正数才暴露）；字幕/音轨不做（残余见 §4.3） | MEDIA-13（PNG 尺寸行、WAV/mp4 时长行、切 tab 清空、文本/二进制无行）；SRV-05（状态栏通用 size/encoding） | covered |
 | B-13 | PDF 渲染、翻页页码、缩放、适宽、懒渲染/回收 | pdf.ts；MEDIA-07 | m4 PDF；MEDIA-07；UFB-02a/b/c；I18N-12 | covered |
-| B-14 | PDF 文本搜索/大小写/跨页跳转/高亮 | pdf.ts；pdfText.ts | m4 PDF 搜索；FSEARCH-06（大小写开关、跨页、缩放后重搜无锚） | partial |
+| B-14 | PDF 文本搜索/大小写/跨页跳转/高亮 | pdf.ts；pdfText.ts | m4 PDF 搜索；FSEARCH-06；**PDF-RANGE-08~10（跨页精确计数与 Enter 步进跳转/大小写开关 12→0→12/缩放后重搜恒 12——Task 15 逐腿落齐，2026-12-23 Task 16 纯记账翻行，零新锚）** | covered |
 | B-15 | Range transport 分流（>1MB 窗段/≤1MB data/size 未知 memo/非 range 回退） | pdf.ts；pdf-range-transport.md | b-pdf-range PDF-RANGE-00~07；b-pdf-range-2 PDFX-LOCAL/MEMO/CARD/FIX | covered |
 | B-16 | pdf worker 失败回落/握手失败/零泄漏/读失败卡/取消 | pdf.ts；PDFX 文档 | PDFX-MEMO-03/04/05、M1-01/02；PDF-RANGE-05/06；MEDIA-11 | covered |
-| B-17 | PDF 通过 URL/真实公网文件打开、密码/加密 PDF | openFlow openUrl；pdf.ts | RRL-01（真实 W3C dummy.pdf 经 URL 源打开：`.vv-pdf` canvas 就位、零错误卡、hits 命中）；加密/密码 PDF 仍无锚（残余见 §4.3） | partial |
+| B-17 | PDF 通过 URL/真实公网文件打开、密码/加密 PDF | openFlow openUrl；pdf.ts | RRL-01（真实 W3C dummy.pdf 经 URL 源打开：`.vv-pdf` canvas 就位、零错误卡、hits 命中）；**PDF-RANGE-11（加密 PDF：inline 口令保护夹具 → `doc.pdf-encrypted` 有码错误卡——本批产品修复 pdfjs PasswordException 裸英文上卡 + 零未捕获异常；口令输入非目标登记 §4.3 专行，2026-12-23 Task 16）** | covered |
 | B-18 | docx 简化视图（mammoth）正文/清理/错误码 | docx.ts；ooxml.ts；MEDIA-08/12 | t-media MEDIA-08；m4 office；MEDIA-12；I18N-13（docx 外链图片策略无锚） | covered |
-| B-19 | xlsx 多 sheet、200 行截断、空表 | xlsx.ts | t-media MEDIA-09；m4 office；I18N-13（200 列截断、空 sheet、旧版 xls/xlsm 无锚） | partial |
+| B-19 | xlsx 多 sheet、200 行截断、空表 | xlsx.ts | t-media MEDIA-09（多 sheet 页签 + 250 行截断）；m4 office；I18N-13；**MEDIA-22（220 列截断 + 第 205 列 GL 标记出界、空 sheet 提示、旧版 xls BIFF8 / xlsm 同通道逐格对照——SheetJS 运行时生成夹具，2026-12-23 Task 16）** | covered |
 | B-20 | pptx 文本提纲、页码、空页、无 slide 错误码 | pptx.ts；doc.pptx-invalid | t-media MEDIA-10；m4 office；UFB-03b；I18N-13（空页文案未锚） | covered |
 | B-21 | docx/xlsx/pptx 默认 foreign 版式还原 + 打开方式切换 | foreignRenderers.ts word/presentation/spreadsheet | UFB-03a/05/05b/06；FO-05（rtf 往返） | covered |
-| B-22 | 损坏/畸形 OOXML 错误卡（docx/xlsx/pptx） | ooxml.ts；errors.ts | MEDIA-12；UFB-03b（xlsx 非法字节/损坏无锚） | partial |
+| B-22 | 损坏/畸形 OOXML 错误卡（docx/xlsx/pptx） | ooxml.ts；errors.ts | MEDIA-12（docx 非 ZIP 有码卡）；UFB-03b；**MEDIA-23（docx ZIP 签名过预检后损坏——不落签名码面走解析库错误 / xlsx·pptx 非 ZIP 三件 generic 卡 + 重试恒首 + 错误只作用于各自 tab，2026-12-23 Task 16）** | covered |
 | B-23 | Office 文件经 URL 引入打开、CORS、状态栏 | openUrl + urlStore | RRL-02（真实 DOCX/XLSX/PPTX/ZIP 经 URL 源：`.vv-docx`/`.vv-xlsx`/`.vv-pptx`/`.vv-archive` 各就位、零错误卡、hits 命中） | covered |
 | B-24 | hex 三列 dump、固定行高、虚拟滚动、大文件末偏移 | hex.ts；BIN-01/02/BUG-55 | t-bin BIN-01/02/BUG-55；m4 hex；BIN-04 | covered |
 | B-25 | hex 流式 Range 首屏/续读/SSE 增量/搜索窗口 | hexSource.ts；io-degrade-matrix.md | IO-01/02/03/03a/04；DEG-09 | covered |
@@ -668,18 +669,18 @@
 | S-B11 / S-C1 / S-C2 / S-D2 / S-G5 / S-G6 | tab 重排跨刷新持久；QuickOpen 直连源/大目录上限；全局搜索 Aa/.* UI 实匹配/多根归属/挂载根提示；编辑代理挂载；默认渲染器仅 docx/pptx/xlsx；跨渲染器编码展示 | 对应域深化时逐项补 |
 | C-A7 / C-B6 / C-C6 / C-C9 / C-F5 / C-F6 / C-G7 / C-K2 | 换行×tree-sitter 组合；injections 真高亮；真网 CDN 版本解析；SW 路由 × 真 CDN 包；glob UI 入口；混合多源归属；服务端 504/413/5001；chardet 更多白名单语言 | **已收口（2026-12-23 残余收口批）**：HL-12 / ENG-INJ-01/02 / SWR-ROUTE-17 / CMP-19 + C-F5 本地 glob + rg current_dir 修复 / CMP-18 / CMP-20（504 残余 §4.3）/ ENC-07；C-C9 与 TSS-04 分工（SW block）维持，产品路径活体由 SWR-ROUTE-17 承接 |
 | M-C3 / M-D7 / M-D9 / M-E2 / M-E5 | 灯箱 pinch/owner（多实例 owner 代币仅单测）。**已收口（2026-12-23 残余收口批 M 簇，Task 14 + Task 15）**：M-B5（PAT-10~12）/ M-B6（MDL-06）/ M-B7（CMP-21）/ M-C7（EXP-COMB-02）/ M-C8（EXP-COMB-03/04/05）/ M-D7（CDN-05 8 引擎真网 routeRealPrefix）/ M-D9（DIA-X-06 view 腿 + DIA-X-10；allowRemote 闸登记专行）/ M-E2（PDF 夹具自动生成接入门禁/CI）/ M-E5（PDF-RANGE-08~10 搜索锚）翻 covered；M-C5 页型枚举保留登记（本节专行） | 逐项夹具/真网条件 |
-| B-1/4/5/6/7/9/14/19/22/26/30/37/40/41/42 | 图片格式全集合；SVG foreignObject/外链剥除；EXIF 其余 Orientation；超时/取消；更多 AV 扩展；灯箱/坏音频；PDF 搜索大小写/跨页；xlsx 截断/空表；畸形 OOXML；结构树其余 magic；hex worker 异常/取消；foreign 扩展名覆盖与生命周期后六项；CDN 自定义域/全阻断；语料清单双保险 | 逐项补锚 |
+| B-26/30/37/40/41/42 | 结构树其余 magic（JPEG/GIF/PDF/ZIP/GZIP/PE/Mach-O/class、EOCD 尾窗）；hex worker 异常/取消；foreign 扩展名覆盖与生命周期后六项；CDN 自定义域/全阻断；语料清单双保险（**B-1/4/5/6/7/9/14/19/22 十条已收口：2026-12-23 残余收口批 Task 16，MEDIA-14~23 + PDF-RANGE-11**） | 逐项补锚 |
 | P-A4 / P-A8 / P-B6 / P-C7 / P-F3 / P-F5 / P-G7 | autoUpdate 自动 reload 竞态；离线树展开/字体主题组合；QuotaExceeded 运行期；状态栏叠压断言；触摸惯性正式门；移动 md/PDF/Office 首帧与 heap；树重建展开态语义 | 逐项深化 |
 | T-SC3 / T-SC5 / T-SC8 / T-SC12 / T-TH10 / T-FN5 / T-IC4 / T-TB4 | 嵌套校验/多组整体放弃/非法 JSON 导入/schemaVersion 非法；恢复出厂全 store 种子；导入校验其余错误面；字体 ttf/otf/woff 上传；图标导入错误面与 reload；菜单主题 ✓ 联动 | 逐项深化 |
 | T-IC8 / T-IC9 / T-I18N5 / T-A11Y3 | 四行均经终审复核由 covered 改判 partial：T-IC8：OVX vsix 直链形态/非法输入拒绝仅单测；T-IC9：缺 manifest/version/网络失败引导/多主题原子回滚仅单测；T-I18N5：6 动态面仅锚 2（字体 404 / OVX 404）——en 动态图标导入错误/存储确认/关于构建链接 aria/字体删除确认等未逐一覆盖；T-A11Y3：已锚 wcag2a+wcag21a（A 档）与 SC-30 键盘/焦点——**AA color-contrast 扫描、动态弹层（确认/导入/主题/图标/OVX 行）与 en/dark 全扫仍残余**（不在本域当前规则集/扫描矩阵内） | 对应域补 e2e / 规则集扩展 |
 | M-C5（页型枚举登记，2026-12-23 残余收口批） | 非 A4 页型（a3/letter/legal/dynamic）无 e2e：UI 固定 A4 为产品面（`MetaPanel.onExportPdf` 硬编码 `collectPrintHtml(printSource, { page: 'a4' })`，导出区仅两钮无页型选择器），`PAGE_SIZES` 其余页型与 dynamic 回写机制仅 `export.test.ts` 单测可达，黑盒无入口；A4 主面 + print 不可用降级已锚（b-md-export PDF / EXP-COMB-05 / EXP-COMB-02） | 产品新增页型选择 UI 后补「页型 → `@page` 模板」黑盒锚；既有 `@page A4` + `data-vv-page="a4"` 断言不重复 |
 | M-D9·allowRemote（外联闸登记，2026-12-23 残余收口批 Task 15） | `allowRemote=false` 外联闸为 spec H T5 的**包内 additive 缝**且产品装配零注入（`apps/web/src/lib/viewer.ts` setDiagramOptions 无该字段、全仓 apps/web 零生产者——RF 1 兼容锚设计使然），黑盒 e2e 无入口；两分支行为由包内单测钉死（`packages/vviewer-markdown/test/allowRemote.test.ts`：缺省 undefined 既有链不变 / false 直落源码块零 kroki URL） | 装配未来接入 allowRemote（如离线偏好设置）后，按 CDN-02 同款拦截面补 e2e 锚并翻 covered（cdn-diagram-engines.md §5 同源登记） |
-| B-17 | partial：RRL-01 已锚真实公网 PDF 经 URL 源打开主分支；加密/密码 PDF 仍无锚 | 补加密/密码 PDF 夹具与密码错误面断言 |
+| B-17（口令输入登记，2026-12-23 残余收口批 Task 16） | PDF-RANGE-11 已锚加密 PDF 错误面（`doc.pdf-encrypted` 有码卡 + 零未捕获异常，§4.3 原残余行收口）；**口令输入 UI（密码框/解锁交互）为登记非目标**——产品不提供口令输入（错误卡明示不支持即终态），黑盒无入口 | 产品未来提供口令输入后补「输错口令 → INCORRECT_PASSWORD 面」与解锁成功链 e2e |
 | C-M2 / C-K1 / C-B1 | 真实字体多源健康覆盖 7 族 17 源；BOM 全矩阵已锚（gb18030 由 BUG-04/DEG-06 覆盖）；tree-sitter 矩阵 CI 10 语（yaml 按 BUG-37 排除） | 记录性说明，无未闭合主分支 |
 
 ### 4.4 自查
 
 - **恒真性**：covered/partial 至少一条可证伪断言（正断言先行 + 负断言），无「空扫描面 / 零请求」恒真项（见各域文档 §恒真性自查）。本矩阵不把单测计作 e2e 锚。
 - **不照单全收**：测绘报告给出 335 条 FP；本批按源码与定向门禁实测更新了 20+ 条状态（如 P-A2/A6/B10、P-G4/5、S-E1、C-B1/C-C8/C-K1/C-M1/M2、B-23、T-SC6/11、T-TH11、T-FN6/11、T-IC5/10 等）；其中 M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3 经终审复核由 covered 改判 partial（未锚分支登记 §4.3）；P-D8 经复核维持 partial 并补残余登记；另把 2 条判定为 excluded（B-31、P-A3）。
-- **Task 16 翻转**：T-SC14 gap→covered（SC-31）、B-36/S-E4 gap→partial（BIN-11/GIT-14），MRK-COMBO-01 补真实外链图 × markdown 组合锚；§1.2 计数已同步重算（covered 257 / partial 69 / gap 7 / excluded 2）。
+- **Task 16 翻转**：T-SC14 gap→covered（SC-31）、B-36/S-E4 gap→partial（BIN-11/GIT-14），MRK-COMBO-01 补真实外链图 × markdown 组合锚；**2026-12-23 残余收口批 Task 16 增量：B-1/4/5/6/7/9/14/17/19/22 十条 partial→covered（MEDIA-14~23 + PDF-RANGE-11；B-14 纯记账零新锚）**；§1.2 计数已同步重算（covered 284 / partial 43 / gap 6 / excluded 2）。
 - **可复算**：§1.2 的每簇计数与 §2 各表状态值一一对应；任何新增/翻转锚应同步本矩阵与对应域文档。

@@ -1,6 +1,6 @@
 # PDFX 域（pdf Range transport 补强） — e2e 场景
 
-> 来源：pdf Range transport 域补强（实现侧 `packages/vviewer-render-doc/src/pdf.ts` 的 streaming 分流 + `packages/vviewer-core/src/dispatch/dispatcher.ts` 的读策略镜像）。既有锚 `apps/web/e2e/b-pdf-range.spec.ts`（PDF-RANGE-00~10，08~10 为 2026-12-23 残余收口批 Task 15 新增的 PDF 内搜索锚）依赖库外 binary 夹具（`apps/web/e2e/fixtures/corpus/pdf-linearized/progressive.pdf`，`.gitignore` 内），受夹具门禁的用例（PDF-RANGE-01/02/03/05/06/07/08/09/10）逐用例 `test.skip(!hasFixture, FIXTURE_HINT)`。
+> 来源：pdf Range transport 域补强（实现侧 `packages/vviewer-render-doc/src/pdf.ts` 的 streaming 分流 + `packages/vviewer-core/src/dispatch/dispatcher.ts` 的读策略镜像）。既有锚 `apps/web/e2e/b-pdf-range.spec.ts`（PDF-RANGE-00~11，08~10 为 2026-12-23 残余收口批 Task 15 新增的 PDF 内搜索锚、11 为同批 Task 16 新增的加密 PDF 错误面锚——11 用 inline 加密夹具不受夹具门禁）依赖库外 binary 夹具（`apps/web/e2e/fixtures/corpus/pdf-linearized/progressive.pdf`，`.gitignore` 内），受夹具门禁的用例（PDF-RANGE-01/02/03/05/06/07/08/09/10）逐用例 `test.skip(!hasFixture, FIXTURE_HINT)`。
 >
 > **夹具在场性（2026-12-23 M-E2 接入，缺夹具静默空心化已解除）**：本地门禁执行器（`.temp/e2e-gate/run.mjs`，本地工件）在 web 套件跑前缺夹具即 `uv run tools/gen-e2e-pdf-linearized.py` 自动补（语料拉取同款形态：生成失败打 NOTICE 继续不拦路，用例按守卫 skip）；CI 由 e2e-prep-corpus job 生成（ci.yml `uv run tools/gen-e2e-pdf-linearized.py`，与语料同缓存键、`check-e2e-surfaces --stage=corpus` 完整性自检含 PDF 在位）。spec 内 existsSync 守卫仅作裸环境兜底，skip 文案携带可再生命令。
 >
@@ -155,3 +155,20 @@ pdf 渲染器的 streaming 形态由三处分流决定（`pdf.ts:180-196`）：
 
 判据共性：三例都同时断言零错误卡（搜索链路不落渲染失败）；`HIT_FLASH_MS=1200`
 （`pdf.ts:50`）——wrap 类断言在闪现窗内取，迟于 1.2s 的断言会假红。
+
+## 6. 加密 PDF 错误面锚（PDF-RANGE-11，2026-12-23 残余收口批 Task 16 / B-17）
+
+落点 `b-pdf-range.spec.ts`（同文件续编）。夹具为 **inline base64 常量** `ENCRYPTED_PDF_B64`
+（1 页 300×200pt 口令保护 PDF，pikepdf R6 AES-256，用户口令 `vv-e2e-pass`——与 linearized
+夹具的「binary 不入库、生成脚本圈定」惯例同款 inline 化变体：体量 1.2KB 不足以立项脚本，
+生成器一次性 `pikepdf.Encryption(user=…, owner=…, R=6)` 直出，无外部二进制入库）。触发链：
+pdfjs 遇 `/Encrypt` 字典且 loadingTask 无 onPassword 回调 → `PasswordRequest` → reject
+`PasswordException`（name='PasswordException'）→ `pdf.ts` catch 改挂 doc 域码
+`doc.pdf-encrypted` 上行（本批产品修复：原样重抛曾以裸英文「No password given」上错误卡）。
+
+| 编号 | 前置条件 | 步骤 | 期望 |
+| --- | --- | --- | --- |
+| PDF-RANGE-11 | 页面注入 `enc.pdf`（inline 加密夹具；本地 ≤1MB data 路径，非 transport） | 打开 → 读宿主内错误卡 detail 与动作面；全程 pageerror 探针 | 错误卡可见、detail 非空且含「PDF 已加密」「不支持输入密码」（`errors.doc.pdf-encrypted` zh 目录译文）；**双重否定面**：不含 pdfjs 裸英文 `No password given`（码化前形态）、不含裸码 `doc.pdf-encrypted`（缝失效形态）；首动作 = 重试（generic 卡）；**零未捕获异常**（口令输入为非目标——残余收口 spec §6.2 B-17 处置，错误卡明示不支持即终态，无口令输入 UI 可断） |
+
+同批矩阵记账：B-17（加密/密码 PDF 无锚）→ covered；口令输入（密码框/解锁交互）登记
+非目标残余于 `coverage-matrix.md` §4.3 专行。

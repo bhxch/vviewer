@@ -95,6 +95,39 @@
 - **右栏抽屉适配**：≤600px 断点属性面板收进右侧抽屉（`.vv-right-toggle`），场景步骤经 `openRightIfNarrow` 适配双 project（桌面 chromium / 移动 375px）。
 - **顺带产品修复（2026-12-22，`20be3eb1`）**：本场景 mobile 首跑暴露既有叠层缺陷——ArtPlayer 容器 `.art-video-player` 不建 stacking context，其内部高 z 层（`.art-mask` 50 内含 `pointer-events:auto` 的 80×80 中央播放态图标、`.art-bottom` 60）直接参与根层、压过抽屉 z 20（该值仅针对 `.art-video` z 10 落设），mobile 开抽屉后的树行点击被播放态图标拦截。修复：`.vv-artplayer` 补 `position:relative + z-index:0` 收敛内部层（`apps/web/src/app.css`），内部层间次序与原生全屏不受影响。
 
+
+### 2.3 续编：MEDIA-14~23（2026-12-23 残余收口批 Task 16，B 簇 partial 补锚 I：媒体/文档）
+
+> 续编点：`coverage-matrix.md` §4.3 残余行「B-1/4/5/6/7/9/14/19/22/26/30/37/40/41/42 逐项补锚」中本域九条（B-14 不在本批——
+> Task 15 的 PDF-RANGE-08~10 已逐腿覆盖搜索大小写/跨页跳转/缩放后重搜，矩阵直接翻 covered；
+> B-17 落 `b-pdf-range.spec.ts` PDF-RANGE-11 加密 PDF 错误面，见 `pdf-range-transport.md` §6）。
+> 夹具纪律：inline base64（ffmpeg/magick 本地一次性生成后内联，`JPG_BASE_B64`/`MP3_B64` 同款
+> 惯例：webp/avif/webm/ogg/aac/opus/oga/flac/m4a/weba/四象限 JPEG）/程序化构造（bmp/ico/gif/
+> EXIF APP1 注入）/SheetJS 运行时生成（xlsx 四件），无外部二进制入库。现状脚本：
+> `apps/web/e2e/b-media-office-viewer.spec.ts` 续编（同 §2.1 用户裁决：破例续进既有 spec 文件）。
+
+| 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
+| --- | --- | --- | --- | --- |
+| MEDIA-14 | 页面注入八件图片：`goodPng(48,16)` PNG、`JPG_BASE_B64` JPEG（400×200）、1×1 GIF89a、16×16 无损 webp、16×16 AVIF still、24bpp BMP 4×2、32bpp BMP-in-ICO 16×16、80×40 纯 SVG（全程序化/inline，零外部二进制） | 逐件打开，读 `.vv-image img` natural 尺寸 | 八件 img 均可见且 natural 尺寸逐一对照（48x16 / 400x200 / 1x1 / 16x16 / 16x16 / 4x2 / 16x16 / 80x40——解码成功且尺寸正确 = chromium 对应解码器真实走通）；零错误卡；零 pageerror | —（B-1 图片格式集合全格式锚，B-1 翻 covered） |
+| MEDIA-15 | `mix.svg`：foreignObject 内嵌 div、`<script>` 探针、`<image>` 的 `https:` href 与 `xlink:href`（http:）、`javascript:` 链接、内链 `#local`/`#base` 引用 | 打开后读 img natural 尺寸与 blob 产物文本（fetch img.src）+ 探针变量 | 消毒非拒绝：图形照常渲染（100x50）；产物无 `foreignObject`/`<script`/`evil.example`（外链 href 与 xlink:href 一并剥除）/`javascript:`；内链 `href="#local"`、`href="#base"` 保留（外科手术式）；两探针均 false；零 pageerror | —（B-4：MEDIA-02 已锚 script/onload/javascript:，本条补 foreignObject 与外链 href/src 腿，B-4 翻 covered） |
+| MEDIA-16 | `exif-o1.jpg`~`o8.jpg`：32×16 四象限红/绿/蓝/黄 JPEG 基座（magick 1x1 采样因子免色度混叠）+ 程序化 APP1 注入 Orientation=1..8 | 逐件打开：读 natural 尺寸；canvas drawImage 后取四角象限中心（25%/75%）像素按最近参考色分类 | 1~4 恒 32×16（仅翻转/180°，不换向）、5~8 恒 16×32（转置族宽高互换）；四角象限色逐值对照 EXIF 显示变换（exiftool 矩阵口径：5=镜像水平+旋转 270° CW、7=镜像水平+旋转 90° CW，期望值由 2×2 映射组合在用例内推导）；零错误卡、零 pageerror | —（B-5：MEDIA-06 仅 Orientation=6，本条八值全矩阵且像素级判向，B-5 翻 covered） |
+| MEDIA-17 | decode 观测缝（`installDecodeSeam`：原型改写 `HTMLImageElement.decode` 悬挂 + `addEventListener` 吞 img 的 load 监听；error 监听不吞）；`slow-decode.png` = `goodPng()` | ① 置缝开→打开文件→等 img 可见与 `data-vv-zoom`；② 置缝关→img 派发 `error` 事件 | ① 10s 计时器先裁（`IMAGE_DECODE_TIMEOUT_MS`）→ outcome=timeout 按成功放行：img 照常挂载、attachZoom 已跑（`data-vv-zoom="1"`）；② 迟到 error → 渲染器内构兜底卡：detail 含「图片解码失败」（`media.decode-failed` 双点同源）、动作恰 2 钮（重试/以 hex 打开——窄于 dispatcher 级三钮） | —（B-6 超时腿；缝驱动面：blob 源对真实字节恒快速落定，黑盒不可构造，PDFX-MEMO worker patch 同款先例，B-6 翻 covered） |
+| MEDIA-18 | 同 MEDIA-17 缝；`cancel.png` = `goodPng()` + `note2.txt` 对照 tab | ① 置缝开→打开 cancel.png（decode 悬挂）→ 切回 note2.txt；② 置缝关→切回 cancel.png | ① 切走即 effect cleanup → `effectAbort` abort → observeImageDecode 'aborted' → `abortReadError` → dispatch abort 分类 no-op：取消静默（零错误卡）；② 重派走真实 decode → img 正常渲染（32x8）零错误卡——在飞 abort 不污染新渲染（审计 R1 I-1）；零 pageerror | —（B-6 切 tab 取消腿，B-6 翻 covered） |
+| MEDIA-19 | `clip.mov`（`samples/m4/sample.mp4` 字节流——ISOBMFF 同构、chromium mov 分路器直接解）、`clip.webm`（0.3s VP8）、`clip.ogg`（0.3s 纯 vorbis 音轨；video 元素对纯音频流可解） | 逐件打开：读 ArtPlayer 挂载、audio 元素缺席、blob Content-Type；回切 mov tab 起播推进 | 三件均 `.vv-artplayer .art-video-player` 可见（playerKindOf VIDEO_EXTS 视频分支）且 `audio.vv-av` 计数 0；Content-Type 逐字节 `video/quicktime`/`video/webm`/`video/ogg`（mediaMimeOf → Blob type → blob 响应头）；mov 起播 currentTime 推进或 ended（销毁期伪 error 卡在位时点「重试」自愈——文件头注同款） | —（B-7 mov/webm/ogg 未锚腿，B-7 翻 covered） |
+| MEDIA-20 | `tone.aac`（0.25s ADTS 裸流）、`tone.opus`（opus-in-ogg） | 逐件打开：读 audio 元素、ArtPlayer 缺席、blob Content-Type、readyState | 两件均 `audio.vv-av` 计数 1（音频分支）且 `.vv-artplayer` 计数 0；Content-Type `audio/aac`/`audio/ogg`（opus 槽位即 audio/ogg）；readyState→4（ADTS/opus-in-ogg 皆在 chromium ffmpeg 管线内）；零错误卡、零 pageerror | —（B-7 aac/opus 未锚腿） |
+| MEDIA-21 | `a.flac`（0.3s 静音 FLAC）、`a.aac`、`a.m4a`（AAC-in-mp4 容器）、`a.opus`、`a.oga`（vorbis）、`a.weba`（opus-in-webm） | 逐件打开：读 controls 属性、readyState、duration、blob Content-Type | 六件均 `audio.vv-av` 带 `controls` 属性、readyState→4、duration 有限正值（loadedmetadata → D10 getMeta duration 链前提）、Content-Type 逐字节 `audio/flac`/`audio/aac`/`audio/mp4`/`audio/ogg`/`audio/ogg`/`audio/webm`；零错误卡、零 pageerror | —（B-9：MEDIA-05 仅 mp3/wav，本条六格式播放面，B-9 翻 covered） |
+| MEDIA-22 | 偏好拨回 core SheetJS 渲染器（rendererDefaults `xlsx/xlsm/xls` → `xlsx`）；SheetJS（render-doc 自持依赖，spec 经 createRequire 取用）运行时生成四件：`wide.xlsx` 220 列×4 行（第 205 列置 GL 标记）、`empty.xlsx`（无 !ref 空表）、`old.xls`（BIFF8）、`macro.xlsm` | ① 打开 wide 读截断提示、行内 td 计数、边界单元格、GL 在场性；② 打开 empty 读提示与行数；③④ 打开 xls/xlsm 逐格对照 | ① 提示 `内容较长：共 220 列，仅显示前 200 列`（行 4 ≤ 200 不触发行段）、首行恰 200 td、`h199` 恰在第 200 列、GL 不出现在 DOM；② `（空工作表）` + 零数据行；③④ BIFF8 与 xlsm 同 read 通道逐格渲染（`[['名','值'],['甲','1']]` / `[['k','v'],['x','2']]`）；零错误卡、零 pageerror | —（B-19：200 列截断/空 sheet/旧版 xls/xlsm 四腿，B-19 翻 covered） |
+| MEDIA-23 | 偏好拨回 core 渲染器（docx/pptx/xlsx）；`corrupt.docx`/`corrupt.xlsx`（PK 头 + 垃圾——过 assertZipSignature）、`notzip.pptx`（`not a zip` 明文） | 逐件打开读错误卡（定位带 `hasText=<文件名>`，防前件卡换渲染间隙 vacuous-pass）；回切 corrupt.docx 查卡保留 | 三件均宿主内错误卡可见、detail 非空、首动作 = 重试（generic 卡）；corrupt.docx **不落**「缺少 OOXML（ZIP）签名」码面（签名预检已过 → 解析库错误）；xlsx 同 PK 垃圾 → SheetJS `Unsupported ZIP file`（**实测注记**：纯文本非法字节不触发错误卡——SheetJS 按 CSV 回落解析出空网格，xlsx 无签名早失败设计面使然）；pptx → JSZip 抛错；回切卡仍在（错误只作用于该 tab）；零 pageerror | —（B-22：MEDIA-12 仅 docx 非 ZIP 面，本条补损坏腿与 xlsx/pptx，B-22 翻 covered） |
+
+夹具构造与注意：
+
+- **缝驱动面（MEDIA-17/18）**：blob: URL 源的图片加载/解码对真实字节恒快速落定，「10s 超时」与「解码 await 窗取消」两分支黑盒不可构造——经原型缝确定性驱动（`HTMLImageElement.decode` 悬挂 + img 的 load 监听吞注册，error 监听不吞以保证迟到兜底卡 lateGuard 照常装配），开关置关即恢复原行为；`PDFX-MEMO-03/04/05` worker 资产 patch 与 `P-B6` CacheStorage mock 同款「缝驱动画」先例。缝窗内探针变量、pageerror 全程为零。
+- **媒体夹具来源与体量**：webp（36B VP8L）/avif（317B still）/webm/ogg/aac/opus/oga/flac/m4a/weba 均为 ffmpeg（6.x）本地一次性生成后 inline base64（合计 ~30KB 文本，无外部二进制入库；`MP3_B64` 8KB 同款惯例）；flac 用静音源（chromium 原生 FLAC 解码断解码面不断音源）；bmp/ico/gif/EXIF APP1/四象限 JPEG 全程序化；mov 复用仓库既有 mp4 字节流（mov 为 mp4 的 ISOBMFF 同构容器族）。
+- **B-7 的 MIME 断言面**：`mediaMimeOf(det.ext)` 的产出可由「blob: URL fetch 响应头 Content-Type」黑盒观测（Blob type 即响应头），六值逐字节对照 av.ts MIME 表——比状态栏渲染器标识更贴近码单源。
+- **xlsx 非法字节的错误面口径（实测取证）**：`XLSX.read` 对「非 ZIP 非文本」字节广泛回落 CSV 空网格解析（binary-garbage/NUL/PDF 头均得 Sheet1!A1 不报错，node 侧逐组实证），错误卡须以 **ZIP 签名 + 垃圾**（`Unsupported ZIP file`）触发——MEDIA-23 的 xlsx 件据此构造；`corrupt.docx`/`corrupt.xlsx` 共用同一份 PK+0xa5 字节。
+- **xlsx 生成通道**：`xlsx` 是 `vviewer-render-doc` 的自持依赖（strict pnpm 下 apps/web 不直依），spec 经 `createRequire('<repo>/packages/vviewer-render-doc/package.json')('xlsx')` 取用运行时生成（`aoa_to_sheet`/`book_append_sheet`/`write({type:'array'})`）；空表经 `aoa_to_sheet([])`（`!ref` 缺省 → `buildSheetDom` emptySheet 分支）。
+- **xlsx 截断提示拆分纪律**：列截断腿只触列段（行数 ≤200），提示恒 `内容较长：共 220 列，仅显示前 200 列`（`doc.xlsx.notePrefix` + `doc.xlsx.colsTruncated` 直拼，zh 目录值）；GL 标记锚第 205 列不在 DOM，比纯计数更锐（列上限漂移即红）。
+
 ## 3. 关联缺陷的验收行为
 
 以下 2 条均为报告 §5 中 verified 状态的缺陷。「缺陷现状」为报告证据摘要；「修复后应有行为」作为回归验收依据，仅由报告的期望字段与实测通过部分推导。
