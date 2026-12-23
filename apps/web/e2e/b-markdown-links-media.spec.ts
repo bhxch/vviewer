@@ -26,8 +26,9 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  *   MDL-03 不接管面：外域/页内锚无 data-vv-rel-link（分类面断言，不实点外域防导航离场）
  *   MDL-04 wikilink 升级可点（[[b]] 裸名经 .md 变体探测命中 b.md）
  *   MDL-05 跨 store 同名路径不接管（钉构造性形态：resolver/opener 双侧恒绑 source.store）
- *   MDL-06 外链 <a> 真实点击原生导航（无接管代币/无 target/rel 注入、同 tab 离场
- *   无弹窗无 missing 提示——M-B6「web 真实点击」补锚，mock 域零出网）
+ *   MDL-06 外链 <a> 真实点击原生导航（无接管代币/无 target/rel 注入、同 tab 离场——
+ *   M-B6「web 真实点击」补锚，mock 域零出网；直接断言 = URL 变更 + 落地文本，
+ *   无弹窗由 URL 变更反证、无 missing 提示为离场的结构性推论不设独立断言）
  */
 
 /** 外域请求收集器（t-md BUG-40 同款 inline 形态：request 事件发起即触发，不依赖响应） */
@@ -406,12 +407,14 @@ test.describe('b-markdown-links-media 相对链接域（MDL）', () => {
    * 不命中（relativeLinks.ts:46-50——任意 scheme 不接管）→ **不绑接管监听、不加
    * target/rel**（sanitize 与 markdown 引擎都不改写外链 a 的属性，全仓无
    * target=_blank 注入点——「web 真实点击」此前只有 MDL-03 的分类面断言，本条
-   * 补点击后的真实导航：原生同 tab 导航照常发生 = 不接管、无弹窗接管、无状态栏
-   * missing 提示。链接指向 mock 域（links.mock）经 page.route fulfill 兑现，
+   * 补点击后的真实导航：原生同 tab 导航照常发生 = 不接管（直接断言 = page.url()
+   * 变更 + 落地文本；「无弹窗」由 URL 变更反证——popup 形态本页 URL 不变；
+   * 「无 missing 提示」不设独立断言：该提示只在接管面产生，导航离场后状态栏
+   * 不可达，属结构性推论）。链接指向 mock 域（links.mock）经 page.route fulfill 兑现，
    * 零真实出网；点击后应用页面被导航替换属本条**有意**的终态（导航语义本身
    * 就是断言对象），故本条放在用例末尾、导航后不再回应用做断言。
    */
-  test('MDL-06 外链 <a> 真实点击原生导航：无接管代币/无 target/rel 注入、同 tab 导航离场（无弹窗、无 missing 提示）', async ({
+  test('MDL-06 外链 <a> 真实点击原生导航：无接管代币/无 target/rel 注入、同 tab 导航离场（URL 变更反证无弹窗接管；missing 提示通道随离场不可达）', async ({
     page
   }) => {
     const mdText = [
@@ -448,8 +451,9 @@ test.describe('b-markdown-links-media 相对链接域（MDL）', () => {
     await expect(extA).not.toHaveAttribute('target');
     await expect(extA).not.toHaveAttribute('rel');
 
-    // 真实点击：同 tab 导航离场（page.url() 变为外链 URL = 无弹窗接管——target=_blank
-    // 时 URL 不变、popup 另开；missing 提示同理由接管面才产生，导航离场即无提示）
+    // 真实点击：同 tab 导航离场（直接断言 = page.url() 变为外链 URL + 落地文本；
+    // 无弹窗由 URL 变更反证——target=_blank 时 URL 不变、popup 另开；missing 提示
+    // 不设独立断言：接管面才产生，导航离场即结构性不可达）
     await Promise.all([page.waitForURL('https://links.mock/ext-page'), extA.click()]);
     expect(page.url()).toBe('https://links.mock/ext-page');
     // mock 兑现体可达（导航真实完成，非中断在途）：落地页判别文本在

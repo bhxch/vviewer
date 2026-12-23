@@ -396,21 +396,18 @@ test.describe('b-md-export 导出组合子态（EXP-COMB-02..05，M-C7/M-C8）',
     });
   }
 
-  /** srcdoc 探针读取（removed 计数 ≥ n 等待 onload 已跑 = print 已尝试） */
-  async function waitPrintRemoved(page: Page, n: number): Promise<void> {
+  /** srcdoc 探针读取（removed 计数 ≥ 1 等待 onload 已跑 = print 已尝试；两处调用恒 1，不设参数） */
+  async function waitPrintRemoved(page: Page): Promise<void> {
     await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () =>
-              (window as unknown as { __vvPrintFrames: Array<{ removed: boolean }> }).__vvPrintFrames.filter(
-                (f) => f.removed
-              ).length,
-            n
-          ),
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __vvPrintFrames: Array<{ removed: boolean }> }).__vvPrintFrames.filter(
+              (f) => f.removed
+            ).length
+        ),
         { timeout: 30_000 }
-      )
-      .toBeGreaterThanOrEqual(n);
+      ).toBeGreaterThanOrEqual(1);
   }
 
   // ── EXP-COMB-02（M-C7 已放行外链图导出策略）─────────────────────────────
@@ -502,7 +499,7 @@ test.describe('b-md-export 导出组合子态（EXP-COMB-02..05，M-C7/M-C8）',
 
       // ── PDF 打印模板：同策略（打印源=导出装配同链），外链 URL 同样保留 ──
       await page.locator('.meta-export-btn', { hasText: '导出 PDF' }).click();
-      await waitPrintRemoved(page, 1);
+      await waitPrintRemoved(page);
       const srcdoc = await page.evaluate(
         () => (window as unknown as { __vvPrintFrames: Array<{ srcdoc: string }> }).__vvPrintFrames[0]!.srcdoc
       );
@@ -650,7 +647,7 @@ test.describe('b-md-export 导出组合子态（EXP-COMB-02..05，M-C7/M-C8）',
     // 降级通知上屏（printStarted 先行、onload 后 onUnavailable 覆写为终态文案）
     await expect(page.locator('.meta-export-notice')).toContainText('无法唤起打印', { timeout: 30_000 });
     // 降级发生在真实装配链上：srcdoc 探针记录到成品且生命周期走完（onload→finally remove）
-    await waitPrintRemoved(page, 1);
+    await waitPrintRemoved(page);
     const srcdoc = await page.evaluate(
       () => (window as unknown as { __vvPrintFrames: Array<{ srcdoc: string }> }).__vvPrintFrames[0]!.srcdoc
     );

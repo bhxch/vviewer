@@ -215,6 +215,9 @@ async function grepSourcesLocal(
     patterns.length > 0
       ? (p: string) => isExcludedPath(p, patterns)
       : undefined;
+  // C-F5 本地 glob 过滤（grepStoreLocal 的 glob 选项）此处**不接线**：无 UI 入口
+  // （BUG-21 P2 注记），glob 仅经 /api/search API 参数与单测通道消费；C-F10 排除
+  // （exclude 谓词 + 远端 exclude 字段）与 glob 字段区分不混用。
   for (const s of sources) {
     if (canceled()) return { matches, truncated };
     let seen = 0;
