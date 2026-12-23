@@ -40,6 +40,10 @@ import { assertInstanceMatches } from './instance';
  *   range 结构 400 两形态（5001/0 与 text+range）、lineCount 5000 上限值正控、
  *   chunk 读块 413（>20MB 单行 + path+range）、>20MB 文件 range 小窗 200、
  *   markdown 5MB 413（504 的残余登记与单元测试承载见用例注释）
+ * - CMP-21（M-B7 双引擎扩展语法/HTML/媒体对拍，2026-12-23 残余收口）：mark/ins/
+ *   自动链接（角形态+裸 URL）/原始 HTML（块内行内 + data-* 属性 + raw img 净化占位）/
+ *   媒体替换（a→video/audio + 外域 preload=none guard）的外键指纹 remote/local 同形
+ *   ——CMP-05/2 头注的「刻意排除」分叉面清单继续生效（样例只用两端收敛形状）
  *
  * 拓扑：主实例 :4174（webServer 自带，无 compute）承担 CMP-01 对照半；
  * 同源 --compute 实例 :4191（beforeAll ensureServe 拉起，afterAll 停止，同
@@ -211,6 +215,38 @@ test.beforeAll(async () => {
   );
   // CMP-02/2 占位载体（>2MiB，同 b-compute 的 cg-code-3mb.js 口径）
   writeFileSync(join(FIXTURE, 'tcmp-code-3mb.js'), 'const vv = 1; // c\n'.repeat(160_000));
+  // CMP-21（M-B7 双引擎扩展语法/HTML/媒体对拍）载体——**刻意只用两端收敛的形状**
+  // （CMP-05/2 头注的「刻意排除」清单继续生效：脚注深层形态 / 描述列表 loose item /
+  // `_www` 裸 www / emoji 短码 / 数学内容（偏差 #6）均不入样例）：
+  //   · ==mark== / ++ins++：comrak ext.highlight/ext.insert ↔ 本地 markdown-it-mark/ins
+  //     （两端同为 <mark>/<ins> 裸元素，无属性）
+  //   · 自动链接角形态 <https://…>：markdown-it 内建 autolink 规则 ↔ comrak CommonMark
+  //     内建；裸 URL：markdown-it linkify ↔ comrak ext.autolink（两端同 href 同文本）
+  //   · 原始 HTML（块级 + 行内 + data-* 属性）：两端均透传（本地 html:true /
+  //     comrak render.unsafe=true，markdown.rs 注释「净化职责在前端管线」）→ 同一
+  //     sanitize 管线收口
+  //   · 媒体链接与外链图片：引擎产物同为 <a href> / <img src>，媒体替换与占位构建
+  //     均在共享 enrich 管线（引擎无关）——AV 外域链接经 enrich 的
+  //     applyExternalMediaGuard 上 preload=none（不发起加载，零请求面）
+  writeFileSync(
+    join(FIXTURE, 'tcmp-md-ext-html-media.md'),
+    [
+      '# 扩展语法与媒体对拍样例',
+      '',
+      '行内 ==高亮词== 与 ++插入词++ 两种扩展形态。',
+      '',
+      '自动链接：<https://links.mock/auto-link> 与裸 URL https://links.mock/bare-link 直达。',
+      '',
+      '原始 HTML 块：<details><summary>折叠摘要</summary>块内 <kbd>Ctrl</kbd> 与 <b>粗</b>混排。</details>',
+      '',
+      '行内原始 HTML：<span data-vv-cmp21="probe">行内探针</span> 与 <img src="https://media.mock/raw21.png" alt="原始图" />。',
+      '',
+      '媒体链接：[演示视频](https://media.mock/demo21.mp4) 与 [朗读音频](https://media.mock/tone21.mp3)。',
+      '',
+      '外链图片占位：![外链图](https://media.mock/pic21.png)。',
+      ''
+    ].join('\n')
+  );
   // CMP-03/2：原矩阵「hljs 兜底·本地」组抽样（canonical 名已对生成物
   // server/target/release/build/*/out/grammar_entries.rs 核验在 301 集内）
   writeFileSync(join(FIXTURE, 'tcmp-matrix.rs'), 'fn main() {\n    let a = 42;\n    println!("v={a}");\n}\n');
@@ -674,6 +710,64 @@ test(
       '#user-content--1',
       '#user-content-子标题'
     ]);
+  }
+);
+
+test(
+  'CMP-21 [M-B7]: 双引擎扩展语法/HTML/媒体对拍——mark/ins/自动链接/原始 HTML/媒体替换/外链占位 remote/local 指纹一致',
+  async ({ browser }) => {
+    // M-B7（残余收口 §6.2）的收口锚：CMP-05（无围栏 GFM 三形态）与 CMP-05/2
+    // （description list + id/href 维度）之外的三族双端收敛面——**扩展语法**（mark/
+    // ins/自动链接）、**原始 HTML**（块内行内 + data-* 属性 + raw img 经净化占位）、
+    // **媒体**（a→video/audio 替换 + 外链图 manual 占位）。三族产物均经同一
+    // sanitize+enrich 管线（引擎无关的下游），指纹一致即双端同形；任何一端引擎
+    // 输出漂移（如 comrak 升级改 mark/ins 标签、本地引擎换插件形态）即本条转红。
+    // 刻意排除的分叉面（CMP-05/2 头注清单）继续生效：脚注深层形态 / dl loose item /
+    // `_www` 裸 www / emoji 短码 / 数学（偏差 #6）不入样例。
+    test.setTimeout(180_000);
+    const fingerprints: MdFingerprint[] = [];
+
+    for (const policy of ['remote', 'local'] as const) {
+      const page = await browser.newPage();
+      await connectSameOriginCompute(page, policy);
+      await openFile(page, 'tcmp-md-ext-html-media.md');
+
+      // 引擎指示随策略切换（验收①②口径：渲染: 远程 / 渲染: 本地）
+      const sb = page.locator('.vv-statusbar');
+      await expect(sb).toContainText(policy === 'remote' ? '渲染: 远程' : '渲染: 本地', {
+        timeout: 30_000
+      });
+      await expect(sb).not.toContainText(policy === 'remote' ? '渲染: 本地' : '渲染: 远程');
+
+      // 关键结构护栏先行（等待渲染管线含 enrich 落定再采指纹）：
+      // 扩展语法三形态（mark/ins/自动链接 ×2）
+      const md = page.locator('.vv-markdown');
+      await expect(md.locator('p mark', { hasText: '高亮词' })).toHaveCount(1);
+      await expect(md.locator('p ins', { hasText: '插入词' })).toHaveCount(1);
+      await expect(md.locator('a[href="https://links.mock/auto-link"]')).toHaveCount(1);
+      await expect(md.locator('a[href="https://links.mock/bare-link"]')).toHaveCount(1);
+      // 原始 HTML（行内形态透传 + data-* 属性保留 + raw img 经净化占位）
+      await expect(md.locator('span[data-vv-cmp21="probe"]')).toHaveCount(1);
+      await expect(md.locator('details summary', { hasText: '折叠摘要' })).toHaveCount(1);
+      await expect(md.locator('kbd', { hasText: 'Ctrl' })).toHaveCount(1);
+      // raw img 与 markdown 图两处外域 img 均被 manual 档拦截占位（净化管线引擎无关）
+      await expect(md.locator('img[data-vv-blocked-external]')).toHaveCount(2);
+      await expect(md.locator('.md-ext-media')).toHaveCount(2);
+      // 媒体链接：a→video/audio 元素替换（原 a 不保留）+ 外域 guard（preload=none）
+      const video = md.locator('video[controls][preload="none"][src="https://media.mock/demo21.mp4"]');
+      await expect(video).toHaveCount(1);
+      const audio = md.locator('audio[controls][preload="none"][src="https://media.mock/tone21.mp3"]');
+      await expect(audio).toHaveCount(1);
+      await expect(md.locator('a[href$=".mp4"], a[href$=".mp3"]')).toHaveCount(0);
+
+      fingerprints.push(await readMarkdownFingerprint(page));
+      await page.close();
+    }
+
+    // 验收①②：remote（comrak）与 local（markdown-it）经同一 sanitize+enrich 管线，
+    // 扩展语法/HTML/媒体三族的结构序列与规范化文本全同形
+    expect(fingerprints[1]!.structure).toEqual(fingerprints[0]!.structure);
+    expect(fingerprints[1]!.text).toBe(fingerprints[0]!.text);
   }
 );
 
