@@ -29,7 +29,7 @@ import { realReachable, routeRealPrefix } from './realResources';
  * 无 TIFF 支持恒错误卡）——tif 锚取 multipage-ccitt-g4.tif（G4 压缩经 utif decodeG4
  * 本地实核解码通过）。
  *
- * 用例组织（FO2 系十三锚 + FO2-00 一致性）：
+ * 用例组织（FO2 系十七锚 + FO2-00 一致性；Task 17 增 FO2-15~18 桥接面锚）：
  * - FO2-00 语料一致性：FIXTURES 表 ⊆ manifest.files（FO-00 同款终审 M2 锚）；
  * - FO2-01 data 组渲染：sqlite（sql.js WASM）/ wasm（WebAssembly.Module 纯 JS）——
  *   挂载根 .data-viewer（renderer-data dist data.js 实查，全 data-asset 类型共用）；
@@ -65,6 +65,13 @@ import { realReachable, routeRealPrefix } from './realResources';
  * - FO2-14 midi 组转移锚：mid 自 av 清单转移至 midi 面（capability-midi →
  *   renderer-media audio handler midi 路径）——.fv-midi-viewer（renderer-media dist
  *   audio.js 实查）+ av 否定 + 桥 label。
+ * - FO2-15（Task 17，B-37）image 组 heic/heif 分派面锚：垃圾字节落桥失败有界
+ *   （「无法预览此文件」≠「不支持的扩展名」）、code/hex 未抢注；
+ * - FO2-16（Task 17，B-37）signature 组真实解析锚：pgp/gpg armor 字面消息（rpgp
+ *   wasm + 嵌套 code 预览真渲染）、jws compact 结构检查面；
+ * - FO2-17（Task 17，B-37）presentation 组 ppt/pot 分流面锚（legacy 管线失败有界）；
+ * - FO2-18（Task 17，B-37）design 组其余扩展名（psb/eps/ai）分派面锚——title 面
+ *   即 wireDesignOrDataSeam 回退的证伪点。
  *
  * 降级记录（无上游小体量夹具 → 无渲染锚，plan4 task-4 报告清单）：data 组
  * parquet/avro/webarchive、image 组 heic/heif、geo 组 shp、signature 组其余 16
@@ -166,9 +173,10 @@ async function injectFixtures(page: Page, keys: Array<keyof typeof FIXTURES>): P
   return specs.map((s) => s.name);
 }
 
-test('FO2-00 语料一致性：FIXTURES 表 ⊆ manifest.files（终审 M2，防上游 bump 静默 skip）', () => {
-  // FO-00 同款：fetch-e2e-corpus.mjs 的确定性选取随上游 bump 漂移——文件从 manifest
-  // 消失后各渲染用例的 existsSync 守卫静默 skip（覆盖面空心化无告警），此锚显式红。
+test('FO2-00 语料一致性：manifest 非空 + FIXTURES ⊆ manifest.files + manifest 每条目在盘（B-42 双保险强化）', () => {
+  // FO-00 同款（Task 17 B-42 强化三面，b-foreign-office FO-00 注释同口径）：源 files
+  // 非空（「双空恒真」口子封死）+ FIXTURES ⊆ manifest.files（原锚）+ manifest 每条目
+  // 在盘（拉取中断显式红）。
   const manifestPath = join(CORPUS_ROOT, 'manifest.json');
   test.skip(!existsSync(manifestPath), '语料未拉取（fetch-e2e-corpus.mjs 未运行），对语料容错');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
@@ -176,11 +184,18 @@ test('FO2-00 语料一致性：FIXTURES 表 ⊆ manifest.files（终审 M2，防
   };
   const source = manifest.sources.find((s) => s.id === SOURCE_ID);
   expect(source, `manifest 缺 ${SOURCE_ID} 源（fetch-e2e-corpus.mjs SOURCES 表漂移）`).toBeDefined();
+  expect(source!.files.length, 'manifest 该源 files 为空（确定性选取空转——子集断言将恒真）').toBeGreaterThan(0);
   const paths = new Set(source!.files.map((f) => f.path));
   for (const [key, rel] of Object.entries(FIXTURES)) {
     expect(
       paths.has(rel),
       `FIXTURES.${key} = ${rel} 不在 manifest.files（上游 bump 后确定性选取漂移——更新 FIXTURES 或调 SOURCES 约束）`
+    ).toBe(true);
+  }
+  for (const rel of paths) {
+    expect(
+      existsSync(join(CORPUS_ROOT, SOURCE_ID, rel)),
+      `manifest 条目 ${rel} 不在盘（语料拉取不完整/半量落地——重跑 fetch-e2e-corpus.mjs）`
     ).toBe(true);
   }
 });
@@ -458,5 +473,138 @@ test.describe('b-foreign-office-2 file-viewer 第二波桥接渲染（SAVE-FOREI
     await expect(host.locator('audio.vv-av')).toHaveCount(0); // av 未抢注（转移锚否定面，av.ts 音频面类）
     await expect(host.locator('.vv-code-pre')).toHaveCount(0);
     await expect(page.locator('.vv-status-openwith')).toContainText('MIDI 音乐'); // 桥 label 上位
+  });
+
+  // ---- Task 17（B-37 桥接面补锚，BND-07 残余四件）----
+
+  /** 手工构造的 ASCII armor OpenPGP 字面数据消息（literal packet tag 11 + CRC24 按
+   * RFC 4880 计算，本机 node 侧对 armor 常量逐字生成）：解析路径真实走 rpgp wasm
+   * 检查面（无密钥无需密码学材料），字面数据预览经嵌套分派落 code 面 */
+  const PGP_ARMORED =
+    '-----BEGIN PGP MESSAGE-----\nVersion: e2e-fixture\n\nrgAAAB10CWhlbGxvLnR4dAAAAABoZWxsbyBmcm9tIHBncA==\n=3IXa\n-----END PGP MESSAGE-----\n';
+
+  /** 合法形态 JWS compact（RS256 头 + 载荷 + 64B 垃圾签名）：结构解析真实走
+   * renderer-signature 的 JWS 检查面（无密钥 → 「已解析 JWS；需要验证密钥或载荷」） */
+  const JWS_COMPACT =
+    'eyJhbGciOiJSUzI1NiJ9.eyJ2IjoiZTJlIn0.WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWg';
+
+  test('FO2-15 image 组桥接面：heic/heif 落扩展图片桥（失败有界不落 code/hex）——扩展名分派锚', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    // heic/heif 无本地可造夹具（真解码需 HEVC 位流），按分派面锚：垃圾字节命名
+    // .heic/.heif → image 桥接管渲染（错误卡 title「无法预览此文件」= handler 确被
+    // 调用后失败，区别于未注册扩展名的「不支持的扩展名」面）；code/hex 未抢注
+    const host = page.locator('.vv-viewer-host');
+    await injectDir(page, [
+      { name: 'photo.heic', content: 'this is not a HEIC container', type: 'image/heic' },
+      { name: 'photo.heif', content: 'this is not a HEIF container', type: 'image/heif' }
+    ]);
+
+    for (const name of ['photo.heic', 'photo.heif']) {
+      await openTreeFile(page, name);
+      const card = host.locator('.vv-error-card');
+      await expect(card).toBeVisible({ timeout: FIRST_RENDER_TIMEOUT });
+      await expect(card.locator('.vv-error-title')).toHaveText('无法预览此文件');
+      await expect(card.locator('.vv-error-meta')).toContainText(name);
+      await expect(host.locator('.vv-code-pre')).toHaveCount(0);
+      await expect(host.locator('.vv-hex')).toHaveCount(0);
+    }
+    await expect(page.locator('.vv-error-card')).toHaveCount(1); // 错误只作用于当前 tab
+  });
+
+  test('FO2-16 signature 组桥接面（真实解析）：pgp/gpg armor 字面消息 + jws 结构检查面', async ({
+    page
+  }) => {
+    test.setTimeout(150_000);
+    const host = page.locator('.vv-viewer-host');
+    await injectDir(page, [
+      { name: 'message.pgp', content: PGP_ARMORED, type: 'application/pgp' },
+      { name: 'message.gpg', content: PGP_ARMORED, type: 'application/pgp' },
+      { name: 'token.jws', content: JWS_COMPACT, type: 'application/jose' }
+    ]);
+
+    // pgp/gpg：armor 识别（BEGIN PGP MESSAGE 标记）→ rpgp wasm 检查面 →
+    // .signature-shell：classification='literal-data'（枚举原值，locale 无关面）+
+    // 字面数据预览（hello.txt 13B 卡头）——字面内容经嵌套分派落 code 面真实渲染出
+    // 文本（桥接嵌套通道的真渲染锚）。注：上游渲染器 locale 随宿主装配，文案面
+    // （Literal-data preview 等）不钉 locale，判据全部取原值数据位
+    for (const name of ['message.pgp', 'message.gpg']) {
+      await openTreeFile(page, name);
+      const shell = host.locator('.signature-shell');
+      await expect(shell).toBeVisible({ timeout: FIRST_RENDER_TIMEOUT });
+      await expect(shell.locator('.signature-error')).toHaveCount(0);
+      await expect(shell).toContainText('literal-data', { timeout: 30_000 });
+      await expect(shell).toContainText('hello.txt', { timeout: 30_000 });
+      // 字面内容经嵌套分派落 code 面（nestedDispatch → code chunk 懒加载，放宽时限）
+      await expect(shell.locator('.signature-preview-target')).toContainText('hello from pgp', {
+        timeout: 30_000
+      });
+    }
+
+    // jws：compact 序列化结构检查（纯 JS 路径）→ serialization='compact' 原值 +
+    // 垃圾签名 + 无验证密钥 → cryptographicValid undefined → 解析成功面。payload
+    // （{"v":"e2e"}）经嵌套分派落 code 面真实渲染（上游 payloadExtension sniff json）
+    // ——内容级判据取载荷原文；文案面 locale 无关断言同 pgp
+    await openTreeFile(page, 'token.jws');
+    const shell = host.locator('.signature-shell');
+    await expect(shell).toBeVisible({ timeout: FIRST_RENDER_TIMEOUT });
+    await expect(shell.locator('.signature-error')).toHaveCount(0);
+    await expect(shell).toContainText('compact', { timeout: 30_000 });
+    await expect(shell.locator('.signature-preview-target')).toContainText('e2e', { timeout: 30_000 });
+  });
+
+  test('FO2-17 presentation 组桥接面：ppt/pot 落演示文稿桥（legacy 分流，失败有界）', async ({
+    page
+  }) => {
+    test.setTimeout(150_000);
+    // ppt/pot 归 legacy 二进制 PowerPoint 管线（core formats：office-presentation-binary
+    // definitions extensions [ppt, pot] → renderer-ppt）。ppt 无本地生成器（专有 OLE
+    // 复合格式）、pot（OOXML 模板）喂 legacy 解析器同样落失败面——按分派面锚：
+    // 错误卡 title「无法预览此文件」= presentation 桥 handler 被调用后失败（区别于
+    // 未注册扩展名的「不支持的扩展名」面）；code/hex 未抢注
+    const host = page.locator('.vv-viewer-host');
+    await injectDir(page, [
+      { name: 'legacy.ppt', content: 'this is not an OLE2 compound file', type: 'application/vnd.ms-powerpoint' },
+      { name: 'template.pot', content: 'this is not an OLE2 compound file', type: 'application/vnd.ms-powerpoint' }
+    ]);
+
+    for (const name of ['legacy.ppt', 'template.pot']) {
+      await openTreeFile(page, name);
+      const card = host.locator('.vv-error-card');
+      await expect(card).toBeVisible({ timeout: FIRST_RENDER_TIMEOUT });
+      await expect(card.locator('.vv-error-title')).toHaveText('无法预览此文件');
+      await expect(card.locator('.vv-error-meta')).toContainText(name);
+      await expect(host.locator('.vv-code-pre')).toHaveCount(0);
+      await expect(host.locator('.vv-hex')).toHaveCount(0);
+    }
+    await expect(page.locator('.vv-error-card')).toHaveCount(1);
+  });
+
+  test('FO2-18 design 组桥接面：psb/eps/ai 落 Adobe 设计桥（designOrData 缝，失败有界）', async ({
+    page
+  }) => {
+    test.setTimeout(240_000); // assets-design CDN（photoshop/postscript worker+wasm，FO2-04 同口径）
+    // design 组其余扩展名（FO2-04 仅锚 psd）按分派面锚：垃圾字节命名 .psb/.eps/.ai →
+    // design 桥接管（错误卡 title「无法预览此文件」= wireDesignOrDataSeam 后的 design
+    // handler 被调用后失败；若缝回退 data 基础视图，data-asset 面对垃圾字节可能不
+    // reject——title 面差异即为缝回退的证伪点）
+    const host = page.locator('.vv-viewer-host');
+    await injectDir(page, [
+      { name: 'large.psb', content: 'this is not a Photoshop image', type: 'image/vnd.adobe.photoshop' },
+      { name: 'vector.eps', content: 'this is not a PostScript document', type: 'application/postscript' },
+      { name: 'logo.ai', content: 'this is not an Illustrator document', type: 'application/illustrator' }
+    ]);
+
+    for (const name of ['large.psb', 'vector.eps', 'logo.ai']) {
+      await openTreeFile(page, name);
+      const card = host.locator('.vv-error-card');
+      await expect(card).toBeVisible({ timeout: 90_000 });
+      await expect(card.locator('.vv-error-title')).toHaveText('无法预览此文件');
+      await expect(card.locator('.vv-error-meta')).toContainText(name);
+      await expect(host.locator('.vv-code-pre')).toHaveCount(0);
+      await expect(host.locator('.vv-hex')).toHaveCount(0);
+    }
+    await expect(page.locator('.vv-error-card')).toHaveCount(1);
   });
 });

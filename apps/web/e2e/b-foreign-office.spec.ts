@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { injectDir, openTreeFile, type TextFileSpec } from './b-markdown-html-docs-helpers';
+import { tabNamed } from './helpers';
 import { realReachable, routeRealPrefix } from './realResources';
 
 /**
@@ -24,9 +25,10 @@ import { realReachable, routeRealPrefix } from './realResources';
  * 逐用例 existsSync 守卫：语料未拉取时 skip（b-md-corpus-multisource 缺源容错同款），
  * 语料落地后自动生效。
  *
- * 用例组织（FO 系十锚：FO-00 一致性 + FO-01…FO-09 渲染/切换/错误面/转移/缩放锚）：
- * - FO-00 语料一致性：FIXTURES 表 ⊆ manifest.files（终审 M2——上游 bump 后确定性
- *   选取漂移时各渲染用例会静默 skip，此锚显式红）；
+ * 用例组织（FO 系十一锚：FO-00 一致性 + FO-01…FO-10 渲染/切换/错误面/转移/缩放/
+ * 串行队列锚）：
+ * - FO-00 语料一致性：manifest 非空 + FIXTURES ⊆ manifest.files + manifest 每条目
+ *   在盘（B-42 双保险强化——原「子集断言双空恒真」口子封死，Task 17）；
  * - FO-01 Word 组三格式渲染：doc（msdoc 引擎）/ odt（odf 引擎）——presence 锚引擎
  *   容器类（file-viewer 渲染器 dist 的挂载根类名，逐包 dist 实查，见各断言处注）；
  * - FO-02 邮件/电子书组：eml / epub / fb2（epub 组双扩展）；
@@ -43,6 +45,9 @@ import { realReachable, routeRealPrefix } from './realResources';
  *   电子表格网格面，code 纯文本降 altExtensions 候选）——判据同 FO-07；
  * - FO-09 ctrl+滚轮缩放锚：宿主桥接层（foreignZoom.ts）消费渲染器 zoom provider
  *   ——真实输入链驱动 provider scale 步进/钳界 + preventDefault 拦浏览器整页缩放。
+ * - FO-10 mount 串行队列交叉窗锚（Task 17，B-41）：跨资产包组（docx×assets-standard
+ *   ∥ chm×assets-chm）连续树点击不留等待——终审修复 I1 串行队列的基座切换窗口
+ *   交叉形态，双双落正确引擎面（队列失效即基座交叉 404 → 引导失败错误卡）。
  *
  * 断言口径：presence-based（引擎容器类可见 + code 源码面否定断言），不做引擎内部
  * 深断言——file-viewer 渲染内部结构非本仓契约面。全部经 .vv-viewer-host 作用域
@@ -131,10 +136,13 @@ async function injectFixtures(page: Page, keys: Array<keyof typeof FIXTURES>): P
   return specs.map((s) => s.name);
 }
 
-test('FO-00 语料一致性：FIXTURES 表 ⊆ manifest.files（终审 M2，防上游 bump 静默 skip）', () => {
+test('FO-00 语料一致性：manifest 非空 + FIXTURES ⊆ manifest.files + manifest 每条目在盘（B-42 双保险强化）', () => {
   // fetch-e2e-corpus.mjs 的确定性选取随上游 bump 漂移：文件从 manifest 消失后各渲染
   // 用例的 existsSync 守卫静默 skip（覆盖面空心化无告警）。此锚在 manifest 加载面
   // 显式断言 FIXTURES 每条路径仍被选中——上游漂移即红，倒逼同步 FIXTURES/SOURCES。
+  // Task 17（B-42）强化三面：① 源 files 非空（源存在但选空时子集断言恒真——
+  // 「双空恒真」口子封死）；② FIXTURES ⊆ manifest.files（原锚）；③ manifest 每
+  // 条目在盘（拉取中断/半量落地时显式红，不再靠逐用例 skip 静默空心化）。
   // 不依赖 page（纯文件面断言）；语料未拉取时对容错 skip。
   const manifestPath = join(CORPUS_ROOT, 'manifest.json');
   test.skip(!existsSync(manifestPath), '语料未拉取（fetch-e2e-corpus.mjs 未运行），对语料容错');
@@ -143,11 +151,18 @@ test('FO-00 语料一致性：FIXTURES 表 ⊆ manifest.files（终审 M2，防�
   };
   const source = manifest.sources.find((s) => s.id === SOURCE_ID);
   expect(source, `manifest 缺 ${SOURCE_ID} 源（fetch-e2e-corpus.mjs SOURCES 表漂移）`).toBeDefined();
+  expect(source!.files.length, 'manifest 该源 files 为空（确定性选取空转——子集断言将恒真）').toBeGreaterThan(0);
   const paths = new Set(source!.files.map((f) => f.path));
   for (const [key, rel] of Object.entries(FIXTURES)) {
     expect(
       paths.has(rel),
       `FIXTURES.${key} = ${rel} 不在 manifest.files（上游 bump 后确定性选取漂移——更新 FIXTURES 或调 SOURCES 约束）`
+    ).toBe(true);
+  }
+  for (const rel of paths) {
+    expect(
+      existsSync(join(CORPUS_ROOT, SOURCE_ID, rel)),
+      `manifest 条目 ${rel} 不在盘（语料拉取不完整/半量落地——重跑 fetch-e2e-corpus.mjs）`
     ).toBe(true);
   }
 });
@@ -408,4 +423,37 @@ test.describe('b-foreign-office file-viewer 桥接渲染（SAVE-FOREIGN 域）',
     });
     expect(prevented).toBe(true);
   });
+});
+
+test('FO-10 mount 串行队列交叉窗：跨资产包组交叉开件（docx×assets-standard ∥ chm×assets-chm）双双落正确引擎面', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  test.skip(!requireFixture(FIXTURES.chm), '语料文件缺失（fetch-e2e-corpus.mjs 未拉取），对语料容错');
+  const host = page.locator('.vv-viewer-host');
+  // docx（samples 仓内件，word 组 → assets-standard 基座）与 chm（语料，chm 组 →
+  // assets-chm 基座）不同资产包：一次注入后**连续两次树点击不留渲染等待**——第二次
+  // mount 的基座切换与第一次 mount 的 handler 调用交叉（终审修复 I1 的串行队列正是
+  // 为此窗口而设）。若队列失效（基座交叉），chm 组的 assets-chm worker 会挂到
+  // assets-standard 基座 → 404 → 引导失败错误卡，两个面都出不来即红。
+  const docxBytes = readFileSync(fileURLToPath(new URL('../../../samples/m4/sample.docx', import.meta.url)));
+  await injectDir(page, [
+    fixtureSpec('chm'),
+    { name: 'sample.docx', content: '', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', b64: docxBytes.toString('base64') }
+  ]);
+
+  await openTreeFile(page, 'sample.docx');
+  // 不等 docx 渲染完成，立即切开 chm——制造基座切换交叉窗
+  await openTreeFile(page, 'complete.chm');
+
+  // ② chm 落 assets-chm 引擎面（交叉窗后正确基座证据：worker URL 归 assets-chm 包）
+  await expect(host.locator('.chm-body')).toBeVisible({ timeout: FIRST_RENDER_TIMEOUT });
+  await expect(page.locator('.vv-status-openwith')).toContainText('CHM 帮助文档');
+  await expect(host.locator('.vv-code-pre')).toHaveCount(0);
+
+  // ③ 切回 docx tab：后台 mount 亦以 assets-standard 基座完成，落 docx 版式还原面
+  await tabNamed(page, 'sample.docx').click();
+  await expect(host.locator('.docx-wrapper')).toBeVisible({ timeout: FIRST_RENDER_TIMEOUT });
+  await expect(page.locator('.vv-status-openwith')).toContainText('Word 文档（版式还原）');
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
 });
