@@ -167,9 +167,12 @@ async function startFakeVV(fileName: string, bytes: Uint8Array, opts: FakeVVOpts
     }
     if (url.pathname === '/api/count') {
       // 取数计数面（顺序断言用）：页内 picker 桩在返回句柄前读一次 → 「选定目标时
-      // 取数计数」= 目标先选、传输后启的单源判据（不依赖跨进程时刻比对）
+      // 取数计数」= 目标先选、传输后启的单源判据（不依赖跨进程时刻比对）。
+      // 只数**目标文件**（fileName）的读——目录 tab gitProbe 的 .git/.git/HEAD 探测
+      // 读会与「点击→picker 调用」窗交叠（本地亦 flaky 实证），计入即破判据；判据
+      // 语义本就是「目标文件的传输是否已启动」（见 fileReadsOf 注）。
       res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ n: fileRequests.length }));
+      res.end(JSON.stringify({ n: fileRequests.filter((r) => r.path === fileName).length }));
       return;
     }
     if (url.pathname === '/api/file') {
@@ -580,7 +583,7 @@ test.describe('b-save-as-2 另存为管线补强（SAV 域）', () => {
 
     const done = page.locator('.vv-dl-progress-done');
     await expect(done).toBeVisible({ timeout: 60_000 });
-    const readsBefore = srv.fileRequests.length;
+    const readsBefore = fileReadsOf(srv, 'big.png');
     // 已渲染内容的同一性基准（关闭前取；关闭后须保持同一渲染产物，非"仍可见"式恒真）
     const imgSrc = await page.locator('.vv-viewer-host img').getAttribute('src');
     expect(imgSrc).not.toBeNull();
@@ -588,8 +591,10 @@ test.describe('b-save-as-2 另存为管线补强（SAV 域）', () => {
 
     await expect(done).toHaveCount(0, { timeout: 10_000 });
     // 零新增取数：显式沉降窗（SETTLE_MS，对齐既有 DL-CONF-01b 口径）后再比对计数
+    //（按目标文件计数——渲染完成后 fire-and-forget 的 gitProbe 探测读会与采样交叠，
+    // CI 慢机落窗见 fileReadsOf 注，本条为第二轮 CI 4/14 实证红源）
     await page.waitForTimeout(SETTLE_MS);
-    expect(srv.fileRequests.length).toBe(readsBefore); // 关闭不触发重下
+    expect(fileReadsOf(srv, 'big.png')).toBe(readsBefore); // 关闭不触发重下
     const stub = await saveStubState(page);
     expect(stub.calls).toHaveLength(0); // 关闭不触发另存为（picker 未弹）
     // 内容未被销毁重建：同一渲染产物（img src 保持不变）
@@ -845,7 +850,7 @@ test.describe('b-save-as-2 另存为管线补强（SAV 域）', () => {
     await page.goto('/');
     await expect(page.locator('.vv-viewer-host img')).toBeVisible({ timeout: 30_000 });
 
-    const countBefore = srv.fileRequests.length;
+    const countBefore = fileReadsOf(srv, 'mid.png');
     await clickTabSaveAs(page, 'mid.png');
     await expect.poll(async () => (await saveStubState(page)).closed, { timeout: 30_000 }).toBe(1);
 
