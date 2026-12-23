@@ -1,4 +1,4 @@
-# 字体预设源矩阵域（npmmirror / unpkg 中文源、失败形态、源矩阵契约、URL 形态、重启恢复）+ 真实字体生效（FNT-21~26，2026-12-21）— e2e 场景（FNT-12~26）
+# 字体预设源矩阵域（npmmirror / unpkg 中文源、失败形态、源矩阵契约、URL 形态、重启恢复）+ 真实字体生效（FNT-21~26，2026-12-21）+ 上传格式矩阵（FNT-27，2026-12-23）— e2e 场景（FNT-12~27）
 
 ## 1. 目的与来源
 
@@ -35,9 +35,9 @@
   `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 4。
 - 现状脚本：`apps/web/e2e/b-fonts-preset-sources.spec.ts`（本域专属文件；spec 之间不得互相
   import，mock 副本内联在本文件内）。
-- **编号段**：`FNT-`（续 12）。rg 核对：FNT-01..11 全部落在 `b-fonts-deep.spec.ts`（FNT-01 在
-  `:95` … FNT-11 在 `:640-673`；`b-fonts.spec.ts` 的「预设字体」describe 覆盖 jsdelivr 源但
-  标题不带 FNT- 编号）。本域接续 12，不另起前缀。
+- **编号段**：`FNT-`（续 12）。rg 核对：FNT-01..11 落在 `b-fonts-deep.spec.ts`（2026-12-23
+  残余收口批 Task 19 起 FNT-27 亦落该文件——上传通道格式矩阵）；`b-fonts.spec.ts` 的「预设
+  字体」describe 覆盖 jsdelivr 源但标题不带 FNT- 编号。本域接续 12，不另起前缀。
 - 与既有覆盖的分工（不重复）：`b-fonts.spec.ts` 的「预设字体」describe 覆盖 **jsdelivr 源**
   的 single/css 添加、启停（css 启停=link 插拔）与删除回落；`b-fonts-deep.spec.ts` FNT-11 覆盖
   **css 源 404** 形态（同款「添加成功 + link 在位 + 零 FontFace 注册 + 在线标注」口径，D-4
@@ -259,3 +259,16 @@ DOM + `document.head` link + `document.fonts`（@font-face 注册）+ link 的 l
 | FNT-24 | Node 取真实 Fira Code woff2 字节 → `setInputFiles` 上传为 `RealUpload.woff2` | note 已添加；faces loaded/check、canvas 宽度差 > 0.5；reload 后仍 loaded |
 | FNT-25 | 逐条 `fetchRealOrSkip` `FONT_PRESETS` 全部 **7 族 17 条源**（css 3×3 + single 4×2；网络异常/429/503 单 URL 清缓存重试一次，仍失败 skip；非 200/404 红灯） | 每条 200；woff2 源 content-type 含 `font` 且字节 > 1000；css 源 content-type 含 `css`（源 URL 漂移确定性红灯；标题已订正为「7 族 17 源」） |
 | FNT-26 | 真实字体 `RealMono` × 代码字号 16 × 行高 24 × 301 行文件 | `--vv-code-font-size: 16px` / `--vv-code-line-height: 24px`；行盒 24px；computed 首项 RealMono；宽度差保持；点击代码区按 `j` scrollTop=24、顶行 `data-line=1` |
+
+## 6. 上传通道格式矩阵（FNT-27，2026-12-23 残余收口批 Task 19）
+
+脚本 `apps/web/e2e/b-fonts-deep.spec.ts`（`test.use({ serviceWorkers: 'block' })` 同域口径；双
+project 同参执行、零外网）。FNT-06/24 只锚 woff2 一型——ttf / otf / woff 与损坏文件此前未测
+（T-FN5 残余）。
+
+| 编号 | 前置 | 步骤 | 期望 |
+| --- | --- | --- | --- |
+| FNT-27 | 真字节来源为仓内既有字体资产（不提交二进制、不外网）：katex dist 的 `KaTeX_Main-Regular.ttf/.woff` + `@file-viewer/renderer-typst` 资产的 `LibertinusSerif-Regular.otf`（均 apps/web 直接依赖、pnpm 布局稳定路径）；上传 input accept `.ttf,.otf,.woff,.woff2` | ① ttf → ② woff → ③ otf 逐一 `setInputFiles` 上传 → ④ 上传损坏文件（非字体字节挂 `.ttf` 名） | ① 每格式：note 逐字「已添加字体「<stem>」」+ 行样张可见 + `document.fonts` 含该 family + 启用项进代码字体下拉（`<stem>（网络）`）；② 损坏文件：FontFace.load reject → note 含「字体解析失败」（`errors.fonts.parseFailed`，先装载验证后入库的拒收面——FNT-06 只锚同名/30MB 两门禁）+ 零记录 + 零 FontFace；③ 三格式既有记录不受拒收影响 |
+
+**FNT-27 补注**：三格式名取文件名去扩展名（`katex-ttf` / `katex-woff` / `libertinus-otf`——
+ttf 与 woff 若同 stem 会撞 FNT-06 的同名门禁，夹具命名即规避）。

@@ -16,6 +16,10 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  *   全量跟随 + 视口 span 计算色一致（chromium project；域文档 4.4：主题断言只用页内 evaluate）
  * - THEME-07：切主题仅 style#vv-code-theme 变化（head 结构签名 + span 哈希不变）+ 落 DOM 耗时
  *   宽松断言（报告口径 0.5~0.8ms，阈值放宽到 50ms 防环境抖动）
+ * - THEME-08：外观页删除已导入颜色主题并回落被引用槽
+ * - THEME-09 导入校验/部分失败其余错误面（T-TH10）：坏 JSON（解析失败逐条记）、
+ *   vsix 无 themes（清单缺 contributes.themes 整包拒）、超 1MB（体积闸先于解析）
+ *   ——ICON-10/I18N-18 只锚 type 越界一型，其余三型此前仅单测。
  */
 
 const RUST_SNIPPET = 'fn main() {\n    let x = 42;\n    println!("hello {}", x);\n} // c\n';
@@ -532,6 +536,63 @@ test('THEME-08：外观页删除已导入颜色主题 + 槽引用回落默认并
   await gotoGroup(page, '外观');
   await expect(page.getByLabel('亮色界面主题')).toHaveValue('default');
   await expect(page.locator('.vv-settings-theme-name', { hasText: 'Export Test' })).toHaveCount(0);
+  await expect.poll(() => themeStoreCount(page)).toBe(0);
+  await closeSettings(page);
+});
+
+// THEME-09 装置：jszip Node 侧构造无 themes vsix（b-openvsx 同手法、本文件内独立副本——
+// spec 之间不得互相 import）。
+async function vsixWithoutThemes(): Promise<Buffer> {
+  const JSZip = (await import('jszip')).default;
+  const zip = new JSZip();
+  zip.file(
+    'extension/package.json',
+    JSON.stringify({ name: 'no-themes', contributes: { languages: [] } })
+  );
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+test('THEME-09 导入校验其余错误面：坏 JSON 逐条记 / vsix 无 themes 整包拒 / 超 1MB 体积闸先于解析', async ({
+  page
+}) => {
+  await page.goto('/');
+  await openSettings(page);
+  await gotoGroup(page, '外观');
+  const fileInput = page.locator('.vv-sc-section input[type="file"][accept=".json,.vsix"]');
+  const note = page.locator('.vv-settings-note');
+
+  // ① 坏 JSON：解析失败逐条记入失败清单（title 载体），计数「已导入 0 个，失败 1 个」，
+  //    记录不入库（importThemeText parse 失败 return，不入库不中断同批）
+  await fileInput.setInputFiles({
+    name: 'broken-theme.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"name": "Broken", "type": ')
+  });
+  await expect(note).toHaveText('已导入 0 个，失败 1 个');
+  await expect(note).toHaveAttribute('title', 'broken-theme.json: 主题 JSON 解析失败');
+  await expect(note).not.toHaveAttribute('title', /vsix\.jsonParse/); // 裸码不上屏
+  await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
+
+  // ② vsix 无 themes：清单缺 contributes.themes → 整包拒（外层 catch 记 errors）
+  await fileInput.setInputFiles({
+    name: 'no-themes.vsix',
+    mimeType: 'application/octet-stream',
+    buffer: await vsixWithoutThemes()
+  });
+  await expect(note).toHaveText('已导入 0 个，失败 1 个');
+  await expect(note).toHaveAttribute('title', 'no-themes.vsix: 扩展包内未找到主题');
+  await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
+
+  // ③ 超 1MB：体积闸先于解析（file.size > MAX_THEME_JSON_BYTES 直接拒，内容不参与）
+  await fileInput.setInputFiles({
+    name: 'huge-theme.json',
+    mimeType: 'application/json',
+    buffer: Buffer.alloc(1024 * 1024 + 1, 0x20)
+  });
+  await expect(note).toHaveText('已导入 0 个，失败 1 个');
+  await expect(note).toHaveAttribute('title', 'huge-theme.json: 主题 JSON 超过 1MB 上限，已跳过');
+  await expect(page.locator('.vv-settings-theme')).toHaveCount(0);
+  // IDB 旁证：三种失败形态均零入库（themeStoreCount 前置在 THEME-08 已证读数面）
   await expect.poll(() => themeStoreCount(page)).toBe(0);
   await closeSettings(page);
 });

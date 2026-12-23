@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
 import { WOFF2_B64 } from './font-fixture';
@@ -670,5 +671,68 @@ test.describe('b-fonts-deep css 预设在线语义（spec C §3.3，Task 5）', 
         { timeout: 20_000 }
       )
       .toEqual([expect.objectContaining({ name: 'Noto Serif SC', loadState: 'error' })]);
+  });
+
+  // FNT-27：本地上传通道格式矩阵（T-FN5 残余——FNT-06/24 只锚 woff2）：ttf / otf /
+  // woff 三格式真字节上传逐一入库生效（样张/FontFace/下拉），损坏文件（非字体
+  // 字节挂 .ttf 名）走先装载验证后入库的拒收面。
+  test('FNT-27 上传格式矩阵：ttf/otf/woff 真字节逐一入库 + 损坏文件拒收', async ({ page }) => {
+    test.setTimeout(60_000);
+    // 真字节来源（仓内既有字体资产，不提交二进制、不外网）：katex dist 的 ttf/woff +
+    // renderer-typst 资产的 otf——均为 apps/web 直接依赖（pnpm 布局稳定路径）
+    const katex = new URL('../node_modules/katex/dist/fonts/', import.meta.url);
+    const otf = new URL(
+      '../node_modules/@file-viewer/renderer-typst/assets/fonts/LibertinusSerif-Regular.otf',
+      import.meta.url
+    );
+    const cases = [
+      { name: 'katex-ttf.ttf', mime: 'font/ttf', bytes: readFileSync(new URL('KaTeX_Main-Regular.ttf', katex)) },
+      { name: 'katex-woff.woff', mime: 'font/woff', bytes: readFileSync(new URL('KaTeX_Main-Regular.woff', katex)) },
+      { name: 'libertinus-otf.otf', mime: 'font/otf', bytes: readFileSync(otf) }
+    ];
+    await page.goto('/');
+    await openSettings(page);
+    await gotoGroup(page, '字体');
+    const fileInput = page.locator('input[type="file"][accept=".ttf,.otf,.woff,.woff2"]');
+
+    for (const c of cases) {
+      await fileInput.setInputFiles({ name: c.name, mimeType: c.mime, buffer: c.bytes });
+      const stem = c.name.replace(/\.[^.]+$/, '');
+      await expect(
+        page.locator('.vv-settings-note', { hasText: `已添加字体「${stem}」` })
+      ).toBeVisible({ timeout: 20_000 });
+      const row = page.locator('.vv-settings-font', {
+        has: page.locator('.vv-settings-font-name', { hasText: new RegExp(`^${stem}$`) })
+      });
+      await expect(row.locator('.vv-settings-font-sample')).toBeVisible(); // 样张在位
+      await expect.poll(() => hasFontFace(page, stem), { timeout: 20_000 }).toBe(true);
+      await expect(
+        page.locator('select[aria-label="代码字体族"] option', { hasText: `${stem}（网络）` })
+      ).toHaveCount(1); // 启用项进代码字体下拉
+    }
+
+    // 损坏文件：非字体字节挂 .ttf 名 → FontFace.load reject → 注记报错、不落库、
+    // 无 FontFace（先装载验证后入库的负路径半——FNT-06 只锚同名/30MB 两门禁）
+    await fileInput.setInputFiles({
+      name: 'corrupt.ttf',
+      mimeType: 'font/ttf',
+      buffer: Buffer.from('this is not a font payload')
+    });
+    await expect(page.locator('.vv-settings-note')).toContainText('字体解析失败', {
+      timeout: 20_000
+    });
+    await expect(
+      page.locator('.vv-settings-font-name', { hasText: /^corrupt$/ })
+    ).toHaveCount(0);
+    await expect.poll(() => hasFontFace(page, 'corrupt')).toBe(false);
+    // 三格式记录仍在（拒收不殃及既有记录）
+    for (const stem of ['katex-ttf.ttf', 'katex-woff.woff', 'libertinus-otf.otf'].map((n) =>
+      n.replace(/\.[^.]+$/, '')
+    )) {
+      await expect(
+        page.locator('.vv-settings-font-name', { hasText: new RegExp(`^${stem}$`) })
+      ).toBeVisible();
+    }
+    await closeSettings(page);
   });
 });
