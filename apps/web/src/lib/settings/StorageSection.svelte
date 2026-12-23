@@ -317,10 +317,14 @@
     padding: 6px 10px;
     font-size: var(--vv-fs-xs);
   }
-  /* disabled 归一（§7：五套口径统一 .5，复核意见从严执行）；行内 :disabled 钮
-     自身 opacity .5 与行级叠加语义保持（双层叠加处置无变更声明，不擅自改） */
-  .vv-storage-cat-disabled {
-    opacity: 0.5;
+  /* disabled 归一（§7：五套口径统一 .5）的**文本面订正**（T-A11Y3 axe color-contrast
+     实测：行级 opacity .5 把 muted 文本混底到亮 3.41:1 / 暗 2.42:1，双双 < 4.5 AA）。
+     §2.4「opacity 弱化禁用于文本——一律 color: var(--ui-fg-muted)」：行内文本弱化
+     改走 token（亮 5.25:1 / 暗 6.17:1，均 ≥ 4.5）；禁用观感由「清除」钮 [disabled]
+     自身 opacity .5（§2.3 disabled 豁免面）承担。类名保留（SC-06 断言锚）。 */
+  .vv-storage-cat-disabled .vv-storage-catname,
+  .vv-storage-cat-disabled .vv-storage-catdesc {
+    color: var(--ui-fg-muted);
   }
   .vv-storage-catinfo {
     flex: 1;
