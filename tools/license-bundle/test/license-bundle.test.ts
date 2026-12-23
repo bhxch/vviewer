@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { collectJsLicenseEntries, collectRustLicenseEntries, writeLicenseBundle } from '../license-bundle.mjs';
+import {
+  ALLOWED_RUNTIME_LICENSES,
+  collectJsLicenseEntries,
+  collectRustLicenseEntries,
+  isAllowedRuntimeLicense,
+  writeLicenseBundle
+} from '../license-bundle.mjs';
 
 const LOCK = `lockfileVersion: '9.0'
 
@@ -34,6 +40,15 @@ importers:
       no-license:
         specifier: ^1.6.0
         version: 1.6.0
+      gpl-no-file:
+        specifier: ^1.7.0
+        version: 1.7.0
+      gpl-or-mit:
+        specifier: ^1.8.0
+        version: 1.8.0
+      gpl-real-file:
+        specifier: ^1.9.0
+        version: 1.9.0
     devDependencies:
       dev-only:
         specifier: ^1.0.0
@@ -60,6 +75,9 @@ snapshots:
   combo-and@1.4.0: {}
   mystery-lic@1.5.0: {}
   no-license@1.6.0: {}
+  gpl-no-file@1.7.0: {}
+  gpl-or-mit@1.8.0: {}
+  gpl-real-file@1.9.0: {}
   '@scope/child@3.0.0': {}
   dev-only@1.0.0: {}
   gamma@4.0.0: {}
@@ -97,7 +115,8 @@ beforeAll(() => {
     ['MIT.txt', 'CANONICAL MIT\n'],
     ['ISC.txt', 'CANONICAL ISC\n'],
     ['Apache-2.0.txt', 'CANONICAL APACHE\n'],
-    ['MPL-2.0.txt', 'CANONICAL MPL\n']
+    ['MPL-2.0.txt', 'CANONICAL MPL\n'],
+    ['GPL-3.0-only.txt', 'CANONICAL GPL\n']
   ];
   for (const [file, text] of canonicalFixtures) {
     writeFile(path.join(canonicalDir, file), text);
@@ -109,7 +128,8 @@ beforeAll(() => {
     ['MIT.txt', 'ALT MIT\n'],
     ['ISC.txt', 'ALT ISC\n'],
     ['Apache-2.0.txt', 'ALT APACHE\n'],
-    ['MPL-2.0.txt', 'ALT MPL\n']
+    ['MPL-2.0.txt', 'ALT MPL\n'],
+    ['GPL-3.0-only.txt', 'ALT GPL\n']
   ];
   for (const [file, text] of altCanonicalFixtures) {
     writeFile(path.join(altCanonicalDir, file), text);
@@ -131,6 +151,12 @@ beforeAll(() => {
   writePackage(path.join(repoRoot, 'node_modules/mystery-lic'), 'mystery-lic', '1.5.0', 'LicenseRef-Custom');
   writePackage(path.join(repoRoot, 'node_modules/no-license'), 'no-license', '1.6.0');
 
+  // 许可政策门：禁止许可（GPL）无论有无文件、表达式含可接受分支（canonical 取首个 GPL）均 fail-fast
+  writePackage(path.join(repoRoot, 'node_modules/gpl-no-file'), 'gpl-no-file', '1.7.0', 'GPL-3.0-only');
+  writePackage(path.join(repoRoot, 'node_modules/gpl-or-mit'), 'gpl-or-mit', '1.8.0', 'GPL-3.0-only OR MIT');
+  writePackage(path.join(repoRoot, 'node_modules/gpl-real-file'), 'gpl-real-file', '1.9.0', 'GPL-3.0-only');
+  writeFile(path.join(repoRoot, 'node_modules/gpl-real-file/LICENSE'), 'gpl license\n');
+
   // importer 就近的 scoped 依赖：LICENSE.md
   writePackage(path.join(repoRoot, 'packages/app/node_modules/@scope/child'), '@scope/child', '3.0.0', 'Apache-2.0');
   writeFile(path.join(repoRoot, 'packages/app/node_modules/@scope/child/LICENSE.md'), 'child license\n');
@@ -150,12 +176,14 @@ beforeAll(() => {
   const apacheId = 'registry+https://github.com/rust-lang/crates.io-index#apache-crate@0.2.1';
   const unknownId = 'registry+https://github.com/rust-lang/crates.io-index#unknown-crate@0.2.2';
   const nolcId = 'registry+https://github.com/rust-lang/crates.io-index#nolc-crate@0.2.3';
+  const gplId = 'registry+https://github.com/rust-lang/crates.io-index#gpl-crate@0.2.4';
   const devId = 'registry+https://github.com/rust-lang/crates.io-index#devcrate@0.3.0';
   const serdeDir = path.join(tmpRoot, 'registry/serde-1.0.0');
   const missingDir = path.join(tmpRoot, 'registry/missing-crate-0.2.0');
   const apacheDir = path.join(tmpRoot, 'registry/apache-crate-0.2.1');
   const unknownDir = path.join(tmpRoot, 'registry/unknown-crate-0.2.2');
   const nolcDir = path.join(tmpRoot, 'registry/nolc-crate-0.2.3');
+  const gplDir = path.join(tmpRoot, 'registry/gpl-crate-0.2.4');
   const devDir = path.join(tmpRoot, 'registry/devcrate-0.3.0');
   writeFile(path.join(serdeDir, 'Cargo.toml'), '[package]\nname = "serde"\n');
   writeFile(path.join(serdeDir, 'LICENSE-APACHE'), 'serde apache\n');
@@ -164,6 +192,7 @@ beforeAll(() => {
   writeFile(path.join(apacheDir, 'Cargo.toml'), '[package]\nname = "apache-crate"\n');
   writeFile(path.join(unknownDir, 'Cargo.toml'), '[package]\nname = "unknown-crate"\n');
   writeFile(path.join(nolcDir, 'Cargo.toml'), '[package]\nname = "nolc-crate"\n');
+  writeFile(path.join(gplDir, 'Cargo.toml'), '[package]\nname = "gpl-crate"\n');
   writeFile(path.join(devDir, 'Cargo.toml'), '[package]\nname = "devcrate"\n');
   writeFile(path.join(devDir, 'LICENSE'), 'dev only\n');
 
@@ -214,6 +243,13 @@ beforeAll(() => {
           manifest_path: path.join(nolcDir, 'Cargo.toml')
         },
         {
+          name: 'gpl-crate',
+          version: '0.2.4',
+          id: gplId,
+          license: 'GPL-3.0-only',
+          manifest_path: path.join(gplDir, 'Cargo.toml')
+        },
+        {
           name: 'devcrate',
           version: '0.3.0',
           id: devId,
@@ -232,6 +268,7 @@ beforeAll(() => {
               { name: 'apache-crate', pkg: apacheId, dep_kinds: [{ kind: null }] },
               { name: 'unknown-crate', pkg: unknownId, dep_kinds: [{ kind: null }] },
               { name: 'nolc-crate', pkg: nolcId, dep_kinds: [{ kind: null }] },
+              { name: 'gpl-crate', pkg: gplId, dep_kinds: [{ kind: null }] },
               { name: 'devcrate', pkg: devId, dep_kinds: [{ kind: 'dev' }] }
             ]
           },
@@ -240,6 +277,7 @@ beforeAll(() => {
           { id: apacheId, deps: [] },
           { id: unknownId, deps: [] },
           { id: nolcId, deps: [] },
+          { id: gplId, deps: [] },
           { id: devId, deps: [] }
         ]
       }
@@ -269,6 +307,62 @@ afterAll(() => {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
 
+describe('ALLOWED_RUNTIME_LICENSES / isAllowedRuntimeLicense', () => {
+  it('导出运行时允许清单（与 THIRD_PARTY_NOTICES 政策同源）', () => {
+    expect([...ALLOWED_RUNTIME_LICENSES]).toEqual([
+      'MIT',
+      'ISC',
+      'BSD-2-Clause',
+      'BSD-3-Clause',
+      'Apache-2.0',
+      'MPL-2.0',
+      '0BSD',
+      'CC0-1.0',
+      'Unlicense',
+      'Artistic-2.0',
+      'Apache-2.0 WITH LLVM-exception',
+      'WTFPL'
+    ]);
+  });
+
+  it('SPDX 表达式：OR 任一可接受分支、AND 全部分支、LicenseRef/未列出不允许', () => {
+    for (const ok of [
+      'MIT',
+      'Apache-2.0 WITH LLVM-exception',
+      'MPL-2.0 OR LicenseRef-PMEL',
+      'MIT OR Apache-2.0',
+      '(MIT OR GPL-3.0-or-later)',
+      'Apache-2.0 AND ISC',
+      'MIT AND BSD-3-Clause',
+      '0BSD OR MIT OR Apache-2.0',
+      // OR 任一可接受分支即可（真实仓库 jszip 为 MIT OR GPL-3.0-or-later）
+      'GPL-3.0-only OR MIT'
+    ]) {
+      expect(isAllowedRuntimeLicense(ok), ok).toBe(true);
+    }
+    for (const bad of [
+      'GPL-3.0-only',
+      'AGPL-3.0-only',
+      'LGPL-2.1-only',
+      'EUPL-1.2',
+      'GPL-3.0-only AND MIT',
+      'LicenseRef-PMEL',
+      'LicenseRef-Custom',
+      '(MIT AND Zlib)',
+      'MIT-0',
+      'Zlib',
+      'PSF-2.0',
+      'BSD',
+      'MIT/Apache-2.0',
+      'Unlicense/MIT',
+      'UNKNOWN',
+      ''
+    ]) {
+      expect(isAllowedRuntimeLicense(bad), bad).toBe(false);
+    }
+  });
+});
+
 describe('collectJsLicenseEntries', () => {
   it('收集运行时依赖闭包并标记真实文件；缺文件按声明许可回退 canonical（含 OR 取首个可解析、AND 复合）', () => {
     const entries = collectJsLicenseEntries({ lockPath, repoRoot });
@@ -280,6 +374,9 @@ describe('collectJsLicenseEntries', () => {
       'combo-and',
       'dual-or',
       'gamma',
+      'gpl-no-file',
+      'gpl-or-mit',
+      'gpl-real-file',
       'mpl-pmel',
       'mystery-lic',
       'no-license'
@@ -334,6 +431,24 @@ describe('collectJsLicenseEntries', () => {
     expect(noLicense?.declaredLicense).toBe('UNKNOWN');
     expect(noLicense?.licenseSource).toBe('missing');
     expect(noLicense?.files).toEqual([]);
+
+    // 政策门：GPL 无文件不回退 canonical；GPL-3.0-only OR MIT 的 canonical 首个可解析分支是 GPL，同样不得回退
+    const gplNoFile = byName.get('gpl-no-file');
+    expect(gplNoFile?.declaredLicense).toBe('GPL-3.0-only');
+    expect(gplNoFile?.licenseSource).toBe('missing');
+    expect(gplNoFile?.files).toEqual([]);
+    expect(gplNoFile?.canonicalFiles).toEqual([]);
+
+    const gplOrMit = byName.get('gpl-or-mit');
+    expect(gplOrMit?.declaredLicense).toBe('GPL-3.0-only OR MIT');
+    expect(gplOrMit?.licenseSource).toBe('missing');
+    expect(gplOrMit?.canonicalFiles).toEqual([]);
+
+    // 真实文件存在时 collect 仍标 file；政策门在 write 阶段拒绝
+    const gplReal = byName.get('gpl-real-file');
+    expect(gplReal?.declaredLicense).toBe('GPL-3.0-only');
+    expect(gplReal?.licenseSource).toBe('file');
+    expect(gplReal?.files.map((f) => path.basename(f))).toEqual(['LICENSE']);
   });
 
   it('canonicalLicensesDir 可覆写默认 canonical 目录', () => {
@@ -349,6 +464,7 @@ describe('collectRustLicenseEntries', () => {
     const entries = collectRustLicenseEntries({ metadataPath, canonicalLicensesDir: canonicalDir });
     expect(entries.map((e) => e.name)).toEqual([
       'apache-crate',
+      'gpl-crate',
       'missing-crate',
       'nolc-crate',
       'serde',
@@ -384,6 +500,12 @@ describe('collectRustLicenseEntries', () => {
     const nolc = entries.find((e) => e.name === 'nolc-crate');
     expect(nolc?.declaredLicense).toBe('UNKNOWN');
     expect(nolc?.licenseSource).toBe('missing');
+
+    const gpl = entries.find((e) => e.name === 'gpl-crate');
+    expect(gpl?.declaredLicense).toBe('GPL-3.0-only');
+    expect(gpl?.licenseSource).toBe('missing');
+    expect(gpl?.files).toEqual([]);
+    expect(gpl?.canonicalFiles).toEqual([]);
   });
 
   it('metadata 无 resolve/workspace_members 时按 packages 全集收集（fixture 最小形态）', () => {
@@ -402,8 +524,8 @@ describe('writeLicenseBundle', () => {
 
     const allJs = collectJsLicenseEntries({ lockPath, repoRoot });
     const allRust = collectRustLicenseEntries({ metadataPath, canonicalLicensesDir: canonicalDir });
-    const js = allJs.filter((e) => e.licenseSource !== 'missing');
-    const rust = allRust.filter((e) => e.licenseSource !== 'missing');
+    const js = allJs.filter((e) => e.licenseSource !== 'missing' && isAllowedRuntimeLicense(e.declaredLicense));
+    const rust = allRust.filter((e) => e.licenseSource !== 'missing' && isAllowedRuntimeLicense(e.declaredLicense));
     const summary = writeLicenseBundle({ outDir, js, rust, extras: [extrasDir] });
 
     // 真实文件
@@ -471,13 +593,46 @@ describe('writeLicenseBundle', () => {
       err = e as Error;
     }
     expect(err).toBeInstanceOf(Error);
-    for (const name of ['mystery-lic', 'no-license', 'unknown-crate', 'nolc-crate']) {
+    for (const name of [
+      'mystery-lic',
+      'no-license',
+      'gpl-no-file',
+      'gpl-or-mit',
+      'gpl-real-file',
+      'unknown-crate',
+      'nolc-crate',
+      'gpl-crate'
+    ]) {
       expect(err?.message).toContain(name);
     }
-    // 可解析 canonical 的条目不得被误报为缺失
+    expect(err?.message).toContain('GPL-3.0-only');
+    // 可解析且允许的 canonical 条目不得被误报为缺失
     expect(err?.message).not.toContain('beta');
-    expect(err?.message).not.toContain('missing-crate');
+    expect(err?.message).not.toContain('js/missing-crate');
     expect(fs.existsSync(path.join(outDir, 'js', 'alpha'))).toBe(false);
+  });
+
+  it('政策门：GPL 无文件、GPL-3.0-only OR MIT、真实文件 + 禁止许可均 fail-fast（列名称 + license）', () => {
+    const allJs = collectJsLicenseEntries({ lockPath, repoRoot });
+    const byName = new Map(allJs.map((e) => [e.name, e]));
+    const cases: Array<[string, string]> = [
+      ['gpl-no-file', 'GPL-3.0-only'],
+      ['gpl-or-mit', 'GPL-3.0-only OR MIT'],
+      ['gpl-real-file', 'GPL-3.0-only']
+    ];
+    for (const [name, declared] of cases) {
+      const outDir = path.join(tmpRoot, `out-policy-${name}`);
+      let err: Error | undefined;
+      try {
+        writeLicenseBundle({ outDir, js: [byName.get(name)], rust: [], extras: [] });
+      } catch (e) {
+        err = e as Error;
+      }
+      expect(err).toBeInstanceOf(Error);
+      expect(err?.message).toContain(name);
+      expect(err?.message).toContain(declared);
+      expect(fs.existsSync(path.join(outDir, 'js', name))).toBe(false);
+    }
   });
 
   it('条目的许可文件路径不存在且声明无法解析时按缺失抛错', () => {

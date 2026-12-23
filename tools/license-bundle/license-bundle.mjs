@@ -50,6 +50,27 @@ const EXPRESSION_ALIASES = {
 /** 包根目录下视为许可/声明原文的文件名（LICENSE/LICENSE.md/LICENSE-MIT/MIT-License.txt/COPYING/NOTICE 等） */
 const LICENSE_FILE_RE = /(?:licen[cs]e|copying|notice)/i;
 
+/**
+ * 运行时依赖许可政策允许清单（spec §5.5 C，与 THIRD_PARTY_NOTICES.md 政策同源；
+ * check-notices --strict 通过 isAllowedRuntimeLicense 共用同一判断）。
+ */
+export const ALLOWED_RUNTIME_LICENSES = Object.freeze([
+  'MIT',
+  'ISC',
+  'BSD-2-Clause',
+  'BSD-3-Clause',
+  'Apache-2.0',
+  'MPL-2.0',
+  '0BSD',
+  'CC0-1.0',
+  'Unlicense',
+  'Artistic-2.0',
+  'Apache-2.0 WITH LLVM-exception',
+  'WTFPL'
+]);
+
+const ALLOWED_LICENSE_SET = new Set(ALLOWED_RUNTIME_LICENSES);
+
 const USAGE =
   '用法：node tools/license-bundle/license-bundle.mjs --out <dir> [--rust-metadata <json>] [--extra <dir>]... [--canonical-licenses <dir>]';
 
@@ -324,14 +345,36 @@ function splitTopLevel(expr, op) {
 }
 
 /**
+ * SPDX 表达式是否满足运行时许可政策允许清单：
+ * - 精确命中 ALLOWED_RUNTIME_LICENSES（含 `Apache-2.0 WITH LLVM-exception` 等）；
+ * - OR：任一分支可接受即可（LicenseRef-* / 未列出许可由 OR 的其他允许分支覆盖）；
+ * - AND：全部分支都必须允许；
+ * - 其余（LicenseRef-*、未列出许可、非 SPDX 写法、缺失/空串）不允许。
+ * @param {string | null | undefined} license
+ * @returns {boolean}
+ */
+export function isAllowedRuntimeLicense(license) {
+  if (typeof license !== 'string') return false;
+  const normalized = normalizeLicenseExpr(license);
+  if (!normalized) return false;
+  if (ALLOWED_LICENSE_SET.has(normalized)) return true;
+  const orParts = splitTopLevel(normalized, 'OR');
+  if (orParts.length > 1) return orParts.some((part) => isAllowedRuntimeLicense(part));
+  const andParts = splitTopLevel(normalized, 'AND');
+  if (andParts.length > 1) return andParts.every((part) => isAllowedRuntimeLicense(part));
+  return false;
+}
+
+/**
  * 解析声明许可为 canonical 全文：
  * - 精确匹配 SPDX/别名映射 → 对应 canonical 文件；
  * - OR：取首个可解析的分支（如 `MPL-2.0 OR LicenseRef-PMEL`→MPL-2.0、`MIT OR Apache-2.0`→MIT）；
  * - AND：所有分支都必须可解析并拼接全文（沿用 gen-licenses 复合解析能力）；
  * - 其余（含未知 LicenseRef、缺失/无 canonical 文件）返回 null。
+ * licenses 记录实际选中的许可标识（供政策门校验 canonical 生效分支，如 GPL-3.0-only OR MIT 取首个 GPL 需拒绝）。
  * @param {string} declaredLicense
  * @param {string} canonicalDir
- * @returns {{ files: string[], texts: string[] } | null}
+ * @returns {{ files: string[], texts: string[], licenses: string[] } | null}
  */
 function resolveCanonicalLicense(declaredLicense, canonicalDir) {
   if (typeof declaredLicense !== 'string' || declaredLicense.trim() === '') return null;
@@ -342,7 +385,7 @@ function resolveCanonicalLicense(declaredLicense, canonicalDir) {
   if (directFile) {
     const abs = path.resolve(canonicalDir, directFile);
     if (!isExistingFile(abs)) return null;
-    return { files: [abs], texts: [fs.readFileSync(abs, 'utf8')] };
+    return { files: [abs], texts: [fs.readFileSync(abs, 'utf8')], licenses: [normalized] };
   }
 
   const orParts = splitTopLevel(normalized, 'OR');
@@ -360,13 +403,16 @@ function resolveCanonicalLicense(declaredLicense, canonicalDir) {
     const files = [];
     /** @type {string[]} */
     const texts = [];
+    /** @type {string[]} */
+    const licenses = [];
     for (const part of andParts) {
       const sub = resolveCanonicalLicense(part, canonicalDir);
       if (!sub) return null; // AND 复合需全部可解析
       files.push(...sub.files);
       texts.push(...sub.texts);
+      licenses.push(...sub.licenses);
     }
-    return { files, texts };
+    return { files, texts, licenses };
   }
 
   return null;
@@ -463,15 +509,17 @@ export function collectJsLicenseEntries({ lockPath, repoRoot: root, canonicalLic
       continue;
     }
 
-    const spec = resolveCanonicalLicense(declaredLicense, canonicalDir);
+    // canonical 回退只对允许许可生效：声明许可须在允许清单内，且实际选中的 canonical 分支也须允许
+    const spec = isAllowedRuntimeLicense(declaredLicense) ? resolveCanonicalLicense(declaredLicense, canonicalDir) : null;
+    const canonicalAllowed = spec !== null && spec.licenses.every((lic) => isAllowedRuntimeLicense(lic));
     entries.push({
       name,
       license: declaredLicense,
       declaredLicense,
-      licenseSource: spec ? 'canonical' : 'missing',
+      licenseSource: canonicalAllowed ? 'canonical' : 'missing',
       fallbackReason: 'license-file-missing',
       files: [],
-      canonicalFiles: spec ? spec.files : []
+      canonicalFiles: canonicalAllowed ? spec.files : []
     });
   }
   return entries;
@@ -544,16 +592,18 @@ export function collectRustLicenseEntries({ metadataPath, canonicalLicensesDir }
       continue;
     }
 
-    const spec = resolveCanonicalLicense(declaredLicense, canonicalDir);
+    // canonical 回退只对允许许可生效：声明许可须在允许清单内，且实际选中的 canonical 分支也须允许
+    const spec = isAllowedRuntimeLicense(declaredLicense) ? resolveCanonicalLicense(declaredLicense, canonicalDir) : null;
+    const canonicalAllowed = spec !== null && spec.licenses.every((lic) => isAllowedRuntimeLicense(lic));
     entries.push({
       name: String(pkg.name),
       version: String(pkg.version ?? ''),
       license: declaredLicense,
       declaredLicense,
-      licenseSource: spec ? 'canonical' : 'missing',
+      licenseSource: canonicalAllowed ? 'canonical' : 'missing',
       fallbackReason: 'license-file-missing',
       files: [],
-      canonicalFiles: spec ? spec.files : []
+      canonicalFiles: canonicalAllowed ? spec.files : []
     });
   }
   entries.sort((a, b) => compareText(a.name, b.name) || compareText(a.version, b.version));
@@ -581,7 +631,8 @@ function copyDirContents(srcDir, destDir) {
 }
 
 /**
- * 准备单个条目：真实文件优先；无真实文件时按声明许可解析 canonical；均不可得则 missing。
+ * 准备单个条目：先过运行时许可政策门；真实文件优先；无真实文件时仅对允许许可解析 canonical
+ * （且实际选中的 canonical 分支也须在允许清单内）；均不可得则标记为失败（由 write 汇总抛错）。
  * @param {any} entry
  * @param {'js' | 'rust'} kind
  * @param {string} canonicalDir
@@ -594,6 +645,21 @@ function prepareEntry(entry, kind, canonicalDir) {
         ? entry.license
         : 'UNKNOWN';
 
+  /** @param {'license-not-allowed' | 'canonical-license-not-allowed' | 'license-file-missing'} reason */
+  const failed = (reason) => ({
+    kind,
+    entry,
+    declaredLicense,
+    licenseSource: /** @type {const} */ ('missing'),
+    fallbackReason: 'license-file-missing',
+    files: [],
+    canonicalFiles: [],
+    outputFiles: [],
+    failureReason: reason
+  });
+
+  if (!isAllowedRuntimeLicense(declaredLicense)) return failed('license-not-allowed');
+
   const realFiles = existingLicenseFiles(entry);
   if (realFiles.length > 0) {
     return {
@@ -604,42 +670,32 @@ function prepareEntry(entry, kind, canonicalDir) {
       fallbackReason: null,
       files: realFiles,
       canonicalFiles: [],
-      outputFiles: realFiles.map((f) => path.basename(f))
+      outputFiles: realFiles.map((f) => path.basename(f)),
+      failureReason: null
     };
   }
+
+  const spec = resolveCanonicalLicense(declaredLicense, canonicalDir);
+  if (!spec) return failed('license-file-missing');
+  // canonical 实际生效分支必须都在允许清单内（如 GPL-3.0-only OR MIT 首个可解析分支为 GPL，拒绝）
+  if (!spec.licenses.every((lic) => isAllowedRuntimeLicense(lic))) return failed('canonical-license-not-allowed');
 
   const providedCanonical =
     Array.isArray(entry.canonicalFiles) &&
     entry.canonicalFiles.length > 0 &&
     entry.canonicalFiles.every((f) => typeof f === 'string' && isExistingFile(f));
-  let canonicalFiles = providedCanonical ? entry.canonicalFiles.map((f) => path.resolve(f)) : [];
-  if (canonicalFiles.length === 0) {
-    const spec = resolveCanonicalLicense(declaredLicense, canonicalDir);
-    if (spec) canonicalFiles = spec.files;
-  }
-
-  if (canonicalFiles.length > 0) {
-    return {
-      kind,
-      entry,
-      declaredLicense,
-      licenseSource: 'canonical',
-      fallbackReason: 'license-file-missing',
-      files: [],
-      canonicalFiles,
-      outputFiles: ['LICENSE-canonical.txt']
-    };
-  }
+  const canonicalFiles = providedCanonical ? entry.canonicalFiles.map((f) => path.resolve(f)) : spec.files;
 
   return {
     kind,
     entry,
     declaredLicense,
-    licenseSource: 'missing',
+    licenseSource: 'canonical',
     fallbackReason: 'license-file-missing',
     files: [],
-    canonicalFiles: [],
-    outputFiles: []
+    canonicalFiles,
+    outputFiles: ['LICENSE-canonical.txt'],
+    failureReason: null
   };
 }
 
@@ -666,7 +722,8 @@ function manifestEntryFor(prepared) {
 /**
  * 把采集到的许可条目写盘：js/<pkg>/<license-file>、rust/<crate>/<license-file>（canonical 回退写
  * LICENSE-canonical.txt），把 extras 目录合并进 outDir，并写 manifest.json 清单。
- * 缺许可文件且声明许可缺失/无法解析为 canonical 的条目在写盘前汇总抛错（列包名/crate 名）。
+ * 声明许可不在允许清单/缺失/无法解析为 canonical（含 canonical 生效分支不允许）的条目在写盘前
+ * 汇总抛错（列包名/crate 名 + license），不产半成品。
  * @param {{
  *   outDir: string,
  *   js?: any[],
@@ -696,11 +753,16 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
     .sort((a, b) => compareText(a.name, b.name) || compareText(String(a.version ?? ''), String(b.version ?? '')))
     .map((entry) => prepareEntry(entry, 'rust', canonicalDir));
 
-  const missing = [];
-  for (const prepared of jsPrepared) if (prepared.licenseSource === 'missing') missing.push(`js/${prepared.entry.name}`);
-  for (const prepared of rustPrepared) if (prepared.licenseSource === 'missing') missing.push(`rust/${prepared.entry.name}`);
-  if (missing.length > 0) {
-    throw new Error(`license-bundle: 缺少许可文件且声明许可无法解析为 canonical（须人工裁定）：${[...new Set(missing)].join(', ')}`);
+  const failures = [];
+  for (const prepared of [...jsPrepared, ...rustPrepared]) {
+    if (prepared.failureReason) {
+      failures.push(`${prepared.kind}/${prepared.entry.name}（license: ${prepared.declaredLicense}；${prepared.failureReason}）`);
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(
+      `license-bundle: 许可政策/完整性门禁失败（许可不在允许清单、缺失或无法解析为 canonical，须人工裁定）：${[...new Set(failures)].join(', ')}`
+    );
   }
 
   fs.mkdirSync(outDir, { recursive: true });

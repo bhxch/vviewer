@@ -1,14 +1,19 @@
 #!/usr/bin/env node
-// check-notices.mjs — THIRD_PARTY_NOTICES 完整性检查（默认 warning-only；--strict 缺登记 exit 1）。
+// check-notices.mjs — THIRD_PARTY_NOTICES 完整性检查（默认 warning-only；--strict 缺登记或许可不在允许清单 exit 1）。
 // 汇总 pnpm-lock importers 的运行时直接依赖（dependencies 段；跳过 @bhxch/vviewer-* workspace
 // 链接与 devDependencies——后者不随运行时分发），从 node_modules/<pkg>/package.json 读
-// license 字段，与 NOTICES 表格登记名对比，缺登记者列出。
+// license 字段，与 NOTICES 表格登记名对比，并用 license-bundle 的共享允许清单校验声明许可。
 // --emit-bundle <dir>：调 license-bundle 采集运行时 JS 依赖许可全文写入 <dir>（缺许可文件 fail-fast）。
 // 用法：node tools/check-notices/check-notices.mjs [--strict] [--emit-bundle <dir>]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectJsLicenseEntries, writeLicenseBundle } from '../license-bundle/license-bundle.mjs';
+import {
+  ALLOWED_RUNTIME_LICENSES,
+  collectJsLicenseEntries,
+  isAllowedRuntimeLicense,
+  writeLicenseBundle
+} from '../license-bundle/license-bundle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../..');
@@ -118,6 +123,7 @@ export function findLicense(repoRoot, name) {
  *   deps: string[],
  *   registered: string[],
  *   missing: Array<{ name: string, license: string }>,
+ *   licenseViolations: Array<{ name: string, license: string }>,
  *   exitCode: number
  * }}
  */
@@ -130,20 +136,35 @@ export function main(options = {}) {
   const deps = collectRuntimeDeps(fs.readFileSync(lockPath, 'utf8'));
   const registered = parseNoticesNames(fs.readFileSync(noticesPath, 'utf8'));
   const missing = [];
+  const licenseViolations = [];
   for (const dep of deps) {
+    const license = findLicense(root, dep);
+    const licenseText = license ?? 'unknown（node_modules 未安装）';
     if (!isRegistered(dep, registered)) {
-      missing.push({ name: dep, license: findLicense(root, dep) ?? 'unknown（node_modules 未安装）' });
+      missing.push({ name: dep, license: licenseText });
+    }
+    // 与 license-bundle 共用同一允许清单判断（spec §5.5 C：许可是不在允许清单须 fail-fast）
+    if (!isAllowedRuntimeLicense(license)) {
+      licenseViolations.push({ name: dep, license: licenseText });
     }
   }
+  const gate = (text) => (strict ? console.error : console.warn)(text);
   if (missing.length > 0) {
-    const log = strict ? console.error : console.warn;
-    log(
+    gate(
       `[check-notices] ${missing.length} 个运行时直接依赖未在 THIRD_PARTY_NOTICES.md 登记${strict ? '（strict 硬门禁）' : '（warning-only）'}：`
     );
-    for (const m of missing) log(`  - ${m.name}（license: ${m.license}）`);
-    log('[check-notices] 请补登记或确认其为开发期依赖（devDependencies 不检查）。');
-  } else {
-    console.log(`[check-notices] OK：${deps.length} 个运行时直接依赖均已登记。`);
+    for (const m of missing) gate(`  - ${m.name}（license: ${m.license}）`);
+    gate('[check-notices] 请补登记或确认其为开发期依赖（devDependencies 不检查）。');
+  }
+  if (licenseViolations.length > 0) {
+    gate(
+      `[check-notices] ${licenseViolations.length} 个运行时直接依赖的许可不在允许清单（${ALLOWED_RUNTIME_LICENSES.join(', ')}）${strict ? '（strict 硬门禁）' : '（warning-only）'}：`
+    );
+    for (const v of licenseViolations) gate(`  - ${v.name}（license: ${v.license}）`);
+    gate('[check-notices] 请人工裁定（替换依赖、取得许可例外或更新 THIRD_PARTY_NOTICES.md 政策允许清单）。');
+  }
+  if (missing.length === 0 && licenseViolations.length === 0) {
+    console.log(`[check-notices] OK：${deps.length} 个运行时直接依赖均已登记且声明许可在允许清单内。`);
   }
 
   if (options.emitBundle) {
@@ -169,8 +190,8 @@ export function main(options = {}) {
     }
   }
 
-  const exitCode = strict && missing.length > 0 ? 1 : 0;
-  return { deps, registered, missing, exitCode };
+  const exitCode = strict && (missing.length > 0 || licenseViolations.length > 0) ? 1 : 0;
+  return { deps, registered, missing, licenseViolations, exitCode };
 }
 
 function parseCliArgs(argv) {

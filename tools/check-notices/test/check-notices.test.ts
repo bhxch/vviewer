@@ -171,6 +171,47 @@ packages: {}
     expect(res.missing).toEqual([]);
   });
 
+  it('strict 同步校验声明许可允许清单：禁止许可 exitCode=1，OR 含允许分支通过', () => {
+    const policyRoot = path.join(tmpRoot, 'policy-repo');
+    const policyLock = path.join(policyRoot, 'pnpm-lock.yaml');
+    writeFile(
+      policyLock,
+      `lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      gpl-pkg:
+        specifier: ^1.0.0
+        version: 1.0.0
+      dual-pkg:
+        specifier: ^1.0.0
+        version: 1.0.0
+
+packages: {}
+`
+    );
+    for (const [name, license] of [
+      ['gpl-pkg', 'GPL-3.0-only'],
+      ['dual-pkg', 'MPL-2.0 OR LicenseRef-PMEL']
+    ] as Array<[string, string]>) {
+      writeFile(path.join(policyRoot, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '1.0.0', license }));
+      writeFile(path.join(policyRoot, 'node_modules', name, 'LICENSE'), `${name} license\n`);
+    }
+    const policyNotices = path.join(tmpRoot, 'notices-policy.md');
+    writeFile(
+      policyNotices,
+      '# Third-Party Notices\n\n| 组件 | 许可 | 用途 |\n| --- | --- | --- |\n| gpl-pkg | GPL-3.0-only | test |\n| dual-pkg | MPL-2.0 OR LicenseRef-PMEL | test |\n'
+    );
+
+    const strict = quietly(() => main({ strict: true, lock: policyLock, notices: policyNotices, repoRoot: policyRoot }));
+    expect(strict.exitCode).toBe(1);
+    expect(strict.licenseViolations).toEqual([{ name: 'gpl-pkg', license: 'GPL-3.0-only' }]);
+
+    const nonStrict = quietly(() => main({ strict: false, lock: policyLock, notices: policyNotices, repoRoot: policyRoot }));
+    expect(nonStrict.exitCode).toBe(0);
+  });
+
   it('emitBundle 调 license-bundle 采集 JS 许可并写盘', () => {
     const outDir = path.join(tmpRoot, 'bundle-out');
     const res = quietly(() =>
