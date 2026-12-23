@@ -1,8 +1,10 @@
 # PDFX 域（pdf Range transport 补强） — e2e 场景
 
-> 来源：pdf Range transport 域补强（实现侧 `packages/vviewer-render-doc/src/pdf.ts` 的 streaming 分流 + `packages/vviewer-core/src/dispatch/dispatcher.ts` 的读策略镜像）。既有锚 `apps/web/e2e/b-pdf-range.spec.ts`（PDF-RANGE-00~07）依赖库外 binary 夹具（`apps/web/e2e/fixtures/corpus/pdf-linearized/progressive.pdf`，`.gitignore` 内），**其中 6 个用例仍受夹具门禁**（PDF-RANGE-01/02/03/05/06/07 逐用例 `test.skip(!hasFixture, FIXTURE_HINT)`），缺夹具环境静默 skip。
+> 来源：pdf Range transport 域补强（实现侧 `packages/vviewer-render-doc/src/pdf.ts` 的 streaming 分流 + `packages/vviewer-core/src/dispatch/dispatcher.ts` 的读策略镜像）。既有锚 `apps/web/e2e/b-pdf-range.spec.ts`（PDF-RANGE-00~10，08~10 为 2026-12-23 残余收口批 Task 15 新增的 PDF 内搜索锚）依赖库外 binary 夹具（`apps/web/e2e/fixtures/corpus/pdf-linearized/progressive.pdf`，`.gitignore` 内），受夹具门禁的用例（PDF-RANGE-01/02/03/05/06/07/08/09/10）逐用例 `test.skip(!hasFixture, FIXTURE_HINT)`。
 >
-> **本域的结论边界（不夸大）**：本域**只保证自身新锚不空心化**（夹具全部代码内合成，无条件 skip）；域正主既有锚的 4 个面（PDF-RANGE-01 渐进 / 03 非 Range store 退化 / 05 取消 / 07 S3 直连）**仍仅由库外夹具门禁**，本域未提供替代锚，CI 缺夹具环境这 4 例仍静默空心化。另 2 个被门禁的面（PDF-RANGE-02 size 未知请求形态 / 06 M1 读失败错误卡）在本域有**夹具自持的等价锚**（PDFX-MEMO-01/02、PDFX-M1-01）。
+> **夹具在场性（2026-12-23 M-E2 接入，缺夹具静默空心化已解除）**：本地门禁执行器（`.temp/e2e-gate/run.mjs`，本地工件）在 web 套件跑前缺夹具即 `uv run tools/gen-e2e-pdf-linearized.py` 自动补（语料拉取同款形态：生成失败打 NOTICE 继续不拦路，用例按守卫 skip）；CI 由 e2e-prep-corpus job 生成（ci.yml `uv run tools/gen-e2e-pdf-linearized.py`，与语料同缓存键、`check-e2e-surfaces --stage=corpus` 完整性自检含 PDF 在位）。spec 内 existsSync 守卫仅作裸环境兜底，skip 文案携带可再生命令。
+>
+> **本域的结论边界（不夸大）**：本域 PDFX-* 锚全部代码内合成夹具、无条件 skip；域正主被夹具门禁的 6 个面在门禁/CI 已随夹具自动生成而实际执行（历史注记「4 面仅由库外夹具门禁、CI 空心化」自 2026-12-23 起失效）。
 >
 > 脚本：`apps/web/e2e/b-pdf-range-2.spec.ts`（PDFX-LOCAL-01/02、PDFX-MEMO-01~05、PDFX-CARD-01/02、PDFX-M1-01/02、PDFX-FIX-01，chromium project）。装置自建在本文件内（迷你假 vviewer 服务器 / 合成 PDF / Blob 读切片计量 / 进度卡观察器 / pdfjs worker 协议桩），不抽公共 helper 文件；只读复用 `./helpers` 的 `waitAppMounted` / `openFile`。
 
@@ -135,4 +137,21 @@ pdf 渲染器的 streaming 形态由三处分流决定（`pdf.ts:180-196`）：
 - **每次 `new Worker` 皆新建 worker 侧模块表**：worker 脚本桩首轮失败后，重试可恢复（真 worker 重新取脚本）；页侧模块表对失败模块的缓存不影响 worker 侧——这正是 MEMO-01 的「重试恢复」链用协议桩而非「拦掉 worker 脚本」的原因。
 - **上游口径变更会打红**：本域对 pdfjs 6.4.299 的 worker 握手/回调协议与 chunk 语义有耦合（`pdf.mjs:8664/8700/15557-15575/16285/16292/16305/16319-16338`），上游改口径时属**预期复核面**（非 flaky），按 `pdf.ts:270-278` 同款升级复核点处理。
 - **PDF 视图的滚动容器是 `.vv-pdf-pages`（不是外层 `.vv-viewer-scroll`）**：PDF 面板定高自滚（`apps/web/src/app.css:191` `.vv-pdf{height:100%}` + `:198` `.vv-pdf-pages{flex:1;overflow:auto}`；容器由 `packages/vviewer-render-doc/src/pdf.ts:301-303` 建，IO 的 `root` 亦为该容器 `pdf.ts:417`）。在 PDF 视图下外层 `.vv-viewer-scroll` 的 `scrollHeight === clientHeight`（零溢出），对其设 `scrollTop` 是空操作 → IO 不触发 → 第 4+ 页永不渲染（LOCAL-01 首轮失败根因）。懒渲染面的滚动必须落在 `.vv-pdf-pages`（写法同既有锚 MEDIA-07，`apps/web/e2e/b-media-office-viewer.spec.ts:374-376`）。
-- **本域结论的边界**：见文首「结论边界」——本域只保证自身新锚不空心化；域正主既有锚的 PDF-RANGE-01/03/05/07 四面仍仅由库外夹具门禁，CI 缺夹具环境仍空心化这 4 例（补齐需另行立项，属跨域改动）。
+- **本域结论的边界**：见文首「结论边界」——本域只保证自身新锚不空心化；域正主被夹具门禁的 6 个面（PDF-RANGE-01/02/03/05/06/07 与新增 08/09/10）自 2026-12-23 起由门禁/CI 夹具自动生成实际执行（历史「4 面空心化、补齐需另行立项」注记已失效）。
+
+## 5. 域正主搜索锚（PDF-RANGE-08~10，2026-12-23 残余收口批 Task 15 / M-E5）
+
+落点 `b-pdf-range.spec.ts`（与 transport 锚同文件同夹具——夹具的 12 页标题串与页前缀行串
+给出**已知精确分布**，搜索锚的直接消费方）。既有 m4 锚只断言 count≥1 + 命中页闪现
+（M-E5 登记的「跨页精确计数 / 大小写开关 e2e 薄」缺口在此补齐）；大小写开关的代码域
+先例是 BUG-23（b-in-file-search），本组是 PDF 域等价锚（SearchPanel → pdf 实例
+`search(query, { caseSensitive })` → `searchPdfPages` 纯函数链）。
+
+| 编号 | 前置条件 | 步骤 | 期望 |
+| --- | --- | --- | --- |
+| PDF-RANGE-08 | 夹具（本地注入，`openDir` 传 `new Uint8Array`——Buffer 直传会经序列化变形为 Invalid PDF structure，2026-12-23 实测） | `/` 搜 `linearized fixture`（每页标题恰 1 次）→ Enter 步进 12 次 → 再搜 `p01-l`（仅页 1 行串） | 计数恒 `1/12`（跨页恰 12，首命中页 1）；逐步断言计数 `k/12` 递进且第 k 个页 wrap 当场带 `.vv-pdf-page-hit`（gotoMatch 逐页落点，「每页恰 1」的 UI 面证据；**不**用页码指示器做逐步锚——指示器取可视页集合最小页，前一页余边仍在 200px 预热边距内时恒显示 k-1，语义与命中页不同源）；`p01-l` 计数恰为夹具原始字节中的出现数（期望值**自夹具字节推导**而非硬编码——`bytes.toString('latin1')` 计数，生成器填充密度一改即红）+ 首命中跳回页 1 |
+| PDF-RANGE-09 | 同上 | `/` 搜小写 `pdf-range` → Aa 开 → 搜大写 `PDF-RANGE` → Aa 关 | 缺省不敏感 `1/12`（小写命中大写标题）；Aa 开切换即重搜（跳过防抖）→ `无结果`（同 query 敏感零命中）；换大写 query 恢复 `1/12`；Aa 关回 `1/12`——同 query 串 12→0→12 只能来自 caseSensitive 透传链，全链零错误卡 |
+| PDF-RANGE-10 | 同上；桌面 chromium 首屏 auto 档 = 100%（MEDIA-07 口径） | 搜 `linearized fixture` 基准 12 → 「放大」两步至 200%（全量重绘）→ Aa 开/关各重搜一次 → Enter | 缩放后重搜计数恒 `1/12`（页文本缓存与缩放无关；缩放若触发重复提取/双计数即红）；200% 视口下 Enter 命中页闪现 `.vv-pdf-page-hit` 仍出现（gotoMatch 滚动 + 闪现与缩放态无关） |
+
+判据共性：三例都同时断言零错误卡（搜索链路不落渲染失败）；`HIT_FLASH_MS=1200`
+（`pdf.ts:50`）——wrap 类断言在闪现窗内取，迟于 1.2s 的断言会假红。

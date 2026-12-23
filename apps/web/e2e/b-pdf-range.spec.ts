@@ -17,7 +17,7 @@ import { openMenu } from './tabbar-menu';
  * 补拉；!rangeCapable / 本地 ≤1MB / ≤1MB → data 路径）；M1 收口（非 abort mid-load 读失败且
  * 文档未开 → loadingTask.destroy → render reject → 错误卡片；abort 静默）。
  *
- * 锚清单（PDF-RANGE-00~07）：
+ * 锚清单（PDF-RANGE-00~10）：
  * - 00 夹具生成器入库守卫（binary 夹具不入库的确定性再生前提）；
  * - 01 渐进锚（远端 R1 通道 + linearized 夹具 + 中段窗口悬挂）：首屏 canvas 出现先于
  *   「全量字节已传」——悬挂带内窗口被请求但永不应答（全量不可达是构造保证而非竞态），
@@ -40,19 +40,34 @@ import { openMenu } from './tabbar-menu';
  *   落点判定：directS3 的 e2e 形态锚走默认套件 page.route mock（b-mounts-manager MM-06
  *   先例，mock 不验签）——e2e-server 套件（真实 serve 实例）无 S3 真源可依赖，不在彼处
  *   落锚；本锚即 S3 直连的套件落点。
+ * - 08~10 PDF 内搜索锚（M-E5，2026-12-23 残余收口批 Task 15；同为夹具消费方——
+ *   每页标题串给出跨页 12 命中的已知分布、页前缀行串给出单页大计数的已知分布）：
+ *   08 跨页精确计数（`linearized fixture` 恰 12 = 每页标题恰 1，Enter 步进 12 次
+ *   页码指示器逐页随动 1→12；`p01-l` 恰为夹具原始字节中的页 1 行数——期望值自
+ *   夹具字节推导而非硬编码，生成器改动即红）；09 大小写开关（Aa 透传 instance.search
+ *   → searchPdfPages caseSensitive：小写 query 不敏感 12 / 敏感 0、大写 query 敏感
+ *   12——BUG-23 代码域先例的 PDF 域等价锚）；10 缩放后重搜（200% 档重绘后 Aa 切换
+ *   重搜计数恒 12——页文本缓存不受缩放影响、零重排双计数；Enter 命中页闪现在
+ *   缩放后视口仍成立）。
  *
  * 夹具（linearized PDF，binary 不入库，corpus 惯例 gitignore + 生成脚本圈定）：
  * - apps/web/e2e/fixtures/corpus/pdf-linearized/progressive.pdf——由
  *   tools/gen-e2e-pdf-linearized.py 生成（uv run tools/gen-e2e-pdf-linearized.py，
  *   12 页 600×900pt / 1,576,058B / 确定性重跑等值，生成时 sha256
  *   83bd9a3714002e443e8dda6b0fde4509bc18cad6fc3a36302cd9047dc5f0ded4）。
+ *   在场性（M-E2，2026-12-23 接入）：本地门禁执行器（.temp/e2e-gate/run.mjs，本地
+ *   工件）在 web 套件跑前缺夹具即 `uv run tools/gen-e2e-pdf-linearized.py` 自动补
+ *   （语料拉取同款形态：生成失败打 NOTICE 继续不拦路）；CI 由 e2e-prep-corpus job
+ *   生成（ci.yml `uv run tools/gen-e2e-pdf-linearized.py`，同语料缓存键）。故本地
+ *   全量门禁与 CI 中本文件用例不再静默 skip。
  * - 线性化前提：startxref 自文件头线性化字典后取（不走文件尾扫描）、/N=12 使
  *   numPages 免尾区读取。统一验证阶段实测勘误（无悬挂全伺服抓取请求序）：pdfjs
  *   6.4.299 对本夹具的 transport 装配在文档打开/首屏期间按 64KB 窗段逆序扫描主窗体
  *   （chunk 22→2）再补拉（1,3,5）——「文档打开只需首屏段+尾部主 xref」原前提不成立。
  *   R-01/R-05 悬挂带重定基为 [196608,458752)（窗段 3-6）：首屏所需窗段全在带外，
  *   IMMEDIATE_PAGES 的 pages 2-3 内容流居带内（canvas 恒 1），全量永不可达。
- * - 缺失容错：existsSync 守卫 skip（fetch-e2e-corpus 同款，统一验证阶段先跑生成脚本）。
+ * - 缺失容错：existsSync 守卫 skip（fetch-e2e-corpus 同款；门禁/CI 已自动生成，
+ *   守卫只作裸环境兜底——skip 文案携带可再生命令，禁无提示空心化）。
  *
  * mock 形态沿先例：R1 远端通道 = mini 假 vviewer 服务器（b-save-as 同款端点集：health/
  * tree/file/ticket/events，Range 206 切片 + 逐窗延时/悬挂形态）+ 旧键 'tabs' 快照预置
@@ -454,9 +469,9 @@ test.describe('b-pdf-range PDF-RANGE 域锚（spec §6.6）', () => {
   });
 
   test('PDF-RANGE-00 夹具生成器入库守卫：linearized 夹具由库内脚本确定性再生（binary 不入库）', async () => {
-    // 生成器必须入库（夹具的确定性来源）；夹具本体在 gitignore 的 corpus 目录，缺失时
-    // 01/02/05/06/07 逐用例 skip（fetch-e2e-corpus 语料同款容错）——本锚防「脚本漂移出库」
-    // 的静默空心化
+    // 生成器必须入库（夹具的确定性来源）；夹具本体在 gitignore 的 corpus 目录，本地
+    // 门禁与 CI 已自动生成（见文首「在场性」注），缺失时 01/02/03/05/06/07/08/09/10
+    // 逐用例 skip（skip 文案带可再生命令）——本锚防「脚本漂移出库」的静默空心化
     expect(existsSync(GENERATOR_PATH)).toBe(true);
   });
 
@@ -765,5 +780,136 @@ test.describe('b-pdf-range PDF-RANGE 域锚（spec §6.6）', () => {
     // 首请求恰为探测块（bytes=0-8191 → 206 + Content-Range 精确匹配，rangeCapable 维持 true 的前提）
     for (const g of objGets()) expect(g.range).toMatch(/^bytes=\d+-\d*$/);
     expect(objGets()[0]!.range).toBe('bytes=0-8191');
+  });
+
+  // ---------- PDF-RANGE-08~10：PDF 内搜索锚（M-E5；夹具的 12 页标题/页前缀行给出已知分布） ----------
+
+  /** 文件内搜索面板元素（BUG-23 b-in-file-search 同款定位口径） */
+  const searchCount = (p: Page): ReturnType<Page['locator']> => p.locator('.vv-search-count');
+  const caseToggle = (p: Page): ReturnType<Page['locator']> =>
+    p.locator('.vv-search-btn[title="区分大小写"]');
+  const searchInput = (p: Page): ReturnType<Page['locator']> => p.locator('.vv-search-input');
+
+  test('PDF-RANGE-08 搜索跨页精确计数：标题串 12 页每页恰 1（Enter 步进页码逐页随动），页前缀行恰为夹具字节推导的单页行数', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    test.skip(!hasFixture, FIXTURE_HINT);
+    const bytes = fixtureBytes();
+    // 单页命中期望值自夹具原始字节推导（内容流未压缩，页 1 行串 `p01-l` 在字节中的
+    // 出现数 = 页 1 命中数；不硬编码行数——生成器填充密度一改即红，重生成即自愈）
+    const page1Lines = bytes.toString('latin1').split('p01-l').length - 1;
+    expect(page1Lines, '夹具自证：页 1 行串在原始字节中在场').toBeGreaterThan(0);
+    await page.goto('/');
+    await openDir(page, [{ name: 'prog.pdf', type: 'application/pdf', bytes: new Uint8Array(bytes) }]);
+    await openTreeFile(page, 'prog.pdf');
+    await expect(page.locator('.vv-pdf canvas').first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('.vv-pdf-page-indicator')).toHaveText('第 1 / 12 页');
+
+    // 跨页分布：每页标题恰含一次 `linearized fixture` → 恰 12 命中（首命中即页 1）
+    await page.keyboard.press('/');
+    await expect(page.locator('.vv-search-panel')).toBeVisible();
+    await searchInput(page).fill('linearized fixture');
+    await expect(searchCount(page)).toHaveText('1/12', { timeout: 20_000 });
+
+    // 步进逐页随动（命中 i 的页号 = i+1）：Enter 推进 → 计数 k/12 递进，且第 k 个
+    // 页 wrap 当场带上命中闪现类（gotoMatch 滚到对应页 wrap——1200ms 闪现窗内取
+    // 类断言，per-page 落点即「每页恰 1」的 UI 面证据；不用页码指示器做逐步锚——
+    // 指示器取「可视页集合最小页」，前一页的余边仍在 200px 预热边距内时恒显示
+    // k-1，语义与命中页不同源）
+    for (let k = 2; k <= 12; k++) {
+      await page.keyboard.press('Enter');
+      await expect(searchCount(page)).toHaveText(`${k}/12`);
+      await expect(page.locator('.vv-pdf-page').nth(k - 1)).toHaveClass(/vv-pdf-page-hit/, {
+        timeout: 3_000
+      });
+    }
+
+    // 单页大计数：`p01-l` 只出现在页 1 行串 → 总数恰为推导值，且首命中跳回页 1
+    await searchInput(page).fill('p01-l');
+    await expect(searchCount(page)).toHaveText(`1/${page1Lines}`, { timeout: 20_000 });
+    await expect(page.locator('.vv-pdf-page-indicator')).toHaveText('第 1 / 12 页', {
+      timeout: 10_000
+    });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-search-panel')).toHaveCount(0);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  });
+
+  test('PDF-RANGE-09 搜索大小写开关：Aa 透传 caseSensitive（小写 query 不敏感 12/敏感 0，大写 query 敏感 12）', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    test.skip(!hasFixture, FIXTURE_HINT);
+    const bytes = fixtureBytes();
+    await page.goto('/');
+    await openDir(page, [{ name: 'prog.pdf', type: 'application/pdf', bytes: new Uint8Array(bytes) }]);
+    await openTreeFile(page, 'prog.pdf');
+    await expect(page.locator('.vv-pdf canvas').first()).toBeVisible({ timeout: 60_000 });
+
+    // 缺省不敏感：小写 query 命中每页标题的大写 `PDF-RANGE` → 恰 12
+    await page.keyboard.press('/');
+    await expect(page.locator('.vv-search-panel')).toBeVisible();
+    await expect(caseToggle(page)).toHaveAttribute('aria-pressed', 'false');
+    await searchInput(page).fill('pdf-range');
+    await expect(searchCount(page)).toHaveText('1/12', { timeout: 20_000 });
+
+    // 开→敏感：切换即重搜（跳过防抖）——标题全大写，小写 query 敏感口径零命中
+    await caseToggle(page).click();
+    await expect(caseToggle(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(searchCount(page)).toHaveText('无结果', { timeout: 20_000 });
+
+    // 敏感口径下大写 query 恢复 12（大小写通路双向可辨：同一 query 串大小写敏感切换
+    // 12→0，query 换大写又 12——计数漂移只能来自 caseSensitive 透传链）
+    await searchInput(page).fill('PDF-RANGE');
+    await expect(searchCount(page)).toHaveText('1/12', { timeout: 20_000 });
+
+    // 关→不敏感回 12；全链零错误卡
+    await caseToggle(page).click();
+    await expect(caseToggle(page)).toHaveAttribute('aria-pressed', 'false');
+    await expect(searchCount(page)).toHaveText('1/12', { timeout: 20_000 });
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-search-panel')).toHaveCount(0);
+  });
+
+  test('PDF-RANGE-10 缩放后重搜：200% 档重绘后 Aa 切换重搜计数恒 12 且命中页闪现仍在（文本缓存不受缩放影响）', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    test.skip(!hasFixture, FIXTURE_HINT);
+    const bytes = fixtureBytes();
+    await page.goto('/');
+    await openDir(page, [{ name: 'prog.pdf', type: 'application/pdf', bytes: new Uint8Array(bytes) }]);
+    await openTreeFile(page, 'prog.pdf');
+    await expect(page.locator('.vv-pdf canvas').first()).toBeVisible({ timeout: 60_000 });
+    const zoomLabel = page.locator('.vv-pdf-zoom-label');
+
+    // 先搜索拿基准 12（MEDIA-07 口径：桌面 chromium 首屏 auto 档 = 100%）
+    await expect(zoomLabel).toHaveText('100%');
+    await page.keyboard.press('/');
+    await expect(page.locator('.vv-search-panel')).toBeVisible();
+    await searchInput(page).fill('linearized fixture');
+    await expect(searchCount(page)).toHaveText('1/12', { timeout: 20_000 });
+
+    // 缩放至 200%（预设档 100→150→200 两步，MEDIA-07 同款按钮链）；全量重绘发生在前
+    await page.getByRole('button', { name: '放大' }).click();
+    await expect(zoomLabel).toHaveText('150%');
+    await page.getByRole('button', { name: '放大' }).click();
+    await expect(zoomLabel).toHaveText('200%');
+
+    // 缩放后重搜 ×2（Aa 切换即重搜、跳过防抖）：文本缓存与缩放无关，计数不得漂移
+    // （若缩放触发了重复提取/双计数，此处即红）
+    await caseToggle(page).click();
+    await expect(searchCount(page)).toHaveText('1/12', { timeout: 20_000 });
+    await caseToggle(page).click();
+    await expect(searchCount(page)).toHaveText('1/12', { timeout: 20_000 });
+
+    // 命中页闪现在缩放后视口仍成立（gotoMatch → page-wrap 高亮类，m4 同款断言）
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.vv-pdf-page-hit')).toHaveCount(1, { timeout: 10_000 });
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-search-panel')).toHaveCount(0);
   });
 });
