@@ -48,6 +48,9 @@ packages/vviewer-highlight/assets/themes.json
 packages/vviewer-highlight/assets/queries/
 server/grammars-manifest.json
 server/GRAMMAR_LICENSES.md
+# gen-licenses 产物（spec 2026-12-24 release-variants）：许可全文/索引与 core 过滤 manifest
+server/grammar-licenses/
+server/grammars-core-manifest.json
 # packages/vviewer-core/src/registry/generated-extensions.ts：**不入库**（生成物）——
 # core barrel 静态 re-export 该模块，文件缺失时模块图整体解析失败（干净克隆无起点）。
 # 内容的两个来源：

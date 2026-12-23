@@ -1,0 +1,1514 @@
+{
+  "schemaVersion": 1,
+  "policies": [
+    {
+      "grammar": "ada",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "adl",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "agda",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "alloy",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "amber",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "astro",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "awk",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "bash",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "basic",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "bass",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "batch",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "beancount",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "bibtex",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "bicep",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "bitbake",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "blade",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "blueprint",
+      "class": "gpl",
+      "license": "GPL-3.0-only"
+    },
+    {
+      "grammar": "c",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "c-sharp",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "c3",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "caddyfile",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "cairo",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "capnp",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "cel",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "chuck",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "circom",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "clarity",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "clojure",
+      "class": "core",
+      "license": "CC0-1.0"
+    },
+    {
+      "grammar": "cmake",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "comment",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "commonlisp",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "concerto",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "cpon",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "cpp",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "crystal",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "css",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "csv",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "cue",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "cylc",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "cython",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "d",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "dart",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "dbml",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "debian",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "devicetree",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "dhall",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "diff",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "djot",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "dockerfile",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "dot",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "doxyfile",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "drools",
+      "class": "gpl",
+      "license": "AGPL-3.0-only"
+    },
+    {
+      "grammar": "dtd",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "dunstrc",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "earthfile",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ebnf",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "edoc",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "eex",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "eiffel",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "elisp",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "elixir",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "elm",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "elvish",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "embedded-perl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "embedded-template",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "erlang",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "esdl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "fennel",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "fga",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "fidl",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "fish",
+      "class": "core",
+      "license": "Unlicense"
+    },
+    {
+      "grammar": "flatbuffers",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "forth",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "fortran",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "freebasic",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "fsharp",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "gas",
+      "class": "gpl",
+      "license": "GPL-3.0-only"
+    },
+    {
+      "grammar": "gdscript",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "gherkin",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ghostty",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "git-config",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "git-rebase",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "gitattributes",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "gitcommit",
+      "class": "core",
+      "license": "WTFPL"
+    },
+    {
+      "grammar": "gitignore",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "gleam",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "glimmer",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "glimmer-javascript",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "glimmer-typescript",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "glsl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "gn",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "gnuplot",
+      "class": "core",
+      "license": "0BSD"
+    },
+    {
+      "grammar": "go",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "go-format-string",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "godot-resource",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "gomod",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "gotmpl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "gowork",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "gpr",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "graphql",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "gren",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "groovy",
+      "class": "exclude",
+      "reason": "未找到有效许可：Cargo.toml 为未改模板（license=\"MIT\" 不构成有效声明）、package.json 无 license、仓库无 LICENSE/版权主体 → 不进入任何分发面，引擎回退 hljs"
+    },
+    {
+      "grammar": "hare",
+      "class": "gpl",
+      "license": "GPL-3.0-only"
+    },
+    {
+      "grammar": "haskell",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "haskell-literate",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "haskell-persistent",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "haxe",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "hcl",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "hdl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "heex",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "hocon",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "hoon",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "hosts",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "html",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "htmldjango",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "hurl",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "hyprlang",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "iex",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "ini",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "ink",
+      "class": "core",
+      "license": "MPL-2.0"
+    },
+    {
+      "grammar": "inko",
+      "class": "core",
+      "license": "MPL-2.0"
+    },
+    {
+      "grammar": "janet-simple",
+      "class": "core",
+      "license": "CC0-1.0"
+    },
+    {
+      "grammar": "java",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "javascript",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "jinja2",
+      "class": "gpl",
+      "license": "GPL-3.0-or-later"
+    },
+    {
+      "grammar": "jjdescription",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "jjrevset",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "jjtemplate",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "jq",
+      "class": "gpl",
+      "license": "GPL-3.0-or-later",
+      "notes": "upstream package.json 声明 GPL-3.0-or-later（但仓库 LICENSE 文件为 BSD-3-Clause 文案）；按 copyleft 从严归 gpl"
+    },
+    {
+      "grammar": "jsdoc",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "json",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "json5",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "jsonnet",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "julia",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "just",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "kcl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "kconfig",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "kdl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "klog",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "koka",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "kotlin",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "koto",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "latex",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ld",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ldif",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "lean",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ledger",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "less",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "llvm",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "llvm-mir",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "log",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "lpf",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "lua",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "lua-format-string",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "luap",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "luau",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "mail",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "make",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "markdoc",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "markdown",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "markdown_inline",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "matlab",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "mermaid",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "meson",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "metamath",
+      "class": "core",
+      "license": "CC0-1.0"
+    },
+    {
+      "grammar": "mojo",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "moonbit",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "move",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "nasm",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "nearley",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "nginx",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "nickel",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "nim",
+      "class": "core",
+      "license": "MPL-2.0"
+    },
+    {
+      "grammar": "nix",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "nu",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ocaml",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ocaml-interface",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "odin",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ohm",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "opencl",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "openscad",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "org",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "p",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "pascal",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "passwd",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "pem",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "penrose",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "perl",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "pest",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "php",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "php-only",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "picat",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "pkl",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "po",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "pod",
+      "class": "core",
+      "license": "Artistic-2.0"
+    },
+    {
+      "grammar": "ponylang",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "powershell",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "prisma",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "prolog",
+      "class": "gpl",
+      "license": "AGPL-3.0-or-later"
+    },
+    {
+      "grammar": "properties",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "proto",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "proverif",
+      "class": "core",
+      "license": "0BSD"
+    },
+    {
+      "grammar": "prql",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ptx",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "pug",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "puppet",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "purescript",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "python",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ql",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "qmljs",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "query",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "quint",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "r",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "regex",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "rego",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "requirements",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "rescript",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ripple",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "robot",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "robots-txt",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ron",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "rpmspec",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "rshtml",
+      "class": "core",
+      "license": "MIT OR Apache-2.0",
+      "notes": "上游 package.json 声明 'MIT & Apache-2.0'（LICENSE 文件为 MIT 全文）；归一为 SPDX 表达式"
+    },
+    {
+      "grammar": "rst",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ruby",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "rust",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "rust-format-args",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "scala",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "scfg",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "scheme",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "scss",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "sgf",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "shellcheckrc",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "slang",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "slint",
+      "class": "gpl",
+      "license": "GPL-3.0-only",
+      "notes": "上游仓头声明 GPL-3.0-only OR LicenseRef-Slint-Royalty-free-1.1 OR LicenseRef-Slint-commercial，选 GPL-3.0-only 口径；grammar.js 同时 MIT（随包附 GPL-3.0 全文 + 上游 README/MIT 说明）"
+    },
+    {
+      "grammar": "slisp",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "smali",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "smithy",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "sml",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "snakemake",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "solidity",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "sourcepawn",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "spade",
+      "class": "gpl",
+      "license": "EUPL-1.2",
+      "notes": "上游 package.json 声明 EUPL-1.2（但仓库 LICENSE.txt 为 MIT 文案）；按 EUPL-1.2 从严归 gpl（随 GPL 包附 EUPL 全文与源码）"
+    },
+    {
+      "grammar": "spicedb",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "sql",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ssh_client_config",
+      "class": "core",
+      "license": "CC0-1.0"
+    },
+    {
+      "grammar": "strace",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "strictdoc",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "styx",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "supercollider",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "svelte",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "sway",
+      "class": "core",
+      "license": "Apache-2.0"
+    },
+    {
+      "grammar": "swift",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "systemverilog",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "t32",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "tablegen",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "tact",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "task",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "tcl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "teal",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "templ",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "tera",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "textproto",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "thrift",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "tlaplus",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "todotxt",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "tolk",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "toml",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "tql",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "tsx",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "twig",
+      "class": "core",
+      "license": "WTFPL"
+    },
+    {
+      "grammar": "typescript",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "typespec",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "typst",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "ungrammar",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "unison",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "uxntal",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "v",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "vala",
+      "class": "gpl",
+      "license": "LGPL-2.1-only"
+    },
+    {
+      "grammar": "varlink",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "vento",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "verilog",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "vhdl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "vhs",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "vim",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "vue",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "wast",
+      "class": "core",
+      "license": "Apache-2.0 WITH LLVM-exception"
+    },
+    {
+      "grammar": "wat",
+      "class": "core",
+      "license": "Apache-2.0 WITH LLVM-exception"
+    },
+    {
+      "grammar": "werk",
+      "class": "core",
+      "license": "ISC"
+    },
+    {
+      "grammar": "wesl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "wgsl",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "wikitext",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "wit",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "xit",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "xml",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "xtc",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "xwiki",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "yaml",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "yara",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "yuck",
+      "class": "core",
+      "license": "MIT"
+    },
+    {
+      "grammar": "zig",
+      "class": "core",
+      "license": "MIT"
+    }
+  ]
+}
