@@ -1712,3 +1712,88 @@ test('STR-DIRECT-01: direct S3 挂载 watch 调用点语义锚——无 SSE 通�
   expect(await statusEverSeen(page, /自动刷新不可用/)).toBe(false);
 });
 
+
+// ---------------------------------------------------------------- STR-TREE-01
+
+test('STR-TREE-01: SSE changed 后树重建展开态复位——用户展开的目录随整树重建收合、打开 tab 不受扰、再展开重拉子树（P-G7）', async ({
+  page
+}) => {
+  test.setTimeout(150_000);
+  // P-G7（2026-12-23 残余收口批 Task 18）：refreshPaths 开头的 storeRevisions 自增
+  // （tabsModel.svelte.ts:440）驱动 AppShell treeKey → {#key treeKey} 整树重挂
+  // （AppShell.svelte:1692）——FileTree/TreeNodeRow 均为重建实例，展开态是局部
+  // $state（FileTree.svelte:206 源级折叠、TreeNodeRow.svelte:27 expanded），不持久化、
+  // 随重挂复位（源码注释原文「局部 state 不持久化，{#key treeKey} 整树重建时随组件
+  // 重建重置」）。既有 STR 用例只把「树重建根列举」当装置前提，未把「用户展开的
+  // 目录收合回默认态」钉成用户语义断言——本锚补钉：
+  // ① changed 后已展开目录复位（aria-expanded 回 false、子行撤场）；
+  // ② 打开中的 tab 不受树重建影响（viewer 域独立于树域）；
+  // ③ 重建后重展开照常工作（listChildren 重拉，子行回归）——复位不是「树坏了」。
+  const fake = await startStrFakeServer();
+  try {
+    const txt = (s: string): Uint8Array => new TextEncoder().encode(s);
+    fake.setFile('sub/a.txt', { bytes: txt('alpha body\n'), treeSize: 11 });
+    fake.setFile('sub/b.txt', { bytes: txt('beta body\n'), treeSize: 10 });
+    fake.setFile('other/c.txt', { bytes: txt('gamma body\n'), treeSize: 11 });
+    await installStatusRecorder(page);
+    await waitAppMounted(page);
+    await connectFakeServer(page, fake);
+
+    // SSE 通道先就绪（waitSseReady 的心跳帧本身会引发一次树重建——先于用户展开，
+    // 避免把心跳重建误计到 changed 复位腿里）
+    await waitSseReady(page, fake);
+
+    // 用户展开 sub/（子行加载在场）——注意目录行点击是 toggle，只点一次。
+    // 移动端抽屉纪律：树行点击前先开抽屉（drawer.ts 幂等装置）；收起不点
+    // .vv-drawer-toggle（抽屉开着时它被本体盖住，点击永不落地）——依赖打开文件
+    // 的 BUG-61 自动收抽屉。
+    await openDrawerIfNarrow(page);
+    const subRow = treeRow(page, 'sub');
+    await subRow.click();
+    await expect(treeRow(page, 'a.txt')).toBeVisible({ timeout: 20_000 });
+    // aria-expanded 在行钮外层的 li[role=treeitem] 上（TSE-07 同款 closest('li') 读法）
+    const subExpanded = (): Promise<string | null> =>
+      subRow.evaluate((el) => el.closest('li')?.getAttribute('aria-expanded') ?? null);
+    await expect.poll(subExpanded, { timeout: 10_000, message: '展开后 treeitem aria-expanded' }).toBe('true');
+
+    // 打开 a.txt（tab 在场；BUG-61 自动收抽屉——不手动点浮钮收起，见上）
+    await treeRow(page, 'a.txt').click();
+    await expect(tabNamed(page, 'a.txt')).toBeVisible({ timeout: 20_000 });
+
+    const mark = fake.mark();
+    fake.notifyChanged(['sub/a.txt']);
+
+    // ① 树重建根列举在场（正扫防空：先证重建确实发生，复位断言才有解释力）
+    await expect
+      .poll(
+        () => fake.logsSince(mark).filter((l) => l.pathname === '/api/tree' && l.path === '').length,
+        { timeout: 20_000, message: 'changed 后树重建根列举未发生' }
+      )
+      .toBeGreaterThanOrEqual(1);
+
+    // ② 用户展开态复位：sub 行回默认收合（treeitem aria-expanded=false）、子行撤场
+    await expect.poll(subExpanded, { timeout: 10_000, message: '重建后 treeitem aria-expanded 复位' }).toBe('false');
+    await expect(treeRow(page, 'a.txt')).toHaveCount(0);
+    await expect(treeRow(page, 'b.txt')).toHaveCount(0);
+
+    // ③ 打开中的 tab 不受扰（树重建只重挂 FileTree，tab/viewer 域独立）
+    await expect(tabNamed(page, 'a.txt')).toBeVisible();
+
+    // ④ 重建后重展开照常：再点一次 sub → listChildren 重拉（path=sub 请求在场）
+    //    → 子行回归
+    const mark2 = fake.mark();
+    await openDrawerIfNarrow(page); // 移动端：重展开前抽屉已随文件打开自动收起
+    await subRow.click();
+    await expect(treeRow(page, 'a.txt')).toBeVisible({ timeout: 20_000 });
+    await expect.poll(subExpanded, { timeout: 10_000, message: '重展开 treeitem aria-expanded' }).toBe('true');
+    await expect
+      .poll(
+        () => fake.logsSince(mark2).filter((l) => l.pathname === '/api/tree' && l.path === 'sub').length,
+        { timeout: 20_000, message: '重展开未发起子目录列举' }
+      )
+      .toBeGreaterThanOrEqual(1);
+    await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  } finally {
+    await fake.close();
+  }
+});

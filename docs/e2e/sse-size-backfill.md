@@ -40,6 +40,7 @@
 | STR-CROSS-02 | 假服务器；`sub/x.bin` = 900KB → 2MB（两相）；对 `/api/tree?path=sub` 布防 500（相位 B 前） | ① 相位 A：实体换 2MB + 推 `changed`（失效域：状态行 2.0 MB、探针读恰 1、`path=sub` 缺席）；② 相位 B：推 `changed` → `path=sub` 恰 1 条且状态 500（回填通道确实发起并失败）、探针读恰 1（回落即时 rev++）、恰一条 respBytes==2MB 整文件回退读（size 仍失效）、无 200 的 `path=sub`、无「文件已变更」提示、零错误卡 | —（D8 统一回填的失败回落腿：失效态 × listChildren 抛错；2026-12-23 D8） |
 | STR-CROSS-03 | 假服务器；`sub/x.bin` = 900KB → 2MB（相位 A），相位 B 树面条目改**省略 size 字段** | ① 相位 A 同 STR-CROSS-02①（失效域）；② 相位 B：推 `changed` → `path=sub` 恰 1 条且 200、响应体解析后 `x.bin` 条目**不含 `size` 键**（缺 size 前提判据）、探针读恰 1（不写回、即时 rev++）、恰一条 respBytes==2MB 整文件回退读、读窗终点 < 2MB-1（已知 size 窗读形态缺席）、无提示、零错误卡 | —（D8 统一回填的条目缺 size 回落腿；2026-12-23 D8） |
 | STR-DIRECT-01 | browser 级 route mock S3（`127.0.0.1:9156`：ListObjectsV2 XML + 对象 GET；`d.bin` = 2048B → 3072B）；目录管理页建直连挂载（桶根、无 prefix）并从树打开 `d.bin`；EventSource 构造录制器 + `pageerror` 采集器 + 状态条录制器 | ① 打开态：状态行 2.0 KB、存在 `bytes=0-2047` 单窗读（首读时 Range 尚未降级）；状态条历史含「此源不支持变更推送」、不含「自动刷新不可用」；② 相位 1：实体/树面换 3072 → 菜单「刷新当前文件」→ 状态行 3.0 KB（不含 2.0 KB）、list 请求恰 +1（已知 ≤1MB 只根重建、不进回填）、无提示；③ 相位 2：再手动刷新（实体/树面不变）→ list 请求恰 +2（根重建 + 回填）、出现已知 size 的**无 Range 整对象 GET**（就绪门）且**窗口内无任何带 Range 业务 GET**（判别式——mock 对带 Range 的 GET 恒答 200，打开轮窗读即触发 `directS3.ts rangeOk=false` 防线降级：此后相位 1 失效态未知形态为「探针 Range GET + 无 Range 整对象 GET」两读、相位 2 回填后已知 ≤1MB 走 dispatcher 直读分支不发探针，仅 readFullOnce 无 Range 一读；修复前失效态不进回填、窗口必含探针 Range GET 即红）、提示「文件已变更：d.bin」出现；④ 全程 EventSource 构造数 = 0（无 SSE 通道）、`pageerror` 空、无「自动刷新不可用」、零错误卡 | —（direct S3/DAV watch 调用点语义锚：按产品现状登记——watch 立即 onError 只 console.warn，无 SSE/无全局降级/手动刷新可用，D8 统一回填对 direct 来源成立；S3 为 direct 类代表，`createDirectMountStore` 是四支直连共用的单点 watch 接线；2026-12-23 D8） |
+| STR-TREE-01（P-G7 补锚，2026-12-23 残余收口批 Task 18） | 假服务器；`sub/a.txt`、`sub/b.txt`、`other/c.txt`（纯文本，本锚不涉 viewer 读面）；连接后先 `waitSseReady`（其心跳帧会引发一次树重建——先于用户展开，避免把心跳重建误计到 changed 复位腿）；移动端抽屉纪律：树行点击前 `openDrawerIfNarrow`，收起不点 `.vv-drawer-toggle`（抽屉开着时被本体盖住）——依赖 BUG-61 文件打开自动收抽屉 | ① 展开 `sub/`（treeitem `aria-expanded=true`、子行在场）→ 打开 `a.txt`（自动收抽屉）；② mark 后推 `changed: [sub/a.txt]`；③ 读重建证据与展开态；④ 再 mark → 重展开 `sub/` | ① 树重建根列举在场：`/api/tree` `path=''` ≥1（正扫防空——先证重建确实发生，复位断言才有解释力）；② **用户展开态复位**：sub 行 treeitem `aria-expanded` 回 false、子行 `a.txt`/`b.txt` 撤场（aria 在行钮外层 `li[role=treeitem]` 上——TSE-07 同款 closest('li') 读法）；③ 打开中的 tab 不受扰（`a.txt` tab 仍在——树重建只重挂 FileTree，tab/viewer 域独立）；④ 重展开照常：再点 sub → `aria-expanded=true`、子行回归、`/api/tree` `path=sub` ≥1（listChildren 重拉）、零错误卡——复位不是「树坏了」 | P-G7（refreshPaths 开头 storeRevisions++ → treeKey → {#key} 整树重挂，TreeNodeRow/FileTree 展开态为局部 $state 随重挂复位——源码注释明示「局部 state 不持久化，整树重建时随组件重建重置」；既有 STR 用例只把树重建当装置前提，未钉用户语义） |
 
 ## 3. 验收行为
 
@@ -84,6 +85,8 @@
 | **STR 域新增面** | —— | ①≤1MB 失效域（含前提判据）；②回填失败回落；③条目缺 size 不回填；④**父目录分组合并计数**与多 tab 各自回填；⑤缩小面回填不发提示；⑥**手动刷新入口**与 SSE 通道等价；⑦**恰一轮重渲染**（探针读计数） |
 
 **后续维护口径**：改「增长提示」或「新鲜 size 收口」语义时，**以 IO-03a 为主锚**，STR 域在该语义变更下只校验分组 / 回落 / 入口 / 恰一轮面；若 IO-03a 与 STR 域断言冲突，以 IO-03a 的语义为准并同步两处断言（避免双头维护漂移）。
+
+9. **树重建展开态复位**（STR-TREE-01，P-G7）：`refreshPaths` 对任何参数都无条件自增 `storeRevisions` → `treeKey` 变 → `{#key treeKey}` 整树重挂——FileTree/TreeNodeRow 的展开态是局部 `$state`（源码注释明示「不持久化，随组件重建重置」），故 **SSE changed 后用户展开的目录收合回默认态、子行撤场，而打开中的 tab 不受扰；重展开重拉 listChildren 照常工作**。锚面三件：重建证据（根列举在场）、复位语义（aria-expanded 回 false + 子行撤场）、可恢复性（重展开子行回归）。
 
 ## 4. 计划缺口对照（STR focus 段四条零锚缺口）
 
@@ -149,7 +152,7 @@
 
 ### 6.5 场景编号登记
 
-本域场景编号共 13 个（脚本内 test 标题即以场景 ID 开头，便于由测试名反查本表）：
+本域场景编号共 14 个（脚本内 test 标题即以场景 ID 开头，便于由测试名反查本表）：
 
 - `STR-NEST-01` — ≤1MB 面失效域（含「变更前 size 快照已知」前提判据）
 - `STR-BACKFILL-01` — 回填失败回落（listChildren 抛错子分支）
@@ -164,5 +167,6 @@
 - `STR-CROSS-02` — 失效态回填失败（父目录 500）回落即时 rev++ 未知态全量回退读（2026-12-23 D8）
 - `STR-CROSS-03` — 失效态回填拿到缺 size 条目不写回、即时 rev++（2026-12-23 D8）
 - `STR-DIRECT-01` — direct S3/DAV watch 调用点语义锚（无 SSE/无全局降级/手动刷新可用/统一回填成立，按产品现状登记）（2026-12-23 D8）
+- `STR-TREE-01` — SSE changed 后树重建展开态复位（用户语义：展开目录收合、tab 不受扰、重展开可恢复）（2026-12-23 残余收口批 Task 18，P-G7）
 
 （编号前缀 `STR` = size 回填域；与首轮报告测试点编号不连续，属 spec 驱动续编域，登记口径同 `docs/e2e/README.md` §2.1。）
