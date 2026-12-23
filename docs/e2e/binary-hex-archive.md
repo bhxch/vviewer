@@ -15,7 +15,7 @@
 
 ## 2. 场景清单表
 
-编号沿用报告测试点编号（BIN-01~10，报告 §8.7）；2026-12-22 Task 16 续编 **BIN-11**（损坏/截断 zip 错误面，见 §6）。
+编号沿用报告测试点编号（BIN-01~10，报告 §8.7）；2026-12-22 Task 16 续编 **BIN-11**（损坏/截断 zip 错误面，见 §6）；2026-12-23 残余收口批 Task 17 续编 **BIN-12~BIN-19**（结构树 magic 矩阵/EOCD 尾窗、hex 搜索取消/供数失败、zip64/200MB/7z/cpio，见 §6）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -124,12 +124,23 @@ brief/plan M40 要求对「worker 执行面 throw」以 rg 消费链判「进 DO
 
 ---
 
-## 6. 补强批新增锚（BIN-11，2026-12-22 Task 16）
+## 6. 补强批新增锚（BIN-11，2026-12-22 Task 16；BIN-12~19，2026-12-23 残余收口批 Task 17）
 
-> 脚本：`apps/web/e2e/b-binary-hex-archive.spec.ts`（现状 e2e 锚，非报告轮转写）。来源：spec `docs/superpowers/specs/2026-12-21-e2e-real-resource-coverage-design.md` / plan Task 16。
+> 脚本：`apps/web/e2e/b-binary-hex-archive.spec.ts`（现状 e2e 锚，非报告轮转写）。来源：spec `docs/superpowers/specs/2026-12-21-e2e-real-resource-coverage-design.md` / plan Task 16；spec `docs/superpowers/specs/2026-12-22-residuals-closure-design.md` §6.2 B-26/30/36 / plan Task 17。
 
 | 编号 | 前置条件 | 步骤 | 期望 |
 | --- | --- | --- | --- |
 | BIN-11 | 页面注入两文件：`truncated.zip`（`MIXED_ZIP_B64` 取前 30B，保留 `PK\x03\x04` 头、EOCD 缺失）与 `fake.zip`（`not a zip` 字节）；`pageerror` 探针先于 goto 挂载 | 依次树点击打开 `truncated.zip`、`fake.zip` | ① 截断 zip（PK magic → jszip 分支 `loadAsync` 抛错非 encrypt）：`.vv-error-card` 可见且恰 1、`.vv-error-detail` 非空、无 `.vv-archive` 条目树；② 伪 zip（非 PK magic → libarchive 分支）：不挂起不崩，`.vv-error-card` + detail 含「无法识别的压缩包格式」、无 `.vv-archive`；③ 全程零未捕获 `pageerror` |
+| BIN-12 | 页面注入 7 个页内构造 magic 夹具改名 `.bin`（JPEG `FF D8 FF E0 + JFIF` / GIF89a 4×3 / `%PDF-1.7` / GZIP `1F 8B 08` / PE `MZ + e_lfanew 0x40 + x64` / Mach-O `cf fa ed fe` / `cafebabe`） | 逐个树点击打开，展开结构树 | 逐格式状态行识别 + 结构树字段与 `struct.ts` 解析口径逐字吻合：JPEG `marker = APP0 JFIF`；GIF `version = GIF89a`/`width = 4`/`height = 3`/`no-GCT`；PDF `version = 1.7`；GZIP `method = deflate`；PE `dosMagic = MZ`/`machine = x64`/`numberOfSections = 3`；Mach-O `cpuType = x86_64`/`filetype = execute`；class（cafebabe）状态行同 Mach-O magic 分支但树值 `fat binary / Java class` + `magic = ca fe ba be` |
+| BIN-13 | 页面内构造 >8KB stored zip（单条目，EOCD 绝对偏移 ≈16468 > 8KB head 窗）改名 `.bin` | 打开 hex → 展开结构树 ZIP 节点 | EOCD 节点在场（头内反向扫描必空手——tail 反向扫描锚，扫描缺失/退回 head-only 即红）+ `entries = 1` + `centralDirectorySize` 与构造值逐字吻合 |
+| BIN-14 | mini 假 vviewer 服务器（Range + 每请求 250ms 延迟）伺服 8MB `.bin`（首 7B 布 `pattern` 点）；远端 tab 快照预置 | 打开 hex → 搜索 `zzzzzz`（无命中针）→ 忙碌态（取消钮可见 + 进度分式）→ 点取消 → 再搜 `pattern` | ① 取消即状态位「已取消」+ 忙碌复位（取消钮隐藏）；② 后续新搜索照常可用（`pattern` 命中 → 「N 处命中」）；③ 零错误卡、零未捕获 `pageerror` |
+| BIN-15 | 同 BIN-14 装置 | 打开 hex → 搜索 `zzzzzz` → 忙碌态后对 `**/api/file*` 注册 abort → 收口后再 unroute 搜 `pattern` | ① 读失败经 abortWindowSearch 收口：状态位「搜索数据读取失败」+ 忙碌复位（不落错误卡片）；② 零错误卡；③ unroute 后新搜索忙碌态重新可观测并经取消收口「已取消」（UI 不悬挂活性证据）；④ 零未捕获 `pageerror` |
+| BIN-16 | 注入 zip64 真渲染包（zip64 extra 条目 stored 双条目；python zipfile force_zip64 产出，jszip 本机实读核过） | 打开 `zip64-stored.zip` → 展开条目树 → 点击 `hello.txt` | zip64 包落 jszip 分支正常渲染：条目树完整（hello.txt/notes.txt）+ 明文条目递归预览（`hello vviewer`，BIN-06 口径） |
+| BIN-17 | 注入加密 zip64 哨兵包（PK\3\4 本地头 + CDH flags bit0 + uncompSize 0xFFFFFFFF；手工构造） | 打开 `zip64-encrypted.zip` | jszip 抛 Encrypted → 中心目录自解析命中 zip64 哨兵（`zipStore.ts:184/:198`）→ 回退原错误 → dispatcher 错误卡恰 1（detail 含 `Encrypted`——jszip 第三方英文串，非我方有码面，如实断言）+ 无 `.vv-archive` + 零 `pageerror` |
+| BIN-18 | 页内构造两个 201MB 夹具（`oversize.zip` 首 4B PK\3\4；`oversize.cpio` 全零；页内构造零 CDP 传输） | 依次打开两文件 | ① jszip 分支：错误卡恰 1 + detail「zip 超过 200MB 上限（当前 201MB）」（errors.archive.zip-n）；② libarchive 分支：错误卡恰 1 + detail「归档超过 200MB 上限（当前 201MB）」（errors.archive.archive-n，同一 MAX_ZIP_INPUT_BYTES 常数）；两例均无条目树、零 `pageerror` |
+| BIN-19 | 注入嵌入常量包：`tiny.7z`（7-Zip 26.04 产出）+ `tiny.cpio`（GNU cpio newc 产出）；两者均经产品 libarchive wasm Node 路径本机实读核过 | 依次打开 → 展开条目树 → 点击条目 | libarchive 分支真渲染：7z 条目树完整（hello.txt/notes.txt）+ `hello.txt` 预览 `hello vviewer`；cpio 条目树完整 + `notes.txt` 预览 `note line` |
 
-- **判据说明**：两例错误面均由 dispatcher 错误卡承接（`archiveRenderer.render` throw → `showErrorCard`），不渲染任何正常条目树；与 PAT-07（路径穿越规范化）互补。残余 zip64、200MB 上限、rar/7z/cab/cpio 真渲染登记于 `docs/e2e/coverage-matrix.md` §4.3（B-36 partial）。
+- **判据说明（BIN-11）**：两例错误面均由 dispatcher 错误卡承接（`archiveRenderer.render` throw → `showErrorCard`），不渲染任何正常条目树；与 PAT-07（路径穿越规范化）互补。
+- **判据说明（BIN-12/13，B-26）**：magic 矩阵锚的是 `struct.ts` 识别分支的用户可见面（状态行 + 结构树字段文本），字段值即解析口径（构造值逐字节钉死）；BIN-13 钉 EOCD **尾窗**扫描（`ParseOptions.tail`/`STRUCT_TAIL_BYTES`）——EOCD 只存在于尾部 22B，>8KB 归档头内无 `PK\5\6`，EOCD 节点在场即证明扫描落在尾窗。
+- **判据说明（BIN-14/15，B-30）**：hex 窗口模式搜索的忙碌态在真实现场毫秒级完成、不可锚，装置以延迟 Range 假服务器把忙碌窗口撑到 ≥2s（无延迟不得断言，CDPX-04 同纪律）。已登记残余：hex worker **URL 缺失**（注入缝为非 vite 宿主专用，apps/web 不注入；e2e 拦 worker chunk 复现的是历史挂死本体，无断言价值——缝契约由 `hexWorkerUrl.test.ts` 单测钉死）；worker **ErrorResponse 异常收口**（`client.test.ts` 单测钉死；e2e 无确定性构造面）。
+- **判据说明（BIN-16~19，B-36）**：zip64 两面（真渲染/加密哨兵错误卡）+ 200MB 上限两分支（zip-n/archive-n 同常数双面）+ 7z/cpio 真渲染。**残余（如实登记 coverage-matrix §4.3）**：rar/cab 真渲染——本机无 rar 压缩器（专有格式），7-Zip 26.04 CAB 打包 `E_NOTIMPL`；rar4/CAB-stored 手工构造经 libarchive wasm 静默拒读（无错误信息可迭代）；不提交外部二进制。EOCD 截断后缀（解析预算耗尽 `structTruncatedSuffix`）同残余——`budgetMs` 黑盒不可控（默认 2s 无确定性耗尽输入），`struct.test.ts` 单测覆盖。
