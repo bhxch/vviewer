@@ -60,3 +60,18 @@
 | MC-35（b-md-corpus-markpad） | console error 白名单 kroki/favicon/图片资源三条 | 补第 4 条 cdn.jsdelivr.net（离线/被墙环境动态 import 资源级失败属回退链设计内路径，非渲染缺陷；真网无命中） |
 
 > 承接注：控制器承接清单原列 DM-04 + MC-29/35；DM-06、DM-03、MD-04 为全量门禁实跑暴露的同类旧锚（运行时回退/注册表翻转的同批后果），按同一注记口径一并收口——五处均为断言语义翻转，产品代码零改动。
+
+## 5. 外联闸 `allowRemote=false` 登记（M-D9 残余腿，产品路径不可达——诚实登记非补锚）
+
+`packages/vviewer-markdown` 的 `DiagramRenderOptions.allowRemote`（spec H T5，2026-11-14）是**包内
+additive 缝**：`pipeline.ts` 两处消费（入口处 kroki/official/server 档强制落源码块；local 引擎失败
+时不降级 kroki 直落源码块）。**产品装配零注入**——`apps/web/src/lib/viewer.ts` 的
+`setDiagramOptions`（唯一生产侧注入器）无该字段，全仓 `rg allowRemote` 零 apps/web 命中：按 spec H
+RF 1 兼容锚的设计（「apps/web 不注入该字段 → 缺省 undefined 路径逐字节不变」），该闸在产品路径
+**不可达**，e2e 黑盒无入口（约束：不为死缝做产品改动开洞）。行为面由包内单测钉死
+（`packages/vviewer-markdown/test/allowRemote.test.ts`：缺省 undefined 两分支既有链不变 + false 两
+分支直落源码块、零 kroki URL 构造）。**触发条件**：未来装配把 allowRemote 接入 settings（如离线
+偏好）时，按 CDN-02 同款拦截面（kroki abort 面 + 源码块断言）补 e2e 锚，矩阵同步翻 covered。
+2026-12-23 残余收口批 Task 15（M-D9 处置「补锚 allowRemote=false 外联闸、DIA-X-06/10」）：DIA-X-06/10
+已升格正式锚（见 `docs/e2e/diagram-file-renderers.md` §2）；本腿按约束如实登记为「产品路径不可达的
+additive 缝，单测承载」。

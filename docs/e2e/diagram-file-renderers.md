@@ -2,7 +2,7 @@
 
 > 来源：spec `docs/superpowers/specs/2026-11-04-file-viewer-integration-design.md` §5.1/§5.2（29 型注册面 + 渲染路径）。实现锚：`packages/vviewer-render-text/src/diagramFile.ts`（注册面 `:59-125`、大小门 `:49/:203-243`、模式裁决 `:132-149`、DOM 骨架/工具条 `:268-288`、三分发降级链 `:321-468`、sanitize `:327/:347`、在飞守卫 `:481`）；注册表 `packages/vviewer-render-diagram/src/markdown/diagrams.ts:39-74`；CDN 引擎 `packages/vviewer-render-diagram/src/markdown/cdnEngines.ts`；kroki/plantuml 编码 `diagrams.ts:88/:106-128`；设置注入 `apps/web/src/lib/viewer.ts:278-297`（`modeOf` 读 `settings.diagrams.modes`）、白名单 `apps/web/src/lib/stores/settings.ts:163-186`。
 >
-> 脚本：`apps/web/e2e/b-diagram-file-2.spec.ts`（本域独占，新建；DIA 域 **10 个场景编号，展开为 35 个 test**，chromium project）。**状态：场景锚已定，行列与断言经一次性勘察跑验证（2026-11-08，记录见 §6）；spec 脚本已落库（2026-11-08）；复核轮实跑（mustFix 前的 32 test 形态）32 passed，`--retries=0` 复跑亦 32 passed（稳定性口径见 §6 复核轮）；本轮（mustFix 落实后，35 test 形态）类型检查通过（`npx tsc --noEmit -p apps/web/tsconfig.e2e.json` 退出码 0）、`npx playwright test --list` 解析出 35 个用例（未实跑——工作流统一调度）。**
+> 脚本：`apps/web/e2e/b-diagram-file-2.spec.ts`（本域独占，新建；DIA 域 **12 个场景编号，展开为 37 个 test**，chromium project；2026-12-23 残余收口批 Task 15 由 10→12（原排除项 DIA-X-06/10 升格为正式锚，M-D9）。**状态：场景锚已定，行列与断言经一次性勘察跑验证（2026-11-08，记录见 §6）；spec 脚本已落库（2026-11-08）；复核轮实跑（mustFix 前的 32 test 形态）32 passed，`--retries=0` 复跑亦 32 passed（稳定性口径见 §6 复核轮）；2026-12-23 Task 15 实跑 DIA-X-06/DIA-X-10 双绿（`--retries=0`），DIA-X-06 另经负向对照（临时摘除 `view !== 'rendered'` 守卫腿重构建 → 红）证判别力。**
 >
 > 旧锚承接（不重复）：`apps/web/e2e/b-diagram-file.spec.ts` DIA-FILE-01~05（graphviz 抢注、图/源码切换、mermaid 本地、plantuml kroki/官方双跳、>10MB 降级）。`b-cdn-diagram-engines.spec.ts` CDN-01~04 与 `b-diagram-server-kroki.spec.ts` DSV-03~10 覆盖的是 **markdown 围栏管线**（`.md-diagram-view`），与本域的 **图表文件渲染器**（`.vv-html` 面，`diagramFile.ts` 自有降级链）不同面，不互认覆盖。
 
@@ -34,8 +34,10 @@
 | DIA-SAN-01 | `context.route` 正则拦截面：cdn.jsdelivr.net → fulfill 假 dbml 模块（ESM 源，导出 `run(src,fmt)` 返回含 `<script>` 与 `onclick` 的 SVG 串；`content-type: text/javascript`，并附 `access-control-allow-origin: *` 兜底跨浏览器 CORS 面）；dbml 默认即 local 档 | 打开 `z.dbml` | ① `.vv-html-content svg` 可见（30s 上界）+ jsdelivr 请求 ≥ 1——证 mock 模块确实被加载并渲染（假引擎形态与真 dbml 同调用面）；② `.vv-html-content script` 计数 0；③ 脏 `rect` 不带 `onclick` 属性，且产出物全域扫描**零** `on*` 内联事件属性；④ `.vv-html-content text` 文本 = `hello`（产物真被渲染，非空壳）；⑤ 点击脏 `rect` 后 `page.evaluate(() => window.__vvDiaPwned)` 仍为 `undefined`（副作用未发生）；⑥ `.vv-error-card` 计数 0（净化 ≠ 渲染失败） | 否 | —（新增锚，本域无既有缺陷登记；打红面见 §3.1） |
 | DIA-SERVER-01 | settings 预设 `diagrams.modes.graphviz='server'`；default 套件无服务端连接 → `serverDiagramOf` 恒 false（`viewer.ts:288` loadDiagramCapabilities 为空）；另挂 `/api/(compute|kroki)` 拦截台账（命中即记账并 abort） | 打开 `g.dot`（最小 digraph） | ① `.vv-html-content svg` 可见（30s 上界）——回落 local 的 viz-js 本地引擎出图（server→local→kroki→source 链第一跳）；② **零服务端代理请求**：`/api/compute/diagram` 与 `/api/kroki` 请求计数 0（未走 server 链）；③ 零三方外呼；④ 无 `.vv-error-card`、无 `img`、无 `.vv-code`，渲染钮带 `active` | 否 | —（新增锚，本域无既有缺陷登记；打红面见 §3.1） |
 | DIA-OFFICIAL-01 | 复用 `apps/web/e2e/fixtures/diagram-file/proc.puml`；settings 预设 `diagrams.modes.plantuml='official'`；同一拦截面：plantuml.com → abort、kroki.io → fulfill 最小 svg；两 host 请求台账 | 打开 `proc.puml` | ① `.vv-html-content img[src^="https://kroki.io/plantuml/svg/"]` 可见（30s 上界）——official→kroki 回落接管（**须等该 src 前缀的 img**：加载失败的官方 img 仍有布局盒，`toBeVisible` 会假通过）；② `.vv-error-card` 计数 0；③ kroki.io 请求 ≥ 1（回落确曾发生）；④ **终态之后**取计数：plantuml.com 请求恰 1 次且 URL 匹配 `^https://www\.plantuml\.com/plantuml/svg/[0-9A-Za-z_-]+$`（官方编码字母表、无填充） | 否 | —（新增锚，本域无既有缺陷登记；打红面见 §3.1） |
+| DIA-X-06 | settings 预设 `diagrams.modes.plantuml='official'`；拦截面：plantuml.com 首请求**悬挂 2s 后 abort**（迟到 error 载体）、其余立即 abort；kroki.io → fulfill 最小 svg（恒可接管——「kroki 零请求」才可归因于守卫作废而非 kroki 失败）；双 host 台账 | 打开 `race.puml` → 等官方首请求在案（台账 poll）→ 切源码视图（官方链仍在飞）→ 等 2.8s 越过迟到窗 | ① **视图不被拽回**：源码视图原样（`.vv-code` 可见）、img/svg 计数 0、零失败卡、无 `vv-degraded` 类；② 请求面：官方恰 1、kroki 恰 0（view 守卫把迟到降级链整体作废——`diagramFile.ts` officialImgError 的 `.then` 三联守卫 `destroyed \|\| token !== chainToken \|\| view !== 'rendered'`）；③ **缓存探测腿**（把「迟到 error 确曾发生」变成可观测事实——守卫作废本就静默，无此腿 kroki=0 可由 error 未派发真空通过）：重点「渲染」→ officialImgError 无条件清 renderedMount ⇒ 起全新链，官方第二跳在案（台账 1→2）+ kroki 接管 img 可见（kroki 台账 0→1）；④ 全链零错误卡。守卫判别力经负向对照实测（2026-12-23：摘除 `view !== 'rendered'` 腿重构建 → ① 即红）。**token 腿（新链取代旧链作废）不在 e2e 面**：其窗口 = createKrokiUrl 的微任务窗，UI 点击时序不可达——由 jsdom 单测以手控 promise 门钉死（`diagramFile.test.ts`「official 降 kroki 链代币守卫」组） | 否 | —（原排除项升格，2026-12-23 残余收口批 Task 15 / M-D9） |
+| DIA-X-10 | 无 mock 依赖（mermaid 本地引擎，拦截面只作零外呼兜底记账） | 打开 `x.mmd`（`graph TD A --> B`）→ 等 `.vv-html-content svg` 可见取根 id → 设置中心图表组把「Mermaid 主题」改 forest → 应用（saveSettings → AppShell 派发 `vv:diagram-settings-applied` → ViewerPane applyTheme 桥——鸭子探测对文件域实例同构生效） | ① 重画锚：新 svg 根 id 必异于初始（mermaidSeq 递增 → 整树替换，poll 30s）；② 新图可见、零三方外呼、零错误卡（applyTheme 守卫链：非渲染视图 / kroki img 形态 / 链在飞 no-op——本面全过才触达重画） | 否 | —（原排除项升格，2026-12-23 残余收口批 Task 15 / M-D9；md 域同构锚为 T7） |
 
-编号沿用 docs/e2e/README §3.2 约定：一个 test 对应一个场景编号；表驱动场景按型拆 test 时以编号后缀带型名（`DIA-KROKI-01/pikchr`、`DIA-CDN-01/d2`、`DIA-LOCAL-01/svgbob` …），DIA-SIZE-01 的两个独立分支按后缀 `DIA-SIZE-01/exact`、`DIA-SIZE-01/over` 落两个 test，仍属同一场景编号。**10 个场景编号 → 35 个 test**（LOCAL 2 + KROKI-01 15 + KROKI-02 2 + C4-01 2 + CDN-01 8 + SERVER-01 1 + SIZE-01 2 + SRC-01 1 + SAN-01 1 + OFFICIAL-01 1）。
+编号沿用 docs/e2e/README §3.2 约定：一个 test 对应一个场景编号；表驱动场景按型拆 test 时以编号后缀带型名（`DIA-KROKI-01/pikchr`、`DIA-CDN-01/d2`、`DIA-LOCAL-01/svgbob` …），DIA-SIZE-01 的两个独立分支按后缀 `DIA-SIZE-01/exact`、`DIA-SIZE-01/over` 落两个 test，仍属同一场景编号。**12 个场景编号 → 37 个 test**（LOCAL 2 + KROKI-01 15 + KROKI-02 2 + C4-01 2 + CDN-01 8 + SERVER-01 1 + SIZE-01 2 + SRC-01 1 + SAN-01 1 + OFFICIAL-01 1 + X-06 1 + X-10 1）。
 
 ### 排除项与理由
 
@@ -43,16 +45,16 @@
 | --- | --- | --- |
 | DIA-X-01 | server 档真链路（`POST /api/compute/diagram` 服务端渲染 svg） | 需 `server/target/release/vviewer` 二进制 + `playwright.server.config.ts` 通道；本机无二进制，release 构建需重编 301 个 tree-sitter grammar，代价与本次范围不成比例 |
 | DIA-X-02 | `krokiVia='server'` 服务端代发（`POST /api/kroki` 内联 svg） | 需已连接服务端且宣告 `kroki-proxy` 能力；default 套件无服务端（DSV-01/02 已在 e2e-server 通道承担） |
-| DIA-X-03 | CDN 引擎真网实渲染（jsdelivr 真下载出 svg） | 依赖真网外域可达；本域锚一律离线可跑，真网面由 md 围栏域 CDN-01/DSV-04/DSV-06 承担（那里有 `skipIf offline` 策略位） |
+| DIA-X-03 | CDN 引擎真网实渲染（jsdelivr 真下载出 svg） | 依赖真网外域可达；本域锚一律离线可跑，真网面由 md 围栏域 CDN-01/CDN-05（8 引擎 routeRealPrefix）/DSV-04/DSV-06 承担（那里有 `skipIf offline` 策略位） |
 | DIA-X-05 | CDN 档双失败终态（jsdelivr + kroki 双 abort → 源码回退） | 与 DIA-KROKI-02 的终态断言同形（单跳文案 + 源码承接），增量有限，名额让给 DIA-OFFICIAL-01 |
-| DIA-X-06 | 在飞守卫 chainToken 连切（render→source→render 后旧链迟到落定作废） | 时序竞态面，e2e 不可稳定锚；jsdom 单测已锚（`packages/vviewer-render-text/test/diagramFile.test.ts` 在飞守卫组）。**已声明但仍未覆盖**：official→kroki 回落链的代币守卫（`diagramFile.ts:420-435`，token 快照不递增）与 `attemptRendered` 的代币语义不同，文件渲染器 e2e 侧无锚 |
 | DIA-X-07 | mobile 视口变体 | 图表引擎渲染面与视口无关，mobile 复跑只翻倍套件时长无增量覆盖 |
 | DIA-X-08 | mermaid / graphviz / plantuml 三型既有行为 | 已被 DIA-FILE-01~05 覆盖，不重复造锚 |
 | DIA-X-09 | 注册面数量 / 扩展名全覆盖清单断言（29 型、33 扩展名计数） | 硬约束禁项；注册面由单测锚定（`diagramFile.test.ts` 注册面组），e2e 侧只对具体型的行为断言 |
-| DIA-X-10 | mermaid 主题即时重画（`applyTheme`）在文件域的落点 | 需外观事件桥接（`vv:appearance-applied`）与主题设置面板联动，且 md 域已有 T7 主题重画锚、单元层已有锚；本轮名额让出，可作下一批 |
 | DIA-X-11 | 图表文件在「打开方式 / 另存为」等壳层的行为 | 属 OPEN-AS / SAVE-AS 域，不属 DIA |
 
 **原 DIA-X-04 已升格为正式锚**：server 档未连接服务端时回落 local（`modes.graphviz='server'` → `serverDiagramOf` 恒 false → 回落 local 出本地 svg、零 `/api/compute` 请求）原以「名额已满」排除——本轮复核指出该面离线可跑且属 workflow 的 DIA focus 链（server→local→kroki→source），故落为 **DIA-SERVER-01**（见 §2）。
+
+**原 DIA-X-06 / DIA-X-10 已升格为正式锚（2026-12-23 残余收口批 Task 15 / M-D9，处置表 §6.2 点名）**：DIA-X-06 落 **view 守卫腿**（官方请求迟到 error 落定于源码视图 → 零 kroki 挂载、视图不被拽回；判别力经负向对照实测）——token 腿（新链取代旧链的微任务窗作废）UI 点击时序不可达，仍由 jsdom 单测手控 promise 门钉死（登记理由见 §2 该行）；DIA-X-10 落文件域主题即时重画（设置中心 → `vv:diagram-settings-applied` → applyTheme 桥，与 md 域 T7 同构异面）。
 
 ## 3. 验收行为
 
@@ -74,6 +76,8 @@
 | DIA-SRC-01 | source 档只有源码视图：无工具条、无渲染请求 | ① source 档误建 toolbar（三个缺席断言同时红）；② source 档仍调引擎/发请求（三方计数非零）；③ 源码视图未挂载或内容为空 |
 | DIA-SAN-01 | 本地引擎产出物过 `sanitizeDiagramFragment`：script 与 `on*` 事件属性被剥离，副作用不发生 | ① 产出物不再过消毒（script 元素在 DOM / `onclick` 属性在 / 点击后 `__vvDiaPwned` 被置位）；② 消毒过严（`<text>` 被剥 → 文本断言红）；③ mock 模块未被加载（无 svg / 无 CDN 请求） |
 | DIA-OFFICIAL-01 | official 档直连官方服务器（官方编码 URL 形态），官方图失败回落 kroki | ① 官方 URL 形态漂移（字母表/填充/路径段）；② 回落链断裂（kroki img 不出现 → 落失败卡）；③ official 档误回落源码视图而无 kroki 一跳；④ 官方请求数异常（0 次 = 未直连官方；>1 次 = 重复请求——计数在终态断言之后取，kroki 再失败触发的官方第二跳可见） |
+| DIA-X-06 | official 请求迟到 error 落定于源码视图时，view 守卫腿把降级链整体作废（零 kroki 挂载） | ① 守卫腿被移除/弱化（view 条件或 token 条件缺失 → 迟到落定执行 mount，源码视图被 kroki img 覆盖、kroki 请求非零——2026-12-23 负向对照实测红）；② officialImgError 不再无条件清 renderedMount（缓存探测腿红：重点「渲染」无官方第二跳——失败 URL 被缓存复挂载）；③ 迟到落定复活失败卡（`.vv-error-card` 非零） |
+| DIA-X-10 | 文件域 mermaid 主题即时重画（applyTheme 桥对文件域实例生效） | ① applyTheme 鸭子探测桥不再覆盖文件域实例（svg 根 id 不更替）；② 重画改为整 tab 重挂（语义等价则 id 更替仍成立，不算红）；③ 主题设置保存不再派发 `vv:diagram-settings-applied`（poll 超时红——同因 md 域 T7 亦红）；④ applyTheme 守卫链过严（渲染视图 + svg 在场仍 no-op） |
 
 ### 3.2 断言纪律自查（恒真断言排查）
 
@@ -94,7 +98,7 @@
 
 - **型覆盖**：29 型中除既有锚的 3 型（graphviz / mermaid / plantuml）外，其余 **26 型全部落锚**——本地 npm 1（nomnoml）+ 本地 wasm 1（svgbob）+ CDN 本地引擎 8（d2/dbml/vega/vegalite/excalidraw/bpmn/bytefield/wavedrom）+ kroki-only 15（pikchr/ditaa/blockdiag/nwdiag/actdiag/seqdiag/erd/structurizr/tikz/umlet/goat/wireviz/packetdiag/rackdiag/symbolator）+ 官方服务器族 1（c4plantuml）。
 - **kroki-only 单跳失败文案**：覆盖 **2/15 型**（pikchr、ditaa）——其余 13 型走同一条 `mountKroki` 错误分支（`diagramFile.ts:396-412`），文案仅取 `diagram.id` 差异；复核判为可接受，未逐型铺开。
-- **未覆盖面（已声明）**：在飞守卫 chainToken 连切（官方→kroki 回落链的代币语义与 `attemptRendered` 不同，文件域 e2e 侧无锚，见排除表 DIA-X-06）；server 档真链路与 `krokiVia='server'` 代发（需服务端二进制 / 已连接服务端，见 DIA-X-01/02）；CDN 引擎真网实渲染（见 DIA-X-03）。
+- **未覆盖面（已声明）**：official→kroki 回落链代币守卫的 **token 腿**（新链在 createKrokiUrl 微任务窗内取代旧链 → 迟到落定作废）UI 点击时序不可达，由 jsdom 单测手控 promise 门钉死（`diagramFile.test.ts`「official 降 kroki 链代币守卫」组）；**view 守卫腿已落 e2e 锚 DIA-X-06**（2026-12-23，含缓存探测腿 + 负向对照）；server 档真链路与 `krokiVia='server'` 代发（需服务端二进制 / 已连接服务端，见 DIA-X-01/02）；CDN 引擎真网实渲染（见 DIA-X-03——真网面由 md 围栏域 CDN-05 8 引擎 routeRealPrefix 承接）。
 - **既有锚重叠面**：DIA-SIZE-01/over 与既有 `b-diagram-file.spec.ts` 的 DIA-FILE-05（>10MB 运行时合成 dot——2026-11-08 大小门 2MB→10MB 后原 2.2MB 静态 big.dot 夹具退役）钉同一降级行为，但增量有三处——① **精确边界夹具**（10MiB+1 字节，DIA-FILE-05 为 >10MiB 不定界合成）；② 夹具类型为 pikchr（kroki-only 型）而非 dot；③ **次序证据**：pikchr 默认 kroki 档下「零三方外呼」只可能由大小门短路造成（DIA-FILE-05 的 dot 型默认 local 档，零外呼与大小门次序无关）。
 
 ## 4. 环境与数据（夹具与断言锚）
@@ -109,6 +113,8 @@
 | kroki fulfill 应答 | 最小 `<svg>` body（与 b-cdn-diagram-engines `SVG_BODY` 同串） | DIA-KROKI-01 / DIA-CDN-01 / DIA-OFFICIAL-01 |
 | CDN 档 8 型内容 | 各型最小可读源（excalidraw 空 elements JSON / bpmn 空 definitions XML / vega·vegalite 空 spec JSON / wavedrom signal / bytefield draw-box / dbml 单表 / d2 `x -> y`）——引擎模块被 abort，内容只作意图留档，不参与判据 | DIA-CDN-01 |
 | plantuml 内容 | 复用 `apps/web/e2e/fixtures/diagram-file/proc.puml`（`@startuml … @enduml`） | DIA-OFFICIAL-01 |
+| race.puml 内容 | 同 `proc.puml`（复用同夹具；模式 official + 拦截面悬挂形态见 §2 DIA-X-06 行） | DIA-X-06 |
+| x.mmd 内容 | `graph TD\n  A[文件域主题] --> B[森林]\n`（代码内合成，mermaid 本地引擎） | DIA-X-10 |
 | 大小门双夹具 | 代码内合成字节：`synthDiagramText(n)`——每行 80 字符 + 换行 = 81 字节、末行补齐到精确字节数（**多行短行**而非单行巨串：虚拟滚动只渲染可视区行，单行 10MB 会压垮布局面）；注入前用 `new TextEncoder().encode(x).byteLength` 自证字节数（10×1024×1024 与 10×1024×1024+1） | DIA-SIZE-01/exact、/over |
 | source 档内容 | `hello source\n` | DIA-SRC-01 |
 | 假 dbml 模块 | `context.route` fulfill 一段 ESM：`export function run(src,fmt)` 返回 `<svg width=200 height=60>` 串，内含 `<script>window.__vvDiaPwned=1;</script>`、铺满整块的 `<rect … onclick="window.__vvDiaPwned=2"/>` 与 `<text>hello</text>`；`content-type: text/javascript` + `access-control-allow-origin: *`（勘察实测 fulfill 无需 ACAO 头即可被动态 import 消费，落库用例仍附 ACAO 兜底跨浏览器 CORS 面）。rect 铺满整块是为了让点击落点必然命中 rect 自身——「副作用不发生」这条断言才不是恒真 | DIA-SAN-01 |

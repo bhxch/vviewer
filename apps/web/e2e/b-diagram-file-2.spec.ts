@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { injectDir, openTreeFile } from './b-markdown-html-docs-helpers';
+import { applySettings, closeSettings, gotoGroup, openSettings } from './settings-center';
 
 /**
  * b-diagram-file-2 —— 图表文件渲染器（29 型 / 33 扩展名）e2e 扩面锚（DIA 域）。
@@ -651,5 +652,117 @@ test.describe('b-diagram-file-2 图表文件渲染器 29 型扩面（DIA 域）'
       `官方服务器请求恰 1（实际 ${JSON.stringify(officialHits)}）`
     ).toBe(1);
     expect(officialHits[0]).toMatch(/^https:\/\/www\.plantuml\.com\/plantuml\/svg\/[0-9A-Za-z_-]+$/);
+  });
+
+  // ---------- DIA-X-06：official→kroki 回落链代币守卫（原排除项升格，M-D9） ----------
+
+  test('DIA-X-06: official 迟到 error 落定于源码视图——view 守卫腿（零 kroki 挂载、源码视图不被拽回、零失败卡）', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    // 守卫面（diagramFile.ts:420-435）：officialImgError 的 .then 三联守卫
+    // `destroyed || token !== chainToken || view !== 'rendered'`。token 腿（新链取代
+    // 旧链作废）的窗口 = createKrokiUrl 的微任务窗，UI 点击时序不可达（jsdom 单测以
+    // 手控 promise 门钉死，diagramFile.test.ts「official 降 kroki 链代币守卫」组）；
+    // 本锚钉 **view 腿** 的确定性 e2e 面：官方 img 卸载后在飞的请求迟到 error 落定，
+    // 用户已切源码视图 → 降级 kroki img 不得挂载（kroki 零请求）、源码视图原样、
+    // 不复活失败卡——「不把用户拽回渲染面」的端到端语义。
+    injectSettings(page, { diagrams: { modes: { plantuml: 'official' } } });
+    const OFFICIAL_LATE_MS = 2_000;
+    const officialUrls: string[] = [];
+    const krokiUrls: string[] = [];
+    await page.context().route(THIRD_PARTY_RE, async (route) => {
+      const url = route.request().url();
+      if (url.includes('plantuml.com')) {
+        officialUrls.push(url);
+        if (officialUrls.length === 1) {
+          // 首次官方请求：悬挂 2s 后 abort——img 虽被卸载，在飞请求的迟到 error 仍
+          // 派发于游离元素（监听器随元素存活，officialImgError 触发前提）
+          await new Promise((resolve) => setTimeout(resolve, OFFICIAL_LATE_MS));
+        }
+        await route.abort();
+        return;
+      }
+      if (url.includes('kroki.io')) {
+        // 回落目标恒可接管——「kroki 零请求」断言才能归因于守卫作废（而非 kroki 失败）
+        krokiUrls.push(url);
+        await route.fulfill({ contentType: 'image/svg+xml', body: SVG_BODY });
+        return;
+      }
+      await route.abort();
+    });
+    const pane = await openDiagramFile(page, 'race.puml', PROC_PUML);
+
+    // 构造前提：官方首请求确曾在飞（迟到 error 的载体在途）
+    await expect
+      .poll(() => officialUrls.length, { message: '官方首请求应已在案（在飞载体）' })
+      .toBeGreaterThanOrEqual(1);
+    // 切源码视图（官方链仍在飞）并等源码视图落定
+    await pane.locator('.vv-html-btn-source').click();
+    await expect(pane.locator('.vv-html-content .vv-code')).toBeVisible({ timeout: 15_000 });
+
+    // 越过迟到窗（2s 悬挂 abort → 游离 img 迟到 error → officialImgError 落定）：
+    // view 守卫在案时降级 kroki img 不得挂载
+    await page.waitForTimeout(OFFICIAL_LATE_MS + 800);
+
+    // 视图不被拽回：源码视图原样、零图形面、零失败卡
+    await expect(pane.locator('.vv-html-content .vv-code')).toBeVisible();
+    await expect(pane.locator('.vv-html-content img')).toHaveCount(0);
+    await expect(pane.locator('.vv-html-content svg')).toHaveCount(0);
+    await expect(pane.locator('.vv-error-card')).toHaveCount(0);
+    await expect(pane).not.toHaveClass(/vv-degraded/);
+    // 请求面：官方恰 1（在飞载体）、kroki 恰 0（降级 img 未被挂载——守卫作废生效，
+    // 而非 kroki 失败）
+    expect(officialUrls.length, '迟到窗内官方请求应恰 1').toBe(1);
+    expect(krokiUrls.length, 'kroki 请求应为 0（view 守卫作废迟到降级链）').toBe(0);
+
+    // 缓存探测腿（把「迟到 error 确曾发生」变成可观测事实——守卫作废本就静默，无此
+    // 腿则 kroki=0 可由「error 未派发」真空通过）：officialImgError 无条件清
+    // renderedMount（失败 URL 不得作缓存复挂载）——重点「渲染」时 renderedMount 已
+    // null ⇒ 起全新链（官方第二跳 + kroki 接管）；若 error 未派发则 renderedMount 仍
+    // 是旧 official img 挂载闭包 ⇒ 直接复挂载、零官方第二跳。官方请求 1→2 即证迟到
+    // error 确曾触发，上排「kroki=0」的归因因此闭合
+    await pane.locator('.vv-html-btn-rendered').click();
+    await expect(
+      pane.locator('.vv-html-content img[src^="https://kroki.io/plantuml/svg/"]')
+    ).toBeVisible({ timeout: 30_000 });
+    expect(officialUrls.length, '官方第二跳应在案（迟到 error 已清缓存 ⇒ 全新链）').toBe(2);
+    expect(krokiUrls.length, 'kroki 接管恰 1（新链回落的 kroki img）').toBe(1);
+    await expect(pane.locator('.vv-error-card')).toHaveCount(0);
+  });
+
+  // ---------- DIA-X-10：mermaid 文件域主题即时重画（原排除项升格，M-D9） ----------
+
+  test('DIA-X-10: mermaid 文件域主题即时重画（设置中心改 Mermaid 主题 → vv:diagram-settings-applied → applyTheme 就地重渲）', async ({
+    page
+  }) => {
+    test.setTimeout(150_000);
+    // mermaid 本地引擎零三方外呼（拦截面只作兜底记账——「零外呼」与「无降级」双证）
+    const third = await mockThirdParty(page.context(), () => 'abort');
+    const pane = await openDiagramFile(page, 'x.mmd', 'graph TD\n  A[文件域主题] --> B[森林]\n');
+    await expect(pane.locator('.vv-html-content svg')).toBeVisible({ timeout: 60_000 });
+    const initialId = await pane.locator('.vv-html-content svg').getAttribute('id');
+    expect(initialId, 'mermaid svg 根 id（mermaidSeq 计数器）').toBeTruthy();
+
+    // 设置中心 UI 全用户管线（T7 md 域同款通道；ViewerPane 的 applyTheme 鸭子探测
+    // 桥对文件域实例同构生效）：图表组 → Mermaid 主题 forest → 应用
+    await openSettings(page);
+    await gotoGroup(page, '图表');
+    await page.locator('select[aria-label="Mermaid 主题"]').selectOption('forest');
+    await applySettings(page);
+
+    // 重画锚：mermaidSeq 递增 → 新 svg 根 id 必异于初始（重画=整树替换，非原地改色；
+    // applyTheme 守卫链：非渲染视图/kroki img 形态/链在飞 no-op——本面全过才触达重画）
+    await expect
+      .poll(async () => pane.locator('.vv-html-content svg').getAttribute('id'), {
+        timeout: 30_000,
+        message: '主题应用后文件域 mermaid 应就地重画（svg 根 id 更替）'
+      })
+      .not.toBe(initialId);
+    // 重画后健康态：新图可见、零三方外呼、零错误卡
+    await expect(pane.locator('.vv-html-content svg')).toBeVisible();
+    expect(third, 'mermaid 本地引擎零三方外呼').toHaveLength(0);
+    await expect(pane.locator('.vv-error-card')).toHaveCount(0);
+    await closeSettings(page);
   });
 });
