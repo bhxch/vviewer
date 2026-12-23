@@ -16,6 +16,24 @@ importers:
       beta:
         specifier: ^2.0.0
         version: 2.0.0
+      dual-or:
+        specifier: ^1.1.0
+        version: 1.1.0
+      mpl-pmel:
+        specifier: ^1.2.0
+        version: 1.2.0
+      apache-clean:
+        specifier: ^1.3.0
+        version: 1.3.0
+      combo-and:
+        specifier: ^1.4.0
+        version: 1.4.0
+      mystery-lic:
+        specifier: ^1.5.0
+        version: 1.5.0
+      no-license:
+        specifier: ^1.6.0
+        version: 1.6.0
     devDependencies:
       dev-only:
         specifier: ^1.0.0
@@ -36,6 +54,12 @@ snapshots:
     dependencies:
       gamma: 4.0.0
   beta@2.0.0: {}
+  dual-or@1.1.0: {}
+  mpl-pmel@1.2.0: {}
+  apache-clean@1.3.0: {}
+  combo-and@1.4.0: {}
+  mystery-lic@1.5.0: {}
+  no-license@1.6.0: {}
   '@scope/child@3.0.0': {}
   dev-only@1.0.0: {}
   gamma@4.0.0: {}
@@ -46,9 +70,17 @@ function writeFile(file: string, content: string): void {
   fs.writeFileSync(file, content);
 }
 
+function writePackage(dir: string, name: string, version: string, license?: string): void {
+  const pkg: Record<string, unknown> = { name, version };
+  if (license !== undefined) pkg.license = license;
+  writeFile(path.join(dir, 'package.json'), JSON.stringify(pkg));
+}
+
 let tmpRoot: string;
 let repoRoot: string;
 let lockPath: string;
+let canonicalDir: string;
+let altCanonicalDir: string;
 let metadataPath: string;
 let metadataNoResolvePath: string;
 let extrasDir: string;
@@ -59,44 +91,79 @@ beforeAll(() => {
   lockPath = path.join(repoRoot, 'pnpm-lock.yaml');
   writeFile(lockPath, LOCK);
 
-  // 直接依赖 alpha：根 node_modules，含 LICENSE + NOTICE
-  writeFile(path.join(repoRoot, 'node_modules/alpha/package.json'), JSON.stringify({ name: 'alpha', version: '1.0.0', license: 'MIT' }));
+  // 默认 canonical 目录（repoRoot/tools/grammar-builder/canonical-licenses），测试用可判别标记文本
+  canonicalDir = path.join(repoRoot, 'tools/grammar-builder/canonical-licenses');
+  const canonicalFixtures: Array<[string, string]> = [
+    ['MIT.txt', 'CANONICAL MIT\n'],
+    ['ISC.txt', 'CANONICAL ISC\n'],
+    ['Apache-2.0.txt', 'CANONICAL APACHE\n'],
+    ['MPL-2.0.txt', 'CANONICAL MPL\n']
+  ];
+  for (const [file, text] of canonicalFixtures) {
+    writeFile(path.join(canonicalDir, file), text);
+  }
+
+  // 覆写用 canonical 目录（--canonical-licenses / canonicalLicensesDir）
+  altCanonicalDir = path.join(tmpRoot, 'alt-canonical');
+  const altCanonicalFixtures: Array<[string, string]> = [
+    ['MIT.txt', 'ALT MIT\n'],
+    ['ISC.txt', 'ALT ISC\n'],
+    ['Apache-2.0.txt', 'ALT APACHE\n'],
+    ['MPL-2.0.txt', 'ALT MPL\n']
+  ];
+  for (const [file, text] of altCanonicalFixtures) {
+    writeFile(path.join(altCanonicalDir, file), text);
+  }
+
+  // 直接依赖 alpha：根 node_modules，含 LICENSE + NOTICE（真实文件）
+  writePackage(path.join(repoRoot, 'node_modules/alpha'), 'alpha', '1.0.0', 'MIT');
   writeFile(path.join(repoRoot, 'node_modules/alpha/LICENSE'), 'alpha license\n');
   writeFile(path.join(repoRoot, 'node_modules/alpha/NOTICE'), 'alpha notice\n');
 
-  // 直接依赖 beta：有 package.json 许可字段但缺许可文件
-  writeFile(path.join(repoRoot, 'node_modules/beta/package.json'), JSON.stringify({ name: 'beta', version: '2.0.0', license: 'ISC' }));
+  // 有声明许可但缺许可文件：按声明回退 canonical 全文（覆盖真实仓库缺失包的全部声明模式）
+  writePackage(path.join(repoRoot, 'node_modules/beta'), 'beta', '2.0.0', 'ISC');
+  writePackage(path.join(repoRoot, 'node_modules/dual-or'), 'dual-or', '1.1.0', 'MIT OR Apache-2.0');
+  writePackage(path.join(repoRoot, 'node_modules/mpl-pmel'), 'mpl-pmel', '1.2.0', 'MPL-2.0 OR LicenseRef-PMEL');
+  writePackage(path.join(repoRoot, 'node_modules/apache-clean'), 'apache-clean', '1.3.0', 'Apache-2.0');
+  writePackage(path.join(repoRoot, 'node_modules/combo-and'), 'combo-and', '1.4.0', 'MIT AND Apache-2.0');
+
+  // 缺许可文件且声明许可无法解析/缺失：必须 fail-fast
+  writePackage(path.join(repoRoot, 'node_modules/mystery-lic'), 'mystery-lic', '1.5.0', 'LicenseRef-Custom');
+  writePackage(path.join(repoRoot, 'node_modules/no-license'), 'no-license', '1.6.0');
 
   // importer 就近的 scoped 依赖：LICENSE.md
-  writeFile(
-    path.join(repoRoot, 'packages/app/node_modules/@scope/child/package.json'),
-    JSON.stringify({ name: '@scope/child', version: '3.0.0', license: 'Apache-2.0' })
-  );
+  writePackage(path.join(repoRoot, 'packages/app/node_modules/@scope/child'), '@scope/child', '3.0.0', 'Apache-2.0');
   writeFile(path.join(repoRoot, 'packages/app/node_modules/@scope/child/LICENSE.md'), 'child license\n');
 
   // alpha 的传递依赖 gamma：只存在于 pnpm store（.pnpm）
-  writeFile(
-    path.join(repoRoot, 'node_modules/.pnpm/gamma@4.0.0/node_modules/gamma/package.json'),
-    JSON.stringify({ name: 'gamma', version: '4.0.0', license: 'MIT' })
-  );
+  writePackage(path.join(repoRoot, 'node_modules/.pnpm/gamma@4.0.0/node_modules/gamma'), 'gamma', '4.0.0', 'MIT');
   writeFile(path.join(repoRoot, 'node_modules/.pnpm/gamma@4.0.0/node_modules/gamma/LICENSE'), 'gamma license\n');
 
   // extras：模拟 grammar/helix 许可等已生成目录，合并进 bundle 根
   extrasDir = path.join(tmpRoot, 'extras');
   writeFile(path.join(extrasDir, 'grammar/clojure/LICENSE'), 'grammar license\n');
 
-  // cargo metadata fixture：workspace 成员 + 正常运行时依赖 serde + 缺许可文件的 missing-crate + 仅 dev 的 devcrate
+  // cargo metadata fixture：workspace 成员 + 正常运行时依赖 serde（真实文件）+ 缺许可文件但声明可解析的 crate + 无法解析的 crate + 仅 dev 的 devcrate
   const wsId = 'path+file:///repo/server#vviewer@0.1.0';
   const serdeId = 'registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0';
   const missingId = 'registry+https://github.com/rust-lang/crates.io-index#missing-crate@0.2.0';
+  const apacheId = 'registry+https://github.com/rust-lang/crates.io-index#apache-crate@0.2.1';
+  const unknownId = 'registry+https://github.com/rust-lang/crates.io-index#unknown-crate@0.2.2';
+  const nolcId = 'registry+https://github.com/rust-lang/crates.io-index#nolc-crate@0.2.3';
   const devId = 'registry+https://github.com/rust-lang/crates.io-index#devcrate@0.3.0';
   const serdeDir = path.join(tmpRoot, 'registry/serde-1.0.0');
   const missingDir = path.join(tmpRoot, 'registry/missing-crate-0.2.0');
+  const apacheDir = path.join(tmpRoot, 'registry/apache-crate-0.2.1');
+  const unknownDir = path.join(tmpRoot, 'registry/unknown-crate-0.2.2');
+  const nolcDir = path.join(tmpRoot, 'registry/nolc-crate-0.2.3');
   const devDir = path.join(tmpRoot, 'registry/devcrate-0.3.0');
   writeFile(path.join(serdeDir, 'Cargo.toml'), '[package]\nname = "serde"\n');
   writeFile(path.join(serdeDir, 'LICENSE-APACHE'), 'serde apache\n');
   writeFile(path.join(serdeDir, 'LICENSE-MIT'), 'serde mit\n');
   writeFile(path.join(missingDir, 'Cargo.toml'), '[package]\nname = "missing-crate"\n');
+  writeFile(path.join(apacheDir, 'Cargo.toml'), '[package]\nname = "apache-crate"\n');
+  writeFile(path.join(unknownDir, 'Cargo.toml'), '[package]\nname = "unknown-crate"\n');
+  writeFile(path.join(nolcDir, 'Cargo.toml'), '[package]\nname = "nolc-crate"\n');
   writeFile(path.join(devDir, 'Cargo.toml'), '[package]\nname = "devcrate"\n');
   writeFile(path.join(devDir, 'LICENSE'), 'dev only\n');
 
@@ -127,6 +194,26 @@ beforeAll(() => {
           manifest_path: path.join(missingDir, 'Cargo.toml')
         },
         {
+          name: 'apache-crate',
+          version: '0.2.1',
+          id: apacheId,
+          license: 'Apache-2.0',
+          manifest_path: path.join(apacheDir, 'Cargo.toml')
+        },
+        {
+          name: 'unknown-crate',
+          version: '0.2.2',
+          id: unknownId,
+          license: 'LicenseRef-Mystery',
+          manifest_path: path.join(unknownDir, 'Cargo.toml')
+        },
+        {
+          name: 'nolc-crate',
+          version: '0.2.3',
+          id: nolcId,
+          manifest_path: path.join(nolcDir, 'Cargo.toml')
+        },
+        {
           name: 'devcrate',
           version: '0.3.0',
           id: devId,
@@ -142,11 +229,17 @@ beforeAll(() => {
             deps: [
               { name: 'serde', pkg: serdeId, dep_kinds: [{ kind: null }] },
               { name: 'missing-crate', pkg: missingId, dep_kinds: [{ kind: null }] },
+              { name: 'apache-crate', pkg: apacheId, dep_kinds: [{ kind: null }] },
+              { name: 'unknown-crate', pkg: unknownId, dep_kinds: [{ kind: null }] },
+              { name: 'nolc-crate', pkg: nolcId, dep_kinds: [{ kind: null }] },
               { name: 'devcrate', pkg: devId, dep_kinds: [{ kind: 'dev' }] }
             ]
           },
           { id: serdeId, deps: [] },
           { id: missingId, deps: [] },
+          { id: apacheId, deps: [] },
+          { id: unknownId, deps: [] },
+          { id: nolcId, deps: [] },
           { id: devId, deps: [] }
         ]
       }
@@ -177,74 +270,199 @@ afterAll(() => {
 });
 
 describe('collectJsLicenseEntries', () => {
-  it('收集运行时依赖闭包（含传递依赖与 importer 就近 scoped 包），跳过 dev 与 workspace 链接', () => {
+  it('收集运行时依赖闭包并标记真实文件；缺文件按声明许可回退 canonical（含 OR 取首个可解析、AND 复合）', () => {
     const entries = collectJsLicenseEntries({ lockPath, repoRoot });
-    expect(entries.map((e) => e.name)).toEqual(['@scope/child', 'alpha', 'beta', 'gamma']);
+    expect(entries.map((e) => e.name)).toEqual([
+      '@scope/child',
+      'alpha',
+      'apache-clean',
+      'beta',
+      'combo-and',
+      'dual-or',
+      'gamma',
+      'mpl-pmel',
+      'mystery-lic',
+      'no-license'
+    ]);
 
     const byName = new Map(entries.map((e) => [e.name, e]));
-    expect(byName.get('alpha')?.license).toBe('MIT');
-    expect(byName.get('alpha')?.files.map((f) => path.basename(f)).sort()).toEqual(['LICENSE', 'NOTICE']);
-    expect(byName.get('alpha')?.files.every((f) => path.isAbsolute(f))).toBe(true);
 
-    expect(byName.get('@scope/child')?.license).toBe('Apache-2.0');
+    const alpha = byName.get('alpha');
+    expect(alpha?.license).toBe('MIT');
+    expect(alpha?.declaredLicense).toBe('MIT');
+    expect(alpha?.licenseSource).toBe('file');
+    expect(alpha?.fallbackReason).toBeNull();
+    expect(alpha?.files.map((f) => path.basename(f)).sort()).toEqual(['LICENSE', 'NOTICE']);
+    expect(alpha?.files.every((f) => path.isAbsolute(f))).toBe(true);
+
+    expect(byName.get('@scope/child')?.licenseSource).toBe('file');
     expect(byName.get('@scope/child')?.files.map((f) => path.basename(f))).toEqual(['LICENSE.md']);
-
-    expect(byName.get('gamma')?.license).toBe('MIT');
+    expect(byName.get('gamma')?.licenseSource).toBe('file');
     expect(byName.get('gamma')?.files.map((f) => path.basename(f))).toEqual(['LICENSE']);
 
-    // 缺 LICENSE 不静默跳过，也不在 collect 阶段中断：条目保留 files=[] 供 write 汇总报错
-    expect(byName.get('beta')?.license).toBe('ISC');
-    expect(byName.get('beta')?.files).toEqual([]);
+    // 缺文件 + 声明可解析：条目保留 files=[]，记录 canonical 回退元数据
+    const beta = byName.get('beta');
+    expect(beta?.license).toBe('ISC');
+    expect(beta?.declaredLicense).toBe('ISC');
+    expect(beta?.licenseSource).toBe('canonical');
+    expect(beta?.fallbackReason).toBe('license-file-missing');
+    expect(beta?.files).toEqual([]);
+    expect(beta?.canonicalFiles.map((f) => path.basename(f))).toEqual(['ISC.txt']);
+
+    const dualOr = byName.get('dual-or');
+    expect(dualOr?.declaredLicense).toBe('MIT OR Apache-2.0');
+    expect(dualOr?.licenseSource).toBe('canonical');
+    expect(dualOr?.canonicalFiles.map((f) => path.basename(f))).toEqual(['MIT.txt']);
+
+    const mplPmel = byName.get('mpl-pmel');
+    expect(mplPmel?.declaredLicense).toBe('MPL-2.0 OR LicenseRef-PMEL');
+    expect(mplPmel?.licenseSource).toBe('canonical');
+    expect(mplPmel?.canonicalFiles.map((f) => path.basename(f))).toEqual(['MPL-2.0.txt']);
+
+    expect(byName.get('apache-clean')?.canonicalFiles.map((f) => path.basename(f))).toEqual(['Apache-2.0.txt']);
+    expect(byName.get('combo-and')?.canonicalFiles.map((f) => path.basename(f))).toEqual(['MIT.txt', 'Apache-2.0.txt']);
+
+    // 缺文件 + 声明无法解析/缺失：保留 missing 标记，由 write 汇总 fail-fast
+    const mystery = byName.get('mystery-lic');
+    expect(mystery?.declaredLicense).toBe('LicenseRef-Custom');
+    expect(mystery?.licenseSource).toBe('missing');
+    expect(mystery?.fallbackReason).toBe('license-file-missing');
+    expect(mystery?.files).toEqual([]);
+    expect(mystery?.canonicalFiles).toEqual([]);
+
+    const noLicense = byName.get('no-license');
+    expect(noLicense?.declaredLicense).toBe('UNKNOWN');
+    expect(noLicense?.licenseSource).toBe('missing');
+    expect(noLicense?.files).toEqual([]);
+  });
+
+  it('canonicalLicensesDir 可覆写默认 canonical 目录', () => {
+    const entries = collectJsLicenseEntries({ lockPath, repoRoot, canonicalLicensesDir: altCanonicalDir });
+    const dualOr = entries.find((e) => e.name === 'dual-or');
+    expect(dualOr?.licenseSource).toBe('canonical');
+    expect(dualOr?.canonicalFiles).toEqual([path.join(altCanonicalDir, 'MIT.txt')]);
   });
 });
 
 describe('collectRustLicenseEntries', () => {
-  it('按 cargo metadata 的运行时依赖闭包收集同目录许可文件，排除 workspace 成员与 dev 依赖', () => {
-    const entries = collectRustLicenseEntries({ metadataPath });
-    expect(entries.map((e) => e.name)).toEqual(['missing-crate', 'serde']);
+  it('按 cargo metadata 运行时闭包收集；缺文件按声明许可回退 canonical，排除 workspace 与 dev', () => {
+    const entries = collectRustLicenseEntries({ metadataPath, canonicalLicensesDir: canonicalDir });
+    expect(entries.map((e) => e.name)).toEqual([
+      'apache-crate',
+      'missing-crate',
+      'nolc-crate',
+      'serde',
+      'unknown-crate'
+    ]);
 
     const serde = entries.find((e) => e.name === 'serde');
     expect(serde?.version).toBe('1.0.0');
     expect(serde?.license).toBe('MIT OR Apache-2.0');
+    expect(serde?.declaredLicense).toBe('MIT OR Apache-2.0');
+    expect(serde?.licenseSource).toBe('file');
+    expect(serde?.fallbackReason).toBeNull();
     expect(serde?.files.map((f) => path.basename(f)).sort()).toEqual(['LICENSE-APACHE', 'LICENSE-MIT']);
 
     const missing = entries.find((e) => e.name === 'missing-crate');
     expect(missing?.version).toBe('0.2.0');
-    expect(missing?.license).toBe('MIT');
+    expect(missing?.declaredLicense).toBe('MIT');
+    expect(missing?.licenseSource).toBe('canonical');
+    expect(missing?.fallbackReason).toBe('license-file-missing');
     expect(missing?.files).toEqual([]);
+    expect(missing?.canonicalFiles.map((f) => path.basename(f))).toEqual(['MIT.txt']);
+
+    const apache = entries.find((e) => e.name === 'apache-crate');
+    expect(apache?.declaredLicense).toBe('Apache-2.0');
+    expect(apache?.licenseSource).toBe('canonical');
+    expect(apache?.canonicalFiles.map((f) => path.basename(f))).toEqual(['Apache-2.0.txt']);
+
+    const unknown = entries.find((e) => e.name === 'unknown-crate');
+    expect(unknown?.declaredLicense).toBe('LicenseRef-Mystery');
+    expect(unknown?.licenseSource).toBe('missing');
+    expect(unknown?.files).toEqual([]);
+
+    const nolc = entries.find((e) => e.name === 'nolc-crate');
+    expect(nolc?.declaredLicense).toBe('UNKNOWN');
+    expect(nolc?.licenseSource).toBe('missing');
   });
 
   it('metadata 无 resolve/workspace_members 时按 packages 全集收集（fixture 最小形态）', () => {
-    const entries = collectRustLicenseEntries({ metadataPath: metadataNoResolvePath });
+    const entries = collectRustLicenseEntries({ metadataPath: metadataNoResolvePath, canonicalLicensesDir: canonicalDir });
     expect(entries.map((e) => e.name)).toEqual(['solo']);
+    expect(entries[0]?.licenseSource).toBe('file');
     expect(entries[0]?.files.map((f) => path.basename(f))).toEqual(['LICENSE']);
   });
 });
 
 describe('writeLicenseBundle', () => {
-  it('写 js/<pkg>/<license-file>、rust/<crate>/<license-file>，合并 extras，并清理旧 js/rust', () => {
+  it('写真实文件与 canonical 回退文件、合并 extras、清理旧 js/rust，并在 manifest/返回值标明回退', () => {
     const outDir = path.join(tmpRoot, 'out-ok');
     // 旧残留应被清理
     writeFile(path.join(outDir, 'js/stale/LICENSE'), 'stale\n');
 
-    const js = collectJsLicenseEntries({ lockPath, repoRoot }).filter((e) => e.name !== 'beta');
-    const rust = collectRustLicenseEntries({ metadataPath }).filter((e) => e.name !== 'missing-crate');
-    writeLicenseBundle({ outDir, js, rust, extras: [extrasDir] });
+    const allJs = collectJsLicenseEntries({ lockPath, repoRoot });
+    const allRust = collectRustLicenseEntries({ metadataPath, canonicalLicensesDir: canonicalDir });
+    const js = allJs.filter((e) => e.licenseSource !== 'missing');
+    const rust = allRust.filter((e) => e.licenseSource !== 'missing');
+    const summary = writeLicenseBundle({ outDir, js, rust, extras: [extrasDir] });
 
+    // 真实文件
     expect(fs.readFileSync(path.join(outDir, 'js/alpha/LICENSE'), 'utf8')).toBe('alpha license\n');
     expect(fs.readFileSync(path.join(outDir, 'js/alpha/NOTICE'), 'utf8')).toBe('alpha notice\n');
     expect(fs.readFileSync(path.join(outDir, 'js/@scope/child/LICENSE.md'), 'utf8')).toBe('child license\n');
     expect(fs.readFileSync(path.join(outDir, 'js/gamma/LICENSE'), 'utf8')).toBe('gamma license\n');
     expect(fs.readFileSync(path.join(outDir, 'rust/serde/LICENSE-MIT'), 'utf8')).toBe('serde mit\n');
     expect(fs.readFileSync(path.join(outDir, 'rust/serde/LICENSE-APACHE'), 'utf8')).toBe('serde apache\n');
+
+    // canonical 回退文件（按声明许可取首个可解析/AND 复合拼接）
+    expect(fs.readFileSync(path.join(outDir, 'js/beta/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL ISC\n');
+    expect(fs.readFileSync(path.join(outDir, 'js/dual-or/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL MIT\n');
+    expect(fs.readFileSync(path.join(outDir, 'js/mpl-pmel/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL MPL\n');
+    expect(fs.readFileSync(path.join(outDir, 'js/apache-clean/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL APACHE\n');
+    const combo = fs.readFileSync(path.join(outDir, 'js/combo-and/LICENSE-canonical.txt'), 'utf8');
+    expect(combo).toContain('CANONICAL MIT');
+    expect(combo).toContain('='.repeat(72));
+    expect(combo).toContain('CANONICAL APACHE');
+    expect(fs.existsSync(path.join(outDir, 'js/beta/LICENSE'))).toBe(false);
+
+    expect(fs.readFileSync(path.join(outDir, 'rust/missing-crate/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL MIT\n');
+    expect(fs.readFileSync(path.join(outDir, 'rust/apache-crate/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL APACHE\n');
+
+    // extras 合并与旧残留清理
     expect(fs.readFileSync(path.join(outDir, 'grammar/clojure/LICENSE'), 'utf8')).toBe('grammar license\n');
     expect(fs.existsSync(path.join(outDir, 'js/stale'))).toBe(false);
+
+    // 输出清单 manifest 标明回退字段
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    const mBeta = manifest.js.find((e: { name: string }) => e.name === 'beta');
+    expect(mBeta).toMatchObject({
+      licenseSource: 'canonical',
+      declaredLicense: 'ISC',
+      fallbackReason: 'license-file-missing',
+      files: ['LICENSE-canonical.txt']
+    });
+    const mAlpha = manifest.js.find((e: { name: string }) => e.name === 'alpha');
+    expect(mAlpha).toMatchObject({ licenseSource: 'file', declaredLicense: 'MIT', fallbackReason: null });
+    const mRust = manifest.rust.find((e: { name: string }) => e.name === 'missing-crate');
+    expect(mRust).toMatchObject({
+      licenseSource: 'canonical',
+      declaredLicense: 'MIT',
+      fallbackReason: 'license-file-missing',
+      files: ['LICENSE-canonical.txt']
+    });
+
+    // 返回值标明 canonical 回退项
+    expect(summary.js).toBe(js.length);
+    expect(summary.rust).toBe(rust.length);
+    expect(summary.fallbacks.map((f) => `${f.kind}/${f.name}`)).toEqual(
+      expect.arrayContaining(['js/beta', 'js/dual-or', 'js/mpl-pmel', 'rust/missing-crate'])
+    );
   });
 
-  it('缺许可文件的条目抛错并列出包名/crate 名，且不留下半成品', () => {
+  it('缺许可文件且声明许可缺失/无法解析为 canonical 时抛错列名，且不留下半成品', () => {
     const outDir = path.join(tmpRoot, 'out-fail');
     const js = collectJsLicenseEntries({ lockPath, repoRoot });
-    const rust = collectRustLicenseEntries({ metadataPath });
+    const rust = collectRustLicenseEntries({ metadataPath, canonicalLicensesDir: canonicalDir });
 
     let err: Error | undefined;
     try {
@@ -253,17 +471,28 @@ describe('writeLicenseBundle', () => {
       err = e as Error;
     }
     expect(err).toBeInstanceOf(Error);
-    expect(err?.message).toContain('beta');
-    expect(err?.message).toContain('missing-crate');
+    for (const name of ['mystery-lic', 'no-license', 'unknown-crate', 'nolc-crate']) {
+      expect(err?.message).toContain(name);
+    }
+    // 可解析 canonical 的条目不得被误报为缺失
+    expect(err?.message).not.toContain('beta');
+    expect(err?.message).not.toContain('missing-crate');
     expect(fs.existsSync(path.join(outDir, 'js', 'alpha'))).toBe(false);
   });
 
-  it('条目的许可文件路径不存在时同样按缺许可文件抛错', () => {
+  it('条目的许可文件路径不存在且声明无法解析时按缺失抛错', () => {
     let err: Error | undefined;
     try {
       writeLicenseBundle({
         outDir: path.join(tmpRoot, 'out-nonexistent'),
-        js: [{ name: 'ghost-pkg', license: 'MIT', files: [path.join(tmpRoot, 'nope/LICENSE')] }],
+        js: [
+          {
+            name: 'ghost-pkg',
+            license: 'LicenseRef-Ghost',
+            declaredLicense: 'LicenseRef-Ghost',
+            files: [path.join(tmpRoot, 'nope/LICENSE')]
+          }
+        ],
         rust: [],
         extras: []
       });
@@ -271,5 +500,17 @@ describe('writeLicenseBundle', () => {
       err = e as Error;
     }
     expect(err?.message).toContain('ghost-pkg');
+  });
+
+  it('writeLicenseBundle 可用 canonicalLicensesDir 覆写对 raw entries 的 canonical 解析', () => {
+    const outDir = path.join(tmpRoot, 'out-alt');
+    writeLicenseBundle({
+      outDir,
+      js: [{ name: 'raw-isc', license: 'ISC', files: [] }],
+      rust: [],
+      extras: [],
+      canonicalLicensesDir: altCanonicalDir
+    });
+    expect(fs.readFileSync(path.join(outDir, 'js/raw-isc/LICENSE-canonical.txt'), 'utf8')).toBe('ALT ISC\n');
   });
 });

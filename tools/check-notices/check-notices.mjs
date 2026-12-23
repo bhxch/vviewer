@@ -111,7 +111,8 @@ export function findLicense(repoRoot, name) {
  *   emitBundle?: string | null,
  *   lock?: string,
  *   notices?: string,
- *   repoRoot?: string
+ *   repoRoot?: string,
+ *   canonicalLicensesDir?: string
  * }} [options]
  * @returns {{
  *   deps: string[],
@@ -146,9 +147,26 @@ export function main(options = {}) {
   }
 
   if (options.emitBundle) {
-    const js = collectJsLicenseEntries({ lockPath, repoRoot: root });
-    const summary = writeLicenseBundle({ outDir: options.emitBundle, js, rust: [], extras: [] });
-    console.log(`[check-notices] 已写出 JS 许可 bundle：${options.emitBundle}（js=${summary.js}）`);
+    const js = collectJsLicenseEntries({
+      lockPath,
+      repoRoot: root,
+      canonicalLicensesDir: options.canonicalLicensesDir
+    });
+    const summary = writeLicenseBundle({
+      outDir: options.emitBundle,
+      js,
+      rust: [],
+      extras: [],
+      canonicalLicensesDir: options.canonicalLicensesDir
+    });
+    console.log(`[check-notices] 已写出 JS 许可 bundle：${options.emitBundle}（js=${summary.js}，canonical 回退=${summary.fallbacks.length}）`);
+    if (summary.fallbacks.length > 0) {
+      console.log(
+        `[check-notices] canonical 回退：${summary.fallbacks
+          .map((f) => `${f.kind}/${f.name}（${f.declaredLicense}）`)
+          .join(', ')}`
+      );
+    }
   }
 
   const exitCode = strict && missing.length > 0 ? 1 : 0;
