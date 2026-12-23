@@ -232,6 +232,7 @@ export const zhCN = {
   'errors.doc.pdf-read-window-failed': '读取窗段失败',
   'errors.doc.pptx-invalid': '不是有效的 pptx（PowerPoint）文件：缺少 ppt/slides 幻灯片部件',
   'errors.doc.docx-not-ooxml': '不是有效的 docx（Word）文件：缺少 OOXML（ZIP）签名，可能是旧版 Office 格式或文件已损坏',
+  'errors.doc.pdf-encrypted': 'PDF 已加密：需要密码才能打开，此查看器不支持输入密码',
 
   // —— foreign 域码目录（errors.foreign.*：render-foreign 包 bridge 1 处中文 throw
   //    码上行——design 2026-11-28 L6 Task 5/M21。码单源

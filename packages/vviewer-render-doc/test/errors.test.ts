@@ -29,14 +29,27 @@ function expectCoded(err: unknown, code: DocErrorCode, params?: Record<string, s
 // ---------- 码单源身份 ----------
 
 describe('doc 码单源（src/errors.ts）', () => {
-  it('码清单 3 成员（含 pdf M1 读失败门 nullish 兜底防御分支码）', () => {
-    expect(DOC_ERROR_CODES).toEqual(['doc.pdf-read-window-failed', 'doc.pptx-invalid', 'doc.docx-not-ooxml']);
+  it('码清单 4 成员（含 pdf M1 读失败门 nullish 兜底防御分支码 + B-17 加密 PDF 面码）', () => {
+    expect(DOC_ERROR_CODES).toEqual([
+      'doc.pdf-read-window-failed',
+      'doc.pptx-invalid',
+      'doc.docx-not-ooxml',
+      'doc.pdf-encrypted'
+    ]);
   });
 
   it('docError 构造器：message 兜底 = code', () => {
     const e = docError('doc.pdf-read-window-failed');
     expect(e.message).toBe('doc.pdf-read-window-failed');
     expectCoded(e, 'doc.pdf-read-window-failed');
+  });
+
+  it('doc.pdf-encrypted 构造器：cause 透传（pdfjs PasswordException 诊断链）', () => {
+    const origin = new Error('No password given');
+    origin.name = 'PasswordException';
+    const e = docError('doc.pdf-encrypted', undefined, origin);
+    expectCoded(e, 'doc.pdf-encrypted');
+    expect(e.cause).toBe(origin);
   });
 });
 

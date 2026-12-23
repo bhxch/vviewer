@@ -206,6 +206,7 @@ export const en: EnMessages = {
   'errors.doc.pdf-read-window-failed': 'Failed to read window segment',
   'errors.doc.pptx-invalid': 'Not a valid pptx (PowerPoint) file: the ppt/slides slide part is missing',
   'errors.doc.docx-not-ooxml': 'Not a valid docx (Word) file: the OOXML (ZIP) signature is missing; it may be a legacy Office format or the file is corrupt',
+  'errors.doc.pdf-encrypted': 'This PDF is encrypted: a password is required to open it, and this viewer does not support password input',
 
   // —— foreign 域码目录（errors.foreign.*：render-foreign bridge throw-chain code ——
   'errors.foreign.render-args-incomplete': 'foreign render arguments incomplete (buffer/target/source/det are required)',

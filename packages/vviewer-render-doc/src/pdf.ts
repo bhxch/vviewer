@@ -498,6 +498,15 @@ export const pdfRenderer: Renderer = {
         // 顶层 name，不沿 cause 回溯
         throw new Error(e instanceof Error ? e.message : String(e), { cause: e });
       }
+      // 加密 PDF（B-17，2026-12-23 残余收口批）：口令保护文件在 loadingTask 无
+      // onPassword 回调时经 pdfjs PasswordRequest → reject PasswordException
+      // （name='PasswordException'）——原样重抛以裸英文「No password given」上错误
+      // 卡（无码、未译）。改挂 doc 域码上行（cause 留诊断链）；cancelled 时维持既有
+      // abort/generic 分类语义不加码面。口令输入为非目标（残余收口 spec §6.2 B-17
+      // 处置），错误卡文案明示不支持输入密码——e2e 锚 PDF-RANGE-11（b-pdf-range）。
+      if (!cancelled && (e as { name?: unknown }).name === 'PasswordException') {
+        throw docError('doc.pdf-encrypted', undefined, e);
+      }
       throw e;
     }
 

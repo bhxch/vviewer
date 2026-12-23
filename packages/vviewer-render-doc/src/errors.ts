@@ -1,6 +1,7 @@
 /**
- * doc 域错误码单源（design 2026-11-28 L1-L9 M21/§5.1，plan Task 5）：
- * render-doc 包（pdf/pptx/ooxml）3 处中文 throw 的码清单 + 运行时收窄守卫 + 三行
+ * doc 域错误码单源（design 2026-11-28 L1-L9 M21/§5.1，plan Task 5；doc.pdf-encrypted
+ * 为 2026-12-23 残余收口批 Task 16 B-17 补——pdf 加密面上行）：
+ * render-doc 包（pdf/pptx/ooxml）throw/错误面重写点的码清单 + 运行时收窄守卫 + 三行
  * 构造器（形态照 vviewer-core tree/errors.ts 先例，per-package 自持码清单，不建
  * 跨包错误基建包）。本文件只产码与码身份——**不持显示文案**：各码的用户文案 =
  * 双端 catalogs `errors.doc.*` 键值（apps/web src/lib/i18n/catalogs/{zh-CN,en}/errors.ts、
@@ -15,7 +16,7 @@
 
 import type { ErrorParams } from '@bhxch/vviewer-core';
 
-/** doc 域码清单（3 处中文 throw / 3 码）。 */
+/** doc 域码清单（3 处中文 throw + pdf 加密面 / 4 码）。 */
 export const DOC_ERROR_CODES = [
   // pdf M1 读失败门的 nullish 兜底（pdf.ts onReadFailure 非 Error 载荷防御分支；
   // 重抛路径须携码保真——见 pdf.ts catch 的有码直抛分支）
@@ -24,7 +25,11 @@ export const DOC_ERROR_CODES = [
   'doc.pptx-invalid',
   // docx OOXML（ZIP）签名早失败（ooxml.ts assertZipSignature——签名改码参传入，
   // 原 {kind} 插值面单一调用方（docx），中文主题词不作 params 防 en 泄汉字）
-  'doc.docx-not-ooxml'
+  'doc.docx-not-ooxml',
+  // pdf 口令保护文件（pdf.ts catch：loadingTask 无 onPassword 回调 → pdfjs
+  // PasswordException——原样重抛以裸英文「No password given」上错误卡。改挂码上行；
+  // 口令输入为非目标（残余收口 spec §6.2 B-17 处置），错误卡明示不支持输入密码）
+  'doc.pdf-encrypted'
 ] as const;
 
 export type DocErrorCode = (typeof DOC_ERROR_CODES)[number];

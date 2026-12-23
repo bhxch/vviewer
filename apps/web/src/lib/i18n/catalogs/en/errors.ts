@@ -258,10 +258,12 @@ export const messages = {
 
   // —— doc 域码目录（errors.doc.*：render-doc pdf/pptx/ooxml throw-chain codes；
   //    the docx signature message folds its single-caller kind into one full-sentence
-  //    key（Task 10 full-sentence ruling）——
+  //    key（Task 10 full-sentence ruling）; pdf-encrypted added 2026-12-23 Task 16
+  //    B-17 —— password input is a non-goal, the card states it is not supported ——
   'errors.doc.pdf-read-window-failed': 'Failed to read window segment',
   'errors.doc.pptx-invalid': 'Not a valid pptx (PowerPoint) file: the ppt/slides slide part is missing',
   'errors.doc.docx-not-ooxml': 'Not a valid docx (Word) file: the OOXML (ZIP) signature is missing; it may be a legacy Office format or the file is corrupt',
+  'errors.doc.pdf-encrypted': 'This PDF is encrypted: a password is required to open it, and this viewer does not support password input',
 
   // —— foreign 域码目录（errors.foreign.*：render-foreign bridge throw-chain code；
   //    TypeError instance identity kept, code/params attached as fields ——
