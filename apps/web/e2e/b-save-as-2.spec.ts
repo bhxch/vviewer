@@ -108,10 +108,25 @@ const SETTLE_MS = 500;
 // ---------- mini 假 vviewer 服务器（端点集同 b-save-as；加计数面 + 500 形态） ----------
 
 interface FileReqRec {
+  /** 目标路径（/api/file?path= 的 path 参数，未解码原文） */
+  path: string | null;
   /** Range 请求头原文（null = 无 Range 的整对象读） */
   range: string | null;
   /** 请求到达时刻（仅供调试；顺序结论不用它——跨进程时刻比对不复用） */
   t: number;
+}
+
+/**
+ * 按目标路径过滤的取数读：「零取数」类断言的判据面。**只数目标文件的读、
+ * 不数全量**——目录 tab 的 gitProbe（gitProbe.ts 先读 `.git` 判形态再读
+ * `.git/HEAD`，2026-12-22 D1 起每级两读）在树挂载期异步发出，快机上于
+ * readsBefore 采样前落定、慢机（CI runner）会落进沉降窗——CI 4/14 分片
+ * SAV-PICKER-DENIED-01 实红（Expected 3 / Received 4，第 4 读即探测的
+ * `.git/HEAD` 404）。断言语义是「另存为管线没读这个文件」，探测读属
+ * 目录 store 自身行为，按路径过滤后与探测时序解耦（沉降窗本身保留）。
+ */
+function fileReadsOf(srv: FakeVV, name: string): number {
+  return srv.fileRequests.filter((r) => r.path === name).length;
 }
 
 interface FakeVVOpts {
@@ -158,7 +173,7 @@ async function startFakeVV(fileName: string, bytes: Uint8Array, opts: FakeVVOpts
       return;
     }
     if (url.pathname === '/api/file') {
-      fileRequests.push({ range: req.headers.range ?? null, t: Date.now() });
+      fileRequests.push({ path: url.searchParams.get('path'), range: req.headers.range ?? null, t: Date.now() });
       if (opts.fileStatus !== undefined && opts.fileStatus >= 400) {
         res.writeHead(opts.fileStatus, { ...cors, 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'e2e 强制失败' }));
@@ -679,7 +694,7 @@ test.describe('b-save-as-2 另存为管线补强（SAV 域）', () => {
     await page.goto('/');
     await expect(page.locator('.vv-viewer-host img')).toBeVisible({ timeout: 30_000 });
 
-    const readsBefore = srv.fileRequests.length;
+    const readsBefore = fileReadsOf(srv, 'mid.png');
     await clickTabSaveAs(page, 'mid.png');
     // 稳定在场信号：picker 被调 1 次（用户取消点在选目标处），此后再判状态条缺席
     await expect.poll(async () => (await saveStubState(page)).calls.length, { timeout: 20_000 }).toBe(1);
@@ -690,9 +705,10 @@ test.describe('b-save-as-2 另存为管线补强（SAV 域）', () => {
     expect(stub.bytes).toBe(0);
     expect(stub.closed).toBe(0);
     expect(stub.aborted).toBe(0);
-    // 零取数：确认门/泵均未启动（沉降窗口径同 DL-CONF-01b）
+    // 零取数：确认门/泵均未启动（沉降窗口径同 DL-CONF-01b；按目标文件计数，
+    // 目录 tab gitProbe 探测读不判入——见 fileReadsOf 注）
     await page.waitForTimeout(SETTLE_MS);
-    expect(srv.fileRequests.length).toBe(readsBefore);
+    expect(fileReadsOf(srv, 'mid.png')).toBe(readsBefore);
     // 静默：isPickerCancel（仅 AbortError）分类命中 → saveAsTab 返回 'cancelled'，
     // TabBar 不落「另存为失败」也不落拒绝提示（双语义拆分被破坏即红）
     await expect(page.getByText('另存为失败')).toHaveCount(0);
@@ -719,7 +735,7 @@ test.describe('b-save-as-2 另存为管线补强（SAV 域）', () => {
     await page.goto('/');
     await expect(page.locator('.vv-viewer-host img')).toBeVisible({ timeout: 30_000 });
 
-    const readsBefore = srv.fileRequests.length;
+    const readsBefore = fileReadsOf(srv, 'mid.png');
     await clickTabSaveAs(page, 'mid.png');
     // picker 恰被调 1 次（拒绝点在选目标处；重试/兜底不得二次弹 picker）
     await expect.poll(async () => (await saveStubState(page)).calls.length, { timeout: 20_000 }).toBe(1);
@@ -733,9 +749,10 @@ test.describe('b-save-as-2 另存为管线补强（SAV 域）', () => {
     expect(stub.bytes).toBe(0);
     expect(stub.closed).toBe(0);
     expect(stub.aborted).toBe(0);
-    // 零取数：确认门/泵均未启动（沉降窗口径同 DL-CONF-01b）
+    // 零取数：确认门/泵均未启动（沉降窗口径同 DL-CONF-01b；按目标文件计数——
+    // gitProbe 探测读落窗见 fileReadsOf 注，CI 4/14 实证红源）
     await page.waitForTimeout(SETTLE_MS);
-    expect(srv.fileRequests.length).toBe(readsBefore);
+    expect(fileReadsOf(srv, 'mid.png')).toBe(readsBefore);
     await srv.close();
   });
 
@@ -983,16 +1000,17 @@ test.describe('b-save-as-2 另存为管线补强（SAV 域）', () => {
     await expect(confirm).toBeVisible({ timeout: 20_000 });
     await confirm.locator('.vv-dl-confirm-cancel').click();
     await expect(confirm).toHaveCount(0);
-    // 零取数（沉降窗口径同 DL-CONF-01b：点击往返时延不足以证伪，故给显式窗口）
+    // 零取数（沉降窗口径同 DL-CONF-01b：点击往返时延不足以证伪，故给显式窗口；
+    // 按目标文件计数——gitProbe 探测读不判入，见 fileReadsOf 注）
     await page.waitForTimeout(SETTLE_MS);
-    expect(srv.fileRequests).toHaveLength(0); // 取消静默中止：泵未启动
+    expect(srv.fileRequests.filter((r) => r.path === 'mid.png')).toHaveLength(0); // 取消静默中止：泵未启动
 
     // 取消不登记确认键 → 同文件下次渲染重问
     await clickTab(page, 'e2e-fake');
     await clickTab(page, 'mid.png');
     await expect(confirm).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(SETTLE_MS);
-    expect(srv.fileRequests).toHaveLength(0); // 重问期间泵仍未启动
+    expect(srv.fileRequests.filter((r) => r.path === 'mid.png')).toHaveLength(0); // 重问期间泵仍未启动
     await srv.close();
   });
 
@@ -1018,7 +1036,7 @@ test.describe('b-save-as-2 另存为管线补强（SAV 域）', () => {
     await expect(confirm).toBeVisible({ timeout: 20_000 });
     await confirm.locator('.vv-dl-confirm-start').click();
     await expect(page.locator('.vv-viewer-host img')).toBeVisible({ timeout: 60_000 });
-    const readsBefore = srv.fileRequests.length;
+    const readsBefore = fileReadsOf(srv, 'mid.png');
 
     // 菜单路另存为：超阈值 → window.confirm 钩子（拒绝）
     const dialogs: string[] = [];
@@ -1037,9 +1055,10 @@ test.describe('b-save-as-2 另存为管线补强（SAV 域）', () => {
     expect(stub.chunks).toBe(0);
     expect(stub.closed).toBe(0);
     expect(stub.aborted).toBe(0);
-    // 零取数：确认门拒绝即 cancelled（read 未启动）；显式沉降窗（DL-CONF-01b 口径）
+    // 零取数：确认门拒绝即 cancelled（read 未启动）；显式沉降窗（DL-CONF-01b 口径；
+    // 按目标文件计数——gitProbe 探测读不判入，见 fileReadsOf 注）
     await page.waitForTimeout(SETTLE_MS);
-    expect(srv.fileRequests.length).toBe(readsBefore);
+    expect(fileReadsOf(srv, 'mid.png')).toBe(readsBefore);
     await srv.close();
   });
 
