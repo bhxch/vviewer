@@ -41,6 +41,7 @@
 
 - **2026-12-23 残余收口批（M 簇 partial 补锚 I，Task 14）**：M-B5/B6/B7/C7/C8 五条 partial → **covered**（PAT-10~12 相对图片缺失/超限/MIME 降级、MDL-06 外链 `<a>` 真实点击原生导航、CMP-21 双引擎扩展语法/HTML/媒体指纹对拍（e2e-server）、EXP-COMB-02 已放行外链图导出策略、EXP-COMB-03/04/05 导出搜索高亮态/图表源码视图态/打印不可用降级）；M-C5 页型枚举按 §6.2 处置保留 partial 并落登记理由（UI 固定 A4 为产品面，黑盒无入口，§4.3 专行）。本轮终值 **covered 270 / partial 57 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **270/333 = 81.08%**，含 excluded 参考 **327/335 = 97.61%**。产品零变更（纯测试锚批次）。
 - **2026-12-23 残余收口批（C 簇 partial 补锚，Task 13）**：C-A7/B6/C9/F5/F6/G7/K2 七条 partial → **covered**（HL-12 换行×tree-sitter、ENG-INJ-01/02 真实嵌入高亮、SWR-ROUTE-17 产品路径活体、CMP-19 glob 黑盒 + C-F5 本地 glob 落地、CMP-18 混合多源归属、CMP-20 服务端限制、ENC-07 chardet 白名单语言）。批内产品变更两件：C-F5 本地 glob 过滤（`vviewer-core` compileGlob，rg `-g` 同语义）与 **rg 单目录 current_dir 相对候选修复**（`server/core/src/search.rs`——绝对目标下含 `/` 的包含 glob 恒空的产品缺陷，路径 glob 黑盒锚暴露后修复，Rust 真进程回归承载）。G7 的 504 端到端为不可构造残余（§4.3 登记），G7 状态按其余限制面已锚判 covered。本轮终值 **covered 265 / partial 62 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **265/333 = 79.58%**，含 excluded 参考 **327/335 = 97.61%**。
+- **2026-12-23 残余收口批（M 簇 partial 补锚 II + PDF 夹具接入，Task 15）**：M-D7/D9/E2/E5 四条 partial → **covered**（CDN-05 8 引擎真网经 routeRealPrefix Node 下发实渲染；DIA-X-06 view 守卫腿 e2e + 负向对照证判别力、DIA-X-10 文件域主题即时重画——allowRemote 闸按产品不可达 additive 缝登记 §4.3 专行；PDF-RANGE-01/03/05/07 随夹具自动生成接入门禁/CI 不再静默 skip；PDF-RANGE-08~10 搜索锚——跨页精确计数/大小写开关/缩放后重搜）。本轮终值 **covered 274 / partial 53 / gap 6 / excluded 2**，核心 **327/333 = 98.20%**（不变），严格 covered-only **274/333 = 82.28%**，含 excluded 参考 **274/335 = 81.79%**。产品零变更（纯测试锚批次；DIA-X-06 负向对照的产品源码临时摘除已还原）。
 - 相对六簇测绘报告的状态翻转：**15 条升级为 covered**（C-K1；M-B8；B-23；P-A2、P-A6、P-B10、P-G4、P-G5；T-SC6、T-SC11、T-TH11、T-FN6、T-FN11、T-IC5、T-IC10），**6 条原升级后经终审复核改判 partial**（M-C8、B-17、T-IC8、T-IC9、T-I18N5、T-A11Y3——未锚分支残余见 §4.3）；**2 条定性为 excluded**（B-31、P-A3）；**P-D8 维持 partial**（LZ-30 仅锚全局搜索/文件内搜索/灯箱三浮层，HTML 沙箱/导出/代码大纲 zen 组合残余见 §4.3）；其余 partial/gap 维持原判但更新锚与残余说明（如 S-E1 增 GIT-13、S-G6 增 ENC-03..05、C-B1 增 TSS-01..03、C-C9 增 TSS-04、P-F5 增 PWA-12、T-TB3 补 TAX-11..13 域文档）。
 
 ## 2. FP 台账
@@ -346,19 +347,19 @@
 | M-D4 | PlantUML/C4 官方服务器显式档、kroki 失败回落官方、自建 krokiHost 隐私不回落、官方→kroki 中间跳 | createPlantumlUrl；pipeline.ts；DSV §2 | DM-11/12；DSV-08/09/10；DIA-C4-01/official-retry；DIA-OFFICIAL-01 | covered |
 | M-D5 | 服务端图表 `/api/compute/diagram`、`/api/kroki` 代发、能力协商 UI、未连接回落 local/client | pipeline.ts；viewer.ts；DSV §2 | DSV-01/02/05；DSV-03a/03b；b-compute-diagrams ①~④；DIA-SERVER-01 | covered |
 | M-D6 | 图表主题联动、图/源码惰性高亮、多图性能与纯 web 本地路由 | applyTheme；wireDiagramToggle；DSV T7；DM-06/08/09/10 | DM-06/08/09/10；T7；SC 深测 | covered |
-| M-D7 | CDN 直链 8 引擎（excalidraw/bpmn/vega/vegalite/wavedrom/bytefield/dbml/d2）、失败回退、custom host 注入 | cdnEngines.ts；CDN-01..04；DSV-04/06 | 真网仅 CDN-01/04、DSV-04/06；其余 CDN 档为 abort/fake 模块；custom host mock | partial |
+| M-D7 | CDN 直链 8 引擎（excalidraw/bpmn/vega/vegalite/wavedrom/bytefield/dbml/d2）、失败回退、custom host 注入 | cdnEngines.ts；CDN-01..05；DSV-04/06 | **CDN-05/<type> ×8（2026-12-23 残余收口批：8 型真网经 routeRealPrefix Node 下发实渲染——svg first() + 产物文本锚 + 终态后 route 台账含本型包名 token + 零 kroki；不可达 realReachable skip 如实注明）**；CDN-01/04、DSV-04/06 直连真网；CDN-02 回退链；DIA-CDN-01 abort 形态；custom host mock | covered |
 | M-D8 | 图表文件 29 型/33 扩展名：打开即渲染、图/源码、kroki-only 单跳/双跳、10MiB 边界、source 档、大小门 | diagramFile.ts；diagram-file-renderers.md | DIA-FILE-01..05；b-diagram-file-2 35 test | covered |
-| M-D9 | 图表 SVG 消毒、style 片段白名单、`allowRemote=false` 外联闸、文件域主题重画与在飞 token 守卫 | sanitize.ts；diagramFile.ts；pipeline.ts；DIAF §3.4；DIA-X-06/10 | DIA-SAN-01；DSV-01；allowRemote 仅单测；DIA-X-06/10 未覆盖 | partial |
+| M-D9 | 图表 SVG 消毒、style 片段白名单、`allowRemote=false` 外联闸、文件域主题重画与在飞 token 守卫 | sanitize.ts；diagramFile.ts；pipeline.ts；DIAF §3.4；DIA-X-06/10 | DIA-SAN-01；DSV-01；**DIA-X-06（2026-12-23：view 守卫腿 e2e——迟到 error 落定于源码视图零 kroki 挂载 + 缓存探测腿 + 负向对照证判别力；token 腿微任务窗 UI 不可达，jsdom 手控 promise 门钉死）**；**DIA-X-10（文件域主题即时重画，T7 同构异面）**；allowRemote 闸产品路径不可达（装配零注入 additive 缝）——单测承载，登记见 §4.3 专行 | covered |
 
 #### E. PDF 查看与范围传输（5）
 
 | ID | 功能点 | 依据 | e2e 锚 | 状态 |
 | --- | --- | --- | --- | --- |
 | M-E1 | PDF 多页渲染、页码指示、auto/fit/manual 缩放、200% 重绘、懒渲染、错误卡与重试/降级 | pdf.ts；MEDIA-07/11 | MEDIA-07/11；m4 PDF canvas；错误卡；RRL-01 真实 PDF URL 源 | covered |
-| M-E2 | Range transport：linearized 渐进、size 未知全量补拉、非 Range store 退化、S3 直连、取消、中段读失败 | createPdfRangeTransport；dispatcher.ts；pdf-range-transport.md | PDF-RANGE-01/02/03/05/06/07；PDFX-MEMO/M1（01/03/05/07 依赖库外 progressive.pdf，缺则 skip） | partial |
+| M-E2 | Range transport：linearized 渐进、size 未知全量补拉、非 Range store 退化、S3 直连、取消、中段读失败 | createPdfRangeTransport；dispatcher.ts；pdf-range-transport.md | PDF-RANGE-01/02/03/05/06/07；PDFX-MEMO/M1；**夹具在场性已接入（2026-12-23）：本地门禁执行器缺夹具自动 `uv run` 生成 + CI e2e-prep-corpus 生成（同缓存键），01/03/05/07 在门禁/CI 实跑不再静默 skip（实跑 11 passed 含四面）——裸环境仍按 existsSync 守卫 skip（文案带再生命令）** | covered |
 | M-E3 | 本地 1MB 阈值两侧读形态、>1MB 走 ≤64KB 窗段、≤1MB 整读、进度卡缺席/正向对照 | pdf.ts；localFiles.ts；PDF §3.1 | PDFX-LOCAL-01/02、CARD-01/02；PDF-RANGE-04/07 | covered |
 | M-E4 | size 未知 memo 记忆/重试零重复下载、transfer 防毒化、worker 不可达/404/握手失败回落 | memoizedFullRead；PDF §3.2/3.4 | PDFX-MEMO-01..05；PDF-RANGE-06；PDF-RANGE-02 | covered |
-| M-E5 | PDF 取消静默、mid-load 失败 worker 零泄漏/请求停止、文档已开后懒页静默、PDF 内搜索跨页跳转 | pdf.ts；pdfText.ts；FSEARCH-06 | PDF-RANGE-05；PDFX-M1-01/02；m4 搜索仅 count>=1 + 命中页（跨页精确计数/大小写开关 e2e 薄） | partial |
+| M-E5 | PDF 取消静默、mid-load 失败 worker 零泄漏/请求停止、文档已开后懒页静默、PDF 内搜索跨页跳转 | pdf.ts；pdfText.ts；FSEARCH-06；pdf-range-transport.md §5 | PDF-RANGE-05；PDFX-M1-01/02；**PDF-RANGE-08~10（2026-12-23：跨页精确计数——标题串 12 命中 Enter 步进逐页 wrap 闪现落点 + 页前缀行单页计数自夹具字节推导；大小写开关——同 query 12→0→12 仅 caseSensitive 透传链可致；缩放后重搜——200% 重绘后计数恒 12 + 命中页闪现在）** | covered |
 
 ### 2.4 簇 4：媒体 / Office / PDF / hex / 压缩包 / foreign（`B-`，46 FP）
 
@@ -666,12 +667,13 @@
 | S-A2 / S-A3 / S-A5 | FS Access 原生选择器/句柄链、真实多文件/文件夹 drop、连接错误 token/网络失败面 | 产品/装置允许注入句柄与 CDP drop；server harness 断网/错 token mock |
 | S-B11 / S-C1 / S-C2 / S-D2 / S-G5 / S-G6 | tab 重排跨刷新持久；QuickOpen 直连源/大目录上限；全局搜索 Aa/.* UI 实匹配/多根归属/挂载根提示；编辑代理挂载；默认渲染器仅 docx/pptx/xlsx；跨渲染器编码展示 | 对应域深化时逐项补 |
 | C-A7 / C-B6 / C-C6 / C-C9 / C-F5 / C-F6 / C-G7 / C-K2 | 换行×tree-sitter 组合；injections 真高亮；真网 CDN 版本解析；SW 路由 × 真 CDN 包；glob UI 入口；混合多源归属；服务端 504/413/5001；chardet 更多白名单语言 | **已收口（2026-12-23 残余收口批）**：HL-12 / ENG-INJ-01/02 / SWR-ROUTE-17 / CMP-19 + C-F5 本地 glob + rg current_dir 修复 / CMP-18 / CMP-20（504 残余 §4.3）/ ENC-07；C-C9 与 TSS-04 分工（SW block）维持，产品路径活体由 SWR-ROUTE-17 承接 |
-| M-C3 / M-D7 / M-D9 / M-E2 / M-E5 | 灯箱 pinch/owner（其余 CDN 引擎真网；allowRemote/文件域重画；PDF-RANGE 库外夹具；PDF 搜索跨页精确计数）。**已收口（2026-12-23 残余收口批 M 簇，Task 14）**：M-B5（PAT-10~12）/ M-B6（MDL-06）/ M-B7（CMP-21）/ M-C7（EXP-COMB-02）/ M-C8（EXP-COMB-03/04/05）翻 covered；M-C5 页型枚举保留登记（本节专行） | 逐项夹具/真网条件 |
+| M-C3 / M-D7 / M-D9 / M-E2 / M-E5 | 灯箱 pinch/owner（多实例 owner 代币仅单测）。**已收口（2026-12-23 残余收口批 M 簇，Task 14 + Task 15）**：M-B5（PAT-10~12）/ M-B6（MDL-06）/ M-B7（CMP-21）/ M-C7（EXP-COMB-02）/ M-C8（EXP-COMB-03/04/05）/ M-D7（CDN-05 8 引擎真网 routeRealPrefix）/ M-D9（DIA-X-06 view 腿 + DIA-X-10；allowRemote 闸登记专行）/ M-E2（PDF 夹具自动生成接入门禁/CI）/ M-E5（PDF-RANGE-08~10 搜索锚）翻 covered；M-C5 页型枚举保留登记（本节专行） | 逐项夹具/真网条件 |
 | B-1/4/5/6/7/9/14/19/22/26/30/37/40/41/42 | 图片格式全集合；SVG foreignObject/外链剥除；EXIF 其余 Orientation；超时/取消；更多 AV 扩展；灯箱/坏音频；PDF 搜索大小写/跨页；xlsx 截断/空表；畸形 OOXML；结构树其余 magic；hex worker 异常/取消；foreign 扩展名覆盖与生命周期后六项；CDN 自定义域/全阻断；语料清单双保险 | 逐项补锚 |
 | P-A4 / P-A8 / P-B6 / P-C7 / P-F3 / P-F5 / P-G7 | autoUpdate 自动 reload 竞态；离线树展开/字体主题组合；QuotaExceeded 运行期；状态栏叠压断言；触摸惯性正式门；移动 md/PDF/Office 首帧与 heap；树重建展开态语义 | 逐项深化 |
 | T-SC3 / T-SC5 / T-SC8 / T-SC12 / T-TH10 / T-FN5 / T-IC4 / T-TB4 | 嵌套校验/多组整体放弃/非法 JSON 导入/schemaVersion 非法；恢复出厂全 store 种子；导入校验其余错误面；字体 ttf/otf/woff 上传；图标导入错误面与 reload；菜单主题 ✓ 联动 | 逐项深化 |
 | T-IC8 / T-IC9 / T-I18N5 / T-A11Y3 | 四行均经终审复核由 covered 改判 partial：T-IC8：OVX vsix 直链形态/非法输入拒绝仅单测；T-IC9：缺 manifest/version/网络失败引导/多主题原子回滚仅单测；T-I18N5：6 动态面仅锚 2（字体 404 / OVX 404）——en 动态图标导入错误/存储确认/关于构建链接 aria/字体删除确认等未逐一覆盖；T-A11Y3：已锚 wcag2a+wcag21a（A 档）与 SC-30 键盘/焦点——**AA color-contrast 扫描、动态弹层（确认/导入/主题/图标/OVX 行）与 en/dark 全扫仍残余**（不在本域当前规则集/扫描矩阵内） | 对应域补 e2e / 规则集扩展 |
 | M-C5（页型枚举登记，2026-12-23 残余收口批） | 非 A4 页型（a3/letter/legal/dynamic）无 e2e：UI 固定 A4 为产品面（`MetaPanel.onExportPdf` 硬编码 `collectPrintHtml(printSource, { page: 'a4' })`，导出区仅两钮无页型选择器），`PAGE_SIZES` 其余页型与 dynamic 回写机制仅 `export.test.ts` 单测可达，黑盒无入口；A4 主面 + print 不可用降级已锚（b-md-export PDF / EXP-COMB-05 / EXP-COMB-02） | 产品新增页型选择 UI 后补「页型 → `@page` 模板」黑盒锚；既有 `@page A4` + `data-vv-page="a4"` 断言不重复 |
+| M-D9·allowRemote（外联闸登记，2026-12-23 残余收口批 Task 15） | `allowRemote=false` 外联闸为 spec H T5 的**包内 additive 缝**且产品装配零注入（`apps/web/src/lib/viewer.ts` setDiagramOptions 无该字段、全仓 apps/web 零生产者——RF 1 兼容锚设计使然），黑盒 e2e 无入口；两分支行为由包内单测钉死（`packages/vviewer-markdown/test/allowRemote.test.ts`：缺省 undefined 既有链不变 / false 直落源码块零 kroki URL） | 装配未来接入 allowRemote（如离线偏好设置）后，按 CDN-02 同款拦截面补 e2e 锚并翻 covered（cdn-diagram-engines.md §5 同源登记） |
 | B-17 | partial：RRL-01 已锚真实公网 PDF 经 URL 源打开主分支；加密/密码 PDF 仍无锚 | 补加密/密码 PDF 夹具与密码错误面断言 |
 | C-M2 / C-K1 / C-B1 | 真实字体多源健康覆盖 7 族 17 源；BOM 全矩阵已锚（gb18030 由 BUG-04/DEG-06 覆盖）；tree-sitter 矩阵 CI 10 语（yaml 按 BUG-37 排除） | 记录性说明，无未闭合主分支 |
 
