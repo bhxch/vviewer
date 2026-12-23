@@ -158,6 +158,26 @@ fn copy_queries(out_dir: &Path, manifest: &[GrammarEntry]) {
     }
 }
 
+/// scanner 编译单元可达面（src/ 顶层与 src/tree_sitter/）是否出现 bsearch 字样
+/// （vendored libc 同名实现的检测口，见 compile_grammar 内 LNK2005 注）。
+fn scanner_sources_mention_bsearch(src_dir: &Path) -> bool {
+    fn dir_has(dir: &Path) -> bool {
+        let Ok(rd) = fs::read_dir(dir) else {
+            return false;
+        };
+        rd.flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                matches!(
+                    p.extension().and_then(|x| x.to_str()),
+                    Some("c") | Some("h")
+                )
+            })
+            .any(|p| fs::read_to_string(&p).map(|s| s.contains("bsearch")).unwrap_or(false))
+    }
+    dir_has(src_dir) || dir_has(&src_dir.join("tree_sitter"))
+}
+
 /// 编译单个 grammar：parser.c + scanner.c 走 cc；C++ scanner 手动 g++（gnu++17 +
 /// -include cstdint，见 Markpad 注释），vue 内嵌 html scanner 符号 objcopy localize。
 /// 返回是否编译了 C++ scanner（供 main 决定 C++ 标准库链接指令）。
@@ -184,6 +204,25 @@ fn compile_grammar(e: &GrammarEntry, grammar_dir: &Path) -> bool {
     if p.exists() {
         build.file(p);
     }
+    // LNK2005（v0.1.5 Windows 发布首撞，2026-12-24）：部分 grammar 源树 vendor 了
+    // 与 libc 同名的非 static 实现——实锤 tree-sitter-perl：tsp_unicode.h 首行
+    // `#include "bsearch.c"`（libiberty BSD 版，全局 bsearch 定义；scanner.c 包含
+    // 该头）。Linux/macOS 静态链接下用户定义仅遮蔽 libc 同名符号；MSVC 把用户
+    // .obj 与 CRT 库成员的同名强符号判 LNK2005 重定义（VS18/14.52 起 CRT 成员
+    // 分布使该库成员被拉入——v0.1.4 同源过链系旧 MSVC 成员恰好未拉入的巧合，
+    // 不依赖该巧合）。修法 = 编译期 -D 改名：定义与 vendored 头内三处调用同
+    // TU 一致改名（vue scanner -D 改名同法先例），行为等价、零源码改动。
+    // 判定扫 scanner 编译单元可达面（src/ 顶层与 src/tree_sitter/），其它
+    // grammar 未来 vendor 同名 libc 符号时自动覆盖。wasm 侧
+    // （tools/grammar-builder）经 v0.1.5 CI 实证无碍（archive 语义下已定义
+    // 符号不被库成员覆盖），不重复处理。
+    let _bsearch_rename = if scanner_sources_mention_bsearch(&src_dir) {
+        let renamed = format!("vv_ts_local_bsearch_{}", e.name.replace('-', "_"));
+        build.define("bsearch", renamed.as_str());
+        Some(renamed)
+    } else {
+        None
+    };
     build
         .flag_if_supported("-std=gnu11")
         .flag("-w")
