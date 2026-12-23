@@ -26,6 +26,8 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  *   MDL-03 不接管面：外域/页内锚无 data-vv-rel-link（分类面断言，不实点外域防导航离场）
  *   MDL-04 wikilink 升级可点（[[b]] 裸名经 .md 变体探测命中 b.md）
  *   MDL-05 跨 store 同名路径不接管（钉构造性形态：resolver/opener 双侧恒绑 source.store）
+ *   MDL-06 外链 <a> 真实点击原生导航（无接管代币/无 target/rel 注入、同 tab 离场
+ *   无弹窗无 missing 提示——M-B6「web 真实点击」补锚，mock 域零出网）
  */
 
 /** 外域请求收集器（t-md BUG-40 同款 inline 形态：request 事件发起即触发，不依赖响应） */
@@ -397,5 +399,60 @@ test.describe('b-markdown-links-media 相对链接域（MDL）', () => {
     // 防串 store 的硬判据：store B 的同名文件内容一个字符都不许出现在页面上
     await expect(page.locator('body')).not.toContainText('这是 store B 的同名文件');
     await expect(page.locator('.vv-error-card')).toHaveCount(0);
+  });
+
+  /**
+   * MDL-06（M-B6 补锚）外链 `<a>` 真实点击的导航语义：isRelativeLinkHref 分类
+   * 不命中（relativeLinks.ts:46-50——任意 scheme 不接管）→ **不绑接管监听、不加
+   * target/rel**（sanitize 与 markdown 引擎都不改写外链 a 的属性，全仓无
+   * target=_blank 注入点——「web 真实点击」此前只有 MDL-03 的分类面断言，本条
+   * 补点击后的真实导航：原生同 tab 导航照常发生 = 不接管、无弹窗接管、无状态栏
+   * missing 提示。链接指向 mock 域（links.mock）经 page.route fulfill 兑现，
+   * 零真实出网；点击后应用页面被导航替换属本条**有意**的终态（导航语义本身
+   * 就是断言对象），故本条放在用例末尾、导航后不再回应用做断言。
+   */
+  test('MDL-06 外链 <a> 真实点击原生导航：无接管代币/无 target/rel 注入、同 tab 导航离场（无弹窗、无 missing 提示）', async ({
+    page
+  }) => {
+    const mdText = [
+      '# 外链点击探针',
+      '',
+      '[站内](./b.md) · [外域](https://links.mock/ext-page)',
+      ''
+    ].join('\n');
+    await injectDir(page, [
+      { name: 'ext/ext.md', content: mdText },
+      { name: 'ext/b.md', content: B_MD }
+    ]);
+    // mock 兑现体在 goto 前注册（route 跨导航持续生效；links.mock 为不可解析
+    // 保留域名——未被 route 拦到即真实 DNS 失败，弹窗/导航断言会如实红）
+    await page.route('https://links.mock/**', (route: Route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<!DOCTYPE html><html><body><h1 id="vv-ext-landing">EXT-LANDING-23</h1></body></html>'
+      })
+    );
+    await openNestedTreeFile(page, 'ext', 'ext.md');
+    const md = page.locator('.vv-markdown');
+    await expect(md).toBeVisible({ timeout: 20_000 });
+
+    // 正先：同文档相对链接已接管（data-vv-rel-link 代币在场——MDL-01 同判据）
+    const relA = md.locator('a[href="./b.md"]');
+    await expect(relA).toHaveAttribute('data-vv-rel-link', '');
+    // 外链分类面：无接管代币；且**无 target/rel 注入**（产品语义=原生导航语义
+    // 维持——全仓无 target=_blank 注入点，sanitize/markdown 引擎不改写外链属性）
+    const extA = md.locator('a[href="https://links.mock/ext-page"]');
+    await expect(extA).toHaveCount(1);
+    await expect(extA).not.toHaveAttribute('data-vv-rel-link');
+    await expect(extA).not.toHaveAttribute('target');
+    await expect(extA).not.toHaveAttribute('rel');
+
+    // 真实点击：同 tab 导航离场（page.url() 变为外链 URL = 无弹窗接管——target=_blank
+    // 时 URL 不变、popup 另开；missing 提示同理由接管面才产生，导航离场即无提示）
+    await Promise.all([page.waitForURL('https://links.mock/ext-page'), extA.click()]);
+    expect(page.url()).toBe('https://links.mock/ext-page');
+    // mock 兑现体可达（导航真实完成，非中断在途）：落地页判别文本在
+    await expect(page.locator('#vv-ext-landing')).toHaveText('EXT-LANDING-23');
   });
 });
