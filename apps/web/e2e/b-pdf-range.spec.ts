@@ -48,7 +48,9 @@ import { openMenu } from './tabbar-menu';
  *   → searchPdfPages caseSensitive：小写 query 不敏感 12 / 敏感 0、大写 query 敏感
  *   12——BUG-23 代码域先例的 PDF 域等价锚）；10 缩放后重搜（200% 档重绘后 Aa 切换
  *   重搜计数恒 12——页文本缓存不受缩放影响、零重排双计数；Enter 命中页闪现在
- *   缩放后视口仍成立）。
+ *   缩放后视口仍成立）；11 加密 PDF 错误面（B-17，2026-12-23 残余收口批 Task 16：
+ *   inline 口令保护夹具 → doc.pdf-encrypted 有码错误卡 + 零未捕获异常；口令输入
+ *   非目标，pdf.ts catch 新增 PasswordException 码化映射）。
  *
  * 夹具（linearized PDF，binary 不入库，corpus 惯例 gitignore + 生成脚本圈定）：
  * - apps/web/e2e/fixtures/corpus/pdf-linearized/progressive.pdf——由
@@ -85,6 +87,20 @@ const FIXTURE_HINT = '线性化夹具未生成——uv run tools/gen-e2e-pdf-lin
 
 const fixtureBytes = (): Buffer => readFileSync(FIXTURE_PATH);
 const hasFixture = existsSync(FIXTURE_PATH);
+
+// ---------- 加密 PDF 夹具（PDF-RANGE-11，B-17；inline 字节惯例：binary 不入库） ----------
+
+/**
+ * 口令保护 PDF（1 页 300×200pt，pikepdf R6 AES-256，用户口令 vv-e2e-pass / owner
+ * 口令另设）。inline base64 常量（无外部二进制入库；生成器一次性：`pikepdf.new()` +
+ * add_blank_page + save(encryption=Encryption(user=…, owner=…, R=6))，与本仓
+ * tools/gen-e2e-pdf-linearized.py 同库同款 PEP-723 用法）。pdfjs 侧遇 /Encrypt 字典
+ * 且 loadingTask 无 onPassword 回调 → PasswordException（PDF-RANGE-11 的触发前提）。
+ */
+const ENCRYPTED_PDF_B64 =
+  'JVBERi0xLjcKJb/3ov4KMSAwIG9iago8PCAvRXh0ZW5zaW9ucyA8PCAvQURCRSA8PCAvQmFzZVZlcnNpb24gLzEuNyAvRXh0ZW5zaW9uTGV2ZWwgOCA+PiA+PiAvUGFnZXMgMiAwIFIgL1R5cGUgL0NhdGFsb2cgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL0NvdW50IDEgL0tpZHMgWyAzIDAgUiBdIC9UeXBlIC9QYWdlcyA+PgplbmRvYmoKMyAwIG9iago8PCAvQ29udGVudHMgNCAwIFIgL01lZGlhQm94IFsgMCAwIDMwMCAyMDAgXSAvUGFyZW50IDIgMCBSIC9SZXNvdXJjZXMgPDwgPj4gL1R5cGUgL1BhZ2UgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAzMiAvRmlsdGVyIC9GbGF0ZURlY29kZSA+PgpzdHJlYW0KMOqTJyRp0GN7V5FQdibK5yYd9BUoyAKtoz9VkijepcIKZW5kc3RyZWFtCmVuZG9iago1IDAgb2JqCjw8IC9DRiA8PCAvU3RkQ0YgPDwgL0F1dGhFdmVudCAvRG9jT3BlbiAvQ0ZNIC9BRVNWMyAvTGVuZ3RoIDMyID4+ID4+IC9GaWx0ZXIgL1N0YW5kYXJkIC9MZW5ndGggMjU2IC9PIDxkMjUyNDc4MDNkMDVjZDI5NGI4ZTNkMDlkOGY0OWMzZWY3YjFlN2RlM2Y3NTdhZWZiMDM1YjI3NTMxOWM3Njg1MmI0YzZlYTY4MTU0OGFhMzk1YmRhOTVlZGZjMjIzMTY+IC9PRSA8Zjg3N2NlZDUxNDI1Zjc5OGQ1MWY0NmZhNzA4MzQ0Zjc1MGE5N2FkMTUxMmI0MjdiNWRmNTM1ZDYwNWNlYjQ5ZT4gL1AgLTEwMjggL1Blcm1zIDwxM2QyM2JkYWU5YTFjYTA1ZTM4ZDdmZTZlOTE5ZDIwYj4gL1IgNiAvU3RtRiAvU3RkQ0YgL1N0ckYgL1N0ZENGIC9VIDw1M2ZiOGQyMjlkODVmMzFlMzdmNTVjOTZiMGNjNjQ5N2ZjM2IxMzg3NGE2NTMxMWQzNWU3MzM1YWRkYzgzNjcyYTk5MDgyYjU3M2I0ZjdhMjhiNDYwYWVjZDg0ZWNlYjU+IC9VRSA8YTBhN2ZmNjUzMzM5NzY2MmUyMTMyNzBjZTgyZjI0MTZkNzQ5N2M3ZmY2Njg1MDJhYWU1M2MxMDE4MTFjODE3ND4gL1YgNSA+PgplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDE1IDAwMDAwIG4gCjAwMDAwMDAxMzAgMDAwMDAgbiAKMDAwMDAwMDE4OSAwMDAwMCBuIAowMDAwMDAwMjk1IDAwMDAwIG4gCjAwMDAwMDAzOTggMDAwMDAgbiAKdHJhaWxlciA8PCAvUm9vdCAxIDAgUiAvU2l6ZSA2IC9JRCBbPGQ3NTVlODRkODNkZGE1ODY0YjY1ZjQ2NTU3Nzk1NTQzPjxkNzU1ZTg0ZDgzZGRhNTg2NGI2NWY0NjU1Nzc5NTU0Mz5dIC9FbmNyeXB0IDUgMCBSID4+CnN0YXJ0eHJlZgo5NDgKJSVFT0YK';
+
+const b64Bytes = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
 // ---------- R1 远端通道：mini 假 vviewer 服务器（b-save-as 同款端点集，Range 形态扩展） ----------
 
@@ -911,5 +927,41 @@ test.describe('b-pdf-range PDF-RANGE 域锚（spec §6.6）', () => {
     await expect(page.locator('.vv-error-card')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('.vv-search-panel')).toHaveCount(0);
+  });
+
+  test('PDF-RANGE-11 加密 PDF 错误面（B-17）：doc.pdf-encrypted 有码错误卡 + 零未捕获异常（口令输入非目标）', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    const pageErrors: string[] = [];
+    // pageerror 探针先于 goto（应用启动即可能抛）
+    page.on('pageerror', (err) => pageErrors.push(String(err)));
+    await page.goto('/');
+    await openDir(page, [
+      { name: 'enc.pdf', type: 'application/pdf', bytes: b64Bytes(ENCRYPTED_PDF_B64) }
+    ]);
+    await openTreeFile(page, 'enc.pdf');
+
+    // 错误卡落在渲染宿主内（dispatcher showErrorCard 目标 = .vv-viewer-host，MEDIA-12
+    // 同款作用域限定）。本地 ≤1MB data 路径（非 transport）——本锚只钉错误面：
+    // pdfjs 遇口令保护文件在 loadingTask 无 onPassword 回调时 reject PasswordException，
+    // pdf.ts catch 改挂 doc.pdf-encrypted 码（B-17 处置：口令输入非目标，错误卡有码
+    // 明示不支持输入密码；残余收口 spec §6.2）
+    const card = page.locator('.vv-viewer-host .vv-error-card');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    const detail = card.locator('.vv-error-detail');
+    await expect(detail).toBeVisible(); // 防空断言（detail 空则逐字节断言恒真）
+    const text = (await detail.textContent()) ?? '';
+    expect(text.trim().length).toBeGreaterThan(0);
+    // 有码面：errors.doc.pdf-encrypted 的 zh 目录译文逐段命中
+    expect(text).toContain('PDF 已加密');
+    expect(text).toContain('不支持输入密码');
+    // 双重否定面：pdfjs 裸英文消息与裸码都不得外泄（裸英文=码化前形态；裸码=缝失效形态）
+    expect(text).not.toContain('No password given');
+    expect(text).not.toContain('doc.pdf-encrypted');
+    // generic 卡动作面：重试恒首
+    await expect(card.locator('.vv-error-action').first()).toHaveText('重试');
+    // 加密面零未捕获异常（PasswordException 原型链非 Error 子类的旧形态下曾可直接炸主路径）
+    expect(pageErrors, '全程零未捕获异常').toEqual([]);
   });
 });
