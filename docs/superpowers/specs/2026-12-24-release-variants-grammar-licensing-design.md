@@ -184,10 +184,29 @@
 - 由 `gen-licenses.mjs` 扩展生成机器可读索引（`license-index.json`）与全文拷贝目录
   `LICENSES/<grammar>/`（上游 LICENSE/COPYING 原文 + 来源 URL + 版权行 + pin commit），
   并强制每个 manifest 语言都有 policy 条目；缺条目即 fail-fast。
-- **审计任务**：33 个「见文件」+ groovy 逐个人工/脚本读取许可证文本后归类；未审完的一律
-  `exclude`（宁缺不错）。已知 copyleft 7 个先入 `gpl`：blueprint、jinja2、jq、hare、
-  drools、vala、spade。`pod`（Artistic-2.0）是否进 `core` 需在审计时按仓内白名单裁决，
-  默认 `exclude` 直至明确允许。MPL-2.0（ink/inko/nim）进 `core`。
+- **审计方法与已知项**：33 个「见文件」+ groovy 逐个人工/脚本读取许可证文本后归类；
+  未定性的一律 `exclude`（宁缺不错）。MPL-2.0（ink/inko/nim）进 `core`。
+- **审计裁决（已执行实读，296 个 wasm 全集）**：
+  - `core`（285 个）：其余全部；其中新增/明确允许：
+    - MIT/ISC 见文件已逐条实读确认：ada（MIT）、d（MIT）、elvish（ISC）、fsharp（MIT）、
+      hocon（MIT）、jsonnet（MIT）、kcl（MIT）、koka（MIT）、ld（MIT）、markdown（MIT）、
+      nearley（MIT）、ocaml/ocaml-interface（MIT）、pem（MIT）、php/php-only（MIT）、
+      rpmspec（MIT）、scfg（MIT）、svelte（MIT）、tsx（MIT）、typescript（MIT）、
+      typespec（MIT）、varlink（MIT）、xtc（MIT）；ptx（README 明示 MIT，作者见
+      Cargo.toml）；
+    - CC0-1.0：clojure、janet-simple；Unlicense：fish；
+    - Apache-2.0 WITH LLVM-exception：wast、wat；
+    - Artistic-2.0：pod（LICENSE 全文随包；未修改，附源码获取说明）。
+    - 白名单扩展：在 `THIRD_PARTY_NOTICES.md` 许可政策中登记允许 CC0-1.0、Unlicense、
+      Apache-2.0 WITH LLVM-exception、Artistic-2.0（均为宽松/非传染性，逐包含全文）。
+  - `gpl`（10 个）：原 7 个 + **gas**（LICENSE/Cargo.toml 为 GPL-3.0）、**prolog**
+    （package.json 为 AGPL-3.0-or-later，LICENSE 为 AGPLv3）、**slint**（仓库头声明
+    `GPL-3.0-only OR LicenseRef-Slint-Royalty-free-1.1 OR LicenseRef-Slint-commercial`，
+    选 GPL-3.0-only 口径；grammar.js 同时 MIT——随包带 GPL-3.0 全文 + 上游 README/MIT
+    说明，进 GPL 可选包）。
+  - `exclude`（1 个）：**groovy**——Cargo.toml 是未改模板（`tree-sitter-YOUR-LANGUAGE-NAME`、
+    license = "MIT" 不构成有效声明），package.json 无 license，仓库无 LICENSE/版权主体 →
+    不得分发，引擎回退 hljs。
 - 策略文件的修改属发布面变更，需评审；CI 以它生成所有变体的清单，不在多个脚本里各写
   一份「排除列表」。
 
@@ -383,10 +402,11 @@
   标出修改并可从同一 pin + 补丁复现。§2 反目标“只给链接不算履约”收窄为针对
   强 copyleft（GPL/AGPL/LGPL/EUPL），不适用于 MPL-2.0 的法定告知方式。
 - 许可证差异处理：
-  - **GPL-3.0 / GPL-3.0-or-later / GNU GPL**（blueprint、jinja2、jq、hare）：GPL 全文 +
-    源码 + 版权；不得加额外限制。
-  - **AGPLv3**（drools）：同上 + 网络条款说明；**不进 server 库**；若未来联网服务使用须向
-    网络用户提供对应源码（本期不做）。
+  - **GPL-3.0 / GPL-3.0-or-later / GNU GPL**（blueprint、jinja2、jq、hare、gas、
+    slint［按 GPL-3.0-only 口径，附 MIT grammar.js 说明］）：GPL 全文 + 源码 + 版权；
+    不得加额外限制。
+  - **AGPLv3**（drools、prolog）：同上 + 网络条款说明；**不进 server 库**；若未来联网服务
+    使用须向网络用户提供对应源码（本期不做）。
   - **LGPL-2.1-only**（vala）：LGPL 全文 + 源码；wasm 作为独立文件运行时加载可替换，
     `BUILDING.md` 写明重建/替换方法；**不进 server 库**（避免静态组合重链接义务）。
   - **EUPL-1.2**（spade）：EUPL 全文 + 对应源码（按 EUPL 提供，注明修改）。
@@ -419,14 +439,21 @@
 - `tools/check-notices` 由 warning-only 升级为发版硬门禁，并新增产物内许可覆盖检查
   （对照锁文件/metadata，缺文本或版权行即红）；产物增加数 MB 量级，经体积门记录。
 
-**D. 既有已发布资产补救**
+**D. 既有已发布资产补救（已裁决：全部执行）**
 
-- npm：旧版本 tarball 不能修改；对受影响的旧版本执行 `npm deprecate` 指向新版本/说明，
-  并在新版本发布说明披露；如能确定旧版本 pin 源，在旧 GitHub Release 补传对应
-  `...-source.tar.zst` 资产（v0.1.0/v0.1.3/v0.1.4；v0.1.5 同批补）。
-- 旧 GitHub Release：上传各 tag 对应的 grammar source 资产 + 许可文本（按 tag 当时的 pin
-  生成）作为补救；release notes 追加说明。
-- Pages：下一次部署即切换 /licenses/ 与 online 构建，旧 gh-pages 历史被 force_orphan 覆盖。
+- npm：旧版本 tarball 不能修改；**对受影响的全部 grammar 包版本**（`@bhxch/vviewer-grammars-full`
+  与 `-p1..-p6` 已发布的 `0.0.0-stage`/`0.0.0`/`0.1.0`~`0.1.5`）执行 `npm deprecate`，
+  消息指向新拆分版本与对应 GitHub Release source 资产；npm 令牌无 deprecate 权限时改由
+  用户在 npm 网页逐包操作并留记录。
+- 旧 GitHub Release：为 **v0.1.0、v0.1.1、v0.1.2、v0.1.3、v0.1.4、v0.1.5** 每个 tag 生成
+  对应 `vviewer-grammars-source-<tag>.tar.zst`（按该 tag 的 helix pin + 构建脚本 + 各
+  grammar LICENSE 全文 + SOURCE-MANIFEST）并上传到对应 Release；v0.1.1/v0.1.2 无既有
+  Release 时创建仅含 source 资产的补救 Release；release notes 追加许可与源码说明。旧
+  二进制/`grammar-wasm.tar.zst` 保持不动（不能改写）。
+- 旧 npm 源码包（`@bhxch/vviewer-*`）缺 MPL 全文：新版本补 `LICENSES/` 后随发版修复；
+  旧版本不 deprecate（非 copyleft 违规），在补救说明中记录。
+- Pages：下一次部署即切换 `/licenses/` 与 online 构建，旧 gh-pages 单提交历史被
+  force_orphan 覆盖。
 - 源码仓库：补 `MPL-2.0.txt` 与 THIRD_PARTY_NOTICES 更新，不涉及历史移除。
 
 ### 5.6 server 主体 + grammar 动态库
@@ -626,8 +653,13 @@ void vv_grammar_free(char *ptr);                  /* 释放返回字符串 */
 **体积/测量**
 
 12. 记录 online/offline 各资产实测字节（vsix、web-dist、server 主二进制、grammar 库、
-    桌面安装包、GPL 包含源码），确认 online 相对现状显著减小；离线包可接受上限写进
-    release notes。
+    桌面安装包、GPL 包含源码），确认 online 相对现状显著减小；按 §8 体积硬门限做 CI
+    断言（online vsix ≤ 50 MiB、offline vsix ≤ 500 MiB、online web-dist ≤ 40 MiB、
+    offline web-dist ≤ 500 MiB、server 主二进制 ≤ 80 MiB、grammar 库 ≤ 300 MiB、
+    offline server 包 ≤ 600 MiB、online 桌面 ≤ 150 MiB/个、offline 桌面 ≤ 600 MiB/个、
+    GPL 包含源码 ≤ 50 MiB、单产物许可目录 ≤ 10 MiB）。
+13. 补救动作有记录：受影响 npm grammar 版本 deprecate 清单与结果、v0.1.0~v0.1.5 source
+    资产上传记录、v0.1.1/v0.1.2 补救 Release 存在性。
 
 ## 7. 分阶段实施顺序（供 writing-plans 拆任务）
 
@@ -668,9 +700,18 @@ void vv_grammar_free(char *ptr);                  /* 释放返回字符串 */
    ID `bhxch.vviewer-vscode-offline`；offline server 以 `vviewer-offline-linux-x86_64.tar.zst`
    单一离线包交付；online vsix 注入 `publish-npm` 解析版本；MPL-2.0 以许可全文+固定
    commit 源码获取说明履约（修改文件附补丁）。
-7. **仍需用户/评审确认的点**：33 个「见文件」与 `pod`（Artistic-2.0）的最终归类；
-   offline 打包体积上限（尤其 desktop/foreign/offline vsix）；旧 npm 版本是否允许
-   `npm deprecate` 并在旧 Release 补传 source 资产。
+7. **遗留小项已全部裁决**（不再挂待确认）：
+   - **33 个「见文件」+ groovy + pod 归类**：见 §5.1 审计裁决——`core` 285（含 CC0/
+     Unlicense/LLVM-exception/Artistic-2.0 逐条放行）、`gpl` 10（原 7 + gas/prolog/slint）、
+     `exclude` 1（groovy）。
+   - **体积硬门限**（发版 CI 强制，超限即红并回评审改设计；实测值记入 release notes）：
+     online vsix ≤ 50 MiB；offline vsix ≤ 500 MiB；online web-dist ≤ 40 MiB；offline
+     web-dist ≤ 500 MiB；server 主二进制 ≤ 80 MiB；独立 grammar 库 ≤ 300 MiB；offline
+     server 单包 ≤ 600 MiB；online 桌面安装包 ≤ 150 MiB/个；offline 桌面安装包 ≤ 600 MiB/个；
+     GPL 可选 npm 包（含源码）≤ 50 MiB；单产物许可全文目录 ≤ 10 MiB。
+   - **旧版本补救**：见 §5.5 D——全部受影响 npm grammar 版本 `npm deprecate`（令牌不足时
+     用户网页操作留记录）；v0.1.0~v0.1.5 全部补传/创建 source 资产 Release；旧源码包
+     不 deprecate、随新版本修复；旧 Pages 由下一次部署覆盖。
 
 ## 9. 风险
 
