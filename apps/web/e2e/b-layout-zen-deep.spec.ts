@@ -494,6 +494,89 @@ test.describe('布局与 zen 补强（桌面）', () => {
     await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
     await expect(backdrop).toHaveCount(0);
   });
+
+  test('LZ-35：zen × 非浮层 viewer 内容——HTML 沙箱 iframe 在 zen 中照常渲染；代码大纲经 zen 目录入口放行、退出后右栏视图复原（P-D8）', async ({
+    page
+  }, testInfo) => {
+    testInfo.skip(
+      testInfo.project.name !== 'chromium',
+      '桌面右栏 in-flow 几何面（zen 目录入口放行 = data-zen-side flex 通道）；mobile 375px 的 zen 目录入口走右抽屉通道（LZ-23/mTOC-03 承载其几何面），本条不重复——用例级取舍，非规则豁免'
+    );
+    test.setTimeout(90_000);
+    await waitApp(page);
+
+    // ── 腿① HTML 沙箱：.html 文档的沙箱 iframe 是查看器内容（in-flow），zen 不动 ──
+    await dropFile(page, {
+      name: 'zen-sandbox.html',
+      type: 'text/html',
+      content: '<!DOCTYPE html><html><body><p id="sb">沙箱正文</p></body></html>'
+    });
+    const frame = page.locator('.vv-html-frame');
+    await expect(frame).toBeVisible({ timeout: 20_000 });
+    // 沙箱契约不因 zen 变化（偏差 #1 现状：sandbox 无 allow-same-origin 的父页可读形态）
+    expect(await frame.getAttribute('sandbox')).not.toBeNull();
+
+    await page.keyboard.press('Control+Alt+z');
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+    // zen 中 iframe 照常在场（chrome 覆盖只隐侧栏/浮钮，不动查看器内容）
+    await expect(frame).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+    await expect(frame).toBeVisible();
+
+    // ── 腿② 代码大纲：右面板 in-flow 面板（非浮层），zen 经目录入口放行 ──
+    await dropFile(page, {
+      name: 'zen-outline.py',
+      type: 'text/x-python',
+      content: [
+        'class Calculator:',
+        '    def add(self, a, b):',
+        '        return a + b',
+        '',
+        '    def run(self):',
+        '        return self.add(1, 2)',
+        '',
+        'def top_level():',
+        '    return 0',
+        '',
+        'def helper():',
+        '    return 1',
+        ''
+      ].join('\n')
+    });
+    await expect(page.locator('.vv-code-pre')).toBeVisible({ timeout: 20_000 });
+    // 大纲到货（OUT 域同信号：右栏切换器出现 = onoutline 上行链路全通）；
+    // 默认落位：有大纲 → 目录视图（outlineDefinitions 非空 → TocView 大纲分支）
+    await expect(page.locator('.vv-right-switch')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.vv-right-switch-btn', { hasText: '目录' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await expect(page.locator('.vv-outline li')).toHaveCount(5);
+
+    await page.keyboard.press('Control+Alt+z');
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+    await expect(page.locator('.vv-right')).toBeHidden(); // zen chrome 覆盖右栏
+    // zen 目录入口浮钮放行右栏（目录数据非空 → 双浮钮在场）；右面板锁目录视图
+    await page.locator('.vv-zen-toc-right').click();
+    await expect(page.locator('.vv-shell.zen[data-zen-side="right"]')).toHaveCount(1);
+    await expect(page.locator('.vv-right')).toBeVisible();
+    // 大纲在 zen 放行的右面板中照常渲染（5 行随动）；栏内切换器被 zen 规则隐藏
+    await expect(page.locator('.vv-outline')).toBeVisible();
+    await expect(page.locator('.vv-outline li')).toHaveCount(5);
+    await expect(page.locator('.vv-right-switch')).toBeHidden();
+    // Esc 只关 zen 侧（不退 zen）→ 右栏回隐；再 Esc 退 zen
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+    await expect(page.locator('.vv-shell.zen[data-zen-side="right"]')).toHaveCount(0);
+    await expect(page.locator('.vv-right')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+    // 退出复原：rightView 会话态未被 zen 派生改写（关闭侧零污染）→ 大纲视图回归
+    await expect(page.locator('.vv-right')).toBeVisible();
+    await expect(page.locator('.vv-outline')).toBeVisible();
+    await expect(page.locator('.vv-outline li')).toHaveCount(5);
+  });
 });
 
 // ---------------------------------------------------------------- 双 project
@@ -599,6 +682,55 @@ test.describe('zen 移动端补强（mobile project）', () => {
       async () => (await page.locator('.vv-side').boundingBox())?.x ?? -1,
       { timeout: 3_000 }
     ).toEqual(0);
+  });
+
+  test('mLZ-07：移动 project 天然 coarse 触屏 × zen 显式锚——data-touch 全程保持、zen 隐双浮钮、浮钮退出与 reload 持久（P-E5）', async ({
+    page
+  }, testInfo) => {
+    testInfo.skip(
+      testInfo.project.name !== 'mobile',
+      '天然 coarse 档直证面（chromium 强制 touch 档 × zen 归 TP-10，本条钉移动真机路径）'
+    );
+    // P-E5 显式锚（2026-12-23 残余收口批 Task 18）：TP-10 只在 chromium 强制 touch
+    // 档下断触屏×zen；mobile project（hasTouch 天然翻转 any-pointer:coarse）的
+    // 触屏×zen 此前仅由 mLZ-01..06 间接覆盖（无 data-touch 断言）。本条按 TP-10 的
+    // 断言面在天然 coarse 档复跑：进/退 zen 全程 data-touch='on' 保持、zen 隐双
+    // 浮钮（.vv-drawer-toggle / .vv-right-toggle）、退出后 zen 不落盘、reload 后
+    // touch 档持久。
+    await page.goto('/');
+    await expect(page.locator('.vv-tabbar')).toBeVisible();
+    // 前置探针守卫（TP-01 mobile 分支同款）：环境异常 skip 备案
+    const coarse = await page.evaluate(() => window.matchMedia('(any-pointer: coarse)').matches);
+    test.skip(!coarse, '环境异常：hasTouch 未翻转 any-pointer:coarse——备案');
+    await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+
+    // 抽屉头部「专注模式」进 zen（mLZ-01 装置；开抽屉走 drawer.ts T13b 水合竞态门）
+    await openDrawerIfNarrow(page);
+    await page.locator('.vv-drawer-zen').click();
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(1);
+
+    // zen 中：data-touch 保持 + 双浮钮被 zen chrome 覆盖隐藏（触屏档案不穿透 zen）
+    await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+    await expect(page.locator('.vv-drawer-toggle')).toBeHidden();
+    await expect(page.locator('.vv-right-toggle')).toBeHidden();
+
+    // 右下浮钮退出（移动端原生通道，mLZ-01 同款）
+    await page.locator('.vv-zen-exit').click();
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
+    await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+    expect(
+      await page.evaluate(
+        () =>
+          (JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}') as { layout?: { zen?: boolean } })
+            .layout?.zen
+      )
+    ).toBe(false);
+
+    // reload 持久：touch 档（auto 档天然 coarse）与 zen=false 双持久
+    await page.reload();
+    await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('html')).toHaveAttribute('data-touch', 'on');
+    await expect(page.locator('.vv-shell.zen')).toHaveCount(0);
   });
 });
 

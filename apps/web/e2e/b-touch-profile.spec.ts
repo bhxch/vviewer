@@ -837,3 +837,32 @@ test('TP-15：拖拽中被拖 tab 卸载失连自愈——状态机残态清后�
   await expect.poll(() => tabNames(page)).toEqual(['ttab', 'bb.txt']);
   await s.close();
 });
+
+test('TP-16：状态栏手机档让位——≤600px 档 padding-left/right 40px + 右栏浮钮触控目标 ≥40px（P-C7）', async ({
+  page
+}, testInfo) => {
+  await waitAppMounted(page);
+  await openLocalDir(page, [{ name: 'solo.txt', content: 'solo body\n' }], 'src-c7');
+  await openFileTab(page, 'solo.txt'); // 状态栏在 ViewerPane 内——须先有打开的文件
+  const statusbar = page.locator('.vv-statusbar');
+  await expect(statusbar).toBeVisible();
+
+  if (testInfo.project.name === 'mobile') {
+    // ≤600px 手机档（app.css @media 内 .vv-statusbar 规则）：两侧各让 40px——
+    // 状态栏文本不再入浮钮之下（走查 medium 缺陷面：375×667 实测左右钮各压住
+    // 行首/行尾 ~30px，让位修复后为 40px 档）
+    await expect(statusbar).toHaveCSS('padding-left', '40px');
+    await expect(statusbar).toHaveCSS('padding-right', '40px');
+    // 右栏浮钮触控目标 ≥40px（TP-04 只锚 .vv-drawer-toggle——html[data-touch='on']
+    // 升档规则同时覆盖两个浮钮，mobile 天然 coarse 即 40px 档）
+    const box = await page.locator('.vv-right-toggle').boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(40);
+    expect(box!.height).toBeGreaterThanOrEqual(40);
+  } else {
+    // 桌面基准（1280 宽，>600px 档）：基态 padding 2px 10px——证明 40px 让位由
+    // ≤600px 断点门控，而非全局改值（双档对照）
+    await expect(statusbar).toHaveCSS('padding-left', '10px');
+    await expect(statusbar).toHaveCSS('padding-right', '10px');
+  }
+});

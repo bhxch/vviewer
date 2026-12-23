@@ -1,4 +1,4 @@
-# 触屏适配档案（TP 域：三态切换 + 触屏档案常显与加大目标 + 中缝把手热区升档 + 档案×zen + 触屏真实手势）— e2e 场景（TP-01~15）
+# 触屏适配档案（TP 域：三态切换 + 触屏档案常显与加大目标 + 中缝把手热区升档 + 档案×zen + 触屏真实手势 + 手机档状态栏让位）— e2e 场景（TP-01~16）
 
 > 来源 spec B `docs/superpowers/specs/2026-11-12-touch-profile-design.md`（自动感应 + 三态设置 + 触屏档案）+ spec `docs/superpowers/specs/2026-11-20-e2e-defect-closure-and-gap-fill-design.md` §8.2（P3 组一：TP-08/09 触控目标断言）+ plan `docs/superpowers/plans/2026-11-20-e2e-defect-closure-and-gap-fill.md` Task 18 + spec `docs/superpowers/specs/2026-12-22-residuals-closure-design.md` §6.1 D9（TP-11~15 触屏真实手势，P-E4）。
 >
@@ -55,6 +55,7 @@
 | **TP-13** | chromium only；注入 ttab/aa/bb 开 2 文件 tab | CDP touch：① aa 上按住 650ms（>500ms 阈值）；② 按住中 +2px 微动；③ 松手；Esc；④ bb 上起拖即 +40px 竖移后等 650ms；⑤ bb 上 touchStart → +3px（pending 期 ≤slop）→ 等 650ms | ① 按住中既有右键菜单 `.vv-tabctx` 开启（探针实证桌面 Chromium 长按无 contextmenu 合成——菜单由 pointer 状态机开启）且含「关闭」项；② 微动不转拖（无指示）、菜单保持（互斥）；③ 松手**不重排**、**菜单不关**（松手合成 click 被抑制——不抑制则 click 落菜单首项「关闭」直接关 tab）；④ 拖动中 650ms 后**无菜单**（长按计时已清）且序不变；⑤ pending 期 slop 容忍：微动不取消计时，650ms 后**菜单照开**且无拖拽指示（评审 F1——②走 menu 态早退分支，本腿钉 `dist <= PTR_MOVE_PX` 的 pending 分支） |
 | **TP-14** | chromium only；同 TP-13 装置 | 合成 `PointerEvent` 派发（CDP 无直接 pointercancel 注入通道）：① pointerdown(id 99) → 100ms → pointercancel → 等 700ms；② pointerdown(id 98) → pointermove 到 bb 左沿 → pointercancel；③ 真实 CDP 长按 bb | ① pending 被 cancel：**菜单永不出现**（长按计时清）、序不变；② drag 态被 cancel：`.vv-tab-dragover` 1 → **0**（dragFromId/dragOver 复位）、序不变；③ 状态机未污染：真实长按照常开菜单、松手菜单保持、Esc 收净、序不变 |
 | **TP-15** | chromium only；注入 ttab/aa/bb 开 2 文件 tab | ① A 指（CDP touch）拖 aa 起拖悬到 bb 左沿（指示在场）；② 鼠标点 aa 关闭钮（click 通道不经状态机）→ aa 卸载；③ A 指移到状态栏（非 tab 面）抬起——pointerup 不落任何 `.vv-tab`；④ bb 上真实 CDP 长按 | ① 拖拽指示在场（drag 态确认）；② 序 [ttab,bb]；④ **菜单照常开启**（失连自愈：ptrDown 探测在途手势起始元素 `isConnected` 失连 → 清残态接管——无自愈则 ptrId 滞留吞掉全部后续触屏 tab 手势）、无残留指示、序不变、Esc 收净 |
+| **TP-16**（P-C7 补锚，2026-12-23 残余收口批 Task 18） | 打开文件（状态栏在 ViewerPane 内——须先有打开的 tab）；双 project 分支 | mobile：读 `.vv-statusbar` computed `padding-left/right`；读 `.vv-right-toggle` 包围盒。chromium：读同一状态栏 padding | ① mobile（375px ≤600px 档，app.css `@media (max-width:600px)` 规则）：`.vv-statusbar` `padding-left`/`padding-right` 均 **40px**——状态栏文本不再入浮钮之下（走查 medium 缺陷面：375×667 实测左右钮各压住行首/行尾 ~30px 的让位修复面）；② mobile：`.vv-right-toggle` 包围盒宽高均 **≥40**（TP-04 只锚 `.vv-drawer-toggle`——`html[data-touch='on']` 升档规则同时覆盖两个浮钮，右浮钮为其未锚兄弟）；③ chromium（1280px，>600px 档）：`.vv-statusbar` padding-left/right 均 **10px**（基态 `padding: 2px 10px`）——证明 40px 让位由 ≤600px 断点门控而非全局改值（双档对照） |
 
 ### 2.1 恒真性自查（每条断言对应的「产品改动会打红」）
 
@@ -80,6 +81,7 @@
 | TP-14 pointercancel 清理 | `ptrCancel` 不清计时 → ①700ms 后菜单出现红；不清 drag 态 → ②指示残留红、（真实滚动接管时）误提交重排；cancel 后状态变量不复位 → ③真实长按失效红 |
 | TP-13 ⑤ pending slop 容忍 | `dist <= PTR_MOVE_PX` 分支改坏（如阈值归 0、或任意 move 即清计时/转拖）→ 微动后 650ms 无菜单（⑤红）；转拖则无菜单 +（落点在 tab 上时）指示红 |
 | TP-15 失连自愈 | `ptrDown` 占用分支无失连探测（`ptrEl.isConnected` 检查缺失）→ 残态滞留吞掉后续手势 → ④菜单永不出现红；探测存在但清理不净（漏清 dragFromId/dragOver/timer）→ ④残留指示红或误动作；清理误伤正常并发（第二指在活元素上被接管）→ TP-12/13 相关腿红（回归护栏） |
+| TP-16 状态栏让位 | `@media (max-width:600px)` 的 40px 让位规则被删/改小 → mobile 的 40px 断言红；让位改成全局（无断点门）→ chromium 的 10px 基态断言红；`.vv-right-toggle` 的 `html[data-touch='on']` 升档规则被删 → mobile ≥40 断言红（32px 基态即红） |
 
 ## 3. 验收行为
 
