@@ -39,12 +39,21 @@ const CANONICAL_FILE = {
   'AGPL-3.0-only': 'AGPL-3.0-only.txt',
   'AGPL-3.0-or-later': 'AGPL-3.0-only.txt',
   AGPLv3: 'AGPL-3.0-only.txt',
-  'Apache-2.0 WITH LLVM-exception': 'Apache-2.0-WITH-LLVM-exception.txt'
+  'Apache-2.0 WITH LLVM-exception': 'Apache-2.0-WITH-LLVM-exception.txt',
+  'BSD-2-Clause': 'BSD-2-Clause.txt',
+  'BSD-3-Clause': 'BSD-3-Clause.txt',
+  Zlib: 'Zlib.txt',
+  'MIT-0': 'MIT-0.txt',
+  'PSF-2.0': 'PSF-2.0.txt',
+  'Unicode-3.0': 'Unicode-3.0.txt',
+  'Unicode-DFS-2016': 'Unicode-DFS-2016.txt',
+  'BSL-1.0': 'BSL-1.0.txt'
 };
 
-/** 非 SPDX 连接符写法归一（上游 package.json 出现过的写法） */
+/** 非 SPDX / 常见上游简写归一（duck 的 BSD → BSD-2-Clause；MIT & Apache → AND） */
 const EXPRESSION_ALIASES = {
-  'MIT & Apache-2.0': 'MIT AND Apache-2.0'
+  'MIT & Apache-2.0': 'MIT AND Apache-2.0',
+  BSD: 'BSD-2-Clause'
 };
 
 /** 包根目录下视为许可/声明原文的文件名（LICENSE/LICENSE.md/LICENSE-MIT/MIT-License.txt/COPYING/NOTICE 等） */
@@ -66,7 +75,13 @@ export const ALLOWED_RUNTIME_LICENSES = Object.freeze([
   'Unlicense',
   'Artistic-2.0',
   'Apache-2.0 WITH LLVM-exception',
-  'WTFPL'
+  'WTFPL',
+  'Zlib',
+  'MIT-0',
+  'PSF-2.0',
+  'Unicode-3.0',
+  'Unicode-DFS-2016',
+  'BSL-1.0'
 ]);
 
 const ALLOWED_LICENSE_SET = new Set(ALLOWED_RUNTIME_LICENSES);
@@ -304,13 +319,16 @@ function stripOuterParens(expr) {
   return out;
 }
 
-/** 许可表达式归一：括号剥离、连接符别名、OR/AND 大写化 */
+/** 许可表达式归一：括号剥离、斜杠双许可简写转 OR、连接符别名、OR/AND 大写化 */
 function normalizeLicenseExpr(license) {
   let s = String(license ?? '').trim();
   if (!s) return '';
   for (;;) {
     const before = s;
     s = stripOuterParens(s);
+    // cargo metadata 常见斜杠双许可简写（MIT/Apache-2.0、Apache-2.0/MIT、Unlicense/MIT）按 OR 语义；
+    // 仅当整串不含 WITH/OR/AND 等表达式连接时转换，避免误伤 `Apache-2.0 WITH LLVM-exception` 等含空格写法
+    if (s.includes('/') && !/\s(?:OR|AND|WITH)\s/i.test(s)) s = s.replace(/\s*\/\s*/g, ' OR ');
     if (Object.prototype.hasOwnProperty.call(EXPRESSION_ALIASES, s)) s = EXPRESSION_ALIASES[s];
     s = s.replace(/\s+(OR|AND)\s+/gi, (m) => m.toUpperCase());
     if (s === before) return s;

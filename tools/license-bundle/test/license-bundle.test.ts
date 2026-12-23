@@ -49,6 +49,33 @@ importers:
       gpl-real-file:
         specifier: ^1.9.0
         version: 1.9.0
+      duck-bsd:
+        specifier: ^1.10.0
+        version: 1.10.0
+      bsd3-pkg:
+        specifier: ^1.11.0
+        version: 1.11.0
+      zlib-pkg:
+        specifier: ^1.12.0
+        version: 1.12.0
+      mit0-pkg:
+        specifier: ^1.13.0
+        version: 1.13.0
+      psf-pkg:
+        specifier: ^1.14.0
+        version: 1.14.0
+      unicode3-pkg:
+        specifier: ^1.15.0
+        version: 1.15.0
+      unicode-dfs-pkg:
+        specifier: ^1.16.0
+        version: 1.16.0
+      bsl-pkg:
+        specifier: ^1.17.0
+        version: 1.17.0
+      slash-js:
+        specifier: ^1.18.0
+        version: 1.18.0
     devDependencies:
       dev-only:
         specifier: ^1.0.0
@@ -78,6 +105,15 @@ snapshots:
   gpl-no-file@1.7.0: {}
   gpl-or-mit@1.8.0: {}
   gpl-real-file@1.9.0: {}
+  duck-bsd@1.10.0: {}
+  bsd3-pkg@1.11.0: {}
+  zlib-pkg@1.12.0: {}
+  mit0-pkg@1.13.0: {}
+  psf-pkg@1.14.0: {}
+  unicode3-pkg@1.15.0: {}
+  unicode-dfs-pkg@1.16.0: {}
+  bsl-pkg@1.17.0: {}
+  slash-js@1.18.0: {}
   '@scope/child@3.0.0': {}
   dev-only@1.0.0: {}
   gamma@4.0.0: {}
@@ -116,7 +152,16 @@ beforeAll(() => {
     ['ISC.txt', 'CANONICAL ISC\n'],
     ['Apache-2.0.txt', 'CANONICAL APACHE\n'],
     ['MPL-2.0.txt', 'CANONICAL MPL\n'],
-    ['GPL-3.0-only.txt', 'CANONICAL GPL\n']
+    ['GPL-3.0-only.txt', 'CANONICAL GPL\n'],
+    ['BSD-2-Clause.txt', 'CANONICAL BSD2\n'],
+    ['BSD-3-Clause.txt', 'CANONICAL BSD3\n'],
+    ['Zlib.txt', 'CANONICAL ZLIB\n'],
+    ['MIT-0.txt', 'CANONICAL MIT0\n'],
+    ['PSF-2.0.txt', 'CANONICAL PSF\n'],
+    ['Unicode-3.0.txt', 'CANONICAL UNICODE3\n'],
+    ['Unicode-DFS-2016.txt', 'CANONICAL DFS\n'],
+    ['BSL-1.0.txt', 'CANONICAL BSL\n'],
+    ['Unlicense.txt', 'CANONICAL UNLICENSE\n']
   ];
   for (const [file, text] of canonicalFixtures) {
     writeFile(path.join(canonicalDir, file), text);
@@ -157,6 +202,17 @@ beforeAll(() => {
   writePackage(path.join(repoRoot, 'node_modules/gpl-real-file'), 'gpl-real-file', '1.9.0', 'GPL-3.0-only');
   writeFile(path.join(repoRoot, 'node_modules/gpl-real-file/LICENSE'), 'gpl license\n');
 
+  // 允许清单扩充项：缺许可文件按 canonical 回退（duck BSD 别名 / 斜杠 OR / 新 canonical 文本）
+  writePackage(path.join(repoRoot, 'node_modules/duck-bsd'), 'duck-bsd', '1.10.0', 'BSD');
+  writePackage(path.join(repoRoot, 'node_modules/bsd3-pkg'), 'bsd3-pkg', '1.11.0', 'BSD-3-Clause');
+  writePackage(path.join(repoRoot, 'node_modules/zlib-pkg'), 'zlib-pkg', '1.12.0', 'Zlib');
+  writePackage(path.join(repoRoot, 'node_modules/mit0-pkg'), 'mit0-pkg', '1.13.0', 'MIT-0');
+  writePackage(path.join(repoRoot, 'node_modules/psf-pkg'), 'psf-pkg', '1.14.0', 'PSF-2.0');
+  writePackage(path.join(repoRoot, 'node_modules/unicode3-pkg'), 'unicode3-pkg', '1.15.0', 'Unicode-3.0');
+  writePackage(path.join(repoRoot, 'node_modules/unicode-dfs-pkg'), 'unicode-dfs-pkg', '1.16.0', 'Unicode-DFS-2016');
+  writePackage(path.join(repoRoot, 'node_modules/bsl-pkg'), 'bsl-pkg', '1.17.0', 'BSL-1.0');
+  writePackage(path.join(repoRoot, 'node_modules/slash-js'), 'slash-js', '1.18.0', 'MIT/Apache-2.0');
+
   // importer 就近的 scoped 依赖：LICENSE.md
   writePackage(path.join(repoRoot, 'packages/app/node_modules/@scope/child'), '@scope/child', '3.0.0', 'Apache-2.0');
   writeFile(path.join(repoRoot, 'packages/app/node_modules/@scope/child/LICENSE.md'), 'child license\n');
@@ -177,6 +233,10 @@ beforeAll(() => {
   const unknownId = 'registry+https://github.com/rust-lang/crates.io-index#unknown-crate@0.2.2';
   const nolcId = 'registry+https://github.com/rust-lang/crates.io-index#nolc-crate@0.2.3';
   const gplId = 'registry+https://github.com/rust-lang/crates.io-index#gpl-crate@0.2.4';
+  const slashDualId = 'registry+https://github.com/rust-lang/crates.io-index#slash-dual@0.2.5';
+  const slashApacheId = 'registry+https://github.com/rust-lang/crates.io-index#slash-apache@0.2.6';
+  const slashUnlicenseId = 'registry+https://github.com/rust-lang/crates.io-index#slash-unlicense@0.2.7';
+  const unicodeAndId = 'registry+https://github.com/rust-lang/crates.io-index#unicode-and@0.2.8';
   const devId = 'registry+https://github.com/rust-lang/crates.io-index#devcrate@0.3.0';
   const serdeDir = path.join(tmpRoot, 'registry/serde-1.0.0');
   const missingDir = path.join(tmpRoot, 'registry/missing-crate-0.2.0');
@@ -184,6 +244,10 @@ beforeAll(() => {
   const unknownDir = path.join(tmpRoot, 'registry/unknown-crate-0.2.2');
   const nolcDir = path.join(tmpRoot, 'registry/nolc-crate-0.2.3');
   const gplDir = path.join(tmpRoot, 'registry/gpl-crate-0.2.4');
+  const slashDualDir = path.join(tmpRoot, 'registry/slash-dual-0.2.5');
+  const slashApacheDir = path.join(tmpRoot, 'registry/slash-apache-0.2.6');
+  const slashUnlicenseDir = path.join(tmpRoot, 'registry/slash-unlicense-0.2.7');
+  const unicodeAndDir = path.join(tmpRoot, 'registry/unicode-and-0.2.8');
   const devDir = path.join(tmpRoot, 'registry/devcrate-0.3.0');
   writeFile(path.join(serdeDir, 'Cargo.toml'), '[package]\nname = "serde"\n');
   writeFile(path.join(serdeDir, 'LICENSE-APACHE'), 'serde apache\n');
@@ -193,6 +257,10 @@ beforeAll(() => {
   writeFile(path.join(unknownDir, 'Cargo.toml'), '[package]\nname = "unknown-crate"\n');
   writeFile(path.join(nolcDir, 'Cargo.toml'), '[package]\nname = "nolc-crate"\n');
   writeFile(path.join(gplDir, 'Cargo.toml'), '[package]\nname = "gpl-crate"\n');
+  writeFile(path.join(slashDualDir, 'Cargo.toml'), '[package]\nname = "slash-dual"\n');
+  writeFile(path.join(slashApacheDir, 'Cargo.toml'), '[package]\nname = "slash-apache"\n');
+  writeFile(path.join(slashUnlicenseDir, 'Cargo.toml'), '[package]\nname = "slash-unlicense"\n');
+  writeFile(path.join(unicodeAndDir, 'Cargo.toml'), '[package]\nname = "unicode-and"\n');
   writeFile(path.join(devDir, 'Cargo.toml'), '[package]\nname = "devcrate"\n');
   writeFile(path.join(devDir, 'LICENSE'), 'dev only\n');
 
@@ -250,6 +318,34 @@ beforeAll(() => {
           manifest_path: path.join(gplDir, 'Cargo.toml')
         },
         {
+          name: 'slash-dual',
+          version: '0.2.5',
+          id: slashDualId,
+          license: 'MIT/Apache-2.0',
+          manifest_path: path.join(slashDualDir, 'Cargo.toml')
+        },
+        {
+          name: 'slash-apache',
+          version: '0.2.6',
+          id: slashApacheId,
+          license: 'Apache-2.0/MIT',
+          manifest_path: path.join(slashApacheDir, 'Cargo.toml')
+        },
+        {
+          name: 'slash-unlicense',
+          version: '0.2.7',
+          id: slashUnlicenseId,
+          license: 'Unlicense/MIT',
+          manifest_path: path.join(slashUnlicenseDir, 'Cargo.toml')
+        },
+        {
+          name: 'unicode-and',
+          version: '0.2.8',
+          id: unicodeAndId,
+          license: '(MIT OR Apache-2.0) AND Unicode-3.0',
+          manifest_path: path.join(unicodeAndDir, 'Cargo.toml')
+        },
+        {
           name: 'devcrate',
           version: '0.3.0',
           id: devId,
@@ -269,6 +365,10 @@ beforeAll(() => {
               { name: 'unknown-crate', pkg: unknownId, dep_kinds: [{ kind: null }] },
               { name: 'nolc-crate', pkg: nolcId, dep_kinds: [{ kind: null }] },
               { name: 'gpl-crate', pkg: gplId, dep_kinds: [{ kind: null }] },
+              { name: 'slash-dual', pkg: slashDualId, dep_kinds: [{ kind: null }] },
+              { name: 'slash-apache', pkg: slashApacheId, dep_kinds: [{ kind: null }] },
+              { name: 'slash-unlicense', pkg: slashUnlicenseId, dep_kinds: [{ kind: null }] },
+              { name: 'unicode-and', pkg: unicodeAndId, dep_kinds: [{ kind: null }] },
               { name: 'devcrate', pkg: devId, dep_kinds: [{ kind: 'dev' }] }
             ]
           },
@@ -278,6 +378,10 @@ beforeAll(() => {
           { id: unknownId, deps: [] },
           { id: nolcId, deps: [] },
           { id: gplId, deps: [] },
+          { id: slashDualId, deps: [] },
+          { id: slashApacheId, deps: [] },
+          { id: slashUnlicenseId, deps: [] },
+          { id: unicodeAndId, deps: [] },
           { id: devId, deps: [] }
         ]
       }
@@ -321,13 +425,24 @@ describe('ALLOWED_RUNTIME_LICENSES / isAllowedRuntimeLicense', () => {
       'Unlicense',
       'Artistic-2.0',
       'Apache-2.0 WITH LLVM-exception',
-      'WTFPL'
+      'WTFPL',
+      'Zlib',
+      'MIT-0',
+      'PSF-2.0',
+      'Unicode-3.0',
+      'Unicode-DFS-2016',
+      'BSL-1.0'
     ]);
   });
 
-  it('SPDX 表达式：OR 任一可接受分支、AND 全部分支、LicenseRef/未列出不允许', () => {
+  it('SPDX 表达式：OR 任一可接受分支、AND 全部分支、LicenseRef/未列出不允许；含扩充项/斜杠/BSD 别名', () => {
     for (const ok of [
       'MIT',
+      'ISC',
+      'BSD-2-Clause',
+      'BSD-3-Clause',
+      // duck 的 package.json 声明 BSD（实际 LICENSE 为 BSD-2-Clause）按别名归一
+      'BSD',
       'Apache-2.0 WITH LLVM-exception',
       'MPL-2.0 OR LicenseRef-PMEL',
       'MIT OR Apache-2.0',
@@ -336,7 +451,22 @@ describe('ALLOWED_RUNTIME_LICENSES / isAllowedRuntimeLicense', () => {
       'MIT AND BSD-3-Clause',
       '0BSD OR MIT OR Apache-2.0',
       // OR 任一可接受分支即可（真实仓库 jszip 为 MIT OR GPL-3.0-or-later）
-      'GPL-3.0-only OR MIT'
+      'GPL-3.0-only OR MIT',
+      // 扩充允许项与真实仓库声明形态
+      'Zlib',
+      'MIT-0',
+      'PSF-2.0',
+      'Unicode-3.0',
+      'Unicode-DFS-2016',
+      'BSL-1.0',
+      '(MIT AND Zlib)',
+      '(MIT OR Apache-2.0) AND Unicode-3.0',
+      '(MIT OR Apache-2.0) AND Unicode-DFS-2016',
+      'Apache-2.0 OR BSL-1.0',
+      // cargo metadata 斜杠双许可简写按 OR 语义
+      'MIT/Apache-2.0',
+      'Apache-2.0/MIT',
+      'Unlicense/MIT'
     ]) {
       expect(isAllowedRuntimeLicense(ok), ok).toBe(true);
     }
@@ -346,15 +476,10 @@ describe('ALLOWED_RUNTIME_LICENSES / isAllowedRuntimeLicense', () => {
       'LGPL-2.1-only',
       'EUPL-1.2',
       'GPL-3.0-only AND MIT',
+      'MIT AND GPL-3.0-only',
+      'Zlib AND GPL-3.0-only',
       'LicenseRef-PMEL',
       'LicenseRef-Custom',
-      '(MIT AND Zlib)',
-      'MIT-0',
-      'Zlib',
-      'PSF-2.0',
-      'BSD',
-      'MIT/Apache-2.0',
-      'Unlicense/MIT',
       'UNKNOWN',
       ''
     ]) {
@@ -371,15 +496,24 @@ describe('collectJsLicenseEntries', () => {
       'alpha',
       'apache-clean',
       'beta',
+      'bsd3-pkg',
+      'bsl-pkg',
       'combo-and',
       'dual-or',
+      'duck-bsd',
       'gamma',
       'gpl-no-file',
       'gpl-or-mit',
       'gpl-real-file',
+      'mit0-pkg',
       'mpl-pmel',
       'mystery-lic',
-      'no-license'
+      'no-license',
+      'psf-pkg',
+      'slash-js',
+      'unicode-dfs-pkg',
+      'unicode3-pkg',
+      'zlib-pkg'
     ]);
 
     const byName = new Map(entries.map((e) => [e.name, e]));
@@ -449,6 +583,26 @@ describe('collectJsLicenseEntries', () => {
     expect(gplReal?.declaredLicense).toBe('GPL-3.0-only');
     expect(gplReal?.licenseSource).toBe('file');
     expect(gplReal?.files.map((f) => path.basename(f))).toEqual(['LICENSE']);
+
+    // 允许清单扩充项 / BSD 别名 / 斜杠简写：缺文件按 canonical 回退
+    for (const [name, canonicalFile] of [
+      ['duck-bsd', 'BSD-2-Clause.txt'],
+      ['bsd3-pkg', 'BSD-3-Clause.txt'],
+      ['zlib-pkg', 'Zlib.txt'],
+      ['mit0-pkg', 'MIT-0.txt'],
+      ['psf-pkg', 'PSF-2.0.txt'],
+      ['unicode3-pkg', 'Unicode-3.0.txt'],
+      ['unicode-dfs-pkg', 'Unicode-DFS-2016.txt'],
+      ['bsl-pkg', 'BSL-1.0.txt'],
+      ['slash-js', 'MIT.txt']
+    ] as Array<[string, string]>) {
+      const entry = byName.get(name);
+      expect(entry?.declaredLicense, name).toBeTruthy();
+      expect(entry?.licenseSource, name).toBe('canonical');
+      expect(entry?.fallbackReason, name).toBe('license-file-missing');
+      expect(entry?.files, name).toEqual([]);
+      expect(entry?.canonicalFiles.map((f) => path.basename(f)), name).toEqual([canonicalFile]);
+    }
   });
 
   it('canonicalLicensesDir 可覆写默认 canonical 目录', () => {
@@ -468,6 +622,10 @@ describe('collectRustLicenseEntries', () => {
       'missing-crate',
       'nolc-crate',
       'serde',
+      'slash-apache',
+      'slash-dual',
+      'slash-unlicense',
+      'unicode-and',
       'unknown-crate'
     ]);
 
@@ -506,6 +664,18 @@ describe('collectRustLicenseEntries', () => {
     expect(gpl?.licenseSource).toBe('missing');
     expect(gpl?.files).toEqual([]);
     expect(gpl?.canonicalFiles).toEqual([]);
+
+    // 斜杠双许可简写按 OR 归一 → canonical 回退；Unicode AND 复合两者均可解析
+    for (const [name, canonicalFiles] of [
+      ['slash-dual', ['MIT.txt']],
+      ['slash-apache', ['Apache-2.0.txt']],
+      ['slash-unlicense', ['Unlicense.txt']],
+      ['unicode-and', ['MIT.txt', 'Unicode-3.0.txt']]
+    ] as Array<[string, string[]]>) {
+      const entry = entries.find((e) => e.name === name);
+      expect(entry?.licenseSource, name).toBe('canonical');
+      expect(entry?.canonicalFiles.map((f) => path.basename(f)), name).toEqual(canonicalFiles);
+    }
   });
 
   it('metadata 无 resolve/workspace_members 时按 packages 全集收集（fixture 最小形态）', () => {
@@ -549,6 +719,28 @@ describe('writeLicenseBundle', () => {
 
     expect(fs.readFileSync(path.join(outDir, 'rust/missing-crate/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL MIT\n');
     expect(fs.readFileSync(path.join(outDir, 'rust/apache-crate/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL APACHE\n');
+
+    // 允许清单扩充项 / BSD 别名 / 斜杠简写的 canonical 回退文件
+    for (const [rel, content] of [
+      ['js/duck-bsd/LICENSE-canonical.txt', 'CANONICAL BSD2\n'],
+      ['js/bsd3-pkg/LICENSE-canonical.txt', 'CANONICAL BSD3\n'],
+      ['js/zlib-pkg/LICENSE-canonical.txt', 'CANONICAL ZLIB\n'],
+      ['js/mit0-pkg/LICENSE-canonical.txt', 'CANONICAL MIT0\n'],
+      ['js/psf-pkg/LICENSE-canonical.txt', 'CANONICAL PSF\n'],
+      ['js/unicode3-pkg/LICENSE-canonical.txt', 'CANONICAL UNICODE3\n'],
+      ['js/unicode-dfs-pkg/LICENSE-canonical.txt', 'CANONICAL DFS\n'],
+      ['js/bsl-pkg/LICENSE-canonical.txt', 'CANONICAL BSL\n'],
+      ['js/slash-js/LICENSE-canonical.txt', 'CANONICAL MIT\n'],
+      ['rust/slash-dual/LICENSE-canonical.txt', 'CANONICAL MIT\n'],
+      ['rust/slash-apache/LICENSE-canonical.txt', 'CANONICAL APACHE\n'],
+      ['rust/slash-unlicense/LICENSE-canonical.txt', 'CANONICAL UNLICENSE\n']
+    ] as Array<[string, string]>) {
+      expect(fs.readFileSync(path.join(outDir, rel), 'utf8'), rel).toBe(content);
+    }
+    const unicodeAnd = fs.readFileSync(path.join(outDir, 'rust/unicode-and/LICENSE-canonical.txt'), 'utf8');
+    expect(unicodeAnd).toContain('CANONICAL MIT');
+    expect(unicodeAnd).toContain('='.repeat(72));
+    expect(unicodeAnd).toContain('CANONICAL UNICODE3');
 
     // extras 合并与旧残留清理
     expect(fs.readFileSync(path.join(outDir, 'grammar/clojure/LICENSE'), 'utf8')).toBe('grammar license\n');

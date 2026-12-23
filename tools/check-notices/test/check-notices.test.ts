@@ -187,13 +187,21 @@ importers:
       dual-pkg:
         specifier: ^1.0.0
         version: 1.0.0
+      zlib-pkg:
+        specifier: ^1.0.0
+        version: 1.0.0
+      slash-pkg:
+        specifier: ^1.0.0
+        version: 1.0.0
 
 packages: {}
 `
     );
     for (const [name, license] of [
       ['gpl-pkg', 'GPL-3.0-only'],
-      ['dual-pkg', 'MPL-2.0 OR LicenseRef-PMEL']
+      ['dual-pkg', 'MPL-2.0 OR LicenseRef-PMEL'],
+      ['zlib-pkg', '(MIT AND Zlib)'],
+      ['slash-pkg', 'MIT/Apache-2.0']
     ] as Array<[string, string]>) {
       writeFile(path.join(policyRoot, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '1.0.0', license }));
       writeFile(path.join(policyRoot, 'node_modules', name, 'LICENSE'), `${name} license\n`);
@@ -201,7 +209,7 @@ packages: {}
     const policyNotices = path.join(tmpRoot, 'notices-policy.md');
     writeFile(
       policyNotices,
-      '# Third-Party Notices\n\n| 组件 | 许可 | 用途 |\n| --- | --- | --- |\n| gpl-pkg | GPL-3.0-only | test |\n| dual-pkg | MPL-2.0 OR LicenseRef-PMEL | test |\n'
+      '# Third-Party Notices\n\n| 组件 | 许可 | 用途 |\n| --- | --- | --- |\n| gpl-pkg | GPL-3.0-only | test |\n| dual-pkg | MPL-2.0 OR LicenseRef-PMEL | test |\n| zlib-pkg | (MIT AND Zlib) | test |\n| slash-pkg | MIT/Apache-2.0 | test |\n'
     );
 
     const strict = quietly(() => main({ strict: true, lock: policyLock, notices: policyNotices, repoRoot: policyRoot }));
