@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
+import { connectForm, startStreamFakeServer } from './b-stream-resilience-helpers';
 
 /**
  * fix-pwa E2E 护栏（2026-10-08 缺陷修复批次：BUG-15 / BUG-06 / BUG-16）。
@@ -23,6 +25,14 @@ import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
  * 5. PWA-11：SW 接管后离线深链导航仍出应用壳（NavigationRoute precache
  *    index.html 兜底）+ 遍历全部 cache 的 keys() 断言无 /api/* 条目（正扫防空：
  *    缓存条目总数非空）。
+ * 6. PWA-12：precache 运行期完整性 + 20MiB 预算（逐条 cache.match 取字节）。
+ * 7. PWA-13（2026-12-23 残余收口批 Task 18，P-A8）：context.setOffline 真离线失败面
+ *    与本地数据组合——① 离线展开未加载目录：一次性状态栏提示（tree.node.loadFailed，
+ *    BUG-24 修复面）+ 节点错误徽标常驻留痕 + aria-expanded 回滚；② 离线打开文件：
+ *    有码错误卡（errors.card.title「无法预览此文件」）；③ 离线 reload 后 IDB 字体
+ *    FontFace 恢复 + 导入主题（themes store）与设置（localStorage）注入生效——
+ *    离线字体/主题组合面。远端面用 b-stream-resilience-helpers 的假服务器（共享
+ *    helper，非 spec 互导）；/api 不经任何 SW 路由（PWA-11 同口径），离线即 fetch 失败。
  */
 
 /**
@@ -345,4 +355,164 @@ test('PWA-12：precache 运行期完整性与 20MiB 预算（零缺失 / index.h
   expect(scan.total, 'precache 总字节非空').toBeGreaterThan(0);
   expect(scan.total, 'precache 总量 ≤ 20MiB').toBeLessThanOrEqual(20 * 1024 * 1024);
   expect(scan.indexCount, 'index.html 恰 1 条').toBe(1);
+});
+
+test('PWA-13：离线失败面与字体/主题组合——setOffline 树展开提示/文件打开错误卡 + 离线 reload 恢复（P-A8）', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  const enc = new TextEncoder();
+  const fake = await startStreamFakeServer({
+    'sub/note.txt': enc.encode('hello vviewer\n'),
+    'other/gap.bin': new Uint8Array(16)
+  });
+  const setiPath = new URL(
+    '../../../packages/vviewer-highlight/assets/vscode-icons/seti/seti.woff',
+    import.meta.url
+  );
+  const setiB64 = readFileSync(setiPath).toString('base64');
+  const faceStates = (family: string): Promise<string[]> =>
+    page.evaluate(
+      (f) => [...document.fonts].filter((face) => face.family === f).map((face) => face.status),
+      family
+    );
+  try {
+    await page.goto('/');
+    await waitSwActivated(page);
+
+    // ── 在线基线：连接假服务器 + 展开 sub/（子节点已加载）+ 打开 note.txt（状态栏在场）──
+    await connectForm(page, fake.base);
+    await expect(page.locator('.vv-tab', { hasText: fake.host })).toBeVisible({ timeout: 20_000 });
+    // 移动端抽屉纪律：抽屉开着时 .vv-drawer-toggle 被抽屉本体盖住（点击永不落地——
+    // 首轮 mobile 门禁实证 180s 挂死），不可走「点浮钮收抽屉」；收起依赖 BUG-61 的
+    // 「打开文件自动收抽屉」。故展开 sub 后直接点 note.txt（自动收抽屉），不手动关。
+    await openDrawerIfNarrow(page);
+    await page.locator('.vv-tree-row', { hasText: 'sub' }).first().click();
+    await expect(page.locator('.vv-tree-row', { hasText: 'note.txt' })).toBeVisible({ timeout: 15_000 });
+    await page.locator('.vv-tree-row', { hasText: 'note.txt' }).click();
+    await expect(page.locator('.vv-tab.active', { hasText: 'note.txt' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.vv-statusbar')).toBeVisible();
+    // other/ 保持折叠未加载（children === null——离线展开才走 listChildren 失败分支）
+
+    // ── 播种离线字体/主题组合：IDB fonts + themes 记录 + localStorage 设置 ──
+    await page.evaluate(async ({ b64 }) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const cur = JSON.parse(localStorage.getItem('vviewer:settings') ?? '{}') as Record<string, unknown>;
+      localStorage.setItem(
+        'vviewer:settings',
+        JSON.stringify({
+          ...cur,
+          themeMode: 'light',
+          appearanceLight: 'imported:sw-pwa13',
+          appearanceDark: 'imported:sw-pwa13',
+          fonts: { ...((cur.fonts as object) ?? {}), codeSize: 16 }
+        })
+      );
+      const open = indexedDB.open('vviewer');
+      open.onupgradeneeded = () => {
+        const d = open.result;
+        for (const st of ['kv', 'themes', 'fonts', 'mounts', 'iconThemes']) {
+          if (!d.objectStoreNames.contains(st)) d.createObjectStore(st);
+        }
+      };
+      const db: IDBDatabase = await new Promise((resolve, reject) => {
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(['fonts', 'themes'], 'readwrite');
+          tx.objectStore('fonts').put(
+            {
+              id: 'font:sw-pwa13',
+              name: 'SwOfflineFont',
+              family: 'SwOfflineFont',
+              kind: 'url',
+              data: bytes.buffer,
+              size: bytes.byteLength,
+              enabled: true,
+              addedAt: Date.now()
+            },
+            'font:sw-pwa13'
+          );
+          tx.objectStore('themes').put(
+            {
+              id: 'imported:sw-pwa13',
+              name: 'SwOfflineTheme',
+              kind: 'light',
+              colors: { 'editor.background': '#1357ff' },
+              tokenColors: [],
+              source: 'json',
+              addedAt: Date.now()
+            },
+            'imported:sw-pwa13'
+          );
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } finally {
+        db.close();
+      }
+    }, { b64: setiB64 });
+
+    // ── 真离线（context.setOffline）失败面 ──
+    await page.context().setOffline(true);
+    try {
+      // ① 离线展开未加载目录：一次性状态栏提示（BUG-24 修复面）+ 常驻徽标 + 展开回滚
+      await openDrawerIfNarrow(page); // 移动端抽屉开着时不可点浮钮收起——本域全程依 BUG-61 自动收抽屉
+      const gapRow = page.locator('.vv-tree-row', { hasText: 'gap.bin' });
+      await expect(gapRow).toHaveCount(0); // 未加载前子行不在场（负前提）
+      await page.locator('.vv-tree-row', { hasText: 'other' }).first().click();
+      await expect(page.locator('.vv-statusbar')).toContainText('目录 other 加载失败', { timeout: 10_000 });
+      await expect(gapRow).toHaveCount(0); // 失败后子行仍不在场
+      // 失败回滚 + 常驻留痕徽标：aria-expanded 在行钮外层的 li[role=treeitem] 上
+      // （TSE-07 同款 closest('li') 读法）；徽标是行钮在 li 内的兄弟节点
+      const otherRow = page.locator('.vv-tree-row', { hasText: 'other' }).first();
+      await expect
+        .poll(() => otherRow.evaluate((el) => el.closest('li')?.getAttribute('aria-expanded') ?? ''), {
+          timeout: 10_000,
+          message: '等待失败回滚（aria-expanded=false）'
+        })
+        .toBe('false');
+      await expect(page.locator('.vv-tree-node-badge')).toBeVisible(); // 常驻留痕徽标
+      await expect(page.locator('.vv-tree-node-badge')).toHaveAttribute('aria-expanded', 'false');
+
+      // ② 离线打开文件：有码错误卡（「无法预览此文件」标题 + Failed to fetch 消息）
+      await page.locator('.vv-tree-row', { hasText: 'note.txt' }).click();
+      await expect(
+        page.locator('.vv-error-card', { hasText: '无法预览此文件' }).first()
+      ).toBeVisible({ timeout: 15_000 });
+
+      // ③ 离线 reload：SW NavigationRoute 兜底出壳（BUG-15 面）+ 离线字体/主题恢复
+      try {
+        await page.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
+      } catch {
+        // boot 期远端重连探测（3s 超时）等在途活动可致 reload 判定抖动——壳判定交给下方断言
+      }
+      await expect(page.locator('.vv-tabbar')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#main-frame-error')).toHaveCount(0);
+      // 字体：IDB fonts 记录 → 启动恢复链注册 FontFace（离线无网络仍 loaded）
+      await expect
+        .poll(() => faceStates('SwOfflineFont'), { timeout: 20_000, message: '离线应恢复 SwOfflineFont FontFace' })
+        .toContain('loaded');
+      // 设置：fonts.codeSize 16 → style#vv-font CSS 变量注入
+      await expect
+        .poll(
+          () => page.evaluate(() => document.getElementById('vv-font')?.textContent ?? ''),
+          { timeout: 20_000 }
+        )
+        .toContain('--vv-code-font-size: 16px');
+      // 主题：appearance='imported:sw-pwa13' → themes store 解析 → style#vv-code-theme 注入
+      await expect
+        .poll(
+          () => page.evaluate(() => document.getElementById('vv-code-theme')?.textContent ?? ''),
+          { timeout: 20_000 }
+        )
+        .toContain('#1357ff');
+    } finally {
+      await page.context().setOffline(false);
+    }
+  } finally {
+    await fake.close();
+  }
 });

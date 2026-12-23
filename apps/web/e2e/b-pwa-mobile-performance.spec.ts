@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, type CDPSession, type Page } from '@playwright/test';
+import { test, expect, type CDPSession, type Locator, type Page } from '@playwright/test';
 import { closeDrawerIfOpened, openDrawerIfNarrow } from './drawer';
 
 /**
@@ -382,4 +382,106 @@ test('PWA-09：mp4/wav 打开到起播就绪（预算 <1s，宽松上限 <5s 并
   const wavMs = await openAndMeasure('tone.wav', 'audio.vv-av');
   console.log(`[perf] wav 打开到起播就绪: ${wavMs}ms（预算 <1000ms）`);
   expect(wavMs, 'wav 起播就绪宽松上限（防抖动）').toBeLessThan(5000);
+});
+
+test('PWA-14：移动 markdown/PDF/Office 首帧与堆预算——保守确定性采样（P-F5）', async ({
+  page
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', '域场景为移动视口首帧/堆预算（mobile project）');
+  test.setTimeout(180_000);
+  // P-F5（2026-12-23 残余收口批 Task 18）：PWA-05/08/09 之外的三类载体的移动端首帧
+  // 与堆预算。预算口径与域文档一致：**保守宽松上限**（确定性单轮采样，paint probe
+  // 同 PWA-08：MutationObserver 首现 → 双 rAF）——防 headless 容器抖动，同时仍能
+  // 打红「渲染器挂死/30s 超时/异常退化」（数量级判别，不作毫秒级性能门）。堆预算走
+  // performance.memory.usedJSHeapSize（Chromium 专有，双 project 均 chromium）——
+  // 绝对上限判「内存失控」（泄漏到数百 MB 级），非精确计量。
+  // 夹具：markdown 页内构造（约 800KB 纯文本段落，同 PWA-08 3MB 文本对照的同类形）、
+  // samples/m4/sample.pdf（620B 真件）、samples/m4/sample.docx（1.8KB 真件，经
+  // rendererDefaults 拨回 core docx 渲染器——mammoth 通道，m4.spec 同款）。
+  const docxB64 = readFileSync(fileURLToPath(new URL('../../../samples/m4/sample.docx', import.meta.url))).toString('base64');
+  const pdfB64 = readFileSync(fileURLToPath(new URL('../../../samples/m4/sample.pdf', import.meta.url))).toString('base64');
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'vviewer:settings',
+      JSON.stringify({ rendererDefaults: { docx: 'docx', pptx: 'pptx', xlsx: 'xlsx' } })
+    );
+  });
+  await page.goto('/');
+  await page.waitForFunction(
+    () => typeof (window as unknown as { __vvOpenDirImpl?: unknown }).__vvOpenDirImpl === 'function'
+  );
+  await page.evaluate(
+    ({ docx, pdf }) => {
+      const mdBody = Array.from({ length: 12000 }, (_, i) => `第 ${i + 1} 段。移动端首帧采样文本，内容用于撑起滚动高度。`).join('\n\n');
+      const mk = (content: BlobPart, name: string, type: string): File => {
+        const f = new File([content], name, { type });
+        Object.defineProperty(f, 'webkitRelativePath', { value: `bpwa14/${name}` });
+        return f;
+      };
+      const files = [
+        mk(mdBody, 'perf14.md', 'text/markdown'),
+        mk(Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0)), 'perf14.pdf', 'application/pdf'),
+        mk(Uint8Array.from(atob(docx), (c) => c.charCodeAt(0)), 'perf14.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+      ];
+      return (window as unknown as { __vvOpenDirImpl: (f: File[]) => void }).__vvOpenDirImpl(files);
+    },
+    { docx: docxB64, pdf: pdfB64 }
+  );
+
+  const heapUsed = (): Promise<number> =>
+    page.evaluate(() => {
+      const mem = (performance as unknown as { memory?: { usedJSHeapSize?: number } }).memory;
+      return mem?.usedJSHeapSize ?? 0;
+    });
+
+  /** 打开 + 首帧测量（installPaintProbe 须先于点击安装）：返回 {ms, heap} */
+  const openAndMeasure = async (
+    name: string,
+    selector: string,
+    visibleProbe: Locator
+  ): Promise<{ ms: number; heap: number }> => {
+    await installPaintProbe(page, selector);
+    const drawer = await openDrawerIfNarrow(page);
+    await page.locator('.vv-tree-row', { hasText: name }).click();
+    await closeDrawerIfOpened(page, drawer);
+    // 正断言先行：渲染面真实挂载（预算断言只对「已渲染完成」的耗时生效，不对恒空面）
+    await expect(visibleProbe).toBeVisible({ timeout: 30_000 });
+    const ms = await readProbe(page);
+    return { ms, heap: await heapUsed() };
+  };
+
+  // ① markdown（800KB 级文本）：宽松上限 5000ms（同 PWA-08 文本对照档）
+  const md = await openAndMeasure(
+    'perf14.md',
+    '.vv-markdown',
+    page.locator('.vv-markdown').first()
+  );
+  console.log(`[perf] 移动 markdown 首帧: ${Math.round(md.ms)}ms（宽松上限 5000ms），heap=${Math.round(md.heap / 1024 / 1024)}MB`);
+  expect(md.ms, 'markdown 首帧宽松上限（防抖动；挂死/30s 超时即红）').toBeLessThan(5000);
+
+  // ② PDF（620B 真件，pdfjs 全链）：宽松上限 8000ms
+  const pdf = await openAndMeasure(
+    'perf14.pdf',
+    '.vv-pdf canvas',
+    page.locator('.vv-pdf-page').first()
+  );
+  console.log(`[perf] 移动 PDF 首帧: ${Math.round(pdf.ms)}ms（宽松上限 8000ms），heap=${Math.round(pdf.heap / 1024 / 1024)}MB`);
+  expect(pdf.ms, 'PDF 首帧宽松上限（防抖动；pdfjs 挂死即红）').toBeLessThan(8000);
+
+  // ③ Office docx（core mammoth 通道）：宽松上限 8000ms
+  const docx = await openAndMeasure(
+    'perf14.docx',
+    '.vv-docx p',
+    page.locator('.vv-docx').first()
+  );
+  console.log(`[perf] 移动 docx 首帧: ${Math.round(docx.ms)}ms（宽松上限 8000ms），heap=${Math.round(docx.heap / 1024 / 1024)}MB`);
+  expect(docx.ms, 'docx 首帧宽松上限（防抖动；mammoth 挂死即红）').toBeLessThan(8000);
+
+  // ④ 堆预算（保守绝对上限）：三件全部打开后的常驻堆不得失控（泄漏/双实例堆积
+  //    到数百 MB 级即红）。采样为绝对值快照（非增量）——GC 时机抖动由上限裕量吸收。
+  const heapMax = Math.max(md.heap, pdf.heap, docx.heap);
+  console.log(`[perf] 移动三件套堆峰值: ${Math.round(heapMax / 1024 / 1024)}MB（上限 300MB）`);
+  expect(heapMax, '堆预算保守上限（memory API 缺席时读数 0 恒过，不虚报）').toBeLessThan(
+    300 * 1024 * 1024
+  );
 });

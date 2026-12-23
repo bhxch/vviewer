@@ -21,7 +21,7 @@
 
 ## 2. 场景清单表
 
-编号沿用报告测试点编号（PWA-01~09，见报告 §8.10 附录）。本域报告所有材料均落在这 9 个测试点内；**2026-12-21 真实资源补强批续编 PWA-10~12**（运行期 manifest/离线深链/precache 完整性，见 §2.1）。
+编号沿用报告测试点编号（PWA-01~09，见报告 §8.10 附录）。本域报告所有材料均落在这 9 个测试点内；**2026-12-21 真实资源补强批续编 PWA-10~12**（运行期 manifest/离线深链/precache 完整性）；**2026-12-23 残余收口批（Task 18）续编 PWA-13~14**（真离线失败面与字体/主题组合、移动三格式首帧与堆预算），见 §2.1 与 §5（P-F3 惯性登记）。
 
 | 编号 | 前置条件 | 步骤 | 期望 | 关联缺陷 |
 | --- | --- | --- | --- | --- |
@@ -44,6 +44,8 @@
 | PWA-10 | `page.goto('/')` 等 `.vv-tabbar` 可见；读 `link[rel=manifest]` 的解析后 href（同源）；`page.request.get(href)` 取 JSON；遍历 `manifest.icons` 逐图标 `page.request.get` 取字节；读 `meta[name=theme-color]` | ① manifest：`display === 'standalone'`、`start_url`/`scope` 非空；icons ≥ 4 且含 `purpose` 带 `maskable` 条目；② 逐图标 200 + 字节非空 + PNG 魔数 `89 50 4e 47`；③ `meta[name=theme-color]` 恰 2 条：light `#ffffff` / dark `#0d1117`（media 按 `prefers-color-scheme` 分档） |
 | PWA-11 | `page.goto('/')` → `waitSwActivated`（SW activated + controlled + precache 填充）→ `setOffline(true)` → `page.goto('/deep/link/path?x=1')`；遍历全部 cache 的 `keys()` 统计 pathname | ① 离线深链仍出应用壳：`.vv-tabbar` 可见、URL 保留 `/deep/link/path?x=1`、无 `#main-frame-error`、应用脚本已启动（`__vvOpenDirImpl` 存在）；② 遍历全缓存（正扫防空：cache 数 >0、条目总数 >10）中 pathname 以 `/api/` 开头条目为零；finally 恢复在线。产品修复：深链原落 SvelteKit 404 → `hooks.ts` `reroute` 改写非根路径为内部路由 `resolve('/')`（base 感知，`9d60182f` + `faef7430`） |
 | PWA-12 | `page.goto('/')` → `waitSwActivated` → 打开 `workbox-precache-*` 缓存，遍历全部条目 `cache.match` 取 `blob.size` | ① 缓存名前缀 `workbox-precache-`；② 条目数 > 10；③ `missing`（取不到的条目）为空（逐条完整性）；④ 总字节 > 0 且 ≤ 20 MiB（与 `scripts/check-pwa-build.mjs` 20MiB 预算同口径）；⑤ `index.html`（pathname `/` 或 endsWith `/index.html`）恰 1 条 |
+| PWA-13（P-A8 补锚，2026-12-23 残余收口批 Task 18） | `waitSwActivated`（SW 接管）→ `connectForm` 连假服务器（`b-stream-resilience-helpers`，跨域 /api 不经 SW 路由——PWA-11 同口径，离线即 fetch 失败）；在线展开 `sub/`（子节点已加载）+ 打开 note.txt（状态栏在场），`other/` 保持折叠未加载；播种 IDB `fonts`（seti.woff→SwOfflineFont）与 `themes`（`imported:sw-pwa13`，`editor.background #1357ff`）+ localStorage 设置（`fonts.codeSize 16` / `appearance*=imported:sw-pwa13` / `themeMode light`）；`setOffline(true)` | ① 离线展开未加载目录 `other/`：状态栏一次性提示「目录 other 加载失败」（`tree.node.loadFailed`，BUG-24 修复面）+ 节点错误徽标 `.vv-tree-node-badge` 在场（常驻留痕）+ treeitem `aria-expanded` 回滚 false + 子行零在场；② 离线打开 note.txt：有码错误卡「无法预览此文件」（`errors.card.title`）；③ 离线 reload：SW NavigationRoute 兜底出壳（BUG-15 面，`.vv-tabbar` 可见 + 无 `#main-frame-error`）+ 离线字体恢复（`document.fonts` SwOfflineFont loaded）+ 设置注入（`style#vv-font` 含 16px）+ 主题恢复（`style#vv-code-theme` 含 `#1357ff`）——离线字体/主题组合面；finally `setOffline(false)` | BUG-24（离线树展开静默失败已修）+ P-A8（离线失败提示 + 字体/主题组合 partial 收口） |
+| PWA-14（P-F5 补锚，2026-12-23 残余收口批 Task 18；mobile project 专属） | 375×667 移动视口；`rendererDefaults docx:'docx'` 拨 core mammoth 通道（m4 同款）；`__vvOpenDirImpl` 注入三件：`perf14.md`（12000 段 ≈ 800KB 文本）、`perf14.pdf`（samples/m4/sample.pdf 620B 真件）、`perf14.docx`（samples/m4/sample.docx 1.8KB 真件）；paint probe 同 PWA-08 口径（MutationObserver 首现 → 双 rAF） | 逐件树行打开并测首帧；每件打开后采样 `performance.memory.usedJSHeapSize` | ① 正断言先行：`.vv-markdown` / `.vv-pdf-page` / `.vv-docx` 各自真实挂载可见；② 首帧宽松上限（**确定性单轮采样，量级判别非毫秒门**——打红渲染器挂死/30s 超时/异常退化，防 headless 抖动）：markdown < 5000ms、PDF < 8000ms、docx < 8000ms（首轮实测 908/483/408ms，裕量 ≥5×）；③ 堆预算保守绝对上限：三件全开 `usedJSHeapSize` 峰值 < 300MB（首轮实测 20MB；memory API 缺席时读数 0 恒过并在用例注内声明，不虚报） | P-F5（移动 md/PDF/Office 首帧与 heap 预算 partial 收口） |
 
 ## 3. 关联缺陷的验收行为
 
@@ -131,3 +133,15 @@
 4. **BUG-26 为 unconfirmed 且复核判不成立**：回归执行时按第 3 节「现状正确行为保护」口径处理（多轮采样、区分慢滑/快滑阈值），不得按报告原「无惯性」结论单次采样判定。
 5. **BUG-06 根因侧的边界**：manifest 34 项 abi 全 null 与本地引擎零请求的因果关系仅为相关性记录，未定位（报告 §7.1 未覆盖项 8）；远程 tree-sitter 语言矩阵仅抽样少数语言。
 6. **交叉验证口径**：仓库 Playwright 套件 m7/mobile 项目结论（§6）与本域黑盒 pass 项互相印证，但不覆盖黑盒缺陷面（离线 reload、本地 wasm 主路径失效等）；引用时与黑盒结果互补而非替代。
+
+## 5. 残余登记（2026-12-23 残余收口批 Task 18）
+
+### 5.1 P-F3（触摸虚拟滚动 1:1 + 快滑惯性）——登记维持 partial
+
+**已锚面**：PWA-06 的 **1:1 跟手硬门**已在 `b-pwa-mobile-performance.spec.ts` 落地（慢滑 300px 1:1 位移 + 虚拟渲染常驻行数受控 + 行号随动，`t-pwa PWA-06/2` fixme 同域）。
+
+**登记理由（为何惯性不做正式断言）**：快滑（fling）惯性续滚依赖浏览器合成器把 touchend 后的剩余动量交给滚动容器，其行为受**手势速度采样、合成器帧调度与虚拟滚动容器的滚动接管时机**三重时序影响——本轮域内实测（PWA-06 用例内 3 轮虚拟容器 + markdown 原生容器 + 非虚拟代码容器对照）显示：虚拟滚动路径惯性读数不稳定（0 ~ 数百 px 逐轮漂移），原生容器对照同样 0~1263px 不稳定（详见 PWA-06 用例注释与 `[perf]` 实测记录）。域文档 §3 BUG-26 的复核结论（5 次中 4 次有惯性、1/5 偶发无）与本 harness 实测互相印证：**惯性的有无是时序敏感面，单轮确定性断言必然 flaky**。按 spec §6.2 口径（时序敏感 → 保留 partial、理由在案），惯性面维持实测记录 + 人工复核，不设硬门。
+
+**触发条件**：若浏览器提供确定性 fling 注入通道（如 CDP 合成动量 API）或虚拟滚动容器改用显式惯性模拟（产品侧接管 touchend 动量计算），可把「touchend 后续滚 ≥ N px」钉成硬门并翻 covered。
+
+**关联登记**：P-B6（`purgeOnQuotaError` 的 QuotaExceeded 捕获路径——SW 作用域内缝，e2e 不可诚实触达）登记见 `docs/e2e/sw-runtime-cache.md` §4.4。
