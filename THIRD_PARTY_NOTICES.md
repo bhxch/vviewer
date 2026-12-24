@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-本仓库运行时分发的第三方依赖及其许可。本项目的第三方引入约束（许可政策允许清单，与 `tools/license-bundle/license-bundle.mjs` 的 `ALLOWED_RUNTIME_LICENSES` 同源）：仅接受 MIT、ISC、BSD-2-Clause、BSD-3-Clause、Apache-2.0、MPL-2.0、0BSD、CC0-1.0、Unlicense、Artistic-2.0、Apache-2.0 WITH LLVM-exception、WTFPL、Zlib、MIT-0、PSF-2.0、Unicode-3.0、Unicode-DFS-2016、BSL-1.0；SPDX 表达式中 `OR` 任一可接受分支即可（如双许可取其中之一）、`AND` 全部分支均须在清单内，`LicenseRef-*` 或清单外许可不允许（除非已由 `OR` 的其他允许分支覆盖）。上游常见简写按别名归一：`BSD`（duck 声明，实际 LICENSE 为 BSD-2-Clause）→ `BSD-2-Clause`；cargo metadata 斜杠双许可简写 `MIT/Apache-2.0`、`Apache-2.0/MIT`、`Unlicense/MIT` → 按 `OR` 语义（任一允许分支即可）。MPL-2.0 组件以文件级 Copyleft 为边界：仅在分发的源文件上保留声明并标注修改（见 `packages/vviewer-highlight/assets/LICENSE-README.md` 与 `packages/vviewer-highlight/assets/MPL-2.0.txt`），不传染仓库其余代码。
+本仓库运行时分发的第三方依赖及其许可。本项目的第三方引入约束（许可政策允许清单，与 `tools/license-bundle/license-bundle.mjs` 的 `ALLOWED_RUNTIME_LICENSES` 同源）：仅接受 MIT、ISC、BSD-2-Clause、BSD-3-Clause、Apache-2.0、MPL-2.0、CC0-1.0、Unlicense、Artistic-2.0、Apache-2.0 WITH LLVM-exception、Zlib、MIT-0、PSF-2.0、Unicode-3.0、Unicode-DFS-2016、BSL-1.0；SPDX 表达式中 `OR` 任一可接受分支即可（如双许可取其中之一）、`AND` 全部分支均须在清单内，`LicenseRef-*` 或清单外许可不允许（除非已由 `OR` 的其他允许分支覆盖）。上游常见简写按别名归一：`BSD`（duck 声明，实际 LICENSE 为 BSD-2-Clause）→ `BSD-2-Clause`；cargo metadata 斜杠双许可简写 `MIT/Apache-2.0`、`Apache-2.0/MIT`、`Unlicense/MIT` → 按 `OR` 语义（任一允许分支即可）。MPL-2.0 组件以文件级 Copyleft 为边界：仅在分发的源文件上保留声明并标注修改（见 `packages/vviewer-highlight/assets/LICENSE-README.md` 与 `packages/vviewer-highlight/assets/MPL-2.0.txt`），不传染仓库其余代码。
 
 | 组件 | 许可 | 用途 | 引入里程碑 |
 | --- | --- | --- | --- |

@@ -23,8 +23,6 @@ const CANONICAL_FILE = {
   MIT: 'MIT.txt',
   ISC: 'ISC.txt',
   'Apache-2.0': 'Apache-2.0.txt',
-  '0BSD': '0BSD.txt',
-  WTFPL: 'WTFPL.txt',
   'MPL-2.0': 'MPL-2.0.txt',
   'CC0-1.0': 'CC0-1.0.txt',
   Unlicense: 'Unlicense.txt',
@@ -70,12 +68,10 @@ export const ALLOWED_RUNTIME_LICENSES = Object.freeze([
   'BSD-3-Clause',
   'Apache-2.0',
   'MPL-2.0',
-  '0BSD',
   'CC0-1.0',
   'Unlicense',
   'Artistic-2.0',
   'Apache-2.0 WITH LLVM-exception',
-  'WTFPL',
   'Zlib',
   'MIT-0',
   'PSF-2.0',
@@ -386,10 +382,11 @@ export function isAllowedRuntimeLicense(license) {
 /**
  * 解析声明许可为 canonical 全文：
  * - 精确匹配 SPDX/别名映射 → 对应 canonical 文件；
- * - OR：取首个可解析的分支（如 `MPL-2.0 OR LicenseRef-PMEL`→MPL-2.0、`MIT OR Apache-2.0`→MIT）；
+ * - OR：优先选择允许清单内首个可解析分支（如 `GPL-3.0-only OR MIT` 选 MIT；
+ *   `MPL-2.0 OR LicenseRef-PMEL`→MPL-2.0、`MIT OR Apache-2.0`→MIT），无允许分支时回落首个可解析分支；
  * - AND：所有分支都必须可解析并拼接全文（沿用 gen-licenses 复合解析能力）；
  * - 其余（含未知 LicenseRef、缺失/无 canonical 文件）返回 null。
- * licenses 记录实际选中的许可标识（供政策门校验 canonical 生效分支，如 GPL-3.0-only OR MIT 取首个 GPL 需拒绝）。
+ * licenses 记录实际选中的许可标识（供政策门校验 canonical 生效分支）。
  * @param {string} declaredLicense
  * @param {string} canonicalDir
  * @returns {{ files: string[], texts: string[], licenses: string[] } | null}
@@ -408,11 +405,16 @@ function resolveCanonicalLicense(declaredLicense, canonicalDir) {
 
   const orParts = splitTopLevel(normalized, 'OR');
   if (orParts.length > 1) {
+    /** @type {{ files: string[], texts: string[], licenses: string[] } | undefined} */
+    let firstResolvable;
     for (const part of orParts) {
       const sub = resolveCanonicalLicense(part, canonicalDir);
-      if (sub) return sub; // 首个可解析许可
+      if (!sub) continue;
+      // OR 语义：优先允许清单内分支；允许分支优先于首个（可能被禁止的）可解析分支
+      if (sub.licenses.every((lic) => isAllowedRuntimeLicense(lic))) return sub;
+      if (!firstResolvable) firstResolvable = sub;
     }
-    return null;
+    return firstResolvable ?? null;
   }
 
   const andParts = splitTopLevel(normalized, 'AND');
@@ -695,7 +697,7 @@ function prepareEntry(entry, kind, canonicalDir) {
 
   const spec = resolveCanonicalLicense(declaredLicense, canonicalDir);
   if (!spec) return failed('license-file-missing');
-  // canonical 实际生效分支必须都在允许清单内（如 GPL-3.0-only OR MIT 首个可解析分支为 GPL，拒绝）
+  // canonical 实际生效分支必须都在允许清单内（OR 已在解析时优先允许分支；无允许分支时拒绝）
   if (!spec.licenses.every((lic) => isAllowedRuntimeLicense(lic))) return failed('canonical-license-not-allowed');
 
   const providedCanonical =

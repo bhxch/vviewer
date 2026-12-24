@@ -264,4 +264,18 @@ describe('MPL-2.0 文本与许可政策', () => {
     }
     expect(md).toContain('licenses/');
   });
+
+  it('canonical 文本：MIT-0 无悬空条件句且无具体版权人，BSD 保留具体版权人', () => {
+    const canonicalDir = path.join(REPO_ROOT, 'tools/grammar-builder/canonical-licenses');
+    const mit0 = fs.readFileSync(path.join(canonicalDir, 'MIT-0.txt'), 'utf8');
+    expect(mit0).toContain('MIT No Attribution');
+    expect(mit0).not.toContain('subject to the following conditions');
+    expect(mit0).not.toContain('Andris Reinman');
+    const bsd2 = fs.readFileSync(path.join(canonicalDir, 'BSD-2-Clause.txt'), 'utf8');
+    expect(bsd2).toContain('Michael Williamson');
+    expect(bsd2).not.toContain('<copyright holders>');
+    const bsd3 = fs.readFileSync(path.join(canonicalDir, 'BSD-3-Clause.txt'), 'utf8');
+    expect(bsd3).toContain('Ivan Sagalaev');
+    expect(bsd3).not.toContain('<copyright holders>');
+  });
 });

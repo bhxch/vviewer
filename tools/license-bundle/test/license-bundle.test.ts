@@ -46,6 +46,9 @@ importers:
       gpl-or-mit:
         specifier: ^1.8.0
         version: 1.8.0
+      gpl-or-eupl:
+        specifier: ^1.8.1
+        version: 1.8.1
       gpl-real-file:
         specifier: ^1.9.0
         version: 1.9.0
@@ -104,6 +107,7 @@ snapshots:
   no-license@1.6.0: {}
   gpl-no-file@1.7.0: {}
   gpl-or-mit@1.8.0: {}
+  gpl-or-eupl@1.8.1: {}
   gpl-real-file@1.9.0: {}
   duck-bsd@1.10.0: {}
   bsd3-pkg@1.11.0: {}
@@ -153,6 +157,7 @@ beforeAll(() => {
     ['Apache-2.0.txt', 'CANONICAL APACHE\n'],
     ['MPL-2.0.txt', 'CANONICAL MPL\n'],
     ['GPL-3.0-only.txt', 'CANONICAL GPL\n'],
+    ['EUPL-1.2.txt', 'CANONICAL EUPL\n'],
     ['BSD-2-Clause.txt', 'CANONICAL BSD2\n'],
     ['BSD-3-Clause.txt', 'CANONICAL BSD3\n'],
     ['Zlib.txt', 'CANONICAL ZLIB\n'],
@@ -196,9 +201,10 @@ beforeAll(() => {
   writePackage(path.join(repoRoot, 'node_modules/mystery-lic'), 'mystery-lic', '1.5.0', 'LicenseRef-Custom');
   writePackage(path.join(repoRoot, 'node_modules/no-license'), 'no-license', '1.6.0');
 
-  // 许可政策门：禁止许可（GPL）无论有无文件、表达式含可接受分支（canonical 取首个 GPL）均 fail-fast
+  // 许可政策门：禁止许可（GPL）无论有无文件均 fail-fast；OR 无允许分支（GPL/EUPL）也 fail-fast
   writePackage(path.join(repoRoot, 'node_modules/gpl-no-file'), 'gpl-no-file', '1.7.0', 'GPL-3.0-only');
   writePackage(path.join(repoRoot, 'node_modules/gpl-or-mit'), 'gpl-or-mit', '1.8.0', 'GPL-3.0-only OR MIT');
+  writePackage(path.join(repoRoot, 'node_modules/gpl-or-eupl'), 'gpl-or-eupl', '1.8.1', 'GPL-3.0-only OR EUPL-1.2');
   writePackage(path.join(repoRoot, 'node_modules/gpl-real-file'), 'gpl-real-file', '1.9.0', 'GPL-3.0-only');
   writeFile(path.join(repoRoot, 'node_modules/gpl-real-file/LICENSE'), 'gpl license\n');
 
@@ -420,12 +426,10 @@ describe('ALLOWED_RUNTIME_LICENSES / isAllowedRuntimeLicense', () => {
       'BSD-3-Clause',
       'Apache-2.0',
       'MPL-2.0',
-      '0BSD',
       'CC0-1.0',
       'Unlicense',
       'Artistic-2.0',
       'Apache-2.0 WITH LLVM-exception',
-      'WTFPL',
       'Zlib',
       'MIT-0',
       'PSF-2.0',
@@ -449,9 +453,10 @@ describe('ALLOWED_RUNTIME_LICENSES / isAllowedRuntimeLicense', () => {
       '(MIT OR GPL-3.0-or-later)',
       'Apache-2.0 AND ISC',
       'MIT AND BSD-3-Clause',
-      '0BSD OR MIT OR Apache-2.0',
-      // OR 任一可接受分支即可（真实仓库 jszip 为 MIT OR GPL-3.0-or-later）
+      'Zlib OR MIT OR Apache-2.0',
+      // OR 任一可接受分支即可（真实仓库 jszip 为 MIT OR GPL-3.0-or-later；adler2 为 0BSD OR MIT OR Apache-2.0）
       'GPL-3.0-only OR MIT',
+      '0BSD OR MIT OR Apache-2.0',
       // 扩充允许项与真实仓库声明形态
       'Zlib',
       'MIT-0',
@@ -475,9 +480,13 @@ describe('ALLOWED_RUNTIME_LICENSES / isAllowedRuntimeLicense', () => {
       'AGPL-3.0-only',
       'LGPL-2.1-only',
       'EUPL-1.2',
+      '0BSD',
+      'WTFPL',
       'GPL-3.0-only AND MIT',
       'MIT AND GPL-3.0-only',
       'Zlib AND GPL-3.0-only',
+      'GPL-3.0-only OR EUPL-1.2',
+      'GPL-3.0-only OR LicenseRef-Custom',
       'LicenseRef-PMEL',
       'LicenseRef-Custom',
       'UNKNOWN',
@@ -489,7 +498,7 @@ describe('ALLOWED_RUNTIME_LICENSES / isAllowedRuntimeLicense', () => {
 });
 
 describe('collectJsLicenseEntries', () => {
-  it('收集运行时依赖闭包并标记真实文件；缺文件按声明许可回退 canonical（含 OR 取首个可解析、AND 复合）', () => {
+  it('收集运行时依赖闭包并标记真实文件；缺文件按声明许可回退 canonical（含 OR 优先允许分支、AND 复合）', () => {
     const entries = collectJsLicenseEntries({ lockPath, repoRoot });
     expect(entries.map((e) => e.name)).toEqual([
       '@scope/child',
@@ -503,6 +512,7 @@ describe('collectJsLicenseEntries', () => {
       'duck-bsd',
       'gamma',
       'gpl-no-file',
+      'gpl-or-eupl',
       'gpl-or-mit',
       'gpl-real-file',
       'mit0-pkg',
@@ -566,7 +576,7 @@ describe('collectJsLicenseEntries', () => {
     expect(noLicense?.licenseSource).toBe('missing');
     expect(noLicense?.files).toEqual([]);
 
-    // 政策门：GPL 无文件不回退 canonical；GPL-3.0-only OR MIT 的 canonical 首个可解析分支是 GPL，同样不得回退
+    // 政策门：GPL 无文件不回退 canonical；GPL-3.0-only OR MIT 优先选允许清单内的 MIT 分支
     const gplNoFile = byName.get('gpl-no-file');
     expect(gplNoFile?.declaredLicense).toBe('GPL-3.0-only');
     expect(gplNoFile?.licenseSource).toBe('missing');
@@ -575,8 +585,15 @@ describe('collectJsLicenseEntries', () => {
 
     const gplOrMit = byName.get('gpl-or-mit');
     expect(gplOrMit?.declaredLicense).toBe('GPL-3.0-only OR MIT');
-    expect(gplOrMit?.licenseSource).toBe('missing');
-    expect(gplOrMit?.canonicalFiles).toEqual([]);
+    expect(gplOrMit?.licenseSource).toBe('canonical');
+    expect(gplOrMit?.canonicalFiles.map((f) => path.basename(f))).toEqual(['MIT.txt']);
+
+    // OR 无任何允许分支（GPL 与 EUPL 均不在允许清单）不得回退
+    const gplOrEupl = byName.get('gpl-or-eupl');
+    expect(gplOrEupl?.declaredLicense).toBe('GPL-3.0-only OR EUPL-1.2');
+    expect(gplOrEupl?.licenseSource).toBe('missing');
+    expect(gplOrEupl?.files).toEqual([]);
+    expect(gplOrEupl?.canonicalFiles).toEqual([]);
 
     // 真实文件存在时 collect 仍标 file；政策门在 write 阶段拒绝
     const gplReal = byName.get('gpl-real-file');
@@ -706,11 +723,13 @@ describe('writeLicenseBundle', () => {
     expect(fs.readFileSync(path.join(outDir, 'rust/serde/LICENSE-MIT'), 'utf8')).toBe('serde mit\n');
     expect(fs.readFileSync(path.join(outDir, 'rust/serde/LICENSE-APACHE'), 'utf8')).toBe('serde apache\n');
 
-    // canonical 回退文件（按声明许可取首个可解析/AND 复合拼接）
+    // canonical 回退文件（按声明许可优先允许分支/AND 复合拼接）
     expect(fs.readFileSync(path.join(outDir, 'js/beta/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL ISC\n');
     expect(fs.readFileSync(path.join(outDir, 'js/dual-or/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL MIT\n');
     expect(fs.readFileSync(path.join(outDir, 'js/mpl-pmel/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL MPL\n');
     expect(fs.readFileSync(path.join(outDir, 'js/apache-clean/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL APACHE\n');
+    // OR 优先允许清单内分支：GPL-3.0-only OR MIT 选 MIT 并通过
+    expect(fs.readFileSync(path.join(outDir, 'js/gpl-or-mit/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL MIT\n');
     const combo = fs.readFileSync(path.join(outDir, 'js/combo-and/LICENSE-canonical.txt'), 'utf8');
     expect(combo).toContain('CANONICAL MIT');
     expect(combo).toContain('='.repeat(72));
@@ -769,7 +788,7 @@ describe('writeLicenseBundle', () => {
     expect(summary.js).toBe(js.length);
     expect(summary.rust).toBe(rust.length);
     expect(summary.fallbacks.map((f) => `${f.kind}/${f.name}`)).toEqual(
-      expect.arrayContaining(['js/beta', 'js/dual-or', 'js/mpl-pmel', 'rust/missing-crate'])
+      expect.arrayContaining(['js/beta', 'js/dual-or', 'js/gpl-or-mit', 'js/mpl-pmel', 'rust/missing-crate'])
     );
   });
 
@@ -789,7 +808,7 @@ describe('writeLicenseBundle', () => {
       'mystery-lic',
       'no-license',
       'gpl-no-file',
-      'gpl-or-mit',
+      'gpl-or-eupl',
       'gpl-real-file',
       'unknown-crate',
       'nolc-crate',
@@ -798,18 +817,20 @@ describe('writeLicenseBundle', () => {
       expect(err?.message).toContain(name);
     }
     expect(err?.message).toContain('GPL-3.0-only');
+    expect(err?.message).toContain('EUPL-1.2');
     // 可解析且允许的 canonical 条目不得被误报为缺失
     expect(err?.message).not.toContain('beta');
-    expect(err?.message).not.toContain('js/missing-crate');
+    expect(err?.message).not.toContain('gpl-or-mit');
+    expect(err?.message).not.toContain('rust/missing-crate');
     expect(fs.existsSync(path.join(outDir, 'js', 'alpha'))).toBe(false);
   });
 
-  it('政策门：GPL 无文件、GPL-3.0-only OR MIT、真实文件 + 禁止许可均 fail-fast（列名称 + license）', () => {
+  it('政策门：GPL 无文件、OR 无允许分支、真实文件 + 禁止许可均 fail-fast（列名称 + license）', () => {
     const allJs = collectJsLicenseEntries({ lockPath, repoRoot });
     const byName = new Map(allJs.map((e) => [e.name, e]));
     const cases: Array<[string, string]> = [
       ['gpl-no-file', 'GPL-3.0-only'],
-      ['gpl-or-mit', 'GPL-3.0-only OR MIT'],
+      ['gpl-or-eupl', 'GPL-3.0-only OR EUPL-1.2'],
       ['gpl-real-file', 'GPL-3.0-only']
     ];
     for (const [name, declared] of cases) {
