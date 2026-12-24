@@ -24,6 +24,7 @@ fn cli_args(root: std::path::PathBuf) -> ServeArgs {
         cors_origin: None,
         compute: false,
         log_file: None,
+        grammar_lib: None,
         kroki_host: None,
     }
 }

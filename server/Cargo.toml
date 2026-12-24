@@ -35,7 +35,7 @@ path = "src/main.rs"
 # 即实证锚）；native 形态解析结果与改动前逐包一致（Cargo.lock 零漂移）。
 [features]
 default = ["native"]
-native = ["dep:notify", "dep:reqwest", "vviewer-core/native", "vviewer-storage/native"]
+native = ["dep:notify", "dep:reqwest", "dep:libloading", "vviewer-core/native", "vviewer-storage/native"]
 
 [dependencies]
 axum = "0.8"
@@ -51,6 +51,9 @@ futures-core = "0.3"
 tower-http = { version = "0.7", features = ["fs", "cors", "trace", "compression-gzip"] }
 # root 变更监听（watch 域唯一重依赖，随 native feature 裁剪）
 notify = { version = "9", optional = true }
+# grammar 动态库运行时加载（spec 2026-12-24 §5.6）：libloading 仅 native 服务器形态需要；
+# 裁剪形态（--no-default-features）不加载动态库，依赖不进入构建图。
+libloading = { version = "0.9", optional = true }
 # kroki 转发域 native 传输（routes/kroki.rs 的 ReqwestKrokiHttp，spec
 # 2026-10-23 §8.2）：与 storage 同款门控纪律——reqwest 不随依赖边默认携带，
 # native 总开关显式转发（dep:reqwest）；同版本 0.13 与 vviewer-storage/native

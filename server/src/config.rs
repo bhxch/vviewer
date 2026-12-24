@@ -52,6 +52,9 @@ pub struct FileConfig {
     pub cors_origin: Option<String>,
     pub compute: Option<bool>,
     pub log_file: Option<String>,
+    /// grammar 动态库路径（spec 2026-12-24 §5.6）：CLI `--grammar-lib` > 本键，
+    /// 两者都缺时由加载器再查 VV_GRAMMAR_LIB 与可执行文件同目录候选。
+    pub grammar_lib: Option<String>,
     /// TOML `[kroki]` 节（spec 2026-10-23 §8.2）：kroki 转发上游（可选）。
     pub kroki: Option<KrokiSection>,
     /// TOML 键为 `[[mount]]`（单数）；结构体字段按任务接口契约命名 `mounts`。
@@ -75,6 +78,7 @@ impl std::fmt::Debug for FileConfig {
             .field("cors_origin", &self.cors_origin)
             .field("compute", &self.compute)
             .field("log_file", &self.log_file)
+            .field("grammar_lib", &self.grammar_lib)
             .field("kroki", &self.kroki)
             .field("mounts", &self.mounts)
             .finish()
@@ -97,6 +101,9 @@ pub struct ResolvedConfig {
     pub cors_origin: Option<String>,
     pub compute: bool,
     pub log_file: Option<PathBuf>,
+    /// grammar 动态库路径（spec 2026-12-24 §5.6）：合并优先级 CLI > 文件；
+    /// `None` 时由加载器查 VV_GRAMMAR_LIB → 可执行文件同目录候选。
+    pub grammar_lib: Option<PathBuf>,
     /// kroki 转发上游 host（spec 2026-10-23 §8.2）：合并已补 core 缺省
     /// （DEFAULT_KROKI_HOST）——进 serve 前恒为非空串，合法性由启动校验链裁决。
     pub kroki_host: String,
@@ -120,6 +127,7 @@ impl std::fmt::Debug for ResolvedConfig {
             .field("cors_origin", &self.cors_origin)
             .field("compute", &self.compute)
             .field("log_file", &self.log_file)
+            .field("grammar_lib", &self.grammar_lib)
             .field("kroki_host", &self.kroki_host)
             .field("mounts", &self.mounts)
             .finish()
@@ -141,6 +149,7 @@ impl From<ResolvedConfig> for ServeArgs {
             cors_origin: r.cors_origin,
             compute: r.compute,
             log_file: r.log_file,
+            grammar_lib: r.grammar_lib,
             // 合并已补 core 缺省（DEFAULT_KROKI_HOST），进 serve 前恒为 Some
             kroki_host: Some(r.kroki_host),
         }
@@ -186,6 +195,9 @@ pub fn resolve_config(cli: ServeArgs, file: Option<FileConfig>) -> Result<Resolv
         cors_origin: cli.cors_origin.or(file.cors_origin),
         compute: cli.compute || file.compute.unwrap_or(false),
         log_file: cli.log_file.or(file.log_file.map(PathBuf::from)),
+        // grammar 动态库路径（spec 2026-12-24 §5.6）：优先级 CLI > 文件；
+        // 两者都缺省为 None，由加载器再查 VV_GRAMMAR_LIB 与 exe_dir 候选。
+        grammar_lib: cli.grammar_lib.or(file.grammar_lib.map(PathBuf::from)),
         // kroki 上游 host（spec 2026-10-23 §8.2）：优先级 CLI > 文件 > core 缺省
         kroki_host: cli
             .kroki_host
@@ -230,6 +242,7 @@ mod tests {
             cors_origin: None,
             compute: false,
             log_file: None,
+            grammar_lib: None,
             kroki_host: None,
         }
     }
@@ -249,6 +262,7 @@ hidden = true
 cors_origin = "https://a.example.com"
 compute = true
 log_file = "./vviewer.log"
+grammar_lib = "/opt/vviewer/libvviewer-grammars.so"
 
 [kroki]
 host = "https://kroki.internal.example.com"
@@ -280,6 +294,10 @@ password = "p"
         assert_eq!(cfg.cors_origin.as_deref(), Some("https://a.example.com"));
         assert_eq!(cfg.compute, Some(true));
         assert_eq!(cfg.log_file.as_deref(), Some("./vviewer.log"));
+        assert_eq!(
+            cfg.grammar_lib.as_deref(),
+            Some("/opt/vviewer/libvviewer-grammars.so")
+        );
         assert_eq!(
             cfg.kroki.as_ref().and_then(|k| k.host.as_deref()),
             Some("https://kroki.internal.example.com")
@@ -600,7 +618,7 @@ password = "p"
 
     const FILE_CONFIG_DEBUG_FIELDS: &[&str] = &[
         "root", "web_dist", "port", "emit_ready_line", "token", "allow_lan",
-        "hidden", "cors_origin", "compute", "log_file", "kroki", "mounts",
+        "hidden", "cors_origin", "compute", "log_file", "grammar_lib", "kroki", "mounts",
     ];
 
     #[test]
@@ -617,10 +635,11 @@ password = "p"
             cors_origin: Some("http://x".into()),
             compute: Some(true),
             log_file: Some("v.log".into()),
+            grammar_lib: Some("v-grammars.so".into()),
             kroki: None,
             mounts: Vec::new(),
         };
-        assert_eq!(FILE_CONFIG_DEBUG_FIELDS.len(), 12);
+        assert_eq!(FILE_CONFIG_DEBUG_FIELDS.len(), 13);
         // ③ Debug 逐字段名（值选无字段名子串的形态，防误配）
         let dbg = format!("{probe:?}");
         for name in FILE_CONFIG_DEBUG_FIELDS {
@@ -630,7 +649,7 @@ password = "p"
 
     const RESOLVED_CONFIG_DEBUG_FIELDS: &[&str] = &[
         "root", "web_dist", "port", "emit_ready_line", "token", "token_gen", "allow_lan",
-        "hidden", "cors_origin", "compute", "log_file", "kroki_host", "mounts",
+        "hidden", "cors_origin", "compute", "log_file", "grammar_lib", "kroki_host", "mounts",
     ];
 
     #[test]
@@ -647,10 +666,11 @@ password = "p"
             cors_origin: Some("http://x".into()),
             compute: true,
             log_file: Some("v.log".into()),
+            grammar_lib: Some(PathBuf::from("/opt/v-grammars.so")),
             kroki_host: "https://kroki.io".into(),
             mounts: Vec::new(),
         };
-        assert_eq!(RESOLVED_CONFIG_DEBUG_FIELDS.len(), 13);
+        assert_eq!(RESOLVED_CONFIG_DEBUG_FIELDS.len(), 14);
         let dbg = format!("{probe:?}");
         for name in RESOLVED_CONFIG_DEBUG_FIELDS {
             assert!(dbg.contains(&format!("{name}:")), "Debug 缺字段 {name}: {dbg}");
@@ -659,7 +679,7 @@ password = "p"
 
     const SERVE_ARGS_DEBUG_FIELDS: &[&str] = &[
         "root", "web_dist", "port", "emit_ready_line", "token", "token_gen", "allow_lan",
-        "hidden", "cors_origin", "compute", "log_file", "kroki_host",
+        "hidden", "cors_origin", "compute", "log_file", "grammar_lib", "kroki_host",
     ];
 
     #[test]
@@ -676,9 +696,10 @@ password = "p"
             cors_origin: Some("http://x".into()),
             compute: true,
             log_file: Some("v.log".into()),
+            grammar_lib: Some(PathBuf::from("/opt/v-grammars.so")),
             kroki_host: None,
         };
-        assert_eq!(SERVE_ARGS_DEBUG_FIELDS.len(), 12);
+        assert_eq!(SERVE_ARGS_DEBUG_FIELDS.len(), 13);
         let dbg = format!("{probe:?}");
         for name in SERVE_ARGS_DEBUG_FIELDS {
             assert!(dbg.contains(&format!("{name}:")), "Debug 缺字段 {name}: {dbg}");

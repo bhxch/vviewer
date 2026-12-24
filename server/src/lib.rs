@@ -15,6 +15,10 @@ pub use vviewer_core::compute;
 // `mod config;`）改经 lib 声明，解析/合并语义与锁测零改动。
 pub mod config;
 pub mod error;
+// grammar 动态库运行时加载（spec 2026-12-24 §5.6）：native 服务器形态专用，
+// 裁剪形态（worker/--no-default-features）不加载动态库、libloading 不入构建图。
+#[cfg(feature = "native")]
+pub mod grammar_lib;
 pub mod logging;
 pub mod routes;
 pub mod state;

@@ -34,6 +34,9 @@ pub struct ServeArgs {
     pub cors_origin: Option<String>,
     pub compute: bool,
     pub log_file: Option<PathBuf>,
+    /// grammar 动态库路径（spec 2026-12-24 §5.6）：CLI/文件合并产物；None=
+    /// 未显式指定（加载器继续查 VV_GRAMMAR_LIB 与可执行文件同目录候选）。
+    pub grammar_lib: Option<PathBuf>,
     /// kroki 转发上游 host（spec 2026-10-23 §8.2）：CLI 显式值；None=未提供
     /// （文件通道与 core 缺省在 resolve_config 合并——`From<ResolvedConfig>`
     /// 恒填 Some，合法性校验在 validate_startup）。
@@ -57,6 +60,7 @@ impl std::fmt::Debug for ServeArgs {
             .field("cors_origin", &self.cors_origin)
             .field("compute", &self.compute)
             .field("log_file", &self.log_file)
+            .field("grammar_lib", &self.grammar_lib)
             .field("kroki_host", &self.kroki_host)
             .finish()
     }
@@ -216,6 +220,24 @@ pub fn serve(args: ServeArgs, mounts: Vec<MountConfig>) -> Result<(), i32> {
         return Err(2);
     }
 
+    // grammar 动态库加载（spec 2026-12-24 §5.6）：启动时尝试一次，成功持有
+    // handle 至 serve 结束（Task 7 再接入 AppState/路由/健康宣告）；缺失/失败
+    // 由加载器告警降级，不阻断启动。路径优先级：CLI/文件显式 > VV_GRAMMAR_LIB
+    // > 可执行文件同目录候选。
+    #[cfg(feature = "native")]
+    let _grammar_backend = {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|dir| dir.to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from("."));
+        let env_grammar_lib = std::env::var("VV_GRAMMAR_LIB").ok();
+        crate::grammar_lib::load_grammar_lib(
+            args.grammar_lib.as_deref(),
+            env_grammar_lib.as_deref(),
+            &exe_dir,
+        )
+    };
+
     // 挂载后端构造（spec §2：per-kind 必填校验在此，配置错误 exit 2；reqwest
     // transport 实例全挂载共享一个 Arc）
     let mount_roots = match build_mount_roots(&mounts) {
@@ -334,6 +356,7 @@ mod tests {
             cors_origin: None,
             compute: false,
             log_file: None,
+            grammar_lib: None,
             kroki_host: None,
         }
     }

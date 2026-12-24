@@ -57,6 +57,9 @@ enum Command {
         /// 日志写文件（可选；默认 stdout），超 10MB 滚动为 <PATH>.old 单备份
         #[arg(long)]
         log_file: Option<PathBuf>,
+        /// grammar 动态库路径（可选；缺省查 VV_GRAMMAR_LIB 与可执行文件同目录）
+        #[arg(long)]
+        grammar_lib: Option<PathBuf>,
         /// kroki 转发上游 host（/api/kroki 的 SSRF 防线——host 只来自部署侧
         /// 配置；默认 https://kroki.io，非法值启动即拒）
         #[arg(long)]
@@ -80,6 +83,7 @@ fn main() {
             cors_origin,
             compute,
             log_file,
+            grammar_lib,
             kroki_host,
         } => {
             // --config：文件先载入（配置错误 exit 2），再与 CLI 合并（优先级 CLI > 文件）
@@ -103,6 +107,7 @@ fn main() {
                 cors_origin,
                 compute,
                 log_file,
+                grammar_lib,
                 kroki_host,
             };
             let mut resolved = match resolve_config(cli_args, file) {
