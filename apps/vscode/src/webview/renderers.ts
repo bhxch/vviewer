@@ -13,8 +13,10 @@
 // 扩展名即跳过——`md`/`markdown` 归 markdown 渲染器、`html`/`htm` 归 html 渲染器；
 // code 渲染器显式不认领这两类）。
 //
-// Task 9（spec 2026-12-24 §5.8）：补齐 archive / Office 三件套 / diagramFile；foreign 20 组
-// 由 Task 10 插在 diagramFile 之后、code 之前（槽位已按 web 端 viewer.ts 同序预留）。
+// Task 9/10（spec 2026-12-24 §5.8）：补齐 archive / Office 三件套 / diagramFile / foreign
+// 20 组。安装序与 web viewer.ts 同序：diagramFile → foreign 20 组 → code → … → archive →
+// jsonl → generated 兜底。Office 三件套（docx/xlsx/pptx）在 foreign 组装配后以
+// altExtensions 候选保留（默认所有者为 foreign-word/foreign-spreadsheet/foreign-presentation）。
 import {
   createRegistry,
   GENERATED_EXTENSIONS,
@@ -38,15 +40,23 @@ import { pptxRenderer } from '@bhxch/vviewer-render-doc/pptx';
 import { hexRenderer } from '@bhxch/vviewer-render-binary';
 import { archiveRenderer } from '@bhxch/vviewer-render-archive';
 import type { NestedDispatch } from '@bhxch/vviewer-render-foreign';
+import type { MessageKey, MessageParams } from '../i18n/core';
+import { createForeignFileRenderers } from './foreignRenderers';
 import { withLocalizedLabel } from './rendererLabels';
 
 /** diagramFile server 档 remoteCall 类型（同包 `DiagramFileRenderOpts['remoteCall']`） */
 export type DiagramFileRemoteCall = NonNullable<DiagramFileRenderOpts['remoteCall']>;
 
-/** VSCode 注册表装配依赖（Task 10 的 foreignNestedDispatch 与 Task 9 的 diagramFile remoteCall） */
+/** VSCode 注册表装配依赖（foreign 嵌套分派/资产基座/另存通道 + diagramFile remoteCall） */
 export interface VscodeRegistryDeps {
-  /** foreign 嵌套附件分派（Task 10 接线；Task 9 仅保留接口槽位） */
+  /** foreign 嵌套附件分派（assemble 注入；selector 采集缺省 no-op） */
   foreignNestedDispatch?: NestedDispatch;
+  /** foreign 资产基座（AssetUris.foreignAssetsBase；null 回落缺省 CDN） */
+  foreignAssetsBase?: string | null;
+  /** 嵌套附件另存通道（host save-attachment；桥接兜底/装配 nestedDispatch 共用） */
+  foreignSaveAttachment?: (name: string, data: Uint8Array) => void | Promise<unknown>;
+  /** foreign label/错误文案取值（缺省扩展 i18n core） */
+  foreignText?: (key: MessageKey, params?: MessageParams) => string;
   /** diagramFile server 档 remoteCall（扩展无服务端——缺省不注入，server 档回落既有链） */
   diagramFileRemoteCall?: DiagramFileRemoteCall;
 }
@@ -86,15 +96,22 @@ export function installVscodeRenderers(registry: Registry, deps: VscodeRegistryD
     install(renderer);
   }
 
-  // Task 10 插槽：foreign 桥接渲染器（createForeignFileRenderers）在此安装——须先于
-  // code/hex 抢注 eml/wasm 等扩展名（web 端 viewer.ts 同序）。
+  // foreign 20 组桥接渲染器（Task 10）：须先于 code/hex 抢注 eml/fods/tsv/csv/wasm 等
+  // 扩展名（web 端 viewer.ts 同序）；Office 三件套默认所有权随之归 foreign 组。
+  for (const renderer of createForeignFileRenderers({
+    nestedDispatch: deps.foreignNestedDispatch ?? (async () => {}),
+    assetBase: deps.foreignAssetsBase,
+    saveAttachment: deps.foreignSaveAttachment,
+    text: deps.foreignText
+  })) {
+    install(renderer);
+  }
 
   for (const renderer of VSCODE_RENDERERS) install(renderer);
 
   // Office 三件套的包内定义为「候选声明」（extensions: [] + altExtensions：.docx/.xlsx/
-  // .pptx 在 web 端归 foreign 组所有者，core 简化视图作为替代候选）。VSCode 在 foreign
-  // 未安装（Task 9）时须把三者补为扩展名所有者，否则 selector 不接管、样本无法分派到
-  // core 渲染器；Task 10 的 foreign 先注册后本步自动 skip（保持 web 同序内置默认）。
+  // .pptx 默认归 foreign 组所有者，core 简化视图作为替代候选）。foreign 先注册后本步
+  // 自动 skip；保留该循环作防御（未来 foreign 缺装时仍可由 core 渲染器兜底认领）。
   for (const renderer of [docxRenderer, xlsxRenderer, pptxRenderer]) {
     const exts = renderer.altExtensions ?? [];
     if (exts.length > 0) registry.installFallbackExtensions(renderer.id, exts);

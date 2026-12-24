@@ -103,6 +103,11 @@ export interface AssetUrisParams {
   assetRoot: vscode.Uri;
   joinPath: (base: vscode.Uri, ...segments: string[]) => vscode.Uri;
   grammars: GrammarTable;
+  /**
+   * foreign 资产基座（可选）。缺省 = 扩展本地 `webview/assets/foreign/` 的
+   * asWebviewUri；显式 null = 宿主判定本地资产不可用（online 无内置 foreign 树）。
+   */
+  foreignAssetsBase?: string | null;
 }
 
 /**
@@ -126,7 +131,11 @@ export function buildAssetUris(params: AssetUrisParams): AssetUris {
     katexExportCssUrl: asset('katex.export.css'),
     themesUrl: asset('assets', 'themes.json'),
     highlightWorkerSourceUrl: asset('highlight-worker.js'),
-    libarchiveWorkerUrl: asset('assets', 'libarchive', 'worker-bundle.js')
+    libarchiveWorkerUrl: asset('assets', 'libarchive', 'worker-bundle.js'),
+    foreignAssetsBase:
+      params.foreignAssetsBase === undefined
+        ? base('assets', 'foreign')
+        : params.foreignAssetsBase
   };
 }
 
@@ -386,14 +395,30 @@ export class PanelHost implements vscode.Disposable {
     return { kind, cssVars: themeCssVars(kind) };
   }
 
-  /** 资产 URI（含 grammar 清单读取） */
+  /** 资产 URI（含 grammar 清单读取 + 本地 foreign 资产目录可用性判定） */
   private async buildAssets(webview: vscode.Webview): Promise<AssetUris> {
     const assetRoot = await this.resolveAssetRootCached();
+    const joinPath = (base: vscode.Uri, ...segments: string[]): vscode.Uri =>
+      this.vscode.Uri.joinPath(base, ...segments);
+    // 本地 foreign 合并树（offline 构建采集）：兼容 `assets/foreign` 与 Task 14
+    // offline-assets 命名 `assets/foreign-assets`；均不存在（online）→ null。
+    const foreignCandidates = [
+      joinPath(assetRoot, 'webview', 'assets', 'foreign'),
+      joinPath(assetRoot, 'webview', 'assets', 'foreign-assets')
+    ];
+    let foreignAssetsBase: string | null = null;
+    for (const dir of foreignCandidates) {
+      if (await this.documentExists(dir)) {
+        foreignAssetsBase = `${webview.asWebviewUri(dir).toString()}/`;
+        break;
+      }
+    }
     return buildAssetUris({
       webview,
       assetRoot,
-      joinPath: (base, ...segments) => this.vscode.Uri.joinPath(base, ...segments),
-      grammars: await this.readGrammarTable()
+      joinPath,
+      grammars: await this.readGrammarTable(),
+      foreignAssetsBase
     });
   }
 
@@ -466,6 +491,15 @@ export class PanelHost implements vscode.Disposable {
           message.id,
           message.html,
           message.suggestedName
+        );
+        return;
+      case 'save-attachment':
+        await this.handleSaveAttachment(
+          documentUri,
+          panel,
+          message.id,
+          message.name,
+          message.bytes
         );
         return;
       case 'open-external':
@@ -551,6 +585,25 @@ export class PanelHost implements vscode.Disposable {
     }
   }
 
+  /** 嵌套附件另存（showSaveDialog + fs.writeFile → save-attachment-result 回执） */
+  private async handleSaveAttachment(
+    documentUri: vscode.Uri,
+    panel: vscode.WebviewPanel,
+    id: number,
+    name: string,
+    bytes: Uint8Array
+  ): Promise<void> {
+    const result = await saveAttachmentFile(this.vscode, documentUri, name, bytes);
+    const message: HostToWebview = {
+      kind: 'save-attachment-result',
+      id,
+      ok: result.ok,
+      ...(result.path !== undefined ? { path: result.path } : {}),
+      ...(result.error !== undefined ? { error: result.error } : {})
+    };
+    await panel.webview.postMessage(message);
+  }
+
   /**
    * 相对链接导航（spec §7 ①）。
    *
@@ -607,6 +660,50 @@ export class PanelHost implements vscode.Disposable {
   private resolveRelative(documentUri: vscode.Uri, path: string): vscode.Uri {
     const cleaned = path.replace(/^\/+/, '').replace(/^\.\//, '');
     return this.vscode.Uri.joinPath(documentUri, '..', cleaned);
+  }
+}
+
+/**
+ * 附件名消毒（嵌套附件另存）：取 basename（/ 与 \ 分隔符后段），拒空/'.'/'..' → 'attachment'。
+ */
+export function safeAttachmentName(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed === '') return 'attachment';
+  const base = trimmed.split(/[\\/]/).pop() ?? '';
+  if (base === '' || base === '.' || base === '..') return 'attachment';
+  return base;
+}
+
+/** 附件另存结果（host 侧 showSaveDialog + writeFile） */
+export interface SaveAttachmentOutcome {
+  ok: boolean;
+  path?: string;
+  error?: string;
+}
+
+/**
+ * 嵌套附件另存内核（纯函数，vscode 运行时注入）：
+ * showSaveDialog（工作区首目录优先，回落文档所在目录）→ 取消返回 error='cancelled'
+ * → workspace.fs.writeFile 落盘 → 成功返回落盘 fsPath；异常折叠为 error 消息。
+ */
+export async function saveAttachmentFile(
+  runtime: Pick<VscodeRuntime, 'window' | 'workspace' | 'Uri'>,
+  documentUri: vscode.Uri,
+  name: string,
+  bytes: Uint8Array
+): Promise<SaveAttachmentOutcome> {
+  try {
+    const folder =
+      runtime.workspace.workspaceFolders?.[0]?.uri ?? runtime.Uri.joinPath(documentUri, '..');
+    const target = await runtime.window.showSaveDialog({
+      defaultUri: runtime.Uri.joinPath(folder, safeAttachmentName(name))
+    });
+    if (!target) return { ok: false, error: 'cancelled' };
+    const payload = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    await runtime.workspace.fs.writeFile(target, payload);
+    return { ok: true, path: target.fsPath };
+  } catch (e: unknown) {
+    return { ok: false, error: errorMessage(e) };
   }
 }
 

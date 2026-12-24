@@ -37,7 +37,8 @@ const ASSETS: AssetUris = {
   katexExportCssUrl: 'https://webview/katex.export.css',
   themesUrl: 'https://webview.internal/ext/dist/webview/assets/themes.json',
   highlightWorkerSourceUrl: 'https://webview.internal/ext/dist/webview/highlight-worker.js',
-  libarchiveWorkerUrl: 'https://webview.internal/ext/dist/webview/assets/libarchive/worker-bundle.js'
+  libarchiveWorkerUrl: 'https://webview.internal/ext/dist/webview/assets/libarchive/worker-bundle.js',
+  foreignAssetsBase: 'https://webview.internal/ext/dist/webview/assets/foreign/'
 };
 
 describe('高亮 · 引擎档位裁决', () => {

@@ -37,6 +37,29 @@ export const zhCN = {
   // 第 10 键（L1 族①扩展 B）：errorRenderer 注册 label（core 包内中文缺省逐字节等价）
   'viewer.renderer.error': '错误',
 
+  // —— foreign 20 组渲染器 label（viewer.renderer.foreign-*，id 即键尾；web 侧同表）——
+  'viewer.renderer.foreign-email': '邮件',
+  'viewer.renderer.foreign-epub': '电子书',
+  'viewer.renderer.foreign-ofd': 'OFD 版式文档',
+  'viewer.renderer.foreign-chm': 'CHM 帮助文档',
+  'viewer.renderer.foreign-word': 'Word 文档（版式还原）',
+  'viewer.renderer.foreign-presentation': '演示文稿',
+  'viewer.renderer.foreign-spreadsheet': '电子表格',
+  'viewer.renderer.foreign-iwork': 'iWork 文档',
+  'viewer.renderer.foreign-hangul': 'Hangul 文档',
+  'viewer.renderer.foreign-wordperfect': 'WordPerfect 文档',
+  'viewer.renderer.foreign-data': '数据与字体',
+  'viewer.renderer.foreign-design': 'Adobe 设计',
+  'viewer.renderer.foreign-image': '扩展图片',
+  'viewer.renderer.foreign-geo': '地理数据',
+  'viewer.renderer.foreign-typst': 'Typst 排版',
+  'viewer.renderer.foreign-dicom': 'DICOM 影像',
+  'viewer.renderer.foreign-signature': '电子签名',
+  'viewer.renderer.foreign-eda': 'EDA 电路',
+  'viewer.renderer.foreign-drawing': 'Draw.io 图表',
+  'viewer.renderer.foreign-midi': 'MIDI 音乐',
+
+
   // notice —— 一次性反馈（顶部提示条）
   'notice.export.saved': '已导出到 {path}',
   'notice.export.failed': '导出失败：{reason}',
@@ -44,6 +67,17 @@ export const zhCN = {
   'notice.settings.applied': '设置已应用',
   'notice.settings.languageOverride': '语言 {lang} 的专属设置已生效',
   'notice.file.missing': '找不到文件：{path}',
+
+  // —— 嵌套附件 / foreign 桥接（Task 10）——
+  'viewer.nested.storeLabel': '嵌套附件',
+  'viewer.foreign.noHandler': 'file-viewer 渲染器无 ".{ext}" 处理器（{name}）',
+  'viewer.foreign.shpGuard':
+    'Shapefile 需同目录的 .shx/.dbf/.prj 边车文件，单文件来源无法读取；请改用包含这些文件的文件夹方式打开',
+  // —— 嵌套附件另存反馈（save-attachment 通道）——
+  'notice.attachment.saved': '已保存附件到 {path}',
+  'notice.attachment.cancelled': '已取消保存附件',
+  'notice.attachment.failed': '保存附件失败：{reason}',
+
 
   // errors —— 错误面
   'errors.render.failed': '渲染失败',

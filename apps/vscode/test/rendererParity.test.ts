@@ -40,7 +40,8 @@ const ASSETS: AssetUris = {
   katexExportCssUrl: 'https://webview/katex.export.css',
   themesUrl: 'https://webview/assets/themes.json',
   highlightWorkerSourceUrl: 'https://webview/highlight-worker.js',
-  libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js'
+  libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js',
+  foreignAssetsBase: 'https://webview/assets/foreign/'
 };
 
 function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
@@ -57,6 +58,30 @@ function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
 }
 
 const DIAGRAM_IDS = Object.keys(DIAGRAM_FILE_EXTS).map((type) => `diagram-${type}`);
+const FOREIGN_IDS = [
+  'foreign-email',
+  'foreign-epub',
+  'foreign-ofd',
+  'foreign-chm',
+  'foreign-word',
+  'foreign-presentation',
+  'foreign-spreadsheet',
+  'foreign-iwork',
+  'foreign-hangul',
+  'foreign-wordperfect',
+  'foreign-data',
+  'foreign-design',
+  'foreign-image',
+  'foreign-geo',
+  'foreign-typst',
+  'foreign-dicom',
+  'foreign-signature',
+  'foreign-eda',
+  'foreign-drawing',
+  'foreign-midi'
+];
+
+
 
 /** 渲染一个 diagramFile 测试夹具，返回实例与挂载目标 */
 async function renderDiagram(
@@ -100,11 +125,13 @@ afterEach(() => {
 });
 
 describe('渲染器补齐 A · 安装序与注册面', () => {
-  it('安装序：diagramFile 29 型 → code → markdown → html → image → av → pdf → docx → xlsx → pptx → hex → archive → jsonl', () => {
+  it('安装序：diagramFile 29 型 → foreign 20 组 → code → markdown → html → image → av → pdf → docx → xlsx → pptx → hex → archive → jsonl', () => {
     const registry = createVscodeRegistry();
     expect(DIAGRAM_IDS).toHaveLength(29);
+    expect(FOREIGN_IDS).toHaveLength(20);
     expect(registry.all().map((r) => r.id)).toEqual([
       ...DIAGRAM_IDS,
+      ...FOREIGN_IDS,
       'code',
       'markdown',
       'html',
@@ -125,7 +152,7 @@ describe('渲染器补齐 A · 安装序与注册面', () => {
     const alias = createMvpRegistry();
     expect(alias.all().map((r) => r.id)).toEqual(full.all().map((r) => r.id));
     expect(alias.byExtension('zip')?.id).toBe('archive');
-    expect(alias.byExtension('docx')?.id).toBe('docx');
+    expect(alias.byExtension('docx')?.id).toBe('foreign-word');
     expect(alias.byExtension('mermaid')?.id).toBe('diagram-mermaid');
   });
 
@@ -136,13 +163,16 @@ describe('渲染器补齐 A · 安装序与注册面', () => {
     }
   });
 
-  it('Office 三件套认领 docx / xlsx / xlsm / xls / pptx', () => {
+  it('Office 三件套归 foreign 组为默认所有者，core 渲染器降为候选', () => {
     const registry = createVscodeRegistry();
-    expect(registry.byExtension('docx')?.id).toBe('docx');
-    expect(registry.byExtension('xlsx')?.id).toBe('xlsx');
-    expect(registry.byExtension('xlsm')?.id).toBe('xlsx');
-    expect(registry.byExtension('xls')?.id).toBe('xlsx');
-    expect(registry.byExtension('pptx')?.id).toBe('pptx');
+    expect(registry.byExtension('docx')?.id).toBe('foreign-word');
+    expect(registry.byExtension('xlsx')?.id).toBe('foreign-spreadsheet');
+    expect(registry.byExtension('xlsm')?.id).toBe('foreign-spreadsheet');
+    expect(registry.byExtension('xls')?.id).toBe('foreign-spreadsheet');
+    expect(registry.byExtension('pptx')?.id).toBe('foreign-presentation');
+    expect(registry.candidatesOf('docx').map((r) => r.id)).toEqual(['foreign-word', 'docx']);
+    expect(registry.candidatesOf('xlsx').map((r) => r.id)).toEqual(['foreign-spreadsheet', 'xlsx']);
+    expect(registry.candidatesOf('pptx').map((r) => r.id)).toEqual(['foreign-presentation', 'pptx']);
   });
 
   it('diagramFile 代表扩展名归其主（mermaid/mmd/dot/gv/d2/dbml/bpmn）', () => {

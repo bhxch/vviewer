@@ -4,14 +4,17 @@
 // （评审订正④的回归锚）+ 资产 URI 三段自洽（RF 5）+ 主题令牌缺省。
 //
 // 本模块 vscode 只做 type-only import（运行时零 vscode 依赖）→ 可直测。
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildAssetUris,
   buildProviderWebviewOptions,
   buildWebviewOptions,
   createNonce,
+  PanelHost,
   documentName,
   resolveAssetRoot,
+  safeAttachmentName,
+  saveAttachmentFile,
   themeCssVars
 } from '../src/host/webviewPanel';
 
@@ -124,6 +127,31 @@ describe('资产 URI 映射（RF 5）', () => {
     expect(Object.keys(assets)).not.toContain('workerUrl');
   });
 
+  it('foreignAssetsBase 缺省映射本地 foreign 资产目录（尾斜杠）', () => {
+    expect(assets.foreignAssetsBase).toBe(
+      'https://webview.internal/ext/dist/webview/assets/foreign/'
+    );
+  });
+
+  it('foreignAssetsBase 支持显式覆盖与 null（线上未就绪态）', () => {
+    const overridden = buildAssetUris({
+      webview: fakeWebview,
+      assetRoot: fakeUri('/ext/dist') as never,
+      joinPath: fakeJoinPath as never,
+      grammars: {},
+      foreignAssetsBase: 'https://cache.internal/foreign/'
+    });
+    expect(overridden.foreignAssetsBase).toBe('https://cache.internal/foreign/');
+    const unavailable = buildAssetUris({
+      webview: fakeWebview,
+      assetRoot: fakeUri('/ext/dist') as never,
+      joinPath: fakeJoinPath as never,
+      grammars: {},
+      foreignAssetsBase: null
+    });
+    expect(unavailable.foreignAssetsBase).toBeNull();
+  });
+
   it('pdfjs worker 双支不同（按能力选支的消费面）', () => {
     expect(assets.pdfWorkerModernUrl).not.toBe(assets.pdfWorkerLegacyUrl);
   });
@@ -177,5 +205,128 @@ describe('辅助面', () => {
 
   it('文档名取文件名', () => {
     expect(documentName(fakeUri('/a/b/c.md') as never)).toBe('c.md');
+  });
+});
+
+
+describe('宿主 save-attachment 通道（嵌套附件另存）', () => {
+  function makeRuntime(options: {
+    target?: FakeUri | undefined;
+    writeError?: Error;
+  } = {}) {
+    const writeFile = vi.fn(async (_uri: FakeUri, _bytes: Uint8Array) => {
+      if (options.writeError) throw options.writeError;
+    });
+    const showSaveDialog = vi.fn(async () => options.target);
+    const runtime = {
+      Uri: { joinPath: fakeJoinPath },
+      window: { showSaveDialog },
+      workspace: {
+        fs: { writeFile },
+        workspaceFolders: [{ uri: fakeUri('/workspace') }]
+      }
+    };
+    return { runtime: runtime as never, writeFile, showSaveDialog };
+  }
+
+  it('成功：showSaveDialog + workspace.fs.writeFile，返回落盘路径', async () => {
+    const target = fakeUri('/workspace/a.txt');
+    const { runtime, writeFile, showSaveDialog } = makeRuntime({ target });
+    const bytes = new Uint8Array([1, 2, 3]);
+    const result = await saveAttachmentFile(runtime, fakeUri('/workspace/doc.eml') as never, 'att/a.txt', bytes);
+    expect(showSaveDialog).toHaveBeenCalledTimes(1);
+    const dialogOptions = (showSaveDialog.mock.calls[0] as unknown as [{ defaultUri: FakeUri }])[0];
+    expect(dialogOptions.defaultUri.path).toBe('/workspace/a.txt');
+    expect(writeFile).toHaveBeenCalledWith(target, bytes);
+    expect(result).toEqual({ ok: true, path: target.fsPath });
+  });
+
+  it('取消：showSaveDialog 返回 undefined → ok=false error=cancelled，不写盘', async () => {
+    const { runtime, writeFile } = makeRuntime({ target: undefined });
+    const result = await saveAttachmentFile(runtime, fakeUri('/workspace/doc.eml') as never, 'a.bin', new Uint8Array(1));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result).toEqual({ ok: false, error: 'cancelled' });
+  });
+
+  it('错误：writeFile 抛错 → ok=false error=错误消息', async () => {
+    const target = fakeUri('/workspace/a.txt');
+    const { runtime } = makeRuntime({ target, writeError: new Error('disk full') });
+    const result = await saveAttachmentFile(runtime, fakeUri('/workspace/doc.eml') as never, 'a.txt', new Uint8Array(1));
+    expect(result).toEqual({ ok: false, error: 'disk full' });
+  });
+
+  it('附件名消毒：取 basename，拒空/点段', () => {
+    expect(safeAttachmentName('dir/sub/a.txt')).toBe('a.txt');
+    expect(safeAttachmentName('dir\\sub\\a.txt')).toBe('a.txt');
+    expect(safeAttachmentName('')).toBe('attachment');
+    expect(safeAttachmentName('   ')).toBe('attachment');
+    expect(safeAttachmentName('..')).toBe('attachment');
+    expect(safeAttachmentName('.')).toBe('attachment');
+    expect(safeAttachmentName('x/..')).toBe('attachment');
+  });
+});
+
+describe('宿主消息入口 · save-attachment 回执（PanelHost 端到端）', () => {
+  it('webview 发 save-attachment → showSaveDialog + writeFile → 回 save-attachment-result', async () => {
+    const target = fakeUri('/workspace/saved.txt');
+    const writeFile = vi.fn(async () => undefined);
+    const showSaveDialog = vi.fn(async () => target);
+    const posted: unknown[] = [];
+    let receiver: ((message: unknown) => void) | undefined;
+    const runtime = {
+      Uri: { joinPath: fakeJoinPath },
+      window: { showSaveDialog },
+      workspace: {
+        fs: {
+          stat: vi.fn(async () => {
+            throw new Error('missing');
+          }),
+          writeFile
+        },
+        workspaceFolders: [{ uri: fakeUri('/workspace') }]
+      },
+      env: { language: 'en' }
+    };
+    const host = new PanelHost(runtime as never, {
+      extensionUri: fakeUri('/ext'),
+      workspaceState: { get: vi.fn(), update: vi.fn() }
+    } as never);
+    const panel = {
+      webview: {
+        cspSource: 'vscode-webview://unit',
+        asWebviewUri: (uri: FakeUri) => ({ toString: () => `https://webview.internal${uri.path}` }),
+        onDidReceiveMessage: (cb: (message: unknown) => void) => {
+          receiver = cb;
+        },
+        postMessage: vi.fn(async (message: unknown) => {
+          posted.push(message);
+        }),
+        options: {},
+        html: ''
+      },
+      onDidDispose: vi.fn(),
+      onDidChangeViewState: vi.fn(),
+      reveal: vi.fn(),
+      dispose: vi.fn()
+    };
+    await host.attach(
+      { uri: fakeUri('/workspace/doc.eml') } as never,
+      panel as never
+    );
+    expect(receiver).toBeTypeOf('function');
+    const bytes = new Uint8Array([7, 8]);
+    receiver!({ kind: 'save-attachment', id: 42, name: 'nested/out.txt', bytes });
+    await vi.waitFor(() => {
+      expect(posted).toContainEqual({
+        kind: 'save-attachment-result',
+        id: 42,
+        ok: true,
+        path: '/workspace/saved.txt'
+      });
+    });
+    expect(writeFile).toHaveBeenCalledWith(target, bytes);
+    expect((showSaveDialog.mock.calls[0] as unknown as [{ defaultUri: FakeUri }])[0].defaultUri.path).toBe(
+      '/workspace/out.txt'
+    );
   });
 });

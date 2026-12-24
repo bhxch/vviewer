@@ -32,6 +32,13 @@ export interface ExportResult {
   error?: string;
 }
 
+/** 嵌套附件另存结果（host save-attachment-result） */
+export interface SaveAttachmentResult {
+  ok: boolean;
+  path?: string;
+  error?: string;
+}
+
 /** host 往返桥（webview 侧） */
 export class HostBridge {
   private readonly api: WebviewApi;
@@ -39,6 +46,7 @@ export class HostBridge {
   private readonly pendingFiles = new Map<number, (result: FileReadResult) => void>();
   private readonly pendingExports = new Map<number, (result: ExportResult) => void>();
   private readonly pendingStats = new Map<number, (exists: boolean) => void>();
+  private readonly pendingAttachments = new Map<number, (result: SaveAttachmentResult) => void>();
 
   constructor(options: HostBridgeOptions) {
     this.api = options.api;
@@ -82,6 +90,20 @@ export class HostBridge {
     const message: WebviewToHost = { kind: 'export-html', id, html, suggestedName };
     this.api.postMessage(message);
     return promise.then((result) => (result.ok && result.path ? result.path : null));
+  }
+
+  /**
+   * 嵌套附件另存（宿主 showSaveDialog + 写盘）。返回回执（ok/path/error）供调用方
+   * 呈现保存/取消/失败反馈；id 由本侧单调分配，响应经 save-attachment-result 配对。
+   */
+  saveAttachment(name: string, bytes: Uint8Array): Promise<SaveAttachmentResult> {
+    const id = this.nextId();
+    const promise = new Promise<SaveAttachmentResult>((resolve) => {
+      this.pendingAttachments.set(id, resolve);
+    });
+    const message: WebviewToHost = { kind: 'save-attachment', id, name, bytes };
+    this.api.postMessage(message);
+    return promise;
   }
 
   /** 打开外部链接（经宿主原生 open——不经 webview 导航） */
@@ -129,6 +151,13 @@ export class HostBridge {
         const resolve = this.pendingExports.get(message.id);
         if (!resolve) return;
         this.pendingExports.delete(message.id);
+        resolve({ ok: message.ok, path: message.path, error: message.error });
+        return;
+      }
+      case 'save-attachment-result': {
+        const resolve = this.pendingAttachments.get(message.id);
+        if (!resolve) return;
+        this.pendingAttachments.delete(message.id);
         resolve({ ok: message.ok, path: message.path, error: message.error });
         return;
       }

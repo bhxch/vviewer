@@ -101,6 +101,78 @@ importers:
       '@bhxch/vviewer-sanitize':
         specifier: workspace:*
         version: link:../../packages/vviewer-sanitize
+      '@file-viewer/capability-drawio-official':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/capability-midi':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/capability-rtf':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/core':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-chm':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-data':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-design':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-dicom':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-drawing':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-eda':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-email':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-epub':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-geo':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-hangul':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-image':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-iwork':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-media':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-ofd':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-presentation':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-signature':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-spreadsheet':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-typst':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-word':
+        specifier: 3.4.2
+        version: 3.4.2
+      '@file-viewer/renderer-wordperfect':
+        specifier: 3.4.2
+        version: 3.4.2
       katex:
         specifier: ^0.19.1
         version: 0.19.1

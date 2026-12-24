@@ -32,7 +32,8 @@ describe('协议 · kind 穷尽', () => {
       { kind: 'file-bytes', id: 1, bytes: null },
       { kind: 'file-stat', id: 1, exists: true },
       { kind: 'export-request' },
-      { kind: 'export-result', id: 1, ok: true }
+      { kind: 'export-result', id: 1, ok: true },
+      { kind: 'save-attachment-result', id: 3, ok: true, path: '/tmp/a.txt' }
     ];
     expect(new Set(samples.map((m) => m.kind))).toEqual(new Set(HOST_TO_WEBVIEW_KINDS));
     for (const sample of samples) expect(isHostToWebview(sample)).toBe(true);
@@ -44,6 +45,7 @@ describe('协议 · kind 穷尽', () => {
       { kind: 'read-file', id: 1, path: 'sub/other.md' },
       { kind: 'stat-file', id: 1, path: 'sub/other.md' },
       { kind: 'export-html', id: 2, html: '<p>x</p>', suggestedName: 'a.html' },
+      { kind: 'save-attachment', id: 3, name: 'a.txt', bytes: new Uint8Array([1, 2]) },
       { kind: 'open-external', url: 'https://example.com' },
       { kind: 'navigate', path: 'sub/other.md' },
       { kind: 'toc-collapsed', collapsed: true },
@@ -107,6 +109,7 @@ describe('协议 · 资产 URI 族', () => {
     expect(keys).toContain('pdfWorkerModernUrl');
     expect(keys).toContain('pdfWorkerLegacyUrl');
     expect(keys).toContain('libarchiveWorkerUrl');
+    expect(keys).toContain('foreignAssetsBase');
     expect(keys).not.toContain('workerUrl');
   });
 
@@ -115,6 +118,7 @@ describe('协议 · 资产 URI 族', () => {
       [
         'binaryWorkerUrl',
         'fontsBase',
+        'foreignAssetsBase',
         'grammars',
         'grammarsBase',
         'highlightWorkerSourceUrl',
@@ -145,6 +149,7 @@ function emptyAssets(): AssetUris {
     katexExportCssUrl: 'https://webview/katex.export.css',
     themesUrl: 'https://webview/assets/themes.json',
     highlightWorkerSourceUrl: 'https://webview/highlight-worker.js',
-    libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js'
+    libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js',
+    foreignAssetsBase: null
   };
 }

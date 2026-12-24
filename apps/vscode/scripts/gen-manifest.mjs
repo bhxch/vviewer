@@ -49,7 +49,9 @@ const TEMP_EXTERNALS = [
   'libarchive.js',
   'mammoth',
   'xlsx',
-  'jszip'
+  'jszip',
+  // Task 10 foreign 20 组：@file-viewer/* 全部动态 import（同样只取 metadata）
+  '@file-viewer/*'
 ];
 
 /** 生成物缺失即 fail-fast（提示可执行修复命令——tools/e2e-list-guard.mjs:15 同款纪律） */

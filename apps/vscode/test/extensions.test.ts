@@ -33,7 +33,8 @@ function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
       katexExportCssUrl: 'https://webview/katex.export.css',
       themesUrl: 'https://webview/assets/themes.json',
       highlightWorkerSourceUrl: 'https://webview/highlight-worker.js',
-      libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js'
+      libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js',
+      foreignAssetsBase: 'https://webview/assets/foreign/'
     },
     themeKind: 'light',
     resolveImage: async () => null,
@@ -94,15 +95,28 @@ describe('扩展名清单 · 注册表实跑', () => {
     expect(owners['ndjson']).toBe('jsonl');
   });
 
-  it.skipIf(!GENERATED_READY)('补齐渲染器扩展名各归其主（archive/Office/diagramFile）', () => {
+  it.skipIf(!GENERATED_READY)('补齐渲染器扩展名各归其主（archive/Office→foreign/diagramFile/foreign 组）', () => {
     assertGeneratedFile();
     const { owners } = collectClaimedExtensions();
     expect(owners['zip']).toBe('archive');
     expect(owners['7z']).toBe('archive');
     expect(owners['tgz']).toBe('archive');
-    expect(owners['docx']).toBe('docx');
-    expect(owners['xlsx']).toBe('xlsx');
-    expect(owners['pptx']).toBe('pptx');
+    expect(owners['docx']).toBe('foreign-word');
+    expect(owners['xlsx']).toBe('foreign-spreadsheet');
+    expect(owners['pptx']).toBe('foreign-presentation');
+    expect(owners['eml']).toBe('foreign-email');
+    expect(owners['epub']).toBe('foreign-epub');
+    expect(owners['ofd']).toBe('foreign-ofd');
+    expect(owners['chm']).toBe('foreign-chm');
+    expect(owners['hwp']).toBe('foreign-hangul');
+    expect(owners['wasm']).toBe('foreign-data');
+    expect(owners['psd']).toBe('foreign-design');
+    expect(owners['typ']).toBe('foreign-typst');
+    expect(owners['dcm']).toBe('foreign-dicom');
+    expect(owners['sig']).toBe('foreign-signature');
+    expect(owners['gds']).toBe('foreign-eda');
+    expect(owners['drawio']).toBe('foreign-drawing');
+    expect(owners['midi']).toBe('foreign-midi');
     expect(owners['mermaid']).toBe('diagram-mermaid');
     expect(owners['mmd']).toBe('diagram-mermaid');
     expect(owners['dot']).toBe('diagram-graphviz');

@@ -99,7 +99,8 @@ function buildAssets(origin: string): AssetUris {
     katexExportCssUrl: `${origin}/katex.export.css`,
     themesUrl: `${origin}/assets/themes.json`,
     highlightWorkerSourceUrl: `${origin}/highlight-worker.js`,
-    libarchiveWorkerUrl: `${origin}/assets/libarchive/worker-bundle.js`
+    libarchiveWorkerUrl: `${origin}/assets/libarchive/worker-bundle.js`,
+    foreignAssetsBase: `${origin}/assets/foreign/`
   };
 }
 

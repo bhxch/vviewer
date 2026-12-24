@@ -2,10 +2,17 @@
 // render 内按 magic 分派：PK 头走 jszip（createZipStore），其余走 libarchive.js wasm
 // （createLibarchiveStore，绑定清单见 zipStore 的 ARCHIVE_BINDINGS：tar/gz/bz2/xz 系、
 // cab/ar/cpio/xar/lha/7z/rar 及 zip/rar 容器等 wasm 实测支持格式）。自带简单树 UI（<details>
-// 懒展开），点击文件条目派发 'vv-open-entry' CustomEvent（apps/web 的
-// openFlow.bindArchiveOpenEvents 监听并 addTab），不改 Renderer 接口、不与 web 包耦合；
-// mountArchiveTree 独立导出供 web 侧复用。构造失败（加密/无法识别）抛中文错误，
-// 由 dispatcher 的错误卡兜底。
+// 懒展开），点击文件条目派发可取消的 'vv-open-entry' CustomEvent（web 的
+// openFlow.bindArchiveOpenEvents / VSCode webview archive 条目监听者消费），不改
+// Renderer 接口、不与宿主耦合；mountArchiveTree 独立导出供 web 侧复用。
+//
+// store 归属契约（Task 10）：事件为 cancelable——监听者调用 preventDefault() 表示接管
+// store（打开包内条目预览，store 留活）；无监听者/监听者未接管（未 preventDefault）
+// 时 entryOpened 不置位，实例 destroy 立即 close store（终止 libarchive worker），
+// 杜绝死交互下的 worker 泄漏。宿主侧预览全部销毁时可经 releaseArchiveStore 显式
+// 释放（同时清缓存条目，防同 buffer 重渲染复用已关闭 store）。
+//
+// 构造失败（加密/无法识别）抛中文错误，由 dispatcher 的错误卡兜底。
 import type { FileSource, Detection, RenderedInstance, Renderer, TreeStore, TreeNode } from '@bhxch/vviewer-core';
 import { createZipStore, archiveChainOf, ARCHIVE_BINDINGS } from './zipStore';
 import { createLibarchiveStore } from './libarchiveStore';
@@ -27,6 +34,30 @@ interface CachedArchive {
   entryOpened: boolean;
 }
 const storeCache = new WeakMap<Uint8Array, CachedArchive>();
+/** store → 缓存键（buffer 身份）反查：releaseArchiveStore 据此清缓存条目。 */
+const bufferByStore = new WeakMap<TreeStore, Uint8Array>();
+/** close 幂等护栏：同一 store 实例只终止一次底层 worker（release + destroy 交错不重入）。 */
+const closedStores = new WeakSet<TreeStore>();
+
+function closeStoreOnce(store: TreeStore): void {
+  if (closedStores.has(store)) return;
+  closedStores.add(store);
+  store.close?.();
+}
+
+/**
+ * 显式释放归档 store（宿主侧最后持有者销毁时调用）：清 storeCache 条目并 close
+ * （幂等）。web 端由 tab 关闭路径 `store.close?.()` 承接、不调用本函数；VSCode 单面板
+ * 预览经此收口（否则同 buffer 重渲染会复用已关闭 store）。
+ */
+export function releaseArchiveStore(store: TreeStore): void {
+  const buffer = bufferByStore.get(store);
+  if (buffer !== undefined && storeCache.get(buffer)?.store === store) {
+    storeCache.delete(buffer);
+  }
+  bufferByStore.delete(store);
+  closeStoreOnce(store);
+}
 
 /** ARCHIVE_OPEN_EVENT 的 detail 形状。size（io-streaming 计划 2 Task 4）：条目
  * 字节数（TreeNode.size 透传），供打开链路写入 Tab.source.size；null = 条目无大小信息。 */
@@ -137,6 +168,7 @@ export const archiveRenderer: Renderer = {
         : await createLibarchiveStore(buffer, parentChain || undefined, source.name);
       cached = { store, entryOpened: false };
       storeCache.set(buffer, cached);
+      bufferByStore.set(store, buffer);
     }
     const { store } = cached;
     // 本 buffer 的 store 是否派发过包内条目点击：派发过的由内层 tab 持有（懒读），
@@ -145,16 +177,21 @@ export const archiveRenderer: Renderer = {
     let tree: { destroy(): void };
     try {
       tree = mountArchiveTree(target, store, (path, name, size) => {
-        cached!.entryOpened = true;
-        // 解耦通道：包内文件点击 → 窗口事件；apps/web openFlow.bindArchiveOpenEvents 监听后 addTab，
-        // 派发器按扩展名自然路由（txt→code、png→image、zip→递归…）。size 随事件透传
-        //（io-streaming Task 4，条目无大小信息时为 null）
-        window.dispatchEvent(new CustomEvent<ArchiveOpenDetail>(ARCHIVE_OPEN_EVENT, { detail: { store, path, name, size } }));
+        // 解耦通道：包内文件点击 → 可取消窗口事件；监听者 preventDefault() 即接管 store
+        //（打开预览/内层 tab）；无监听者或未接管时 entryOpened 保持 false，实例 destroy
+        // 即关闭 store（worker 不泄漏）。size 随事件透传（io-streaming Task 4）。
+        const ev = new CustomEvent<ArchiveOpenDetail>(ARCHIVE_OPEN_EVENT, {
+          detail: { store, path, name, size },
+          cancelable: true
+        });
+        window.dispatchEvent(ev);
+        if (ev.defaultPrevented) cached!.entryOpened = true;
       });
     } catch (err) {
       if (!cached.entryOpened) {
         storeCache.delete(buffer);
-        store.close?.();
+        bufferByStore.delete(store);
+        closeStoreOnce(store);
       }
       throw err;
     }
@@ -168,7 +205,8 @@ export const archiveRenderer: Renderer = {
         // zip store 无 close，可选调用为 no-op（加密 zip 混合包的 store 有 close，同语义）
         if (!cached.entryOpened) {
           storeCache.delete(buffer);
-          store.close?.();
+          bufferByStore.delete(store);
+          closeStoreOnce(store);
         }
       }
     };

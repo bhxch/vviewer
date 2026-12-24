@@ -353,6 +353,25 @@ describe('wrapFileViewerRenderer render 实装（计划 3 Task 2）', () => {
     }
   });
 
+  it('注入 downloadAttachment：无 nestedDispatch / 超限走注入通道（替代 DOM a[download]）', async () => {
+    const saver = vi.fn(async (_data: Uint8Array, _name: string) => {});
+    let captured: ForeignMountArgs | undefined;
+    const r = wrapFileViewerRenderer({
+      id: 'f',
+      label: 'F',
+      extensions: ['eml'],
+      mount: async (args) => {
+        captured = args;
+        return {};
+      },
+      downloadAttachment: saver
+    });
+    await r.render(new Uint8Array(4), document.createElement('div'), sourceWithStore('a.eml', {}), { ext: 'eml' } as Detection);
+    const data = new Uint8Array([9, 9]);
+    await captured!.renderNested(data, 'attachment.bin', document.createElement('div'));
+    expect(saver).toHaveBeenCalledWith(data, 'attachment.bin');
+  });
+
   it('无 nestedDispatch：嵌套请求直接落下载（downloadNestedAttachment 兜底）', async () => {
     const stub = stubBlobDownload();
     try {

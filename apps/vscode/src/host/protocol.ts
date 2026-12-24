@@ -7,10 +7,10 @@
 // - HostToWebview：host → webview（init / 设置 / 主题 / 按路径读文件的结果 / 导出结果）
 // - WebviewToHost：webview → host（就绪 / 按路径读文件 / 导出 HTML / 打开外链 / 报告）
 //
-// id 纪律：`read-file` 与 `export-html` 的请求 id 由 **webview 侧**单调递增分配
-// （dispatchHost.ts 的 `createRequestIdFactory`，每个 webview 一个实例），响应按 id
-// 配对——webview 无 console 出口（webview console 不回传 host），故一切异常反馈走
-// `report` 通道。
+// id 纪律：`read-file` / `export-html` / `save-attachment` 的请求 id 由 **webview 侧**
+// 单调递增分配（dispatchHost.ts 的 `createRequestIdFactory`，每个 webview 一个实例），
+// 响应按 id 配对——webview 无 console 出口（webview console 不回传 host），故一切异常
+// 反馈走 `report` 通道。
 import type { GrammarTable } from '@bhxch/vviewer-highlight';
 
 /** 扩展设置面（归一后的形态——脏值回落缺省，见 settings.ts） */
@@ -54,6 +54,9 @@ export const DEFAULT_WEBVIEW_SETTINGS: WebviewSettings = {
  *   侧**按 `preferModernBuild()` 能力判定——host 不引 pdfjs，避免把 pdfjs 打进 host bundle）
  * - `libarchiveWorkerUrl`：archive 渲染器 libarchive.js module worker（`assets/libarchive/
  *   worker-bundle.js`；worker 内以 `import.meta.url` 相对定位同目录 libarchive.wasm）
+ * - `foreignAssetsBase`：foreign 渲染资产基座（**可空**）——offline 扩展内置合并树经
+ *   `asWebviewUri` 给出（`assets/foreign/`，尾斜杠）；online 无本地资产时为 null，由
+ *   Task 12 远端按需通道就绪后更新；webview 侧 null 回落缺省 CDN（null-safe）
  */
 export interface AssetUris {
   /** grammar wasm 目录基址（尾斜杠） */
@@ -89,6 +92,8 @@ export interface AssetUris {
   highlightWorkerSourceUrl: string;
   /** libarchive.js module worker URL（同目录 libarchive.wasm 经 import.meta.url 定位） */
   libarchiveWorkerUrl: string;
+  /** foreign 渲染资产基座（尾斜杠；null = 宿主未提供本地/缓存基座） */
+  foreignAssetsBase: string | null;
 }
 
 /** toc 面板状态（宿主侧持久化面） */
@@ -144,7 +149,15 @@ export type HostToWebview =
    */
   | { kind: 'file-stat'; id: number; exists: boolean }
   | { kind: 'export-request' }
-  | { kind: 'export-result'; id: number; ok: boolean; path?: string; error?: string };
+  | { kind: 'export-result'; id: number; ok: boolean; path?: string; error?: string }
+  /** 嵌套附件另存回执（host showSaveDialog + workspace.fs.writeFile） */
+  | {
+      kind: 'save-attachment-result';
+      id: number;
+      ok: boolean;
+      path?: string;
+      error?: string;
+    };
 
 /** webview → host */
 export type WebviewToHost =
@@ -158,6 +171,8 @@ export type WebviewToHost =
   /** 存在性探测请求（对应 file-stat 回执）——只 stat 不读字节 */
   | { kind: 'stat-file'; id: number; path: string }
   | { kind: 'export-html'; id: number; html: string; suggestedName: string }
+  /** 嵌套附件另存（foreign 嵌套附件回退：无渲染器/超深度；bytes 经结构化克隆） */
+  | { kind: 'save-attachment'; id: number; name: string; bytes: Uint8Array }
   | { kind: 'open-external'; url: string }
   /** toc 折叠态变更（宿主持久化到 workspaceState——spec §4.2「折叠态记忆 workspaceState」） */
   | { kind: 'toc-collapsed'; collapsed: boolean }
@@ -173,7 +188,8 @@ export const HOST_TO_WEBVIEW_KINDS = [
   'file-bytes',
   'file-stat',
   'export-request',
-  'export-result'
+  'export-result',
+  'save-attachment-result'
 ] as const;
 
 /** webview → host 的消息 kind 全集（穷举面——新增 kind 须同步） */
@@ -182,6 +198,7 @@ export const WEBVIEW_TO_HOST_KINDS = [
   'read-file',
   'stat-file',
   'export-html',
+  'save-attachment',
   'open-external',
   'navigate',
   'toc-collapsed',
@@ -207,7 +224,8 @@ export function isWebviewToHost(message: unknown): message is WebviewToHost {
 }
 
 /**
- * 请求 id 分配器（单调递增，从 1 起）——`read-file` / `export-html` 的请求与响应按 id 配对。
+ * 请求 id 分配器（单调递增，从 1 起）——`read-file` / `export-html` / `save-attachment` 的
+ * 请求与响应按 id 配对。
  * 每个 host 会话一个实例（避免跨会话 id 撞号）。
  */
 export function createRequestIdFactory(): () => number {

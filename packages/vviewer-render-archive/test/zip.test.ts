@@ -352,6 +352,7 @@ describe('archiveRenderer：真实递归路径（depth 由 source.storeId 接线
     const det = { ext: 'zip' } as Detection;
     const details: ArchiveOpenDetail[] = [];
     const onOpen = (ev: Event): void => {
+      ev.preventDefault(); // 接管 store（取消事件契约：不接管则 destroy 即 close）
       details.push((ev as CustomEvent<ArchiveOpenDetail>).detail);
     };
     window.addEventListener(ARCHIVE_OPEN_EVENT, onOpen);

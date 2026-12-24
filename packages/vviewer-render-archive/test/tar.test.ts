@@ -275,6 +275,7 @@ describe('archiveRenderer tar 分支（magic 分派 + 事件解耦）', () => {
     };
     const details: ArchiveOpenDetail[] = [];
     const onOpen = (ev: Event): void => {
+      ev.preventDefault(); // 接管 store（取消事件契约：不接管则 destroy 即 close）
       details.push((ev as CustomEvent<ArchiveOpenDetail>).detail);
     };
     window.addEventListener(ARCHIVE_OPEN_EVENT, onOpen);

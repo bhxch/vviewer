@@ -85,6 +85,14 @@ export interface NestedDispatch {
  * 每层嵌套 +1；请求超出即落下载兜底（不再重入 dispatcher）。 */
 export const FOREIGN_NESTED_DEPTH_LIMIT = 3;
 
+/**
+ * 嵌套附件保存/下载兜底回调（Task 10 VSCode 适配）：web 缺省 = blob URL + `<a download>`
+ * （downloadNestedAttachment）；宿主可注入自有通道（VSCode 走 host save-attachment 消息
+ * → showSaveDialog + writeFile，替代浏览器 a[download]）。回调可返回 Promise（需要等待
+ * 落盘结果时）；未注入即保持既有 web 行为。
+ */
+export type NestedAttachmentSaver = (data: Uint8Array, name: string) => void | Promise<void>;
+
 /** 嵌套链深度表（key=嵌套渲染 target）：装配层经 markForeignNestedDepth 在分派前
  * 登记、桥接 render 启动时读回自身深度。target 键竞争免疫（兄弟并发各持独立
  * target、重试同 target 复读同值），替代 T2 的 signal 键快照/复位簿记（M1）。 */
@@ -154,6 +162,8 @@ export function wrapFileViewerRenderer(spec: {
   nestedDispatch?: NestedDispatch;
   /** foreign 静态资产基座（计划 3 Task 3 接 VV_FOREIGN_ASSETS 三层链），透传 mount args。 */
   assetBaseUrl?: string;
+  /** 嵌套附件下载/另存兜底（缺省 downloadNestedAttachment；VSCode 注入 host save-attachment） */
+  downloadAttachment?: NestedAttachmentSaver;
 }): Renderer {
   return {
     id: spec.id,
@@ -182,7 +192,7 @@ export function wrapFileViewerRenderer(spec: {
       const renderNested: NestedRender = async (data, name, nestedTarget) => {
         if (signal.aborted) return; // 外层已取消：嵌套请求静默丢弃（DOM 随外层销毁）
         if (!spec.nestedDispatch || depth + 1 > FOREIGN_NESTED_DEPTH_LIMIT) {
-          downloadNestedAttachment(data, name);
+          await (spec.downloadAttachment ?? downloadNestedAttachment)(data, name);
           return;
         }
         // 显式深度贯穿（M1）：无共享簿记、无复位——并发兄弟各携 depth+1，互不干扰

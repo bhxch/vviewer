@@ -25,8 +25,12 @@ import {
   setErrorCardRetryText,
   setErrorCardTitleText,
   errorMessageOf,
+  showErrorCard,
   type Dispatcher,
-  type Registry
+  type FileSource,
+  type Registry,
+  type RenderedInstance,
+  type TreeStore
 } from '@bhxch/vviewer-core';
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
 import { setDegradedCardTitleText, setDegradedCardDetailText, setCodeUiTexts, type DegradedViewMode } from '@bhxch/vviewer-render-text';
@@ -73,8 +77,19 @@ import { setXlsxUiTexts } from '@bhxch/vviewer-render-doc/xlsx';
 import { setPptxUiTexts } from '@bhxch/vviewer-render-doc/pptx';
 import { setHexUiTexts, setHexWorkerUrlProvider } from '@bhxch/vviewer-render-binary';
 import { configureLibarchive } from '@bhxch/vviewer-render-archive/libarchiveStore';
+import {
+  ARCHIVE_OPEN_EVENT,
+  releaseArchiveStore,
+  type ArchiveOpenDetail
+} from '@bhxch/vviewer-render-archive';
+import {
+  FOREIGN_NESTED_DEPTH_LIMIT,
+  markForeignNestedDepth,
+  type NestedDispatch
+} from '@bhxch/vviewer-render-foreign';
 import { allowRemoteOf, resolveDiagramMode, resolveDiagramRenderer } from './diagramGate';
 import { createVscodeRegistry, type DiagramFileRemoteCall } from './renderers';
+import { NESTED_ATTACHMENT_STORE } from './foreignRenderers';
 import type { AssetUris, WebviewSettings } from '../host/protocol';
 import type { MessageKey, MessageParams } from '../i18n/core';
 
@@ -99,6 +114,16 @@ export interface AssembleDeps {
    * server 档回落既有 local/kroki/source 链；单测/未来宿主可显式注入。
    */
   diagramFileRemoteCall?: DiagramFileRemoteCall;
+  /**
+   * 嵌套附件另存通道（Task 10）：host save-attachment 往返（main 注入 HostBridge）。
+   * 缺省不注入 → 无渲染器/超深度附件静默跳过（单测/无宿主形态）。
+   */
+  saveAttachment?: (name: string, data: Uint8Array) => void | Promise<unknown>;
+  /**
+   * archive 条目预览宿主（缺省查 `.vv-shell__main` 再回落 document.body）。条目点击
+   * 派发 vv-open-entry 后预览追加于此（保留包内树可见）。
+   */
+  archiveEntryTarget?: HTMLElement | (() => HTMLElement | null);
 }
 
 /** 本层注入的缝（供单测逐条断言——getter 形态比对） */
@@ -143,6 +168,12 @@ export interface Assembled {
   registry: Registry;
   dispatcher: Dispatcher;
   seams: InjectedSeams;
+  /** 嵌套附件分派（foreign 桥接/装配共用；可测） */
+  nestedDispatch: NestedDispatch;
+  /** 销毁 archive 条目预览并释放其（及外层已接管）归档 store；保留事件监听（重渲前用） */
+  resetArchiveEntry(): void;
+  /** 移除 archive 事件监听并释放全部嵌套资源（装配重装/卸载用；幂等） */
+  dispose(): void;
 }
 
 /**
@@ -168,12 +199,44 @@ export function diagramOptionsOf(deps: AssembleDeps): DiagramRenderOptions {
   };
 }
 
+/** 最近一次装配的 id：旧装配残留监听器（未 dispose）不再处理新事件（防测试/热更串扰）。 */
+let latestAssemblyId = 0;
+
+/** 由文件名取小写扩展名（嵌套附件分派用）。 */
+function extOf(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i < 0 ? '' : name.slice(i + 1).toLowerCase();
+}
+
 /** 装配 webview 渲染层（注册表 + 十二处 setter + dispatcher） */
 export function assembleViewer(deps: AssembleDeps): Assembled {
+  const assemblyId = ++latestAssemblyId;
+  let dispatcherRef: Dispatcher | null = null;
+  // 嵌套附件另存：注入 host 通道；失败不向上抛（不打断 foreign 渲染）
+  const saveAttachment = async (name: string, data: Uint8Array): Promise<void> => {
+    if (!deps.saveAttachment) return;
+    try {
+      await deps.saveAttachment(name, data);
+    } catch (err: unknown) {
+      console.warn('[vviewer] save attachment failed', err);
+    }
+  };
+
   // 渲染器安装序单源（webview/renderers.ts）——与 selector 生成脚本共用（认领面与
   // selector 同源，评审 important ③）。diagramFile remoteCall 由装配入参注入（缺省
   // 不注入 → server 档回落既有链）。
-  const registry = createVscodeRegistry({ diagramFileRemoteCall: deps.diagramFileRemoteCall });
+  let nestedDispatchImpl: NestedDispatch | null = null;
+  const nestedDispatch: NestedDispatch = (data, name, target, signal, depth) => {
+    if (!nestedDispatchImpl) return Promise.resolve();
+    return nestedDispatchImpl(data, name, target, signal, depth);
+  };
+  const registry = createVscodeRegistry({
+    diagramFileRemoteCall: deps.diagramFileRemoteCall,
+    foreignNestedDispatch: nestedDispatch,
+    foreignAssetsBase: deps.assets.foreignAssetsBase,
+    foreignSaveAttachment: saveAttachment,
+    foreignText: deps.text
+  });
 
   // libarchive worker 注入（archive 渲染器 tar/7z/rar 等路径）：asWebviewUri 绝对 URL；
   // worker 内以 import.meta.url 相对定位同目录 libarchive.wasm（assets/libarchive/）。
@@ -468,9 +531,146 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
     tocTitle: deps.text('md.ui.tocTitle')
   }));
 
+  const dispatcher = createDispatcher(registry);
+  dispatcherRef = dispatcher;
+
+  // 嵌套附件分派（foreign 20 组）：有渲染器 → dispatcher 渲染到 nested target；无渲染器 /
+  // 超深度 → host save-attachment（替代浏览器 a[download]）。深度登记与 web viewer.ts 同源。
+  nestedDispatchImpl = async (data, name, target, signal, depth) => {
+    if (depth > FOREIGN_NESTED_DEPTH_LIMIT) {
+      await saveAttachment(name, data);
+      return;
+    }
+    const ext = extOf(name);
+    if (!dispatcherRef || !registry.byExtension(ext)) {
+      await saveAttachment(name, data);
+      return;
+    }
+    const source: FileSource = {
+      storeId: 'foreign-nested',
+      storeLabel: deps.text('viewer.nested.storeLabel'),
+      path: name,
+      name,
+      store: NESTED_ATTACHMENT_STORE
+    };
+    markForeignNestedDepth(target, depth);
+    await dispatcherRef.dispatch(source, data as Uint8Array<ArrayBuffer>, target, { signal });
+  };
+
+  // archive 条目点击监听（Task 10 接 Task 9 裁决）：claim 事件 → 用包内 store 嵌套分派
+  // 渲染到预览容器（保留外层树可见）；dispose 释放已接管 store（worker 不泄漏）。
+  const claimedArchiveStores = new Set<TreeStore>();
+  let archivePreviewEl: HTMLElement | null = null;
+  let archivePreviewInstance: RenderedInstance | null = null;
+  let archiveAbort: AbortController | null = null;
+  let archiveOpenSeq = 0;
+  let disposed = false;
+
+  const resolveArchiveTarget = (): HTMLElement | null => {
+    const spec = deps.archiveEntryTarget;
+    const provided = typeof spec === 'function' ? spec() : spec;
+    if (provided) return provided;
+    if (typeof document === 'undefined') return null;
+    return document.querySelector<HTMLElement>('.vv-shell__main') ?? document.body ?? null;
+  };
+
+  const resetArchiveEntry = (): void => {
+    archiveAbort?.abort();
+    archiveAbort = null;
+    archiveOpenSeq += 1;
+    archivePreviewInstance?.destroy();
+    archivePreviewInstance = null;
+    archivePreviewEl?.remove();
+    archivePreviewEl = null;
+    for (const store of claimedArchiveStores) releaseArchiveStore(store);
+    claimedArchiveStores.clear();
+  };
+
+  const openArchiveEntry = async (
+    detail: ArchiveOpenDetail,
+    targetHost: HTMLElement
+  ): Promise<void> => {
+    const seq = ++archiveOpenSeq;
+    archiveAbort?.abort();
+    const controller = new AbortController();
+    archiveAbort = controller;
+    archivePreviewInstance?.destroy();
+    archivePreviewInstance = null;
+    archivePreviewEl?.remove();
+    archivePreviewEl = null;
+
+    const preview = document.createElement('div');
+    preview.className = 'vv-archive-entry';
+    preview.dataset['path'] = detail.path;
+    targetHost.append(preview);
+    archivePreviewEl = preview;
+
+    const source: FileSource = {
+      storeId: detail.store.id,
+      storeLabel: detail.store.displayName(),
+      path: detail.path,
+      name: detail.name,
+      store: detail.store,
+      ...(detail.size != null ? { size: detail.size } : {})
+    };
+    const activeDispatcher = dispatcherRef;
+    if (!activeDispatcher) return;
+    try {
+      const result = await activeDispatcher.dispatch(source, null, preview, {
+        signal: controller.signal,
+        read: async (range, signal) => {
+          const bytes = await detail.store.read(detail.path, { range, signal });
+          return bytes as Uint8Array<ArrayBuffer>;
+        }
+      });
+      if (disposed || seq !== archiveOpenSeq || controller.signal.aborted) {
+        result.instance.destroy();
+        return;
+      }
+      archivePreviewInstance = result.instance;
+    } catch (err: unknown) {
+      if (disposed || seq !== archiveOpenSeq || controller.signal.aborted) return;
+      const code = (err as { code?: unknown } | null)?.code;
+      const message =
+        typeof code === 'string' && code !== '' && code !== 'dispatch.read-failed'
+          ? errorMessageOf(err)
+          : err instanceof Error
+            ? err.message
+            : errorMessageOf(err);
+      archivePreviewInstance = showErrorCard(preview, message, { name: detail.name });
+    }
+  };
+
+  const onArchiveOpen = (ev: Event): void => {
+    if (disposed || assemblyId !== latestAssemblyId) return;
+    const detail = (ev as CustomEvent<ArchiveOpenDetail>).detail;
+    if (!detail || typeof detail.path !== 'string' || !detail.store) return;
+    const targetHost = resolveArchiveTarget();
+    if (!targetHost || !dispatcherRef) return;
+    // 接管 store 所有权（archiveRenderer 事件取消契约）
+    ev.preventDefault();
+    claimedArchiveStores.add(detail.store);
+    void openArchiveEntry(detail, targetHost);
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener(ARCHIVE_OPEN_EVENT, onArchiveOpen);
+  }
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(ARCHIVE_OPEN_EVENT, onArchiveOpen);
+    }
+    resetArchiveEntry();
+  };
+
   return {
     registry,
-    dispatcher: createDispatcher(registry),
+    dispatcher,
+    nestedDispatch,
+    resetArchiveEntry,
+    dispose,
     seams: {
       highlightFence: fenceToHtml,
       markdownBackend,

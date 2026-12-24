@@ -388,6 +388,9 @@ export function bindArchiveOpenEvents(): () => void {
   const handler = (ev: Event): void => {
     const detail = (ev as CustomEvent<{ store: TreeStore; path: string; name: string; size?: number | null }>).detail;
     if (!detail || typeof detail.path !== 'string') return;
+    // 接管 store 所有权（archive.ts 取消事件契约：preventDefault = 监听者持有，tab 关闭
+    // 路径负责最终 close；无监听者/未接管时实例 destroy 立即释放 worker）
+    ev.preventDefault();
     // size 随事件透传（io-streaming Task 4，ArchiveOpenDetail.size 源自条目 TreeNode.size）；无来源传 null
     addTab(detail.store, detail.path, detail.name, detail.size ?? null);
   };

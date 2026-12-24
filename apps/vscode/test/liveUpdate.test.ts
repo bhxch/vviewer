@@ -28,7 +28,8 @@ const ASSETS: AssetUris = {
   katexExportCssUrl: 'https://webview/katex.export.css',
   themesUrl: 'https://webview/assets/themes.json',
   highlightWorkerSourceUrl: 'https://webview/highlight-worker.js',
-  libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js'
+  libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js',
+  foreignAssetsBase: 'https://webview/assets/foreign/'
 };
 
 function makeDeps(overrides: Partial<LiveUpdateDeps> = {}): LiveUpdateDeps & {

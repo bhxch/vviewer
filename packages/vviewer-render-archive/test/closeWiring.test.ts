@@ -5,7 +5,7 @@
 // （mock 仅本文件生效，zip.test/tar.test 的真实解析路径不受影响）。
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { Detection, FileSource, TreeStore, TreeNode } from '@bhxch/vviewer-core';
-import { archiveRenderer, ARCHIVE_OPEN_EVENT, type ArchiveOpenDetail } from '../src/archive';
+import { archiveRenderer, ARCHIVE_OPEN_EVENT, releaseArchiveStore, type ArchiveOpenDetail } from '../src/archive';
 import { createLibarchiveStore } from '../src/libarchiveStore';
 
 vi.mock('../src/libarchiveStore', async (importOriginal) => {
@@ -63,6 +63,50 @@ describe('archiveRenderer store.close 接线（T7）', () => {
     target.remove();
   });
 
+  it('无监听者（或监听者未接管/preventDefault）：点击条目后 destroy 仍 close（worker 不泄漏）', async () => {
+    const { store, close } = makeFakeStore([{ name: 'a.txt', path: 'a.txt', kind: 'file', size: 6 }]);
+    mockCreate.mockResolvedValue(store);
+    const target = document.createElement('div');
+    document.body.append(target);
+
+    const instance = await archiveRenderer.render(TARISH, target, makeSource(), { ext: 'tar' } as Detection);
+    await vi.waitFor(() => {
+      const row = target.querySelector<HTMLButtonElement>('button.vv-tree-row');
+      if (!row) throw new Error('条目未渲染');
+      row.click();
+    });
+    expect(target.querySelector('.vv-archive')).not.toBeNull();
+    instance.destroy();
+    expect(close).toHaveBeenCalledTimes(1); // 未接管 → 实例 destroy 即终止 worker
+    target.remove();
+  });
+
+  it('releaseArchiveStore：关闭幂等 + 清缓存（同 buffer 重渲染不复用已关闭 store）', async () => {
+    const first = makeFakeStore([]);
+    const second = makeFakeStore([]);
+    mockCreate.mockResolvedValueOnce(first.store).mockResolvedValueOnce(second.store);
+    const target = document.createElement('div');
+    document.body.append(target);
+
+    const instance1 = await archiveRenderer.render(TARISH, target, makeSource(), { ext: 'tar' } as Detection);
+    await vi.waitFor(() => {
+      expect(target.querySelector('.vv-archive')).not.toBeNull();
+    });
+    // 模拟 VSCode 宿主 claim 后显式释放（不调用 instance1.destroy 的自动 close 分支）
+    releaseArchiveStore(first.store);
+    instance1.destroy();
+    expect(first.close).toHaveBeenCalledTimes(1);
+    releaseArchiveStore(first.store); // 幂等：不重复 close
+    expect(first.close).toHaveBeenCalledTimes(1);
+
+    const instance2 = await archiveRenderer.render(TARISH, target, makeSource(), { ext: 'tar' } as Detection);
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(mockCreate.mock.calls[1]![0]).toBe(TARISH);
+    instance2.destroy();
+    expect(second.close).toHaveBeenCalledTimes(1);
+    target.remove();
+  });
+
   it('派发过条目点击的 store：destroy 不关闭（内层 tab 仍持有懒读），close 由 tab 关闭路径触发', async () => {
     const { store, close } = makeFakeStore([{ name: 'a.txt', path: 'a.txt', kind: 'file', size: 6 }]);
     mockCreate.mockResolvedValue(store);
@@ -71,6 +115,7 @@ describe('archiveRenderer store.close 接线（T7）', () => {
 
     const details: ArchiveOpenDetail[] = [];
     const onOpen = (ev: Event): void => {
+      ev.preventDefault(); // 接管 store（取消事件契约：不接管则 destroy 即 close）
       details.push((ev as CustomEvent<ArchiveOpenDetail>).detail);
     };
     window.addEventListener(ARCHIVE_OPEN_EVENT, onOpen);

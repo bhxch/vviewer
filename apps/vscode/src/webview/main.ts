@@ -136,6 +136,7 @@ async function handleHostMessage(message: HostToWebview): Promise<void> {
     case 'file-bytes':
     case 'file-stat':
     case 'export-result':
+    case 'save-attachment-result':
       bridge.handleMessage(message);
       return;
     default:
@@ -226,6 +227,8 @@ function applyMermaidTheme(): void {
 /** 装配渲染层（设置变更时重装——缝捕获装配期的设置） */
 function assemble(current: WebviewSettings): void {
   if (!assets || !theme) return;
+  // 旧装配先释放（archive 条目监听/store 所有权与预览实例），防重装叠监听/泄漏
+  assembled?.dispose();
   assembled = assembleViewer({
     settings: current,
     assets,
@@ -236,7 +239,20 @@ function assemble(current: WebviewSettings): void {
       shell.setNotice(t('notice.file.missing', { path }), 'warn');
     }),
     // 文案取值带参透传（错误卡族文案含 {ext} / {label} 插值——漏传则占位符原样上屏）
-    text: (key, params) => t(key, params)
+    text: (key, params) => t(key, params),
+    // 嵌套附件另存（无渲染器/超深度 foreign 附件 → host showSaveDialog + writeFile）
+    saveAttachment: async (name, bytes) => {
+      const result = await bridge.saveAttachment(name, bytes);
+      if (result.ok) {
+        shell.setNotice(t('notice.attachment.saved', { path: result.path ?? name }), 'info');
+      } else if (result.error === 'cancelled') {
+        shell.setNotice(t('notice.attachment.cancelled'), 'warn');
+      } else {
+        shell.setNotice(t('notice.attachment.failed', { reason: result.error ?? '' }), 'error');
+      }
+      return result;
+    },
+    archiveEntryTarget: () => shell.elements.main
   });
 }
 
@@ -267,6 +283,7 @@ async function applyTheme(): Promise<void> {
 /** 渲染调度（装配 → dispatch → toc 归一） */
 async function rerender(): Promise<void> {
   if (!doc || !assembled || !settings) return;
+  assembled.resetArchiveEntry();
   currentInstance?.destroy();
   currentInstance = null;
   shell.elements.main.replaceChildren();

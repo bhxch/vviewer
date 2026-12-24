@@ -57,6 +57,29 @@ import { assembleViewer, type AssembleDeps } from '../src/webview/assemble';
 import { createSingleFileSource } from '../src/webview/store';
 import { DEFAULT_WEBVIEW_SETTINGS, type AssetUris } from '../src/host/protocol';
 
+const FOREIGN_IDS = [
+  'foreign-email',
+  'foreign-epub',
+  'foreign-ofd',
+  'foreign-chm',
+  'foreign-word',
+  'foreign-presentation',
+  'foreign-spreadsheet',
+  'foreign-iwork',
+  'foreign-hangul',
+  'foreign-wordperfect',
+  'foreign-data',
+  'foreign-design',
+  'foreign-image',
+  'foreign-geo',
+  'foreign-typst',
+  'foreign-dicom',
+  'foreign-signature',
+  'foreign-eda',
+  'foreign-drawing',
+  'foreign-midi'
+];
+
 const ASSETS: AssetUris = {
   grammarsBase: 'https://webview/assets/grammars/',
   queriesBase: 'https://webview/assets/queries/',
@@ -70,7 +93,8 @@ const ASSETS: AssetUris = {
   katexExportCssUrl: 'https://webview/katex.export.css',
   themesUrl: 'https://webview/assets/themes.json',
   highlightWorkerSourceUrl: 'https://webview/highlight-worker.js',
-  libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js'
+  libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js',
+  foreignAssetsBase: 'https://webview/assets/foreign/'
 };
 
 function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
@@ -102,10 +126,11 @@ afterEach(() => {
 });
 
 describe('装配层 · 注册表', () => {
-  it('安装序：diagramFile 29 型 → code → markdown → html → image → av → pdf → docx → xlsx → pptx → hex → archive → jsonl', () => {
+  it('安装序：diagramFile 29 型 → foreign 20 组 → code → markdown → html → image → av → pdf → docx → xlsx → pptx → hex → archive → jsonl', () => {
     const { registry } = assembleViewer(makeDeps());
     expect(registry.all().map((r) => r.id)).toEqual([
       ...Object.keys(DIAGRAM_FILE_EXTS).map((type) => `diagram-${type}`),
+      ...FOREIGN_IDS,
       'code',
       'markdown',
       'html',
@@ -148,7 +173,7 @@ describe('装配层 · 注册表', () => {
     }
   );
 
-  it('archive/Office/diagramFile 已装，foreign 渲染器仍缺席（Task 10 接线）', () => {
+  it('archive/Office/diagramFile 与 foreign 20 组均已装配', () => {
     const { registry } = assembleViewer(makeDeps());
     const ids = registry.all().map((r) => r.id);
     expect(ids).toContain('archive');
@@ -156,7 +181,11 @@ describe('装配层 · 注册表', () => {
     expect(ids).toContain('xlsx');
     expect(ids).toContain('pptx');
     expect(ids).toContain('diagram-mermaid');
-    expect(ids.some((id) => id.startsWith('foreign-'))).toBe(false);
+    for (const id of FOREIGN_IDS) expect(ids).toContain(id);
+    expect(registry.byExtension('eml')?.id).toBe('foreign-email');
+    expect(registry.byExtension('docx')?.id).toBe('foreign-word');
+    expect(registry.byExtension('xlsx')?.id).toBe('foreign-spreadsheet');
+    expect(registry.byExtension('pptx')?.id).toBe('foreign-presentation');
   });
 
   it('补齐扩展名归其主：archive / Office / diagramFile', () => {
@@ -165,9 +194,9 @@ describe('装配层 · 注册表', () => {
     expect(registry.byExtension('7z')?.id).toBe('archive');
     expect(registry.byExtension('tar')?.id).toBe('archive');
     expect(registry.byExtension('gz')?.id).toBe('archive');
-    expect(registry.byExtension('docx')?.id).toBe('docx');
-    expect(registry.byExtension('xlsx')?.id).toBe('xlsx');
-    expect(registry.byExtension('pptx')?.id).toBe('pptx');
+    expect(registry.byExtension('docx')?.id).toBe('foreign-word');
+    expect(registry.byExtension('xlsx')?.id).toBe('foreign-spreadsheet');
+    expect(registry.byExtension('pptx')?.id).toBe('foreign-presentation');
     expect(registry.byExtension('mermaid')?.id).toBe('diagram-mermaid');
     expect(registry.byExtension('mmd')?.id).toBe('diagram-mermaid');
     expect(registry.byExtension('dot')?.id).toBe('diagram-graphviz');

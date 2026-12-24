@@ -33,6 +33,29 @@ export const en: EnMessages = {
   // 10th key (L1 family ① extension B): errorRenderer registered label（en 直译）
   'viewer.renderer.error': 'Error',
 
+  // —— foreign 20 组渲染器 label（viewer.renderer.foreign-*，id 即键尾；web 侧同表）——
+  'viewer.renderer.foreign-email': 'Email',
+  'viewer.renderer.foreign-epub': 'Ebook',
+  'viewer.renderer.foreign-ofd': 'OFD document',
+  'viewer.renderer.foreign-chm': 'CHM help document',
+  'viewer.renderer.foreign-word': 'Word document (layout)',
+  'viewer.renderer.foreign-presentation': 'Presentation',
+  'viewer.renderer.foreign-spreadsheet': 'Spreadsheet',
+  'viewer.renderer.foreign-iwork': 'iWork document',
+  'viewer.renderer.foreign-hangul': 'Hangul document',
+  'viewer.renderer.foreign-wordperfect': 'WordPerfect document',
+  'viewer.renderer.foreign-data': 'Data & fonts',
+  'viewer.renderer.foreign-design': 'Adobe design',
+  'viewer.renderer.foreign-image': 'Extended images',
+  'viewer.renderer.foreign-geo': 'Geospatial data',
+  'viewer.renderer.foreign-typst': 'Typst typesetting',
+  'viewer.renderer.foreign-dicom': 'DICOM imaging',
+  'viewer.renderer.foreign-signature': 'E-signatures',
+  'viewer.renderer.foreign-eda': 'EDA circuits',
+  'viewer.renderer.foreign-drawing': 'Draw.io diagrams',
+  'viewer.renderer.foreign-midi': 'MIDI music',
+
+
   // notice
   'notice.export.saved': 'Exported to {path}',
   'notice.export.failed': 'Export failed: {reason}',
@@ -40,6 +63,17 @@ export const en: EnMessages = {
   'notice.settings.applied': 'Settings applied',
   'notice.settings.languageOverride': 'Language-specific settings for {lang} are in effect',
   'notice.file.missing': 'File not found: {path}',
+
+  // —— 嵌套附件 / foreign 桥接（Task 10）——
+  'viewer.nested.storeLabel': 'Nested attachment',
+  'viewer.foreign.noHandler': 'file-viewer renderer has no ".{ext}" handler ({name})',
+  'viewer.foreign.shpGuard':
+    'Shapefile needs sibling .shx/.dbf/.prj sidecar files, which a single-file source cannot provide; open it from a folder containing them instead',
+  // —— 嵌套附件另存反馈（save-attachment 通道）——
+  'notice.attachment.saved': 'Attachment saved to {path}',
+  'notice.attachment.cancelled': 'Attachment save cancelled',
+  'notice.attachment.failed': 'Failed to save attachment: {reason}',
+
 
   // errors
   'errors.render.failed': 'Rendering failed',
