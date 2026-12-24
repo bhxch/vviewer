@@ -2966,6 +2966,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vviewer-grammar-lib"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "once_cell",
+ "serde",
+ "serde_json",
+ "tree-sitter",
+ "tree-sitter-highlight",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "vviewer-storage"
 version = "0.1.0"
 dependencies = [
