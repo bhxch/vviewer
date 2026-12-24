@@ -5,8 +5,52 @@ use axum::http::{header, HeaderValue, Request, StatusCode};
 use tower::ServiceExt;
 use vviewer::state::AppState;
 
+#[cfg(feature = "native")]
+use std::sync::Arc;
+#[cfg(feature = "native")]
+use vviewer::grammar_lib::{GrammarBackend, GrammarLibError, HighlightResponse};
+
 fn test_state(root: std::path::PathBuf, web_dist: Option<std::path::PathBuf>) -> AppState {
     AppState::new(root, web_dist, None, false, None)
+}
+
+#[cfg(feature = "native")]
+struct FakeGrammarBackend {
+    langs: Vec<String>,
+}
+
+#[cfg(feature = "native")]
+impl GrammarBackend for FakeGrammarBackend {
+    fn supported_languages(&self) -> Vec<String> {
+        self.langs.clone()
+    }
+
+    fn highlight(&self, _lang: &str, _text: &str) -> Result<HighlightResponse, GrammarLibError> {
+        Ok(HighlightResponse { intervals: vec![], captures: vec![], base_line: 0 })
+    }
+}
+
+#[cfg(feature = "native")]
+async fn post_json(
+    app: axum::Router,
+    uri: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let json = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    (status, json)
 }
 
 async fn get_body(
@@ -220,9 +264,14 @@ async fn spa_fallback_gated_on_navigation_accept() {
 // 修复轮 1 评审 M-1；core::health 的裁剪侧行为由 vviewer-core 锚测覆盖）。
 #[cfg(feature = "native")]
 #[tokio::test]
-async fn compute_health_advertises_sorted_language_list() {
+async fn grammar_backend_health_advertises_compute_highlight_and_sorted_languages() {
     let dir = tempfile::tempdir().unwrap();
-    let state = test_state(dir.path().to_path_buf(), None).with_compute(true);
+    // 假后端故意返回未排序清单：AppState/health 必须输出排序后的 computeLanguages
+    let backend = FakeGrammarBackend {
+        langs: vec!["rust".into(), "python".into(), "java".into()],
+    };
+    let state = test_state(dir.path().to_path_buf(), None)
+        .with_grammar_backend(Some(Arc::new(backend)));
     let app = vviewer::build_router(state);
 
     let res = app
@@ -238,14 +287,60 @@ async fn compute_health_advertises_sorted_language_list() {
     let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let caps = json["capabilities"].as_array().unwrap();
-    assert!(caps.iter().any(|c| c == "compute"));
-    // 语言集合宣告（排序 canonical 名）。注册表生成式（server Task 5）：集合来自
-    // grammars-manifest.json 可编译源，不再豁免特定语言（原「java 不在场」随
-    // 硬编码子集退役，客户端路由豁免的前提已解除）
+    assert!(caps.iter().any(|c| c == "compute-highlight"), "caps={caps:?}");
+    assert!(!caps.iter().any(|c| c == "compute"), "无 --compute 不宣告 compute: {caps:?}");
     let langs = json["computeLanguages"].as_array().expect("computeLanguages 应宣告");
     let names: Vec<&str> = langs.iter().map(|x| x.as_str().unwrap()).collect();
-    let mut sorted = names.clone();
-    sorted.sort_unstable();
-    assert_eq!(names, sorted);
-    assert!(names.contains(&"rust") && names.contains(&"python"));
+    assert_eq!(names, vec!["java", "python", "rust"], "computeLanguages 须排序");
+    assert!(json.get("diagrams").is_none(), "无 --compute 不宣告 diagrams: {json}");
+}
+
+#[tokio::test]
+async fn no_grammar_backend_omits_compute_highlight_and_languages() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = vviewer::build_router(test_state(dir.path().to_path_buf(), None));
+    let (status, body) = get_body(app, "/api/health").await;
+    assert_eq!(status, StatusCode::OK);
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["capabilities"], serde_json::json!(["file-server", "kroki-proxy"]));
+    assert!(json.get("computeLanguages").is_none(), "{json}");
+    assert!(
+        !json["capabilities"].as_array().unwrap().iter().any(|c| c == "compute-highlight"),
+        "{json}"
+    );
+}
+
+/// --compute 不再控制 highlight：无语法库时 markdown/diagram 仍 200，
+/// highlight 路由不挂载（统一 JSON 404）；health 宣告 compute/diagrams 但无
+/// computeLanguages / compute-highlight。
+#[cfg(feature = "native")]
+#[tokio::test]
+async fn compute_flag_without_backend_serves_markdown_diagram_but_not_highlight() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = vviewer::build_router(test_state(dir.path().to_path_buf(), None).with_compute(true));
+    let (status, body) = get_body(app.clone(), "/api/health").await;
+    assert_eq!(status, StatusCode::OK);
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let caps = json["capabilities"].as_array().unwrap();
+    assert!(caps.iter().any(|c| c == "compute"), "{json}");
+    assert!(!caps.iter().any(|c| c == "compute-highlight"), "{json}");
+    assert!(json.get("computeLanguages").is_none(), "{json}");
+    assert_eq!(json["diagrams"], serde_json::json!(["graphviz", "svgbob"]));
+
+    let (status, body) =
+        post_json(app.clone(), "/api/compute/markdown", serde_json::json!({ "text": "*hi*" })).await;
+    assert_eq!(status, StatusCode::OK, "markdown 应仍可用: {body}");
+    let (status, body) = post_json(
+        app.clone(),
+        "/api/compute/diagram",
+        serde_json::json!({ "lang": "graphviz", "source": "digraph { a -> b }" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "diagram 应仍可用: {body}");
+
+    let (status, body) =
+        post_json(app, "/api/compute/highlight", serde_json::json!({ "text": "x", "lang": "rust" }))
+            .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "无后端 highlight 应 404: {body}");
+    assert!(body["error"].is_string(), "{body}");
 }

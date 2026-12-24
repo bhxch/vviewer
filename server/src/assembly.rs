@@ -221,11 +221,11 @@ pub fn serve(args: ServeArgs, mounts: Vec<MountConfig>) -> Result<(), i32> {
     }
 
     // grammar 动态库加载（spec 2026-12-24 §5.6）：启动时尝试一次，成功持有
-    // handle 至 serve 结束（Task 7 再接入 AppState/路由/健康宣告）；缺失/失败
+    // handle 至 serve 结束（Task 7 接入 AppState/路由/健康宣告）；缺失/失败
     // 由加载器告警降级，不阻断启动。路径优先级：CLI/文件显式 > VV_GRAMMAR_LIB
     // > 可执行文件同目录候选。
     #[cfg(feature = "native")]
-    let _grammar_backend = {
+    let grammar_backend = {
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|dir| dir.to_path_buf()))
@@ -272,6 +272,10 @@ pub fn serve(args: ServeArgs, mounts: Vec<MountConfig>) -> Result<(), i32> {
     .with_roots(roots)
     .with_mounts(mount_roots)
     .with_compute(args.compute);
+    // grammar 后端接入（spec §5.6）：成功加载 → 挂 highlight 路由并在 health
+    // 宣告 compute-highlight/computeLanguages；None 保持无高亮能力。
+    #[cfg(feature = "native")]
+    let state = state.with_grammar_backend(grammar_backend);
     // kroki 转发装配（spec 2026-10-23 §8.2）：host 为部署侧配置的校验后值
     // （合并已补 core 缺省），http 接缝为 native reqwest 实现；随 native
     // feature 门控（裁剪形态 worker 部署不经本 crate，装配面不存在）。

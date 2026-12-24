@@ -7,8 +7,9 @@ pub mod adapt;
 pub mod assembly;
 pub mod auth;
 // compute 域随 Task 3 迁 vviewer-core::compute（多端发布阶段二，native feature
-// 门控）——原 `vviewer::compute::*` 路径经本 re-export 保持既有调用点/集成测试
-// （tests/compute_highlight.rs、tests/compute_markdown.rs）零改动。
+// 门控）——原 `vviewer::compute::*` 路径经本 re-export 保持 markdown/diagram
+// 既有调用点/测试（tests/compute_markdown.rs、compute_diagram.rs）零改动。
+// 高亮 HTTP 适配（Task 7）已移出 core，见 `highlight_route`。
 #[cfg(feature = "native")]
 pub use vviewer_core::compute;
 // --config TOML 解析合并随装配链升 lib 面：原 bin 模块（main.rs 的
@@ -19,6 +20,10 @@ pub mod error;
 // 裁剪形态（worker/--no-default-features）不加载动态库、libloading 不入构建图。
 #[cfg(feature = "native")]
 pub mod grammar_lib;
+// 高亮计算 HTTP 适配层（spec §5.6）：请求校验/path guard/range/cache/timeout
+// 经 GrammarBackend 委托动态库；随 native feature 门控（裁剪形态无 highlight）。
+#[cfg(feature = "native")]
+pub mod highlight_route;
 pub mod logging;
 pub mod routes;
 pub mod state;

@@ -23,7 +23,7 @@ name = "vviewer"
 path = "src/main.rs"
 
 # native feature（多端发布阶段二 Task 3，与 vviewer-core 同名共识）：watch
-# （notify）与 compute（comrak/tree-sitter/diagrams——实现体在 core，经
+# （notify）与 compute（comrak/diagrams——实现体在 core，经
 # `vviewer-core/native` 转发）的门控总开关。默认开启（native 构建行为不变）；
 # worker 形态 `--no-default-features`：watch.rs/compute 路由编译不存在、
 # /api/events 不挂载（watch=false 能力缺失）、health 不宣告 compute/diagrams
@@ -83,3 +83,7 @@ log = "0.4"
 tracing-log = "0.2"
 # start_paused（挂钟暂停）：高亮 504 超时测试的确定性触发
 tokio = { version = "1", features = ["test-util"] }
+# grammar 动态库端到端对照（tests/grammar_lib_real.rs，VV_GRAMMAR_LIB 门控）：
+# 以 rlib 纯函数入口对照真实 cdylib 输出（grammar-lib crate-type = ["cdylib","rlib"]）。
+# 仅测试依赖，不进主二进制。
+vviewer-grammar-lib = { path = "grammar-lib" }

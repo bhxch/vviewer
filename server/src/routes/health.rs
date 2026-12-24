@@ -43,26 +43,44 @@ mod tests {
         assert!(v.get("computeLanguages").is_none());
     }
 
+    #[cfg(feature = "native")]
     #[tokio::test]
-    async fn compute_advertises_sorted_full_registry() {
+    async fn compute_advertises_capability_and_diagrams_without_language_list() {
         let v = health_json(base_state().with_compute(true)).await;
         assert!(v["capabilities"].as_array().unwrap().contains(&serde_json::json!("compute")));
-        let langs = v["computeLanguages"].as_array().expect("computeLanguages 数组");
-        let names: Vec<&str> = langs.iter().map(|x| x.as_str().expect("str")).collect();
-        assert_eq!(names, {
-            let mut sorted = names.clone();
-            sorted.sort_unstable();
-            sorted
-        });
-        assert!(names.contains(&"rust") && names.contains(&"python"));
-        // 阶段 1 收口：java 已进服务端集合（BUG-06c 时代的缺席断言翻转）
-        assert!(names.contains(&"java"));
+        assert!(v.get("computeLanguages").is_none(), "--compute 不再附带语言表: {v}");
+        assert_eq!(v["diagrams"], serde_json::json!(["graphviz", "svgbob"]));
     }
 
+    #[cfg(feature = "native")]
     #[tokio::test]
-    async fn compute_advertises_diagram_subset() {
-        let v = health_json(base_state().with_compute(true)).await;
-        assert_eq!(v["diagrams"], serde_json::json!(["graphviz", "svgbob"]));
+    async fn grammar_languages_advertise_compute_highlight_and_sorted_languages() {
+        struct FakeBackend(Vec<String>);
+        impl crate::grammar_lib::GrammarBackend for FakeBackend {
+            fn supported_languages(&self) -> Vec<String> {
+                self.0.clone()
+            }
+            fn highlight(
+                &self,
+                _lang: &str,
+                _text: &str,
+            ) -> Result<crate::grammar_lib::HighlightResponse, crate::grammar_lib::GrammarLibError>
+            {
+                Ok(crate::grammar_lib::HighlightResponse {
+                    intervals: vec![],
+                    captures: vec![],
+                    base_line: 0,
+                })
+            }
+        }
+        let backend = FakeBackend(vec!["rust".into(), "python".into(), "java".into()]);
+        let state = base_state()
+            .with_grammar_backend(Some(std::sync::Arc::new(backend)));
+        let v = health_json(state).await;
+        let caps = v["capabilities"].as_array().unwrap();
+        assert!(caps.contains(&serde_json::json!("compute-highlight")), "{v}");
+        assert!(!caps.contains(&serde_json::json!("compute")), "无 --compute 不宣告 compute: {v}");
+        assert_eq!(v["computeLanguages"], serde_json::json!(["java", "python", "rust"]));
     }
 
     #[tokio::test]

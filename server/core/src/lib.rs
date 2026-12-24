@@ -1,7 +1,7 @@
 //! vviewer 业务核（多端发布阶段二）：框架无关的纯类型请求/响应 + 按域 handler。
 //!
 //! 依赖倒置方向：`vviewer`（axum 适配层）→ 本 crate 单向。本 crate 不依赖
-//! axum/tower-http/notify；compute 重依赖（comrak/tree-sitter/layout-rs/svgbob）
+//! axum/tower-http/notify；compute 重依赖（comrak/layout-rs/svgbob）
 //! 经 `native` feature 以 optional dep 进入——裁剪形态（`--no-default-features`）
 //! 下零重依赖编译；默认形态 compute 域实现体在本 crate（阶段二计划内有意例外，
 //! 见 `Cargo.toml` feature 注记）。tokio 生态仅经 `http`/`bytes` 类型面与

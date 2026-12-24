@@ -127,6 +127,10 @@ pub struct CoreState {
     /// 服务端版本宣告（health.version 数据源）：由适配层注入 vviewer 主 crate
     /// 的 `CARGO_PKG_VERSION`——health 对外版本面随主 crate，不随本 crate。
     pub version: &'static str,
+    /// grammar 动态库宣告集（spec 2026-12-24 §5.6）：Some 表示已加载可用
+    /// grammar 后端；health 据此宣告 `compute-highlight` 能力与 `computeLanguages`
+    /// （存在即宣告，与 `--compute` 解耦）。None = 无高亮能力。
+    pub grammar_languages: Option<Arc<Vec<String>>>,
 }
 
 impl CoreState {
@@ -152,6 +156,7 @@ impl CoreState {
             rg_path: None,
             grep_path: None,
             version: "",
+            grammar_languages: None,
         }
     }
 
@@ -175,7 +180,18 @@ impl CoreState {
             rg_path: None,
             grep_path: None,
             version: "",
+            grammar_languages: None,
         }
+    }
+
+    /// builder：设置 grammar 动态库宣告语言表（排序后存入；None 清除高亮能力）。
+    /// health 据此宣告 `compute-highlight` + `computeLanguages`。
+    pub fn with_grammar_languages(mut self, langs: Option<Vec<String>>) -> Self {
+        self.grammar_languages = langs.map(|mut l| {
+            l.sort_unstable();
+            Arc::new(l)
+        });
+        self
     }
 
     /// 注入运行时注册用 transport（builder 形态；与适配层 AppState 的

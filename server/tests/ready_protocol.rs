@@ -238,6 +238,11 @@ fn spawn_serve(
 ) -> (KillOnDrop, mpsc::Receiver<String>, Arc<Mutex<String>>) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_vviewer"));
     cmd.args(["serve", "--port", port_arg, "--root"]).arg(dir);
+    // 隔离同目录 grammar 动态库产物：显式缺失路径让加载器快速降级 None
+    // （显式路径失败不回退候选），避免本地/CI target/debug 下的
+    // libvviewer_grammars.so 被自动加载——debug 首访注册表耗时可达数十秒且会
+    // 改变 health 能力面，干扰就绪行/端口协议测试的时序与确定性。
+    cmd.arg("--grammar-lib").arg(dir.join("no-such-grammar-lib.so"));
     // 就绪行 opt-in 通道（Task 1 粘性端口前提）：显式端口测试经布尔参切换
     if emit_ready_line {
         cmd.arg("--emit-ready-line");

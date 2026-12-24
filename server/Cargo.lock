@@ -2946,6 +2946,7 @@ dependencies = [
  "tracing-log",
  "tracing-subscriber",
  "vviewer-core",
+ "vviewer-grammar-lib",
  "vviewer-storage",
 ]
 
@@ -2955,7 +2956,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
- "cc",
  "comrak",
  "futures-core",
  "getrandom 0.4.4",
@@ -2970,9 +2970,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "tree-sitter",
- "tree-sitter-highlight",
- "tree-sitter-language",
  "vviewer-storage",
 ]
 

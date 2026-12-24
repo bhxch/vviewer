@@ -5,18 +5,22 @@
 // await_holding_lock：serial_lock() 是进程级响应缓存的测试串行化闸（文件头注释），
 // 守卫有意贯穿用例全程（#[tokio::test] current_thread runtime，无跨线程 yield 风险）。
 #![allow(clippy::await_holding_lock)]
-//! Task 3 集成测试：POST /api/compute/highlight（tree-sitter 服务端高亮）。
+//! Task 7 集成测试：POST /api/compute/highlight（HTTP 适配层 + 注入 grammar 后端）。
 //!
-//! 覆盖：text 模式区间语义、未知语言 400、20MB 上限 413、path 模式 + 缓存
-//! 命中（计数观测钩子）、path 穿越 403、鉴权与 --compute 开关。
+//! 覆盖：text 模式响应透传、未知语言 400、20MB 上限 413、path 模式 + 缓存
+//! 命中/cacheId 会话帧、path 穿越 403、range 切片语义、鉴权与路由挂载拆分
+//! （有后端即挂载，与 --compute 解耦）；真实 grammar 解析语义由
+//! `grammar_lib_real.rs` 环境变量门控用例覆盖。
 
 use std::os::unix::fs::symlink;
+use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use serde_json::{json, Value};
 use tower::ServiceExt;
-use vviewer::compute::highlight::{cache_reset, cache_stats};
+use vviewer::grammar_lib::{GrammarBackend, GrammarLibError, HighlightResponse};
+use vviewer::highlight_route::{cache_reset, cache_stats};
 use vviewer::state::AppState;
 
 struct Fixture {
@@ -31,7 +35,86 @@ fn serial_lock() -> std::sync::MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// 确定性假后端：对 `fn` / `let` / `class` 关键字产出 UTF-16 区间（keyword*
+/// 捕获），覆盖 HTTP 层的归一化/range/cache 语义；以 `backend-*` 语言名注入
+/// 错误 envelope 验证 400/413/500 映射。
+struct FakeBackend {
+    languages: Vec<String>,
+}
+
+impl FakeBackend {
+    fn new() -> Self {
+        Self::with_languages(&["rust", "python", "java", "html", "djot"])
+    }
+
+    fn with_languages(langs: &[&str]) -> Self {
+        Self { languages: langs.iter().map(|s| s.to_string()).collect() }
+    }
+}
+
+impl GrammarBackend for FakeBackend {
+    fn supported_languages(&self) -> Vec<String> {
+        self.languages.clone()
+    }
+
+    fn highlight(&self, lang: &str, text: &str) -> Result<HighlightResponse, GrammarLibError> {
+        if !self.languages.iter().any(|l| l == lang) {
+            return Err(GrammarLibError::BadRequest(format!("unsupported language: {lang}")));
+        }
+        match lang {
+            "backend-bad-request" => {
+                return Err(GrammarLibError::BadRequest("backend bad request".into()))
+            }
+            "backend-payload-too-large" => {
+                return Err(GrammarLibError::PayloadTooLarge("backend too large".into()))
+            }
+            "backend-internal" => return Err(GrammarLibError::Internal("backend internal".into())),
+            _ => {}
+        }
+        if text.is_empty() {
+            return Ok(HighlightResponse { intervals: vec![], captures: vec![], base_line: 0 });
+        }
+        let mut captures: Vec<String> = Vec::new();
+        let mut intervals: Vec<[u64; 3]> = Vec::new();
+        for (needle, cap) in [("fn", "keyword.function"), ("let", "keyword"), ("class", "keyword")] {
+            let mut from = 0;
+            while let Some(rel) = text[from..].find(needle) {
+                let start = from + rel;
+                let end = start + needle.len();
+                let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+                let prev_ok = start == 0 || !is_ident(text.as_bytes()[start - 1]);
+                let next_ok = end == text.len() || !is_ident(text.as_bytes()[end]);
+                if prev_ok && next_ok {
+                    let ci = match captures.iter().position(|c| c == cap) {
+                        Some(i) => i,
+                        None => {
+                            captures.push(cap.to_string());
+                            captures.len() - 1
+                        }
+                    };
+                    let s = text[..start].encode_utf16().count() as u64;
+                    let e = text[..end].encode_utf16().count() as u64;
+                    intervals.push([s, e, ci as u64]);
+                }
+                from = end;
+            }
+        }
+        intervals.sort_by_key(|i| (i[0], i[1]));
+        Ok(HighlightResponse { intervals, captures, base_line: 0 })
+    }
+}
+
 fn fixture(compute: bool, token: Option<&str>) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let state =
+        AppState::new(dir.path().to_path_buf(), None, token.map(str::to_string), false, None)
+            .with_compute(compute)
+            .with_grammar_backend(Some(Arc::new(FakeBackend::new())));
+    let app = vviewer::build_router(state);
+    Fixture { _dir: dir, app }
+}
+
+fn fixture_without_backend(compute: bool, token: Option<&str>) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let state =
         AppState::new(dir.path().to_path_buf(), None, token.map(str::to_string), false, None)
@@ -162,35 +245,47 @@ async fn highlight_over_20mb_text_413() {
     assert!(body["error"].is_string(), "413 应有 JSON error: {body}");
 }
 
-// ---------- java 与 html→js 注入（阶段 1 收口，Highlighter 端到端） ----------
+// ---------- 后端结果透传与错误映射 ----------
 
 #[tokio::test]
-async fn highlight_java_ok() {
+async fn highlight_backend_errors_map_to_existing_http_statuses() {
+    let dir = tempfile::tempdir().unwrap();
+    let backend = FakeBackend::with_languages(&[
+        "backend-bad-request",
+        "backend-payload-too-large",
+        "backend-internal",
+    ]);
+    let state = AppState::new(dir.path().to_path_buf(), None, None, false, None)
+        .with_grammar_backend(Some(Arc::new(backend)));
+    let app = vviewer::build_router(state);
+    for (lang, expected) in [
+        ("backend-bad-request", StatusCode::BAD_REQUEST),
+        ("backend-payload-too-large", StatusCode::PAYLOAD_TOO_LARGE),
+        ("backend-internal", StatusCode::INTERNAL_SERVER_ERROR),
+    ] {
+        let (status, body) =
+            post_json(app.clone(), "/api/compute/highlight", None, json!({ "text": "x", "lang": lang }))
+                .await;
+        assert_eq!(status, expected, "lang={lang}: {body}");
+        assert!(body["error"].is_string(), "lang={lang}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn highlight_response_serializes_backend_payload_compactly() {
     let f = fixture(true, None);
     let (status, body) = post_json(
         f.app,
         "/api/compute/highlight",
         None,
-        json!({ "text": "class A { int x = 1; }", "lang": "java" }),
+        json!({ "text": "fn main() {}\n", "lang": "rust" }),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(!body["intervals"].as_array().unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn highlight_html_injects_javascript() {
-    let f = fixture(true, None);
-    let with_js = "<html><body><script>let x = 1;</script></body></html>";
-    let without_js = "<html><body><p>plain</p></body></html>";
-    let (s1, b1) = post_json(f.app.clone(), "/api/compute/highlight", None,
-        json!({ "text": with_js, "lang": "html" })).await;
-    let (s2, b2) = post_json(f.app, "/api/compute/highlight", None,
-        json!({ "text": without_js, "lang": "html" })).await;
-    assert_eq!((s1, s2), (StatusCode::OK, StatusCode::OK));
-    let n1 = b1["intervals"].as_array().unwrap().len();
-    let n2 = b2["intervals"].as_array().unwrap().len();
-    assert!(n1 > n2, "注入 JS 后区间应更多: {n1} vs {n2}");
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["intervals"], json!([[0, 2, 0]]));
+    assert_eq!(body["captures"], json!(["keyword.function"]));
+    assert_eq!(body["baseLine"], 0);
+    assert!(body.get("cacheId").is_none(), "text 模式无会话令牌: {body}");
 }
 
 // ---------- path 模式 + 缓存 ----------
@@ -345,8 +440,21 @@ async fn highlight_path_mode_crlf_intervals_on_normalized_text() {
 // ---------- 开关与鉴权 ----------
 
 #[tokio::test]
-async fn highlight_404_without_compute_flag() {
+async fn highlight_mounted_with_backend_without_compute_flag() {
     let f = fixture(false, None);
+    let (status, body) = post_json(
+        f.app,
+        "/api/compute/highlight",
+        None,
+        json!({ "text": "fn f() {}\n", "lang": "rust" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "有后端无需 --compute 即挂载: {body}");
+}
+
+#[tokio::test]
+async fn highlight_404_without_backend_even_with_compute_flag() {
+    let f = fixture_without_backend(true, None);
     let (status, body) = post_json(
         f.app,
         "/api/compute/highlight",
@@ -354,7 +462,7 @@ async fn highlight_404_without_compute_flag() {
         json!({ "text": "x", "lang": "rust" }),
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(status, StatusCode::NOT_FOUND, "无后端 --compute 不挂载 highlight: {body}");
     assert!(body["error"].is_string());
 }
 
@@ -866,38 +974,28 @@ async fn highlight_range_deep_window_on_oversize_file_200() {
     cache_reset();
 }
 
-// ---------- BUG-33：djot 外部扫描器 release UB 回归守卫 ----------
-
-/// djot 最小崩溃形态（探索复核 4/4 bisect + gdb 实证 push_block array_push
-/// contents=NULL 写）在 -O2 下杀死进程（SIGSEGV，signal 11）——本测试若在
-/// release 下重新出现该 UB，测试二进制直接崩溃使 CI 变红（无法以断言表达）。
-/// 缓解见 build.rs 的 djot -O0 pin；上游升级后本测试与 t-cmp BUG-33 共同守卫。
+/// CMP-02/2 会话缓存令牌经 HTTP 层保持：path 首次响应带 cacheId，回传
+/// 相同 cacheId 命中缓存返回 `{cached:true, cacheId, baseLine}` 极小帧。
 #[tokio::test]
-async fn djot_minimal_inputs_do_not_crash() {
-    // CI rust job 用精简 grammar 集（djot 不在 registered 集内 → 400 unsupported）：
-    // 守卫只在 djot 可用（全量集，本地/grammar.yml 门禁）时执行——UB 守卫的前提是
-    // 该 (lang) 真正进入 tree-sitter 路径
-    if !vviewer::compute::queries::is_supported("djot") {
-        eprintln!("djot 不在当前 grammar 集（CI 精简集）：跳过 UB 守卫");
-        return;
-    }
+async fn highlight_path_cache_id_returns_minimal_cached_frame() {
+    let _serial = serial_lock();
+    cache_reset();
     let f = fixture(true, None);
-    for text in ["# Heading\n", "text **bold**\n", "`code`\n", "x\n", "Heading\n"] {
-        let (status, body) = post_json(
-            f.app.clone(),
-            "/api/compute/highlight",
-            None,
-            json!({ "text": text, "lang": "djot" }),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "djot 高亮应正常返回 {text:?}: {body}");
-        assert!(body["intervals"].is_array());
-    }
-    // 服务进程仍存活（缺陷态：单请求 SIGSEGV 带走全进程）；/api/health 200 即进程未死
-    let res = f
-        .app
-        .oneshot(Request::builder().uri("/api/health").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
+    std::fs::write(f._dir.path().join("memo.rs"), RANGE_SAMPLE).unwrap();
+    let body = json!({ "path": "memo.rs", "lang": "rust" });
+    let (status, first) = post_json(f.app.clone(), "/api/compute/highlight", None, body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let cache_id = first["cacheId"].as_str().expect("path 响应带 cacheId").to_string();
+    assert!(!first["intervals"].as_array().unwrap().is_empty());
+
+    let mut second_req = body.clone();
+    second_req["cacheId"] = json!(cache_id);
+    let (status, second) = post_json(f.app, "/api/compute/highlight", None, second_req).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(
+        second,
+        json!({ "cached": true, "cacheId": cache_id, "baseLine": 0 }),
+        "回传一致 cacheId 应得极小确认帧"
+    );
+    cache_reset();
 }

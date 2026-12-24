@@ -14,8 +14,8 @@
 //! 绝不阻断启动（不返回非零退出码）；无库时高亮能力不宣告（spec §5.6）。
 //!
 //! 本模块 [`HighlightResponse`] 与前端响应结构同形（`{intervals, captures,
-//! baseLine}`），独立于 `vviewer-core::compute::highlight`——Task 7 移除 core
-//! tree-sitter 高亮实现后由本模块承载响应类型（避免临时耦合）。
+//! baseLine}`），独立于 vviewer-core——Task 7 已移除 core 的 tree-sitter
+//! 高亮实现，本模块与 `highlight_route` 承载全部高亮计算面。
 
 use std::ffi::{c_char, CStr, CString};
 use std::path::{Path, PathBuf};

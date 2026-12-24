@@ -162,3 +162,108 @@ fn config_grammar_lib_parses_and_merges_cli_over_file() {
     let resolved = resolve_config(serve_args(dir.path().to_path_buf(), None), None).unwrap();
     assert_eq!(resolved.grammar_lib, None);
 }
+
+// ---------- 坏库/无库：服务启动成功 + highlight 路由不存在（统一 JSON 404） ----------
+
+/// 坏 grammar 库不阻断 serve 启动：真实二进制以 `--grammar-lib <bad>` 启动
+/// 仍输出就绪行并伺服 /api/health；health 不宣告 compute-highlight /
+/// computeLanguages，POST /api/compute/highlight 落统一 404。
+#[test]
+fn bad_library_server_starts_and_highlight_route_is_404() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    struct KillOnDrop(Child);
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn http(port: u16, req: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        stream.write_all(req.as_bytes()).unwrap();
+        let mut resp = String::new();
+        stream.read_to_string(&mut resp).unwrap();
+        resp
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let libdir = tempfile::tempdir().unwrap();
+    let bad = libdir.path().join("libvviewer-grammars.so");
+    std::fs::write(&bad, b"not a shared library").unwrap();
+
+    let child = Command::new(env!("CARGO_BIN_EXE_vviewer"))
+        .args(["serve", "--port", "0", "--root"])
+        .arg(root.path())
+        .arg("--grammar-lib")
+        .arg(&bad)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn vviewer serve");
+    let mut child = KillOnDrop(child);
+
+    let stdout = child.0.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let port = loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(line) => {
+                if let Some(p) = line.strip_prefix("VV_READY port=") {
+                    break p.parse::<u16>().expect("ready port");
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => panic!("server exited before VV_READY"),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        assert!(Instant::now() < deadline, "15s 内未收到 VV_READY 行");
+        if let Some(status) = child.0.try_wait().unwrap() {
+            panic!("server exited before VV_READY: {status}");
+        }
+    };
+
+    // 健康检查（connect 重试兜底 accept 启动窗口）
+    let health_deadline = Instant::now() + Duration::from_secs(10);
+    let health = loop {
+        if let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) {
+            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            stream
+                .write_all(b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            let mut resp = String::new();
+            let _ = stream.read_to_string(&mut resp);
+            break resp;
+        }
+        assert!(Instant::now() < health_deadline, "health 端口未就绪");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(health.starts_with("HTTP/1.1 200"), "health 应 200: {health}");
+    assert!(!health.contains("compute-highlight"), "无可用库不得宣告 compute-highlight: {health}");
+    assert!(!health.contains("computeLanguages"), "无可用库不得宣告 computeLanguages: {health}");
+
+    let body = r#"{"text":"fn f() {}","lang":"rust"}"#;
+    let resp = http(
+        port,
+        &format!(
+            "POST /api/compute/highlight HTTP/1.1\r\nHost: 127.0.0.1\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        ),
+    );
+    assert!(resp.starts_with("HTTP/1.1 404"), "无后端 highlight 应 404: {resp}");
+    assert!(resp.contains("\"error\""), "404 应为统一 JSON error: {resp}");
+}

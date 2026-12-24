@@ -10,11 +10,11 @@ pub struct Health {
     pub name: &'static str,
     pub version: &'static str,
     pub capabilities: Vec<&'static str>,
-    /// `--compute` 时宣告服务端高亮支持的 canonical 语言清单：客户端 auto 策略
-    /// 据此路由（清单外语言直接本地，不再白发 400 再回退）；缺省（非 compute）
-    /// 字段整体省略。客户端清单过期/缺失时按未知处理（保持既有先试远程行为）。
+    /// grammar 动态库加载成功时宣告其支持语言清单（排序）：客户端 auto 策略
+    /// 据此路由（清单外语言直接本地，不再白发 400 再回退）；无语法库时字段
+    /// 整体省略。与 `--compute` 解耦（spec §5.6）。
     #[serde(rename = "computeLanguages", skip_serializing_if = "Option::is_none")]
-    pub compute_languages: Option<Vec<&'static str>>,
+    pub compute_languages: Option<Vec<String>>,
     /// 服务端图表渲染子集（spec §2.5；随 compute 门控，非 compute 省略）
     #[serde(rename = "diagrams", skip_serializing_if = "Option::is_none")]
     pub diagrams: Option<Vec<&'static str>>,
@@ -63,18 +63,17 @@ pub struct MountSummary {
 /// 能力宣告：`file-server` 恒有；`kroki-proxy` 恒宣告（spec 2026-10-23 §8.2
 /// ——转发不算计算，native/worker 双形态编译期即有，不挂 feature 门；上游
 /// host 缺省未配置时客户端按宣告尝试、上游可达性由转发请求本身裁决）；
-/// `--compute` 且 native feature 时追加 `compute`（前端连接时缓存，compute
-/// 路由据此判定是否走远程）。compute 域随 Task 3 收编 core，`computeLanguages`
-/// 宣告缝（Task 1 预埋 fn 指针）退役为 core 内直调
-/// [`crate::compute::queries::supported_languages`]；无 native feature（worker
-/// 形态）时即使 `--compute` 也不宣告（路由不存在，plan 门控语义：语言表随
-/// tree-sitter 编译裁剪）。
+/// `--compute` 且 native feature 时追加 `compute`（markdown/diagram 路由据此
+/// 判定，前端连接时缓存）；grammar 动态库加载成功（`grammar_languages` 为
+/// Some）时追加 `compute-highlight` 并宣告排序后的 `computeLanguages`（与
+/// `--compute` 解耦，spec §5.6）。无 native feature（worker 形态）时即使
+/// `--compute` 也不宣告 compute（路由不存在）。
 pub fn handle(state: &CoreState) -> CoreResponse {
     // 1-5：version 由适配层装配注入（CARGO_PKG_VERSION）；空串=旁路构造，
     // debug 构建立即暴露，release 宣告空串行为不变（既有 wire 不改）
     debug_assert!(!state.version.is_empty(), "version 未注入（旁路构造？）");
-    // kroki 转发恒宣告后 capabilities 的 mut 双形态恒使用；compute_languages/
-    // diagrams 仅 native 门内赋值，裁剪形态下 allow(unused_mut) 维持既有形态
+    // kroki 转发恒宣告后 capabilities 的 mut 双形态恒使用；diagrams 仅
+    // native 门内赋值，裁剪形态下 allow(unused_mut) 维持既有形态
     #[cfg_attr(not(feature = "native"), allow(unused_mut))]
     let (mut capabilities, mut compute_languages, mut diagrams) =
         (vec!["file-server"], None, None);
@@ -82,13 +81,17 @@ pub fn handle(state: &CoreState) -> CoreResponse {
     // 即有，不挂 native 门）；服务端未配 kroki host 时转发路由自会回错
     capabilities.push("kroki-proxy");
     // 双门控合一：编译期（native feature）× 运行时（--compute 旗标）。
-    // compute 域随 Task 3 收编 core，`computeLanguages` 宣告缝（Task 1 预埋
-    // fn 指针）退役为 core 内直调 [`crate::compute::queries`]。
+    // --compute 仅控制 markdown/diagram 端点与 compute 能力（不再附带语言表）。
     #[cfg(feature = "native")]
     if state.compute {
         capabilities.push("compute");
-        compute_languages = Some(crate::compute::queries::supported_languages());
         diagrams = Some(vec!["graphviz", "svgbob"]);
+    }
+    // grammar 动态库加载成功才宣告高亮能力与语言表（with_grammar_languages
+    // 存入时已排序，health 原样克隆）
+    if let Some(langs) = &state.grammar_languages {
+        capabilities.push("compute-highlight");
+        compute_languages = Some(langs.as_ref().clone());
     }
     // searchEngine 与 /api/search 消费同一选择链（Task 3 缝退役为 core 内直调）
     let search_engine = crate::search::resolve_paths(state.rg_path.as_deref(), state.grep_path.as_deref())
@@ -163,6 +166,44 @@ mod tests {
         let v = health_json(&base_state());
         assert_eq!(v["capabilities"], serde_json::json!(["file-server", "kroki-proxy"]));
         assert!(v.get("computeLanguages").is_none());
+    }
+
+    #[test]
+    fn grammar_languages_announce_compute_highlight_and_sorted_languages() {
+        let state = base_state()
+            .with_grammar_languages(Some(vec!["rust".into(), "java".into(), "python".into()]));
+        let v = health_json(&state);
+        let caps = v["capabilities"].as_array().unwrap();
+        assert!(caps.iter().any(|c| c == "compute-highlight"), "{v}");
+        assert!(!caps.iter().any(|c| c == "compute"), "无 --compute 不宣告 compute: {v}");
+        assert_eq!(v["computeLanguages"], serde_json::json!(["java", "python", "rust"]));
+        assert!(v.get("diagrams").is_none());
+    }
+
+    #[test]
+    fn absent_grammar_languages_omit_compute_highlight() {
+        let v = health_json(&base_state());
+        assert!(
+            !v["capabilities"].as_array().unwrap().iter().any(|c| c == "compute-highlight"),
+            "{v}"
+        );
+        assert!(v.get("computeLanguages").is_none());
+        // 显式清除与缺省同形
+        let v = health_json(&base_state().with_grammar_languages(None));
+        assert!(!v["capabilities"].as_array().unwrap().iter().any(|c| c == "compute-highlight"));
+        assert!(v.get("computeLanguages").is_none());
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn compute_flag_announces_compute_without_language_list() {
+        let mut state = base_state();
+        state.compute = true;
+        let v = health_json(&state);
+        let caps = v["capabilities"].as_array().unwrap();
+        assert!(caps.iter().any(|c| c == "compute"), "{v}");
+        assert!(v.get("computeLanguages").is_none(), "--compute 不再附带语言表: {v}");
+        assert_eq!(v["diagrams"], serde_json::json!(["graphviz", "svgbob"]));
     }
 
     #[test]

@@ -73,6 +73,11 @@ pub struct AppState {
     /// native feature 门控（worker 形态无此字段）。
     #[cfg(feature = "native")]
     pub changes: Arc<crate::watch::ChangeHub>,
+    /// grammar 动态库后端（spec 2026-12-24 §5.6）：加载成功才 Some——
+    /// `/api/compute/highlight` 路由挂载的唯一门槛（与 `--compute` 解耦）；
+    /// 同时把语言表经 [`CoreState::with_grammar_languages`] 写入核供 health 宣告。
+    #[cfg(feature = "native")]
+    pub grammar_backend: Option<Arc<dyn crate::grammar_lib::GrammarBackend>>,
 }
 
 impl std::ops::Deref for AppState {
@@ -156,6 +161,8 @@ impl AppState {
             kroki_init_error,
             #[cfg(feature = "native")]
             changes,
+            #[cfg(feature = "native")]
+            grammar_backend: None,
         }
     }
 
@@ -233,6 +240,28 @@ impl AppState {
     /// builder：`--compute` 启用服务端计算端点（new 默认 false，既有测试零改动）。
     pub fn with_compute(mut self, compute: bool) -> Self {
         self.compute = compute;
+        self
+    }
+
+    /// builder：注入 grammar 动态库后端（spec 2026-12-24 §5.6）。Some 时同时把
+    /// 后端宣告的语言表排序写入核 `grammar_languages`（health 宣告
+    /// `compute-highlight` + `computeLanguages`）；None 清除（无高亮能力）。
+    #[cfg(feature = "native")]
+    pub fn with_grammar_backend(
+        mut self,
+        backend: Option<Arc<dyn crate::grammar_lib::GrammarBackend>>,
+    ) -> Self {
+        match backend {
+            Some(backend) => {
+                let langs = backend.supported_languages();
+                self.grammar_backend = Some(backend);
+                self.core = self.core.clone().with_grammar_languages(Some(langs));
+            }
+            None => {
+                self.grammar_backend = None;
+                self.core = self.core.clone().with_grammar_languages(None);
+            }
+        }
         self
     }
 

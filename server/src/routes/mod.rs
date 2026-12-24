@@ -72,33 +72,41 @@ pub fn api_router(state: crate::state::AppState) -> Router {
                 .get(mounts::manifest),
         )
         .route("/mounts/{index}", delete(mounts::remove));
-    // --compute 才暴露计算端点；未启用时路径不存在（统一 JSON 404）。双重门：
-    // 编译期 native feature（实现体在 vviewer-core::compute，worker 形态裁剪）
-    // × 运行时 --compute 旗标。CompressionLayer（BUG-10 收尾）：highlight
-    // intervals / diagram svg（Task 4）响应可达十余 MB，gzip 按 Accept-Encoding
-    // 协商压缩（浏览器默认携带）；仅作用于 compute 端点，不入 file 路由——
-    // Range 流被压缩会破坏字节区间语义。
+    // 计算端点挂载拆分为两个独立门（spec 2026-12-24 §5.6）：
+    // - highlight：仅当 grammar 后端已加载（与 --compute 解耦）；
+    // - markdown/diagram：仍由 --compute × native 门控（语义不变）。
+    // 未挂载路径不存在（统一 JSON 404）。CompressionLayer（BUG-10 收尾）：
+    // highlight intervals / diagram svg（Task 4）响应可达十余 MB，gzip 按
+    // Accept-Encoding 协商压缩；仅作用于 compute 端点，不入 file 路由——Range
+    // 流被压缩会破坏字节区间语义。
     #[cfg(feature = "native")]
-    let protected = if state.compute {
-        protected
-            .route(
-                "/compute/markdown",
-                post(compute::markdown).layer(DefaultBodyLimit::max(COMPUTE_BODY_LIMIT)),
-            )
-            .route(
+    let protected = {
+        let mut compute_router = Router::new();
+        if state.grammar_backend.is_some() {
+            compute_router = compute_router.route(
                 "/compute/highlight",
                 post(compute::highlight)
                     .layer(DefaultBodyLimit::max(COMPUTE_HIGHLIGHT_BODY_LIMIT)),
-            )
-            // 单图渲染（spec §8.1）：与 markdown 同 6MB body 闸门；组内
-            // CompressionLayer 自动覆盖
-            .route(
-                "/compute/diagram",
-                post(compute::diagram).layer(DefaultBodyLimit::max(COMPUTE_BODY_LIMIT)),
-            )
-            .layer(CompressionLayer::new())
-    } else {
-        protected
+            );
+        }
+        if state.compute {
+            compute_router = compute_router
+                .route(
+                    "/compute/markdown",
+                    post(compute::markdown).layer(DefaultBodyLimit::max(COMPUTE_BODY_LIMIT)),
+                )
+                // 单图渲染（spec §8.1）：与 markdown 同 6MB body 闸门
+                .route(
+                    "/compute/diagram",
+                    post(compute::diagram).layer(DefaultBodyLimit::max(COMPUTE_BODY_LIMIT)),
+                );
+        }
+        // CompressionLayer 只包 compute 子路由——不得包 file 等其余 protected
+        // 路由（Range 流被压缩会破坏字节区间语义）。
+        if state.grammar_backend.is_some() || state.compute {
+            compute_router = compute_router.layer(CompressionLayer::new());
+        }
+        protected.merge(compute_router)
     };
     // kroki 转发（spec 2026-10-23 §8.2）：转发不算计算——compute 门控之外
     // （不要求 --compute），Bearer 组内（下方 auth_mw 之后的链）。body 1MB
