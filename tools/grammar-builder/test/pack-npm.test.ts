@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { packNpm, packNpmSplit, main, NPM_FILES_FIELD, MANIFEST_ENTRY_BASE, DEFAULT_PACK_LIMIT_BYTES, DEFAULT_MIN_SPLIT_PACKS } from '../pack-npm.mjs';
+import {
+  packNpm,
+  packNpmSplit,
+  main,
+  NPM_FILES_FIELD,
+  NPM_GPL_FILES_FIELD,
+  NPM_PACKAGE_CLASSES,
+  MANIFEST_ENTRY_BASE,
+  DEFAULT_PACK_LIMIT_BYTES,
+  DEFAULT_MIN_SPLIT_PACKS,
+} from '../pack-npm.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
@@ -22,36 +33,166 @@ interface PackedManifest {
   grammars: Record<string, { file: string; abi: number | null; sha256: string; aliases: string[]; base?: string }>;
 }
 
-/** fixture：临时目录造 2 个假 wasm（任意字节）+ 假 manifest + 2 个假 queries 目录 + 带 repository 的根 package.json 替身 */
-function fixture() {
+/**
+ * 许可分类 fixture：按语言造 index.json + licenses/<lang>/LICENSE(+canonical) + core manifest +
+ * notices 固定文件 + 源树（out/grammars/<lang>/）+ languages.toml（上游 git/rev）。
+ * core 语言为 MIT、gpl 语言为 GPL-3.0-or-later 且 licenseMismatch=true（附 canonical 伴生全文）。
+ */
+function writeLicenseMetadata(dir: string, { core, gpl = [], exclude = [] }: { core: string[]; gpl?: string[]; exclude?: string[] }) {
+  const licensesDir = path.join(dir, 'grammar-licenses');
+  mkdirSync(licensesDir, { recursive: true });
+  const entries: Record<string, unknown>[] = [];
+  for (const lang of core) {
+    mkdirSync(path.join(licensesDir, lang), { recursive: true });
+    writeFileSync(path.join(licensesDir, lang, 'LICENSE'), `${lang} upstream license text\n`);
+    entries.push({
+      grammar: lang,
+      class: 'core',
+      license: 'MIT',
+      declaredLicense: 'MIT',
+      notes: null,
+      reason: null,
+      licenseFile: `server/grammar-licenses/${lang}/LICENSE`,
+      licenseCanonicalFile: null,
+      licenseSource: 'upstream',
+      licenseMismatch: false,
+      canonicalLicenseFile: 'tools/grammar-builder/canonical-licenses/MIT.txt',
+      canonicalLicenseNote: null,
+      upstreamFile: `${lang}/LICENSE`,
+      fallbackReason: null,
+    });
+  }
+  for (const lang of gpl) {
+    mkdirSync(path.join(licensesDir, lang), { recursive: true });
+    writeFileSync(path.join(licensesDir, lang, 'LICENSE'), `${lang} upstream license text\n`);
+    writeFileSync(path.join(licensesDir, lang, 'LICENSE-canonical.txt'), `${lang} canonical GPL full text\n`);
+    entries.push({
+      grammar: lang,
+      class: 'gpl',
+      license: 'GPL-3.0-or-later',
+      declaredLicense: 'GPL-3.0-or-later',
+      notes: 'fixture gpl',
+      reason: null,
+      licenseFile: `server/grammar-licenses/${lang}/LICENSE`,
+      licenseCanonicalFile: `server/grammar-licenses/${lang}/LICENSE-canonical.txt`,
+      licenseSource: 'upstream',
+      licenseMismatch: true,
+      canonicalLicenseFile: 'tools/grammar-builder/canonical-licenses/GPL-3.0-only.txt',
+      canonicalLicenseNote: null,
+      upstreamFile: `${lang}/LICENSE`,
+      fallbackReason: null,
+    });
+  }
+  for (const lang of exclude) {
+    entries.push({
+      grammar: lang,
+      class: 'exclude',
+      license: null,
+      declaredLicense: '',
+      notes: null,
+      reason: 'fixture excluded: no license',
+      licenseFile: null,
+      licenseCanonicalFile: null,
+      licenseSource: 'none',
+      licenseMismatch: false,
+      canonicalLicenseFile: null,
+      canonicalLicenseNote: 'excluded from distribution: no license full text emitted',
+      upstreamFile: null,
+      fallbackReason: null,
+    });
+  }
+  writeFileSync(path.join(licensesDir, 'index.json'), JSON.stringify({ schemaVersion: 1, grammars: entries }, null, 2));
+  const coreManifest = path.join(dir, 'grammars-core-manifest.json');
+  writeFileSync(
+    coreManifest,
+    JSON.stringify({
+      note: 'fixture core manifest',
+      generatedAt: '2026-10-10T00:00:00.000Z',
+      grammars: core.map((name) => ({ name, dir: name, subpath: '', cSymbol: `tree_sitter_${name}`, queries: true })),
+    }),
+  );
+  const thirdPartyNotices = path.join(dir, 'THIRD_PARTY_NOTICES.md');
+  writeFileSync(thirdPartyNotices, '# Third-Party Notices\n\nfixture notices\n');
+  const licenseReadme = path.join(dir, 'LICENSE-README.md');
+  writeFileSync(licenseReadme, '# MPL-2.0 modification notice\n\nfixture license readme\n');
+  const mplFile = path.join(dir, 'MPL-2.0.txt');
+  writeFileSync(mplFile, 'Mozilla Public License Version 2.0\n\nfixture MPL text\n');
+  const sourcesDir = path.join(dir, 'grammars-out');
+  const tomlLines = ['# fixture languages.toml'];
+  const allLangs = [...core, ...gpl];
+  for (const [i, lang] of allLangs.entries()) {
+    mkdirSync(path.join(sourcesDir, lang, 'src'), { recursive: true });
+    writeFileSync(path.join(sourcesDir, lang, 'grammar.js'), `// ${lang} grammar.js\n`);
+    writeFileSync(path.join(sourcesDir, lang, 'src', 'parser.c'), `// ${lang} parser.c\n`);
+    writeFileSync(path.join(sourcesDir, lang, 'LICENSE'), `${lang} upstream license text\n`);
+    const rev = String(i + 1).repeat(40).slice(0, 40);
+    tomlLines.push(
+      '',
+      '[[grammar]]',
+      `name = "${lang}"`,
+      `source = { git = "https://github.com/example/tree-sitter-${lang}", rev = "${rev}", subpath = "" }`,
+    );
+  }
+  const languagesToml = path.join(dir, 'languages.toml');
+  writeFileSync(languagesToml, tomlLines.join('\n') + '\n');
+  return { licensesDir, coreManifest, thirdPartyNotices, licenseReadme, mplFile, sourcesDir, languagesToml };
+}
+
+function sha256Of(buf: Buffer | Uint8Array): string {
+  return createHash('sha256').update(buf).digest('hex');
+}
+
+/**
+ * fixture：临时目录造 3 个假 wasm（2 core：javascript/swift + 1 gpl：jq）+ 假 manifest +
+ * queries（javascript/c/jq）+ 许可分类元数据 + 带 repository 的根 package.json 替身。
+ * options.exclude 追加 groovy（class=exclude）用于断言排除。
+ */
+function fixture(options: { exclude?: boolean } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'vv-gb-pack-'));
+  const exclude = options.exclude ? ['groovy'] : [];
+  const coreLangs = ['javascript', 'swift'];
+  const gplLangs = ['jq'];
   const grammars = path.join(dir, 'grammars-src');
   mkdirSync(grammars);
   writeFileSync(path.join(grammars, 'javascript.wasm'), Buffer.from([1, 2, 3, 4]));
   writeFileSync(path.join(grammars, 'swift.wasm'), Buffer.from([9, 8, 7, 6, 5]));
+  writeFileSync(path.join(grammars, 'jq.wasm'), Buffer.from([6, 6, 6]));
+  const manifestGrammars: Record<string, unknown> = {
+    javascript: { file: 'javascript.wasm', abi: null, sha256: 'a'.repeat(64), aliases: ['js'] },
+    swift: { file: 'swift.wasm', abi: null, sha256: 'b'.repeat(64), aliases: [] },
+    jq: { file: 'jq.wasm', abi: null, sha256: 'c'.repeat(64), aliases: [] },
+  };
+  if (options.exclude) {
+    writeFileSync(path.join(grammars, 'groovy.wasm'), Buffer.from([7, 7]));
+    manifestGrammars.groovy = { file: 'groovy.wasm', abi: null, sha256: 'd'.repeat(64), aliases: [] };
+  }
   writeFileSync(
     path.join(grammars, 'manifest.json'),
     JSON.stringify({
       note: 'fixture manifest',
       generatedAt: '2026-10-10T00:00:00.000Z',
       source: 'self-built',
-      grammars: {
-        javascript: { file: 'javascript.wasm', abi: null, sha256: 'a'.repeat(64), aliases: ['js'] },
-        swift: { file: 'swift.wasm', abi: null, sha256: 'b'.repeat(64), aliases: [] },
-      },
+      grammars: manifestGrammars,
     }),
   );
   const queries = path.join(dir, 'queries-src');
   mkdirSync(path.join(queries, 'javascript'), { recursive: true });
   mkdirSync(path.join(queries, 'c'), { recursive: true });
+  mkdirSync(path.join(queries, 'jq'), { recursive: true });
   writeFileSync(path.join(queries, 'javascript', 'highlights.scm'), '; js highlights');
   writeFileSync(path.join(queries, 'javascript', 'injections.scm'), '; js injections');
   writeFileSync(path.join(queries, 'c', 'highlights.scm'), '; c highlights');
+  writeFileSync(path.join(queries, 'jq', 'highlights.scm'), '; jq highlights');
+  if (options.exclude) {
+    mkdirSync(path.join(queries, 'groovy'), { recursive: true });
+    writeFileSync(path.join(queries, 'groovy', 'highlights.scm'), '; groovy highlights');
+  }
   const repoPkgJson = path.join(dir, 'repo-pkg.json');
   writeFileSync(repoPkgJson, JSON.stringify({ name: 'vviewer', repository: 'https://github.com/x/vviewer' }));
   const licenseFile = path.join(dir, 'GRAMMAR_LICENSES.md');
   writeFileSync(licenseFile, '# Grammar Licenses\n\nfixture license text\n');
-  return { dir, grammars, queries, repoPkgJson, licenseFile, outDir: path.join(dir, 'dist-npm') };
+  const meta = writeLicenseMetadata(dir, { core: coreLangs, gpl: gplLangs, exclude });
+  return { dir, grammars, queries, repoPkgJson, licenseFile, ...meta, outDir: path.join(dir, 'dist-npm') };
 }
 
 /** 测试内独立重走 outDir（与实现各自的遍历互为对照） */
@@ -73,53 +214,91 @@ const ARGS = (f: ReturnType<typeof fixture>) => ({
   version: '1.2.3',
   repoPkgJson: f.repoPkgJson,
   licenseFile: f.licenseFile,
+  licensesDir: f.licensesDir,
+  coreManifest: f.coreManifest,
+  grammarSourcesDir: f.sourcesDir,
+  languagesToml: f.languagesToml,
+  thirdPartyNotices: f.thirdPartyNotices,
+  licenseReadme: f.licenseReadme,
+  mplFile: f.mplFile,
 });
 
+const CORE_FILES = ['grammars', 'queries', 'GRAMMAR_LICENSES.md', 'LICENSES/', 'THIRD_PARTY_NOTICES.md', 'LICENSE-README.md', 'MPL-2.0.txt'];
+const GPL_FILES = [...CORE_FILES, 'SOURCE', 'SOURCE-MANIFEST.json'];
+
 describe('packNpm（npm 单包布局：manifest 与 wasm 同目录的统一 base 契约）', () => {
-  it('布局：outDir/grammars/manifest.json（包根无 manifest.json）+ grammars/*.wasm + queries/<dir>/*.scm + 包根 license；wasm 字节原样拷贝', () => {
+  it('布局：outDir/grammars/manifest.json（包根无 manifest.json）+ grammars/*.wasm + queries/<dir>/*.scm + 包根许可/索引文件；wasm 字节原样拷贝；core 默认排除 gpl', () => {
     const f = fixture();
     packNpm(ARGS(f));
     // manifest 在 grammars/ 内、不在包根（布局契约：客户端 manifest URL 与 wasm URL 同 base）
     expect(existsSync(path.join(f.outDir, 'grammars', 'manifest.json'))).toBe(true);
     expect(existsSync(path.join(f.outDir, 'manifest.json'))).toBe(false);
     expect(readdirSync(path.join(f.outDir, 'grammars')).sort()).toEqual(['javascript.wasm', 'manifest.json', 'swift.wasm']);
-    expect(readdirSync(f.outDir).sort()).toEqual(['GRAMMAR_LICENSES.md', 'README.md', 'grammars', 'package.json', 'queries']);
+    expect(readdirSync(f.outDir).sort()).toEqual([
+      'GRAMMAR_LICENSES.md',
+      'LICENSE-README.md',
+      'LICENSES',
+      'MPL-2.0.txt',
+      'README.md',
+      'THIRD_PARTY_NOTICES.md',
+      'grammars',
+      'package.json',
+      'queries',
+    ]);
     expect(existsSync(path.join(f.outDir, 'queries', 'javascript', 'highlights.scm'))).toBe(true);
     expect(existsSync(path.join(f.outDir, 'queries', 'javascript', 'injections.scm'))).toBe(true);
     expect(existsSync(path.join(f.outDir, 'queries', 'c', 'highlights.scm'))).toBe(true);
+    // gpl 语言的 wasm/manifest/queries 不进 core 包
+    expect(existsSync(path.join(f.outDir, 'grammars', 'jq.wasm'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'queries', 'jq'))).toBe(false);
+    const m = JSON.parse(readFileSync(path.join(f.outDir, 'grammars', 'manifest.json'), 'utf8')) as PackedManifest;
+    expect(Object.keys(m.grammars).sort()).toEqual(['javascript', 'swift']);
     // wasm 内容逐字节一致
     expect(readFileSync(path.join(f.outDir, 'grammars', 'javascript.wasm'))).toEqual(Buffer.from([1, 2, 3, 4]));
   });
 
-  it('返回值：files/bytes 覆盖包内全部文件（package.json + license + manifest + wasm + queries）', () => {
+  it('返回值：files/bytes 覆盖包内全部文件（package.json + 许可/通知 + README + manifest + wasm + queries）', () => {
     const f = fixture();
     const r = packNpm(ARGS(f)) as { files: number; bytes: number };
     const walked = walkOut(f.outDir);
-    expect(r.files).toBe(walked.length); // package.json + README + GRAMMAR_LICENSES.md + manifest.json + 2 wasm + 3 scm = 9
-    expect(r.files).toBe(9);
+    expect(r.files).toBe(walked.length);
+    // package.json + README + GRAMMAR_LICENSES.md + LICENSES/README + 2 LICENSES/<lang>/LICENSE +
+    // THIRD_PARTY_NOTICES + LICENSE-README + MPL-2.0 + manifest + 2 wasm + 3 scm = 15
+    expect(r.files).toBe(15);
     expect(r.bytes).toBe(walked.reduce((s, x) => s + x.bytes, 0));
   });
 
-  it('package.json：name/version/files(["grammars","queries","GRAMMAR_LICENSES.md"])/private false/license/description/repository（从根 package.json 读出）', () => {
+  it('package.json：name/version/files(core 固定白名单)/private false/license/description/repository（从根 package.json 读出）', () => {
     const f = fixture();
     packNpm(ARGS(f));
     const pkg = JSON.parse(readFileSync(path.join(f.outDir, 'package.json'), 'utf8')) as PkgJson;
     expect(pkg.name).toBe('@scope/vviewer-grammars-full');
     expect(pkg.version).toBe('1.2.3');
-    expect(pkg.files).toEqual(['grammars', 'queries', 'GRAMMAR_LICENSES.md']);
-    expect(NPM_FILES_FIELD).toEqual(['grammars', 'queries', 'GRAMMAR_LICENSES.md']);
+    expect(pkg.files).toEqual(CORE_FILES);
+    expect(NPM_FILES_FIELD).toEqual(CORE_FILES);
+    expect(NPM_GPL_FILES_FIELD).toEqual(GPL_FILES);
+    expect(NPM_PACKAGE_CLASSES).toEqual(['core', 'gpl']);
     expect(pkg.private).toBe(false);
     expect(pkg.license).toBe('SEE LICENSE IN GRAMMAR_LICENSES.md');
     expect(pkg.description).toContain('grammar wasm');
     expect(pkg.repository).toBe('https://github.com/x/vviewer');
   });
 
-  it('license 文件随包：包根 GRAMMAR_LICENSES.md 内容与源逐字节一致（SEE LICENSE IN 指向必须在包内）', () => {
+  it('许可文件随包：包根 GRAMMAR_LICENSES.md 为指向 LICENSES/ 的过滤索引（不含 gpl）；LICENSES/<lang>/LICENSE 逐字节复制；固定 notices 随包', () => {
     const f = fixture();
     packNpm(ARGS(f));
-    const dest = path.join(f.outDir, 'GRAMMAR_LICENSES.md');
-    expect(existsSync(dest)).toBe(true);
-    expect(readFileSync(dest)).toEqual(readFileSync(f.licenseFile));
+    const indexMd = readFileSync(path.join(f.outDir, 'GRAMMAR_LICENSES.md'), 'utf8');
+    expect(indexMd).toContain('javascript');
+    expect(indexMd).toContain('swift');
+    expect(indexMd).toContain('LICENSES/javascript/LICENSE');
+    expect(indexMd).not.toContain('jq');
+    expect(readFileSync(path.join(f.outDir, 'LICENSES', 'javascript', 'LICENSE'))).toEqual(
+      readFileSync(path.join(f.licensesDir, 'javascript', 'LICENSE')),
+    );
+    expect(readFileSync(path.join(f.outDir, 'THIRD_PARTY_NOTICES.md'))).toEqual(readFileSync(f.thirdPartyNotices));
+    expect(readFileSync(path.join(f.outDir, 'LICENSE-README.md'))).toEqual(readFileSync(f.licenseReadme));
+    expect(readFileSync(path.join(f.outDir, 'MPL-2.0.txt'))).toEqual(readFileSync(f.mplFile));
+    expect(existsSync(path.join(f.outDir, 'LICENSES', 'README.md'))).toBe(true);
   });
 
   it('manifest 每条 entry 注 base "./"（同目录相对；layer.base 消费时覆写，仅独立消费可读）且其余字段保留', () => {
@@ -181,13 +360,15 @@ describe('packNpm 异常路径（publish 前即失败，不产出残包）', () 
     expect(() => packNpm({ ...ARGS(f), outDir: '' })).toThrow(/outDir/);
   });
 
-  it('queries 拷贝过滤非 scm（ledger H8）：queries/ 混入的非 .scm 资产不进包、目录层级保持', () => {
-    const f = fixture();
+  it('queries 拷贝过滤非 scm（ledger H8）：queries/ 混入的非 .scm 资产不进包、目录层级保持；core 包过滤 gpl/exclude 查询目录', () => {
+    const f = fixture({ exclude: true });
     writeFileSync(path.join(f.queries, 'javascript', 'README.md'), 'not a scm asset');
     packNpm(ARGS(f));
     expect(existsSync(path.join(f.outDir, 'queries', 'javascript', 'README.md'))).toBe(false);
     expect(existsSync(path.join(f.outDir, 'queries', 'javascript', 'highlights.scm'))).toBe(true);
     expect(existsSync(path.join(f.outDir, 'queries', 'c', 'highlights.scm'))).toBe(true);
+    expect(existsSync(path.join(f.outDir, 'queries', 'jq'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'queries', 'groovy'))).toBe(false);
   });
 
   it('outDir 已含打包产物 fail-fast（ledger H8）：package.json 在场即拒跑（脚本不清理，防陈旧混包）', () => {
@@ -211,12 +392,18 @@ describe('main()（CLI 入口：Task 5 publish job 经 env 驱动）', () => {
       // 该文件是 gen-licenses 生成物（spec F 出库不入库），干净 clone 里不存在，
       // 依赖它会让本用例在「无生成物」环境（CI 冷缓存 / 本地 clean 后）抛错。
       VV_LICENSE_FILE: f.licenseFile,
+      VV_NPM_LICENSES_DIR: f.licensesDir,
+      VV_NPM_CORE_MANIFEST: f.coreManifest,
+      VV_THIRD_PARTY_NOTICES: f.thirdPartyNotices,
+      VV_LICENSE_README: f.licenseReadme,
+      VV_MPL_FILE: f.mplFile,
     })) as { files: number; bytes: number };
-    expect(r.files).toBe(9); // README 参与打包（GRAMMARS-NPM-README.md）+ license + package.json + manifest + 2 wasm + 3 scm
+    expect(r.files).toBe(15);
     const pkg = JSON.parse(readFileSync(path.join(f.outDir, 'package.json'), 'utf8')) as PkgJson;
     expect(pkg.name).toBe('@scope/vviewer-grammars-full');
     expect(pkg.version).toBe('1.2.3');
     expect(existsSync(path.join(f.outDir, 'GRAMMAR_LICENSES.md'))).toBe(true);
+    expect(existsSync(path.join(f.outDir, 'LICENSES', 'README.md'))).toBe(true);
     await expect(main({})).rejects.toThrow(/VV_NPM_PACKAGE_NAME/);
   });
 
@@ -227,6 +414,14 @@ describe('main()（CLI 入口：Task 5 publish job 经 env 驱动）', () => {
     expect(p.queriesDir).toBe(path.join(repoRoot, 'packages/vviewer-highlight/assets/queries'));
     expect(p.repoPkgJson).toBe(path.join(repoRoot, 'package.json'));
     expect(p.licenseFile).toBe(path.join(repoRoot, 'server/GRAMMAR_LICENSES.md'));
+    expect(p.packageClass).toBe('core');
+    expect(p.licensesDir).toBe(path.join(repoRoot, 'server/grammar-licenses'));
+    expect(p.coreManifest).toBe(path.join(repoRoot, 'server/grammars-core-manifest.json'));
+    expect(p.grammarSourcesDir).toBe(path.join(repoRoot, 'tools/grammar-builder/out/grammars'));
+    expect(p.languagesToml).toBe(path.join(repoRoot, 'tools/grammar-builder/languages.toml'));
+    expect(p.thirdPartyNotices).toBe(path.join(repoRoot, 'THIRD_PARTY_NOTICES.md'));
+    expect(p.licenseReadme).toBe(path.join(repoRoot, 'packages/vviewer-highlight/assets/LICENSE-README.md'));
+    expect(p.mplFile).toBe(path.join(repoRoot, 'packages/vviewer-highlight/assets/MPL-2.0.txt'));
   });
 
   it('env 注入覆写（publish-npm artifact 解包路径：VV_GRAMMARS_OUT/VV_QUERIES_DIR/VV_LICENSE_FILE，spec F §8）', async () => {
@@ -235,10 +430,20 @@ describe('main()（CLI 入口：Task 5 publish job 经 env 驱动）', () => {
       VV_GRAMMARS_OUT: '/art/grammars',
       VV_QUERIES_DIR: '/art/queries',
       VV_LICENSE_FILE: '/art/GRAMMAR_LICENSES.md',
+      VV_NPM_PACKAGE_CLASS: 'gpl',
+      VV_NPM_LICENSES_DIR: '/art/grammar-licenses',
+      VV_NPM_CORE_MANIFEST: '/art/grammars-core-manifest.json',
+      VV_GRAMMAR_SOURCES: '/art/sources',
+      VV_LANGUAGES_TOML: '/art/languages.toml',
     }) as Record<string, string>;
     expect(p.grammarsDir).toBe('/art/grammars');
     expect(p.queriesDir).toBe('/art/queries');
     expect(p.licenseFile).toBe('/art/GRAMMAR_LICENSES.md');
+    expect(p.packageClass).toBe('gpl');
+    expect(p.licensesDir).toBe('/art/grammar-licenses');
+    expect(p.coreManifest).toBe('/art/grammars-core-manifest.json');
+    expect(p.grammarSourcesDir).toBe('/art/sources');
+    expect(p.languagesToml).toBe('/art/languages.toml');
   });
 });
 
@@ -333,7 +538,8 @@ function fixtureSized(sizes: Record<string, number>) {
   writeFileSync(repoPkgJson, JSON.stringify({ name: 'vviewer', repository: 'https://github.com/x/vviewer' }));
   const licenseFile = path.join(dir, 'GRAMMAR_LICENSES.md');
   writeFileSync(licenseFile, '# Grammar Licenses\n\nfixture license text\n');
-  return { dir, grammars, queries, repoPkgJson, licenseFile, outDir: path.join(dir, 'dist-npm') };
+  const meta = writeLicenseMetadata(dir, { core: Object.keys(sizes) });
+  return { dir, grammars, queries, repoPkgJson, licenseFile, ...meta, outDir: path.join(dir, 'dist-npm') };
 }
 
 const SPLIT_ARGS = (f: ReturnType<typeof fixtureSized>, packLimitBytes?: number, minPacks?: number) => ({
@@ -344,10 +550,46 @@ const SPLIT_ARGS = (f: ReturnType<typeof fixtureSized>, packLimitBytes?: number,
   version: '1.2.3',
   repoPkgJson: f.repoPkgJson,
   licenseFile: f.licenseFile,
+  licensesDir: f.licensesDir,
+  coreManifest: f.coreManifest,
+  grammarSourcesDir: f.sourcesDir,
+  languagesToml: f.languagesToml,
+  thirdPartyNotices: f.thirdPartyNotices,
+  licenseReadme: f.licenseReadme,
+  mplFile: f.mplFile,
   ...(packLimitBytes !== undefined ? { packLimitBytes } : {}),
   // 存量用例传 minPacks:1 = 纯 FFD 语义（永不触发保底细分）；保底语义由专测覆盖
   ...(minPacks !== undefined ? { minPacks } : {}),
 });
+
+/** main(env) 的公共 env 夹具（全部输入路径走临时 fixture，零依赖仓库生成物） */
+function packEnv(f: {
+  grammars: string;
+  queries: string;
+  outDir: string;
+  licenseFile: string;
+  licensesDir: string;
+  coreManifest: string;
+  sourcesDir: string;
+  languagesToml: string;
+  thirdPartyNotices: string;
+  licenseReadme: string;
+  mplFile: string;
+}) {
+  return {
+    VV_GRAMMARS_OUT: f.grammars,
+    VV_QUERIES_DIR: f.queries,
+    VV_NPM_OUT: f.outDir,
+    VV_LICENSE_FILE: f.licenseFile,
+    VV_NPM_LICENSES_DIR: f.licensesDir,
+    VV_NPM_CORE_MANIFEST: f.coreManifest,
+    VV_GRAMMAR_SOURCES: f.sourcesDir,
+    VV_LANGUAGES_TOML: f.languagesToml,
+    VV_THIRD_PARTY_NOTICES: f.thirdPartyNotices,
+    VV_LICENSE_README: f.licenseReadme,
+    VV_MPL_FILE: f.mplFile,
+  };
+}
 
 describe('packNpmSplit（拆分模式：FFD 装箱 + 保底包数均衡细分，门禁两段语义）', () => {
   it('门禁第 1 段——单件前提：单语言载荷（wasm+queries）> packLimitBytes 整体抛错，不产任何包（{60,30,0.1}MB @40MB）', () => {
@@ -395,7 +637,17 @@ describe('packNpmSplit（拆分模式：FFD 装箱 + 保底包数均衡细分，
         expect(m.note).toBe('fixture manifest');
         for (const g of Object.values(m.grammars)) expect(g.base, `${r.name} entry.base`).toBe('./');
         // 包根条目同单包布局
-        expect(readdirSync(r.outDir).sort()).toEqual(['GRAMMAR_LICENSES.md', 'README.md', 'grammars', 'package.json', 'queries']);
+        expect(readdirSync(r.outDir).sort()).toEqual([
+          'GRAMMAR_LICENSES.md',
+          'LICENSE-README.md',
+          'LICENSES',
+          'MPL-2.0.txt',
+          'README.md',
+          'THIRD_PARTY_NOTICES.md',
+          'grammars',
+          'package.json',
+          'queries',
+        ]);
       }
       // queries/<lang>/ 跟随语言所在子包（包1={langA,langC} 包2={langB}；跨包无该语言目录）
       expect(readdirSync(path.join(results[0].outDir, 'queries')).sort()).toEqual(['langA', 'langC']);
@@ -518,13 +770,10 @@ describe('packNpmSplit（拆分模式：FFD 装箱 + 保底包数均衡细分，
       const results = (await main({
         VV_NPM_PACKAGE_NAME: '@scope/vviewer-grammars-full',
         VV_NPM_PACKAGE_VERSION: '1.2.3',
-        VV_NPM_OUT: f.outDir,
-        VV_GRAMMARS_OUT: f.grammars,
-        VV_QUERIES_DIR: f.queries,
         VV_NPM_SPLIT: '1',
         VV_NPM_SPLIT_LIMIT_MB: '1',
         VV_NPM_SPLIT_MIN_PACKS: '6',
-        VV_LICENSE_FILE: f.licenseFile,
+        ...packEnv(f),
       })) as SplitResult[];
       expect(results).toHaveLength(6);
       // 非法值 fail-fast（env 校验先于装箱，outDir 内容不构成干扰）
@@ -532,12 +781,9 @@ describe('packNpmSplit（拆分模式：FFD 装箱 + 保底包数均衡细分，
         main({
           VV_NPM_PACKAGE_NAME: '@scope/vviewer-grammars-full',
           VV_NPM_PACKAGE_VERSION: '1.2.3',
-          VV_NPM_OUT: f.outDir,
-          VV_GRAMMARS_OUT: f.grammars,
-          VV_QUERIES_DIR: f.queries,
           VV_NPM_SPLIT: '1',
           VV_NPM_SPLIT_MIN_PACKS: '0',
-          VV_LICENSE_FILE: f.licenseFile,
+          ...packEnv(f),
         }),
       ).rejects.toThrow(/VV_NPM_SPLIT_MIN_PACKS 非法/);
     } finally {
@@ -552,15 +798,11 @@ describe('packNpmSplit（拆分模式：FFD 装箱 + 保底包数均衡细分，
       const results = (await main({
         VV_NPM_PACKAGE_NAME: '@scope/vviewer-grammars-full',
         VV_NPM_PACKAGE_VERSION: '1.2.3',
-        VV_NPM_OUT: f.outDir,
-        VV_GRAMMARS_OUT: f.grammars,
-        VV_QUERIES_DIR: f.queries,
         VV_NPM_SPLIT: '1',
         VV_NPM_SPLIT_LIMIT_MB: '40',
         // minPacks 覆写 1 = 纯 FFD 语义（本用例测拆分驱动面，保底细分由专测覆盖）
         VV_NPM_SPLIT_MIN_PACKS: '1',
-        // license 走 env 覆写（同上：生成物不入库，默认路径在干净 clone 缺失）
-        VV_LICENSE_FILE: f.licenseFile,
+        ...packEnv(f),
       })) as SplitResult[];
       expect(results).toHaveLength(2);
       expect(existsSync(path.join(f.outDir, 'p1', 'package.json'))).toBe(true);
@@ -569,5 +811,270 @@ describe('packNpmSplit（拆分模式：FFD 装箱 + 保底包数均衡细分，
     } finally {
       rmSync(f.dir, { recursive: true, force: true });
     }
+  });
+});
+
+/* ----------------------- core / GPL 拆包与许可/源码随包 ----------------------- */
+
+const GPL_ARGS = (f: ReturnType<typeof fixture>) => ({
+  ...ARGS(f),
+  packageClass: 'gpl',
+  name: '@scope/vviewer-grammars-gpl',
+});
+
+describe('packNpm 按 class 拆包：core 过滤 gpl/exclude + 许可全文随包', () => {
+  it('core 默认：产物不含 gpl/exclude（wasm/manifest/queries/LICENSES），含 LICENSES/ 与固定 notices；LICENSES/README.md 在场', () => {
+    const f = fixture({ exclude: true });
+    packNpm(ARGS(f));
+    const m = JSON.parse(readFileSync(path.join(f.outDir, 'grammars', 'manifest.json'), 'utf8')) as PackedManifest;
+    expect(Object.keys(m.grammars).sort()).toEqual(['javascript', 'swift']);
+    expect(existsSync(path.join(f.outDir, 'grammars', 'jq.wasm'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'grammars', 'groovy.wasm'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'queries', 'jq'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'queries', 'groovy'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'LICENSES', 'jq'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'LICENSES', 'groovy'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'SOURCE'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'SOURCE-MANIFEST.json'))).toBe(false);
+    expect(readdirSync(path.join(f.outDir, 'LICENSES')).sort()).toEqual(['README.md', 'javascript', 'swift']);
+    expect(readFileSync(path.join(f.outDir, 'LICENSES', 'javascript', 'LICENSE'))).toEqual(
+      readFileSync(path.join(f.licensesDir, 'javascript', 'LICENSE')),
+    );
+    const licensesReadme = readFileSync(path.join(f.outDir, 'LICENSES', 'README.md'), 'utf8');
+    expect(licensesReadme).toContain('javascript');
+    expect(licensesReadme).not.toContain('jq');
+  });
+
+  it('core licenseMismatch 语言伴生 canonical 全文随包，GRAMMAR_LICENSES.md 索引同时列出', () => {
+    const f = fixture();
+    const idxPath = path.join(f.licensesDir, 'index.json');
+    const idx = JSON.parse(readFileSync(idxPath, 'utf8')) as { grammars: Record<string, unknown>[] };
+    const swift = idx.grammars.find((g) => g.grammar === 'swift')!;
+    swift.licenseMismatch = true;
+    swift.licenseCanonicalFile = 'server/grammar-licenses/swift/LICENSE-canonical.txt';
+    writeFileSync(idxPath, JSON.stringify(idx));
+    writeFileSync(path.join(f.licensesDir, 'swift', 'LICENSE-canonical.txt'), 'swift canonical MIT text\n');
+    packNpm(ARGS(f));
+    expect(readFileSync(path.join(f.outDir, 'LICENSES', 'swift', 'LICENSE-canonical.txt'), 'utf8')).toBe(
+      'swift canonical MIT text\n',
+    );
+    expect(readFileSync(path.join(f.outDir, 'GRAMMAR_LICENSES.md'), 'utf8')).toContain(
+      'LICENSES/swift/LICENSE-canonical.txt',
+    );
+  });
+
+  it('core manifest 与 index 不一致（core 语言未列入 core manifest / core manifest 含非 core）即抛错', () => {
+    const f = fixture();
+    writeFileSync(f.coreManifest, JSON.stringify({ grammars: [{ name: 'javascript' }] }));
+    expect(() => packNpm(ARGS(f))).toThrow(/core manifest/);
+    const f2 = fixture();
+    writeFileSync(f2.coreManifest, JSON.stringify({ grammars: [{ name: 'javascript' }, { name: 'swift' }, { name: 'jq' }] }));
+    expect(() => packNpm(ARGS(f2))).toThrow(/core manifest/);
+  });
+});
+
+describe('packNpm gpl 模式：单包 + SOURCE 源码 + SOURCE-MANIFEST + 许可指针', () => {
+  it('gpl 包布局：仅 gpl 语言（不含 core/exclude），含 LICENSES/<lang>/LICENSE(+canonical)、SOURCE/<lang>/ 整树、SOURCE/BUILDING.md、SOURCE-MANIFEST.json', () => {
+    const f = fixture({ exclude: true });
+    packNpm(GPL_ARGS(f));
+    expect(readdirSync(f.outDir).sort()).toEqual([
+      'GRAMMAR_LICENSES.md',
+      'LICENSE-README.md',
+      'LICENSES',
+      'MPL-2.0.txt',
+      'README.md',
+      'SOURCE',
+      'SOURCE-MANIFEST.json',
+      'THIRD_PARTY_NOTICES.md',
+      'grammars',
+      'package.json',
+      'queries',
+    ]);
+    // 仅 gpl 语言：wasm/manifest/queries 均无 core/exclude
+    expect(readdirSync(path.join(f.outDir, 'grammars')).sort()).toEqual(['jq.wasm', 'manifest.json']);
+    const m = JSON.parse(readFileSync(path.join(f.outDir, 'grammars', 'manifest.json'), 'utf8')) as PackedManifest;
+    expect(Object.keys(m.grammars)).toEqual(['jq']);
+    expect(existsSync(path.join(f.outDir, 'queries', 'jq', 'highlights.scm'))).toBe(true);
+    expect(existsSync(path.join(f.outDir, 'queries', 'javascript'))).toBe(false);
+    expect(readdirSync(path.join(f.outDir, 'LICENSES')).sort()).toEqual(['README.md', 'jq']);
+    // 上游 LICENSE + licenseMismatch canonical 伴生全文逐字节复制
+    expect(readFileSync(path.join(f.outDir, 'LICENSES', 'jq', 'LICENSE'))).toEqual(
+      readFileSync(path.join(f.licensesDir, 'jq', 'LICENSE')),
+    );
+    expect(readFileSync(path.join(f.outDir, 'LICENSES', 'jq', 'LICENSE-canonical.txt'))).toEqual(
+      readFileSync(path.join(f.licensesDir, 'jq', 'LICENSE-canonical.txt')),
+    );
+    // SOURCE/<lang>/ 整树复制（源树根下全部文件）
+    expect(readdirSync(path.join(f.outDir, 'SOURCE')).sort()).toEqual(['BUILDING.md', 'jq']);
+    expect(readFileSync(path.join(f.outDir, 'SOURCE', 'jq', 'grammar.js'))).toEqual(
+      readFileSync(path.join(f.sourcesDir, 'jq', 'grammar.js')),
+    );
+    expect(readFileSync(path.join(f.outDir, 'SOURCE', 'jq', 'src', 'parser.c'))).toEqual(
+      readFileSync(path.join(f.sourcesDir, 'jq', 'src', 'parser.c')),
+    );
+    expect(existsSync(path.join(f.outDir, 'SOURCE', 'javascript'))).toBe(false);
+    expect(existsSync(path.join(f.outDir, 'SOURCE', 'groovy'))).toBe(false);
+    // 固定通知文件随包逐字节一致
+    expect(readFileSync(path.join(f.outDir, 'THIRD_PARTY_NOTICES.md'))).toEqual(readFileSync(f.thirdPartyNotices));
+    expect(readFileSync(path.join(f.outDir, 'LICENSE-README.md'))).toEqual(readFileSync(f.licenseReadme));
+    expect(readFileSync(path.join(f.outDir, 'MPL-2.0.txt'))).toEqual(readFileSync(f.mplFile));
+    // GRAMMAR_LICENSES.md / LICENSES/README.md 仅列 gpl 语言并说明源码获取与 AGPL/LGPL/EUPL
+    const indexMd = readFileSync(path.join(f.outDir, 'GRAMMAR_LICENSES.md'), 'utf8');
+    expect(indexMd).toContain('jq');
+    expect(indexMd).not.toContain('javascript');
+    const licensesReadme = readFileSync(path.join(f.outDir, 'LICENSES', 'README.md'), 'utf8');
+    expect(licensesReadme).toContain('jq');
+    expect(licensesReadme).toContain('SOURCE/');
+    expect(licensesReadme).toContain('AGPL');
+    expect(licensesReadme).toContain('LGPL');
+    expect(licensesReadme).toContain('EUPL');
+  });
+
+  it('SOURCE/BUILDING.md 指明构建脚本/版本来源；SOURCE-MANIFEST.json 串起 wasm sha256 ↔ 源码 ↔ 上游 URL/commit ↔ license', () => {
+    const f = fixture();
+    packNpm(GPL_ARGS(f));
+    const building = readFileSync(path.join(f.outDir, 'SOURCE', 'BUILDING.md'), 'utf8');
+    for (const token of [
+      'build.mjs',
+      'gen-sources.mjs',
+      'gen-licenses.mjs',
+      'cxx-runtime-shim.cc',
+      'tree-sitter-cli',
+      'wasi-sdk',
+      'binaryen',
+      'jq',
+    ]) {
+      expect(building, `BUILDING.md 缺 ${token}`).toContain(token);
+    }
+    const sm = JSON.parse(readFileSync(path.join(f.outDir, 'SOURCE-MANIFEST.json'), 'utf8')) as {
+      schemaVersion: number;
+      grammars: Array<{
+        grammar: string;
+        wasm: { file: string; sha256: string };
+        source: { dir: string; upstream: { url: string; commit: string; subpath?: string } };
+        license: { spdx: string; declared: string | null; mismatch: boolean; files: string[] };
+      }>;
+    };
+    expect(sm.schemaVersion).toBe(1);
+    expect(sm.grammars).toHaveLength(1);
+    const entry = sm.grammars[0]!;
+    expect(entry.grammar).toBe('jq');
+    expect(entry.wasm.file).toBe('grammars/jq.wasm');
+    expect(entry.wasm.sha256).toBe(sha256Of(Buffer.from([6, 6, 6])));
+    expect(entry.source.dir).toBe('SOURCE/jq');
+    expect(entry.source.upstream).toMatchObject({
+      url: 'https://github.com/example/tree-sitter-jq',
+      commit: '3'.repeat(40),
+    });
+    expect(entry.license.spdx).toBe('GPL-3.0-or-later');
+    expect(entry.license.declared).toBe('GPL-3.0-or-later');
+    expect(entry.license.mismatch).toBe(true);
+    expect(entry.license.files).toEqual(['LICENSES/jq/LICENSE', 'LICENSES/jq/LICENSE-canonical.txt']);
+  });
+
+  it('package.json（gpl）：files 含 SOURCE + SOURCE-MANIFEST.json，license 指向 LICENSES/README.md，name 由 VV_NPM_PACKAGE_NAME 传入', () => {
+    const f = fixture();
+    packNpm(GPL_ARGS(f));
+    const pkg = JSON.parse(readFileSync(path.join(f.outDir, 'package.json'), 'utf8')) as PkgJson;
+    expect(pkg.name).toBe('@scope/vviewer-grammars-gpl');
+    expect(pkg.version).toBe('1.2.3');
+    expect(pkg.files).toEqual(GPL_FILES);
+    expect(pkg.license).toBe('SEE LICENSE IN LICENSES/README.md');
+    expect(pkg.description).toContain('grammar wasm');
+    expect(existsSync(path.join(f.outDir, 'LICENSES', 'README.md'))).toBe(true);
+    expect(existsSync(path.join(f.outDir, 'GRAMMAR_LICENSES.md'))).toBe(true);
+  });
+
+  it('main() 经 VV_NPM_PACKAGE_CLASS=gpl 驱动单包产出', async () => {
+    const f = fixture();
+    const r = (await main({
+      VV_NPM_PACKAGE_NAME: '@scope/vviewer-grammars-gpl',
+      VV_NPM_PACKAGE_VERSION: '1.2.3',
+      VV_NPM_PACKAGE_CLASS: 'gpl',
+      ...packEnv(f),
+    })) as { files: number; bytes: number };
+    expect(r.files).toBe(walkOut(f.outDir).length);
+    const pkg = JSON.parse(readFileSync(path.join(f.outDir, 'package.json'), 'utf8')) as PkgJson;
+    expect(pkg.name).toBe('@scope/vviewer-grammars-gpl');
+    expect(pkg.license).toBe('SEE LICENSE IN LICENSES/README.md');
+    expect(pkg.files).toEqual(GPL_FILES);
+    expect(existsSync(path.join(f.outDir, 'SOURCE-MANIFEST.json'))).toBe(true);
+  });
+
+  it('gpl + VV_NPM_SPLIT=1 拒绝：main() 抛错、packNpmSplit 拒绝 gpl class', async () => {
+    const f = fixture();
+    await expect(
+      main({
+        VV_NPM_PACKAGE_NAME: '@scope/vviewer-grammars-gpl',
+        VV_NPM_PACKAGE_VERSION: '1.2.3',
+        VV_NPM_PACKAGE_CLASS: 'gpl',
+        VV_NPM_SPLIT: '1',
+        ...packEnv(f),
+      }),
+    ).rejects.toThrow(/gpl.*(?:拆分|VV_NPM_SPLIT)|VV_NPM_SPLIT.*gpl/i);
+    expect(existsSync(f.outDir)).toBe(false);
+    expect(() => packNpmSplit({ ...SPLIT_ARGS(f as never), packageClass: 'gpl' } as never)).toThrow(/gpl/i);
+  });
+});
+
+describe('packNpm class 模式异常路径（publish 前即失败）', () => {
+  it('非法 packageClass、缺 index.json、缺 core manifest、缺固定通知文件均抛错', () => {
+    const f = fixture();
+    expect(() => packNpm({ ...ARGS(f), packageClass: 'weird' })).toThrow(/packageClass|class/);
+    expect(() => packNpm({ ...ARGS(f), licensesDir: path.join(f.dir, 'no-licenses') })).toThrow(/index\.json|许可证索引/);
+    expect(() => packNpm({ ...ARGS(f), coreManifest: path.join(f.dir, 'no-core.json') })).toThrow(/core manifest/);
+    expect(() => packNpm({ ...ARGS(f), mplFile: path.join(f.dir, 'no-mpl.txt') })).toThrow(/MPL-2\.0\.txt/);
+    expect(() => packNpm({ ...ARGS(f), thirdPartyNotices: path.join(f.dir, 'no-notices.md') })).toThrow(
+      /THIRD_PARTY_NOTICES\.md/,
+    );
+    expect(() => packNpm({ ...ARGS(f), licenseReadme: path.join(f.dir, 'no-readme.md') })).toThrow(/LICENSE-README\.md/);
+  });
+
+  it('gpl 缺源树 / 缺 languages.toml / 缺上游条目 / 缺 license 或 canonical 伴生全文均抛错', () => {
+    const f1 = fixture();
+    rmSync(path.join(f1.sourcesDir, 'jq'), { recursive: true, force: true });
+    expect(() => packNpm(GPL_ARGS(f1))).toThrow(/源码树/);
+
+    const f2 = fixture();
+    expect(() => packNpm({ ...GPL_ARGS(f2), languagesToml: path.join(f2.dir, 'no-languages.toml') })).toThrow(
+      /languages\.toml/,
+    );
+
+    const f3 = fixture();
+    writeFileSync(f3.languagesToml, '# empty\n');
+    expect(() => packNpm(GPL_ARGS(f3))).toThrow(/上游|upstream|SOURCE-MANIFEST/);
+
+    const f4 = fixture();
+    rmSync(path.join(f4.licensesDir, 'jq', 'LICENSE-canonical.txt'), { force: true });
+    expect(() => packNpm(GPL_ARGS(f4))).toThrow(/canonical/);
+
+    const f5 = fixture();
+    rmSync(path.join(f5.licensesDir, 'jq', 'LICENSE'), { force: true });
+    expect(() => packNpm(GPL_ARGS(f5))).toThrow(/许可全文缺失/);
+  });
+});
+
+describe('packNpm contentHash 覆盖新增许可/源码文件', () => {
+  it('notice 文件或 SOURCE 源树变化 → 哈希变化；同输入 gpl 包确定性哈希稳定', () => {
+    const f = fixture();
+    const r1 = packNpm(GPL_ARGS(f));
+    rmSync(f.outDir, { recursive: true, force: true });
+    const r2 = packNpm(GPL_ARGS(f));
+    expect(r2.contentHash).toBe(r1.contentHash);
+
+    rmSync(f.outDir, { recursive: true, force: true });
+    writeFileSync(f.thirdPartyNotices, '# Third-Party Notices\n\nchanged notices\n');
+    const r3 = packNpm(GPL_ARGS(f));
+    expect(r3.contentHash).not.toBe(r1.contentHash);
+
+    rmSync(f.outDir, { recursive: true, force: true });
+    writeFileSync(path.join(f.sourcesDir, 'jq', 'grammar.js'), '// changed jq grammar.js\n');
+    const r4 = packNpm(GPL_ARGS(f));
+    expect(r4.contentHash).not.toBe(r3.contentHash);
+
+    // 独立同构 fixture（不同临时路径）产出同一哈希（无路径/时间戳泄漏进哈希）
+    const f2 = fixture();
+    const rFresh = packNpm(GPL_ARGS(f2));
+    expect(rFresh.contentHash).toBe(r1.contentHash);
   });
 });

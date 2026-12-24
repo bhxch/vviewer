@@ -43,6 +43,7 @@ const repoRoot = path.resolve(here, '../../..');
 const grammarsDir = path.join(repoRoot, 'apps/web/static/grammars');
 const manifestPath = path.join(grammarsDir, 'manifest.json');
 const queriesDir = path.join(repoRoot, 'packages/vviewer-highlight/assets/queries');
+const licenseIndexPath = path.join(repoRoot, 'server/grammar-licenses/index.json');
 
 /** 实跑门槛：manifest.grammars 条目数 ≥ 该值才实跑真实资产（本地 lite 集 34 / 全量集 301） */
 const REAL_MIN_ENTRIES = 100;
@@ -204,7 +205,18 @@ describe.skipIf(skipReason !== null)('PKG-01 真实资产实测（全量集：�
   let srcLangs: string[] = [];
 
   beforeAll(async () => {
-    srcEntries = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { grammars: Record<string, { file: string }> }).grammars;
+    const allEntries = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { grammars: Record<string, { file: string }> })
+      .grammars;
+    // spec §5.2：core 包仅含 class=core 语言（gpl 11 + exclude 1 不入主包）；期望语言集以
+    // gen-licenses 产物 index.json 的 class 过滤（CI grammar job 在 PKG-01 前跑 gen-licenses）
+    const classByLang = new Map<string, string>();
+    if (existsSync(licenseIndexPath)) {
+      const index = JSON.parse(readFileSync(licenseIndexPath, 'utf8')) as {
+        grammars: Array<{ grammar: string; class: string }>;
+      };
+      for (const g of index.grammars) classByLang.set(g.grammar, g.class);
+    }
+    srcEntries = Object.fromEntries(Object.entries(allEntries).filter(([lang]) => classByLang.get(lang) === 'core'));
     srcLangs = Object.keys(srcEntries);
     splitOut = mkdtempSync(path.join(tmpdir(), 'vv-pkg-real-split-'));
     singleOut = mkdtempSync(path.join(tmpdir(), 'vv-pkg-real-single-'));
@@ -224,7 +236,7 @@ describe.skipIf(skipReason !== null)('PKG-01 真实资产实测（全量集：�
     });
     singlePack = statPack(singleOut, PACKAGE_NAME, srcLangs);
     console.log(
-      `[PKG-01] 真实资产拆包：清单 ${srcLangs.length} 条 → ${packs.length} 包；` +
+      `[PKG-01] 真实资产拆包：清单 core ${srcLangs.length} 条 → ${packs.length} 包；` +
         `逐包解包字节 ${packs.map((p) => `${p.name}=${(p.totalBytes / 1048576).toFixed(1)}MB`).join(' ')}`,
     );
   }, PACK_TIMEOUT_MS);
