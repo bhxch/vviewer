@@ -3,8 +3,9 @@
 // 两类令牌：
 // - UI 令牌（`--ui-*`）：按活动主题 kind 选亮/暗缺省值（沿 apps/web/src/app.css 的亮暗
 //   两块取值）——**零新 token**（只用既有 `--ui-*` 家族）。
-// - 捕获色（`--vv-ts-*`）：tree-sitter 捕获名 → 颜色，由打包的两条主题表
-//   （onelight / serika-dark，裁量 4）经 `themeToCssVars` 算出。
+// - 捕获色（`--vv-ts-*`）：tree-sitter 捕获名 → 颜色，活动文本主题 JSON 经
+//   `validateVscodeTheme` + `tokenColorsToThemeTable` 转换（见 `themeJson.ts`）；缺失或
+//   校验失败回落打包的两条主题表（onelight / serika-dark，裁量 4）经 `themeToCssVars` 算出。
 //
 // 注入方式：webview 侧 `<style id="vv-tokens">` 元素**整体替换**（不进宿主的静态内联
 // 块——主题变更时需整体替换；宿主的内联块只承载 markdown 排版 + 壳样式）。
@@ -75,6 +76,16 @@ export function buildTokenCss(uiVars: Record<string, string>, captureCss = ''): 
   const lines = Object.entries(uiVars).map(([name, value]) => `${name}: ${value};`);
   if (captureCss.trim() !== '') lines.push(captureCss.trim());
   return lines.join('\n');
+}
+
+/** 解析 `--vv-ts-*` 声明文本为变量表（导出主题变量块与统一下发用） */
+export function captureCssToVars(captureCss: string): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (const line of captureCss.split('\n')) {
+    const [name, ...rest] = line.split(':');
+    if (name && rest.length > 0) vars[name.trim()] = rest.join(':').replace(/;$/, '').trim();
+  }
+  return vars;
 }
 
 /**

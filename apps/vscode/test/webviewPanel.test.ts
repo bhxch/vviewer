@@ -10,12 +10,17 @@ import {
   buildProviderWebviewOptions,
   buildWebviewOptions,
   createNonce,
+  PANEL_STATE_KEY,
   PanelHost,
   documentName,
+  normalizePanelStates,
+  pickRestoreEntry,
+  removePanelState,
   resolveAssetRoot,
   safeAttachmentName,
   saveAttachmentFile,
-  themeCssVars
+  themeCssVars,
+  upsertPanelState
 } from '../src/host/webviewPanel';
 
 /** 假 URI（结构面够用即可） */
@@ -192,6 +197,58 @@ describe('主题令牌缺省（裁量 4：按 activeColorTheme.kind 注入）', 
     const first = themeCssVars('light');
     first['--ui-bg'] = 'mutated';
     expect(themeCssVars('light')['--ui-bg']).not.toBe('mutated');
+  });
+});
+
+describe('面板序列化状态纯函数（Task 11）', () => {
+  it('workspaceState 键为 vviewer.panelStates', () => {
+    expect(PANEL_STATE_KEY).toBe('vviewer.panelStates');
+  });
+
+  it('normalizePanelStates 剔除脏条目并去重（同 URI 后写胜出）', () => {
+    const states = normalizePanelStates([
+      null,
+      'bad',
+      { documentUri: '' },
+      { documentUri: 'file:///a.md', column: 1 },
+      { documentUri: 'file:///a.md', column: 2 },
+      { documentUri: 'file:///b.md', column: 'x' },
+      { documentUri: 'file:///c.md', column: Number.NaN }
+    ]);
+    expect(states).toEqual([
+      { documentUri: 'file:///a.md', column: 2 },
+      { documentUri: 'file:///b.md' },
+      { documentUri: 'file:///c.md' }
+    ]);
+  });
+
+  it('upsert/remove 保持同文档单条目（面板复用语义）', () => {
+    const initial = upsertPanelState([], { documentUri: 'file:///a.md', column: 1 });
+    const updated = upsertPanelState(initial, { documentUri: 'file:///a.md', column: 3 });
+    expect(updated).toEqual([{ documentUri: 'file:///a.md', column: 3 }]);
+    expect(removePanelState(updated, 'file:///a.md')).toEqual([]);
+    expect(removePanelState(updated, 'file:///missing.md')).toEqual(updated);
+  });
+
+  it('pickRestoreEntry：state 参数优先、按列匹配、跳过已认领、无可用返回 undefined', () => {
+    const stored = [
+      { documentUri: 'file:///a.md', column: 1 },
+      { documentUri: 'file:///b.md', column: 2 }
+    ];
+    expect(pickRestoreEntry({ documentUri: 'file:///x.md' }, stored, 1, new Set())).toEqual({
+      documentUri: 'file:///x.md'
+    });
+    expect(pickRestoreEntry(undefined, stored, 2, new Set())).toEqual({
+      documentUri: 'file:///b.md',
+      column: 2
+    });
+    expect(pickRestoreEntry(undefined, stored, 9, new Set(['file:///a.md']))).toEqual({
+      documentUri: 'file:///b.md',
+      column: 2
+    });
+    expect(
+      pickRestoreEntry(undefined, stored, 1, new Set(['file:///a.md', 'file:///b.md']))
+    ).toBeUndefined();
   });
 });
 

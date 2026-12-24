@@ -78,8 +78,15 @@ export const zhCN = {
   'notice.attachment.cancelled': '已取消保存附件',
   'notice.attachment.failed': '保存附件失败：{reason}',
 
+  // —— 活动主题 JSON 注入 / 面板恢复占位（Task 11）——
+  'notice.theme.fallback': '活动主题 JSON 注入失败，已回落到缺省主题令牌（{reason}）',
+  'viewer.placeholder.restoreTitle': '无法恢复文档面板',
+  'viewer.placeholder.restoreDetail': '文档 {path} 不存在或无法读取，请从资源管理器重新打开。',
+  'viewer.placeholder.restoreUnknown': '无法确定要恢复的文档路径，请从资源管理器重新打开文件。',
+
 
   // errors —— 错误面
+  'errors.theme.json-parse': '主题 JSON 解析失败：{message}',
   'errors.render.failed': '渲染失败',
   // 错误卡族（core dispatch 错误卡的标题 / meta 行片段 / 动作钮文案与选路失败 detail；
   // 包内英文缺省 + 注入缝，扩展侧恒注入本目录值）

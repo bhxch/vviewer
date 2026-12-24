@@ -15,8 +15,8 @@
 // 语义要求，core-parse.ts:484/:210）。
 import type * as vscode from 'vscode';
 import type { GrammarTable } from '@bhxch/vviewer-highlight';
-import { errorMessage, readDocumentBytes } from './fileChannel';
-import { composeStyleText, renderWebviewHtml } from './webviewHtml';
+import { errorMessage, readDocumentBytes, type ReadOutcome } from './fileChannel';
+import { composeStyleText, renderPlaceholderHtml, renderWebviewHtml } from './webviewHtml';
 import { SETTING_KEYS, hasLanguageOverride, readWebviewSettings } from './settings';
 import {
   isWebviewToHost,
@@ -40,6 +40,162 @@ export const VIEW_TYPE = 'vviewer.viewer';
  * （VSCode 无「不经打开即取 languageId」的公开 API）。
  */
 export const LANGUAGE_PROBE_MAX_BYTES = 10 * 1024 * 1024;
+
+/** 活动主题 JSON 读取面（扩展/主题贡献的最小结构类型——运行时注入，便于单测 mock） */
+interface ActiveColorThemeLike {
+  id?: string;
+  label?: string;
+}
+
+interface ThemeContributionLike {
+  id?: string;
+  label?: string;
+  path?: string;
+}
+
+interface ThemeExtensionLike {
+  extensionUri?: vscode.Uri;
+  extensionPath?: string;
+  packageJSON?: {
+    contributes?: {
+      themes?: unknown;
+    };
+  };
+}
+
+/** 解析主题文件 URI（`packageJSON.contributes.themes[].path` 相对扩展根） */
+function resolveThemeFileUri(
+  runtime: VscodeRuntime,
+  extension: ThemeExtensionLike,
+  themePath: string
+): vscode.Uri | undefined {
+  const normalized = themePath.replace(/\\/g, '/');
+  if (normalized.startsWith('/') || /^[A-Za-z]:\//.test(normalized)) {
+    return runtime.Uri.file(normalized);
+  }
+  const base =
+    extension.extensionUri ??
+    (typeof extension.extensionPath === 'string'
+      ? runtime.Uri.file(extension.extensionPath)
+      : undefined);
+  if (!base) return undefined;
+  const segments = normalized
+    .replace(/^\.\//, '')
+    .split('/')
+    .filter((segment) => segment !== '');
+  return runtime.Uri.joinPath(base, ...segments);
+}
+
+/**
+ * 读取 VSCode 活动文本主题 JSON 原文（Task 11）。
+ *
+ * 路径：`activeColorTheme.id` → `extensions.getExtension(id)` → `packageJSON.contributes.themes`
+ * 中匹配该主题（id / label / 单主题扩展回落）的 `path` → `workspace.fs.readFile` 原文。
+ * 非文本主题（无 themes 贡献）、扩展缺失、路径非法、读取异常一律返回 undefined（调用方
+ * 省略 themeJson，webview 回落 kind 缺省令牌）——不抛错、不阻塞 init/主题推送。
+ */
+export async function readActiveThemeJson(runtime: VscodeRuntime): Promise<string | undefined> {
+  try {
+    const active = runtime.window.activeColorTheme as unknown as ActiveColorThemeLike | undefined;
+    const activeId = typeof active?.id === 'string' ? active.id : undefined;
+    if (activeId === undefined || activeId === '') return undefined;
+    const extension = runtime.extensions.getExtension(activeId) as ThemeExtensionLike | null | undefined;
+    if (!extension) return undefined;
+    const themesRaw = extension.packageJSON?.contributes?.themes;
+    if (!Array.isArray(themesRaw)) return undefined;
+    const themes = themesRaw.filter(
+      (item): item is ThemeContributionLike => typeof item === 'object' && item !== null
+    );
+    const activeLabel = typeof active?.label === 'string' ? active.label : undefined;
+    const matched =
+      themes.find((theme) => theme.id === activeId) ??
+      (activeLabel !== undefined
+        ? themes.find((theme) => theme.label === activeLabel) ??
+          themes.find((theme) => theme.id === activeLabel)
+        : undefined) ??
+      (themes.length === 1 ? themes[0] : undefined);
+    if (!matched || typeof matched.path !== 'string' || matched.path.trim() === '') {
+      return undefined;
+    }
+    const uri = resolveThemeFileUri(runtime, extension, matched.path);
+    if (!uri) return undefined;
+    const bytes = await runtime.workspace.fs.readFile(uri);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
+/** 面板序列化状态条目（workspaceState 持久化——Task 11 WebviewPanelSerializer） */
+export interface PanelStateEntry {
+  /** 文档 URI 字符串（`uri.toString()`） */
+  documentUri: string;
+  /** 面板所在编辑器列（可缺省——如非编辑器列中的 panel） */
+  column?: number;
+}
+
+/** 面板序列化状态在 workspaceState 的键 */
+export const PANEL_STATE_KEY = 'vviewer.panelStates';
+
+/** 归一持久化状态（脏值逐条剔除；同文档后写胜出） */
+export function normalizePanelStates(raw: unknown): PanelStateEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const byUri = new Map<string, PanelStateEntry>();
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    const documentUri = record['documentUri'];
+    if (typeof documentUri !== 'string' || documentUri === '') continue;
+    const entry: PanelStateEntry = { documentUri };
+    const column = record['column'];
+    if (typeof column === 'number' && Number.isFinite(column)) entry.column = column;
+    byUri.set(documentUri, entry);
+  }
+  return [...byUri.values()];
+}
+
+/** upsert 单条面板状态（同文档复用同一条目——不重复堆积） */
+export function upsertPanelState(
+  states: readonly PanelStateEntry[],
+  entry: PanelStateEntry
+): PanelStateEntry[] {
+  const next = states.filter((state) => state.documentUri !== entry.documentUri);
+  next.push(entry);
+  return next;
+}
+
+/** 移除某文档的面板状态（面板 dispose 清理） */
+export function removePanelState(
+  states: readonly PanelStateEntry[],
+  documentUri: string
+): PanelStateEntry[] {
+  return states.filter((state) => state.documentUri !== documentUri);
+}
+
+/**
+ * 选取本次 serializer 恢复对应的持久化条目：
+ * 1. serializer state 参数若带 `{documentUri}` 且未认领 → 采用
+ * 2. 否则从 workspaceState 未认领条目中按 viewColumn 精确匹配
+ * 3. 再退回首个未认领条目；无可用条目 → undefined（调用方展示占位 HTML）
+ */
+export function pickRestoreEntry(
+  state: unknown,
+  stored: readonly PanelStateEntry[],
+  column: number | undefined,
+  claimed: ReadonlySet<string>
+): PanelStateEntry | undefined {
+  const fromState = normalizePanelStates(
+    typeof state === 'object' && state !== null && !Array.isArray(state) ? [state] : state
+  ).find((entry) => !claimed.has(entry.documentUri));
+  if (fromState) return fromState;
+  const available = stored.filter((entry) => !claimed.has(entry.documentUri));
+  if (available.length === 0) return undefined;
+  if (column !== undefined) {
+    const sameColumn = available.find((entry) => entry.column === column);
+    if (sameColumn) return sameColumn;
+  }
+  return available[0];
+}
 
 /** 主题令牌快照（按 VSCode 活动主题的 kind 选亮/暗缺省值）
  *
@@ -160,6 +316,12 @@ export class PanelHost implements vscode.Disposable {
   /** 资产根（安装态 = 扩展根；开发态 = `<ext>/dist`）——首次 attach 时探测并缓存 */
   private assetRoot: vscode.Uri | null = null;
   private activeKey: string | null = null;
+  /** 面板序列化状态缓存（懒读 workspaceState；写入即刷新） */
+  private persistedPanelStates: PanelStateEntry[] | null = null;
+  /** serializer 恢复已认领的文档 URI（多面板恢复按列/顺序不重复认领） */
+  private readonly restoredPanelUris = new Set<string>();
+  /** serializer 恢复时已预读的文档结果（避免 attach→ready→sendInit 二次读大文件） */
+  private readonly preloadedReads = new Map<vscode.WebviewPanel, ReadOutcome>();
 
   constructor(
     private readonly vscode: VscodeRuntime,
@@ -182,8 +344,13 @@ export class PanelHost implements vscode.Disposable {
    *   面板；既有面板从映射摘除（不再被 reload 命令寻址），其 editor 生命周期仍由 VSCode
    *   侧管理。
    */
-  async attach(document: vscode.CustomDocument, panel: vscode.WebviewPanel): Promise<void> {
+  async attach(
+    document: vscode.CustomDocument,
+    panel: vscode.WebviewPanel,
+    preloadedRead?: ReadOutcome
+  ): Promise<void> {
     const key = document.uri.toString();
+    if (preloadedRead) this.preloadedReads.set(panel, preloadedRead);
     const existing = this.panels.get(key);
     if (existing === panel) {
       panel.reveal();
@@ -198,13 +365,23 @@ export class PanelHost implements vscode.Disposable {
     this.panels.set(key, panel);
     this.panelMeta.set(panel, { uri: document.uri });
     this.activeKey = key;
+    panel.title = documentName(document.uri);
+    await this.persistPanelEntry(document.uri, panel.viewColumn);
     panel.onDidDispose(() => {
       // **按面板身份清理**（不按捕获的键）：相对链接导航会改写 panels 的键，捕获键随即
       // 失效 → 旧键永不清除 → 目标文档再打开时取到已 dispose 的面板（评审 critical ③）
+      const meta = this.panelMeta.get(panel);
       this.forgetPanel(panel);
+      if (meta) {
+        const uriKey = meta.uri.toString();
+        this.restoredPanelUris.delete(uriKey);
+        void this.removePanelStateFor(uriKey);
+      }
     });
     panel.onDidChangeViewState(() => {
-      if (panel.active) this.activeKey = this.panelMeta.get(panel)?.uri.toString() ?? this.activeKey;
+      const uri = this.panelMeta.get(panel)?.uri;
+      if (panel.active && uri) this.activeKey = uri.toString();
+      if (uri) void this.persistPanelEntry(uri, panel.viewColumn);
     });
 
     const assetRoot = await this.resolveAssetRootCached();
@@ -254,12 +431,116 @@ export class PanelHost implements vscode.Disposable {
     await this.context.workspaceState.update(PanelHost.TOC_COLLAPSED_KEY, undefined);
   }
 
+  /** 读持久化面板序列化状态（懒加载 + 脏值归一） */
+  private loadPanelStates(): PanelStateEntry[] {
+    if (this.persistedPanelStates === null) {
+      this.persistedPanelStates = normalizePanelStates(
+        this.context.workspaceState.get<unknown>(PANEL_STATE_KEY)
+      );
+    }
+    return this.persistedPanelStates;
+  }
+
+  /** 写持久化面板序列化状态（缓存同步） */
+  private async writePanelStates(next: PanelStateEntry[]): Promise<void> {
+    this.persistedPanelStates = next;
+    await this.context.workspaceState.update(PANEL_STATE_KEY, next);
+  }
+
+  /** upsert 某文档面板状态（`{documentUri, column?}`；同值免写） */
+  private async persistPanelEntry(
+    uri: vscode.Uri,
+    column: number | undefined
+  ): Promise<void> {
+    const key = uri.toString();
+    const entry: PanelStateEntry = column !== undefined ? { documentUri: key, column } : { documentUri: key };
+    const current = this.loadPanelStates();
+    const existing = current.find((state) => state.documentUri === key);
+    if (existing && existing.column === entry.column) return;
+    await this.writePanelStates(upsertPanelState(current, entry));
+  }
+
+  /** 移除某文档面板状态（面板 dispose 清理） */
+  private async removePanelStateFor(key: string): Promise<void> {
+    const current = this.loadPanelStates();
+    if (!current.some((state) => state.documentUri === key)) return;
+    await this.writePanelStates(removePanelState(current, key));
+  }
+
+  /**
+   * WebviewPanelSerializer 恢复入口（Task 11）。
+   *
+   * 从 workspaceState 持久化的 `{documentUri, column?}`（或 serializer state 参数）恢复
+   * panel：文档存在则走正常 attach 装配（预读结果传递以避免二次读）；文档不存在/读取
+   * 失败/无可恢复条目 → 展示占位 HTML 引导重新打开（不崩）；面板 dispose 清理状态。
+   */
+  async restorePanel(panel: vscode.WebviewPanel, state?: unknown): Promise<void> {
+    const stored = this.loadPanelStates();
+    const entry = pickRestoreEntry(state, stored, panel.viewColumn, this.restoredPanelUris);
+    if (!entry) {
+      await this.showRestorePlaceholder(panel, undefined);
+      return;
+    }
+    this.restoredPanelUris.add(entry.documentUri);
+    let uri: vscode.Uri;
+    try {
+      uri = this.vscode.Uri.parse(entry.documentUri);
+    } catch {
+      this.restoredPanelUris.delete(entry.documentUri);
+      await this.showRestorePlaceholder(panel, undefined);
+      return;
+    }
+    const outcome = await readDocumentBytes(this.vscode.workspace.fs, uri);
+    if (!outcome.ok && outcome.reason === 'error') {
+      await this.showRestorePlaceholder(panel, uri);
+      return;
+    }
+    await this.attach(
+      {
+        uri,
+        dispose(): void {
+          // 只读文档：无资源需释放
+        }
+      },
+      panel,
+      outcome
+    );
+  }
+
+  /** serializer 恢复失败占位 HTML（引导重新打开；无脚本；面板 dispose 清理状态） */
+  private async showRestorePlaceholder(
+    panel: vscode.WebviewPanel,
+    uri: vscode.Uri | undefined
+  ): Promise<void> {
+    const title = t('viewer.placeholder.restoreTitle');
+    const message = uri
+      ? t('viewer.placeholder.restoreDetail', { path: uri.fsPath || uri.path })
+      : t('viewer.placeholder.restoreUnknown');
+    panel.title = title;
+    const webview = panel.webview;
+    webview.options = { enableScripts: false };
+    webview.html = renderPlaceholderHtml({
+      nonce: createNonce(),
+      title,
+      message,
+      lang: this.vscode.env?.language ?? 'en'
+    });
+    if (uri) {
+      const key = uri.toString();
+      panel.onDidDispose(() => {
+        this.restoredPanelUris.delete(key);
+        void this.removePanelStateFor(key);
+      });
+    }
+  }
+
   /** 面板离场清理（按面板身份——键可被导航改写，身份不变） */
   private forgetPanel(panel: vscode.WebviewPanel): void {
     for (const [key, value] of [...this.panels]) {
       if (value === panel) this.panels.delete(key);
     }
     this.panelMeta.delete(panel);
+    this.preloadedReads.delete(panel);
     if (this.activeKey !== null && !this.panels.has(this.activeKey)) this.activeKey = null;
   }
 
@@ -336,7 +617,7 @@ export class PanelHost implements vscode.Disposable {
 
   /** 向所有已开 panel 推送主题令牌（VSCode 活动主题变化 → 动态令牌整体替换 + mermaid 重画） */
   async pushTheme(): Promise<void> {
-    const theme = this.currentTheme();
+    const theme = await this.currentTheme();
     const message: HostToWebview = { kind: 'theme', theme };
     for (const panel of this.panelMeta.keys()) {
       await panel.webview.postMessage(message);
@@ -367,15 +648,18 @@ export class PanelHost implements vscode.Disposable {
 
   /** 推送 init（文档字节 + 设置 + 主题 + 资产 URI） */
   private async sendInit(uri: vscode.Uri, panel: vscode.WebviewPanel): Promise<void> {
-    const outcome = await readDocumentBytes(this.vscode.workspace.fs, uri);
+    const preloaded = this.preloadedReads.get(panel);
+    this.preloadedReads.delete(panel);
+    const outcome = preloaded ?? (await readDocumentBytes(this.vscode.workspace.fs, uri));
     const size = outcome.ok ? outcome.size : outcome.reason === 'too-large' ? outcome.size : 0;
     const bytes = outcome.ok ? outcome.bytes : new Uint8Array(0);
     const languageId = await this.resolveLanguageId(uri, size);
     const settings = readWebviewSettings(this.vscode.workspace, languageId);
+    const theme = await this.currentTheme();
     const message: HostToWebview = {
       kind: 'init',
       doc: { name: documentName(uri), path: uri.path, size, bytes, languageId },
-      theme: this.currentTheme(),
+      theme,
       settings,
       assets: await this.buildAssets(panel.webview),
       // 折叠态记忆 workspaceState（spec §4.2）：持久值优先，缺省回落设置的
@@ -388,11 +672,14 @@ export class PanelHost implements vscode.Disposable {
     await panel.webview.postMessage(message);
   }
 
-  /** 当前主题（kind + `--ui-*` 令牌快照） */
-  private currentTheme(): ThemePayload {
+  /** 当前主题（kind + `--ui-*` 令牌快照 + 可选活动文本主题 JSON 原文） */
+  private async currentTheme(): Promise<ThemePayload> {
     const kind =
       this.vscode.window.activeColorTheme.kind === this.vscode.ColorThemeKind.Dark ? 'dark' : 'light';
-    return { kind, cssVars: themeCssVars(kind) };
+    const themeJson = await readActiveThemeJson(this.vscode);
+    return themeJson !== undefined
+      ? { kind, cssVars: themeCssVars(kind), themeJson }
+      : { kind, cssVars: themeCssVars(kind) };
   }
 
   /** 资产 URI（含 grammar 清单读取 + 本地 foreign 资产目录可用性判定） */

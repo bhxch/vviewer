@@ -84,8 +84,8 @@ export interface AssetUris {
   katexExportCssUrl: string;
   /**
    * 打包主题表 URL（裁剪为 onelight + serika-dark 两条）——webview 侧按活动主题 kind
-   * 取一条，经 `themeToCssVars` 算出 `--vv-ts-*` 捕获色（裁量 4：MVP 按 kind 注入，
-   * 读 VSCode 活动主题 JSON 精确注入列为增强）。
+   * 取一条，经 `themeToCssVars` 算出 `--vv-ts-*` 捕获色（活动主题 JSON 精确注入失败
+   * 或缺省时回落此表；Task 11 已接入主题 JSON 精确注入）。
    */
   themesUrl: string;
   /** tree-sitter 高亮 worker 源 URL（blob worker 源） */
@@ -102,10 +102,17 @@ export interface TocState {
   collapsed: boolean;
 }
 
-/** 主题载荷（kind + `--ui-*` 令牌快照） */
+/** 主题载荷（kind + `--ui-*` 令牌快照 + 可选活动文本主题 JSON 原文） */
 export interface ThemePayload {
   kind: 'dark' | 'light';
   cssVars: Record<string, string>;
+  /**
+   * VSCode 活动文本主题 JSON 原始文本（Task 11）。host 仅在活动主题来自可读的文本
+   * 主题扩展时附带（`extensions.getExtension(activeColorTheme.id)` → 主题文件原文）；
+   * 非文本主题 / 扩展缺失 / 读取失败时省略。webview 侧经 `validateVscodeTheme` +
+   * `tokenColorsToThemeTable` 转 `--vv-ts-*`，校验失败回落 kind 缺省令牌。
+   */
+  themeJson?: string;
 }
 
 /**

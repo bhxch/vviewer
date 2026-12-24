@@ -125,3 +125,50 @@ export function renderWebviewHtml(options: WebviewHtmlOptions): string {
 </html>
 `;
 }
+
+/** 占位 HTML 入参（serializer 恢复失败：文档缺失/读取失败/无持久化路径） */
+export interface PlaceholderHtmlOptions {
+  nonce: string;
+  title: string;
+  message: string;
+  lang?: string;
+}
+
+/** 占位 HTML 的 CSP（无脚本、无资源：默认全禁 + 内联样式 nonce） */
+export function buildPlaceholderCsp(nonce: string): string {
+  return `default-src 'none'; style-src 'nonce-${nonce}'`;
+}
+
+/**
+ * 渲染 serializer 恢复失败占位 HTML：无脚本、无外部资源；文案由调用方经 i18n 目录
+ * 传入并转义；`role="alert"` 供读屏即时播报（不崩、不空白）。
+ */
+export function renderPlaceholderHtml(options: PlaceholderHtmlOptions): string {
+  const title = escapeHtml(options.title);
+  const message = escapeHtml(options.message);
+  const lang = escapeAttr(options.lang ?? 'en');
+  const nonce = escapeAttr(options.nonce);
+  const csp = escapeAttr(buildPlaceholderCsp(options.nonce));
+  return `<!DOCTYPE html>
+<html lang="${lang}">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="${csp}" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${title}</title>
+    <style nonce="${nonce}">
+      body { margin: 0; padding: 2rem; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--vscode-foreground, #333); background: var(--vscode-editor-background, #fff); }
+      .vv-restore-placeholder { max-width: 36rem; margin: 10vh auto 0; }
+      .vv-restore-placeholder h1 { font-size: 1.1rem; margin: 0 0 0.5rem; }
+      .vv-restore-placeholder p { margin: 0; line-height: 1.5; opacity: 0.85; }
+    </style>
+  </head>
+  <body>
+    <main class="vv-restore-placeholder" role="alert">
+      <h1>${title}</h1>
+      <p>${message}</p>
+    </main>
+  </body>
+</html>
+`;
+}

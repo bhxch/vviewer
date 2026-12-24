@@ -32,6 +32,11 @@ export function activate(context: vscode.ExtensionContext): void {
       supportsMultipleEditorsPerDocument: false,
       webviewOptions: buildProviderWebviewOptions()
     }),
+    // 面板序列化恢复（Task 11）：窗口重载后从 workspaceState 恢复已打开 panel；
+    // 文档缺失/读取失败展示占位 HTML 引导重新打开
+    vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, {
+      deserializeWebviewPanel: (webviewPanel, state) => host.restorePanel(webviewPanel, state)
+    }),
     // 「用原生编辑器打开」：走 VSCode 原生命令（vscode.openWith + 'default' = 文本编辑器），
     // 不自建菜单（custom editor 自带「用编辑器打开」切换）
     vscode.commands.registerCommand(COMMAND_OPEN_WITH_NATIVE, async () => {

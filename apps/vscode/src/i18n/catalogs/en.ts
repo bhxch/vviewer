@@ -74,8 +74,16 @@ export const en: EnMessages = {
   'notice.attachment.cancelled': 'Attachment save cancelled',
   'notice.attachment.failed': 'Failed to save attachment: {reason}',
 
+  // —— active theme JSON injection / panel restore placeholder (Task 11) ——
+  'notice.theme.fallback': 'Failed to inject active theme JSON; fell back to default theme tokens ({reason})',
+  'viewer.placeholder.restoreTitle': 'Unable to restore document panel',
+  'viewer.placeholder.restoreDetail': 'Document {path} does not exist or cannot be read. Reopen it from the Explorer.',
+  'viewer.placeholder.restoreUnknown':
+    'The document path to restore could not be determined. Reopen the file from the Explorer.',
+
 
   // errors
+  'errors.theme.json-parse': 'Failed to parse theme JSON: {message}',
   'errors.render.failed': 'Rendering failed',
   // 错误卡族（core dispatch 错误卡的标题 / meta 行片段 / 动作钮文案与选路失败 detail；
   // 包内英文缺省 + 注入缝，扩展侧恒注入本目录值）

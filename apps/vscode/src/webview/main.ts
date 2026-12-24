@@ -28,7 +28,15 @@ import {
 import { applySettingsChange, applyThemeChange, type LiveUpdateDeps } from './liveUpdate';
 import { Shell } from './shell';
 import { bindTocClicks, scrollToHeadingIn, tocEntriesOf } from './toc';
-import { applyTokenCss, buildTokenCss, injectKatexCss, kindCssVars, loadCaptureCss } from './theme';
+import {
+  applyTokenCss,
+  buildTokenCss,
+  captureCssToVars,
+  injectKatexCss,
+  kindCssVars,
+  loadCaptureCss
+} from './theme';
+import { resolveThemeCaptureCss } from './themeJson';
 import { createSingleFileSource } from './store';
 import {
   isHostToWebview,
@@ -271,12 +279,19 @@ async function startHighlight(current: WebviewSettings): Promise<void> {
 /** 应用动态令牌（`--ui-*` + `--vv-ts-*`）——整体替换面 */
 async function applyTheme(): Promise<void> {
   if (!theme || !assets) return;
-  themeVars = { ...kindCssVars(theme.kind), ...theme.cssVars };
-  const captureCss = await loadCaptureCss(assets.themesUrl, theme.kind);
-  for (const line of captureCss.split('\n')) {
-    const [name, ...rest] = line.split(':');
-    if (name && rest.length > 0) themeVars[name.trim()] = rest.join(':').replace(/;$/, '').trim();
+  const currentTheme = theme;
+  const currentAssets = assets;
+  themeVars = { ...kindCssVars(currentTheme.kind), ...currentTheme.cssVars };
+  const resolved = await resolveThemeCaptureCss(currentTheme, () =>
+    loadCaptureCss(currentAssets.themesUrl, currentTheme.kind)
+  );
+  if (resolved.failure) {
+    const reason = t(resolved.failure.reasonKey, resolved.failure.params);
+    console.warn(`[vviewer] active theme JSON rejected: ${reason}`);
+    bridge.report('warn', t('notice.theme.fallback', { reason }));
   }
+  const captureCss = resolved.captureCss;
+  Object.assign(themeVars, captureCssToVars(captureCss));
   applyTokenCss(document, buildTokenCss(themeVars, captureCss));
 }
 

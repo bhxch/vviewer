@@ -28,7 +28,10 @@ describe('协议 · kind 穷尽', () => {
         toc: { collapsed: true }
       },
       { kind: 'settings', settings: DEFAULT_WEBVIEW_SETTINGS },
-      { kind: 'theme', theme: { kind: 'dark', cssVars: {} } },
+      {
+        kind: 'theme',
+        theme: { kind: 'dark', cssVars: {}, themeJson: '{"name":"T","colors":{"editor.background":"#111"}}' }
+      },
       { kind: 'file-bytes', id: 1, bytes: null },
       { kind: 'file-stat', id: 1, exists: true },
       { kind: 'export-request' },
@@ -61,6 +64,19 @@ describe('协议 · kind 穷尽', () => {
     expect(isHostToWebview({ kind: 'unknown' })).toBe(false);
     expect(isWebviewToHost({ kind: 'init' })).toBe(false);
     expect(isWebviewToHost({ nope: 1 })).toBe(false);
+  });
+});
+
+describe('协议 · 主题载荷可选 themeJson（Task 11）', () => {
+  it('theme 消息带 themeJson 仍判别为协议消息；缺省形态保持兼容', () => {
+    const withThemeJson: HostToWebview = {
+      kind: 'theme',
+      theme: { kind: 'dark', cssVars: { '--ui-bg': '#111' }, themeJson: '{}' }
+    };
+    const without: HostToWebview = { kind: 'theme', theme: { kind: 'light', cssVars: {} } };
+    expect(isHostToWebview(withThemeJson)).toBe(true);
+    expect(isHostToWebview(without)).toBe(true);
+    expect('themeJson' in without.theme).toBe(false);
   });
 });
 
