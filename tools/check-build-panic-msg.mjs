@@ -1,25 +1,31 @@
 #!/usr/bin/env node
-// tools/check-build-panic-msg.mjs — server/core/build.rs 的 panic 文案文本门禁（PKG-02）。
+// tools/check-build-panic-msg.mjs — server/grammar-lib/build.rs 的 panic 文案文本门禁（PKG-02）。
 //
-// 背景（spec F「构建源头化」）：`server/grammars-manifest.json` 与
-// `packages/vviewer-highlight/assets/queries/` 都是 gen-sources 产物，**不入库**
-// （.gitignore「构建源头化」段）。二者缺失时 `server/core/build.rs` 在**编译期**
-// panic——文案必须把用户引回 `pnpm gen:sources`，否则首次构建的人只看到一句
-// 「文件缺失」而不知去哪生成，排查成本全压在事后回读 build.rs 上。
+// 背景（spec F「构建源头化」+ spec 2026-12-24 §5.6）：grammar 编译入口已从
+// server/core/build.rs 迁至 server/grammar-lib/build.rs。该脚本编译期读取三类输入：
+//   ① `tools/grammar-builder/grammar-policy.json`（**入库**许可策略单一事实源，
+//      spec §5.1——缺失仅属仓库损坏，文案只需指明文件名）；
+//   ② `server/grammars-core-manifest.json`（gen-licenses 产物，**不入库**）——缺失
+//      文案必须把用户引回 `pnpm gen:sources` / `gen-sources.mjs --refresh` 与
+//      `gen-licenses.mjs`，否则首次构建只看到「文件缺失」而无从生成；
+//   ③ `packages/vviewer-highlight/assets/queries/`（gen-sources 产物，**不入库**）。
 //
 // 为什么用文本门禁而不是 Rust 单测：build.rs 是**构建脚本**，panic 发生在编译期
-// （crate 根本编译不出来）→ `#[should_panic]` 无法覆盖（仓内唯一先例在
-// server/core/src/health.rs:192，属运行期单测，不适用于构建期）。故把契约前置成
-// 本地/CI 秒级可跑的文本门禁——形态照 tools/check-workflow-schema/
-// check-workflow-schema.mjs（纯文本解析、零依赖）。
+// （crate 根本编译不出来）→ `#[should_panic]` 无法覆盖。故把契约前置成本地/CI
+// 秒级可跑的文本门禁——形态照 tools/check-workflow-schema/check-workflow-schema.mjs
+// （纯文本解析、零依赖）。
 //
 // 规则：
-//   R1（PANIC_COUNT） `server/core/build.rs` 恰 2 处 `panic!`（manifest 缺失 +
-//      queries 目录缺失）。多一处 → 新增 panic 未带指针（漏检）；少一处 → 某处
-//      panic 被改成 expect/unwrap 而逃出门禁。
-//   R2（PANIC_MARKERS）每处 panic 的**文案字面量**（不是注释、不是邻近代码）同时含
-//      `pnpm gen:sources` 与 `gen-sources.mjs --refresh` 双指针。
-//   R3（PANIC_MARKERS）每处 panic 的文案含「不入库」语义词（生成物不入版本库）。
+//   R1（PANIC_COUNT） `server/grammar-lib/build.rs` 恰 3 处 `panic!`（policy 缺失 +
+//      core manifest 缺失 + queries 目录缺失）。多一处 → 新增 panic 未归类（漏检）；
+//      少一处 → 某处 panic 被改成 expect/unwrap 而逃出门禁。
+//   R2（PANIC_RULE）三处 panic 必须各归其位（policy / manifest / queries 各恰一处）：
+//      按文案字面量中的缺失面指针识别，未识别或重复即违规。
+//   R3（PANIC_MARKERS）manifest 与 queries 两处 panic 的**文案字面量**（不是注释、
+//      不是邻近代码）同时含 `pnpm gen:sources`、`gen-sources.mjs --refresh` 双指针与
+//      「不入库」语义词。
+//   R4（PANIC_MARKERS）policy panic 的文案字面量含 `grammar-policy.json` 指针
+//      （tracked 策略文件，不适用 gen 指针）。
 //
 // 为什么只在**字符串字面量**里找指针：指针若写在 panic 内的注释里，编译期错误输出
 // 里根本没有它 → 门禁却放行，等于没拦。故先做 Rust 源码切分（code / string /
@@ -37,14 +43,14 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, '..');
 
 /** 受检文件（仓库相对路径）。 */
-export const TARGET_REL = 'server/core/build.rs';
+export const TARGET_REL = 'server/grammar-lib/build.rs';
 
-/** 期望的 panic 处数（spec M10：manifest 缺失 + queries 目录缺失，各一处）。 */
-export const EXPECTED_PANIC_COUNT = 2;
+/** 期望的 panic 处数（policy + core manifest + queries 三类缺失面各一处）。 */
+export const EXPECTED_PANIC_COUNT = 3;
 
 /**
- * 每处 panic 文案必含的标记（needle 是**字面量内**的字面串，不是正则）。
- * desc 只用于违规提示文案。
+ * manifest / queries 两处生成物 panic 文案必含的标记（needle 是**字面量内**的
+ * 字面串，不是正则）。desc 只用于违规提示文案。
  */
 export const REQUIRED_MARKERS = [
   { id: 'GEN_CMD', needle: 'pnpm gen:sources', desc: '（gen:sources 生成入口指针）' },
@@ -52,8 +58,42 @@ export const REQUIRED_MARKERS = [
   { id: 'NOT_COMMITTED', needle: '不入库', desc: '（「生成物不入版本库」语义词）' },
 ];
 
+/** tracked 策略文件 panic 的必含指针（policy 非 gen 产物，不适用 REQUIRED_MARKERS）。 */
+export const POLICY_MARKERS = [
+  { id: 'POLICY_POINTER', needle: 'grammar-policy.json', desc: '（许可策略单一事实源文件名指针）' },
+];
+
+/**
+ * 三处 panic 的归类规则：matcher 为文案字面量内用于识别缺失面的子串。
+ * 顺序即仓内 build.rs 的 panic 出现顺序（policy → manifest → queries）。
+ */
+export const PANIC_RULES = [
+  {
+    id: 'POLICY',
+    matcher: 'grammar-policy',
+    label: 'grammar-policy.json 缺失或不可读',
+    markers: POLICY_MARKERS,
+  },
+  {
+    id: 'MANIFEST',
+    matcher: 'grammars-core-manifest.json',
+    label: 'grammars-core-manifest.json 缺失',
+    markers: REQUIRED_MARKERS,
+  },
+  {
+    id: 'QUERIES',
+    matcher: 'queries 资产目录',
+    label: 'queries 资产目录缺失',
+    markers: REQUIRED_MARKERS,
+  },
+];
+
 /** 违规规则 id。 */
-export const RULE_IDS = { PANIC_COUNT: 'PANIC_COUNT', PANIC_MARKERS: 'PANIC_MARKERS' };
+export const RULE_IDS = {
+  PANIC_COUNT: 'PANIC_COUNT',
+  PANIC_RULE: 'PANIC_RULE',
+  PANIC_MARKERS: 'PANIC_MARKERS',
+};
 
 // ---------------------------------------------------------------- Rust 源码切分
 
@@ -293,25 +333,54 @@ export function checkPanicText(text) {
       endLine: 0,
       message: `panic! 出现 ${panics.length} 处${where}，期望恰 ${EXPECTED_PANIC_COUNT} 处`,
       fix:
-        `build.rs 的 panic 面固定为两处：grammars-manifest.json 缺失（manifest 生成物）与 ` +
-        `queries 资产目录缺失（queries 生成物）——两者都是 gen-sources 产物、不入库。` +
-        `新增 panic 必须同样带 gen:sources 双指针与「不入库」语义词，否则把计数改成 ${panics.length + 1} 并同步本门禁期望值。`,
+        `build.rs 的 panic 面固定为三处：grammar-policy.json 缺失/不可读（tracked 策略单源）、` +
+        `grammars-core-manifest.json 缺失（gen-licenses 产物）与 queries 资产目录缺失（gen-sources 产物）。` +
+        `新增 panic 必须归类并带对应指针，否则把计数改成 ${panics.length + 1} 并同步本门禁期望值。`,
     });
   }
+  const matchedCount = new Map(PANIC_RULES.map((r) => [r.id, 0]));
   for (const p of panics) {
-    for (const marker of REQUIRED_MARKERS) {
+    const rule = PANIC_RULES.find((r) => p.message.includes(r.matcher));
+    if (!rule) {
+      findings.push({
+        ruleId: RULE_IDS.PANIC_RULE,
+        line: p.line,
+        endLine: p.endLine,
+        message: `panic 文案无法归类到三处既定缺失面（policy / manifest / queries）`,
+        fix:
+          `三处 panic 的文案字面量须分别含缺失面指针：grammar-policy.json、` +
+          `grammars-core-manifest.json、queries 资产目录；新增缺失面应同步扩展 PANIC_RULES 与计数。`,
+      });
+      continue;
+    }
+    matchedCount.set(rule.id, (matchedCount.get(rule.id) ?? 0) + 1);
+    for (const marker of rule.markers) {
       if (p.message.includes(marker.needle)) continue;
       findings.push({
         ruleId: RULE_IDS.PANIC_MARKERS,
         line: p.line,
         endLine: p.endLine,
-        message: `panic 文案缺「${marker.needle}」${marker.desc}`,
+        message: `${rule.label} panic 文案缺「${marker.needle}」${marker.desc}`,
         fix:
           `把「${marker.needle}」写进 panic 的**字符串字面量**里（写在注释里无效——编译期错误输出不含注释）。` +
-          `参考同文件另一处 panic 的文案形态：先说缺失面与「不入库」，再给 pnpm gen:sources 与 ` +
-          `node tools/grammar-builder/gen-sources.mjs --refresh 双指针。`,
+          (rule.id === 'POLICY'
+            ? `策略文件 panic 只需指明 grammar-policy.json（tracked 单源，不适用 gen 指针）。`
+            : `缺失面 panic 文案须同时给 pnpm gen:sources 与 node tools/grammar-builder/gen-sources.mjs --refresh 双指针并带「不入库」语义词。`),
       });
     }
+  }
+  for (const rule of PANIC_RULES) {
+    const count = matchedCount.get(rule.id) ?? 0;
+    if (count === 1) continue;
+    findings.push({
+      ruleId: RULE_IDS.PANIC_RULE,
+      line: 0,
+      endLine: 0,
+      message: `${rule.label} panic 出现 ${count} 处，期望恰 1 处`,
+      fix:
+        `三处 panic 必须分别对应 policy（grammar-policy.json 缺失）、manifest（grammars-core-manifest.json 缺失）、` +
+        `queries（queries 资产目录缺失），各恰一处。`,
+    });
   }
   return findings;
 }
@@ -330,7 +399,9 @@ if (isMain) {
   const findings = run();
   if (findings.length === 0) {
     console.log(
-      `[check-build-panic-msg] ${TARGET_REL} 过门禁（${EXPECTED_PANIC_COUNT} 处 panic，文案均含 ` +
+      `[check-build-panic-msg] ${TARGET_REL} 过门禁（${EXPECTED_PANIC_COUNT} 处 panic：` +
+        `${PANIC_RULES.map((r) => r.label).join(' / ')}；` +
+        `policy 含 grammar-policy.json 指针，manifest/queries 含 ` +
         `${REQUIRED_MARKERS.map((m) => m.needle).join(' + ')}）`,
     );
     process.exit(0);

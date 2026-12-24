@@ -12,8 +12,9 @@ import { SERVER_BIN as BIN } from './serverBin';
 /**
  * server-file-service 域缺口补齐（t- 前缀标记本轮新增；编号对照
  * docs/e2e/server-file-service.md 第 2/3 节）：
- * - SRV-01：release 二进制冒烟补全——首页 200 + capabilities=[file-server, kroki-proxy] +
- *   目录树懒加载展开（smoke.spec.ts 只断言壳渲染，无树展开半）；
+ * - SRV-01：release 二进制冒烟补全——首页 200 + capabilities=[file-server, kroki-proxy,
+ *   compute-highlight]（Task 7 起 grammar 库同目录加载）+ 目录树懒加载展开（smoke.spec.ts
+ *   只断言壳渲染，无树展开半）；
  * - SRV-03：无 token / token 两形态连接 + 树懒加载 + 凭据存 sessionStorage
  *   （偏差 #2；行为原散落 m5.spec.ts / b-markdown-html-docs-server.spec.ts
  *   但无编号标记）；
@@ -153,15 +154,21 @@ async function expandRow(page: Page, name: string, parent?: string): Promise<voi
   await row.click({ timeout: 10_000 });
 }
 
-test('SRV-01: release 二进制冒烟——首页 200、capabilities=[file-server, kroki-proxy]、目录树懒加载展开', async ({
+test('SRV-01: release 二进制冒烟——首页 200、capabilities=[file-server, kroki-proxy, compute-highlight]、目录树懒加载展开', async ({
   page
 }) => {
-  // ① health（主实例即 release 二进制，无 --compute 形态）
+  // ① health（主实例即 release 二进制，无 --compute 形态；Task 7 起 grammar 动态库与
+  //    二进制同目录自动加载 → 宣告 compute-highlight 与排序 computeLanguages）
   const health = await page.request.get('/api/health');
   expect(health.status()).toBe(200);
-  const body = (await health.json()) as { name: string; capabilities: string[] };
+  const body = (await health.json()) as {
+    name: string;
+    capabilities: string[];
+    computeLanguages?: string[];
+  };
   expect(body.name).toBe('vviewer');
-  expect(body.capabilities).toEqual(['file-server', 'kroki-proxy']); // kroki-proxy 恒宣告（spec 2026-10-23 §8.2，Task 9 承接同步锚）
+  expect(body.capabilities).toEqual(['file-server', 'kroki-proxy', 'compute-highlight']);
+  expect(Array.isArray(body.computeLanguages)).toBe(true);
 
   // ② 首页 200 + 应用壳
   const home = await page.goto('/');

@@ -119,3 +119,13 @@ jobs:
         # 单包默认不含成员 crate 的测试二进制 → 过滤器匹配 0 个测试即 exit 0（假绿，
         # 评审 important ⑬：此前无 --workspace，该门禁在任何 CI 位置都从未真正断言）
         run: cargo test --manifest-path server/Cargo.toml --workspace full_registry_count_matches_manifest -- --nocapture
+      # Task 7（spec §5.6）起高亮计算在 grammar 动态库；全量 core 集真实库端到端
+      # 对照（含 BUG-33 djot UB 回归守卫）：显式构建 cdylib 后以 VV_GRAMMAR_LIB 跑
+      # grammar_lib_real 全量用例（cdylib 输出与 grammar-lib crate 纯函数逐项一致）。
+      - name: 真实 grammar 动态库端到端（含 BUG-33 djot 回归守卫）
+        env:
+          VV_GRAMMAR_LIB: ${{ github.workspace }}/server/target/debug/libvviewer_grammars.so
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path server/Cargo.toml -p vviewer-grammar-lib
+          cargo test --manifest-path server/Cargo.toml -p vviewer --test grammar_lib_real -- --nocapture

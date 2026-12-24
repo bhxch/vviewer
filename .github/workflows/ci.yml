@@ -55,9 +55,12 @@ jobs:
       # 构建链契约门禁（spec §11.5 / 计划 Task 39）：两个**零依赖本地脚本**，纯文本
       # 扫描、秒级、无生成物依赖 → 与上面的 lint/发布链接线/workflow schema 门禁同
       # 属「install 完即可跑」的早失败位；不引入任何外网请求面。
-      #   ① check-build-panic-msg：server/core/build.rs 的 panic 文案须带
-      #      `pnpm gen:sources` 双指针 + 「不入库」语义词（编译期 panic 无法用
-      #      #[should_panic] 覆盖，只能文本门禁），并锁「恰 2 处 panic」的计数。
+      #   ① check-build-panic-msg：server/grammar-lib/build.rs（Task 7 自
+      #      server/core/build.rs 迁入）的 panic 文案门禁：恰 3 处 panic（policy /
+      #      core manifest / queries 缺失面）；manifest/queries 须带
+      #      `pnpm gen:sources` 双指针 + 「不入库」语义词，policy 须带
+      #      grammar-policy.json 指针（编译期 panic 无法用 #[should_panic] 覆盖，
+      #      只能文本门禁）。
       #   ② e2e-scenario-id-guard：e2e 场景编号跨 spec 文件唯一（既有 31 条真重号
       #      落 baseline.json 快照作豁免，基线外新增即红）。**显式带 `check` 子命令**
       #      （脚本虽有无子命令默认 check 的形态，CI 侧仍写显式子命令以免语义漂移）。
@@ -505,7 +508,7 @@ jobs:
           if-no-files-found: error
 
   e2e-prep-server:
-    name: e2e-prep-server（server 二进制 + compute 语言集）
+    name: e2e-prep-server（server 二进制 + grammar 动态库 + compute 语言集）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -522,16 +525,25 @@ jobs:
       - uses: ./.github/actions/setup-grammars
         with:
           languages: javascript,typescript,bash,html,css,json,python,rust,java,yaml,ocaml
-      # server 二进制按输入哈希缓存（~65MB，压缩后更小）：命中即跳过 rust-cache +
-      # cargo build（~36s）。key 覆盖 server 三 crate 源码 + Cargo 清单 + grammar
-      # 生成链脚本/pin/aliases + setup-grammars action；语言集是 workflow 输入（不
-      # 在 hashFiles 内），以 `17langs-v1` 手工后缀承载——改语言集须 bump 后缀
+      # grammar-lib build.rs 读 gen-licenses 产出的 server/grammars-core-manifest.json
+      # （出库不入库）：干净 checkout 缺该文件即编译 panic，须在 setup-grammars 落盘
+      # 全量 manifest 后、cargo build 前再生（partial 源树缺许可文件按 canonical
+      # 回退，与 web/rust job 同款）。
+      - name: core manifest 再生（grammar-lib build.rs 输入；出库不入库）
+        run: node tools/grammar-builder/gen-licenses.mjs
+      # server 二进制 + grammar 动态库（cdylib，Task 7 起高亮计算载体）按输入哈希
+      # 缓存：命中即跳过 rust-cache + cargo build（~36s+）。key 覆盖 server 三 crate
+      # 源码 + grammar-lib + Cargo 清单 + grammar 生成链（gen-sources/build/gen-licenses/
+      # policy/pin/aliases）+ setup-grammars action；语言集是 workflow 输入（不在
+      # hashFiles 内），以 `17langs-v2` 手工后缀承载——改语言集/缓存内容须 bump 后缀
       # （与 rust-cache 的 rust-e2e-server-17langs 同款纪律）。
       - uses: actions/cache/restore@v6
         id: server-bin-cache
         with:
-          path: server/target/debug/vviewer
-          key: e2e-server-bin-${{ runner.os }}-17langs-v1-${{ hashFiles('server/Cargo.toml', 'server/Cargo.lock', 'server/src/**', 'server/core/**', 'server/storage/**', 'tools/grammar-builder/gen-sources.mjs', 'tools/grammar-builder/build.mjs', 'tools/grammar-builder/helix-pin.json', 'tools/grammar-builder/aliases.json', '.github/actions/setup-grammars/action.yml') }}
+          path: |
+            server/target/debug/vviewer
+            server/target/debug/libvviewer_grammars.so
+          key: e2e-server-bin-${{ runner.os }}-17langs-v2-${{ hashFiles('server/Cargo.toml', 'server/Cargo.lock', 'server/src/**', 'server/core/**', 'server/storage/**', 'server/grammar-lib/**', 'server/tests/grammar_lib_real.rs', 'tools/grammar-builder/gen-sources.mjs', 'tools/grammar-builder/build.mjs', 'tools/grammar-builder/gen-licenses.mjs', 'tools/grammar-builder/grammar-policy.json', 'tools/grammar-builder/helix-pin.json', 'tools/grammar-builder/aliases.json', '.github/actions/setup-grammars/action.yml') }}
       - uses: dtolnay/rust-toolchain@stable
         if: steps.server-bin-cache.outputs.cache-hit != 'true'
       - uses: Swatinem/rust-cache@v2
@@ -541,13 +553,28 @@ jobs:
           # 与 rust job 的 cache key 分开（17 语集 vs 15 语集，target 不可混存）。
           key: rust-e2e-server-17langs
       - if: steps.server-bin-cache.outputs.cache-hit != 'true'
-        run: cargo build --manifest-path server/Cargo.toml
+        run: cargo build --manifest-path server/Cargo.toml -p vviewer -p vviewer-grammar-lib
+      # BUG-33 djot UB 回归守卫（真实 cdylib + 17 语 partial 集）：仅缓存未命中时跑
+      # （缓存命中=同输入已构建并通过本测试；失败不会走到下方 cache/save）。
+      # 筛选 BUG-33 djot 用例（17 语 partial 集含 djot；其余全量对照由
+      # grammar.yml server-full 整份跑 grammar_lib_real 承担）。
+      - name: 真实 grammar 库端到端（含 BUG-33 djot 回归守卫）
+        if: steps.server-bin-cache.outputs.cache-hit != 'true'
+        env:
+          VV_GRAMMAR_LIB: ${{ github.workspace }}/server/target/debug/libvviewer_grammars.so
+        run: cargo test --manifest-path server/Cargo.toml -p vviewer --test grammar_lib_real djot_minimal_inputs_do_not_crash -- --nocapture
+      - name: server 二进制与 grammar 库在位自检
+        run: |
+          test -x server/target/debug/vviewer
+          test -f server/target/debug/libvviewer_grammars.so
       - uses: actions/cache/save@v6
         if: steps.server-bin-cache.outputs.cache-hit != 'true'
         with:
-          path: server/target/debug/vviewer
+          path: |
+            server/target/debug/vviewer
+            server/target/debug/libvviewer_grammars.so
           key: ${{ steps.server-bin-cache.outputs.cache-primary-key }}
-      # 本次构建实际生效的 compute 语言集（服务端 17 语 partial 构建口径）
+      # 本次构建实际生效的 compute 语言集（服务端 17 语 partial 构建口径，core manifest）
       - name: 导出本次构建生效的 compute 语言集
         run: |
           set -euo pipefail
@@ -559,11 +586,14 @@ jobs:
           path: ${{ runner.temp }}/e2e-compute-langs
           retention-days: 1
           if-no-files-found: error
-      # artifact ⑤：预编译 server 二进制（分片零 cargo 编译）
+      # artifact ⑤：预编译 server 二进制 + 同目录 grammar 动态库（vviewer 启动自动发现
+      # 同目录 libvviewer_grammars.so；分片零 cargo 编译，高亮计算不再随主二进制）
       - uses: actions/upload-artifact@v7
         with:
           name: e2e-server-bin
-          path: server/target/debug/vviewer
+          path: |
+            server/target/debug/vviewer
+            server/target/debug/libvviewer_grammars.so
           retention-days: 1
           if-no-files-found: error
 
@@ -779,7 +809,9 @@ jobs:
       # isFile、不查可执行位，故独立一步；与 job env VV_E2E_SERVER_BIN 同一绝对路径，
       # 缺件/丢位即在跑用例前红（BUG-39 用例体内另有 CI 缺件即抛错的第二道守卫）。
       - name: server 二进制在位自检
-        run: test -x "$VV_E2E_SERVER_BIN"
+        run: |
+          test -x "$VV_E2E_SERVER_BIN"
+          test -f server/target/debug/libvviewer_grammars.so
       - uses: actions/download-artifact@v8
         with:
           name: e2e-list-baseline
@@ -929,7 +961,9 @@ jobs:
       #（该清单要求全部 CONSUMER_SURFACES 在位，含本套件不需要的多源语料、仓库树
       # 生成物与构建变体产物）——改为就地断言所用二进制在位
       - name: server 二进制在位自检
-        run: test -x "$VV_E2E_SERVER_BIN"
+        run: |
+          test -x "$VV_E2E_SERVER_BIN"
+          test -f server/target/debug/libvviewer_grammars.so
       # compute 语言集清单在位自检（宣告集断言面）：缺件即在用例前红，而非让
       # CMP-01/2 的期望值退化为 null（真断言从未执行）
       - name: compute 语言集清单在位自检

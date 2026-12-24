@@ -73,7 +73,7 @@ fn main() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../grammars-core-manifest.json");
     if !manifest_path.exists() {
         panic!(
-            "grammars-core-manifest.json 缺失（构建源头化后不入库）：先跑 node tools/grammar-builder/gen-licenses.mjs（需先 pnpm gen:sources 生成全量 manifest）"
+            "grammars-core-manifest.json 缺失（构建源头化后不入库）：先跑 pnpm gen:sources（或 node tools/grammar-builder/gen-sources.mjs --refresh）生成全量 manifest，再跑 node tools/grammar-builder/gen-licenses.mjs"
         );
     }
     let manifest: Vec<GrammarEntry> = serde_json::from_str::<ManifestFile>(
@@ -243,8 +243,9 @@ fn compile_grammar(e: &GrammarEntry, grammar_dir: &Path) -> bool {
     // 进程（文件服务+compute 同时不可用）；debug/-O0 构建同一输入全部正常。
     // 缓解：djot 的 C 编译单元（parser.c+scanner.c）锁定 -O0——扫描器单语言成本
     // 可忽略，djot 解析语义以 -O0（无优化）为准。真正修复 = 上游升级/修 scanner
-    // 后摘除此 pin（回归守卫：tests/compute_highlight.rs
-    // djot_minimal_inputs_do_not_crash、e2e-server/t-cmp.spec.ts BUG-33）。
+    // 后摘除此 pin（回归守卫：tests/grammar_lib_real.rs
+    // real_library_djot_minimal_inputs_do_not_crash、
+    // e2e-server/t-cmp.spec.ts BUG-33）。
     if e.name == "djot" {
         build.opt_level(0);
     }

@@ -16,10 +16,10 @@ import { assertInstanceMatches } from './instance';
  * - CMP-01/2：/api/health 的 computeLanguages 宣告端到端锚点——设计文档
  *   （2026-10-09-full-grammar-alignment-design.md L56/L125）阶段 1 验收「health 宣告
  *   全量语言集」，此前仅 server 单测覆盖（queries.rs 排序+抽样、health.rs 排序+抽样），
- *   两个 e2e 套件零断言。compute 实例断言**宣告集长度 == server manifest 的「有查询
- *   资产」条目数**（不硬编码具体数字——服务端「无查询资产的语言不注册」修复后宣告集
- *   由 301 降为 284，硬编码即必红；评审 important ①）+ canonical 排序 + 集内抽样；
- *   无 --compute 对照实例断言字段整体省略（health.rs:58 单测同口径）。
+ *   两个 e2e 套件零断言。Task 7（spec §5.6）起 grammar 动态库加载成功即宣告
+ *   compute-highlight 与排序 computeLanguages（与 --compute 解耦）：compute 实例与
+ *   主实例（无 --compute）都宣告同一份「本次构建实际生效」语言集——断言集合相等 +
+ *   canonical 排序 + 集内抽样；--compute 只决定是否追加 compute 能力。
  * - CMP-02/2：BUG-10 验收 2「关标签重开二次打开可观测更快」——服务端响应缓存
  *   （highlight.rs 64 条 LRU）+ cacheId 会话校验协议（2026-10-17 spec 未决 #6
  *   清偿）：重开同 (path,lang,range) 回传令牌命中极小帧，不重复传输 intervals
@@ -54,8 +54,8 @@ import { assertInstanceMatches } from './instance';
  * 端口占用全局唯一（2026-11 修订）：此前本文件取 :4181，与
  * b-grammar-layers-server 的服务端实例（:4181，仅 --cors-origin、**无 --compute**）
  * **重号**——辅助实例「健康即复用」的语义下，先跑文件的残留进程会让本文件静默改用
- * 无 --compute 的实例 → CMP-01 的 capabilities 断言（['file-server','kroki-proxy',
- * 'compute']）必红。故迁至 :4191（e2e-server 与 web e2e 两套件均未占用），并加
+ * 无 --compute 的实例 → CMP-01 的 capabilities 断言（无 compute 与 --compute 追加位）
+ * 必红。故迁至 :4191（e2e-server 与 web e2e 两套件均未占用），并加
  * 「复用前校验能力集」（./instance.ts）。套件端口占用全表见
  * b-grammar-layers-server.spec.ts 头部注释。
  * ⚠ 端口选取约束：**4190 不可用**——它属 WHATWG fetch 的 bad ports 清单
@@ -312,9 +312,10 @@ async function openFile(page: Page, name: string): Promise<void> {
 }
 
 /**
- * 服务端应宣告的语言集期望值：**本次构建实际生效集**（build.rs 已编译 ∩
+ * 服务端应宣告的语言集期望值：**本次构建实际生效集**（grammar-lib build.rs 已编译 ∩
  * queries.rs 已注册——与服务端注册判据同源，算口见
- * tools/gen-e2e-compute-langs.mjs）。
+ * tools/gen-e2e-compute-langs.mjs，输入为 gen-licenses 产出的
+ * server/grammars-core-manifest.json）。
  *
  * 口径沿革（2026-11）：此前取 server/grammars-manifest.json 的「有查询资产」条目数
  * （**全量** manifest → 284 条），该口径只在全量构建下成立——CI 的服务端二进制是
@@ -324,14 +325,14 @@ async function openFile(page: Page, name: string): Promise<void> {
  * 执行）；若改为下发 manifest，又会因 284 ≠ 17 而必红。故改为「本次构建实际生效集」。
  *
  * 期望值来源：
- * - CI：e2e-prep 在 cargo build 后导出该清单、随 artifact 下发
+ * - CI：e2e-prep 在 cargo build（含 grammar-lib cdylib）后导出该清单、随 artifact 下发
  *   （VV_E2E_COMPUTE_LANGS 指向文件）——构建输入口径，与被测二进制同源；
  * - 本地：同一脚本就地计算（构建输入口径，与 CI 同源；刚变更源树集合后需重建二进制，
  *   否则期望与二进制不一致——这正是「宣告集必须等于实际生效集」的语义）；
- * - 两者都不可得（manifest 缺失，未跑 pnpm gen:sources）→ null（不断言具体集合）。
+ * - 两者都不可得（core manifest 缺失，未跑 gen-licenses）→ null（不断言具体集合）。
  *
  * 失败分流（2026-11-22 修订）：脚本**刻意区分失败等级**（tools/gen-e2e-compute-langs.mjs
- * 退出码 0 成功 / 2 manifest 不在位 / 3 校验目标缺失 / 4 清单漂移），调用方不得一律吞掉：
+ * 退出码 0 成功 / 2 core manifest 不在位 / 3 校验目标缺失 / 4 清单漂移），调用方不得一律吞掉：
  * 原先 catch {} 把「脚本自身崩溃 / JSON 解析失败 / 空集 / 清单形态漂移」与「manifest 缺失」
  * 同等降级为 null → 集合相等断言被**无声丢掉**（正是 d583c9f 声称要消灭的「真断言从未
  * 执行」）。故本地路径仅退出码 2（脚本自述的本地降级面）才 return null，其余一律 rethrow
@@ -356,7 +357,7 @@ function expectedComputeLanguages(): string[] | null {
     return languages;
   }
   // ② 本地：同脚本就地计算（判据与 prep 侧同源）
-  //    失败按退出码分流：仅 2（manifest 不在位——脚本自述的本地降级面）才降级为 null，
+  //    失败按退出码分流：仅 2（core manifest 不在位——脚本自述的本地降级面）才降级为 null，
   //    其余非零退出码与解析异常一律 rethrow（见函数头「失败分流」注）。
   let out: string;
   try {
@@ -368,14 +369,14 @@ function expectedComputeLanguages(): string[] | null {
     const status = (err as { status?: number | null }).status ?? null;
     const stderr = String((err as { stderr?: Buffer | string }).stderr ?? '').trim();
     if (status === 2) {
-      // manifest 缺失（未跑 pnpm gen:sources）→ 不断言具体集合（其余断言照常）
+      // core manifest 缺失（未跑 gen-licenses）→ 不断言具体集合（其余断言照常）
       return null;
     }
     throw new Error(
       '期望值计算失败 → 断言面破损，不得降级为「长度 > 0」（集合相等断言必须真执行）。\n' +
         `  · 脚本：node tools/gen-e2e-compute-langs.mjs（退出码 ${status ?? '未知'}）\n` +
         `  · stderr：${stderr === '' ? '(空)' : stderr}\n` +
-        '  · 退出码 2 = manifest 不在位（本地降级面，已按「不断言具体集合」处理）；\n' +
+        '  · 退出码 2 = core manifest 不在位（本地降级面，已按「不断言具体集合」处理）；\n' +
         '    其余退出码（1 脚本崩溃 / 3 校验目标缺失 / 4 清单漂移）与解析异常 = 构建面破损',
       { cause: err }
     );
@@ -396,43 +397,54 @@ function expectedComputeLanguages(): string[] | null {
     // 空集 = 构建输入面破损（与 CI 侧同口径：下发的语言集为空即显式 throw）
     throw new Error(
       '期望值计算失败 → 断言面破损，不得降级为「长度 > 0」（集合相等断言必须真执行）。\n' +
-        '  · 脚本算出的「本次构建实际生效集」为空（构建输入面破损——先跑 pnpm gen:sources 并重建二进制）'
+        '  · 脚本算出的「本次构建实际生效集」为空（构建输入面破损——先跑 node tools/grammar-builder/gen-licenses.mjs 并重建二进制/grammar 库）'
     );
   }
   return languages;
 }
 
-test('CMP-01/2: --compute 实例 health computeLanguages 宣告本次构建实际生效的可高亮语言集（集合相等 + 排序 + 集内抽样），无 --compute 实例字段整体省略', async () => {
+test('CMP-01/2: grammar 库在场时 --compute 与无 --compute 实例均宣告本次构建实际生效的可高亮语言集（集合相等 + 排序 + 集内抽样）', async () => {
   test.setTimeout(60_000);
-  // ① compute 实例（:4191）：capabilities 尾部追加 + computeLanguages 全量可高亮语言集
+  // ① compute 实例（:4191）：capabilities 追加 compute（-highlight 由 grammar 库恒定宣告）+ computeLanguages
   const withCompute = (await (await fetch(`${COMPUTE_BASE}/api/health`)).json()) as {
     capabilities: string[];
     computeLanguages?: string[];
   };
-  expect(withCompute.capabilities).toEqual(['file-server', 'kroki-proxy', 'compute']);
+  expect(withCompute.capabilities).toEqual([
+    'file-server',
+    'kroki-proxy',
+    'compute',
+    'compute-highlight'
+  ]);
   const langs = withCompute.computeLanguages;
   expect(Array.isArray(langs)).toBe(true);
   // 集合断言以 **本次构建实际生效集**为准（评审 important ① + 2026-11 口径修订）：
-  // 服务端按「已编译 ∩ 有查询资产」注册语言（build.rs partial 构建跳过无源树的
-  // 条目；queries.rs 剔除空 highlights）——硬编码具体数字必随 pin/构建集漂移而红，
-  // 而全量 manifest 口径在 CI 的 partial 构建下必红。故按集合相等断言。
+  // 服务端按 grammar-lib build.rs「已编译 ∩ 有查询资产」注册语言（partial 构建跳过
+  // 无源树的条目；queries.rs 剔除空 highlights）——硬编码具体数字必随 pin/构建集
+  // 漂移而红，而全量 manifest 口径在 CI 的 partial 构建下必红。故按集合相等断言。
   const expected = expectedComputeLanguages();
   if (expected === null) {
-    // 期望集不可得——**唯一合法成因**：脚本退出码 2（manifest 缺失，未跑 pnpm gen:sources）
-    // → 不断言具体集合（其余断言照常）。其余任何失败都已在 helper 内 rethrow（断言面破损）。
+    // 期望集不可得——**唯一合法成因**：脚本退出码 2（core manifest 缺失，未跑
+    // gen-licenses）→ 不断言具体集合（其余断言照常）。其余任何失败都已在 helper 内
+    // rethrow（断言面破损）。
     expect(langs!.length).toBeGreaterThan(0);
   } else {
     expect([...langs!].sort()).toEqual([...expected].sort());
   }
-  expect(JSON.stringify(langs)).toBe(JSON.stringify([...langs!].sort())); // canonical 排序（health.rs:156 同口径）
+  expect(JSON.stringify(langs)).toBe(JSON.stringify([...langs!].sort())); // canonical 排序（health.rs 同口径）
   for (const name of ['rust', 'python', 'go', 'cpp', 'java', 'sql']) {
     expect(langs).toContain(name);
   }
 
-  // ② 对照（:4174 主实例，无 --compute）：kroki-proxy 恒宣告、无 compute，computeLanguages 字段整体省略
-  const bare = (await (await fetch(`${BASE}/api/health`)).json()) as Record<string, unknown>;
-  expect(bare['capabilities']).toEqual(['file-server', 'kroki-proxy']);
-  expect('computeLanguages' in bare).toBe(false);
+  // ② 对照（:4174 主实例，无 --compute）：kroki-proxy 恒宣告、无 compute；Task 7 起
+  //    grammar 库同目录加载，同样宣告 compute-highlight 与同一份 computeLanguages
+  //    （与 --compute 解耦；字段不再省略）。
+  const bare = (await (await fetch(`${BASE}/api/health`)).json()) as {
+    capabilities: string[];
+    computeLanguages?: string[];
+  };
+  expect(bare.capabilities).toEqual(['file-server', 'kroki-proxy', 'compute-highlight']);
+  expect(bare.computeLanguages).toEqual(langs);
 });
 
 test(
@@ -787,8 +799,9 @@ test('BUG-33 [探索]: lang=djot 高亮含命中内容文本不再 SIGSEGV——
   // 非 Rust 层可捕获：parse_with_timeout/catch_unwind 对段错误均无效）。
   // 修复：build.rs 将 djot 的 C 编译单元（parser.c+scanner.c）锁定 -O0（djot 解析
   // 语义以 -O0 为准，单语言成本可忽略）；真正修复 = 上游升级/修 scanner 后摘除 pin
-  // （回归守卫：server/tests/compute_highlight.rs djot_minimal_inputs_do_not_crash
-  // + 本用例）。响应侧超时（HIGHLIGHT_TIMEOUT）与进程存活判据保留为回归面。
+  // （回归守卫：server/tests/grammar_lib_real.rs
+  // real_library_djot_minimal_inputs_do_not_crash + 本用例）。
+  // 响应侧超时（HIGHLIGHT_TIMEOUT）与进程存活判据保留为回归面。
   test.setTimeout(120_000);
   // 双就绪门：懒编译完成前请求呈连接失败假象，轮询无害高亮至 200 再触发（上限 30s）
   let warmOk = false;

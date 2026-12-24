@@ -150,7 +150,9 @@ jobs:
       - name: server 二进制可执行位
         run: chmod +x server/target/debug/vviewer
       - name: server 二进制在位自检
-        run: test -x "$VV_E2E_SERVER_BIN"
+        run: |
+          test -x "$VV_E2E_SERVER_BIN"
+          test -f server/target/debug/libvviewer_grammars.so
       - name: 仓库树消费面自检（消费面）
         run: node tools/check-e2e-surfaces.mjs --stage=consumer
       - name: 分片用例清单采集与守恒校验（mobile project 8 分片）

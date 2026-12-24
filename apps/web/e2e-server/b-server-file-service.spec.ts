@@ -18,7 +18,8 @@ import { SERVER_BIN as BIN } from './serverBin';
  * BUG-04 纯前端状态栏 / BUG-05 排除规则与开关 → e2e/b-app-shell-sources.spec.ts。
  *
  * 本文件覆盖：
- * - SRV-02：/api/health capabilities 随 --compute 变化（尾部追加语义）
+ * - SRV-02：/api/health capabilities 随 --compute 变化（grammar 库在场恒宣告
+ *   compute-highlight；--compute 追加 compute 于其前）
  * - SRV-04 接口半：错误 token → 401 + www-authenticate + unauthorized JSON
  * - SRV-05/BUG-04 服务端半：X-VV 检测头下发（含 Range 206 路径）+ 状态栏语言/编码与头一致
  * - SRV-06/BUG-02：SSE changed 帧流动（含 paths）、无 watch-error、15s 心跳、
@@ -140,16 +141,28 @@ async function expandRow(page: Page, name: string): Promise<void> {
 }
 
 test.describe('SRV-02/04/08/09 接口契约', () => {
-  test('SRV-02：capabilities 随 --compute 变化（kroki-proxy 恒宣告，compute 尾部追加）', async () => {
-    // spec 2026-10-23 §8.2 起 kroki-proxy 恒宣告（core/health.rs capabilities 双
-    // 形态 [file-server, kroki-proxy] / 尾部追加 compute）——Task 9 承接同步锚
-    const bare = (await (await fetch(`${BASE}/api/health`)).json()) as { capabilities: string[] };
-    expect(bare.capabilities).toEqual(['file-server', 'kroki-proxy']);
+  test('SRV-02：capabilities 随 --compute 变化（grammar 库在场恒宣告 compute-highlight；--compute 追加 compute 于其前）', async () => {
+    // spec 2026-10-23 §8.2 起 kroki-proxy 恒宣告；Task 7（spec §5.6）起 grammar 动态库
+    // 加载成功（与主二进制同目录）自动宣告 compute-highlight + computeLanguages，
+    // --compute 仅追加 compute/diagrams（顺序：compute 先于 compute-highlight）。
+    const bare = (await (await fetch(`${BASE}/api/health`)).json()) as {
+      capabilities: string[];
+      computeLanguages?: string[];
+    };
+    expect(bare.capabilities).toEqual(['file-server', 'kroki-proxy', 'compute-highlight']);
+    expect(Array.isArray(bare.computeLanguages)).toBe(true);
 
     const withCompute = (await (await fetch(`http://127.0.0.1:${PORT_COMPUTE}/api/health`)).json()) as {
       capabilities: string[];
+      computeLanguages?: string[];
     };
-    expect(withCompute.capabilities).toEqual(['file-server', 'kroki-proxy', 'compute']); // compute 追加于尾部
+    expect(withCompute.capabilities).toEqual([
+      'file-server',
+      'kroki-proxy',
+      'compute',
+      'compute-highlight'
+    ]);
+    expect(Array.isArray(withCompute.computeLanguages)).toBe(true);
   });
 
   test('SRV-04（接口半）：错误 token → 401 + www-authenticate + unauthorized（前端表单半见 m5.spec）', async () => {

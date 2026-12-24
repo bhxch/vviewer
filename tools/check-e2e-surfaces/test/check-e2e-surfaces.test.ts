@@ -133,6 +133,7 @@ describe('仓内实况 · 消费面清单与真实语料', () => {
       'apps/web/build-variant-no-commit/index.html',
       'apps/web/build-variant-no-tag/index.html',
       'server/target/debug/vviewer',
+      'server/target/debug/libvviewer_grammars.so',
       'apps/web/e2e/fixtures/corpus/manifest.json'
     ]);
     expect(PRODUCER_ONLY_SURFACES.map((s) => s.path)).toEqual([

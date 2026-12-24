@@ -118,7 +118,7 @@ fn real_library_highlight_matches_crate_and_error_envelope() {
 }
 
 #[test]
-fn real_library_preserves_java_injection_and_djot_regressions() {
+fn real_library_preserves_java_and_html_injection() {
     let _guard = serial();
     let Some(lib) = real_lib() else {
         eprintln!("VV_GRAMMAR_LIB 未设置：跳过真实 grammar 库用例");
@@ -132,12 +132,24 @@ fn real_library_preserves_java_injection_and_djot_regressions() {
     let n1 = lib.highlight("html", with_js).expect("html 高亮").intervals.len();
     let n2 = lib.highlight("html", without_js).expect("html 高亮").intervals.len();
     assert!(n1 > n2, "html→js 注入后区间应更多: {n1} vs {n2}");
+}
 
-    if lib.supported_languages().iter().any(|l| l == "djot") {
-        for text in ["# Heading\n", "text **bold**\n", "`code`\n", "x\n", "Heading\n"] {
-            let resp = lib.highlight("djot", text).unwrap_or_else(|e| panic!("djot {text:?}: {e}"));
-            assert_eq!(resp.base_line, 0, "djot 整文本 baseLine 应为 0");
-        }
+/// BUG-33 回归守卫（djot C 外部扫描器 -O2 UB）：最小输入经真实动态库均正常返回。
+/// CI e2e-prep（17 语 partial 集）按本测试名筛选执行；djot 不在当前构建集时跳过。
+#[test]
+fn real_library_djot_minimal_inputs_do_not_crash() {
+    let _guard = serial();
+    let Some(lib) = real_lib() else {
+        eprintln!("VV_GRAMMAR_LIB 未设置：跳过真实 grammar 库用例");
+        return;
+    };
+    if !lib.supported_languages().iter().any(|l| l == "djot") {
+        eprintln!("djot 不在当前 grammar 库集（partial 构建）：跳过 BUG-33 守卫");
+        return;
+    }
+    for text in ["# Heading\n", "text **bold**\n", "`code`\n", "x\n", "Heading\n"] {
+        let resp = lib.highlight("djot", text).unwrap_or_else(|e| panic!("djot {text:?}: {e}"));
+        assert_eq!(resp.base_line, 0, "djot 整文本 baseLine 应为 0");
     }
 }
 

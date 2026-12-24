@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/desktop-build-probe.yml'
-      - 'server/core/build.rs'
+      - 'server/grammar-lib/build.rs'
       - 'server/core/src/guard.rs'
       - 'server/Cargo.toml'
   workflow_dispatch:

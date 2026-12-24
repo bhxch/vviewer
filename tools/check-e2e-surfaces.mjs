@@ -85,6 +85,11 @@ export const CONSUMER_SURFACES = [
     why: 'server 预编译二进制（m5/m6/b-git-panel 经 serverHarness spawn）——e2e-prep 编译后经 artifact 下发，分片内零 cargo 编译'
   },
   {
+    path: 'server/target/debug/libvviewer_grammars.so',
+    type: 'file',
+    why: 'grammar 动态库（Task 7 起高亮计算载体）——e2e-prep 与主二进制同目录构建/下发，vviewer 启动自动发现（compute-highlight 能力与 /api/compute/highlight）'
+  },
+  {
     path: 'apps/web/e2e/fixtures/corpus/manifest.json',
     type: 'file',
     why: '多源渲染语料清单（corpus artifact 下发面；语料逐用例 existsSync 容错 skip，清单缺失即整域退化）'
