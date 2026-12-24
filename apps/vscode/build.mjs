@@ -8,6 +8,7 @@
 // - webview/pdf/*.mjs   pdfjs worker 双分支（modern/legacy，按能力选支消费）
 // - webview/katex.min.css + fonts/  katex 排印样式与字体
 // - webview/assets/     grammar lite 集 / queries / web-tree-sitter.wasm / themes.json
+// - webview/assets/libarchive/  libarchive.js worker-bundle.js + libarchive.wasm
 // - package.json        VSIX manifest（name 去 scope、main 重写、selector 实跑生成）
 // - .vscodeignore       构建脚本写出（vsce 从**包根**读——放源侧即死资产）
 // - README.md / LICENSE / CHANGELOG.md / media/icon.png  vsce 要求项与图标
@@ -222,7 +223,7 @@ async function main() {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   fs.writeFileSync(path.join(CACHE_DIR, 'metafile.json'), JSON.stringify(metafile), 'utf8');
 
-  // 资产采集（grammar/queries/runtime/pdf worker/katex/icon）
+  // 资产采集（grammar/queries/runtime/pdf worker/libarchive/katex/icon）
   const assets = collectAssets({ repoRoot: REPO_ROOT, outDir: DIST_DIR });
 
   // VSIX manifest（name 去 scope / main 重写 / selector 实跑注册表生成）
@@ -272,7 +273,7 @@ async function main() {
   console.log(
     `[vscode] 构建完成：版本 ${vsixManifest.version}${derivedVersion ? '（tag 派生）' : '（manifest 自带）'}｜` +
       `扩展名 ${claimed.extensions.length} 个｜grammar ${assets.languages} 语言｜` +
-      `queries ${assets.queryLanguages} 语言｜katex 字体 ${assets.fonts} 个｜` +
+      `queries ${assets.queryLanguages} 语言｜libarchive ${(assets.libarchive.bytes / 1024).toFixed(0)}KiB｜katex 字体 ${assets.fonts} 个｜` +
       `svgbob ${assets.svgbob.packaged ? `已入包 ${(assets.svgbob.bytes / 1024).toFixed(0)}KiB` : '未生成（围栏降级：需 pnpm gen:svgbob-wasm）'}｜` +
       `dist ${(distBytes / 1048576).toFixed(1)}MiB｜vsix ${(vsixBytes / 1048576).toFixed(1)}MiB`
   );

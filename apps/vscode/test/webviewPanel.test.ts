@@ -107,7 +107,7 @@ describe('资产 URI 映射（RF 5）', () => {
     expect(assets.queriesBase.startsWith(assets.runtimeDir)).toBe(true);
   });
 
-  it('三个 worker 各有专名，无悬空 workerUrl 字段', () => {
+  it('worker 各有专名，无悬空 workerUrl 字段', () => {
     expect(assets.binaryWorkerUrl).toBe('https://webview.internal/ext/dist/webview/binary-worker.js');
     expect(assets.highlightWorkerSourceUrl).toBe(
       'https://webview.internal/ext/dist/webview/highlight-worker.js'
@@ -117,6 +117,9 @@ describe('资产 URI 映射（RF 5）', () => {
     );
     expect(assets.pdfWorkerLegacyUrl).toBe(
       'https://webview.internal/ext/dist/webview/pdf/pdf.worker.legacy.min.mjs'
+    );
+    expect(assets.libarchiveWorkerUrl).toBe(
+      'https://webview.internal/ext/dist/webview/assets/libarchive/worker-bundle.js'
     );
     expect(Object.keys(assets)).not.toContain('workerUrl');
   });

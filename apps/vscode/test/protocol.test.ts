@@ -100,16 +100,17 @@ describe('协议 · 设置缺省与归一面', () => {
 });
 
 describe('协议 · 资产 URI 族', () => {
-  it('三个 worker 各有专名，无悬空 workerUrl 字段（Errata ⑦）', () => {
+  it('worker 各有专名，无悬空 workerUrl 字段（Errata ⑦）', () => {
     const keys = Object.keys(emptyAssets());
     expect(keys).toContain('highlightWorkerSourceUrl');
     expect(keys).toContain('binaryWorkerUrl');
     expect(keys).toContain('pdfWorkerModernUrl');
     expect(keys).toContain('pdfWorkerLegacyUrl');
+    expect(keys).toContain('libarchiveWorkerUrl');
     expect(keys).not.toContain('workerUrl');
   });
 
-  it('资产 URI 字段齐备（RF 5：三段基址 + 三 worker + 字体与 katex）', () => {
+  it('资产 URI 字段齐备（RF 5：三段基址 + 四 worker + 字体与 katex）', () => {
     expect(Object.keys(emptyAssets()).sort()).toEqual(
       [
         'binaryWorkerUrl',
@@ -119,6 +120,7 @@ describe('协议 · 资产 URI 族', () => {
         'highlightWorkerSourceUrl',
         'katexCssUrl',
         'katexExportCssUrl',
+        'libarchiveWorkerUrl',
         'pdfWorkerLegacyUrl',
         'pdfWorkerModernUrl',
         'queriesBase',
@@ -142,6 +144,7 @@ function emptyAssets(): AssetUris {
     katexCssUrl: 'https://webview/katex.min.css',
     katexExportCssUrl: 'https://webview/katex.export.css',
     themesUrl: 'https://webview/assets/themes.json',
-    highlightWorkerSourceUrl: 'https://webview/highlight-worker.js'
+    highlightWorkerSourceUrl: 'https://webview/highlight-worker.js',
+    libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js'
   };
 }

@@ -77,6 +77,9 @@ importers:
       '@bhxch/vviewer-markdown':
         specifier: workspace:*
         version: link:../../packages/vviewer-markdown
+      '@bhxch/vviewer-render-archive':
+        specifier: workspace:*
+        version: link:../../packages/vviewer-render-archive
       '@bhxch/vviewer-render-binary':
         specifier: workspace:*
         version: link:../../packages/vviewer-render-binary
@@ -86,6 +89,9 @@ importers:
       '@bhxch/vviewer-render-doc':
         specifier: workspace:*
         version: link:../../packages/vviewer-render-doc
+      '@bhxch/vviewer-render-foreign':
+        specifier: workspace:*
+        version: link:../../packages/vviewer-render-foreign
       '@bhxch/vviewer-render-media':
         specifier: workspace:*
         version: link:../../packages/vviewer-render-media

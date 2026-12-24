@@ -4,9 +4,10 @@
 // 零 `$app`/`import.meta.env`/IndexedDB/i18n 目录依赖——扩展无服务端、无应用壳、无
 // 本地存储；一切外部输入经入参注入。
 //
-// 注册表（与 web 端同序，差别仅是跳过 diagram/foreign/Office 三块——裁量 3：
-// archive 裁剪、foreign 20 组与 Office 三件套不在 MVP 范围）：
-// code → markdown → html → image → av → pdf → hex → jsonl → generated 兜底。
+// 注册表（与 web 端同序；Task 9 补齐 diagramFile/Office/archive，foreign 20 组由
+// Task 10 插在 diagramFile 之后、code 之前）：
+// diagramFile 29 型 → code → markdown → html → image → av → pdf → docx → xlsx →
+// pptx → hex → archive → jsonl → generated 兜底。
 //
 // **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
 // ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''⁺ markdown 图内错误卡求值缝 1（L6 Task 5）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝｜⑫ hex 面板 UI 文案（T9）｜⑬ pdf 面板 UI 文案（T10）｜⑭⑮ code 视图 + jsonl 卡 UI 文案与切钮稳定标识派生（T11）｜⑯⑰ 灯箱 aria / 外域拦截 title（T11）｜⑱ markdown 管线 UI 文案（T12）。
@@ -68,9 +69,12 @@ import {
   setStreamLoaderFailedNoticeText
 } from '@bhxch/vviewer-render-media/av';
 import { preferModernBuild, setPdfUiTexts, setPdfWorkerUrlProvider } from '@bhxch/vviewer-render-doc';
+import { setXlsxUiTexts } from '@bhxch/vviewer-render-doc/xlsx';
+import { setPptxUiTexts } from '@bhxch/vviewer-render-doc/pptx';
 import { setHexUiTexts, setHexWorkerUrlProvider } from '@bhxch/vviewer-render-binary';
+import { configureLibarchive } from '@bhxch/vviewer-render-archive/libarchiveStore';
 import { allowRemoteOf, resolveDiagramMode, resolveDiagramRenderer } from './diagramGate';
-import { createMvpRegistry } from './renderers';
+import { createVscodeRegistry, type DiagramFileRemoteCall } from './renderers';
 import type { AssetUris, WebviewSettings } from '../host/protocol';
 import type { MessageKey, MessageParams } from '../i18n/core';
 
@@ -90,6 +94,11 @@ export interface AssembleDeps {
   openLink: RelativeLinkOpener;
   /** 文案取值（错误面走目录） */
   text: (key: MessageKey, params?: MessageParams) => string;
+  /**
+   * diagramFile server 档 remoteCall（Task 9 注入面）。扩展无服务端——缺省不注入，
+   * server 档回落既有 local/kroki/source 链；单测/未来宿主可显式注入。
+   */
+  diagramFileRemoteCall?: DiagramFileRemoteCall;
 }
 
 /** 本层注入的缝（供单测逐条断言——getter 形态比对） */
@@ -162,8 +171,14 @@ export function diagramOptionsOf(deps: AssembleDeps): DiagramRenderOptions {
 /** 装配 webview 渲染层（注册表 + 十二处 setter + dispatcher） */
 export function assembleViewer(deps: AssembleDeps): Assembled {
   // 渲染器安装序单源（webview/renderers.ts）——与 selector 生成脚本共用（认领面与
-  // selector 同源，评审 important ③）
-  const registry = createMvpRegistry();
+  // selector 同源，评审 important ③）。diagramFile remoteCall 由装配入参注入（缺省
+  // 不注入 → server 档回落既有链）。
+  const registry = createVscodeRegistry({ diagramFileRemoteCall: deps.diagramFileRemoteCall });
+
+  // libarchive worker 注入（archive 渲染器 tar/7z/rar 等路径）：asWebviewUri 绝对 URL；
+  // worker 内以 import.meta.url 相对定位同目录 libarchive.wasm（assets/libarchive/）。
+  // 每次装配重设（幂等）——设置/主题变更重装不丢 worker 路径。
+  configureLibarchive({ workerUrl: deps.assets.libarchiveWorkerUrl });
 
   // ① 围栏高亮桥（唯一注入点=T3；T4 只做 client 适配与 attach，不重复注入）
   setHighlightFence(fenceToHtml);
@@ -348,15 +363,25 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   // （getter 读取时刻求值），扩展恒注入本目录值（zh 值与被替换的字面量逐字节等价
   // → zh 渲染输出零变化）。带占位符骨架键 pageIndicator 经 deps.text params 槽传参。
   // 缝归属：render-doc 与 render-binary 是并列包，各有各的 setter，缝不共用。
-  // doc 域的 xlsx/pptx 两缝（setXlsxUiTexts/setPptxUiTexts）暂不接线——两渲染器未入
-  // 扩展 MVP 集（renderers.ts），键已与 apps/web doc 域同表两端镜像（viewer.renderer.
-  // xlsx label 键同款预留先例），渲染器入集时随装配接线。
+  // Task 9 补齐 Office 三件套后，doc 域 xlsx/pptx 两缝随装配接线（键与 apps/web doc
+  // 域同表两端镜像）。
   setPdfUiTexts({
     pageIndicator: (params) => deps.text('doc.pdf.pageIndicator', params),
     zoomOut: () => deps.text('doc.pdf.zoomOut'),
     zoomIn: () => deps.text('doc.pdf.zoomIn'),
     fitAria: () => deps.text('doc.pdf.fitAria'),
     fitTitle: () => deps.text('doc.pdf.fitTitle')
+  });
+  setXlsxUiTexts({
+    emptySheet: () => deps.text('doc.xlsx.emptySheet'),
+    rowsTruncated: (params) => deps.text('doc.xlsx.rowsTruncated', params),
+    colsTruncated: (params) => deps.text('doc.xlsx.colsTruncated', params),
+    notePrefix: () => deps.text('doc.xlsx.notePrefix')
+  });
+  setPptxUiTexts({
+    notice: () => deps.text('doc.pptx.notice'),
+    pageHeading: (params) => deps.text('doc.pptx.pageHeading', params),
+    emptyPage: () => deps.text('doc.pptx.emptyPage')
   });
 
   // ⑭ code 视图 + jsonl 卡 UI 文案（L1 族③，closure Task 11，text 域）：code 视图

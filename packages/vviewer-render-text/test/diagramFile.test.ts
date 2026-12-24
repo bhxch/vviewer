@@ -439,6 +439,24 @@ describe('diagramFile 渲染——引擎抛错回退', () => {
     expect(body!.textContent).toContain('digraph');
     expect(target.querySelector('.vv-error-card')).not.toBeNull();
   });
+
+  it('allowRemote=false（VSCode 外联闸关）：引擎 reject 直落源码回退，不调 kroki', async () => {
+    vi.mocked(renderDiagramEngine).mockRejectedValue(new Error('viz 加载失败'));
+    setOpts({ allowRemote: false }, (lang) => (lang === 'graphviz' ? 'local' : 'source'));
+    const { target } = await renderDiagramFile('graphviz', 'dot', 'digraph{a->b}');
+    expect(vi.mocked(createKrokiUrl)).not.toHaveBeenCalled();
+    expect(target.querySelector('img')).toBeNull();
+    expect(target.querySelector('.vv-code-body')?.textContent).toContain('digraph');
+    expect(target.querySelector('.vv-error-card')).not.toBeNull();
+  });
+
+  it('allowRemote=false：外联档（kroki）被钳为源码块，零外联请求', async () => {
+    setOpts({ allowRemote: false }, (lang) => (lang === 'plantuml' ? 'kroki' : 'source'));
+    const { target } = await renderDiagramFile('plantuml', 'plantuml', '@startuml\nA->B\n@enduml');
+    expect(vi.mocked(createKrokiUrl)).not.toHaveBeenCalled();
+    expect(target.querySelector('img')).toBeNull();
+    expect(target.querySelector('.vv-code-body')?.textContent).toContain('@startuml');
+  });
 });
 
 describe('diagramFile 渲染——大小门（Review Focus 4）', () => {

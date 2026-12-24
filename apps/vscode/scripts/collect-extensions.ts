@@ -14,7 +14,7 @@
  * 同时导出 `collectClaimedExtensions` 供单测直测。
  */
 import { GENERATED_EXTENSIONS } from '@bhxch/vviewer-core';
-import { createMvpRegistry } from '../src/webview/renderers';
+import { createVscodeRegistry } from '../src/webview/renderers';
 
 /** 有效认领扩展名与其所有者渲染器 id */
 export interface ClaimedExtensions {
@@ -33,11 +33,15 @@ export interface ClaimedExtensions {
  */
 export function collectClaimedExtensions(): ClaimedExtensions {
   // 渲染器安装序单源（src/webview/renderers.ts）——与 webview 装配层共用
-  const registry = createMvpRegistry();
+  const registry = createVscodeRegistry();
 
   const candidates = new Set<string>();
   for (const renderer of registry.all()) {
     for (const ext of renderer.extensions) candidates.add(ext.toLowerCase());
+    // 认领为所有者的候选扩展名（如 VSCode 未接 foreign 时的 Office 三件套：
+    // extensions 为空、经 fallback-claim 成为所有者）也须进候选面；未认领的候选
+    // 扩展名 byExtension 返回 undefined，不会误入 selector。
+    for (const ext of renderer.altExtensions ?? []) candidates.add(ext.toLowerCase());
   }
   for (const ext of GENERATED_EXTENSIONS) candidates.add(ext.toLowerCase());
 

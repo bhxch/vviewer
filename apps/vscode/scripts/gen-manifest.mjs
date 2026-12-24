@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { svgbobStubPlugin } from './build-plugins.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** 仓库根（apps/vscode/scripts → 上溯三级） */
@@ -43,7 +44,12 @@ const TEMP_EXTERNALS = [
   'nomnoml',
   '@viz-js/viz',
   'pdfjs-dist',
-  'pdfjs-dist/legacy/build/pdf.mjs'
+  'pdfjs-dist/legacy/build/pdf.mjs',
+  // Task 9 补齐渲染器的惰性动态 import（实跑注册表只取 metadata，不执行渲染）
+  'libarchive.js',
+  'mammoth',
+  'xlsx',
+  'jszip'
 ];
 
 /** 生成物缺失即 fail-fast（提示可执行修复命令——tools/e2e-list-guard.mjs:15 同款纪律） */
@@ -70,7 +76,7 @@ export async function runRegistryCollection(repoRoot = REPO_ROOT) {
   assertGeneratedExtensions(repoRoot);
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   const outfile = path.join(CACHE_DIR, 'collect-extensions.cjs');
-  esbuild.buildSync({
+  await esbuild.build({
     entryPoints: [COLLECT_ENTRY],
     outfile,
     bundle: true,
@@ -80,6 +86,8 @@ export async function runRegistryCollection(repoRoot = REPO_ROOT) {
     platform: 'node',
     target: 'node20',
     external: TEMP_EXTERNALS,
+    // svgbob glue 为构建期产物（不入库）：缺件时用条件桩（仅 metadata 采集，渲染不执行）
+    plugins: [svgbobStubPlugin],
     logLevel: 'warning'
   });
   const stdout = execFileSync(process.execPath, [outfile], {

@@ -20,8 +20,7 @@ import { translate as t, type MessageKey } from '../i18n/core';
  * （此前 en 下渲染出中文）。
  *
  * 未列入者沿用包内 label：markdown / pdf / jsonl（label 本身即英文或技术名）——
- * 无需本地化。MVP_RENDERERS 未装的渲染器（docx/xlsx/pptx/archive）键保留同表：
- * 机制单源两端镜像，装配方差异不影响键表形态。
+ * 无需本地化。Task 9 起 docx/xlsx/pptx/archive 已入 VSCode 注册表，键表同表生效。
  */
 const BUILTIN_LABEL_KEYS = {
   code: 'viewer.renderer.code',

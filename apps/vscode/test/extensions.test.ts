@@ -11,7 +11,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { GENERATED_EXTENSIONS } from '@bhxch/vviewer-core';
 import { collectClaimedExtensions } from '../scripts/collect-extensions';
-import { MVP_RENDERERS } from '../src/webview/renderers';
+import { createVscodeRegistry } from '../src/webview/renderers';
 import { assembleViewer, type AssembleDeps } from '../src/webview/assemble';
 import { DEFAULT_WEBVIEW_SETTINGS } from '../src/host/protocol';
 import { GENERATED_EXTENSIONS_PATH, REPO_ROOT, toSelector } from '../scripts/gen-manifest.mjs';
@@ -32,7 +32,8 @@ function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
       katexCssUrl: 'https://webview/katex.min.css',
       katexExportCssUrl: 'https://webview/katex.export.css',
       themesUrl: 'https://webview/assets/themes.json',
-      highlightWorkerSourceUrl: 'https://webview/highlight-worker.js'
+      highlightWorkerSourceUrl: 'https://webview/highlight-worker.js',
+      libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js'
     },
     themeKind: 'light',
     resolveImage: async () => null,
@@ -93,16 +94,36 @@ describe('扩展名清单 · 注册表实跑', () => {
     expect(owners['ndjson']).toBe('jsonl');
   });
 
+  it.skipIf(!GENERATED_READY)('补齐渲染器扩展名各归其主（archive/Office/diagramFile）', () => {
+    assertGeneratedFile();
+    const { owners } = collectClaimedExtensions();
+    expect(owners['zip']).toBe('archive');
+    expect(owners['7z']).toBe('archive');
+    expect(owners['tgz']).toBe('archive');
+    expect(owners['docx']).toBe('docx');
+    expect(owners['xlsx']).toBe('xlsx');
+    expect(owners['pptx']).toBe('pptx');
+    expect(owners['mermaid']).toBe('diagram-mermaid');
+    expect(owners['mmd']).toBe('diagram-mermaid');
+    expect(owners['dot']).toBe('diagram-graphviz');
+    expect(owners['d2']).toBe('diagram-d2');
+    expect(owners['dbml']).toBe('diagram-dbml');
+    expect(owners['bpmn']).toBe('diagram-bpmn');
+  });
+
   it.skipIf(!GENERATED_READY)('**跨文件守卫**：selector（生成脚本输出）与运行时认领面（装配层实际注册表）同源', () => {
     // 认领面 > selector → 用户双击不接管；< selector → 接管后无渲染器。两面必须逐项
     // 相等——若只在装配层加渲染器而生成脚本未同步，本断言即红（Review Focus 8）。
     const claimed = collectClaimedExtensions().extensions;
     const { registry } = assembleViewer(makeDeps());
     const runtime = new Set<string>();
+    const candidates = new Set<string>();
     for (const renderer of registry.all()) {
-      for (const ext of renderer.extensions) runtime.add(ext.toLowerCase());
+      for (const ext of renderer.extensions) candidates.add(ext.toLowerCase());
+      for (const ext of renderer.altExtensions ?? []) candidates.add(ext.toLowerCase());
     }
-    for (const ext of GENERATED_EXTENSIONS) {
+    for (const ext of GENERATED_EXTENSIONS) candidates.add(ext.toLowerCase());
+    for (const ext of candidates) {
       if (registry.byExtension(ext)) runtime.add(ext.toLowerCase());
     }
     expect([...runtime].sort()).toEqual([...claimed].sort());
@@ -112,9 +133,14 @@ describe('扩展名清单 · 注册表实跑', () => {
     assertGeneratedFile();
     const { extensions, owners } = collectClaimedExtensions();
     const set = new Set(extensions);
-    const dedicated = new Set(
-      MVP_RENDERERS.flatMap((r) => r.extensions.map((e) => e.toLowerCase()))
-    );
+    const registry = createVscodeRegistry();
+    const dedicated = new Set<string>();
+    for (const renderer of registry.all()) {
+      for (const ext of renderer.extensions) dedicated.add(ext.toLowerCase());
+      for (const ext of renderer.altExtensions ?? []) {
+        if (registry.byExtension(ext)?.id === renderer.id) dedicated.add(ext.toLowerCase());
+      }
+    }
     // generated 中未被任何专有渲染器认领的项 → 兜底归 code（全集断言，不取样）
     const fallbackOnly = GENERATED_EXTENSIONS.filter((e) => !dedicated.has(e.toLowerCase()));
     expect(fallbackOnly.length).toBeGreaterThan(0);
@@ -132,9 +158,15 @@ describe('扩展名清单 · 注册表实跑', () => {
   it.skipIf(!GENERATED_READY)('集合与渲染器 extensions 并集一致（每个渲染器的每个扩展名都在集内）', () => {
     const { extensions } = collectClaimedExtensions();
     const set = new Set(extensions);
-    for (const renderer of MVP_RENDERERS) {
+    const registry = createVscodeRegistry();
+    for (const renderer of registry.all()) {
       for (const ext of renderer.extensions) {
         expect(set.has(ext.toLowerCase()), `渲染器 ${renderer.id} 的扩展名 ${ext} 缺失`).toBe(true);
+      }
+      for (const ext of renderer.altExtensions ?? []) {
+        if (registry.byExtension(ext)?.id === renderer.id) {
+          expect(set.has(ext.toLowerCase()), `渲染器 ${renderer.id} 认领的候选扩展名 ${ext} 缺失`).toBe(true);
+        }
       }
     }
   });

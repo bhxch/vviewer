@@ -18,6 +18,7 @@ export interface CollectAssetsSummary {
   queryLanguages: number;
   queryMissing: string[];
   pdfWorkers: Array<{ id: string; outRel: string; bytes: number }>;
+  libarchive: { dest: string; files: Array<{ file: string; bytes: number }>; bytes: number };
   fonts: number;
   themes: string[];
   /** svgbob wasm 引擎资产：packaged=false = 未跑 gen:svgbob-wasm（构建走条件桩，按设计降级） */
@@ -43,8 +44,11 @@ export declare const FIX_COMMANDS: {
   icon: string;
   packages: string;
   svgbobWasm: string;
+  libarchive: string;
 };
 export declare const PDF_WORKERS: ReadonlyArray<{ id: string; pkgRel: string; outRel: string }>;
+export declare const LIBARCHIVE_FILES: string[];
+export declare const LIBARCHIVE_DEST: string;
 export declare const PACKAGED_THEMES: string[];
 export declare const KATEX_FONT_EXT: string;
 
@@ -58,6 +62,10 @@ export declare function selectQueryLanguages(
   queriesDir: PathLike
 ): { selected: string[]; missing: string[] };
 export declare function planPdfWorkers(pdfjsDir: PathLike): PdfWorkerPlan[];
+export declare function collectLibarchiveAssets(
+  libarchiveDistDir: PathLike,
+  webviewDir: PathLike
+): { dest: string; files: Array<{ file: string; bytes: number }>; bytes: number };
 export declare function listKatexFonts(katexDistDir: PathLike): string[];
 export declare function buildKatexExportCss(katexDistDir: PathLike): string;
 export declare function trimThemes(

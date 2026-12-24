@@ -44,14 +44,16 @@ export const DEFAULT_WEBVIEW_SETTINGS: WebviewSettings = {
 
 /**
  * 资产 URI 族（**全部为 `webview.asWebviewUri` 绝对 URL**——RF 5：三段资产基址与
- * 三个 worker URL 同族，不得混用相对路径）。
+ * 各 worker URL 同族，不得混用相对路径）。
  *
- * 三个 worker 各有专名，**无悬空 `workerUrl` 字段**（Errata ⑦）：
+ * 各 worker 均有专名，**无悬空 `workerUrl` 字段**（Errata ⑦）：
  * - `highlightWorkerSourceUrl`：tree-sitter 高亮 worker 的**源**（webview 侧 fetch 后转
  *   blob worker——worker bundle 必须 IIFE 自包含，无 import）
  * - `binaryWorkerUrl`：hex 解析 worker
  * - `pdfWorkerModernUrl` / `pdfWorkerLegacyUrl`：pdfjs worker 双分支（**选支在 webview
  *   侧**按 `preferModernBuild()` 能力判定——host 不引 pdfjs，避免把 pdfjs 打进 host bundle）
+ * - `libarchiveWorkerUrl`：archive 渲染器 libarchive.js module worker（`assets/libarchive/
+ *   worker-bundle.js`；worker 内以 `import.meta.url` 相对定位同目录 libarchive.wasm）
  */
 export interface AssetUris {
   /** grammar wasm 目录基址（尾斜杠） */
@@ -85,6 +87,8 @@ export interface AssetUris {
   themesUrl: string;
   /** tree-sitter 高亮 worker 源 URL（blob worker 源） */
   highlightWorkerSourceUrl: string;
+  /** libarchive.js module worker URL（同目录 libarchive.wasm 经 import.meta.url 定位） */
+  libarchiveWorkerUrl: string;
 }
 
 /** toc 面板状态（宿主侧持久化面） */

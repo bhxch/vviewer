@@ -349,7 +349,14 @@ async function renderDiagramFileBuffer(
   }
 
   const dOpts = getDiagramOptions();
-  const mode = resolveEffectiveMode(diagram, dOpts);
+  const resolvedMode = resolveEffectiveMode(diagram, dOpts);
+  // 外联闸（VSCode 装配经 diagramGate.allowRemoteOf 注入；缺省 undefined = web 既有
+  // 行为）：与 md 管线 pipeline.ts:565 同语义——闸关时外联档（kroki/official/server）
+  // 一律落源码块，local 引擎失败的降级链在 renderChain catch 直落源码回退（不经 kroki）。
+  const mode =
+    dOpts?.allowRemote === false && resolvedMode !== 'source' && resolvedMode !== 'local'
+      ? 'source'
+      : resolvedMode;
   const doc = target.ownerDocument;
   const text = decodeText(buffer, det.encoding);
   const localCapable = diagram.local && !!diagram.engine;
@@ -570,6 +577,7 @@ async function renderDiagramFileBuffer(
       try {
         return mountHtml(await localEngineHtml());
       } catch (e) {
+        if (dOpts?.allowRemote === false) throw e; // 外联闸关：直落源码回退（不经 kroki）
         if (!diagram.krokiType) throw e; // 无 krokiType（math 档形态）：终态源码回退
         // 引擎失败：降 kroki img（md 管线同链，29 型 krokiType 恒非空）
         void e;

@@ -9,7 +9,7 @@
 // - `localResourceRoots: [extensionUri/dist]`：asWebviewUri 资源必须落在 roots 内，否则
 //   wasm/字体/grammar/worker 全 404（webview 无 console 回传 → 近乎静默）
 //
-// 资产 URI 三段自洽（RF 5）：`grammarsBase` / `queriesBase` / `runtimeDir` 与三个 worker
+// 资产 URI 三段自洽（RF 5）：`grammarsBase` / `queriesBase` / `runtimeDir` 与各 worker
 // URL **同族**（全为 `asWebviewUri` 绝对 URL），不得混用相对路径；queries 与 runtime 的
 // 基址带尾斜杠（`fetch(`${dir}/${name}`)` 与 `joinPath(runtimeDir, 'web-tree-sitter.wasm')` 的
 // 语义要求，core-parse.ts:484/:210）。
@@ -106,7 +106,7 @@ export interface AssetUrisParams {
 }
 
 /**
- * 资产 URI 映射（RF 5：全为 `asWebviewUri` 绝对 URL，三段基址与三个 worker 同族）。
+ * 资产 URI 映射（RF 5：全为 `asWebviewUri` 绝对 URL，三段基址与各 worker 同族）。
  */
 export function buildAssetUris(params: AssetUrisParams): AssetUris {
   const { webview, assetRoot, joinPath, grammars } = params;
@@ -125,7 +125,8 @@ export function buildAssetUris(params: AssetUrisParams): AssetUris {
     katexCssUrl: asset('katex.min.css'),
     katexExportCssUrl: asset('katex.export.css'),
     themesUrl: asset('assets', 'themes.json'),
-    highlightWorkerSourceUrl: asset('highlight-worker.js')
+    highlightWorkerSourceUrl: asset('highlight-worker.js'),
+    libarchiveWorkerUrl: asset('assets', 'libarchive', 'worker-bundle.js')
   };
 }
 

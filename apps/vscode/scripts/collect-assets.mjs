@@ -12,6 +12,9 @@
 //   `pdfjs-dist/legacy/build/pdf.worker.min.mjs` → `dist/webview/pdf/`（esbuild 不做
 //   vite 的裸说明符资产化——packages/vviewer-render-doc/src/pdf.ts:124-127 注释明说该
 //   能力是 vite 特有；两支都有消费面，注入按 preferModernBuild() 能力选支）。
+// - libarchive worker + wasm：源 `libarchive.js/dist/{worker-bundle.js,libarchive.wasm}`
+//   → `dist/webview/assets/libarchive/`（worker 内以 `new URL('libarchive.wasm',
+//   import.meta.url)` 相对定位 wasm，故二者必须同目录；与 apps/web vite 拷贝清单同源）。
 // - 主题表：源 `packages/vviewer-highlight/assets/themes.json` → 裁剪为 onelight +
 //   serika-dark 两键 → `dist/webview/assets/themes.json`。
 // - katex：源 `katex/dist/katex.min.css` + `katex/dist/fonts/*.woff2`（20 个；woff/ttf
@@ -55,7 +58,8 @@ export const FIX_COMMANDS = {
   themes: 'pnpm gen:sources',
   icon: '重新生成 apps/vscode/media/icon.png（PNG，≥128×128；vsce 禁 SVG）',
   packages: 'pnpm install',
-  svgbobWasm: 'pnpm gen:svgbob-wasm'
+  svgbobWasm: 'pnpm gen:svgbob-wasm',
+  libarchive: 'pnpm install'
 };
 
 /** pdfjs worker 双分支采集清单（modern / legacy 各 ~1.3MB，均有消费面） */
@@ -63,6 +67,14 @@ export const PDF_WORKERS = [
   { id: 'modern', pkgRel: 'build/pdf.worker.min.mjs', outRel: 'pdf/pdf.worker.min.mjs' },
   { id: 'legacy', pkgRel: 'legacy/build/pdf.worker.min.mjs', outRel: 'pdf/pdf.worker.legacy.min.mjs' }
 ];
+
+/**
+ * libarchive worker + wasm 采集清单（与 apps/web/vite.config.ts LIBARCHIVE_FILES 同源）。
+ * 目标相对 `dist/webview`：worker 内 `new URL('libarchive.wasm', import.meta.url)` 要求
+ * 二者同目录。
+ */
+export const LIBARCHIVE_FILES = ['worker-bundle.js', 'libarchive.wasm'];
+export const LIBARCHIVE_DEST = 'assets/libarchive';
 
 /** 扩展内打包的两条代码主题（裁剪自 themes.json 的 214 键） */
 export const PACKAGED_THEMES = ['onelight', 'serika-dark'];
@@ -161,6 +173,34 @@ export function planPdfWorkers(pdfjsDir) {
     }
     return { ...w, src, bytes };
   });
+}
+
+/**
+ * libarchive worker + wasm 采集：两文件均需存在且非空，复制到 webview/assets/libarchive/。
+ * 缺件/空文件即 fail-fast（附修复命令）——archive 渲染器 tar/7z/rar 路径依赖 worker，
+ * 静默缺失会在运行期 404 超时。
+ */
+export function collectLibarchiveAssets(libarchiveDistDir, webviewDir) {
+  assertDir(libarchiveDistDir, 'libarchive.js dist 目录', FIX_COMMANDS.libarchive);
+  const planned = [];
+  let bytes = 0;
+  for (const file of LIBARCHIVE_FILES) {
+    const src = path.join(libarchiveDistDir, file);
+    assertFile(src, `libarchive 资产 ${file}`, FIX_COMMANDS.libarchive);
+    const size = fs.statSync(src).size;
+    if (size === 0) {
+      throw missingSourceError(`libarchive 资产为空文件（${src}）`, FIX_COMMANDS.libarchive);
+    }
+    planned.push({ file, src, bytes: size });
+    bytes += size;
+  }
+  const destDir = path.join(webviewDir, LIBARCHIVE_DEST);
+  for (const item of planned) copyFile(item.src, path.join(destDir, item.file));
+  return {
+    dest: LIBARCHIVE_DEST,
+    files: planned.map((item) => ({ file: item.file, bytes: item.bytes })),
+    bytes
+  };
 }
 
 /**
@@ -308,6 +348,14 @@ export function collectAssets(options = {}) {
   const pdfWorkers = planPdfWorkers(pdfjsDir);
   for (const w of pdfWorkers) copyFile(w.src, path.join(webviewDir, w.outRel));
 
+  // libarchive worker + wasm（libarchive.js 是 @bhxch/vviewer-render-archive 的依赖，
+  // 非扩展直依赖 → 自该包目录解析）
+  const libarchiveDistDir = path.join(
+    resolvePkgDir('libarchive.js', path.join(repoRoot, 'packages/vviewer-render-archive'), 'root'),
+    'dist'
+  );
+  const libarchive = collectLibarchiveAssets(libarchiveDistDir, webviewDir);
+
   // katex 排印样式 + 字体（扩展直依赖 katex；兜底自 markdown 组合包解析）
   const katexDistDir = resolvePkgDir('katex', [appDir, path.join(repoRoot, 'packages/vviewer-markdown')], 'entry');
   const katexCss = path.join(katexDistDir, 'katex.min.css');
@@ -341,6 +389,7 @@ export function collectAssets(options = {}) {
     queryLanguages: selected.length,
     queryMissing: missing,
     pdfWorkers: pdfWorkers.map((w) => ({ id: w.id, outRel: w.outRel, bytes: w.bytes })),
+    libarchive,
     fonts: fonts.length,
     themes: Object.keys(trimmed),
     svgbob

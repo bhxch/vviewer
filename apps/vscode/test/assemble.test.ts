@@ -24,6 +24,8 @@ import {
 import { getExternalImagePolicyProvider, blockedExternalImageTitle, setBlockedExternalImageTitle } from '@bhxch/vviewer-sanitize';
 import { lightboxUiText, setLightboxUiTexts } from '@bhxch/vviewer-lightbox';
 import { getPdfWorkerUrl, pdfUiText, setPdfUiTexts } from '@bhxch/vviewer-render-doc';
+import { setXlsxUiTexts, xlsxUiText } from '@bhxch/vviewer-render-doc/xlsx';
+import { setPptxUiTexts, pptxUiText } from '@bhxch/vviewer-render-doc/pptx';
 import { getHexWorkerUrl, hexUiText, setHexUiTexts } from '@bhxch/vviewer-render-binary';
 import { fenceToHtml } from '@bhxch/vviewer-render-text/markdown/markdownRenderer';
 import {
@@ -33,6 +35,7 @@ import {
   setCodeUiTexts
 } from '@bhxch/vviewer-render-text';
 import {
+  DIAGRAM_FILE_EXTS,
   diagramFailureCardTitleText,
   diagramOversizeCardDetailText,
   diagramOversizeCardTitleText,
@@ -66,7 +69,8 @@ const ASSETS: AssetUris = {
   katexCssUrl: 'https://webview/katex.min.css',
   katexExportCssUrl: 'https://webview/katex.export.css',
   themesUrl: 'https://webview/assets/themes.json',
-  highlightWorkerSourceUrl: 'https://webview/highlight-worker.js'
+  highlightWorkerSourceUrl: 'https://webview/highlight-worker.js',
+  libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js'
 };
 
 function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
@@ -98,16 +102,21 @@ afterEach(() => {
 });
 
 describe('装配层 · 注册表', () => {
-  it('安装序：code → markdown → html → image → av → pdf → hex → jsonl', () => {
+  it('安装序：diagramFile 29 型 → code → markdown → html → image → av → pdf → docx → xlsx → pptx → hex → archive → jsonl', () => {
     const { registry } = assembleViewer(makeDeps());
     expect(registry.all().map((r) => r.id)).toEqual([
+      ...Object.keys(DIAGRAM_FILE_EXTS).map((type) => `diagram-${type}`),
       'code',
       'markdown',
       'html',
       'image',
       'av',
       'pdf',
+      'docx',
+      'xlsx',
+      'pptx',
       'hex',
+      'archive',
       'jsonl'
     ]);
   });
@@ -139,14 +148,33 @@ describe('装配层 · 注册表', () => {
     }
   );
 
-  it('archive/foreign/Office 渲染器未装（裁量 3：MVP 裁剪）', () => {
+  it('archive/Office/diagramFile 已装，foreign 渲染器仍缺席（Task 10 接线）', () => {
     const { registry } = assembleViewer(makeDeps());
     const ids = registry.all().map((r) => r.id);
-    expect(ids).not.toContain('archive');
+    expect(ids).toContain('archive');
+    expect(ids).toContain('docx');
+    expect(ids).toContain('xlsx');
+    expect(ids).toContain('pptx');
+    expect(ids).toContain('diagram-mermaid');
     expect(ids.some((id) => id.startsWith('foreign-'))).toBe(false);
-    expect(ids).not.toContain('docx');
-    expect(ids).not.toContain('xlsx');
-    expect(ids).not.toContain('pptx');
+  });
+
+  it('补齐扩展名归其主：archive / Office / diagramFile', () => {
+    const { registry } = assembleViewer(makeDeps());
+    expect(registry.byExtension('zip')?.id).toBe('archive');
+    expect(registry.byExtension('7z')?.id).toBe('archive');
+    expect(registry.byExtension('tar')?.id).toBe('archive');
+    expect(registry.byExtension('gz')?.id).toBe('archive');
+    expect(registry.byExtension('docx')?.id).toBe('docx');
+    expect(registry.byExtension('xlsx')?.id).toBe('xlsx');
+    expect(registry.byExtension('pptx')?.id).toBe('pptx');
+    expect(registry.byExtension('mermaid')?.id).toBe('diagram-mermaid');
+    expect(registry.byExtension('mmd')?.id).toBe('diagram-mermaid');
+    expect(registry.byExtension('dot')?.id).toBe('diagram-graphviz');
+    expect(registry.byExtension('gv')?.id).toBe('diagram-graphviz');
+    expect(registry.byExtension('d2')?.id).toBe('diagram-d2');
+    expect(registry.byExtension('dbml')?.id).toBe('diagram-dbml');
+    expect(registry.byExtension('bpmn')?.id).toBe('diagram-bpmn');
   });
 });
 
@@ -292,17 +320,29 @@ describe('装配层 · 十一处 setter 逐一断言', () => {
     expect(hexUiText('cancel')).toBe('Cancel');
   });
 
-  // ⑬ pdf 面板 UI 文案缝（L1 族③ closure Task 10）：包内英文缺省 + setPdfUiTexts
-  // 单缝，扩展恒注入本目录值——断言「注入后取到目录值」（不接即扩展侧回落英文
-  // 缺省）。静态键 + 带占位符骨架键各抽一；doc 域 xlsx/pptx 两缝暂不接线（渲染器
-  // 未入扩展 MVP 集，键同表预留——见 assemble.ts ⑬ 段注）。模块级态用后即清。
-  it('⑬ setPdfUiTexts（注入后取到扩展目录值）', () => {
+  // ⑬ doc 域 UI 文案缝（L1 族③ closure Task 10；Task 9 补齐 Office 后 xlsx/pptx 两缝
+  // 随装配接线）：包内英文缺省 + setPdfUiTexts / setXlsxUiTexts / setPptxUiTexts
+  // per-文件单缝，扩展恒注入本目录值——断言「注入后取到目录值」（不接即扩展侧回落
+  // 英文缺省）。静态键 + 带占位符骨架键各抽一；模块级态用后即清。
+  it('⑬ setPdfUiTexts / setXlsxUiTexts / setPptxUiTexts（注入后取到扩展目录值）', () => {
     assembleViewer(makeDeps());
     expect(pdfUiText('zoomIn')).toBe('t:doc.pdf.zoomIn');
     expect(pdfUiText('fitTitle')).toBe('t:doc.pdf.fitTitle');
     expect(pdfUiText('pageIndicator', { current: 1, total: 6 })).toBe('t:doc.pdf.pageIndicator');
-    setPdfUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
+    expect(xlsxUiText('emptySheet')).toBe('t:doc.xlsx.emptySheet');
+    expect(xlsxUiText('rowsTruncated', { total: 250, limit: 200 })).toBe('t:doc.xlsx.rowsTruncated');
+    expect(xlsxUiText('notePrefix')).toBe('t:doc.xlsx.notePrefix');
+    expect(pptxUiText('notice')).toBe('t:doc.pptx.notice');
+    expect(pptxUiText('pageHeading', { page: 2 })).toBe('t:doc.pptx.pageHeading');
+    expect(pptxUiText('emptyPage')).toBe('t:doc.pptx.emptyPage');
+    setPdfUiTexts(null);
+    setXlsxUiTexts(null);
+    setPptxUiTexts(null); // 模块级缝用后即清：缺省态不泄漏
     expect(pdfUiText('zoomIn')).toBe('Zoom in');
+    expect(xlsxUiText('emptySheet')).toBe('(empty worksheet)');
+    expect(pptxUiText('notice')).toBe(
+      'Text outline view: slide text only, original layout not reproduced'
+    );
   });
 
   // ⑭ code 视图 + jsonl 卡 UI 文案缝（L1 族③ closure Task 11）：包内英文缺省 +

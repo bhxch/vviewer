@@ -15,9 +15,12 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   FIX_COMMANDS,
+  LIBARCHIVE_DEST,
+  LIBARCHIVE_FILES,
   PACKAGED_THEMES,
   REPO_ROOT,
   assertIcon,
+  collectLibarchiveAssets,
   collectSvgbobWasm,
   listKatexFonts,
   missingSourceError,
@@ -210,6 +213,54 @@ describe('资产采集 · 错误信息形态', () => {
     const err = missingSourceError('某某源', 'pnpm gen:sources');
     expect(err.message).toContain('资产源缺失');
     expect(err.message).toContain('pnpm gen:sources');
+  });
+});
+
+describe('资产采集 · libarchive worker + wasm（Task 9 archive 渲染器）', () => {
+  it('worker-bundle.js 与 libarchive.wasm 复制到 assets/libarchive/', () => {
+    const dist = tmpDir('libarchive');
+    writeFile(path.join(dist, 'worker-bundle.js'), 'worker-source');
+    writeFile(path.join(dist, 'libarchive.wasm'), 'wasm-bytes');
+    const out = tmpDir('libarchive-out');
+    const res = collectLibarchiveAssets(dist, out);
+    expect(res.files.map((f) => f.file)).toEqual([...LIBARCHIVE_FILES]);
+    expect(res.dest).toBe(LIBARCHIVE_DEST);
+    expect(res.bytes).toBeGreaterThan(0);
+    for (const file of LIBARCHIVE_FILES) {
+      const copied = path.join(out, LIBARCHIVE_DEST, file);
+      expect(fs.existsSync(copied), `缺 ${file}`).toBe(true);
+      expect(fs.statSync(copied).size).toBeGreaterThan(0);
+    }
+  });
+
+  it('libarchive.wasm 缺失即 fail-fast（含修复命令）', () => {
+    const dist = tmpDir('libarchive-missing');
+    writeFile(path.join(dist, 'worker-bundle.js'), 'worker-source');
+    const out = tmpDir('libarchive-missing-out');
+    expect(() => collectLibarchiveAssets(dist, out)).toThrow(/资产源缺失/);
+    expect(() => collectLibarchiveAssets(dist, out)).toThrow(
+      new RegExp(escapeRe(FIX_COMMANDS.packages))
+    );
+  });
+
+  it('任一文件为空即 fail-fast（空文件非「无内容」）', () => {
+    const dist = tmpDir('libarchive-empty');
+    writeFile(path.join(dist, 'worker-bundle.js'), 'worker-source');
+    writeFile(path.join(dist, 'libarchive.wasm'), '');
+    expect(() => collectLibarchiveAssets(dist, tmpDir('libarchive-empty-out'))).toThrow(/为空文件/);
+  });
+
+  it('真实仓内 libarchive.js dist：两文件存在且非空', () => {
+    const pkgRoot = resolvePkgDir(
+      'libarchive.js',
+      path.join(REPO_ROOT, 'packages/vviewer-render-archive'),
+      'root'
+    );
+    const dist = path.join(pkgRoot, 'dist');
+    for (const file of LIBARCHIVE_FILES) {
+      expect(fs.statSync(path.join(dist, file)).size).toBeGreaterThan(0);
+    }
+    expect(LIBARCHIVE_FILES).toEqual(['worker-bundle.js', 'libarchive.wasm']);
   });
 });
 
