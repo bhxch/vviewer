@@ -63,6 +63,23 @@ export function loadCapabilities(): string[] {
   }
 }
 
+/**
+ * 高亮远程能力判据（spec 2026-12-24 §5.6）：与 markdown/diagram 的 `compute` 能力
+ * 解耦——新服务端加载语法库即宣告 `compute-highlight`（无需 `--compute`）；旧服务端
+ * 兼容判据为 `compute` 存在且 `computeLanguages` 为非空数组。`--compute` 在新服务端
+ * 不再附带语言表，故空/缺失语言表不构成高亮能力（markdown/diagram 消费方仍直接用
+ * `capabilities.includes('compute')`，不经本判据）。
+ */
+export function hasHighlightComputeCapability(
+  capabilities: string[],
+  computeLanguages: string[]
+): boolean {
+  return (
+    capabilities.includes('compute-highlight') ||
+    (capabilities.includes('compute') && computeLanguages.length > 0)
+  );
+}
+
 /** 写会话能力缓存（connectServer 连接成功时自 health 落盘；非数组丢弃不写）。 */
 export function saveCapabilities(capabilities: unknown): void {
   try {

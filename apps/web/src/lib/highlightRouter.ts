@@ -17,6 +17,7 @@ import {
 } from '@bhxch/vviewer-core';
 import { computeRouter } from './highlightClient';
 import { loadCapabilities, loadComputeLanguages } from './openFlow.svelte';
+import { hasHighlightComputeCapability } from './serverCapsCache';
 import { translate as t } from './i18n/core';
 import { loadSettings } from './stores/settings';
 
@@ -90,16 +91,17 @@ export async function routeLargeFileHighlight(
   if (policy === 'local') return null;
   // 本地文件无服务端 path 语义，远程高亮无从谈起（用户添加的文件/文件夹恒本地）
   if (typeof src.path !== 'string' || src.path === '') return null;
-  // auto 门（BUG-06c 同源，调和 spec §4「auto 判定不看大小」与「>2MB 硬护栏」两段：
-  // server-served 不限大小的放宽以服务端真实可服务为前提）——与 ≤2MB 常规链路
-  //（highlightClient 装配处）的 hasCompute 门 + 宣告门对齐：capabilities 无 compute
-  //（file-only 服务器）或语言未在服务端 computeLanguages 宣告集合内时零请求直落
-  // 本地 hljs 分块；集合为空 = 未知（旧服务端），保持先试远程。显式 remote 是用户
-  // 选择，不做此门控（失败走 catch 分流如实报错）。
+  // auto 门（BUG-06c 同源，spec 2026-12-24 §5.6 能力判据拆分）：高亮远程能力 =
+  // compute-highlight，或旧服务端兼容判据（compute + 非空 computeLanguages）；
+  // 无能力或语言未在服务端 computeLanguages 宣告集合内时零请求直落本地 hljs 分块。
+  // 显式 remote 是用户选择，不做此门控（失败走 catch 分流如实报错）。
+  const computeLanguages = loadComputeLanguages();
   if (
     policy === 'auto' &&
-    !(loadCapabilities().includes('compute') &&
-      remoteLanguageAdvertised(lang, new Set(loadComputeLanguages())))
+    !(
+      hasHighlightComputeCapability(loadCapabilities(), computeLanguages) &&
+      remoteLanguageAdvertised(lang, new Set(computeLanguages))
+    )
   ) {
     return null;
   }

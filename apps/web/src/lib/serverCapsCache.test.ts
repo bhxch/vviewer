@@ -4,6 +4,7 @@
 // 归一。searchEngineCache.test.ts 同款装置（jsdom sessionStorage）。
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  hasHighlightComputeCapability,
   loadCapabilities,
   loadComputeLanguages,
   loadDiagramCapabilities,
@@ -58,6 +59,26 @@ describe('serverCapsCache 能力缓存', () => {
     expect(loadCapabilities()).toEqual([]);
     expect(loadComputeLanguages()).toEqual([]);
     expect(loadDiagramCapabilities()).toEqual([]);
+  });
+});
+
+describe('hasHighlightComputeCapability 高亮远程能力判据（spec §5.6）', () => {
+  it('compute-highlight 存在（无 compute）：true，语言表空亦然', () => {
+    expect(hasHighlightComputeCapability(['file-server', 'compute-highlight'], [])).toBe(true);
+    expect(hasHighlightComputeCapability(['compute-highlight'], ['rust'])).toBe(true);
+  });
+
+  it('旧服务端兼容：compute + 非空 computeLanguages → true', () => {
+    expect(hasHighlightComputeCapability(['file-server', 'compute'], ['rust', 'python'])).toBe(true);
+  });
+
+  it('新服务端仅 --compute：compute 但 computeLanguages 为空/缺失 → false', () => {
+    expect(hasHighlightComputeCapability(['file-server', 'compute'], [])).toBe(false);
+  });
+
+  it('无 compute 且无 compute-highlight → false（语言表非空不构成能力）', () => {
+    expect(hasHighlightComputeCapability([], [])).toBe(false);
+    expect(hasHighlightComputeCapability(['file-server', 'kroki-proxy'], ['rust'])).toBe(false);
   });
 });
 

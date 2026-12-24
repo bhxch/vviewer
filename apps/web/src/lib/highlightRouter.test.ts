@@ -248,9 +248,10 @@ describe('routeLargeFileHighlight（阶段 3+4 契约矩阵）', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('auto + 有 path + compute + 宣告集合为空（旧服务端未知）：保持先试远程（空集语义）', async () => {
+  it('auto + 有 path + compute-highlight（无 compute）+ 语言已宣告：fetch POST 走远程', async () => {
     loadSettingsMock.mockReturnValue({ computePolicy: 'auto' });
-    loadComputeLanguagesMock.mockReturnValue([]);
+    loadCapabilitiesMock.mockReturnValue(['file-server', 'compute-highlight']);
+    loadComputeLanguagesMock.mockReturnValue(['javascript']);
     remoteCallMock.mockReturnValue({ url: 'http://s:8321/api/compute/highlight', headers: {} });
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify(ENCODED), { status: 200 })
@@ -261,6 +262,38 @@ describe('routeLargeFileHighlight（阶段 3+4 契约矩阵）', () => {
       baseLine: 0
     });
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('auto + 有 path + compute-highlight（无 compute）+ 语言未宣告：恒 null，零 fetch（宣告门）', async () => {
+    loadSettingsMock.mockReturnValue({ computePolicy: 'auto' });
+    loadCapabilitiesMock.mockReturnValue(['file-server', 'compute-highlight']);
+    loadComputeLanguagesMock.mockReturnValue(['python']);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(routeLargeFileHighlight(SRC, 'javascript')).resolves.toBeNull();
+    expect(remoteCallMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('auto + 有 path + compute 但宣告集合为空（新服务端仅 --compute）：恒 null，零 fetch（兼容判据要求非空语言表）', async () => {
+    loadSettingsMock.mockReturnValue({ computePolicy: 'auto' });
+    loadComputeLanguagesMock.mockReturnValue([]);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(routeLargeFileHighlight(SRC, 'javascript')).resolves.toBeNull();
+    expect(remoteCallMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('auto + 有 path + 无 compute 且无 compute-highlight：恒 null，零 fetch', async () => {
+    loadSettingsMock.mockReturnValue({ computePolicy: 'auto' });
+    loadCapabilitiesMock.mockReturnValue(['file-server', 'kroki-proxy']);
+    loadComputeLanguagesMock.mockReturnValue(['javascript']);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(routeLargeFileHighlight(SRC, 'javascript')).resolves.toBeNull();
+    expect(remoteCallMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('auto + 有 path + 未连接服务器（remoteCall null）：console.warn + null（回退本地，不抛错）', async () => {

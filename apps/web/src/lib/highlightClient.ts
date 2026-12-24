@@ -30,6 +30,7 @@ import {
 } from './grammarLayers';
 import { resolveGrammarCdnBases } from './cdnProfiles';
 import { loadCapabilities, loadComputeLanguages, loadLastServer } from './openFlow.svelte';
+import { hasHighlightComputeCapability } from './serverCapsCache';
 import { translate as t } from './i18n/core';
 import { loadSettings } from './stores/settings';
 import {
@@ -244,15 +245,31 @@ interface HighlightDebug {
   __vvLastHighlightOk?: boolean;
 }
 
+const computeRouterRemote = {
+  base: () => loadLastServer()?.baseUrl ?? null,
+  token: () => loadLastServer()?.token ?? null
+};
+
+/** 高亮远程能力判据（spec 2026-12-24 §5.6）：compute-highlight，或旧服务端
+ * compute + 非空 computeLanguages；与 markdown/diagram 的 compute 判据解耦。 */
+function hasHighlightCapability(): boolean {
+  return hasHighlightComputeCapability(loadCapabilities(), loadComputeLanguages());
+}
+
 /** 应用侧 compute 路由单例：能力/策略/远程端点实时读取（连接与设置变化即时生效）。
- * M7 起同时供 viewer.ts 的 markdown 后端注入使用（highlight/markdown 共用同一裁决）。 */
+ * M7 起同时供 viewer.ts 的 markdown 后端注入使用（保持 compute 判据不变）。 */
 export const computeRouter: ComputeRouter = createComputeRouter({
   hasCompute: () => loadCapabilities().includes('compute'),
   policy: () => loadSettings().computePolicy,
-  remote: {
-    base: () => loadLastServer()?.baseUrl ?? null,
-    token: () => loadLastServer()?.token ?? null
-  }
+  remote: computeRouterRemote
+});
+
+/** 高亮专用路由：能力判据用 hasHighlightCapability（区别于 computeRouter 的
+ * compute 判据），routeHighlight 走本实例；markdown/diagram 仍走 computeRouter。 */
+const highlightRouter: ComputeRouter = createComputeRouter({
+  hasCompute: hasHighlightCapability,
+  policy: () => loadSettings().computePolicy,
+  remote: computeRouterRemote
 });
 
 /**
@@ -266,7 +283,7 @@ async function remoteHighlight(
   src: ComputeSource,
   lang: string
 ): Promise<HighlightInterval[]> {
-  const call = computeRouter.remoteCall('/api/compute/highlight');
+  const call = highlightRouter.remoteCall('/api/compute/highlight');
   if (!call) throw new Error(t('errors.highlight.noServer'));
   if (!src.path) throw new Error(t('errors.highlight.needsPath'));
   // 挂 tab 级 abort：cancelHighlight（tab 切换）时中止在途请求，不留无主连接
@@ -310,7 +327,8 @@ function withDebug(client: HighlightClient): CodeHighlightClient {
       };
       const src = ctx?.src;
       const policy = loadSettings().computePolicy;
-      // 装配 remoteFn 即"本调用尝试过远程"（policy 非 local，且 BUG-06c：auto 下
+      // 装配 remoteFn 即"本调用尝试过远程"（policy 非 local，且具备高亮远程能力
+      // spec §5.6：compute-highlight 或旧服务端 compute + 非空语言表；auto 下还须
       // 语言在服务端宣告集合内——集合未知（旧服务端）保持先试远程；显式 remote
       // 是用户选择，不做集合门控，失败如实错误卡片不静默降级）。服务端已接线
       // injections（阶段 1），auto 不再豁免注入语言。
@@ -318,6 +336,7 @@ function withDebug(client: HighlightClient): CodeHighlightClient {
       const remoteAttempted =
         !!src &&
         policy !== 'local' &&
+        hasHighlightCapability() &&
         (policy === 'remote' || remoteLanguageAdvertised(lang, new Set(loadComputeLanguages())));
       // runRouted 从不 reject（失败折叠为 ok:false），onFulfilled 内统一回调；
       // 结果身份收敛进 resolveHighlightResult：取消重建 HighlightCanceledError
@@ -343,7 +362,7 @@ function withDebug(client: HighlightClient): CodeHighlightClient {
             throw err;
           });
       };
-      return computeRouter
+      return highlightRouter
         .routeHighlight(
           src ? { ...src, text } : { text },
           lang,
