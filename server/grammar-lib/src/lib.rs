@@ -88,6 +88,47 @@ fn into_c_string(json: String) -> *mut c_char {
     }
 }
 
+/// 从 `catch_unwind` 载荷提取可读 panic 消息（`&str` / `String` 两类常见形态）。
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "non-string panic payload".to_string()
+    }
+}
+
+/// 统一 FFI 边界守卫：闭包（含惰性注册表初始化与序列化）内任何 panic 都在此
+/// 收敛为 `{"error":{"code":"internal","message":...}}` 紧凑 JSON，绝不跨
+/// `extern "C"` 展开导致进程 abort；正常路径序列化为紧凑 JSON。
+fn ffi_response<T, F>(f: F) -> *mut c_char
+where
+    T: Serialize,
+    F: FnOnce() -> Result<T, CoreError>,
+{
+    let json = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match f() {
+        Ok(value) => serde_json::to_string(&value)
+            .unwrap_or_else(|e| error_json(&CoreError::internal(format!("序列化响应失败: {e}")))),
+        Err(err) => error_json(&err),
+    })) {
+        Ok(json) => json,
+        Err(payload) => error_json(&CoreError::internal(format!(
+            "grammar-lib panicked: {}",
+            panic_message(&*payload)
+        ))),
+    };
+    into_c_string(json)
+}
+
+/// 支持语言表 FFI 包装（可注入闭包供单测模拟 Lazy 初始化 panic）。
+fn supported_languages_c<F>(get: F) -> *mut c_char
+where
+    F: FnOnce() -> Vec<&'static str>,
+{
+    ffi_response(|| Ok::<_, CoreError>(get()))
+}
+
 /// 返回 C ABI 版本号（当前 = [`GRAMMAR_ABI_VERSION`] = 1）。
 #[no_mangle]
 pub extern "C" fn vv_grammar_abi_version() -> u32 {
@@ -95,15 +136,11 @@ pub extern "C" fn vv_grammar_abi_version() -> u32 {
 }
 
 /// 返回支持语言名的 JSON 字符串数组（排序）；调用方经 [`vv_grammar_free`] 释放。
+/// 惰性注册表首次初始化/序列化若 panic，经 [`ffi_response`] 收敛为 `internal`
+/// 错误 envelope（不跨 FFI 展开）。
 #[no_mangle]
 pub extern "C" fn vv_grammar_supported_languages() -> *mut c_char {
-    let langs = supported_languages();
-    match serde_json::to_string(&langs) {
-        Ok(json) => into_c_string(json),
-        Err(e) => into_c_string(error_json(&CoreError::internal(format!(
-            "序列化支持语言失败: {e}"
-        )))),
-    }
+    supported_languages_c(supported_languages)
 }
 
 #[derive(Deserialize)]
@@ -139,24 +176,20 @@ fn highlight_from_c(req_json: *const c_char) -> Result<HighlightResponse, CoreEr
 /// 高亮请求入口：`req_json` 为 `{"lang":"...","text":"..."}` 的 C 字符串。
 /// 成功返回紧凑 JSON `{intervals,captures,baseLine}`，失败返回
 /// `{"error":{"code","message"}}`；返回指针经 [`vv_grammar_free`] 释放。
-/// 内部 panic 被捕获并转成 `internal` 错误（不跨 FFI 边界展开）。
+/// 内部 panic 由 [`ffi_response`] 捕获并转成 `internal` 错误（不跨 FFI 边界展开）。
 #[no_mangle]
 pub extern "C" fn vv_grammar_highlight(req_json: *const c_char) -> *mut c_char {
-    let result =
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| highlight_from_c(req_json)));
-    let json = match result {
-        Ok(Ok(resp)) => serde_json::to_string(&resp).unwrap_or_else(|e| {
-            error_json(&CoreError::internal(format!("序列化高亮响应失败: {e}")))
-        }),
-        Ok(Err(err)) => error_json(&err),
-        Err(_) => error_json(&CoreError::internal("highlight panicked")),
-    };
-    into_c_string(json)
+    ffi_response(|| highlight_from_c(req_json))
 }
 
 /// 释放本库返回的字符串（[`vv_grammar_supported_languages`] /
 /// [`vv_grammar_highlight`]）；`ptr` 为 null 时为空操作。指针必须来自本库且
 /// 未被重复释放。
+///
+/// `not_unsafe_ptr_arg_deref` 面向安全 Rust 误传裸指针的 API；本函数是 C ABI
+/// 导出（null 安全 + 入参契约文档化），保持 safe `extern "C"` 签名与其余符号
+/// 一致（C 侧与函数表加载方无差别使用）。
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn vv_grammar_free(ptr: *mut c_char) {
     if !ptr.is_null() {
@@ -259,19 +292,71 @@ mod tests {
         assert_eq!(err["error"]["code"], "bad_request");
         assert!(err["error"]["message"].as_str().unwrap().contains("unsupported language"));
 
-        // 错误 envelope：非法 JSON / 缺字段 / null 指针
-        for bad in ["{not json", r#"{"text":"x"}"#, r#"{"lang":"rust"}"#] {
+        // 错误 envelope：非法 JSON / 缺字段 / 类型错 / 空 lang
+        for bad in [
+            "{not json",
+            r#"{"text":"x"}"#,
+            r#"{"lang":"rust"}"#,
+            r#"{"lang":"rust","text":null}"#,
+            r#"{"lang":123,"text":"x"}"#,
+            r#"{"lang":"","text":"x"}"#,
+        ] {
             let req = CString::new(bad).unwrap();
             let err: Value =
                 serde_json::from_str(&ffi_string(vv_grammar_highlight(req.as_ptr()))).unwrap();
             assert_eq!(err["error"]["code"], "bad_request", "输入: {bad}");
             assert!(err["error"]["message"].as_str().is_some());
         }
+        // 非 UTF-8 C 字符串：bad_request（不 panic）
+        let invalid_utf8 = CString::new(vec![0xffu8, 0xfe]).unwrap();
+        let err: Value =
+            serde_json::from_str(&ffi_string(vv_grammar_highlight(invalid_utf8.as_ptr()))).unwrap();
+        assert_eq!(err["error"]["code"], "bad_request");
+        assert!(err["error"]["message"].as_str().unwrap().contains("UTF-8"));
+        // null 指针：bad_request（不 panic）
         let err: Value =
             serde_json::from_str(&ffi_string(vv_grammar_highlight(std::ptr::null()))).unwrap();
         assert_eq!(err["error"]["code"], "bad_request");
 
         // null free 安全
         vv_grammar_free(std::ptr::null_mut());
+    }
+
+    /// vv_grammar_supported_languages 的 panic 守卫：惰性注册表初始化若意外
+    /// panic，不得跨 extern "C" 展开或毒化调用方，须收敛为 `internal` 错误
+    /// envelope；`&str` 与 `String` 两种 panic 载荷均保留消息。
+    #[test]
+    fn supported_languages_ffi_panic_is_contained() {
+        let ptr = supported_languages_c(|| -> Vec<&'static str> {
+            panic!("simulated lazy init failure")
+        });
+        let value: Value = serde_json::from_str(&ffi_string(ptr)).expect("panic 守卫应返回 JSON");
+        assert_eq!(value["error"]["code"], "internal");
+        assert!(
+            value["error"]["message"]
+                .as_str()
+                .expect("message")
+                .contains("simulated lazy init failure"),
+            "panic 消息应保留: {value}"
+        );
+
+        let ptr = supported_languages_c(|| -> Vec<&'static str> {
+            panic!("{}", String::from("owned panic payload"))
+        });
+        let value: Value =
+            serde_json::from_str(&ffi_string(ptr)).expect("panic 守卫应返回 JSON");
+        assert_eq!(value["error"]["code"], "internal");
+        assert!(
+            value["error"]["message"]
+                .as_str()
+                .expect("message")
+                .contains("owned panic payload"),
+            "String 载荷消息应保留: {value}"
+        );
+
+        // 正常路径不受守卫影响：符号返回 JSON 数组
+        let langs: Value =
+            serde_json::from_str(&ffi_string(vv_grammar_supported_languages())).expect("JSON 数组");
+        assert!(langs.as_array().expect("数组").iter().any(|v| v == "rust"));
     }
 }

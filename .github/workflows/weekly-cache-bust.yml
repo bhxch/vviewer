@@ -169,6 +169,11 @@ jobs:
           languages: all
           fetch-only: 'true'
           cache-bust: ${{ steps.bust.outputs.value }}
+      # grammar-lib build.rs 读 server/grammars-core-manifest.json（gen-licenses 产出，
+      # 出库不入库）：cache-bust 冷路径同上；须在 server/grammars-manifest.json
+      # （gen-sources 产出，全量源树在手）后、cargo test 前再生，否则编译即 panic。
+      - name: core manifest 再生（grammar-lib build.rs 输入；出库不入库）
+        run: node tools/grammar-builder/gen-licenses.mjs
       # Rust 工具链与 cargo 缓存（照 grammar.yml:107-110）：**必须先装工具链**，
       # 否则 runner 上 cargo 不可用 → 门禁步直接失败。
       - uses: dtolnay/rust-toolchain@stable

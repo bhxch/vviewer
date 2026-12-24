@@ -243,6 +243,12 @@ jobs:
         with:
           languages: javascript,typescript,bash,html,css,json,python,rust,java,go,c,cpp,tsx,yaml,toml
           fetch-only: 'true'
+      # grammar-lib build.rs 读 gen-licenses 产出的 server/grammars-core-manifest.json
+      # （出库不入库）：干净 checkout 缺该文件即编译 panic（--workspace 会编 grammar-lib）。
+      # 须在 setup-grammars 落盘 server/grammars-manifest.json（gen-sources 产出）后、
+      # cargo clippy/test 前再生；partial 源树缺许可文件按 canonical 回退（与 web job 同款）。
+      - name: core manifest 再生（grammar-lib build.rs 输入；出库不入库）
+        run: node tools/grammar-builder/gen-licenses.mjs
       # --workspace：server/ 为 workspace 根（vviewer + vviewer-storage），
       # 单包默认不含成员 crate 测试
       # clippy 门禁（台账 3-19）：基线清零后 -D warnings 防回升（先于 test 失败即停）

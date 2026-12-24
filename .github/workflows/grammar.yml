@@ -104,6 +104,12 @@ jobs:
         with:
           languages: all
           fetch-only: 'true'
+      # grammar-lib build.rs 读 server/grammars-core-manifest.json（gen-licenses 产出，
+      # 出库不入库）：干净 checkout 缺该文件即 panic（--workspace 含 grammar-lib）。
+      # server/grammars-manifest.json 已由 setup-grammars 的 gen-sources 产出、全量源树
+      # 在手，此处再生 core manifest 须在 cargo test 前。
+      - name: core manifest 再生（grammar-lib build.rs 输入；出库不入库）
+        run: node tools/grammar-builder/gen-licenses.mjs
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

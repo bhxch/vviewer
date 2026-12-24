@@ -20,8 +20,12 @@ use tree_sitter_language::LanguageFn;
 
 /// 诊断输出：crate 无 tracing 依赖（spec §5.6 依赖面最小化），初始化降级
 /// 告警走 stderr（每进程仅一次，由 Lazy 初始化触发）。
+/// 用 `let _ = writeln!` 而非 `eprintln!`：后者在 stderr 写入失败（如 fd 关闭）
+/// 时会 panic，而本函数在 `Lazy` 初始化内被调用——panic 会毒化注册表并跨 FFI
+/// 边界放大故障；写入失败静默忽略。
 fn warn(msg: &str) {
-    eprintln!("[vviewer-grammar-lib] {msg}");
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "[vviewer-grammar-lib] {msg}");
 }
 
 /// 语法 + 查询三件套（injections/locals 已接线）。
