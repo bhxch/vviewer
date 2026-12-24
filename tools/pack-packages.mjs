@@ -5,7 +5,10 @@
 //   非 emit 资产复制：按 PACKAGES 常量逐包 copies（tsc 只 emit js/d.ts，不拷贝
 //     markdown-engine 的 declare module 垫片 d.ts、highlight 的 assets/ 整目录（含
 //     LICENSE-README.md）、render-diagram 的 svgbob gen 产物 js+wasm——需先
-//     pnpm gen:svgbob-wasm）；另复制包 README.md 与仓库根 LICENSE（npm 页与许可随包）。
+//     pnpm gen:svgbob-wasm）；另复制包 README.md 与仓库根 LICENSE（npm 页与许可随包）、
+//     THIRD_PARTY_NOTICES.md（缺失即 fail-fast）以及仓库生成的 LICENSES/ 整树（若存在——
+//     由 license-bundle 采集/生成物，干净 worktree 可缺席；highlight 的 assets/ 整目录
+//     复制另自动携带 MPL-2.0.txt 与 LICENSE-README.md）。
 //   dist/package.json：name=源包名（统一 @bhxch/vviewer- 前缀，内部名=发布名）、version=VV_NPM_PACKAGE_VERSION
 //     （tag v1.2.3 归一为 1.2.3，与 publish-npm 同法）、private:false、type:module、
 //     main/types/exports 由源 exports 改写指 dist 实际层级——emitRoot='.' 的五包
@@ -49,8 +52,9 @@ const repoRoot = path.resolve(here, '..');
  * 发布包清单（单一来源）。dir=workspace 包目录（npm 名后缀必须与之一致，脚本断言）；
  * emitRoot=dist 内 js/d.ts 根（默认 '.'；highlight 因 JSON 引用出 src，emit rootDir=包根）；
  * copies=非 emit 资产复制（from 相对包根，to 相对 dist；expect 为复制前存在性断言）。
+ * @type {{ dir: string; emitRoot?: string; copies?: { from: string; to: string; expect?: string[] }[] }[]}
  */
-const PACKAGES = [
+export const PACKAGES = [
   { dir: 'vviewer-detect' },
   { dir: 'vviewer-sanitize' },
   { dir: 'vviewer-markdown-engine', copies: [{ from: 'src/types', to: 'types' }] },
@@ -101,10 +105,10 @@ function walkFiles(dir) {
 }
 
 /** 仓库根 package.json 的 repository 字段（string 或 {url} 形态归一为对象；缺失返回 null） */
-function readRepository() {
+function readRepository(root = repoRoot) {
   let pkg;
   try {
-    pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+    pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   } catch {
     return null;
   }
@@ -340,8 +344,12 @@ function filesFieldOf(distRoot) {
     .sort();
 }
 
-function packOne({ dir, emitRoot = '.', copies = [] }, { scope, version }) {
-  const srcRoot = path.join(repoRoot, 'packages', dir);
+/**
+ * @param {{ dir: string, emitRoot?: string, copies?: { from: string, to: string, expect?: string[] }[] }} pkg
+ * @param {{ scope: string, version: string, root?: string }} opts
+ */
+export function packOne({ dir, emitRoot = '.', copies = [] }, { scope, version, root = repoRoot }) {
+  const srcRoot = path.join(root, 'packages', dir);
   const distRoot = path.join(srcRoot, 'dist');
   const srcPkg = JSON.parse(fs.readFileSync(path.join(srcRoot, 'package.json'), 'utf8'));
   if (!srcPkg.name.startsWith('@') || !srcPkg.name.includes('/')) fail(`${dir}: 源包名须为 @scope/name 形态: ${srcPkg.name}`);
@@ -378,8 +386,22 @@ function packOne({ dir, emitRoot = '.', copies = [] }, { scope, version }) {
   }
   // README（npm 页）与仓库根 LICENSE（Apache-2.0 许可随包）——存在才复制
   if (fs.existsSync(path.join(srcRoot, 'README.md'))) fs.copyFileSync(path.join(srcRoot, 'README.md'), path.join(distRoot, 'README.md'));
-  const rootLicense = path.join(repoRoot, 'LICENSE');
+  const rootLicense = path.join(root, 'LICENSE');
   if (fs.existsSync(rootLicense)) fs.copyFileSync(rootLicense, path.join(distRoot, 'LICENSE'));
+  // 第三方许可文本随源码包分发：THIRD_PARTY_NOTICES.md 为 tracked 必需文件（缺失即 fail-fast，
+  // 不产出缺通知的残包）；LICENSES/ 为仓库生成目录（license-bundle 采集产物，干净 worktree
+  // 可缺席），存在才整树复制（点文件不入包，同 copies 口径）。
+  const rootNotices = path.join(root, 'THIRD_PARTY_NOTICES.md');
+  if (!fs.existsSync(rootNotices)) fail(`${dir}: 仓库根 THIRD_PARTY_NOTICES.md 缺失`);
+  fs.copyFileSync(rootNotices, path.join(distRoot, 'THIRD_PARTY_NOTICES.md'));
+  const rootLicenses = path.join(root, 'LICENSES');
+  if (fs.existsSync(rootLicenses)) {
+    if (!fs.statSync(rootLicenses).isDirectory()) fail(`${dir}: 仓库根 LICENSES 非目录`);
+    fs.cpSync(rootLicenses, path.join(distRoot, 'LICENSES'), {
+      recursive: true,
+      filter: (src) => !path.basename(src).startsWith('.'),
+    });
+  }
 
   // 垫片指令回注：tsc d.ts emit 丢弃 /// <reference path（实测），按 dist 相对路径
   // 重写后回注 dist/index.d.ts 顶部（消费方 program 的唯一收进通道）
@@ -412,7 +434,7 @@ function packOne({ dir, emitRoot = '.', copies = [] }, { scope, version }) {
   const dotEntry = exportsMap['.'];
   const mainPath = typeof dotEntry === 'string' ? dotEntry : dotEntry.default;
   const typesPath = typeof dotEntry === 'string' ? undefined : dotEntry.types;
-  const repository = readRepository();
+  const repository = readRepository(root);
   const pkg = {
     name: npmName,
     version,
