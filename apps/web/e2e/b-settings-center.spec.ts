@@ -624,7 +624,7 @@ test.describe('b-settings-center 统一设置中心', () => {
       '已授予持久化存储：字体/主题/会话快照/离线缓存不再被磁盘压力驱逐'
     );
 
-    // ③ 许可 / 第三方致谢外链：href 精确 + 新标签 + rel 含 noreferrer
+    // ③ 许可 / 第三方致谢：指向站点本地 /licenses/（base 感知；Task 15），新标签 + rel 含 noreferrer
     const licenseRow = page.locator('.vv-about-row', {
       has: page.locator('.vv-about-key', { hasText: /^许可$/ })
     });
@@ -632,19 +632,20 @@ test.describe('b-settings-center 统一设置中心', () => {
       has: page.locator('.vv-about-key', { hasText: /^第三方致谢$/ })
     });
     const licenseLink = licenseRow.locator('a');
-    await expect(licenseLink).toHaveAttribute(
-      'href',
-      'https://github.com/bhxch/vviewer/blob/main/LICENSE'
-    );
+    await expect(licenseLink).toHaveAttribute('href', '/licenses/LICENSE');
     await expect(licenseLink).toHaveAttribute('target', '_blank');
     await expect(licenseLink).toHaveAttribute('rel', /noreferrer/);
     const noticesLink = noticesRow.locator('a');
-    await expect(noticesLink).toHaveAttribute(
-      'href',
-      'https://github.com/bhxch/vviewer/blob/main/THIRD_PARTY_NOTICES.md'
-    );
+    await expect(noticesLink).toHaveAttribute('href', '/licenses/THIRD_PARTY_NOTICES.md');
     await expect(noticesLink).toHaveAttribute('target', '_blank');
     await expect(noticesLink).toHaveAttribute('rel', /noreferrer/);
+    // 本地许可可访问且内容非空（构建产物 licenses/ 静态可读）
+    const licenseRes = await page.request.get('/licenses/LICENSE');
+    expect(licenseRes.status()).toBe(200);
+    expect(await licenseRes.text()).toContain('Apache License');
+    const noticesRes = await page.request.get('/licenses/THIRD_PARTY_NOTICES.md');
+    expect(noticesRes.status()).toBe(200);
+    expect((await noticesRes.text()).trim().length).toBeGreaterThan(0);
 
     // ④ 关于 ↔ 存储互链：linklike 按钮跳 storage 组（左导航 active data-gid + 存储节内容可见）
     await page.getByRole('button', { name: '存储与数据 →', exact: true }).click();

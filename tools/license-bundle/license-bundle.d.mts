@@ -1,0 +1,55 @@
+// license-bundle.d.mts — tools/license-bundle/license-bundle.mjs 的 TS 声明。
+// apps/web/vite.variantAssets.mjs 在 checkJs 下 import 本工具（构建期生成 licenses/js/）；
+// 声明文件隔离 .mjs 实现体（tools 自身 checkJs 关闭，apps/web 继承 $app/tsconfig checkJs
+// 开启，若无声明会把整个工具实现体拉进严格检查产生大量无关报错）。
+export interface LicenseEntry {
+  name: string;
+  license: string;
+  declaredLicense: string;
+  licenseSource: 'file' | 'canonical' | 'missing';
+  fallbackReason: 'license-file-missing' | null;
+  files: string[];
+  canonicalFiles: string[];
+}
+
+export interface RustLicenseEntry {
+  name: string;
+  version: string;
+  license: string;
+  declaredLicense: string;
+  licenseSource: 'file' | 'canonical' | 'missing';
+  fallbackReason: 'license-file-missing' | null;
+  files: string[];
+  canonicalFiles: string[];
+}
+
+export interface LicenseBundleSummary {
+  js: number;
+  rust: number;
+  fallbacks: Array<{ kind: 'js' | 'rust'; name: string; declaredLicense: string }>;
+}
+
+export declare const ALLOWED_RUNTIME_LICENSES: readonly string[];
+
+export declare function isAllowedRuntimeLicense(license: string | null | undefined): boolean;
+
+export declare function collectJsLicenseEntries(options: {
+  lockPath: string;
+  repoRoot: string;
+  canonicalLicensesDir?: string;
+}): LicenseEntry[];
+
+export declare function collectRustLicenseEntries(options: {
+  metadataPath: string;
+  canonicalLicensesDir?: string;
+}): RustLicenseEntry[];
+
+export declare function writeLicenseBundle(options: {
+  outDir: string;
+  js?: unknown[];
+  rust?: unknown[];
+  extras?: string | string[];
+  canonicalLicensesDir?: string;
+}): LicenseBundleSummary;
+
+export declare function main(argv?: string[]): LicenseBundleSummary | null;

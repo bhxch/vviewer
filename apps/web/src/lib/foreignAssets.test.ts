@@ -42,13 +42,50 @@ describe('resolveForeignAssetBase（三层链：env → 同源预留槽 → 缺�
     expect(resolveForeignAssetBase('   ')).toBe(FOREIGN_ASSETS_CDN_DEFAULT);
   });
 
-  it('链形态三槽齐备：env/同源（预留空位，plan 4）/cdn——同源槽缺省空串不参与解析', () => {
+  it('链形态三槽齐备：env/同源/cdn——默认未注入同源时同源槽空串不参与解析', () => {
     const chain = foreignAssetBaseChain('https://a.test/x/');
     expect(chain.env).toBe('https://a.test/x/');
-    expect(chain.sameOrigin).toBe(''); // 预留槽：plan 4 接线前恒空
+    expect(chain.sameOrigin).toBe(''); // 同源层仅构建期注入同源路径时启用（见下方同源接线组）
     expect(chain.cdn).toBe(FOREIGN_ASSETS_CDN_DEFAULT);
     const chainDefault = foreignAssetBaseChain('');
     expect(chainDefault.env).toBe('');
+    expect(chainDefault.sameOrigin).toBe('');
+  });
+
+  it('同源层接线（Task 15）：VV_FOREIGN_ASSETS 为同源路径时进 sameOrigin 槽并由其胜出', () => {
+    expect(foreignAssetBaseChain('/foreign-assets/')).toEqual({
+      env: '',
+      sameOrigin: '/foreign-assets/',
+      cdn: FOREIGN_ASSETS_CDN_DEFAULT
+    });
+    expect(resolveForeignAssetBase('/foreign-assets/')).toBe('/foreign-assets/');
+    // 同源层优先于运行时 custom 覆写（链序：env → sameOrigin → runtime → cdn）
+    expect(resolveForeignAssetBase('/foreign-assets/', 'https://custom.example/fv/')).toBe(
+      '/foreign-assets/'
+    );
+    // 子路径托管（VV_BASE_PATH）前缀保留
+    expect(resolveForeignAssetBase('/vviewer/foreign-assets/')).toBe('/vviewer/foreign-assets/');
+    expect(foreignAssetBaseChain('/vviewer/foreign-assets/')).toEqual({
+      env: '',
+      sameOrigin: '/vviewer/foreign-assets/',
+      cdn: FOREIGN_ASSETS_CDN_DEFAULT
+    });
+    // 相对同源形态（无 scheme/非协议相对）同样归一进同源槽
+    const rel = foreignAssetBaseChain('foreign-assets');
+    expect(rel.env).toBe('');
+    expect(rel.sameOrigin).toBe('foreign-assets/');
+    // 跨域 http(s) 与协议相对 // 仍走 env 显式层
+    expect(foreignAssetBaseChain('https://a.test/x/').env).toBe('https://a.test/x/');
+    expect(foreignAssetBaseChain('//cdn.example/x/').env).toBe('//cdn.example/x/');
+  });
+
+  it('package base 派生：同源合并树同 base（全部包不替换）', () => {
+    for (const pkg of FOREIGN_ASSET_PACKAGES) {
+      expect(resolveForeignAssetPackageBase(pkg, '/foreign-assets/'), pkg).toBe('/foreign-assets/');
+      expect(resolveForeignAssetPackageBase(pkg, '/vviewer/foreign-assets/'), pkg).toBe(
+        '/vviewer/foreign-assets/'
+      );
+    }
   });
 });
 
@@ -155,6 +192,17 @@ describe('SW 注册面源码锚（vite.config runtimeCaching + BUG-60 清理 + c
   it('vite.config define 注入 VV_FOREIGN_ASSETS（VV_GRAMMAR_CDN 同款先例）', () => {
     const src = readSource('vite.config.ts');
     expect(src).toContain("'import.meta.env.VV_FOREIGN_ASSETS'");
+  });
+
+  it('vite.config：offline 变体同源 foreign-assets 合并树 CacheFirst 路由 + 变体注入（Task 15）', () => {
+    const src = readSource('vite.config.ts');
+    expect(src).toContain('/\\/foreign-assets\\//');
+    const foreignRuleAt = src.indexOf('/\\/foreign-assets\\//');
+    const cdnEnginesAt = src.indexOf('urlPattern: CDN_ENGINES_PATTERN');
+    expect(foreignRuleAt).toBeGreaterThan(-1);
+    expect(foreignRuleAt, '同源 foreign-assets 规则须先于 vv-cdn-engines 通配').toBeLessThan(cdnEnginesAt);
+    expect(src).toContain('VV_WEB_VARIANT');
+    expect(src).toContain('foreign-assets/');
   });
 });
 

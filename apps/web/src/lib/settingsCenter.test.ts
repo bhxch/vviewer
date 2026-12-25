@@ -486,6 +486,13 @@ describe('Task 4 新节组件契约', () => {
     expect(src).toMatch(/persistedState|info\.persisted/);
     expect(src).toMatch(/requestPersistent\(\)/);
     expect(src).toContain('THIRD_PARTY_NOTICES.md');
+    // 许可/致谢链接指向站点本地 /licenses/（base 感知；构建产物根下 licenses/ 由 vite 生成）
+    expect(src).toMatch(/import \{ resolve \} from '\$app\/paths'/);
+    expect(src).toMatch(/const baseUrl = resolve\('\/'\)/);
+    expect(src).toContain('licenses/LICENSE');
+    expect(src).toContain('licenses/THIRD_PARTY_NOTICES.md');
+    expect(src).not.toContain('https://github.com/bhxch/vviewer/blob/main/LICENSE');
+    expect(src).not.toContain('https://github.com/bhxch/vviewer/blob/main/THIRD_PARTY_NOTICES.md');
     expect(src).toMatch(/navTo\('storage'\)/);
     // usageDetails 细分行存在性由数据驱动（details 非 null 渲染）
     expect(src).toMatch(/detailEntries/);

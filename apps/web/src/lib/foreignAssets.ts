@@ -16,9 +16,9 @@
  * ^/~ 范围前缀，升级=代码依赖与 CDN 同步的显式单独 commit）。 */
 export const FOREIGN_ASSETS_CDN_DEFAULT = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.4.2/viewer/';
 
-/** 同源预留槽（plan 4）：自托管 asset-installer 合并树根挂于此前缀。空串 = 未
- * 启用——链解析跳过该层，接线时改为指向合并树根的 base 即三层齐备。 */
-export const FOREIGN_ASSETS_SAME_ORIGIN_PREFIX = '';
+/** 同源层规范前缀（offline 构建经 VV_FOREIGN_ASSETS 注入；子路径托管加 VV_BASE_PATH
+ * 前缀如 `/vviewer/foreign-assets/`）。空串 = 未启用——默认 dev/e2e 链解析跳过该层。 */
+export const FOREIGN_ASSETS_SAME_ORIGIN_PREFIX = '/foreign-assets/';
 
 /** foreign 资产包清单（assets-standard + 第一波实测需资产的五个独立包 + 第二波四个：
  * data/design/typst/drawing——计划 4 Task 2 探针实测，core assets 清单 defaultPath 均
@@ -62,17 +62,32 @@ function normalizeBaseDir(value: string): string {
   return v.endsWith('/') ? v : `${v}/`;
 }
 
+/**
+ * 同源路径判定：无 scheme 且非协议相对（`//host/...` 跨源）——如 `/foreign-assets/`、
+ * `/vviewer/foreign-assets/`、`foreign-assets/`、`./assets/`。跨域 http(s) 与 `//` 属
+ * env 显式层（跨源镜像语义），不入同源槽。
+ */
+function isSameOriginBase(value: string): boolean {
+  return value !== '' && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value);
+}
+
 function readForeignAssetsEnv(): string {
   // vite define 注入面；vitest/node 下 import.meta.env 可能缺省——防御性可选链
   const env = (import.meta as { env?: { VV_FOREIGN_ASSETS?: string } }).env;
   return env?.VV_FOREIGN_ASSETS ?? '';
 }
 
-/** 组装三层链（env 未传时读构建期注入值）。 */
+/**
+ * 组装三层链（env 未传时读构建期注入值）。Task 15 接线同源槽：当 VV_FOREIGN_ASSETS
+ * 是同源路径（offline 构建缺省 `${VV_BASE_PATH}/foreign-assets/`）时归入 sameOrigin
+ * 层，env 显式槽留空；跨域 env 值仍归 env 层。默认 dev/e2e 未注入时两层均空。
+ */
 export function foreignAssetBaseChain(env?: string): ForeignAssetBaseChain {
+  const resolved = normalizeBaseDir(env ?? readForeignAssetsEnv());
+  const sameOrigin = isSameOriginBase(resolved) ? resolved : '';
   return {
-    env: normalizeBaseDir(env ?? readForeignAssetsEnv()),
-    sameOrigin: FOREIGN_ASSETS_SAME_ORIGIN_PREFIX,
+    env: sameOrigin === '' ? resolved : '',
+    sameOrigin,
     cdn: FOREIGN_ASSETS_CDN_DEFAULT
   };
 }

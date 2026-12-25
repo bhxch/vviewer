@@ -7,6 +7,7 @@
   // 注入，不可得则不渲染）。只读健康视图——操作面在「存储与数据」节，互链跳转；
   // 两节共享 storageHealth 用量计算模块（spec §2.1/§2.2 关系）。
   import { onMount } from 'svelte';
+  import { resolve } from '$app/paths';
   import { appVersion, buildCommit, buildTag } from '../buildInfo';
   import { loadServerHealth } from '../serverHealthCache';
   import {
@@ -27,10 +28,14 @@
 
   // 外链均写完整字面量：svelte/no-navigation-without-resolve 靠字面量识别绝对 URL，
   // 不解析模板串里的标识符——`${REPO_URL}/...` 会被当成内部链接要求 resolve()；
-  // 构建块三链接同法：字面量前缀整段写死在模板串里，运行时值只插在路径段内
+  // 构建块三链接同法：字面量前缀整段写死在模板串里，运行时值只插在路径段内。
+  // 许可/致谢链接（Task 15）：指向站点本地 licenses/（vite 构建期生成并随产物部署），
+  // 由 $app/paths 的 resolve('/') 取 base 前缀（base='' → '/'，子路径托管 → '/<base>/'）；
+  // 本地静态文件链接带 rel="external" 告知 SvelteKit 路由不拦截（target="_blank" 新标签）。
   const REPO_URL = 'https://github.com/bhxch/vviewer';
-  const LICENSE_URL = 'https://github.com/bhxch/vviewer/blob/main/LICENSE';
-  const NOTICES_URL = 'https://github.com/bhxch/vviewer/blob/main/THIRD_PARTY_NOTICES.md';
+  const baseUrl = resolve('/');
+  const LICENSE_URL = `${baseUrl}licenses/LICENSE`;
+  const NOTICES_URL = `${baseUrl}licenses/THIRD_PARTY_NOTICES.md`;
 
   const frontendVersion = appVersion(); // 构建期定型；vitest 降级 null →「开发构建」
   const buildCommitValue = buildCommit(); // 构建期定型；不可得 → null（不渲染构建块）
@@ -119,11 +124,11 @@
   </div>
   <div class="vv-about-row">
     <span class="vv-about-key">{t('settings.about.licenseKey')}</span>
-    <a href={LICENSE_URL} target="_blank" rel="noreferrer">Apache-2.0</a>
+    <a href={LICENSE_URL} target="_blank" rel="external noreferrer">Apache-2.0</a>
   </div>
   <div class="vv-about-row">
     <span class="vv-about-key">{t('settings.about.noticesKey')}</span>
-    <a href={NOTICES_URL} target="_blank" rel="noreferrer">THIRD_PARTY_NOTICES.md</a>
+    <a href={NOTICES_URL} target="_blank" rel="external noreferrer">THIRD_PARTY_NOTICES.md</a>
   </div>
 
   <div class="vv-settings-label">{t('settings.about.usageLabel')}</div>

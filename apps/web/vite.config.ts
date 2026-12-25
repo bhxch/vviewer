@@ -8,6 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { cssPresetFontPackExclusions } from './src/lib/fontPresets.ts';
 import { resolveBuildIdentity } from './vite.gitInfo.ts';
+import {
+  assembleVariantBuildAssets,
+  parseWebVariant,
+  prepareVariantStaticAssets,
+  variantStaticDirName
+} from './vite.variantAssets.mjs';
 
 // 子路径托管（GitHub Pages 项目站点 /<repo>/ 等）：VV_BASE_PATH 注入（如 /vviewer）。
 // 默认空 = 根路径，本地 dev/e2e/自建服务器部署行为不变。同名值供下方 sveltekit()
@@ -18,8 +24,25 @@ const base = process.env.VV_BASE_PATH ?? '';
 //（吞掉漏写/重复的前导斜杠），与下方 PWA manifest 同源取 kitBase。
 const kitBase: '' | `/${string}` = base === '' ? '' : `/${base.replace(/^\/+/, '')}`;
 
+// 发布变体（Task 15）：VV_WEB_VARIANT=online|offline 仅 release 构建注入；未设保持
+// 既有 dev/e2e 行为（static 原样 + lite grammars + CDN 层）。变体构建改用变体专属
+// static 目录（.svelte-kit-variant-static-*，已被 .gitignore 覆盖），避免 online 构建
+// 误带 static/grammars/queries、offline 构建需过滤 core 集——绝不触碰主 static/。
+const WEB_VARIANT = parseWebVariant(process.env.VV_WEB_VARIANT);
+const WEB_VARIANT_ACTIVE = WEB_VARIANT !== '';
+const STATIC_SRC_ABS = fileURLToPath(new URL('./static', import.meta.url));
+const VARIANT_STATIC_REL = WEB_VARIANT_ACTIVE ? variantStaticDirName(WEB_VARIANT) : '';
+const STATIC_OUT_ABS = WEB_VARIANT_ACTIVE
+  ? fileURLToPath(new URL(`./${VARIANT_STATIC_REL}`, import.meta.url))
+  : STATIC_SRC_ABS;
+// 变体静态目录的清空/组装由 webVariantStaticAssets 插件在 config 钩子（order: 'pre'，
+// 先于 sveltekit() 的 create_manifest_data）完成，且经 globalThis 单进程去重——Vite 8
+// 多环境构建会多次求值 vite.config.ts，模块顶层副作用会在构建中途清空目录（实测）。
+// 默认变体（未设 VV_WEB_VARIANT）仅在 buildStart/configureServer 生成 licenses/。
+const REPO_ROOT_ABS = fileURLToPath(new URL('../..', import.meta.url));
+
 const QUERIES_SRC = fileURLToPath(new URL('../../packages/vviewer-highlight/assets/queries', import.meta.url));
-const QUERIES_DEST = fileURLToPath(new URL('./static/queries', import.meta.url));
+const QUERIES_DEST = join(STATIC_OUT_ABS, 'queries');
 
 // 构建修订号（final review A4）：package.json version + 启动分钟级时间戳（36 进制截断），
 // 构建期确定、每次构建刷新。workbox runtimeCaching 的 cacheName 是静态字符串，
@@ -68,10 +91,21 @@ const { commit: BUILD_COMMIT, tag: BUILD_TAG } = resolveBuildIdentity(
 // generateSW 阶段由本配置生成，读 process.env 即构建期值，无需运行时常量）。语义
 // 与 foreignAssets.ts normalizeBaseDir 对齐（trim + 尾斜杠收口，空 = 未启用）：
 // 跨域 http(s) 前缀生成与缺省 CDN 同款 CacheFirst 镜像路由（双路由：env 为空仅
-// 默认）；同源路径形态不经此——同源由 /file-viewer-assets/ 预留槽路由承接。
+// 默认）；同源路径形态走下方 /foreign-assets/ 同源路由（Task 15：offline 变体缺省
+// 注入 `${kitBase}/foreign-assets/`，由 foreignAssets.ts 同源层优先消费）。
 const FOREIGN_ASSETS_ENV_BASE = (() => {
   const v = (process.env.VV_FOREIGN_ASSETS ?? '').trim();
-  return v === '' ? '' : v.endsWith('/') ? v : `${v}/`;
+  if (v !== '') return v.endsWith('/') ? v : `${v}/`;
+  return WEB_VARIANT === 'offline' ? `${kitBase}/foreign-assets/` : '';
+})();
+
+// 离线图表引擎本地 base（Task 15）：offline 变体缺省注入 `${kitBase}/engines/`；
+// 显式 VV_OFFLINE_ENGINES 可覆写（'0'/'false' 显式禁用）；空 = 在线 CDN 既有行为
+// （diagramOptions.offlineEngines 缺省，cdnEngines 走 jsdelivr 直链）。
+const OFFLINE_ENGINES_BUILD_BASE = (() => {
+  const explicit = (process.env.VV_OFFLINE_ENGINES ?? '').trim();
+  if (explicit !== '') return explicit === '0' || explicit === 'false' ? '' : explicit;
+  return WEB_VARIANT === 'offline' ? `${kitBase}/engines/` : '';
 })();
 const FOREIGN_ASSETS_ENV_MIRROR =
   FOREIGN_ASSETS_ENV_BASE !== '' && /^https?:\/\//.test(FOREIGN_ASSETS_ENV_BASE)
@@ -195,6 +229,9 @@ const GRAMMAR_CDN_RUNTIME_CACHING: NonNullable<
  */
 function copyTsQueries(): Plugin {
   const copy = (): void => {
+    // 变体构建：online 不落 queries；offline 由 webVariantStaticAssets 按 grammar-policy
+    // 过滤 core 查询目录后写入变体静态目录（见 vite.variantAssets.mjs）。
+    if (WEB_VARIANT_ACTIVE) return;
     if (!existsSync(QUERIES_SRC)) {
       throw new Error(
         `[web] tree-sitter 查询资产缺失：${QUERIES_SRC}\n` +
@@ -274,7 +311,7 @@ function assertGeneratedExtensionsInPlace(): Plugin {
 // 引入哈希资产路径耦合；改为与 ts-queries 相同的静态拷贝模式——dev/build 启动时
 // 拷到 static/libarchive/（不入库），viewer.ts 以 BASE_URL 注入 workerUrl。
 const LIBARCHIVE_FILES = ['worker-bundle.js', 'libarchive.wasm'] as const;
-const LIBARCHIVE_DEST = fileURLToPath(new URL('./static/libarchive', import.meta.url));
+const LIBARCHIVE_DEST = join(STATIC_OUT_ABS, 'libarchive');
 
 
 function copyLibarchiveAssets(): Plugin {
@@ -302,7 +339,7 @@ function copyLibarchiveAssets(): Plugin {
 // 非当前 REV 命名的 vv-* 缓存。修订号必须烘焙而非运行时探测：SW 内 fetch 自身
 // scriptURL 拿到的是浏览器 script cache 的旧文本（实测），自描述方案不成立；
 // 换版部署所有产物文件同步更新，脚本随部署携带新 REV 即一次清理到位。
-const SW_CLEANUP_DEST = fileURLToPath(new URL('./static/vv-sw-cleanup.js', import.meta.url));
+const SW_CLEANUP_DEST = join(STATIC_OUT_ABS, 'vv-sw-cleanup.js');
 
 function genSwCleanup(): Plugin {
   const write = (): void => {
@@ -350,6 +387,85 @@ self.addEventListener('activate', (event) => {
     },
     buildStart() {
       write();
+    }
+  };
+}
+
+// Task 15：变体静态资产装配（online/offline 变体专属 static 目录；default 变体仅写
+// static/licenses/）。config 钩子（order: 'pre'，声明在 sveltekit() 之前）先于 kit 的
+// create_manifest_data 遍历 files.assets，且早于 Vite publicDir 复制（renderStart）与
+// adapter 写 build；licenses 走 publicDir → output/client → adapter build，同时覆盖
+// vite preview 对 /licenses/ 的静态服务（e2e 关于节本地许可链可读）。
+// 单进程去重：Vite 8 多环境构建多次求值 vite.config.ts，插件函数每次新建闭包；用
+// globalThis Set 记录已组装目录，避免后续 config 求值重复清空/重复跑 license-bundle。
+function webVariantStaticAssets(): Plugin {
+  const globalStore = globalThis as unknown as { __vvWebVariantStaticPrepared?: Set<string> };
+  const preparedDirs = (globalStore.__vvWebVariantStaticPrepared ??= new Set<string>());
+  const prepare = (): void => {
+    if (preparedDirs.has(STATIC_OUT_ABS)) return;
+    if (WEB_VARIANT_ACTIVE) {
+      // 首次组装前清空变体静态目录（防上一次构建残留被 manifest_data/publicDir 收录）
+      rmSync(STATIC_OUT_ABS, { recursive: true, force: true });
+      mkdirSync(STATIC_OUT_ABS, { recursive: true });
+    }
+    const summary = prepareVariantStaticAssets({
+      repoRoot: REPO_ROOT_ABS,
+      env: process.env,
+      variant: WEB_VARIANT || 'default',
+      staticDir: STATIC_OUT_ABS
+    });
+    if (WEB_VARIANT_ACTIVE) {
+      const extra = summary.static
+        ? `，core grammar ${summary.static.languages} 语，queries ${summary.static.queries} 目录`
+        : '';
+      process.stdout.write(
+        `[web] 变体静态资产组装（${WEB_VARIANT}）：licenses ${(summary.licenses.bytes / 1048576).toFixed(2)}MiB${extra}\n`
+      );
+    }
+    preparedDirs.add(STATIC_OUT_ABS);
+  };
+  return {
+    name: 'web-variant-static-assets',
+    config: {
+      // 须先于 sveltekit() 插件的 pre config hook（create_manifest_data 走 files.assets）
+      order: 'pre',
+      handler() {
+        // 变体构建在此完成目录清空+基础/离线/许可组装；default 留到 buildStart（避免
+        // svelte-kit sync/typecheck 等只读配置求值期生成 licenses）。
+        if (WEB_VARIANT_ACTIVE) prepare();
+      }
+    },
+    configureServer() {
+      prepare();
+    },
+    buildStart() {
+      prepare();
+    }
+  };
+}
+
+// Task 15：adapter 写出 build 后（kit adapter 的 buildApp order:'post' 在本插件前，
+// 因本插件声明于 plugins 数组更后位置）拷贝 offline 运行资产 foreign-assets/ 与
+// engines/ 到 build 根（licenses 已随变体 static 经 adapter 进入 build）。
+function webVariantPostBuild(): Plugin {
+  return {
+    name: 'web-variant-post-build',
+    apply: 'build',
+    buildApp: {
+      order: 'post',
+      async handler() {
+        const summary = assembleVariantBuildAssets({
+          repoRoot: REPO_ROOT_ABS,
+          env: process.env,
+          variant: WEB_VARIANT || 'default',
+          buildDir: adapterPagesAbs
+        });
+        if (WEB_VARIANT === 'offline' && summary.foreign && summary.engines) {
+          process.stdout.write(
+            `[web] offline 运行资产拷贝：foreign-assets ${summary.foreign.files} 文件/${(summary.foreign.bytes / 1048576).toFixed(2)}MiB，engines ${summary.engines.files} 个/${(summary.engines.bytes / 1048576).toFixed(2)}MiB\n`
+          );
+        }
+      }
     }
   };
 }
@@ -724,8 +840,11 @@ export default defineConfig({
   plugins: [
     serveIndexHtmlInPreview(),
     diagramEngineChunk(),
+    webVariantStaticAssets(),
     sveltekit({
       outDir: kitOutDir,
+      // 变体构建使用变体专属 static 目录（Task 15）；未设变体保持默认 static 逐字不变。
+      ...(WEB_VARIANT_ACTIVE ? { files: { assets: VARIANT_STATIC_REL } } : {}),
       adapter: adapter({ pages: adapterPagesAbs, assets: adapterPagesAbs, fallback: 'index.html' }),
       paths: { base: kitBase },
       // 强制 runes 模式（kit 3 配置经本插件参数传入，compilerOptions 转发
@@ -739,6 +858,7 @@ export default defineConfig({
     assertGeneratedExtensionsInPlace(),
     copyLibarchiveAssets(),
     genSwCleanup(),
+    webVariantPostBuild(),
     // M7 PWA（Task 1）：应用壳预缓存 + 高亮资产 CacheFirst 运行时缓存。
     // SW 注册不走插件 html 注入（SvelteKit 的 app.html 不经 transformIndexHtml），
     // 由 +layout.svelte 经 virtual:pwa-register 手动注册（registerType autoUpdate）。
@@ -839,7 +959,8 @@ export default defineConfig({
           '**/idml.worker*.js',
           '**/postscript.worker*.js',
           '**/signature.worker*.js',
-          '**/container.worker*.js'
+          '**/container.worker*.js',
+          '**/licenses/**'
         ],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api\//],
@@ -997,6 +1118,18 @@ export default defineConfig({
               cacheableResponse: { statuses: [200] }
             }
           },
+          {
+            // Task 15：offline 变体同源 foreign 合并树（VV_FOREIGN_ASSETS 缺省指向
+            // `${kitBase}/foreign-assets/`）；同源静态资产 CacheFirst，与既有
+            // vv-foreign-assets 计账同族（同缓存名/LRU），置于 vv-cdn-engines 通配前
+            urlPattern: /\/foreign-assets\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: `vv-foreign-assets-${BUILD_REVISION}`,
+              expiration: { maxEntries: 64, purgeOnQuotaError: true },
+              cacheableResponse: { statuses: [200] }
+            }
+          },
           // L9：grammar CDN 档跨域路由展开区（unpkg/cn 逐包 + default 档 env 逐基；
           // CacheFirst、共享 vv-grammars-<REV>）。必须在下方 vv-cdn-engines jsdelivr
           // 通配之前注册（先匹配先赢——release 的 default 档 base 即 jsdelivr 域，
@@ -1047,8 +1180,12 @@ export default defineConfig({
     'import.meta.env.VV_GRAMMAR_CDN': JSON.stringify(process.env.VV_GRAMMAR_CDN ?? ''),
     // 计划 3 Task 3（spec §6.2）：foreign 渲染资产三层链的 env 显式层（自托管
     // asset-installer 合并树根，尾斜杠归一在 resolveForeignAssetBase；空 = 缺省
-    // CDN 层）。foreignAssets.ts 消费，VV_GRAMMAR_CDN 同款注入先例。
-    'import.meta.env.VV_FOREIGN_ASSETS': JSON.stringify(process.env.VV_FOREIGN_ASSETS ?? ''),
+    // CDN 层）。foreignAssets.ts 消费，VV_GRAMMAR_CDN 同款注入先例。Task 15：offline
+    // 变体缺省注入同源 `/foreign-assets/`（foreignAssets.ts 归同源层优先）。
+    'import.meta.env.VV_FOREIGN_ASSETS': JSON.stringify(FOREIGN_ASSETS_ENV_BASE),
+    // Task 15：离线 CDN 引擎本地 base（offline 变体缺省 `${kitBase}/engines/`，
+    // 在线/未设空串 = CDN 直链既有行为）。offlineEngines.ts 解析为 7 引擎本地 URL。
+    'import.meta.env.VV_OFFLINE_ENGINES': JSON.stringify(OFFLINE_ENGINES_BUILD_BASE),
     // spec C §3.2（Task 3）：settings.cdn.grammars unpkg/cn 档的子包数（grammarProfiles
     // 的 unpkg/cnGrammarsBases 按 p1..pN 展开多基）。缺省 '1' = 单基兼容锚；release
     // 链首发装箱定稿后经 CI env 注入真实包数。

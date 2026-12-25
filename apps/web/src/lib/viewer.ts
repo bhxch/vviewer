@@ -76,6 +76,7 @@ import { addDirStoreTab } from './tabsModel.svelte';
 import { hasNonDiagramFence } from './markdownFence';
 import { loadSettings } from './stores/settings';
 import { resolveEnginesHost } from './cdnProfiles';
+import { resolveWebOfflineEngines } from './offlineEngines';
 import { loadCapabilities, loadDiagramCapabilities } from './serverCapsCache';
 import { effectiveMode, resolveMermaidTheme } from './theme';
 
@@ -625,6 +626,7 @@ if (browser) {
   setDiagramOptions(() => {
     const s = loadSettings();
     const mode = effectiveMode(s.themeMode);
+    const offlineEngines = resolveWebOfflineEngines();
     return {
       krokiHost: s.diagrams.krokiHost || DEFAULT_KROKI_HOST,
       // mermaid 主题（spec §9.2）：'auto' = 跟随外观亮暗（resolveMermaidTheme，外观
@@ -636,6 +638,9 @@ if (browser) {
       // （resolveEnginesHost，两档）；engines 两字段 diff 变化经 AppShell 派发 +
       // rev++ 重渲染触发本注入器现读（getDiagramOptions 每次 render 调用）。
       cdnEnginesHost: resolveEnginesHost(s),
+      // 离线构建本地 CDN 引擎接缝（Task 15）：VV_OFFLINE_ENGINES 注入时提供 7 引擎
+      // 本地 URL；在线/未注入不增键（保持既有 CDN 直链行为与对象形状）。
+      ...(offlineEngines !== undefined ? { offlineEngines } : {}),
       serverDiagramOf: (lang) => loadDiagramCapabilities().includes(resolveDiagramType(lang)?.id ?? lang),
       krokiProxy: loadCapabilities().includes('kroki-proxy'),
       remoteCall: (path) => computeRouter.remoteCall(path),
