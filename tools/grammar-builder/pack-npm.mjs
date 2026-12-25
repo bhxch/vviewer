@@ -38,7 +38,7 @@
 //   （VV_NPM_SPLIT_LIMIT_MB 覆写每包门禁 MB 供测试/演练；缺省 50；
 //    VV_NPM_SPLIT_MIN_PACKS 覆写保底包数供测试/演练；缺省 6）
 //   子包落 outDir/p1..pN/，包名 `${name}-p${i}`（i 从 1）；语言条目与其 wasm、queries/<lang>/、
-//   LICENSES/<lang>/ 恒落同一子包；装箱 = first-fit-decreasing 体积均衡，
+//   queries 的 inherits 闭包父查询目录、LICENSES/<lang>/ 恒落同一子包（自包含）；装箱 = first-fit-decreasing 体积均衡，
 //   产出不足保底包数（缺省 6）时清空重装为「最轻能容包」均衡细分——N 稳定少漂移
 //   （上游 wasm 体积收缩不改三处接线），容量超限自然加包。
 //   门禁两段（spec C 拍板）：①单件前提——单语言载荷（wasm+queries）> 每包门禁即整体抛错
@@ -557,6 +557,72 @@ function renderSourceManifest({ licenseEntries, upstreamByLang, grammarsDir, sel
   };
 }
 
+/** 解析 .scm 头部 `; inherits: a, b` 指令（与 ctx core-parse parseHeader 同语义：仅头部注释区）。 */
+function parseQueryInheritsText(text) {
+  if (typeof text !== 'string') return [];
+  const parents = [];
+  let headerEnded = false;
+  for (const line of text.split('\n')) {
+    if (!headerEnded) {
+      const trimmed = line.trim();
+      if (trimmed === '') continue;
+      if (trimmed.startsWith(';')) {
+        const match = /^;\s*inherits\s*:\s*(.+)$/i.exec(trimmed);
+        if (match) {
+          for (const part of match[1].split(',')) {
+            const name = part.trim();
+            if (name !== '') parents.push(name);
+          }
+        }
+        continue;
+      }
+      headerEnded = true;
+    }
+  }
+  return parents;
+}
+
+function readQueryInheritsOf(lang, queriesDir) {
+  const dir = path.join(queriesDir, lang);
+  const read = (name) => {
+    try {
+      return fs.readFileSync(path.join(dir, name), 'utf8');
+    } catch {
+      return undefined;
+    }
+  };
+  const highlights = parseQueryInheritsText(read('highlights.scm'));
+  const injections = parseQueryInheritsText(read('injections.scm'));
+  const tags = parseQueryInheritsText(read('tags.scm'));
+  const primary = highlights.length > 0 ? highlights : injections;
+  return [...new Set([...primary, ...tags])];
+}
+
+/**
+ * 语言查询 inherits 闭包（含自身）：递归展开 highlights/injections/tags 声明的父查询目录，
+ * 仅收存在目录的项（缺父目录忽略）；拆分模式把闭包随语言装入同一子包（自包含，不依赖其它子包）。
+ */
+export function queryClosureForLang(lang, queriesDir, cache = new Map()) {
+  if (cache.has(lang)) return cache.get(lang);
+  const closure = new Set();
+  const queue = [lang];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || !current.trim() || current.includes('/') || current.includes('\\') || current.includes('..')) {
+      continue;
+    }
+    if (closure.has(current)) continue;
+    const dir = path.join(queriesDir, current);
+    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) continue;
+    closure.add(current);
+    for (const parent of readQueryInheritsOf(current, queriesDir)) {
+      if (!closure.has(parent)) queue.push(parent);
+    }
+  }
+  cache.set(lang, closure);
+  return closure;
+}
+
 /**
  * 只读输入探测：packNpm / packNpmSplit 共享的校验与 manifest 读取（不写任何盘）。
  * 错误语义与消息与单包同源同序（grammarsDir → 无 wasm → manifest → 引用悬空 → queriesDir → license）。
@@ -582,7 +648,7 @@ function probeInputs({ grammarsDir, queriesDir, licenseFile }) {
 /**
  * 布局组装核：packNpm（全量）与 packNpmSplit（语言子集）共用，抽公共函数不复制实现。
  * langs: undefined = 全量（单包语义逐字节不变）；Set = 语言子集（拆分子包——仅本包 wasm +
- * queries/<lang>/ 目录 + manifest 本包条目；语言条目与其 wasm/queries 恒同包）。
+ * queries/<lang>/ 及其 inherits 闭包父查询目录 + manifest 本包条目；语言条目与其 wasm/闭包恒同包）。
  * 返回 { files, bytes, contentHash }——files/bytes 覆盖包内全部文件，Task 5 publish job 用于发布日志。
  * 残包拦截：grammarsDir 缺失/无 wasm/manifest 缺失/manifest 引用悬空/queriesDir 缺失/
  * license 文件缺失/name|version|outDir 缺失/装箱语言不在 manifest 中，任一命中即抛错
@@ -665,10 +731,16 @@ function packNpmCore({
   const scmFilter = (src) => fs.statSync(src).isDirectory() || src.endsWith('.scm');
   if (langs || packageClass === 'gpl') {
     const langList = langs ? [...langs].sort() : licenseEntries.map((l) => l.lang).sort();
+    const queryDirs = new Set();
     for (const lang of langList) {
       if (!selectedEntries[lang]) continue;
-      const srcLang = path.join(queriesDir, lang);
-      if (fs.existsSync(srcLang)) fs.cpSync(srcLang, path.join(outDir, 'queries', lang), { recursive: true, filter: scmFilter });
+      for (const dirName of queryClosureForLang(lang, queriesDir)) queryDirs.add(dirName);
+    }
+    for (const dirName of [...queryDirs].sort()) {
+      const srcDir = path.join(queriesDir, dirName);
+      if (fs.existsSync(srcDir) && fs.statSync(srcDir).isDirectory()) {
+        fs.cpSync(srcDir, path.join(outDir, 'queries', dirName), { recursive: true, filter: scmFilter });
+      }
     }
   } else {
     const excludedQueryDirs = new Set();
@@ -805,17 +877,45 @@ export function packNpmSplit({
   if (unref.length) {
     throw new Error(`packNpmSplit: 目录含 manifest 未引用的 wasm: ${unref.join(', ')}（拆分按 manifest 键装箱，静默丢弃即残包）`);
   }
-  // 语言载荷 = wasm 字节 + 该语言 queries 目录全部 .scm 字节（queries 跟随语言所在子包）
-  const items = Object.entries(selectedEntries)
-    .map(([lang, e]) => {
-      const wasmBytes = fs.statSync(path.join(grammarsDir, e.file)).size;
-      let queriesBytes = 0;
-      const qDir = path.join(queriesDir, lang);
+  // 语言载荷 = wasm 字节 + 语言 inherits 闭包（自身 + 父查询目录）全部 .scm 字节
+  // （闭包随语言装入同一子包，预算按闭包计；同包内多语言共享父目录只计一次）
+  const closureCache = new Map();
+  const closureOf = (lang) => queryClosureForLang(lang, queriesDir, closureCache);
+  const wasmBytesCache = new Map();
+  const queryDirBytesCache = new Map();
+  const wasmBytesOf = (lang) => {
+    let bytes = wasmBytesCache.get(lang);
+    if (bytes === undefined) {
+      bytes = fs.statSync(path.join(grammarsDir, selectedEntries[lang].file)).size;
+      wasmBytesCache.set(lang, bytes);
+    }
+    return bytes;
+  };
+  const queryDirBytesOf = (dirName) => {
+    let bytes = queryDirBytesCache.get(dirName);
+    if (bytes === undefined) {
+      bytes = 0;
+      const qDir = path.join(queriesDir, dirName);
       if (fs.existsSync(qDir)) {
-        for (const f of walkFiles(qDir)) if (f.file.endsWith('.scm')) queriesBytes += f.bytes;
+        for (const f of walkFiles(qDir)) if (f.file.endsWith('.scm')) bytes += f.bytes;
       }
-      return { lang, load: wasmBytes + queriesBytes };
-    })
+      queryDirBytesCache.set(dirName, bytes);
+    }
+    return bytes;
+  };
+  const payloadBytesOf = (langSet) => {
+    let total = 0;
+    const dirs = new Set();
+    for (const lang of langSet) {
+      if (!selectedEntries[lang]) continue;
+      total += wasmBytesOf(lang);
+      for (const dirName of closureOf(lang)) dirs.add(dirName);
+    }
+    for (const dirName of dirs) total += queryDirBytesOf(dirName);
+    return total;
+  };
+  const items = Object.keys(selectedEntries)
+    .map((lang) => ({ lang, load: payloadBytesOf(new Set([lang])) }))
     .sort((a, b) => (a.load !== b.load ? b.load - a.load : a.lang < b.lang ? -1 : 1));
   if (!items.length) throw new Error('packNpmSplit: manifest 无语言条目，无可装箱内容');
   const mb = (n) => `${(n / 1024 / 1024).toFixed(1)}MB`;
@@ -876,18 +976,20 @@ export function packNpmSplit({
     ).length + 1;
   const packOverheadOf = (langSet) =>
     readmeBytes + fixedNoticeBytes + manifestBytesOf(langSet) + generatedBytesOf(langSet) + licenseCopyBytesOf(langSet);
-  const bins = []; // { langs: Set<string>, load: Σ载荷 }
+  const bins = []; // { langs: Set<string>, load: Σ载荷（含 inherits 闭包并集） }
+  const fits = (langSet) => packOverheadOf(langSet) + payloadBytesOf(langSet) <= packLimitBytes;
   for (const it of items) {
     const bin = bins.find((b) => {
       const trial = new Set(b.langs);
       trial.add(it.lang);
-      return packOverheadOf(trial) + b.load + it.load <= packLimitBytes;
+      return fits(trial);
     });
     if (bin) {
       bin.langs.add(it.lang);
-      bin.load += it.load;
+      bin.load = payloadBytesOf(bin.langs);
     } else {
-      bins.push({ langs: new Set([it.lang]), load: it.load });
+      const langs = new Set([it.lang]);
+      bins.push({ langs, load: payloadBytesOf(langs) });
     }
   }
   // 保底包数：FFD 产出不足 minPacks 时清空重装——「最轻能容包」均衡细分补足至
@@ -903,8 +1005,7 @@ export function packNpmSplit({
       for (const bin of bins) {
         const trial = new Set(bin.langs);
         trial.add(it.lang);
-        const total = packOverheadOf(trial) + bin.load + it.load;
-        if (total > packLimitBytes) continue;
+        if (!fits(trial)) continue;
         if (dest === null || bin.load < dest.load) dest = bin;
       }
       if (!dest) {
@@ -914,7 +1015,7 @@ export function packNpmSplit({
         );
       }
       dest.langs.add(it.lang);
-      dest.load += it.load;
+      dest.load = payloadBytesOf(dest.langs);
     }
   }
   // outDir fail-fast（ledger H8 拆分同口径）：根目录已含拆分子包（p* 目录）或单包产物时拒跑——

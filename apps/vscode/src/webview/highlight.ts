@@ -136,14 +136,10 @@ export async function startHighlightRuntime(options: StartHighlightOptions): Pro
   const bases = resolveAssetBases(options.assets);
   const table = options.assets.grammars;
   const queriesBases = options.assets.queriesBases;
-  // 逐语言 queries base 表（Task 12）：所有表条目都带 base（在线缓存/GPL 层，无本地内置
-  // 条目）时，默认 queries base 取表中首个 queries 根（供 `; inherits:` 父查询目录回落——
-  // 父目录不在 grammar 表内，resolver 以默认 base 兜底）；混有本地条目时默认本地 queriesBase。
-  const hasBaseLess = Object.values(table).some((entry) => !entry.base);
-  const defaultQueriesBase =
-    !hasBaseLess && queriesBases && Object.keys(queriesBases).length > 0
-      ? (Object.values(queriesBases)[0] ?? bases.queriesBase)
-      : bases.queriesBase;
+  // 逐语言 queries base 表（Task 12）：父查询目录解析由 core-parse 绑定到根请求语言上下文
+  // （map[根语言] > 根条目 base sibling 推导 > 本地 queriesBase 兜底）——不得取 map 首个值
+  // 当全局 fallback（混层时会把远程语言的父查询打到 GPL 目录）。
+  const defaultQueriesBase = bases.queriesBase;
 
   let worker: Worker;
   let blobUrl: string;

@@ -947,3 +947,134 @@ describe('HostBridge · 在线资产 ensure id 配对（Task 12）', () => {
     });
   });
 });
+
+describe('assets · VSCode languageId / 扩展名归一（Task 12 fix）', () => {
+  const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
+  const bytes = enc('hello');
+
+  it('常见异构 languageId 与扩展名映射（shellscript/typescriptreact/javascriptreact/bat/makefile/objective-cpp）', () => {
+    const cand = (name: string, languageId?: string): string[] =>
+      collectGrammarCandidates({ name, languageId, bytes }, {});
+    expect(cand('a.sh', 'shellscript')).toEqual(['bash']);
+    expect(cand('a.tsx', 'typescriptreact')).toEqual(['tsx']);
+    expect(cand('a.jsx', 'javascriptreact')).toEqual(['javascript']);
+    expect(cand('a.bat', 'bat')).toEqual(['batch']);
+    expect(cand('Makefile', 'makefile')).toEqual(['make']);
+    expect(cand('a.mm', 'objective-cpp')).toEqual(['objc']);
+    expect(cand('a.m', 'objective-c')).toEqual(['objc']);
+    expect(cand('a.py', 'python')).toEqual(['python']);
+    expect(cand('a.d.ts', 'typescript')).toEqual(['typescript']);
+    expect(cand('a.txt', 'plaintext')).toEqual([]);
+  });
+
+  it('大文件 languageId 缺失时按文件名扩展名兜底；未知语言透传；本地已有语言过滤', () => {
+    const big = new Uint8Array(2 * 1024 * 1024).fill(0x61);
+    expect(
+      collectGrammarCandidates({ name: 'big.py', languageId: undefined, bytes: big }, {})
+    ).toEqual(['python']);
+    expect(
+      collectGrammarCandidates({ name: 'a.unknownext', languageId: 'unknown-lang', bytes }, {})
+    ).toEqual(['unknown-lang']);
+    expect(
+      collectGrammarCandidates(
+        { name: 'a.tsx', languageId: 'typescriptreact', bytes },
+        { tsx: { file: 'tsx.wasm' } }
+      )
+    ).toEqual([]);
+    expect(collectGrammarCandidates({ name: 'a.unknown', languageId: undefined, bytes }, {})).toEqual(
+      []
+    );
+  });
+});
+
+describe('remote provider · 多 base 父查询搜索与 Windows 路径消毒（Task 12 fix）', () => {
+  it('拆分 CDN 布局：主包仅含语言 queries，inherits 父目录 ecma/_javascript 从另一子包 base 搜索下载', async () => {
+    const storage = await mkTemp('split-inherits');
+    const base1 = 'https://cdn.test/p1/grammars/';
+    const base2 = 'https://cdn.test/p2/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${base1}manifest.json`]: {
+        body: manifestBody({ javascript: { file: 'javascript.wasm', aliases: ['js'] } }),
+        contentType: 'application/json'
+      },
+      [`${base2}manifest.json`]: {
+        body: manifestBody({ python: { file: 'python.wasm' } }),
+        contentType: 'application/json'
+      },
+      [`${base1}javascript.wasm`]: { body: new Uint8Array([1, 2, 3]) },
+      [`https://cdn.test/p1/queries/javascript/highlights.scm`]: {
+        body: '; inherits: ecma, _javascript\n(identifier) @variable\n',
+        contentType: 'text/plain'
+      },
+      [`https://cdn.test/p1/queries/javascript/injections.scm`]: {
+        body: '',
+        contentType: 'text/plain'
+      },
+      [`https://cdn.test/p2/queries/ecma/highlights.scm`]: {
+        body: '(identifier) @variable\n',
+        contentType: 'text/plain'
+      },
+      [`https://cdn.test/p2/queries/_javascript/highlights.scm`]: {
+        body: '(property_identifier) @property\n',
+        contentType: 'text/plain'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base1, base2],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const result = await provider.ensureGrammar('javascript');
+    expect(result.lang).toBe('javascript');
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/javascript/highlights.scm`)).toBe(true);
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/ecma/highlights.scm`)).toBe(true);
+    expect(
+      fs.readFileSync(`${storage}/grammars-cache/v1/queries/_javascript/highlights.scm`, 'utf8')
+    ).toContain('property_identifier');
+    expect(calls).toContain('https://cdn.test/p1/queries/javascript/highlights.scm');
+    expect(calls).toContain('https://cdn.test/p2/queries/ecma/highlights.scm');
+    expect(calls).toContain('https://cdn.test/p2/queries/_javascript/highlights.scm');
+    // 父目录在主包缺失时先试 p1 再落 p2
+    expect(calls.indexOf('https://cdn.test/p1/queries/ecma/highlights.scm')).toBeGreaterThan(-1);
+    expect(calls.indexOf('https://cdn.test/p2/queries/ecma/highlights.scm')).toBeGreaterThan(
+      calls.indexOf('https://cdn.test/p1/queries/ecma/highlights.scm')
+    );
+  });
+
+  it('tar 解包拒绝 Windows 形态恶意路径（段内反斜杠/冒号/尾部点或空格），仅保留合法文件', async () => {
+    const storage = await mkTemp('tar-win');
+    const tar = makeTar([
+      { path: 'package/viewer/evil\\..\\..\\escape.txt', content: 'bad' },
+      { path: 'package/viewer/C:\\evil.txt', content: 'bad' },
+      { path: 'package/viewer/trail-dot./x.txt', content: 'bad' },
+      { path: 'package/viewer/trail-space /x.txt', content: 'bad' },
+      { path: 'package/viewer/sub/..\\evil.txt', content: 'bad' },
+      { path: 'package/viewer/ok/safe.txt', content: 'good' }
+    ]);
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v1',
+      foreignBaseUrls: {
+        'assets-data': 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-data@3.4.2/viewer/'
+      },
+      fetchImpl: makeFetch({
+        'https://registry.npmjs.org/@file-viewer/assets-data/-/assets-data-3.4.2.tgz': {
+          body: tar
+        }
+      }).fetchImpl,
+      gunzipImpl: async (data) => data,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureForeignAssets('assets-data');
+    const baseDir = `${storage}/foreign-assets-cache/v1/assets-data`;
+    expect(fs.existsSync(`${baseDir}/ok/safe.txt`)).toBe(true);
+    expect(fs.readFileSync(`${baseDir}/ok/safe.txt`, 'utf8')).toBe('good');
+    expect(fs.readdirSync(baseDir).sort()).toEqual(['.complete', 'ok']);
+    expect(fs.readdirSync(`${baseDir}/ok`)).toEqual(['safe.txt']);
+    expect(fs.existsSync(`${baseDir}/escape.txt`)).toBe(false);
+    expect(fs.existsSync(`${baseDir}/evil.txt`)).toBe(false);
+  });
+});

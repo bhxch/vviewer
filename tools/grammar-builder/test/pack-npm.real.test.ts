@@ -23,8 +23,10 @@
  *   ① 每包解包字节 ≤ 50MB（门禁第 2 段口径：除 package.json 元数据）
  *   ② 包数 ≥ 载荷推导下界 ceil(Σ载荷/门禁)（全量集载荷 ~228MB → 下界 ≥5，严于设计稿「≥2」；
  *      lite 集载荷 46.6MB < 50MB → 下界 1，拆 1 包即正确，不假红）
- *   ③ 拆包守恒：拆分包载荷（wasm + 清单语言的 queries）== 单包同口径载荷（两次独立装箱互为对照）
- *   ④ 每包 manifest 条目的 file 集 == 包内 wasm 文件集（无悬空、无多余）
+ *   ③ 拆包守恒：拆包 wasm 载荷 == 单包 wasm 载荷；清单语言自有 queries 相同；拆分侧额外包含
+ *      inherits 闭包父查询目录（每包自包含，共享父目录可跨包重复，按闭包并集核对）
+ *   ④ 每包 manifest 条目的 file 集 == 包内 wasm 文件集（无悬空、无多余）；queries 目录 ==
+ *      本包语言 inherits 闭包（自身 + 父查询目录）∩ 源侧存在目录
  *
  * ③ 的口径订正（实测证据，lite 集本地实跑）：设计稿原文「Σ 包字节 == 全量单包字节」**不成立**
  * （实测 Σ 拆包 46.65MB vs 单包 47.43MB）——单包把整棵 queries 树拷进包（含清单外的语言目录），
@@ -36,7 +38,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_PACK_LIMIT_BYTES, main } from '../pack-npm.mjs';
+import { DEFAULT_PACK_LIMIT_BYTES, main, queryClosureForLang } from '../pack-npm.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
@@ -134,6 +136,27 @@ interface PackStat {
   queryLangs: string[];
   /** 包内 queries 按语言分摊的字节（queries/<lang>/** 口径） */
   queriesBytesByLang: Record<string, number>;
+}
+
+/** 源侧单个查询目录的 .scm 字节数（闭包核对口径：pack 只拷 .scm） */
+const sourceQueryBytesCache = new Map<string, number>();
+function sourceQueryBytes(lang: string): number {
+  const cached = sourceQueryBytesCache.get(lang);
+  if (cached !== undefined) return cached;
+  let bytes = 0;
+  const dir = path.join(queriesDir, lang);
+  if (existsSync(dir)) {
+    const walk = (d: string): void => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (e.name.endsWith('.scm')) bytes += statSync(p).size;
+      }
+    };
+    walk(dir);
+  }
+  sourceQueryBytesCache.set(lang, bytes);
+  return bytes;
 }
 
 /** 递归列包内文件（rel 相对包根，正斜杠） */
@@ -263,14 +286,27 @@ describe.skipIf(skipReason !== null)('PKG-01 真实资产实测（全量集：�
     expect(packs.map((p) => p.name)).toEqual(packs.map((_, i) => `${PACKAGE_NAME}-p${i + 1}`));
   });
 
-  it('③ 拆包守恒：拆分包载荷（wasm + 清单语言 queries）== 单包同口径载荷（两次独立装箱互为对照）', () => {
+  it('③ 拆包守恒：wasm 与清单语言自有 queries 守恒；父查询闭包按每包并集计入（两次独立装箱互为对照）', () => {
     const single = singlePack as PackStat;
     const splitWasm = packs.reduce((s, p) => s + p.wasmBytes, 0);
     const splitQueries = packs.reduce((s, p) => s + p.queriesBytes, 0);
-    // 单包侧只计清单语言（单包把整棵 queries 树拷进包，含清单外语言目录 → 不可比口径）
-    const singleQueries = srcLangs.reduce((s, lang) => s + (single.queriesBytesByLang[lang] ?? 0), 0);
+    // 单包侧只计清单语言自有查询目录（单包把整棵 queries 树拷进包，含清单外语言目录 → 不可比口径）
+    const singleOwnQueries = srcLangs.reduce((s, lang) => s + (single.queriesBytesByLang[lang] ?? 0), 0);
+    const splitOwnQueries = srcLangs.reduce((s, lang) => {
+      const pack = packs.find((p) => p.langs.includes(lang));
+      return s + (pack?.queriesBytesByLang[lang] ?? 0);
+    }, 0);
     expect(splitWasm, '拆包 wasm 载荷 == 单包 wasm 载荷').toBe(single.wasmBytes);
-    expect(splitQueries, '拆包 queries 载荷（清单语言）== 单包同口径').toBe(singleQueries);
+    expect(splitOwnQueries, '拆包自有 queries 载荷 == 单包同口径').toBe(singleOwnQueries);
+    // inherits 闭包父目录随语言入包（共享父目录可跨包重复）：拆分 queries 总量 == 各包闭包并集字节
+    const expectedSplitQueries = packs.reduce((sum, p) => {
+      const dirs = new Set<string>();
+      for (const lang of p.langs) for (const dirName of queryClosureForLang(lang, queriesDir)) dirs.add(dirName);
+      let bytes = 0;
+      for (const dirName of dirs) bytes += sourceQueryBytes(dirName);
+      return sum + bytes;
+    }, 0);
+    expect(splitQueries, '拆包 queries 载荷 == 各包 inherits 闭包并集').toBe(expectedSplitQueries);
     // 清单条目在拆包间**恰好一次**（不丢不重）
     const entrySeen = new Map<string, number>();
     for (const p of packs) for (const lang of Object.keys(p.manifestEntries)) entrySeen.set(lang, (entrySeen.get(lang) ?? 0) + 1);
@@ -283,14 +319,21 @@ describe.skipIf(skipReason !== null)('PKG-01 真实资产实测（全量集：�
     expect([...wasmSeen.values()].every((n) => n === 1)).toBe(true);
   });
 
-  it('④ 每包 manifest 条目的 file 集 == 包内 wasm 文件集（无悬空、无多余）+ queries 跟随语言所在子包', () => {
+  it('④ 每包 manifest 条目的 file 集 == 包内 wasm 文件集（无悬空、无多余）+ queries 跟随语言及其 inherits 闭包', () => {
     for (const p of packs) {
       const entryFiles = Object.values(p.manifestEntries).map((e) => e.file).sort();
       expect(entryFiles, `${p.name} manifest 条目 file 集 == 包内 wasm 文件集`).toEqual(p.wasmFiles);
-      // queries 跟随语言所在子包：包内 queries 目录 == 本包语言 ∩ 源侧存在 queries 的语言
-      expect(p.queryLangs, `${p.name} queries 语言目录`).toEqual(
-        p.langs.filter((l) => existsSync(path.join(queriesDir, l))).sort(),
-      );
+      // queries 自包含：包内 queries 目录 == 本包语言 inherits 闭包（自身+父查询目录）∩ 源侧存在目录
+      const expectedDirs = new Set<string>();
+      for (const lang of p.langs) {
+        for (const dirName of queryClosureForLang(lang, queriesDir)) expectedDirs.add(dirName);
+      }
+      expect(p.queryLangs, `${p.name} queries 语言/闭包目录`).toEqual([...expectedDirs].sort());
+      for (const lang of p.langs) {
+        if (existsSync(path.join(queriesDir, lang))) {
+          expect(p.queryLangs, `${p.name} 含语言 ${lang} 自身 queries`).toContain(lang);
+        }
+      }
     }
   });
 });

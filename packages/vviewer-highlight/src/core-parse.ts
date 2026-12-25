@@ -1,5 +1,5 @@
 import { Parser, Language, Query, type Tree } from 'web-tree-sitter';
-import { expandQuery, expandQueryAsync, type AsyncQuerySource, type ExpandedQuery, type QueryAssets, type QueryFile } from './queries';
+import { expandQuery, expandQueryAsync, type AsyncQuerySource, type ExpandedQuery, type QueryAssets, type QueryFile, type QueryResolveContext } from './queries';
 import { pairsToOutline } from './outline';
 import type { HighlightChunk, HighlightInterval, OutlineEntry } from './types';
 
@@ -54,7 +54,11 @@ export interface EngineOptions {
    * 结构化克隆不可经 Worker 握手携带函数（worker.ts 注记）——本选项不进 WorkerInit 契约，
    * 供主线程直驱形态（markdown 包 highlightDefault createEngine）与测试注入。
    */
-  queriesBaseResolver?: (lang: string, entry: { file: string; base?: string }) => string;
+  queriesBaseResolver?: (
+    lang: string,
+    entry: { file: string; base?: string },
+    context?: QueryResolveContext
+  ) => string;
   /**
    * 逐语言 queries base 表（可结构化克隆进 WorkerInit；Task 12 VSCode 在线缓存/GPL 本地
    * 目录层）。priority：显式 queriesBaseResolver > queriesBases[lang] > entry.base 推导
@@ -232,7 +236,11 @@ function deriveQueriesBaseFromEntryBase(entryBase: string): string | null {
   return null;
 }
 
-/** 逐语言 queries base 解析：map 命中 > entry.base 推导 > 单值 queriesBase 回落。 */
+/**
+ * 逐语言 queries base 解析：map 命中 > entry.base 推导 sibling queries/ > 单值 queriesBase 回落。
+ * 不得把 map 的某个值当全局 fallback——父查询目录解析由调用方按根语言上下文传入 `lang`
+ * （根请求语言），确保混层（远程缓存 + GPL 本地目录）时父目录绑定到根语言所在 base。
+ */
 function resolveQueriesBaseFromMap(
   lang: string,
   entry: { file: string; base?: string },
@@ -292,9 +300,19 @@ export class TreeSitterEngine {
     this.remoteQueries = opts.queriesBase
       ? remoteQueryLoader(
           queryBaseResolver
-            ? (lang) => {
+            ? (lang, context) => {
+                // 父查询目录继承链绑定到根请求语言上下文：根语言 entry/map/派生决定
+                // 该继承链全部目录的 base（禁止拿 queriesBases 首个值当全局 fallback）
+                const rootLang =
+                  context?.rootLang !== undefined && context.rootLang !== ''
+                    ? context.rootLang
+                    : lang;
+                const rootEntry = this.resolveGrammarEntry(rootLang);
+                if (rootEntry) {
+                  return queryBaseResolver(rootLang, rootEntry, context);
+                }
                 const entry = this.resolveGrammarEntry(lang);
-                return queryBaseResolver(lang, entry ?? { file: '' });
+                return queryBaseResolver(lang, entry ?? { file: '' }, context);
               }
             : opts.queriesBase,
           opts.onQueryLoaded,
@@ -610,12 +628,16 @@ function shebangLanguage(text: string): string | null {
  * 404/SPA 兜底缺失/网络失败——帧语义是「fetch 已完成」，缺席才是悬挂）；缺省 undefined
  * 零调用（非 debug 链路不注入，行为与既有签名逐字节一致）。
  */
-function remoteQueryLoader(base: string | ((lang: string) => string), onLoaded?: (file: string) => void): AsyncQuerySource {
+function remoteQueryLoader(
+  base: string | ((lang: string, context?: QueryResolveContext) => string),
+  onLoaded?: (file: string) => void,
+): AsyncQuerySource {
   const cache = new Map<string, Promise<QueryFile | null>>();
-  return (lang) => {
-    let p = cache.get(lang);
+  return (lang, context) => {
+    const resolved = typeof base === 'function' ? base(lang, context) : base;
+    const cacheKey = `${resolved}\u0000${lang}`;
+    let p = cache.get(cacheKey);
     if (!p) {
-      const resolved = typeof base === 'function' ? base(lang) : base;
       const dir = joinPath(resolved, lang);
       const read = async (name: string): Promise<string | undefined> => {
         try {
@@ -639,7 +661,7 @@ function remoteQueryLoader(base: string | ((lang: string) => string), onLoaded?:
             ? null
             : { highlights, injections, tags },
       );
-      cache.set(lang, p);
+      cache.set(cacheKey, p);
     }
     return p;
   };

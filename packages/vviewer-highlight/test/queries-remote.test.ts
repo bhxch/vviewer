@@ -440,3 +440,79 @@ describe.skipIf(!grammarAssetsReady)('TreeSitterEngine（queriesBaseResolver 多
     }
   }, 60_000);
 });
+
+/**
+ * queriesBases 混层上下文（Task 12 评审修复）：父查询继承链绑定到根请求语言的 base，
+ * 不得把 queriesBases 首个值当全局 fallback。场景：远程缓存层（typescript/javascript
+ * 继承 ecma/_typescript/_javascript）+ GPL 本地层（lua，map 首项）共存。
+ */
+describe.skipIf(!grammarAssetsReady)('TreeSitterEngine（queriesBases 混层：父查询绑定根语言 base）', () => {
+  it('TS/JS 父查询 ecma/_typescript/_javascript 走远程 base；GPL 层语言走 GPL base；首值不作全局 fallback', async () => {
+    const manifest = JSON.parse(readFileSync(path.join(staticDir, 'grammars', 'manifest.json'), 'utf8')) as {
+      grammars: GrammarTable;
+    };
+    const hits: string[] = [];
+    const server = http.createServer((req, res) => {
+      const url = (req.url ?? '/').split('?')[0]!;
+      hits.push(url);
+      const m = /^\/(?:remote|gpl|none)\/(.+)$/.exec(url);
+      const file = m ? path.join(queriesAssetDir, m[1]!) : path.join(staticDir, url);
+      try {
+        const body = readFileSync(file);
+        res.writeHead(200, {
+          'content-type': url.endsWith('.wasm') ? 'application/wasm' : 'text/plain',
+        });
+        res.end(body);
+      } catch {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    const base = `http://127.0.0.1:${port}`;
+    let engine: TreeSitterEngine | undefined;
+    try {
+      const queriesBases: Record<string, string> = {
+        // 首值故意为 GPL 根——旧实现会把它当所有父查询目录的全局 fallback
+        lua: `${base}/gpl/`,
+        typescript: `${base}/remote/`,
+        javascript: `${base}/remote/`,
+      };
+      const grammars: GrammarTable = {
+        typescript: manifest.grammars.typescript!,
+        javascript: manifest.grammars.javascript!,
+        lua: manifest.grammars.lua!,
+      };
+      engine = await TreeSitterEngine.create({
+        queriesBase: `${base}/none/`,
+        queriesBases,
+        grammars,
+        grammarsDir: path.join(staticDir, 'grammars'),
+        runtimeDir: staticDir,
+      });
+
+      const ts = await engine.highlight('const x: number = 1;', 'typescript');
+      expect(ts.ok).toBe(true);
+      expect(hits).toContain('/remote/typescript/highlights.scm');
+      expect(hits).toContain('/remote/ecma/highlights.scm');
+      expect(hits).toContain('/remote/_typescript/highlights.scm');
+      expect(hits.some((u) => u.startsWith('/gpl/ecma/'))).toBe(false);
+      expect(hits.some((u) => u.startsWith('/gpl/_typescript/'))).toBe(false);
+
+      const js = await engine.highlight('function f() { return 1; }', 'javascript');
+      expect(js.ok).toBe(true);
+      expect(hits).toContain('/remote/_javascript/highlights.scm');
+      expect(hits.some((u) => u.startsWith('/gpl/_javascript/'))).toBe(false);
+
+      const lua = await engine.highlight('local x = 1', 'lua');
+      expect(lua.ok).toBe(true);
+      expect(hits).toContain('/gpl/lua/highlights.scm');
+      expect(hits.some((u) => u.startsWith('/remote/lua/'))).toBe(false);
+      expect(hits.some((u) => u.startsWith('/none/'))).toBe(false);
+    } finally {
+      engine?.dispose();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 60_000);
+});

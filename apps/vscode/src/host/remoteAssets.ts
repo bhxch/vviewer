@@ -606,8 +606,20 @@ class RemoteAssetProviderImpl {
       }
     }
 
-    const queriesRemoteBase = deriveQueriesBase(found.sourceBase);
-    await this.downloadQueries(canonical, queriesRemoteBase);
+    // 多 base 查询搜索顺序：命中语言的 CDN base 优先，其后按 cdnBases 顺序（拆分包的
+    // inherits 父目录可能位于其它子包 base——远程下载按多 base 搜索）
+    const queryBases: string[] = [];
+    for (const base of this.cdnBases) {
+      const derived = deriveQueriesBase(base);
+      if (derived !== '' && !queryBases.includes(derived)) queryBases.push(derived);
+    }
+    const primaryQueriesBase = deriveQueriesBase(found.sourceBase);
+    if (primaryQueriesBase !== '') {
+      const openIdx = queryBases.indexOf(primaryQueriesBase);
+      if (openIdx > 0) queryBases.splice(openIdx, 1);
+      if (openIdx !== 0) queryBases.unshift(primaryQueriesBase);
+    }
+    await this.downloadQueries(canonical, queryBases);
 
     const markerPath = joinFsPath(this.grammarCacheRoot, 'queries', canonical, '.complete');
     const markerBody = JSON.stringify({
@@ -639,28 +651,40 @@ class RemoteAssetProviderImpl {
     }
   }
 
-  private async downloadQueries(lang: string, queriesRemoteBase: string): Promise<void> {
-    const visited = new Set<string>();
-    const queue: string[] = [lang];
-    while (queue.length > 0) {
-      const dirName = queue.shift()!;
-      if (visited.has(dirName) || !isSafeSegment(dirName)) continue;
-      visited.add(dirName);
+  /**
+   * 按多 base 搜索查询目录：同一目录按 base 顺序尝试（404/SPA 兜底视为该 base 缺失，
+   * 继续下一 base；网络错/5xx 记录后尝试下一 base，全失败抛 download-failed）。任一 base
+   * 命中文件即用该 base 的整组结果（避免跨 base 拼半份目录）；全 404 返回各文件 undefined
+   * （父查询目录缺失容忍，由 core 侧 warn 跳过）。
+   */
+  private async fetchQueryDirFromBases(
+    dirName: string,
+    queryBases: string[]
+  ): Promise<Record<string, string | undefined>> {
+    let lastError: RemoteAssetError | null = null;
+    for (const base of queryBases) {
       const downloaded: Record<string, string | undefined> = {};
+      let anyFile = false;
+      let baseFailed = false;
       for (const file of QUERY_FILES) {
-        const url = `${queriesRemoteBase}${dirName}/${file}`;
+        const url = `${base}${dirName}/${file}`;
         let res: FetchResponseLike;
         try {
           res = await this.fetchImpl(url);
         } catch (err: unknown) {
-          throw new RemoteAssetError('download-failed', `network error for ${url}`, err);
+          lastError = new RemoteAssetError('download-failed', `network error for ${url}`, err);
+          baseFailed = true;
+          break;
         }
         if (!res.ok) {
-          if ((res.status ?? 404) === 404) {
+          const status = res.status ?? 404;
+          if (status === 404) {
             downloaded[file] = undefined;
             continue;
           }
-          throw new RemoteAssetError('download-failed', `HTTP ${res.status ?? 'error'} for ${url}`);
+          lastError = new RemoteAssetError('download-failed', `HTTP ${status} for ${url}`);
+          baseFailed = true;
+          break;
         }
         const contentType = res.headers?.get('content-type') ?? '';
         if (contentType.toLowerCase().includes('text/html')) {
@@ -671,15 +695,36 @@ class RemoteAssetProviderImpl {
         try {
           text = await res.text();
         } catch (err: unknown) {
-          throw new RemoteAssetError('download-failed', `failed to read query ${url}`, err);
+          lastError = new RemoteAssetError('download-failed', `failed to read query ${url}`, err);
+          baseFailed = true;
+          break;
         }
+        downloaded[file] = text;
+        anyFile = true;
+      }
+      if (!baseFailed && anyFile) return downloaded;
+    }
+    if (lastError) throw lastError;
+    return { 'highlights.scm': undefined, 'injections.scm': undefined, 'tags.scm': undefined };
+  }
+
+  private async downloadQueries(lang: string, queryBases: string[]): Promise<void> {
+    const visited = new Set<string>();
+    const queue: string[] = [lang];
+    while (queue.length > 0) {
+      const dirName = queue.shift()!;
+      if (visited.has(dirName) || !isSafeSegment(dirName)) continue;
+      visited.add(dirName);
+      const downloaded = await this.fetchQueryDirFromBases(dirName, queryBases);
+      for (const file of QUERY_FILES) {
+        const text = downloaded[file];
+        if (text === undefined) continue;
         const localPath = joinFsPath(this.grammarCacheRoot, 'queries', dirName, file);
         try {
           await writeAtomic(this.fs, localPath, encodeUtf8(text));
         } catch (err: unknown) {
           throw new RemoteAssetError('download-failed', `failed to write query ${localPath}`, err);
         }
-        downloaded[file] = text;
       }
       const highlights = downloaded['highlights.scm'];
       const injections = downloaded['injections.scm'];
@@ -839,6 +884,9 @@ function isSafeRelativePath(rel: string): boolean {
   const segments = rel.split('/');
   for (const seg of segments) {
     if (seg === '' || seg === '.' || seg === '..') return false;
+    // Windows 形态穿越向量：段内反斜杠/盘符冒号、尾部点或空格（Win32 会剥离/按分隔符解释）
+    if (seg.includes('\\') || seg.includes(':') || seg.includes('\0')) return false;
+    if (seg.endsWith('.') || seg.endsWith(' ')) return false;
   }
   return true;
 }

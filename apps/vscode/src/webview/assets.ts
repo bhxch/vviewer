@@ -12,6 +12,7 @@
 // worker 侧 `entry.base ?? grammarsBase` 优先条目 base）。本地内置 manifest 无 base → 回落
 // `grammarsBase`。
 import type { GrammarTable } from '@bhxch/vviewer-highlight';
+import { detectLanguage } from '@bhxch/vviewer-highlight/langdetect';
 import type { AssetUris } from '../host/protocol';
 
 /** 资产三段（绝对 URL + 尾斜杠） */
@@ -82,6 +83,92 @@ export function hasLocalGrammar(table: GrammarTable, lang: string): boolean {
 /** 围栏语言扫描的文档字节上限（超过不扫围栏——避免大文档全量解码/扫描拖慢打开） */
 export const MAX_FENCE_SCAN_BYTES = 1024 * 1024;
 
+/**
+ * VSCode `languageId` → grammar 语言（canonical）次级映射。VSCode 内置语言 id 有一部分
+ * 与 tree-sitter manifest 键不同（`shellscript`/`typescriptreact`/`javascriptreact`/
+ * `bat`/`makefile`/`objective-c*` 等），直接拿 languageId 发 ensure 必然 `grammar-not-found`。
+ */
+export const VSCODE_LANGUAGE_ID_GRAMMAR: Readonly<Record<string, string>> = {
+  shellscript: 'bash',
+  typescriptreact: 'tsx',
+  javascriptreact: 'javascript',
+  bat: 'batch',
+  makefile: 'make',
+  'objective-c': 'objc',
+  'objective-cpp': 'objc',
+  csharp: 'c-sharp',
+  fsharp: 'fsharp',
+  coffeescript: 'coffee',
+  handlebars: 'handlebars'
+};
+
+/** 无扩展名/特殊文件名（大小写不敏感）→ grammar 语言 */
+const FILE_NAME_GRAMMAR: Readonly<Record<string, string>> = {
+  makefile: 'make',
+  gnumakefile: 'make',
+  dockerfile: 'dockerfile',
+  containerfile: 'dockerfile',
+  cmakelists: 'cmake',
+  bashrc: 'bash',
+  bash_profile: 'bash',
+  profile: 'bash',
+  zshrc: 'bash',
+  zprofile: 'bash',
+  zshenv: 'bash'
+};
+
+/** 文件名（含路径）→ 语法语言候选：完整文件名/多段后缀 + 末段扩展名交给 detectLanguage。 */
+export function grammarLanguageForFileName(
+  fileName: string | undefined,
+  bytes?: Uint8Array
+): string | null {
+  if (!fileName) return null;
+  const base = (fileName.split(/[\\/]/).pop() ?? fileName).trim().toLowerCase();
+  if (base === '') return null;
+  const strippedDot = base.startsWith('.') ? base.slice(1) : base;
+  const special = FILE_NAME_GRAMMAR[base] ?? FILE_NAME_GRAMMAR[strippedDot];
+  if (special) return special;
+  const candidates: string[] = [base];
+  if (strippedDot !== base) candidates.push(strippedDot);
+  let dot = base.indexOf('.', 1);
+  while (dot !== -1 && dot < base.length - 1) {
+    candidates.push(base.slice(dot + 1));
+    dot = base.indexOf('.', dot + 1);
+  }
+  for (const candidate of candidates) {
+    const hit = detectLanguage(candidate);
+    if (hit) return hit.toLowerCase();
+  }
+  // 无扩展名脚本可经 shebang 首行兜底（detectLanguage 的 text 分支）
+  if (bytes && bytes.byteLength > 0) {
+    const head = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.byteLength, 512)));
+    if (head.startsWith('#!')) {
+      const hit = detectLanguage('', head);
+      if (hit) return hit.toLowerCase();
+    }
+  }
+  return null;
+}
+
+/**
+ * 文档 → grammar 语言：
+ * 1. VSCode languageId 显式异构映射（shellscript→bash / typescriptreact→tsx / objective-cpp→objc…）
+ * 2. 文件名扩展名经 `detectLanguage()`（大文件 languageId 缺失也走此路）
+ * 3. 回落原始 languageId（未知语言透传，由 ensure 失败走 hljs 可见降级）
+ */
+export function grammarLanguageForDocument(
+  doc: Pick<GrammarCandidateDoc, 'name' | 'languageId' | 'bytes'>
+): string | null {
+  const languageId = (doc.languageId ?? '').trim().toLowerCase();
+  if (languageId === 'plaintext' || languageId === 'plain' || languageId === 'text') return null;
+  const mapped = VSCODE_LANGUAGE_ID_GRAMMAR[languageId];
+  if (mapped) return mapped;
+  const byExtension = grammarLanguageForFileName(doc.name, doc.bytes);
+  if (byExtension) return byExtension;
+  if (languageId !== '' && languageId !== 'markdown' && languageId !== 'md') return languageId;
+  return null;
+}
+
 /** 文档候选形态（main.ts 单文件源直传） */
 export interface GrammarCandidateDoc {
   name?: string;
@@ -102,7 +189,8 @@ function parseFenceLanguage(rest: string): string {
   if (info === '') return '';
   if (info.startsWith('{') && info.endsWith('}')) info = info.slice(1, -1).trim();
   const first = info.split(/\s+/)[0] ?? '';
-  return first.replace(/^\./, '').replace(/[},]+$/, '').trim().toLowerCase();
+  const lang = first.replace(/^\./, '').replace(/[},]+$/, '').trim().toLowerCase();
+  return VSCODE_LANGUAGE_ID_GRAMMAR[lang] ?? lang;
 }
 
 function scanFenceLanguages(text: string): string[] {
@@ -131,7 +219,9 @@ function scanFenceLanguages(text: string): string[] {
  *
  * - markdown：扫描 fenced code block 的 info 语言（` ```python ` / ` ```{.python} ` 形态）；
  *   二进制或超过 `MAX_FENCE_SCAN_BYTES` 的大文档不扫
- * - 其它代码类 languageId：直接候选该语言；plaintext / 未知不收集
+ * - 其它代码/文本文件：扩展名经 `detectLanguage()` 得 grammar 语言，VSCode 异构
+ *   languageId 经映射表归一；大文件 languageId 缺失时仍按文件名扩展名兜底
+ * - plaintext / 二进制不收集；未知语言回落原始 languageId 透传
  */
 export function collectGrammarCandidates(
   doc: GrammarCandidateDoc,
@@ -141,7 +231,6 @@ export function collectGrammarCandidates(
   if (!bytes || bytes.byteLength === 0) return [];
   if (looksBinary(bytes)) return [];
   const languageId = (doc.languageId ?? '').trim().toLowerCase();
-  if (languageId === '') return [];
   if (languageId === 'plaintext' || languageId === 'plain') return [];
   const out: string[] = [];
   const add = (raw: string): void => {
@@ -151,12 +240,22 @@ export function collectGrammarCandidates(
     if (out.includes(lang)) return;
     out.push(lang);
   };
-  if (languageId === 'markdown' || languageId === 'md') {
+  const detectedByExt = grammarLanguageForFileName(doc.name, bytes);
+  const isMarkdownDoc =
+    languageId === 'markdown' ||
+    languageId === 'md' ||
+    (languageId === '' && detectedByExt === 'markdown');
+  if (isMarkdownDoc) {
     if (bytes.byteLength > MAX_FENCE_SCAN_BYTES) return [];
     const text = new TextDecoder().decode(bytes);
     for (const lang of scanFenceLanguages(text)) add(lang);
     return out;
   }
-  add(languageId);
+  const resolved = grammarLanguageForDocument({
+    name: doc.name,
+    languageId,
+    bytes
+  });
+  if (resolved) add(resolved);
   return out;
 }

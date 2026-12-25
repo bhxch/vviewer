@@ -123,8 +123,19 @@ export function expandQuery(assets: Map<string, QueryFile>, lang: string): Expan
   return resolve(lang, new Set());
 }
 
+/** 异步查询请求上下文（Task 12 修复）：把父查询继承链绑定到根请求语言所在 base/layer。 */
+export interface QueryResolveContext {
+  /** 发起查询解析的根语言（顶层 prepare 的语言） */
+  rootLang: string;
+  /** 直接请求者（父目录展开时为子语言名） */
+  requester?: string;
+}
+
 /** 异步查询来源：语言 → 查询资产（null 表示该语言无查询文件）；Worker 端 fetch 适配器实现此形态。 */
-export type AsyncQuerySource = (lang: string) => Promise<QueryFile | null>;
+export type AsyncQuerySource = (
+  lang: string,
+  context?: QueryResolveContext
+) => Promise<QueryFile | null>;
 
 /**
  * expandQuery 的异步版：以 AsyncQuerySource 按需加载（Worker 端 fetch `/queries/{lang}/*.scm`）。
@@ -135,16 +146,21 @@ export type AsyncQuerySource = (lang: string) => Promise<QueryFile | null>;
 export async function expandQueryAsync(get: AsyncQuerySource, lang: string): Promise<ExpandedQuery | null> {
   const cache = new Map<string, Promise<ExpandedQuery>>();
   const fileCache = new Map<string, Promise<QueryFile | null>>();
-  const loadFile = (name: string): Promise<QueryFile | null> => {
+  const loadFile = (name: string, requester?: string): Promise<QueryFile | null> => {
     let p = fileCache.get(name);
     if (!p) {
-      p = get(name);
+      // 每次 get 携带根语言上下文：父查询目录继承链绑定到根语言所在 base/layer
+      p = get(name, { rootLang: lang, ...(requester !== undefined ? { requester } : {}) });
       fileCache.set(name, p);
     }
     return p;
   };
 
-  const resolve = (name: string, onPath: ReadonlySet<string>): Promise<ExpandedQuery> => {
+  const resolve = (
+    name: string,
+    onPath: ReadonlySet<string>,
+    requester?: string
+  ): Promise<ExpandedQuery> => {
     // 环检测在进缓存前同步判断（onPath 只含已确认存在查询文件的目录）；
     // 英文缺省判据同同步版（M21/M40 剔除面，worker 执行面）
     if (onPath.has(name)) throw new Error('circular inheritance in query assets');
@@ -153,7 +169,7 @@ export async function expandQueryAsync(get: AsyncQuerySource, lang: string): Pro
     const path = new Set(onPath);
     path.add(name);
     const promise = (async (): Promise<ExpandedQuery> => {
-      const file = await loadFile(name);
+      const file = await loadFile(name, requester);
       if (!file) return { highlights: '', injections: '', tags: '' };
 
       const header = parseHeader(file.highlights);
@@ -165,18 +181,18 @@ export async function expandQueryAsync(get: AsyncQuerySource, lang: string): Pro
       const parts: ExpandedQuery[] = [];
       const tagsParts: ExpandedQuery[] = [];
       for (const parent of parents) {
-        if (!(await loadFile(parent))) {
+        if (!(await loadFile(parent, name))) {
           console.warn(`[highlight] missing parent query dir: ${parent} (inherited by ${name}, skipped)`);
           continue;
         }
-        parts.push(await resolve(parent, path));
+        parts.push(await resolve(parent, path, name));
       }
       for (const parent of tagsHeader.parents) {
-        if (!(await loadFile(parent))) {
+        if (!(await loadFile(parent, name))) {
           console.warn(`[highlight] missing parent query dir: ${parent} (inherited by ${name}'s tags, skipped)`);
           continue;
         }
-        tagsParts.push(await resolve(parent, path));
+        tagsParts.push(await resolve(parent, path, name));
       }
       const tagsSource = tagsHeader.parents.length > 0 ? tagsParts : parts;
 

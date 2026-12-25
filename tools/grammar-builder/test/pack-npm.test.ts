@@ -1078,3 +1078,55 @@ describe('packNpm contentHash 覆盖新增许可/源码文件', () => {
     expect(rFresh.contentHash).toBe(r1.contentHash);
   });
 });
+
+describe('packNpmSplit · inherits 闭包父查询（Task 12 评审修复）', () => {
+  it('拆分模式：父子查询闭包随语言装入同一子包（递归 + 多父；另一子包不混入）', () => {
+    const f = fixtureSized({ langA: 35 * MB, langB: 30 * MB });
+    try {
+      const writeQuery = (dir: string, text: string): void => {
+        mkdirSync(path.join(f.queries, dir), { recursive: true });
+        writeFileSync(path.join(f.queries, dir, 'highlights.scm'), text);
+      };
+      writeQuery('langA', '; inherits: parentA, _shared\n(a) @x\n');
+      writeQuery('parentA', '; inherits: grandA\n(p) @y\n');
+      writeQuery('grandA', '(g) @z\n');
+      writeQuery('_shared', '(s) @w\n');
+      writeQuery('langB', '; plain\n(b) @q\n');
+      const results = packNpmSplit(SPLIT_ARGS(f, 40 * MB, 1) as never) as SplitResult[];
+      expect(results).toHaveLength(2);
+      const packA = results.find((r) => r.langs.includes('langA'))!;
+      const packB = results.find((r) => r.langs.includes('langB'))!;
+      expect(readdirSync(path.join(packA.outDir, 'queries')).sort()).toEqual([
+        '_shared',
+        'grandA',
+        'langA',
+        'parentA',
+      ]);
+      expect(readdirSync(path.join(packB.outDir, 'queries')).sort()).toEqual(['langB']);
+      expect(readFileSync(path.join(packA.outDir, 'queries', 'grandA', 'highlights.scm'), 'utf8')).toBe(
+        '(g) @z\n',
+      );
+      expect(existsSync(path.join(packB.outDir, 'queries', 'parentA'))).toBe(false);
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('拆分预算计入 inherits 闭包父查询字节：单语言闭包超门禁 → fail-fast 不产包', () => {
+    const f = fixtureSized({ langA: 100 * 1024 });
+    try {
+      for (const parent of ['bigParent1', 'bigParent2']) {
+        mkdirSync(path.join(f.queries, parent), { recursive: true });
+        writeFileSync(path.join(f.queries, parent, 'highlights.scm'), 'x'.repeat(600 * 1024));
+      }
+      writeFileSync(
+        path.join(f.queries, 'langA', 'highlights.scm'),
+        '; inherits: bigParent1, bigParent2\n',
+      );
+      expect(() => packNpmSplit(SPLIT_ARGS(f, 1 * MB, 1) as never)).toThrow(/单语言载荷.*langA/);
+      expect(existsSync(f.outDir)).toBe(false);
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+});
