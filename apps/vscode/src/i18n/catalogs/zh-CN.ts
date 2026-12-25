@@ -74,11 +74,13 @@ export const zhCN = {
   'viewer.foreign.shpGuard':
     'Shapefile 需同目录的 .shx/.dbf/.prj 边车文件，单文件来源无法读取；请改用包含这些文件的文件夹方式打开',
   // —— 嵌套附件另存反馈（save-attachment 通道）——
+  'viewer.foreign.assetsUnavailable': '加载 foreign 渲染资产失败：{package}（{reason}）',
   'notice.attachment.saved': '已保存附件到 {path}',
   'notice.attachment.cancelled': '已取消保存附件',
   'notice.attachment.failed': '保存附件失败：{reason}',
 
   // —— 活动主题 JSON 注入 / 面板恢复占位（Task 11）——
+  'notice.grammar.unavailable': '语言 {lang} 的语法不可用，已回落 hljs（{reason}）',
   'notice.theme.fallback': '活动主题 JSON 注入失败，已回落到缺省主题令牌（{reason}）',
   'viewer.placeholder.restoreTitle': '无法恢复文档面板',
   'viewer.placeholder.restoreDetail': '文档 {path} 不存在或无法读取，请从资源管理器重新打开。',

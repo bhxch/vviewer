@@ -2,10 +2,12 @@
 // apps/web/src/lib/foreignRenderers.ts 移植）。
 //
 // 与 web 版差异（全部收敛为注入面，渲染语义单源）：
-// - 资产基座：不经 web settings/cdnProfiles 三层链读取，改由 AssetUris.foreignAssetsBase
-//   经 opts.assetBase 注入；null/空回落缺省 CDN（foreignAssets.ts resolveForeignAssetBase）。
-//   mount 期仍以 @file-viewer/core 全局 setDefaultFileViewerAssetBaseUrl 为权威基座，
-//   组包归属切换 / mount 串行队列 / 嵌套豁免与 web 逐字同语义。
+// - 资产基座：不经 web settings/cdnProfiles 三层链读取，改由 AssetUris 注入：
+//   opts.assetBase（offline 合并树）+ opts.assetBases（online 逐包缓存映射）。**null/空
+//   绝不回落 jsdelivr CDN**（Task 10 review ruling）：缺失包经 opts.ensureAssets 触发
+//   host ensure-foreign-assets；失败抛错 → dispatcher 错误卡。mount 期以 @file-viewer/core
+//   全局 setDefaultFileViewerAssetBaseUrl 为权威基座，组包归属切换 / mount 串行队列 /
+//   嵌套豁免与 web 同语义。
 // - 嵌套附件下载兜底：web 用 DOM `<a download>`；VSCode 注入 opts.saveAttachment
 //   （host showSaveDialog + writeFile），桥接层 downloadAttachment 缝与装配层 nestedDispatch
 //   共用同一通道，模块本体不触 DOM anchor。
@@ -56,6 +58,18 @@ export type ForeignTextFn = (key: MessageKey, params?: MessageParams) => string;
 /** 嵌套附件另存通道（VSCode host save-attachment；参数顺序 name, bytes 便于宿主消息） */
 export type ForeignSaveAttachment = (name: string, data: Uint8Array) => void | Promise<unknown>;
 
+/** 在线 foreign 资产 ensure 结果（host ensure-foreign-assets 往返） */
+export interface ForeignAssetsEnsureOutcome {
+  ok: boolean;
+  base?: string;
+  reason?: string;
+}
+
+/** 在线 foreign 资产 ensure 回调（缺失包按需触发） */
+export type ForeignEnsureAssetsFn = (
+  pkg: ForeignAssetPackage
+) => Promise<ForeignAssetsEnsureOutcome>;
+
 /** 由文件名取小写扩展名（registry 归一语义同款：小写无点）。 */
 function extOf(name: string): string {
   const i = name.lastIndexOf('.');
@@ -101,14 +115,63 @@ interface ForeignAssemblyState {
   coreModule: typeof import('@file-viewer/core') | null;
   appliedAssetBase: string | null;
   assemblyBase: string;
+  packageBases: Record<string, string>;
+  ensureAssets?: ForeignEnsureAssetsFn;
+  onAssetsReady?: (pkg: ForeignAssetPackage, base: string) => void;
   nestedForeignTargets: WeakSet<HTMLElement>;
   mountQueueTail: Promise<unknown>;
 }
 
 function applyForeignAssetBase(state: ForeignAssemblyState, base: string): void {
-  if (!state.coreModule || state.appliedAssetBase === base) return;
+  if (!state.coreModule || base === '' || state.appliedAssetBase === base) return;
   state.coreModule.setDefaultFileViewerAssetBaseUrl(base);
   state.appliedAssetBase = base;
+}
+
+/** 当前可用的包基座：逐包缓存映射 > offline 合并树（含旧式 CDN 形态 per-package 替换）。 */
+function resolveAvailablePackageBase(
+  state: ForeignAssemblyState,
+  pkg: ForeignAssetPackage | null
+): string {
+  if (pkg !== null) {
+    const mapped = state.packageBases[pkg];
+    if (typeof mapped === 'string' && mapped.trim() !== '') {
+      return resolveForeignAssetPackageBase(pkg, mapped);
+    }
+    if (state.assemblyBase !== '') return resolveForeignAssetPackageBase(pkg, state.assemblyBase);
+    return '';
+  }
+  const standard = state.packageBases['assets-standard'];
+  if (typeof standard === 'string' && standard.trim() !== '') {
+    return resolveForeignAssetBase(standard);
+  }
+  return state.assemblyBase;
+}
+
+/** 需要外置资产包的组：无基座则触发 host ensure；失败返回空串（调用方落错误卡）。 */
+async function ensurePackageBase(
+  state: ForeignAssemblyState,
+  pkg: ForeignAssetPackage,
+  text: ForeignTextFn
+): Promise<string> {
+  const available = resolveAvailablePackageBase(state, pkg);
+  if (available !== '') return available;
+  if (!state.ensureAssets) {
+    throw new Error(text('viewer.foreign.assetsUnavailable', { package: pkg, reason: 'no-provider' }));
+  }
+  const outcome = await state.ensureAssets(pkg);
+  if (outcome.ok && typeof outcome.base === 'string' && outcome.base.trim() !== '') {
+    const base = resolveForeignAssetBase(outcome.base);
+    state.packageBases[pkg] = base;
+    state.onAssetsReady?.(pkg, base);
+    return resolveForeignAssetPackageBase(pkg, base);
+  }
+  throw new Error(
+    text('viewer.foreign.assetsUnavailable', {
+      package: pkg,
+      reason: outcome.reason ?? 'unavailable'
+    })
+  );
 }
 
 function pluginMount(
@@ -122,11 +185,6 @@ function pluginMount(
     (dispatcher ??= (async () => {
       const [core, plugin] = await Promise.all([import('@file-viewer/core'), load()]);
       state.coreModule = core;
-      if (state.appliedAssetBase === null) {
-        // 装配级一次（幂等护栏）：首组 dispatcher 建成时注入基座快照
-        state.appliedAssetBase = state.assemblyBase;
-        core.setDefaultFileViewerAssetBaseUrl(state.appliedAssetBase);
-      }
       const registry = core.createRendererRegistry((plugin.definitions ?? []) as readonly RendererDefinition[]);
       return core.createFileViewerRendererDispatcher<ForeignHandler>({ registry, handlers: plugin.handlers ?? [] });
     })());
@@ -135,10 +193,14 @@ function pluginMount(
     const ext = extOf(args.name);
     const handler = d.get(ext);
     if (!handler) throw new Error(text('viewer.foreign.noHandler', { ext, name: args.name }));
-    // 组资产包基座切换（无资产组为 null——保持当前基座不动）
+    // 组资产包基座切换（无资产组为 null——保持当前基座不动）：在线缺基座 → host ensure；
+    // 失败抛错交 dispatcher 错误卡（绝不静默回落 CDN）
     const pkg = foreignGroupAssetPackage(groupId, ext);
     const savedBase = state.appliedAssetBase;
-    if (pkg) applyForeignAssetBase(state, resolveForeignAssetPackageBase(pkg, state.assemblyBase));
+    const targetBase = pkg
+      ? await ensurePackageBase(state, pkg, text)
+      : resolveAvailablePackageBase(state, null);
+    if (targetBase !== '') applyForeignAssetBase(state, targetBase);
     const context: FileRenderContext = {
       filename: args.name,
       sourceFile: args.file,
@@ -163,7 +225,10 @@ function pluginMount(
         }
       };
     } finally {
-      if (pkg) applyForeignAssetBase(state, savedBase ?? state.assemblyBase);
+      if (targetBase !== '') {
+        const restore = savedBase ?? state.assemblyBase;
+        applyForeignAssetBase(state, restore);
+      }
     }
   };
   return (args: ForeignMountArgs): Promise<ForeignMountResult> => {
@@ -205,6 +270,16 @@ export const FOREIGN_GROUP_ASSET_PACKAGE: Record<string, (ext: string) => Foreig
 
 function foreignGroupAssetPackage(groupId: string, ext: string): ForeignAssetPackage | null {
   return (FOREIGN_GROUP_ASSET_PACKAGE[groupId] ?? (() => null))(ext);
+}
+
+/** 由扩展名反查所需 foreign 资产包（null = 无外置资产包；供宿主/上层按需预取） */
+export function foreignAssetPackageForExtension(ext: string): ForeignAssetPackage | null {
+  const needle = ext.trim().toLowerCase().replace(/^\./, '');
+  if (needle === '') return null;
+  for (const group of FOREIGN_GROUPS) {
+    if (group.extensions.includes(needle)) return foreignGroupAssetPackage(group.id, needle);
+  }
+  return null;
 }
 
 interface ForeignGroupSpec {
@@ -405,8 +480,14 @@ export function withSingleFileShpGuard(
 export interface VscodeForeignFileRendererOptions {
   /** 嵌套附件分派（assemble 注入；必需） */
   nestedDispatch: NestedDispatch;
-  /** 资产基座（AssetUris.foreignAssetsBase）；null/缺省 → 回落缺省 CDN */
+  /** offline 合并树基座（AssetUris.foreignAssetsBase）；null/缺省 → 无本地基座 */
   assetBase?: string | null;
+  /** online 逐包缓存基座映射（AssetUris.foreignAssetBases） */
+  assetBases?: Record<string, string>;
+  /** 在线缺失包按需 ensure（host ensure-foreign-assets）；失败落错误卡 */
+  ensureAssets?: ForeignEnsureAssetsFn;
+  /** 某包 ensure 成功后的通知（main 侧回填 assets.foreignAssetBases） */
+  onAssetsReady?: (pkg: ForeignAssetPackage, base: string) => void;
   /** 嵌套附件另存通道（超深度/无渲染器/桥接兜底；VSCode = host save-attachment） */
   saveAttachment?: ForeignSaveAttachment;
   /** 文案取值（缺省扩展 i18n core translate；可注入） */
@@ -426,6 +507,9 @@ export function createForeignFileRenderers(opts: VscodeForeignFileRendererOption
     coreModule: null,
     appliedAssetBase: null,
     assemblyBase: resolveForeignAssetBase(opts.assetBase),
+    packageBases: { ...(opts.assetBases ?? {}) },
+    ensureAssets: opts.ensureAssets,
+    onAssetsReady: opts.onAssetsReady,
     nestedForeignTargets: new WeakSet<HTMLElement>(),
     mountQueueTail: Promise.resolve()
   };

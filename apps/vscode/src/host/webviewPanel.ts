@@ -17,13 +17,27 @@ import type * as vscode from 'vscode';
 import type { GrammarTable } from '@bhxch/vviewer-highlight';
 import { errorMessage, readDocumentBytes, type ReadOutcome } from './fileChannel';
 import { composeStyleText, renderPlaceholderHtml, renderWebviewHtml } from './webviewHtml';
-import { SETTING_KEYS, hasLanguageOverride, readWebviewSettings } from './settings';
+import {
+  SETTING_KEYS,
+  hasLanguageOverride,
+  readGplGrammarDir,
+  readWebviewSettings
+} from './settings';
 import {
   isWebviewToHost,
   type AssetUris,
+  type GrammarAssetEntry,
   type HostToWebview,
   type ThemePayload
 } from './protocol';
+import { resolveRemoteAssetConfig, type RemoteAssetConfig } from './remoteConfig';
+import {
+  createRemoteAssetProvider,
+  remoteAssetErrorReason,
+  type FetchLike,
+  type RemoteAssetProvider,
+  type RemoteFs
+} from './remoteAssets';
 import { t } from '../i18n/core';
 import { kindCssVars } from '../webview/theme';
 import { toGrammarTable } from '../webview/assets';
@@ -348,12 +362,16 @@ export async function resolveAssetRoot(
  *
  * @param assetRoot 资产根（安装态 = 扩展根；开发态 = `<ext>/dist`——见 resolveAssetRoot）
  */
-export function buildWebviewOptions(assetRoot: vscode.Uri): vscode.WebviewOptions {
+export function buildWebviewOptions(
+  assetRoot: vscode.Uri,
+  extraRoots: vscode.Uri[] = []
+): vscode.WebviewOptions {
   return {
     // 不开则 webview 内脚本不执行 → 白屏
     enableScripts: true,
     // asWebviewUri 资源必须落在 roots 内，否则 wasm/字体/grammar/worker 全 404
-    localResourceRoots: [assetRoot]
+    // （extraRoots：GPL 本地目录与 globalStorage 在线缓存目录，Task 12）
+    localResourceRoots: [assetRoot, ...extraRoots]
   };
 }
 
@@ -374,6 +392,10 @@ export interface AssetUrisParams {
    * asWebviewUri；显式 null = 宿主判定本地资产不可用（online 无内置 foreign 树）。
    */
   foreignAssetsBase?: string | null;
+  /** 逐语言 queries 基址（Task 12：GPL 本地目录层） */
+  queriesBases?: Record<string, string>;
+  /** foreign 逐包缓存基座（Task 12：online 缓存命中预填） */
+  foreignAssetBases?: Record<string, string>;
 }
 
 /**
@@ -401,7 +423,13 @@ export function buildAssetUris(params: AssetUrisParams): AssetUris {
     foreignAssetsBase:
       params.foreignAssetsBase === undefined
         ? base('assets', 'foreign')
-        : params.foreignAssetsBase
+        : params.foreignAssetsBase,
+    ...(params.queriesBases && Object.keys(params.queriesBases).length > 0
+      ? { queriesBases: params.queriesBases }
+      : {}),
+    ...(params.foreignAssetBases && Object.keys(params.foreignAssetBases).length > 0
+      ? { foreignAssetBases: params.foreignAssetBases }
+      : {})
   };
 }
 
@@ -418,6 +446,14 @@ export function createNonce(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** PanelHost 远程资产注入项（测试可注入 fetch/fs/gunzip；运行期取缺省） */
+export interface PanelHostRemoteOptions {
+  resolveConfig?: () => Promise<RemoteAssetConfig>;
+  fetchImpl?: FetchLike;
+  fs?: RemoteFs;
+  gunzipImpl?: (data: Uint8Array) => Promise<Uint8Array>;
+}
+
 /** panel 宿主：面板复用 + 消息通道 + init 推送 */
 export class PanelHost implements vscode.Disposable {
   private readonly panels = new Map<string, vscode.WebviewPanel>();
@@ -432,10 +468,17 @@ export class PanelHost implements vscode.Disposable {
   private readonly restoredPanelUris = new Set<string>();
   /** serializer 恢复时已预读的文档结果（避免 attach→ready→sendInit 二次读大文件） */
   private readonly preloadedReads = new Map<vscode.WebviewPanel, ReadOutcome>();
+  /** 在线资产 provider（懒构造；offline 变体 / 无 globalStorage 时 null） */
+  private remoteContextPromise: Promise<{
+    config: RemoteAssetConfig;
+    provider: RemoteAssetProvider | null;
+  }> | null = null;
+  private remoteCleanupStarted = false;
 
   constructor(
     private readonly vscode: VscodeRuntime,
-    private readonly context: vscode.ExtensionContext
+    private readonly context: vscode.ExtensionContext,
+    private readonly remoteOptions: PanelHostRemoteOptions = {}
   ) {}
 
   /** 扩展根 URI（dist/ 在其下） */
@@ -496,8 +539,6 @@ export class PanelHost implements vscode.Disposable {
 
     const assetRoot = await this.resolveAssetRootCached();
     const webview = panel.webview;
-    webview.options = buildWebviewOptions(assetRoot);
-    const nonce = createNonce();
 
     // 消息通道**先于** HTML 装配注册（就绪握手的前提）：webview 脚本加载即上报
     // `ready`，宿主据此投递 init——「设完 html 立刻 postMessage」在 webview 监听器
@@ -515,16 +556,7 @@ export class PanelHost implements vscode.Disposable {
     }
     this.preloadedReads.set(panel, outcome);
 
-    webview.html = renderWebviewHtml({
-      cspSource: webview.cspSource,
-      nonce,
-      scriptUri: webview
-        .asWebviewUri(this.vscode.Uri.joinPath(assetRoot, 'webview', 'main.js'))
-        .toString(),
-      styleText: composeStyleText(),
-      title: documentName(document.uri),
-      lang: this.vscode.env.language
-    });
+    this.configureWebviewHtml(panel, document.uri, assetRoot);
 
     // init 不再即时投递：等 webview 的 `ready` 握手（webview 侧在收到 init 前定时重发
     // ready，宿主侧丢失亦可恢复）。重开同一面板（existing === panel）走 reload 语义，
@@ -702,6 +734,14 @@ export class PanelHost implements vscode.Disposable {
         if (event.affectsConfiguration('vviewer.toc.defaultCollapsed')) {
           void this.clearCollapsedState();
         }
+        // CSP（allowRemoteServices 放行 CDN 引擎）或本地 GPL grammar 目录变化：重装
+        // webview HTML（更新 CSP/localResourceRoots；webview 重新 ready 后走新 init）
+        if (
+          event.affectsConfiguration('vviewer.diagrams.allowRemoteServices') ||
+          event.affectsConfiguration('vviewer.code.gplGrammarDir')
+        ) {
+          void this.refreshPanelsHtml();
+        }
         void this.pushSettings();
       }),
       this.vscode.window.onDidChangeActiveColorTheme(() => {
@@ -758,6 +798,151 @@ export class PanelHost implements vscode.Disposable {
     return panel ? this.vscode.Uri.parse(this.activeKey) : undefined;
   }
 
+  /** 配置变更后重装各面板 HTML（更新 CSP 与 localResourceRoots；webview 重新 ready 后 init） */
+  private async refreshPanelsHtml(): Promise<void> {
+    const assetRoot = await this.resolveAssetRootCached();
+    for (const [panel, meta] of this.panelMeta) {
+      this.configureWebviewHtml(panel, meta.uri, assetRoot);
+    }
+  }
+
+  /** 写 webview options + HTML（allowRemoteServices 决定 script-src 是否放行 CDN host） */
+  private configureWebviewHtml(
+    panel: vscode.WebviewPanel,
+    uri: vscode.Uri,
+    assetRoot: vscode.Uri
+  ): void {
+    const webview = panel.webview;
+    webview.options = buildWebviewOptions(assetRoot, this.extraResourceRoots(assetRoot));
+    const nonce = createNonce();
+    webview.html = renderWebviewHtml({
+      cspSource: webview.cspSource,
+      nonce,
+      scriptUri: webview
+        .asWebviewUri(this.vscode.Uri.joinPath(assetRoot, 'webview', 'main.js'))
+        .toString(),
+      styleText: composeStyleText(),
+      title: documentName(uri),
+      lang: this.vscode.env.language,
+      allowRemoteServices: this.readAllowRemoteServices()
+    });
+  }
+
+  /** 额外 localResourceRoots（GPL 本地目录与在线 globalStorage 缓存基座） */
+  private extraResourceRoots(assetRoot: vscode.Uri): vscode.Uri[] {
+    const roots: vscode.Uri[] = [];
+    const gplDir = this.readGplDirSafe();
+    if (gplDir !== '') {
+      const gplUri = this.fileUriFor(gplDir);
+      if (gplUri) roots.push(gplUri);
+    }
+    const storage = this.context.globalStorageUri;
+    if (storage && storage !== assetRoot) roots.push(storage);
+    return roots;
+  }
+
+  private readAllowRemoteServices(): boolean {
+    try {
+      return readWebviewSettings(this.vscode.workspace).allowRemoteServices;
+    } catch {
+      return false;
+    }
+  }
+
+  private readGplDirSafe(): string {
+    try {
+      return readGplGrammarDir(this.vscode.workspace);
+    } catch {
+      return '';
+    }
+  }
+
+  private fileUriFor(pathValue: string): vscode.Uri | null {
+    if (pathValue === '') return null;
+    const uriApi = this.vscode.Uri as unknown as { file?: (p: string) => vscode.Uri };
+    if (typeof uriApi.file === 'function') return uriApi.file(pathValue);
+    const parse = (this.vscode.Uri as unknown as { parse?: (v: string) => vscode.Uri }).parse;
+    if (typeof parse === 'function') {
+      const normalized = pathValue.replace(/\\/g, '/');
+      return parse(normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`);
+    }
+    return null;
+  }
+
+  private toWebviewBase(webview: vscode.Webview, fsPath: string): string {
+    const clean = fsPath.replace(/[\\/]+$/, '') || fsPath;
+    const uri = this.fileUriFor(clean);
+    if (!uri) return ensureTrailingSlash(fsPath);
+    return ensureTrailingSlash(webview.asWebviewUri(uri).toString());
+  }
+
+  /** 懒构造远程资产上下文（offline 变体 / 无 globalStorage → provider=null） */
+  private remoteContext(): Promise<{
+    config: RemoteAssetConfig;
+    provider: RemoteAssetProvider | null;
+  }> {
+    this.remoteContextPromise ??= this.createRemoteContext();
+    return this.remoteContextPromise;
+  }
+
+  private async createRemoteContext(): Promise<{
+    config: RemoteAssetConfig;
+    provider: RemoteAssetProvider | null;
+  }> {
+    const config = await this.resolveRemoteConfig();
+    const storage = this.context.globalStorageUri;
+    const storagePath = typeof storage?.fsPath === 'string' ? storage.fsPath : '';
+    if (config.variant === 'offline' || storagePath === '') {
+      return { config, provider: null };
+    }
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storagePath,
+      cdnBases: config.cdnBases,
+      versionKey: config.versionKey,
+      foreignBaseUrls: config.foreignBaseUrls,
+      ...(this.remoteOptions.fetchImpl ? { fetchImpl: this.remoteOptions.fetchImpl } : {}),
+      ...(this.remoteOptions.fs ? { fs: this.remoteOptions.fs } : {}),
+      ...(this.remoteOptions.gunzipImpl ? { gunzipImpl: this.remoteOptions.gunzipImpl } : {})
+    });
+    if (!this.remoteCleanupStarted) {
+      this.remoteCleanupStarted = true;
+      try {
+        await provider.cleanup(config.versionKey);
+      } catch (err: unknown) {
+        console.warn(`[vviewer] remote asset cache cleanup failed: ${errorMessage(err)}`);
+      }
+    }
+    return { config, provider };
+  }
+
+  private async resolveRemoteConfig(): Promise<RemoteAssetConfig> {
+    if (this.remoteOptions.resolveConfig) return this.remoteOptions.resolveConfig();
+    const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+    const env: Record<string, string | undefined> = { ...(proc?.env ?? {}) };
+    try {
+      const assetRoot = await this.resolveAssetRootCached();
+      const metaUri = this.vscode.Uri.joinPath(assetRoot, 'remote-assets.json');
+      const bytes = await this.vscode.workspace.fs.readFile(metaUri);
+      const meta = JSON.parse(new TextDecoder().decode(bytes)) as {
+        variant?: unknown;
+        cdnBases?: unknown;
+        versionKey?: unknown;
+      };
+      if (meta && typeof meta === 'object') {
+        if (typeof meta.variant === 'string') env['VV_VSCODE_VARIANT'] = meta.variant;
+        if (Array.isArray(meta.cdnBases)) {
+          env['VV_VSCODE_CDN_BASES'] = meta.cdnBases
+            .filter((item): item is string => typeof item === 'string')
+            .join('|');
+        }
+        if (typeof meta.versionKey === 'string') env['VV_VSCODE_VERSION'] = meta.versionKey;
+      }
+    } catch {
+      /* 缺 dist 元数据：回落 env / 缺省（dev） */
+    }
+    return resolveRemoteAssetConfig(env);
+  }
+
   dispose(): void {
     for (const panel of this.panels.values()) panel.dispose();
     this.panels.clear();
@@ -804,7 +989,7 @@ export class PanelHost implements vscode.Disposable {
       : { kind, cssVars: themeCssVars(kind) };
   }
 
-  /** 资产 URI（含 grammar 清单读取 + 本地 foreign 资产目录可用性判定） */
+  /** 资产 URI（含 grammar 清单读取 + GPL 本地目录合并 + foreign 资产基座判定） */
   private async buildAssets(webview: vscode.Webview): Promise<AssetUris> {
     const assetRoot = await this.resolveAssetRootCached();
     const joinPath = (base: vscode.Uri, ...segments: string[]): vscode.Uri =>
@@ -822,20 +1007,66 @@ export class PanelHost implements vscode.Disposable {
         break;
       }
     }
+    const grammarAssets = await this.readGrammarAssets(webview, assetRoot);
+    const foreignAssetBases = await this.readCachedForeignBases(webview);
     return buildAssetUris({
       webview,
       assetRoot,
       joinPath,
-      grammars: await this.readGrammarTable(),
-      foreignAssetsBase
+      grammars: grammarAssets.grammars,
+      foreignAssetsBase,
+      ...(grammarAssets.queriesBases ? { queriesBases: grammarAssets.queriesBases } : {}),
+      ...(foreignAssetBases ? { foreignAssetBases } : {})
     });
   }
 
-  /** 读 grammar 清单（manifest 的 grammars 键集）——缺件即空表（webview 侧可见降级） */
-  private async readGrammarTable(): Promise<GrammarTable> {
-    const assetRoot = await this.resolveAssetRootCached();
+  /** 读 grammar 清单（本地 manifest + `vviewer.code.gplGrammarDir` 合并；GPL 目录不可读仅 warn） */
+  private async readGrammarAssets(
+    webview: vscode.Webview,
+    assetRoot: vscode.Uri
+  ): Promise<{ grammars: GrammarTable; queriesBases?: Record<string, string> }> {
+    const grammars: GrammarTable = await this.readGrammarTable(assetRoot);
+    const queriesBases: Record<string, string> = {};
+    const gplDir = this.readGplDirSafe();
+    if (gplDir !== '') {
+      try {
+        const dirUri = this.fileUriFor(gplDir);
+        if (!dirUri) throw new Error('Uri.file unavailable');
+        const manifestUri = this.vscode.Uri.joinPath(dirUri, 'grammars', 'manifest.json');
+        const bytes = await this.vscode.workspace.fs.readFile(manifestUri);
+        const manifest = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+        const gplTable = toGrammarTable(manifest);
+        if (Object.keys(gplTable).length > 0) {
+          const grammarsBase = ensureTrailingSlash(
+            webview
+              .asWebviewUri(this.vscode.Uri.joinPath(dirUri, 'grammars'))
+              .toString()
+          );
+          const queriesBase = ensureTrailingSlash(
+            webview
+              .asWebviewUri(this.vscode.Uri.joinPath(dirUri, 'queries'))
+              .toString()
+          );
+          for (const [lang, entry] of Object.entries(gplTable)) {
+            if (grammars[lang]) continue; // 本地内置优先（GPL 语言与 core 集不相交，防御同键）
+            grammars[lang] = { ...entry, base: grammarsBase };
+            queriesBases[lang] = queriesBase;
+          }
+        }
+      } catch (err: unknown) {
+        console.warn(`[vviewer] GPL grammar directory unusable (${gplDir}): ${errorMessage(err)}`);
+      }
+    }
+    return Object.keys(queriesBases).length > 0
+      ? { grammars, queriesBases }
+      : { grammars };
+  }
+
+  /** 读本地 grammar 清单（manifest 的 grammars 键集）——缺件即空表（webview 侧可见降级） */
+  private async readGrammarTable(assetRoot?: vscode.Uri): Promise<GrammarTable> {
+    const root = assetRoot ?? (await this.resolveAssetRootCached());
     const uri = this.vscode.Uri.joinPath(
-      assetRoot,
+      root,
       'webview',
       'assets',
       'grammars',
@@ -844,11 +1075,29 @@ export class PanelHost implements vscode.Disposable {
     try {
       const bytes = await this.vscode.workspace.fs.readFile(uri);
       const manifest = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
-      // 映射单源：manifest → GrammarTable 的规则只在 webview/assets.ts 一处实现
-      // （条目显式丢弃 base——带 base 会绕开 grammarsBase 打到错误源）
+      // 映射单源：manifest → GrammarTable 的规则只在 webview/assets.ts 一处实现（Task 12
+      // 起保留条目 base，供 GPL/在线缓存层）
       return toGrammarTable(manifest);
     } catch {
       return {};
+    }
+  }
+
+  /** 读磁盘上已完成的 foreign 包缓存（online 缓存命中预填 per-package base 表） */
+  private async readCachedForeignBases(
+    webview: vscode.Webview
+  ): Promise<Record<string, string> | undefined> {
+    try {
+      const { provider } = await this.remoteContext();
+      if (!provider) return undefined;
+      const cached = await provider.getCachedForeignBases();
+      const mapped: Record<string, string> = {};
+      for (const [pkg, fsPath] of Object.entries(cached)) {
+        mapped[pkg] = this.toWebviewBase(webview, fsPath);
+      }
+      return Object.keys(mapped).length > 0 ? mapped : undefined;
+    } catch {
+      return undefined;
     }
   }
 
@@ -920,10 +1169,92 @@ export class PanelHost implements vscode.Disposable {
       case 'toc-collapsed':
         await this.writeCollapsedState(message.collapsed);
         return;
+      case 'ensure-grammar':
+        await this.handleEnsureGrammar(panel, message.id, message.lang);
+        return;
+      case 'ensure-foreign-assets':
+        await this.handleEnsureForeignAssets(panel, message.id, message.package);
+        return;
       case 'report':
         this.handleReport(message.level, message.message);
         return;
     }
+  }
+
+  /** 在线 grammar 按需 ensure：provider 缓存下载 → asWebviewUri 映射 → grammar-ready/failed */
+  private async handleEnsureGrammar(
+    panel: vscode.WebviewPanel,
+    id: number,
+    lang: string
+  ): Promise<void> {
+    let response: HostToWebview;
+    try {
+      const { provider } = await this.remoteContext();
+      if (!provider) {
+        response = { kind: 'grammar-failed', id, lang, reason: 'remote-disabled' };
+      } else {
+        try {
+          const result = await provider.ensureGrammar(lang);
+          const entry: GrammarAssetEntry = {
+            ...result.entry,
+            base: this.toWebviewBase(panel.webview, result.entry.base)
+          };
+          response = {
+            kind: 'grammar-ready',
+            id,
+            lang: result.lang,
+            entry,
+            grammarsBase: this.toWebviewBase(panel.webview, result.grammarsBase),
+            queriesBase: this.toWebviewBase(panel.webview, result.queriesBase)
+          };
+        } catch (err: unknown) {
+          response = { kind: 'grammar-failed', id, lang, reason: remoteAssetErrorReason(err) };
+        }
+      }
+    } catch (err: unknown) {
+      response = { kind: 'grammar-failed', id, lang, reason: remoteAssetErrorReason(err) };
+    }
+    await panel.webview.postMessage(response);
+  }
+
+  /** 在线 foreign 资产按需 ensure：provider 解包缓存 → asWebviewUri → foreign-assets-ready/failed */
+  private async handleEnsureForeignAssets(
+    panel: vscode.WebviewPanel,
+    id: number,
+    pkg: string
+  ): Promise<void> {
+    let response: HostToWebview;
+    try {
+      const { provider } = await this.remoteContext();
+      if (!provider) {
+        response = { kind: 'foreign-assets-failed', id, package: pkg, reason: 'remote-disabled' };
+      } else {
+        try {
+          const result = await provider.ensureForeignAssets(pkg);
+          response = {
+            kind: 'foreign-assets-ready',
+            id,
+            package: result.package,
+            base: this.toWebviewBase(panel.webview, result.base)
+          };
+        } catch (err: unknown) {
+          response = {
+            kind: 'foreign-assets-failed',
+            id,
+            package: pkg,
+            reason: remoteAssetErrorReason(err)
+          };
+        }
+      }
+    } catch (err: unknown) {
+      response = {
+        kind: 'foreign-assets-failed',
+        id,
+        package: pkg,
+        reason: remoteAssetErrorReason(err)
+      };
+    }
+    await panel.webview.postMessage(response);
   }
 
   /** 按路径读文件（相对链接/相对图片探测面，spec §7 ①） */
@@ -1120,4 +1451,8 @@ export async function saveAttachmentFile(
 export function documentName(uri: vscode.Uri): string {
   const segments = uri.path.split('/');
   return segments[segments.length - 1] ?? uri.path;
+}
+
+function ensureTrailingSlash(value: string): string {
+  return value.endsWith('/') ? value : `${value}/`;
 }

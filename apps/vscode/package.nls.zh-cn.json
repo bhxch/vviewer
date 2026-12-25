@@ -16,5 +16,7 @@
   "configuration.vviewer.markdown.externalImages.title": "外链图片策略",
   "configuration.vviewer.markdown.externalImages.description": "外链图片的加载策略（blocked / manual / auto）。",
   "configuration.vviewer.markdown.externalImageAllowlist.title": "外链图片白名单",
-  "configuration.vviewer.markdown.externalImageAllowlist.description": "外链图片的域名白名单（策略为 manual 时生效）。"
+  "configuration.vviewer.markdown.externalImageAllowlist.description": "外链图片的域名白名单（策略为 manual 时生效）。",
+  "configuration.vviewer.code.gplGrammarDir.title": "本地 GPL 语法目录",
+  "configuration.vviewer.code.gplGrammarDir.description": "解包后的 GPL 可选语法包目录路径（含 grammars/manifest.json 与 queries/）。留空 = 不启用。GPL 语法不随扩展分发，仅在指向自备副本时加载；许可与源码获取见该包 README。"
 }

@@ -129,12 +129,15 @@ describe('高亮 · grammar 表构造', () => {
     expect(table['python']).toEqual({ file: 'python.wasm' });
   });
 
-  it('**条目不得带 base**（带 base 会绕开 grammarsBase 打到错误源）', () => {
+  it('条目 base 原样保留（Task 12：GPL/在线缓存条目带 wasm 目录前缀）', () => {
     const table = toGrammarTable({
       grammars: { bash: { file: 'bash.wasm', base: 'https://elsewhere/', aliases: ['sh'] } }
     });
-    expect(table['bash']?.base).toBeUndefined();
-    expect(Object.keys(table['bash']!)).toEqual(['file', 'aliases']);
+    expect(table['bash']).toEqual({
+      file: 'bash.wasm',
+      aliases: ['sh'],
+      base: 'https://elsewhere/'
+    });
   });
 
   it('丢弃 manifest 的校验字段（abi/sha256——渲染侧不消费）', () => {

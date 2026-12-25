@@ -36,7 +36,23 @@ describe('协议 · kind 穷尽', () => {
       { kind: 'file-stat', id: 1, exists: true },
       { kind: 'export-request' },
       { kind: 'export-result', id: 1, ok: true },
-      { kind: 'save-attachment-result', id: 3, ok: true, path: '/tmp/a.txt' }
+      { kind: 'save-attachment-result', id: 3, ok: true, path: '/tmp/a.txt' },
+      {
+        kind: 'grammar-ready',
+        id: 4,
+        lang: 'python',
+        entry: { file: 'python.wasm', aliases: ['py'], base: 'https://webview/cache/python/' },
+        grammarsBase: 'https://webview/cache/',
+        queriesBase: 'https://webview/cache/queries/'
+      },
+      { kind: 'grammar-failed', id: 5, lang: 'nim', reason: 'grammar-not-found' },
+      {
+        kind: 'foreign-assets-ready',
+        id: 6,
+        package: 'assets-data',
+        base: 'https://webview/cache/assets-data/'
+      },
+      { kind: 'foreign-assets-failed', id: 7, package: 'assets-data', reason: 'foreign-download-failed' }
     ];
     expect(new Set(samples.map((m) => m.kind))).toEqual(new Set(HOST_TO_WEBVIEW_KINDS));
     for (const sample of samples) expect(isHostToWebview(sample)).toBe(true);
@@ -52,6 +68,8 @@ describe('协议 · kind 穷尽', () => {
       { kind: 'open-external', url: 'https://example.com' },
       { kind: 'navigate', path: 'sub/other.md' },
       { kind: 'toc-collapsed', collapsed: true },
+      { kind: 'ensure-grammar', id: 4, lang: 'python' },
+      { kind: 'ensure-foreign-assets', id: 5, package: 'assets-data' },
       { kind: 'report', level: 'warn', message: 'boom' }
     ];
     expect(new Set(samples.map((m) => m.kind))).toEqual(new Set(WEBVIEW_TO_HOST_KINDS));
@@ -169,3 +187,16 @@ function emptyAssets(): AssetUris {
     foreignAssetsBase: null
   };
 }
+
+describe('协议 · 远程资产可选字段（Task 12）', () => {
+  it('AssetUris 可携带 queriesBases 与 foreignAssetBases（可选，缺省兼容）', () => {
+    const withRemote: AssetUris = {
+      ...emptyAssets(),
+      grammars: { python: { file: 'python.wasm', base: 'https://webview/cache/v1/python/' } },
+      queriesBases: { python: 'https://webview/cache/v1/queries/' },
+      foreignAssetBases: { 'assets-data': 'https://webview/cache/assets-data/' }
+    };
+    expect(withRemote.queriesBases?.['python']).toBe('https://webview/cache/v1/queries/');
+    expect(withRemote.foreignAssetBases?.['assets-data']).toBe('https://webview/cache/assets-data/');
+  });
+});

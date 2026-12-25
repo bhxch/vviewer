@@ -55,6 +55,12 @@ export interface EngineOptions {
    * 供主线程直驱形态（markdown 包 highlightDefault createEngine）与测试注入。
    */
   queriesBaseResolver?: (lang: string, entry: { file: string; base?: string }) => string;
+  /**
+   * 逐语言 queries base 表（可结构化克隆进 WorkerInit；Task 12 VSCode 在线缓存/GPL 本地
+   * 目录层）。priority：显式 queriesBaseResolver > queriesBases[lang] > entry.base 推导
+   * sibling queries/ > 单值 queriesBase。缺省 undefined 零行为变化。
+   */
+  queriesBases?: Record<string, string>;
   /** grammar wasm 目录（含 manifest.json），Node 文件系统路径。 */
   grammarsDir?: string;
   /** 直接给 grammar 清单（浏览器端跳过 manifest 读取）。 */
@@ -214,6 +220,35 @@ function runtimeWasmDetail(): string | undefined {
   return parts.join(' ');
 }
 
+/** 从条目 base 推导 sibling queries/ 基址（grammars/ 前缀替换；缓存 <<root>/<lang>/ 推导 <root>/queries/） */
+function deriveQueriesBaseFromEntryBase(entryBase: string): string | null {
+  const trimmed = entryBase.trim().replace(/\/+$/, '');
+  if (trimmed === '') return null;
+  if (/\/grammars$/i.test(trimmed)) {
+    return `${trimmed.slice(0, -'grammars'.length)}queries/`;
+  }
+  const slash = trimmed.lastIndexOf('/');
+  if (slash > 0) return `${trimmed.slice(0, slash + 1)}queries/`;
+  return null;
+}
+
+/** 逐语言 queries base 解析：map 命中 > entry.base 推导 > 单值 queriesBase 回落。 */
+function resolveQueriesBaseFromMap(
+  lang: string,
+  entry: { file: string; base?: string },
+  map: Record<string, string>,
+  fallback: string,
+): string {
+  const key = lang.toLowerCase();
+  const direct = map[lang] ?? map[key];
+  if (direct) return direct;
+  if (entry.base) {
+    const derived = deriveQueriesBaseFromEntryBase(entry.base);
+    if (derived) return derived;
+  }
+  return fallback;
+}
+
 /** debug 帧的 detail 条件化（deferred 卫生）：无 detail 不产生 detail 键。 */
 function optDetail(detail: string | undefined): { detail?: string } {
   return detail !== undefined ? { detail } : {};
@@ -248,12 +283,18 @@ export class TreeSitterEngine {
     // queriesBaseResolver（spec C Task 2 多基拆包路由）：resolver 在场时以 lang → entry
     // 逐语言解析 queries base（resolveGrammarEntry 需 grammarTable/aliasToLang 就绪——
     // 故置于字段赋值后）；缺省 undefined 走单值 queriesBase 原路径，语义逐字节不变
+    const queryBaseResolver =
+      opts.queriesBaseResolver ??
+      (opts.queriesBases
+        ? (lang: string, entry: { file: string; base?: string }) =>
+            resolveQueriesBaseFromMap(lang, entry, opts.queriesBases!, opts.queriesBase ?? '')
+        : undefined);
     this.remoteQueries = opts.queriesBase
       ? remoteQueryLoader(
-          opts.queriesBaseResolver
+          queryBaseResolver
             ? (lang) => {
                 const entry = this.resolveGrammarEntry(lang);
-                return opts.queriesBaseResolver!(lang, entry ?? { file: '' });
+                return queryBaseResolver(lang, entry ?? { file: '' });
               }
             : opts.queriesBase,
           opts.onQueryLoaded,

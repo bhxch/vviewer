@@ -65,8 +65,16 @@ export interface AssetUris {
   queriesBase: string;
   /** tree-sitter runtime wasm 所在目录基址（尾斜杠——`joinPath(runtimeDir, 'web-tree-sitter.wasm')`） */
   runtimeDir: string;
-  /** grammar 清单（manifest 的 grammars 键集） */
+  /**
+   * grammar 清单（manifest 的 grammars 键集）。Task 12 起条目可携带 `base`（GPL 本地
+   * 目录 / 在线按需缓存条目的 wasm 目录前缀；worker 侧 `entry.base ?? grammarsBase`）。
+   */
   grammars: GrammarTable;
+  /**
+   * 逐语言 queries 目录基址（可选；GPL 本地目录与在线 grammar 缓存的 queries 层）。
+   * 缺省语言回落 `queriesBase`；GrammarEnsurer 在 grammar-ready 后写入对应语言条目。
+   */
+  queriesBases?: Record<string, string>;
   /** hex 解析 worker URL */
   binaryWorkerUrl: string;
   /** pdfjs worker（现代构建）URL */
@@ -92,8 +100,23 @@ export interface AssetUris {
   highlightWorkerSourceUrl: string;
   /** libarchive.js module worker URL（同目录 libarchive.wasm 经 import.meta.url 定位） */
   libarchiveWorkerUrl: string;
-  /** foreign 渲染资产基座（尾斜杠；null = 宿主未提供本地/缓存基座） */
+  /**
+   * foreign 渲染资产基座（尾斜杠；null = 宿主未提供本地合并树基座——online 下按需
+   * ensure-foreign-assets 获取，**不再回落 jsdelivr CDN**）
+   */
   foreignAssetsBase: string | null;
+  /**
+   * foreign 逐包缓存基座（Task 12 在线通道：package → asWebviewUri 缓存目录；缓存命中
+   * 或 foreign-assets-ready 后就地填充，mount 期按组包切换）
+   */
+  foreignAssetBases?: Record<string, string>;
+}
+
+/** grammar-ready 条目的线缆形态（`base` 必填——宿主已映射为 asWebviewUri 缓存目录） */
+export interface GrammarAssetEntry {
+  file: string;
+  aliases?: string[];
+  base: string;
 }
 
 /** toc 面板状态（宿主侧持久化面） */
@@ -164,7 +187,20 @@ export type HostToWebview =
       ok: boolean;
       path?: string;
       error?: string;
-    };
+    }
+  /** 在线 grammar 按需通道回执（ensure-grammar 响应） */
+  | {
+      kind: 'grammar-ready';
+      id: number;
+      lang: string;
+      entry: GrammarAssetEntry;
+      grammarsBase: string;
+      queriesBase: string;
+    }
+  | { kind: 'grammar-failed'; id: number; lang: string; reason: string }
+  /** 在线 foreign 资产按需通道回执（ensure-foreign-assets 响应） */
+  | { kind: 'foreign-assets-ready'; id: number; package: string; base: string }
+  | { kind: 'foreign-assets-failed'; id: number; package: string; reason: string };
 
 /** webview → host */
 export type WebviewToHost =
@@ -185,6 +221,10 @@ export type WebviewToHost =
   | { kind: 'toc-collapsed'; collapsed: boolean }
   /** 相对链接导航（spec §7 ①）：请求宿主把当前文档切到该相对路径 */
   | { kind: 'navigate'; path: string }
+  /** 在线 grammar 按需请求（缺失语言首次高亮前；host 缓存后回 grammar-ready/failed） */
+  | { kind: 'ensure-grammar'; id: number; lang: string }
+  /** 在线 foreign 资产按需请求（按扩展名映射的 assets-* 包） */
+  | { kind: 'ensure-foreign-assets'; id: number; package: string }
   | { kind: 'report'; level: 'warn' | 'error'; message: string };
 
 /** host → webview 的消息 kind 全集（穷举面——新增 kind 须同步） */
@@ -196,7 +236,11 @@ export const HOST_TO_WEBVIEW_KINDS = [
   'file-stat',
   'export-request',
   'export-result',
-  'save-attachment-result'
+  'save-attachment-result',
+  'grammar-ready',
+  'grammar-failed',
+  'foreign-assets-ready',
+  'foreign-assets-failed'
 ] as const;
 
 /** webview → host 的消息 kind 全集（穷举面——新增 kind 须同步） */
@@ -209,6 +253,8 @@ export const WEBVIEW_TO_HOST_KINDS = [
   'open-external',
   'navigate',
   'toc-collapsed',
+  'ensure-grammar',
+  'ensure-foreign-assets',
   'report'
 ] as const;
 

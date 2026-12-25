@@ -41,7 +41,8 @@ import { hexRenderer } from '@bhxch/vviewer-render-binary';
 import { archiveRenderer } from '@bhxch/vviewer-render-archive';
 import type { NestedDispatch } from '@bhxch/vviewer-render-foreign';
 import type { MessageKey, MessageParams } from '../i18n/core';
-import { createForeignFileRenderers } from './foreignRenderers';
+import { createForeignFileRenderers, type ForeignEnsureAssetsFn } from './foreignRenderers';
+import type { ForeignAssetPackage } from './foreignAssets';
 import { withLocalizedLabel } from './rendererLabels';
 
 /** diagramFile server 档 remoteCall 类型（同包 `DiagramFileRenderOpts['remoteCall']`） */
@@ -51,8 +52,14 @@ export type DiagramFileRemoteCall = NonNullable<DiagramFileRenderOpts['remoteCal
 export interface VscodeRegistryDeps {
   /** foreign 嵌套附件分派（assemble 注入；selector 采集缺省 no-op） */
   foreignNestedDispatch?: NestedDispatch;
-  /** foreign 资产基座（AssetUris.foreignAssetsBase；null 回落缺省 CDN） */
+  /** foreign 资产基座（AssetUris.foreignAssetsBase；null = 无本地合并树，不回落 CDN） */
   foreignAssetsBase?: string | null;
+  /** foreign 逐包缓存基座映射（AssetUris.foreignAssetBases；online） */
+  foreignAssetBases?: Record<string, string>;
+  /** online 缺失包按需 ensure（host ensure-foreign-assets） */
+  foreignEnsureAssets?: ForeignEnsureAssetsFn;
+  /** foreign 包 ensure 成功回调（回填 assets.foreignAssetBases） */
+  foreignAssetsReady?: (pkg: ForeignAssetPackage, base: string) => void;
   /** 嵌套附件另存通道（host save-attachment；桥接兜底/装配 nestedDispatch 共用） */
   foreignSaveAttachment?: (name: string, data: Uint8Array) => void | Promise<unknown>;
   /** foreign label/错误文案取值（缺省扩展 i18n core） */
@@ -101,6 +108,9 @@ export function installVscodeRenderers(registry: Registry, deps: VscodeRegistryD
   for (const renderer of createForeignFileRenderers({
     nestedDispatch: deps.foreignNestedDispatch ?? (async () => {}),
     assetBase: deps.foreignAssetsBase,
+    assetBases: deps.foreignAssetBases,
+    ensureAssets: deps.foreignEnsureAssets,
+    onAssetsReady: deps.foreignAssetsReady,
     saveAttachment: deps.foreignSaveAttachment,
     text: deps.foreignText
   })) {

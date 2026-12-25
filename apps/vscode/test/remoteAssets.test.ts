@@ -1,0 +1,949 @@
+// remoteAssets.test.ts — VSCode 在线按需资产通道（Task 12）。
+//
+// 覆盖面：
+// - host 远程资产 provider：多基 manifest 合并、wasm/queries 下载（含 inherits 父查询）、
+//   原子落盘、缓存命中、版本失效、失败 reason、foreign 资产 tarball 下载解包与缓存
+// - 构建期配置解析（VV_VSCODE_CDN_BASES / VV_VSCODE_VERSION / variant）与 webview 在线策略
+// - GrammarEnsurer：缺失语言触发 ensure、在飞去重、失败不重试（reset 可重试）、离线不发请求
+// - collectGrammarCandidates：文档语言与围栏语言提取
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import {
+  RemoteAssetError,
+  createRemoteAssetProvider,
+  deriveQueriesBase,
+  extractTarEntries,
+  remoteAssetErrorReason,
+  type FetchLike,
+  type FetchResponseLike,
+  type RemoteFs
+} from '../src/host/remoteAssets';
+import {
+  parseCdnBases,
+  resolveRemoteAssetConfig
+} from '../src/host/remoteConfig';
+import { normalizeVscodeVariant, resolveBuildVariant } from '../src/buildVariant';
+import {
+  getRemoteAssetPolicy,
+  isRemoteAssetsEnabled,
+  setRemoteAssetPolicy
+} from '../src/webview/remotePolicy';
+import { GrammarEnsurer, type GrammarEnsureResult } from '../src/webview/remoteAssetFlow';
+import { HostBridge } from '../src/webview/dispatchHost';
+import { collectGrammarCandidates } from '../src/webview/assets';
+import {
+  DEFAULT_WEBVIEW_SETTINGS,
+  type AssetUris,
+  type GrammarAssetEntry
+} from '../src/host/protocol';
+
+const tempDirs: string[] = [];
+
+async function mkTemp(prefix: string): Promise<string> {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), `vv-remote-${prefix}-`));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  setRemoteAssetPolicy(null);
+  for (const dir of tempDirs.splice(0)) {
+    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+function nodeRemoteFs(): RemoteFs {
+  return {
+    readFile: async (p) => new Uint8Array(await fsp.readFile(p)),
+    writeFile: async (p, data) => {
+      await fsp.writeFile(p, data);
+    },
+    mkdir: async (p) => {
+      await fsp.mkdir(p, { recursive: true });
+    },
+    readdir: async (p) => fsp.readdir(p),
+    rename: async (from, to) => {
+      await fsp.rename(from, to);
+    },
+    rm: async (p, opts) => {
+      await fsp.rm(p, { recursive: opts?.recursive ?? true, force: opts?.force ?? true });
+    },
+    stat: async (p) => fsp.stat(p)
+  };
+}
+
+interface Route {
+  status?: number;
+  body?: string | Uint8Array;
+  contentType?: string;
+  error?: Error;
+}
+
+function makeResponse(body: string | Uint8Array, status = 200, contentType = 'application/octet-stream'): FetchResponseLike {
+  const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : body;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? contentType : null) },
+    json: async () => JSON.parse(new TextDecoder().decode(bytes)) as unknown,
+    text: async () => new TextDecoder().decode(bytes),
+    arrayBuffer: async () => bytes.slice().buffer
+  };
+}
+
+function makeFetch(routes: Record<string, Route>): { fetchImpl: FetchLike; calls: string[] } {
+  const calls: string[] = [];
+  const fetchImpl: FetchLike = async (url) => {
+    calls.push(url);
+    const route = routes[url];
+    if (!route) return makeResponse('', 404, 'text/plain');
+    if (route.error) throw route.error;
+    return makeResponse(route.body ?? '', route.status ?? 200, route.contentType);
+  };
+  return { fetchImpl, calls };
+}
+
+/** 构造最小 ustar tar（供 foreign tarball 解包测试；无需外部依赖） */
+function makeTar(files: Array<{ path: string; content: string | Uint8Array }>): Uint8Array {
+  const blocks: Uint8Array[] = [];
+  for (const file of files) {
+    const data = typeof file.content === 'string' ? new TextEncoder().encode(file.content) : file.content;
+    const header = new Uint8Array(512);
+    const put = (value: string, offset: number, length: number): void => {
+      const bytes = new TextEncoder().encode(value);
+      header.set(bytes.subarray(0, length), offset);
+    };
+    put(file.path, 0, 100);
+    put('0000644\0', 100, 8);
+    put('0000000\0', 108, 8);
+    put('0000000\0', 116, 8);
+    put(`${data.length.toString(8).padStart(11, '0')}\0`, 124, 12);
+    put(`${Math.floor(Date.now() / 1000).toString(8).padStart(11, '0')}\0`, 136, 12);
+    put('        ', 148, 8);
+    put('0', 156, 1);
+    put('ustar\0', 257, 6);
+    put('00', 263, 2);
+    let sum = 0;
+    for (const b of header) sum += b;
+    put(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8);
+    blocks.push(header);
+    blocks.push(data);
+    const rem = data.length % 512;
+    if (rem !== 0) blocks.push(new Uint8Array(512 - rem));
+  }
+  blocks.push(new Uint8Array(1024));
+  const total = blocks.reduce((n, b) => n + b.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const b of blocks) {
+    out.set(b, offset);
+    offset += b.length;
+  }
+  return out;
+}
+
+const GRAMMARS = {
+  bash: { file: 'bash.wasm', aliases: ['sh', 'zsh'] },
+  python: { file: 'python.wasm', aliases: ['py'] }
+};
+
+function manifestBody(grammars: Record<string, unknown>): string {
+  return JSON.stringify({ grammars });
+}
+
+describe('remote provider · grammar 按需下载与缓存', () => {
+  it('多基合并 manifest、下载 wasm 与 queries（含 inherits 父目录）并原子落盘', async () => {
+    const storage = await mkTemp('grammar');
+    const baseA = 'https://cdn-a.test/p1/grammars/';
+    const baseB = 'https://cdn-b.test/p2/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${baseA}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' },
+      [`${baseB}manifest.json`]: { body: manifestBody({ python: GRAMMARS.python }), contentType: 'application/json' },
+      [`${baseB}python.wasm`]: { body: new Uint8Array([1, 2, 3, 4]) },
+      [`https://cdn-b.test/p2/queries/python/highlights.scm`]: {
+        body: '; inherits: ecma\n(function_definition) @function\n',
+        contentType: 'text/plain'
+      },
+      [`https://cdn-b.test/p2/queries/python/injections.scm`]: { body: '', contentType: 'text/plain' },
+      [`https://cdn-b.test/p2/queries/python/tags.scm`]: { body: '', contentType: 'text/plain' },
+      [`https://cdn-b.test/p2/queries/ecma/highlights.scm`]: {
+        body: '(identifier) @variable\n',
+        contentType: 'text/plain'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [baseA, baseB],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const result = await provider.ensureGrammar('python');
+    expect(result.lang).toBe('python');
+    expect(result.entry).toEqual({
+      file: 'python.wasm',
+      aliases: ['py'],
+      base: `${storage}/grammars-cache/v1/python/`
+    });
+    expect(result.grammarsBase).toBe(`${storage}/grammars-cache/v1/`);
+    expect(result.queriesBase).toBe(`${storage}/grammars-cache/v1/queries/`);
+    expect(result.fromCache).toBe(false);
+    expect(fs.readFileSync(`${storage}/grammars-cache/v1/python/python.wasm`)).toEqual(
+      Buffer.from([1, 2, 3, 4])
+    );
+    expect(
+      fs.readFileSync(`${storage}/grammars-cache/v1/queries/python/highlights.scm`, 'utf8')
+    ).toContain('inherits: ecma');
+    // inherits 父目录一并缓存（否则运行期 worker fetch 父查询 404）
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/ecma/highlights.scm`)).toBe(true);
+    // 原子写：不留临时文件
+    const allFiles = [
+      ...fs.readdirSync(`${storage}/grammars-cache/v1/python`),
+      ...fs.readdirSync(`${storage}/grammars-cache/v1/queries/python`)
+    ];
+    for (const name of allFiles) expect(name).not.toContain('.tmp-');
+    // 只拉过一次每个资源（无重复）
+    expect(calls.filter((u) => u.endsWith('manifest.json'))).toHaveLength(2);
+    expect(calls.filter((u) => u.endsWith('python.wasm'))).toHaveLength(1);
+  });
+
+  it('缓存命中：二次调用与重建 provider 均不再发起网络请求', async () => {
+    const storage = await mkTemp('cache-hit');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const routes: Record<string, Route> = {
+      [`${base}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' },
+      [`${base}bash.wasm`]: { body: new Uint8Array([9, 9]) },
+      [`https://cdn-a.test/p1/queries/bash/highlights.scm`]: { body: 'x', contentType: 'text/plain' }
+    };
+    const first = makeFetch(routes);
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl: first.fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const r1 = await provider.ensureGrammar('bash');
+    expect(r1.fromCache).toBe(false);
+    const before = first.calls.length;
+    const r2 = await provider.ensureGrammar('bash');
+    expect(r2.fromCache).toBe(true);
+    expect(first.calls.length).toBe(before);
+
+    const second = makeFetch(routes);
+    const provider2 = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl: second.fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const r3 = await provider2.ensureGrammar('bash');
+    expect(r3.fromCache).toBe(true);
+    expect(second.calls).toEqual([]);
+  });
+
+  it('别名请求解析到规范语言，回填 aliases 与本地 base', async () => {
+    const storage = await mkTemp('alias');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl } = makeFetch({
+      [`${base}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' },
+      [`${base}bash.wasm`]: { body: new Uint8Array([1]) },
+      [`https://cdn-a.test/p1/queries/bash/highlights.scm`]: { body: 'x', contentType: 'text/plain' }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const result = await provider.ensureGrammar('SH');
+    expect(result.lang).toBe('bash');
+    expect(result.entry.aliases).toEqual(['sh', 'zsh']);
+    expect(result.entry.base.endsWith('/grammars-cache/v1/bash/')).toBe(true);
+  });
+
+  it('语言不存在 → grammar-not-found；manifest 全失败 → manifest-unavailable；单基失败继续', async () => {
+    const storage = await mkTemp('failures');
+    const baseA = 'https://cdn-a.test/p1/grammars/';
+    const baseB = 'https://cdn-b.test/p2/grammars/';
+    const { fetchImpl } = makeFetch({
+      [`${baseA}manifest.json`]: { error: new Error('offline') },
+      [`${baseB}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [baseA, baseB],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(provider.ensureGrammar('nim')).rejects.toMatchObject({
+      reason: 'grammar-not-found'
+    });
+
+    const providerDown = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: ['https://down.test/grammars/'],
+      versionKey: 'v2',
+      fetchImpl: makeFetch({}).fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(providerDown.ensureGrammar('bash')).rejects.toMatchObject({
+      reason: 'manifest-unavailable'
+    });
+
+    const noBases = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v1',
+      fetchImpl: makeFetch({}).fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(noBases.ensureGrammar('bash')).rejects.toMatchObject({ reason: 'no-cdn-bases' });
+  });
+
+  it('wasm 下载失败 → download-failed 且不留半成品；修复后可重试', async () => {
+    const storage = await mkTemp('wasm-fail');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const routes: Record<string, Route> = {
+      [`${base}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' },
+      [`${base}bash.wasm`]: { status: 500, body: '' },
+      [`https://cdn-a.test/p1/queries/bash/highlights.scm`]: { body: 'x', contentType: 'text/plain' }
+    };
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl: makeFetch(routes).fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(provider.ensureGrammar('bash')).rejects.toMatchObject({ reason: 'download-failed' });
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/bash/bash.wasm`)).toBe(false);
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/bash/.complete`)).toBe(false);
+
+    routes[`${base}bash.wasm`] = { body: new Uint8Array([7]) };
+    const retryProvider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl: makeFetch(routes).fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const result = await retryProvider.ensureGrammar('bash');
+    expect(result.entry.file).toBe('bash.wasm');
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/bash/bash.wasm`)).toBe(true);
+  });
+
+  it('queries 网络错 → 失败可重试（不写完成标记）', async () => {
+    const storage = await mkTemp('queries-fail');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const routes: Record<string, Route> = {
+      [`${base}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' },
+      [`${base}bash.wasm`]: { body: new Uint8Array([1]) },
+      [`https://cdn-a.test/p1/queries/bash/highlights.scm`]: { error: new Error('net down') }
+    };
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl: makeFetch(routes).fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(provider.ensureGrammar('bash')).rejects.toMatchObject({ reason: 'download-failed' });
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/bash/.complete`)).toBe(false);
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/bash/bash.wasm`)).toBe(true);
+    routes['https://cdn-a.test/p1/queries/bash/highlights.scm'] = { body: 'x', contentType: 'text/plain' };
+    const retry = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl: makeFetch(routes).fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(retry.ensureGrammar('bash')).resolves.toMatchObject({ lang: 'bash' });
+  });
+
+  it('非法 manifest 条目（路径穿越/空 file）被拒', async () => {
+    const storage = await mkTemp('bad-entry');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl } = makeFetch({
+      [`${base}manifest.json`]: {
+        body: manifestBody({
+          evil: { file: '../evil.wasm' },
+          empty: { file: '' },
+          ok: { file: 'sub/evil.wasm' },
+          bash: { file: 'bash.wasm' }
+        }),
+        contentType: 'application/json'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(provider.ensureGrammar('evil')).rejects.toMatchObject({
+      reason: 'grammar-not-found'
+    });
+    await expect(provider.ensureGrammar('empty')).rejects.toMatchObject({
+      reason: 'grammar-not-found'
+    });
+    await expect(provider.ensureGrammar('ok')).rejects.toMatchObject({
+      reason: 'grammar-not-found'
+    });
+  });
+
+  it('versionKey 隔离 + cleanup 删除其他版本目录（grammar 与 foreign 缓存）', async () => {
+    const storage = await mkTemp('cleanup');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const routes: Record<string, Route> = {
+      [`${base}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' },
+      [`${base}bash.wasm`]: { body: new Uint8Array([1]) },
+      [`https://cdn-a.test/p1/queries/bash/highlights.scm`]: { body: 'x', contentType: 'text/plain' }
+    };
+    const v1 = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl: makeFetch(routes).fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await v1.ensureGrammar('bash');
+    // 造旧 foreign 版本目录
+    fs.mkdirSync(`${storage}/foreign-assets-cache/v0/assets-data`, { recursive: true });
+    fs.writeFileSync(`${storage}/foreign-assets-cache/v0/assets-data/.complete`, '{}');
+    const v2 = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v2',
+      fetchImpl: makeFetch(routes).fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await v2.ensureGrammar('bash');
+    expect(fs.existsSync(`${storage}/grammars-cache/v1`)).toBe(true);
+    expect(fs.existsSync(`${storage}/grammars-cache/v2`)).toBe(true);
+    const removed = await v2.cleanup('v2');
+    expect(removed.some((p) => p.endsWith('/grammars-cache/v1'))).toBe(true);
+    expect(removed.some((p) => p.endsWith('/foreign-assets-cache/v0'))).toBe(true);
+    expect(fs.existsSync(`${storage}/grammars-cache/v1`)).toBe(false);
+    expect(fs.existsSync(`${storage}/grammars-cache/v2`)).toBe(true);
+    expect(fs.existsSync(`${storage}/foreign-assets-cache/v0`)).toBe(false);
+  });
+});
+
+describe('remote provider · foreign 资产按需下载', () => {
+  const pkgBase = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-data@3.4.2/viewer/';
+  const tarballUrl = 'https://registry.npmjs.org/@file-viewer/assets-data/-/assets-data-3.4.2.tgz';
+
+  it('下载 tarball 并仅解出 viewer/** 到版本化缓存，二次命中不再请求', async () => {
+    const storage = await mkTemp('foreign');
+    const tar = makeTar([
+      { path: 'package/package.json', content: '{"name":"@file-viewer/assets-data"}' },
+      { path: 'package/viewer/wasm/data/sql-wasm.wasm', content: new Uint8Array([4, 5, 6]) },
+      { path: 'package/viewer/file-viewer-asset-pack.json', content: '{}' },
+      { path: 'package/README.md', content: 'readme' }
+    ]);
+    const { fetchImpl, calls } = makeFetch({ [tarballUrl]: { body: tar } });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v1',
+      foreignBaseUrls: { 'assets-data': pkgBase },
+      fetchImpl,
+      gunzipImpl: async (data) => data,
+      fs: nodeRemoteFs()
+    });
+    const result = await provider.ensureForeignAssets('assets-data');
+    expect(result.base).toBe(`${storage}/foreign-assets-cache/v1/assets-data/`);
+    expect(calls).toEqual([tarballUrl]);
+    expect(fs.existsSync(`${storage}/foreign-assets-cache/v1/assets-data/wasm/data/sql-wasm.wasm`)).toBe(true);
+    expect(fs.existsSync(`${storage}/foreign-assets-cache/v1/assets-data/package.json`)).toBe(false);
+    expect(fs.existsSync(`${storage}/foreign-assets-cache/v1/assets-data/.complete`)).toBe(true);
+
+    const before = calls.length;
+    const again = await provider.ensureForeignAssets('assets-data');
+    expect(again.base).toBe(result.base);
+    expect(calls.length).toBe(before);
+
+    // 新 provider 实例同样命中磁盘缓存
+    const secondFetch = makeFetch({ [tarballUrl]: { body: tar } });
+    const provider2 = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v1',
+      foreignBaseUrls: { 'assets-data': pkgBase },
+      fetchImpl: secondFetch.fetchImpl,
+      gunzipImpl: async (data) => data,
+      fs: nodeRemoteFs()
+    });
+    await provider2.ensureForeignAssets('assets-data');
+    expect(secondFetch.calls).toEqual([]);
+  });
+
+  it('默认 gunzip 可解真实 gzip 流', async () => {
+    const storage = await mkTemp('foreign-gzip');
+    const tar = makeTar([{ path: 'package/viewer/a.txt', content: 'hello' }]);
+    const gz = new Uint8Array(zlib.gzipSync(tar));
+    const { fetchImpl } = makeFetch({ [tarballUrl]: { body: gz } });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v1',
+      foreignBaseUrls: { 'assets-data': pkgBase },
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureForeignAssets('assets-data');
+    expect(fs.readFileSync(`${storage}/foreign-assets-cache/v1/assets-data/a.txt`, 'utf8')).toBe('hello');
+  });
+
+  it('失败面：非法包名 / HTTP 失败 / 空包/损坏 tar 各有稳定 reason', async () => {
+    const storage = await mkTemp('foreign-fail');
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v1',
+      foreignBaseUrls: { 'assets-data': pkgBase },
+      fetchImpl: makeFetch({ [tarballUrl]: { status: 503, body: '' } }).fetchImpl,
+      gunzipImpl: async (data) => data,
+      fs: nodeRemoteFs()
+    });
+    await expect(provider.ensureForeignAssets('../evil')).rejects.toMatchObject({
+      reason: 'foreign-package-unsupported'
+    });
+    await expect(provider.ensureForeignAssets('assets-data')).rejects.toMatchObject({
+      reason: 'foreign-download-failed'
+    });
+
+    const emptyTar = makeTar([{ path: 'package/package.json', content: '{}' }]);
+    const emptyProvider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v2',
+      foreignBaseUrls: { 'assets-data': pkgBase },
+      fetchImpl: makeFetch({ [tarballUrl]: { body: emptyTar } }).fetchImpl,
+      gunzipImpl: async (data) => data,
+      fs: nodeRemoteFs()
+    });
+    await expect(emptyProvider.ensureForeignAssets('assets-data')).rejects.toMatchObject({
+      reason: 'foreign-extract-failed'
+    });
+
+    const badGunzip = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v3',
+      foreignBaseUrls: { 'assets-data': pkgBase },
+      fetchImpl: makeFetch({ [tarballUrl]: { body: new Uint8Array([1, 2, 3]) } }).fetchImpl,
+      gunzipImpl: async () => {
+        throw new Error('bad gzip');
+      },
+      fs: nodeRemoteFs()
+    });
+    await expect(badGunzip.ensureForeignAssets('assets-data')).rejects.toMatchObject({
+      reason: 'foreign-extract-failed'
+    });
+  });
+});
+
+describe('remote provider · 纯函数辅助', () => {
+  it('deriveQueriesBase：从 grammars/ 基址推导 sibling queries/ 基址', () => {
+    expect(deriveQueriesBase('https://cdn.test/p1@1.0.0/grammars')).toBe(
+      'https://cdn.test/p1@1.0.0/queries/'
+    );
+    expect(deriveQueriesBase('https://cdn.test/p1@1.0.0/grammars/')).toBe(
+      'https://cdn.test/p1@1.0.0/queries/'
+    );
+    expect(deriveQueriesBase('https://cdn.test/assets/')).toBe('https://cdn.test/assets/queries/');
+  });
+
+  it('extractTarEntries 支持 GNU longname 与 PAX path 覆盖', () => {
+    const tar = makeTar([{ path: 'package/viewer/x.txt', content: 'abc' }]);
+    const entries = extractTarEntries(tar);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.path).toBe('package/viewer/x.txt');
+    expect(new TextDecoder().decode(entries[0]!.data)).toBe('abc');
+
+    const header = (
+      name: string,
+      size: number,
+      type: string
+    ): Uint8Array => {
+      const h = new Uint8Array(512);
+      const put = (value: string, offset: number, length: number): void => {
+        h.set(new TextEncoder().encode(value).subarray(0, length), offset);
+      };
+      put(name, 0, 100);
+      put('0000644\0', 100, 8);
+      put('0000000\0', 108, 8);
+      put('0000000\0', 116, 8);
+      put(`${size.toString(8).padStart(11, '0')}\0`, 124, 12);
+      put(`${Math.floor(Date.now() / 1000).toString(8).padStart(11, '0')}\0`, 136, 12);
+      put('        ', 148, 8);
+      put(type, 156, 1);
+      put('ustar\0', 257, 6);
+      put('00', 263, 2);
+      let sum = 0;
+      for (const b of h) sum += b;
+      put(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8);
+      return h;
+    };
+    const pad = (data: Uint8Array): Uint8Array => {
+      const rem = data.length % 512;
+      return rem === 0 ? data : new Uint8Array([...data, ...new Uint8Array(512 - rem)]);
+    };
+    const enc = (t: string): Uint8Array => new TextEncoder().encode(t);
+
+    // GNU longname：L 头携带下一文件的长路径
+    const longPath = 'package/viewer/very-long-name.txt';
+    const lData = enc(`${longPath}\0`);
+    const body = enc('long');
+    const gnuTar = new Uint8Array([
+      ...header('././@LongLink', lData.length, 'L'),
+      ...pad(lData),
+      ...header('truncated', body.length, '0'),
+      ...pad(body),
+      ...new Uint8Array(1024)
+    ]);
+    expect(extractTarEntries(gnuTar).map((e) => e.path)).toEqual([longPath]);
+
+    // PAX path 覆盖
+    const paxPath = 'package/viewer/pax-real.txt';
+    const payload = `path=${paxPath}\n`;
+    let paxRecord = '';
+    for (let digits = 1; digits < 5; digits++) {
+      const len = digits + 1 + payload.length;
+      if (String(len).length === digits) {
+        paxRecord = `${len} ${payload}`;
+        break;
+      }
+    }
+    const paxData = enc(paxRecord);
+    const paxBody = enc('pax!');
+    const paxTar = new Uint8Array([
+      ...header('PaxHeaders/x', paxData.length, 'x'),
+      ...pad(paxData),
+      ...header('package/viewer/ignored.txt', paxBody.length, '0'),
+      ...pad(paxBody),
+      ...new Uint8Array(1024)
+    ]);
+    expect(extractTarEntries(paxTar).map((e) => e.path)).toEqual([paxPath]);
+  });
+
+  it('remoteAssetErrorReason 透出类型化 reason', () => {
+    expect(remoteAssetErrorReason(new RemoteAssetError('manifest-unavailable'))).toBe(
+      'manifest-unavailable'
+    );
+    expect(remoteAssetErrorReason(new Error('plain error'))).toBe('plain error');
+  });
+});
+
+describe('remote config · 构建期注入解析与在线策略', () => {
+  it('VV_VSCODE_CDN_BASES 多基拆分（| / 逗号 / 空白）+ VV_VSCODE_VERSION', () => {
+    expect(parseCdnBases('https://a/x/grammars/ | https://b/y/grammars/\nhttps://c/z/grammars/')).toEqual([
+      'https://a/x/grammars/',
+      'https://b/y/grammars/',
+      'https://c/z/grammars/'
+    ]);
+    const config = resolveRemoteAssetConfig({
+      VV_VSCODE_CDN_BASES: 'https://a/x/grammars/|https://b/y/grammars/',
+      VV_VSCODE_VERSION: '0.1.5'
+    });
+    expect(config.variant).toBe('online');
+    expect(config.cdnBases).toEqual(['https://a/x/grammars/', 'https://b/y/grammars/']);
+    expect(config.versionKey).toBe('0.1.5');
+    expect(config.foreignBaseUrls['assets-standard']).toBe(
+      'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.4.2/viewer/'
+    );
+    expect(Object.keys(config.foreignBaseUrls)).toHaveLength(10);
+  });
+
+  it('offline 变体与缺省值', () => {
+    expect(resolveRemoteAssetConfig({ VV_VSCODE_VARIANT: 'offline' })).toMatchObject({
+      variant: 'offline',
+      cdnBases: [],
+      versionKey: 'dev'
+    });
+    expect(normalizeVscodeVariant('OFFLINE')).toBe('offline');
+    expect(normalizeVscodeVariant(undefined)).toBe('online');
+    expect(resolveBuildVariant({ VV_VSCODE_VARIANT: 'offline' })).toBe('offline');
+    expect(resolveBuildVariant({})).toBe('online');
+  });
+
+  it('webview 策略：可注入覆盖；离线（offline）不启用远程请求', () => {
+    expect(getRemoteAssetPolicy()).toBe('online');
+    expect(isRemoteAssetsEnabled()).toBe(true);
+    setRemoteAssetPolicy('offline');
+    expect(getRemoteAssetPolicy()).toBe('offline');
+    expect(isRemoteAssetsEnabled()).toBe(false);
+    setRemoteAssetPolicy('online');
+    expect(isRemoteAssetsEnabled()).toBe(true);
+  });
+});
+
+function makeAssets(grammars: AssetUris['grammars'] = {}): AssetUris {
+  return {
+    grammarsBase: 'https://webview/assets/grammars/',
+    queriesBase: 'https://webview/assets/queries/',
+    runtimeDir: 'https://webview/assets/',
+    grammars,
+    binaryWorkerUrl: 'https://webview/binary-worker.js',
+    pdfWorkerModernUrl: 'https://webview/pdf/pdf.worker.min.mjs',
+    pdfWorkerLegacyUrl: 'https://webview/pdf/pdf.worker.legacy.min.mjs',
+    fontsBase: 'https://webview/fonts/',
+    katexCssUrl: 'https://webview/katex.min.css',
+    katexExportCssUrl: 'https://webview/katex.export.css',
+    themesUrl: 'https://webview/assets/themes.json',
+    highlightWorkerSourceUrl: 'https://webview/highlight-worker.js',
+    libarchiveWorkerUrl: 'https://webview/assets/libarchive/worker-bundle.js',
+    foreignAssetsBase: null
+  };
+}
+
+describe('GrammarEnsurer · 缺失语言按需 ensure 与去重', () => {
+  it('缺失语言发 ensure；在飞去重；ready 后更新表与 queriesBases 并通知重高亮', async () => {
+    const assets = makeAssets({});
+    let resolveBridge!: (value: GrammarEnsureResult) => void;
+    const bridge = {
+      ensureGrammar: vi.fn(
+        () =>
+          new Promise<GrammarEnsureResult>((resolve) => {
+            resolveBridge = resolve;
+          })
+      )
+    };
+    const onGrammarReady = vi.fn();
+    const ensurer = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge,
+      remoteEnabled: true,
+      onGrammarReady
+    });
+    const p1 = ensurer.ensure('python');
+    const p2 = ensurer.ensure('Python');
+    expect(bridge.ensureGrammar).toHaveBeenCalledTimes(1);
+    expect(ensurer.isPending('python')).toBe(true);
+    const entry: GrammarAssetEntry = {
+      file: 'python.wasm',
+      aliases: ['py'],
+      base: 'https://webview/storage/grammars-cache/v1/python/'
+    };
+    resolveBridge({
+      ok: true,
+      lang: 'python',
+      entry,
+      grammarsBase: 'https://webview/storage/grammars-cache/v1/',
+      queriesBase: 'https://webview/storage/grammars-cache/v1/queries/'
+    });
+    await expect(p1).resolves.toBe(true);
+    await expect(p2).resolves.toBe(true);
+    expect(assets.grammars['python']).toEqual(entry);
+    expect(assets.queriesBases?.['python']).toBe(
+      'https://webview/storage/grammars-cache/v1/queries/'
+    );
+    expect(onGrammarReady).toHaveBeenCalledTimes(1);
+    // 已就绪不再发请求
+    await expect(ensurer.ensure('python')).resolves.toBe(true);
+    expect(bridge.ensureGrammar).toHaveBeenCalledTimes(1);
+  });
+
+  it('失败 → hljs 回退且同语言不重复请求；reset 后可重试', async () => {
+    const assets = makeAssets({});
+    const bridge = {
+      ensureGrammar: vi.fn(async () => ({ ok: false as const, reason: 'grammar-not-found' }))
+    };
+    const onFailure = vi.fn();
+    const onGrammarReady = vi.fn();
+    const ensurer = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge,
+      remoteEnabled: true,
+      onGrammarReady,
+      onFailure
+    });
+    await expect(ensurer.ensure('nim')).resolves.toBe(false);
+    await expect(ensurer.ensure('nim')).resolves.toBe(false);
+    expect(bridge.ensureGrammar).toHaveBeenCalledTimes(1);
+    expect(onFailure).toHaveBeenCalledWith('nim', 'grammar-not-found');
+    expect(onGrammarReady).not.toHaveBeenCalled();
+    ensurer.reset();
+    await expect(ensurer.ensure('nim')).resolves.toBe(false);
+    expect(bridge.ensureGrammar).toHaveBeenCalledTimes(2);
+  });
+
+  it('离线策略 / 非 tree-sitter 引擎不发 ensure', async () => {
+    const assets = makeAssets({});
+    const bridge = {
+      ensureGrammar: vi.fn(async () => ({ ok: false as const, reason: 'should-not-call' }))
+    };
+    const offline = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge,
+      remoteEnabled: false,
+      onGrammarReady: vi.fn()
+    });
+    await expect(offline.ensure('python')).resolves.toBe(false);
+    const hljs = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS, highlightEngine: 'hljs' }),
+      bridge,
+      remoteEnabled: true,
+      onGrammarReady: vi.fn()
+    });
+    await expect(hljs.ensure('python')).resolves.toBe(false);
+    expect(bridge.ensureGrammar).not.toHaveBeenCalled();
+  });
+
+  it('本地已有 grammar（别名命中）不发 ensure', async () => {
+    const assets = makeAssets({ bash: { file: 'bash.wasm', aliases: ['sh'] } });
+    const bridge = {
+      ensureGrammar: vi.fn(async () => ({ ok: false as const, reason: 'no' }))
+    };
+    const ensurer = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge,
+      remoteEnabled: true,
+      onGrammarReady: vi.fn()
+    });
+    await expect(ensurer.ensure('sh')).resolves.toBe(true);
+    expect(bridge.ensureGrammar).not.toHaveBeenCalled();
+  });
+});
+
+describe('assets · collectGrammarCandidates', () => {
+  const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  it('markdown 文档提取围栏语言并过滤本地已有语言', () => {
+    const doc = {
+      name: 'a.md',
+      languageId: 'markdown',
+      bytes: enc('# T\n\n```python\nprint(1)\n```\n\n~~~rust\nfn main(){}\n~~~\n\n```bash\nls\n```\n')
+    };
+    const table = { bash: { file: 'bash.wasm' } };
+    expect(collectGrammarCandidates(doc, table)).toEqual(['python', 'rust']);
+  });
+
+  it('代码文件按 languageId 收集；plaintext/markdown 不收集', () => {
+    expect(
+      collectGrammarCandidates(
+        { name: 'a.py', languageId: 'python', bytes: enc('print(1)') },
+        {}
+      )
+    ).toEqual(['python']);
+    expect(
+      collectGrammarCandidates(
+        { name: 'a.txt', languageId: 'plaintext', bytes: enc('hello') },
+        {}
+      )
+    ).toEqual([]);
+  });
+
+  it('二进制/超大文档不扫围栏；重复语言去重；围栏 info 形态归一', () => {
+    expect(
+      collectGrammarCandidates(
+        { name: 'bin', languageId: undefined, bytes: new Uint8Array([0, 1, 2, 0]) },
+        {}
+      )
+    ).toEqual([]);
+    expect(
+      collectGrammarCandidates(
+        {
+          name: 'a.md',
+          languageId: 'markdown',
+          bytes: enc('```{.python title="x"}\n```\n```python\n```\n')
+        },
+        {}
+      )
+    ).toEqual(['python']);
+  });
+});
+
+describe('HostBridge · 在线资产 ensure id 配对（Task 12）', () => {
+  it('ensureGrammar / ensureForeignAssets 发消息并按 id 解析 ready/failed', async () => {
+    const posted: Record<string, unknown>[] = [];
+    const bridge = new HostBridge({ api: { postMessage: (m) => posted.push(m as Record<string, unknown>) } });
+    const g1 = bridge.ensureGrammar('python');
+    const g2 = bridge.ensureGrammar('nim');
+    const f1 = bridge.ensureForeignAssets('assets-data');
+    expect(posted[0]).toMatchObject({ kind: 'ensure-grammar', lang: 'python' });
+    expect(posted[1]).toMatchObject({ kind: 'ensure-grammar', lang: 'nim' });
+    expect(posted[2]).toMatchObject({ kind: 'ensure-foreign-assets', package: 'assets-data' });
+    const id0 = posted[0]!.id as number;
+    const id1 = posted[1]!.id as number;
+    const id2 = posted[2]!.id as number;
+    expect(new Set([id0, id1, id2]).size).toBe(3);
+
+    const entry = { file: 'python.wasm', aliases: ['py'], base: 'https://webview/cache/python/' };
+    bridge.handleMessage({
+      kind: 'grammar-ready',
+      id: id0,
+      lang: 'python',
+      entry,
+      grammarsBase: 'https://webview/cache/',
+      queriesBase: 'https://webview/cache/queries/'
+    });
+    bridge.handleMessage({ kind: 'grammar-failed', id: id1, lang: 'nim', reason: 'grammar-not-found' });
+    bridge.handleMessage({
+      kind: 'foreign-assets-ready',
+      id: id2,
+      package: 'assets-data',
+      base: 'https://webview/cache/assets-data/'
+    });
+    await expect(g1).resolves.toEqual({
+      ok: true,
+      lang: 'python',
+      entry,
+      grammarsBase: 'https://webview/cache/',
+      queriesBase: 'https://webview/cache/queries/'
+    });
+    await expect(g2).resolves.toEqual({ ok: false, reason: 'grammar-not-found' });
+    await expect(f1).resolves.toEqual({
+      ok: true,
+      package: 'assets-data',
+      base: 'https://webview/cache/assets-data/'
+    });
+
+    const f2 = bridge.ensureForeignAssets('assets-data');
+    const id3 = posted[3]!.id as number;
+    bridge.handleMessage({
+      kind: 'foreign-assets-failed',
+      id: id3,
+      package: 'assets-data',
+      reason: 'foreign-download-failed'
+    });
+    await expect(f2).resolves.toEqual({ ok: false, reason: 'foreign-download-failed' });
+  });
+
+  it('foreign 缓存可被 getCachedForeignBases 枚举（宿主 init 预填 per-package base）', async () => {
+    const storage = await mkTemp('foreign-list');
+    const tar = makeTar([{ path: 'package/viewer/a.txt', content: 'hello' }]);
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v1',
+      foreignBaseUrls: { 'assets-data': 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-data@3.4.2/viewer/' },
+      fetchImpl: makeFetch({
+        'https://registry.npmjs.org/@file-viewer/assets-data/-/assets-data-3.4.2.tgz': { body: tar }
+      }).fetchImpl,
+      gunzipImpl: async (data) => data,
+      fs: nodeRemoteFs()
+    });
+    expect(await provider.getCachedForeignBases()).toEqual({});
+    await provider.ensureForeignAssets('assets-data');
+    expect(await provider.getCachedForeignBases()).toEqual({
+      'assets-data': `${storage}/foreign-assets-cache/v1/assets-data/`
+    });
+  });
+});

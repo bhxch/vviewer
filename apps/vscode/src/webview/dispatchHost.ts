@@ -4,7 +4,12 @@
 // `report` 通道上行；相对文件读、导出写盘、外链打开同理走消息面。
 //
 // 请求/响应按 id 配对（`createRequestIdFactory`——与 host 侧同源的单调 id 语义）。
-import { createRequestIdFactory, type HostToWebview, type WebviewToHost } from '../host/protocol';
+import {
+  createRequestIdFactory,
+  type GrammarAssetEntry,
+  type HostToWebview,
+  type WebviewToHost
+} from '../host/protocol';
 
 /** webview 侧的 VSCode API 面（postMessage 单向通道） */
 export interface WebviewApi {
@@ -39,6 +44,22 @@ export interface SaveAttachmentResult {
   error?: string;
 }
 
+/** 在线 grammar 按需 ensure 结果 */
+export type EnsureGrammarResult =
+  | {
+      ok: true;
+      lang: string;
+      entry: GrammarAssetEntry;
+      grammarsBase: string;
+      queriesBase: string;
+    }
+  | { ok: false; reason: string };
+
+/** 在线 foreign 资产按需 ensure 结果 */
+export type EnsureForeignAssetsResult =
+  | { ok: true; package: string; base: string }
+  | { ok: false; reason: string };
+
 /** host 往返桥（webview 侧） */
 export class HostBridge {
   private readonly api: WebviewApi;
@@ -47,6 +68,11 @@ export class HostBridge {
   private readonly pendingExports = new Map<number, (result: ExportResult) => void>();
   private readonly pendingStats = new Map<number, (exists: boolean) => void>();
   private readonly pendingAttachments = new Map<number, (result: SaveAttachmentResult) => void>();
+  private readonly pendingGrammars = new Map<number, (result: EnsureGrammarResult) => void>();
+  private readonly pendingForeignAssets = new Map<
+    number,
+    (result: EnsureForeignAssetsResult) => void
+  >();
 
   constructor(options: HostBridgeOptions) {
     this.api = options.api;
@@ -106,6 +132,28 @@ export class HostBridge {
     return promise;
   }
 
+  /** 在线 grammar 按需 ensure（host 下载缓存后回 grammar-ready/failed） */
+  ensureGrammar(lang: string): Promise<EnsureGrammarResult> {
+    const id = this.nextId();
+    const promise = new Promise<EnsureGrammarResult>((resolve) => {
+      this.pendingGrammars.set(id, resolve);
+    });
+    const message: WebviewToHost = { kind: 'ensure-grammar', id, lang };
+    this.api.postMessage(message);
+    return promise;
+  }
+
+  /** 在线 foreign 资产按需 ensure（host 下载缓存后回 foreign-assets-ready/failed） */
+  ensureForeignAssets(pkg: string): Promise<EnsureForeignAssetsResult> {
+    const id = this.nextId();
+    const promise = new Promise<EnsureForeignAssetsResult>((resolve) => {
+      this.pendingForeignAssets.set(id, resolve);
+    });
+    const message: WebviewToHost = { kind: 'ensure-foreign-assets', id, package: pkg };
+    this.api.postMessage(message);
+    return promise;
+  }
+
   /** 打开外部链接（经宿主原生 open——不经 webview 导航） */
   openExternal(url: string): void {
     const message: WebviewToHost = { kind: 'open-external', url };
@@ -159,6 +207,40 @@ export class HostBridge {
         if (!resolve) return;
         this.pendingAttachments.delete(message.id);
         resolve({ ok: message.ok, path: message.path, error: message.error });
+        return;
+      }
+      case 'grammar-ready': {
+        const resolve = this.pendingGrammars.get(message.id);
+        if (!resolve) return;
+        this.pendingGrammars.delete(message.id);
+        resolve({
+          ok: true,
+          lang: message.lang,
+          entry: message.entry,
+          grammarsBase: message.grammarsBase,
+          queriesBase: message.queriesBase
+        });
+        return;
+      }
+      case 'grammar-failed': {
+        const resolve = this.pendingGrammars.get(message.id);
+        if (!resolve) return;
+        this.pendingGrammars.delete(message.id);
+        resolve({ ok: false, reason: message.reason });
+        return;
+      }
+      case 'foreign-assets-ready': {
+        const resolve = this.pendingForeignAssets.get(message.id);
+        if (!resolve) return;
+        this.pendingForeignAssets.delete(message.id);
+        resolve({ ok: true, package: message.package, base: message.base });
+        return;
+      }
+      case 'foreign-assets-failed': {
+        const resolve = this.pendingForeignAssets.get(message.id);
+        if (!resolve) return;
+        this.pendingForeignAssets.delete(message.id);
+        resolve({ ok: false, reason: message.reason });
         return;
       }
       default:

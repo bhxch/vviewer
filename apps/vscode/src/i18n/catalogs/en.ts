@@ -70,11 +70,13 @@ export const en: EnMessages = {
   'viewer.foreign.shpGuard':
     'Shapefile needs sibling .shx/.dbf/.prj sidecar files, which a single-file source cannot provide; open it from a folder containing them instead',
   // —— 嵌套附件另存反馈（save-attachment 通道）——
+  'viewer.foreign.assetsUnavailable': 'Failed to load foreign assets: {package} ({reason})',
   'notice.attachment.saved': 'Attachment saved to {path}',
   'notice.attachment.cancelled': 'Attachment save cancelled',
   'notice.attachment.failed': 'Failed to save attachment: {reason}',
 
   // —— active theme JSON injection / panel restore placeholder (Task 11) ——
+  'notice.grammar.unavailable': 'Grammar for {lang} is unavailable, fell back to hljs ({reason})',
   'notice.theme.fallback': 'Failed to inject active theme JSON; fell back to default theme tokens ({reason})',
   'viewer.placeholder.restoreTitle': 'Unable to restore document panel',
   'viewer.placeholder.restoreDetail': 'Document {path} does not exist or cannot be read. Reopen it from the Explorer.',

@@ -7,6 +7,8 @@ export interface WorkerInit {
   queriesDir?: string;
   queries?: Record<string, QueryFile>;
   queriesBase?: string;
+  /** 逐语言 queries base 表（Task 12：VSCode 在线缓存/GPL 本地目录层；结构化克隆安全） */
+  queriesBases?: Record<string, string>;
   grammarsDir?: string;
   grammars?: GrammarTable;
   grammarsBase?: string;

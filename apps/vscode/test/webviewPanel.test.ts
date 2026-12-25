@@ -5,6 +5,10 @@
 //
 // 本模块 vscode 只做 type-only import（运行时零 vscode 依赖）→ 可直测。
 import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import {
   buildAssetUris,
   buildProviderWebviewOptions,
@@ -59,6 +63,18 @@ describe('panel 选项 · webview 必需选项（评审订正④）', () => {
     const options = buildWebviewOptions(fakeUri('/ext/dist') as never);
     expect(options.localResourceRoots).toHaveLength(1);
     expect((options.localResourceRoots![0] as FakeUri).path).toBe('/ext/dist');
+  });
+
+  it('extraRoots（GPL 目录 / globalStorage）追加进 localResourceRoots', () => {
+    const options = buildWebviewOptions(fakeUri('/ext/dist') as never, [
+      fakeUri('/gpl') as never,
+      fakeUri('/storage') as never
+    ]);
+    expect((options.localResourceRoots ?? []).map((r) => (r as FakeUri).path)).toEqual([
+      '/ext/dist',
+      '/gpl',
+      '/storage'
+    ]);
   });
 
   it('provider 注册选项带 enableFindWidget 与 retainContextWhenHidden', () => {
@@ -176,6 +192,22 @@ describe('资产 URI 映射（RF 5）', () => {
 
   it('grammar 清单原样透传', () => {
     expect(assets.grammars).toEqual({ bash: { file: 'bash.wasm', aliases: ['sh'] } });
+  });
+
+  it('queriesBases / foreignAssetBases 可选透传（Task 12）', () => {
+    const withRemote = buildAssetUris({
+      webview: fakeWebview,
+      assetRoot: fakeUri('/ext/dist') as never,
+      joinPath: fakeJoinPath as never,
+      grammars: { nim: { file: 'nim.wasm', base: 'https://webview/gpl/grammars/' } },
+      queriesBases: { nim: 'https://webview/gpl/queries/' },
+      foreignAssetBases: { 'assets-data': 'https://webview/cache/assets-data/' }
+    });
+    expect(withRemote.grammars['nim']?.base).toBe('https://webview/gpl/grammars/');
+    expect(withRemote.queriesBases).toEqual({ nim: 'https://webview/gpl/queries/' });
+    expect(withRemote.foreignAssetBases).toEqual({
+      'assets-data': 'https://webview/cache/assets-data/'
+    });
   });
 });
 
@@ -385,5 +417,369 @@ describe('宿主消息入口 · save-attachment 回执（PanelHost 端到端）'
     expect((showSaveDialog.mock.calls[0] as unknown as [{ defaultUri: FakeUri }])[0].defaultUri.path).toBe(
       '/workspace/out.txt'
     );
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Task 12：host 侧 GPL 本地 grammar 合并 / 在线 ensure 通道 / CSP 透传
+// ---------------------------------------------------------------------------
+
+function nodeRemoteFs(): {
+  readFile(p: string): Promise<Uint8Array>;
+  writeFile(p: string, d: Uint8Array): Promise<void>;
+  mkdir(p: string): Promise<void>;
+  readdir(p: string): Promise<string[]>;
+  rename(a: string, b: string): Promise<void>;
+  rm(p: string, o?: { recursive?: boolean; force?: boolean }): Promise<void>;
+  stat(p: string): Promise<{ isDirectory(): boolean; isFile(): boolean; size: number }>;
+} {
+  return {
+    readFile: async (p) => new Uint8Array(await fsp.readFile(p)),
+    writeFile: async (p, d) => {
+      await fsp.writeFile(p, d);
+    },
+    mkdir: async (p) => {
+      await fsp.mkdir(p, { recursive: true });
+    },
+    readdir: async (p) => fsp.readdir(p),
+    rename: async (a, b) => {
+      await fsp.rename(a, b);
+    },
+    rm: async (p, o) => {
+      await fsp.rm(p, { recursive: o?.recursive ?? true, force: o?.force ?? true });
+    },
+    stat: async (p) => fsp.stat(p)
+  };
+}
+
+function makeTar(files: Array<{ path: string; content: string }>): Uint8Array {
+  const blocks: Uint8Array[] = [];
+  for (const file of files) {
+    const data = new TextEncoder().encode(file.content);
+    const header = new Uint8Array(512);
+    const put = (value: string, offset: number, length: number): void => {
+      header.set(new TextEncoder().encode(value).subarray(0, length), offset);
+    };
+    put(file.path, 0, 100);
+    put('0000644\0', 100, 8);
+    put('0000000\0', 108, 8);
+    put('0000000\0', 116, 8);
+    put(`${data.length.toString(8).padStart(11, '0')}\0`, 124, 12);
+    put(`${Math.floor(Date.now() / 1000).toString(8).padStart(11, '0')}\0`, 136, 12);
+    put('        ', 148, 8);
+    put('0', 156, 1);
+    put('ustar\0', 257, 6);
+    put('00', 263, 2);
+    let sum = 0;
+    for (const b of header) sum += b;
+    put(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8);
+    blocks.push(header, data);
+    const rem = data.length % 512;
+    if (rem !== 0) blocks.push(new Uint8Array(512 - rem));
+  }
+  blocks.push(new Uint8Array(1024));
+  const out = new Uint8Array(blocks.reduce((n, b) => n + b.length, 0));
+  let off = 0;
+  for (const b of blocks) {
+    out.set(b, off);
+    off += b.length;
+  }
+  return out;
+}
+
+function makeHostFixture(options: {
+  files: Map<string, string | Uint8Array>;
+  config?: Record<string, unknown>;
+  globalStorageUri?: FakeUri;
+}) {
+  const bytesOf = (value: string | Uint8Array): Uint8Array =>
+    typeof value === 'string' ? new TextEncoder().encode(value) : value;
+  const getConfig = (section?: string) => ({
+    get<T>(key: string): T | undefined {
+      if (section === 'workbench') return undefined;
+      return options.config?.[key] as T | undefined;
+    },
+    inspect: () => undefined
+  });
+  const runtime = {
+    Uri: {
+      file: (p: string) => fakeUri(p),
+      joinPath: fakeJoinPath,
+      parse: (v: string) => fakeUri(v.replace(/^file:\/\//, ''))
+    },
+    workspace: {
+      getConfiguration: getConfig,
+      textDocuments: [],
+      openTextDocument: async () => ({ languageId: 'python' }),
+      fs: {
+        stat: async (uri: FakeUri) => {
+          if (!options.files.has(uri.path)) throw new Error(`missing ${uri.path}`);
+          return { size: bytesOf(options.files.get(uri.path)!).byteLength };
+        },
+        readFile: async (uri: FakeUri) => {
+          const value = options.files.get(uri.path);
+          if (value === undefined) throw new Error(`missing ${uri.path}`);
+          return bytesOf(value);
+        },
+        writeFile: vi.fn(async () => undefined)
+      },
+      onDidChangeConfiguration: vi.fn(() => ({ dispose: () => undefined })),
+      workspaceFolders: []
+    },
+    window: {
+      activeColorTheme: { kind: 1 },
+      onDidChangeActiveColorTheme: vi.fn(() => ({ dispose: () => undefined })),
+      showErrorMessage: vi.fn(async () => undefined),
+      showInformationMessage: vi.fn(async () => undefined),
+      showSaveDialog: vi.fn(async () => undefined)
+    },
+    ColorThemeKind: { Light: 1, Dark: 2 },
+    commands: { executeCommand: vi.fn(async () => undefined) },
+    env: { language: 'en' },
+    extensions: { all: [], getExtension: () => undefined }
+  };
+  const context = {
+    extensionUri: fakeUri('/ext'),
+    workspaceState: { get: vi.fn(() => undefined), update: vi.fn(async () => undefined) },
+    ...(options.globalStorageUri ? { globalStorageUri: options.globalStorageUri } : {})
+  };
+  return { runtime: runtime as never, context: context as never };
+}
+
+function makeFakePanelHostPanel() {
+  let receiver: ((message: unknown) => void) | undefined;
+  const posted: unknown[] = [];
+  const panel = {
+    title: '',
+    active: true,
+    viewColumn: 1,
+    webview: {
+      cspSource: 'vscode-webview://unit',
+      asWebviewUri: (uri: FakeUri) => ({ toString: () => `https://webview${uri.path}` }),
+      onDidReceiveMessage: (cb: (message: unknown) => void) => {
+        receiver = cb;
+        return { dispose: () => undefined };
+      },
+      postMessage: vi.fn(async (message: unknown) => {
+        posted.push(message);
+      }),
+      options: {},
+      html: ''
+    },
+    onDidDispose: vi.fn(() => ({ dispose: () => undefined })),
+    onDidChangeViewState: vi.fn(() => ({ dispose: () => undefined })),
+    reveal: vi.fn(),
+    dispose: vi.fn()
+  };
+  return {
+    panel: panel as never,
+    posted,
+    fire: (message: unknown) => receiver?.(message)
+  };
+}
+
+describe('宿主 · GPL 本地 grammar 目录合并（Task 12）', () => {
+  it('合并本地 manifest + gplGrammarDir（条目带 base，queriesBases 同目录 sibling）；CSP 随 allowRemoteServices 放行 CDN', async () => {
+    const files = new Map<string, string | Uint8Array>([
+      ['/workspace/doc.py', 'print(1)'],
+      [
+        '/ext/webview/assets/grammars/manifest.json',
+        JSON.stringify({ grammars: { bash: { file: 'bash.wasm', aliases: ['sh'] } } })
+      ],
+      [
+        '/gpl/grammars/manifest.json',
+        JSON.stringify({ grammars: { nim: { file: 'nim.wasm', aliases: ['nims'] } } })
+      ]
+    ]);
+    const { runtime, context } = makeHostFixture({
+      files,
+      config: {
+        'code.gplGrammarDir': ' /gpl ',
+        'diagrams.allowRemoteServices': true
+      }
+    });
+    const host = new PanelHost(runtime, context);
+    const fake = makeFakePanelHostPanel();
+    await host.attach({ uri: fakeUri('/workspace/doc.py') } as never, fake.panel);
+    const webview = (fake.panel as { webview: { html: string; options: { localResourceRoots?: FakeUri[] } } }).webview;
+    expect(webview.html).toContain('https://cdn.jsdelivr.net');
+    expect((webview.options.localResourceRoots ?? []).map((r) => r.path)).toContain('/gpl');
+    fake.fire({ kind: 'ready' });
+    await vi.waitFor(() => {
+      expect(fake.posted.some((m) => (m as { kind?: string }).kind === 'init')).toBe(true);
+    });
+    const init = fake.posted.find((m) => (m as { kind?: string }).kind === 'init') as {
+      assets: {
+        grammars: Record<string, { file: string; aliases?: string[]; base?: string }>;
+        queriesBases?: Record<string, string>;
+      };
+    };
+    expect(init.assets.grammars['bash']).toEqual({ file: 'bash.wasm', aliases: ['sh'] });
+    expect(init.assets.grammars['nim']).toEqual({
+      file: 'nim.wasm',
+      aliases: ['nims'],
+      base: 'https://webview/gpl/grammars/'
+    });
+    expect(init.assets.queriesBases?.['nim']).toBe('https://webview/gpl/queries/');
+  });
+
+  it('不可读 GPL 目录仅 warn 不崩（保留本地表）', async () => {
+    const files = new Map<string, string | Uint8Array>([
+      ['/workspace/doc.py', 'print(1)'],
+      [
+        '/ext/webview/assets/grammars/manifest.json',
+        JSON.stringify({ grammars: { bash: { file: 'bash.wasm' } } })
+      ]
+    ]);
+    const { runtime, context } = makeHostFixture({
+      files,
+      config: { 'code.gplGrammarDir': '/missing-gpl' }
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const host = new PanelHost(runtime, context);
+      const fake = makeFakePanelHostPanel();
+      await host.attach({ uri: fakeUri('/workspace/doc.py') } as never, fake.panel);
+      fake.fire({ kind: 'ready' });
+      await vi.waitFor(() => {
+        expect(fake.posted.some((m) => (m as { kind?: string }).kind === 'init')).toBe(true);
+      });
+      const init = fake.posted.find((m) => (m as { kind?: string }).kind === 'init') as {
+        assets: { grammars: Record<string, unknown> };
+      };
+      expect(Object.keys(init.assets.grammars)).toEqual(['bash']);
+      expect(warn.mock.calls.some((c) => String(c[0]).includes('GPL grammar directory unusable'))).toBe(
+        true
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('宿主 · 在线 ensure 通道端到端（Task 12）', () => {
+  it('ensure-grammar / ensure-foreign-assets 回 asWebviewUri 缓存基座；offline 不发起请求', async () => {
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-panel-remote-'));
+    try {
+      const files = new Map<string, string | Uint8Array>([['/workspace/doc.py', 'print(1)']]);
+      const calls: string[] = [];
+      const routes: Record<string, string | Uint8Array> = {
+        'https://cdn.test/grammars/manifest.json': JSON.stringify({
+          grammars: { python: { file: 'python.wasm', aliases: ['py'] } }
+        }),
+        'https://cdn.test/grammars/python.wasm': new Uint8Array([1, 2, 3]),
+        'https://cdn.test/queries/python/highlights.scm': '(identifier) @variable',
+        'https://cdn.test/queries/python/injections.scm': '',
+        'https://cdn.test/queries/python/tags.scm': ''
+      };
+      const tar = makeTar([
+        { path: 'package/viewer/wasm/data/sql-wasm.wasm', content: 'wasm' }
+      ]);
+      routes['https://registry.npmjs.org/@file-viewer/assets-data/-/assets-data-3.4.2.tgz'] = tar;
+      const fetchImpl = async (url: string) => {
+        calls.push(url);
+        const body = routes[url];
+        const ok = body !== undefined;
+        const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : (body ?? new Uint8Array());
+        return {
+          ok,
+          status: ok ? 200 : 404,
+          headers: {
+            get: (name: string) =>
+              name.toLowerCase() === 'content-type'
+                ? typeof body === 'string'
+                  ? 'application/json'
+                  : 'application/octet-stream'
+                : null
+          },
+          json: async () => JSON.parse(new TextDecoder().decode(bytes)) as unknown,
+          text: async () => new TextDecoder().decode(bytes),
+          arrayBuffer: async () => bytes.slice().buffer
+        };
+      };
+      const { runtime, context } = makeHostFixture({
+        files,
+        globalStorageUri: fakeUri(storage)
+      });
+      const config = {
+        variant: 'online' as const,
+        cdnBases: ['https://cdn.test/grammars/'],
+        versionKey: 'v1',
+        foreignBaseUrls: {
+          'assets-data': 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-data@3.4.2/viewer/'
+        }
+      };
+      const host = new PanelHost(runtime, context, {
+        resolveConfig: async () => config,
+        fetchImpl,
+        gunzipImpl: async (data) => data,
+        fs: nodeRemoteFs()
+      });
+      const fake = makeFakePanelHostPanel();
+      await host.attach({ uri: fakeUri('/workspace/doc.py') } as never, fake.panel);
+      fake.fire({ kind: 'ensure-grammar', id: 11, lang: 'python' });
+      await vi.waitFor(() => {
+        expect(fake.posted.some((m) => (m as { kind?: string }).kind === 'grammar-ready')).toBe(true);
+      });
+      const ready = fake.posted.find((m) => (m as { kind?: string }).kind === 'grammar-ready') as {
+        id: number;
+        lang: string;
+        entry: { file: string; aliases?: string[]; base: string };
+        grammarsBase: string;
+        queriesBase: string;
+      };
+      expect(ready.id).toBe(11);
+      expect(ready.lang).toBe('python');
+      expect(ready.entry.base).toBe(`https://webview${storage}/grammars-cache/v1/python/`);
+      expect(ready.grammarsBase).toBe(`https://webview${storage}/grammars-cache/v1/`);
+      expect(ready.queriesBase).toBe(`https://webview${storage}/grammars-cache/v1/queries/`);
+
+      fake.fire({ kind: 'ensure-foreign-assets', id: 12, package: 'assets-data' });
+      await vi.waitFor(() => {
+        expect(
+          fake.posted.some((m) => (m as { kind?: string }).kind === 'foreign-assets-ready')
+        ).toBe(true);
+      });
+      const foreignReady = fake.posted.find(
+        (m) => (m as { kind?: string }).kind === 'foreign-assets-ready'
+      ) as { id: number; package: string; base: string };
+      expect(foreignReady.id).toBe(12);
+      expect(foreignReady.package).toBe('assets-data');
+      expect(foreignReady.base).toBe(
+        `https://webview${storage}/foreign-assets-cache/v1/assets-data/`
+      );
+      expect(calls).toContain('https://registry.npmjs.org/@file-viewer/assets-data/-/assets-data-3.4.2.tgz');
+
+      // offline 变体：ensure 一律失败且零网络请求
+      const offlineCalls: string[] = [];
+      const offline = new PanelHost(runtime, context, {
+        resolveConfig: async () => ({ ...config, variant: 'offline', cdnBases: [], foreignBaseUrls: {} }),
+        fetchImpl: async (url: string) => {
+          offlineCalls.push(url);
+          throw new Error('should not fetch');
+        },
+        fs: nodeRemoteFs()
+      });
+      const fake2 = makeFakePanelHostPanel();
+      await offline.attach({ uri: fakeUri('/workspace/doc.py') } as never, fake2.panel);
+      fake2.fire({ kind: 'ensure-grammar', id: 21, lang: 'python' });
+      fake2.fire({ kind: 'ensure-foreign-assets', id: 22, package: 'assets-data' });
+      await vi.waitFor(() => {
+        expect(fake2.posted.some((m) => (m as { kind?: string }).kind === 'grammar-failed')).toBe(true);
+        expect(
+          fake2.posted.some((m) => (m as { kind?: string }).kind === 'foreign-assets-failed')
+        ).toBe(true);
+      });
+      expect(
+        fake2.posted.find((m) => (m as { kind?: string }).kind === 'grammar-failed')
+      ).toMatchObject({ id: 21, lang: 'python', reason: 'remote-disabled' });
+      expect(
+        fake2.posted.find((m) => (m as { kind?: string }).kind === 'foreign-assets-failed')
+      ).toMatchObject({ id: 22, package: 'assets-data', reason: 'remote-disabled' });
+      expect(offlineCalls).toEqual([]);
+    } finally {
+      fs.rmSync(storage, { recursive: true, force: true });
+    }
   });
 });

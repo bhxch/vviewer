@@ -135,6 +135,15 @@ export async function startHighlightRuntime(options: StartHighlightOptions): Pro
 
   const bases = resolveAssetBases(options.assets);
   const table = options.assets.grammars;
+  const queriesBases = options.assets.queriesBases;
+  // 逐语言 queries base 表（Task 12）：所有表条目都带 base（在线缓存/GPL 层，无本地内置
+  // 条目）时，默认 queries base 取表中首个 queries 根（供 `; inherits:` 父查询目录回落——
+  // 父目录不在 grammar 表内，resolver 以默认 base 兜底）；混有本地条目时默认本地 queriesBase。
+  const hasBaseLess = Object.values(table).some((entry) => !entry.base);
+  const defaultQueriesBase =
+    !hasBaseLess && queriesBases && Object.keys(queriesBases).length > 0
+      ? (Object.values(queriesBases)[0] ?? bases.queriesBase)
+      : bases.queriesBase;
 
   let worker: Worker;
   let blobUrl: string;
@@ -172,7 +181,8 @@ export async function startHighlightRuntime(options: StartHighlightOptions): Pro
     {
       grammars: table,
       grammarsBase: bases.grammarsBase,
-      queriesBase: bases.queriesBase,
+      queriesBase: defaultQueriesBase,
+      ...(queriesBases && Object.keys(queriesBases).length > 0 ? { queriesBases } : {}),
       runtimeDir: bases.runtimeDir
     },
     (reason: string) => {

@@ -89,7 +89,8 @@ import {
 } from '@bhxch/vviewer-render-foreign';
 import { allowRemoteOf, resolveDiagramMode, resolveDiagramRenderer } from './diagramGate';
 import { createVscodeRegistry, type DiagramFileRemoteCall } from './renderers';
-import { NESTED_ATTACHMENT_STORE } from './foreignRenderers';
+import { NESTED_ATTACHMENT_STORE, type ForeignEnsureAssetsFn } from './foreignRenderers';
+import type { ForeignAssetPackage } from './foreignAssets';
 import type { AssetUris, WebviewSettings } from '../host/protocol';
 import type { MessageKey, MessageParams } from '../i18n/core';
 
@@ -124,6 +125,13 @@ export interface AssembleDeps {
    * 派发 vv-open-entry 后预览追加于此（保留包内树可见）。
    */
   archiveEntryTarget?: HTMLElement | (() => HTMLElement | null);
+  /**
+   * online foreign 资产按需 ensure（Task 12；离线/测试缺省不注入 → 缺包走错误卡，
+   * 绝不回落 CDN）
+   */
+  foreignEnsureAssets?: ForeignEnsureAssetsFn;
+  /** foreign 包 ensure 成功回调（回填 assets.foreignAssetBases） */
+  foreignAssetsReady?: (pkg: ForeignAssetPackage, base: string) => void;
 }
 
 /** 本层注入的缝（供单测逐条断言——getter 形态比对） */
@@ -234,6 +242,9 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
     diagramFileRemoteCall: deps.diagramFileRemoteCall,
     foreignNestedDispatch: nestedDispatch,
     foreignAssetsBase: deps.assets.foreignAssetsBase,
+    foreignAssetBases: deps.assets.foreignAssetBases,
+    foreignEnsureAssets: deps.foreignEnsureAssets,
+    foreignAssetsReady: deps.foreignAssetsReady,
     foreignSaveAttachment: saveAttachment,
     foreignText: deps.text
   });

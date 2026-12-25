@@ -12,6 +12,10 @@
 // 是 vite 专属形态）。
 import { assembleViewer, type Assembled } from './assemble';
 import { HostBridge } from './dispatchHost';
+import { currentBuildVariant } from '../buildVariant';
+import { collectGrammarCandidates } from './assets';
+import { GrammarEnsurer } from './remoteAssetFlow';
+import { isRemoteAssetsEnabled, setRemoteAssetPolicy } from './remotePolicy';
 import { applyEngineState } from './engineBadge';
 import { buildExportHtml, exportFileName } from './exportHtml';
 import {
@@ -39,6 +43,7 @@ import {
 import { resolveThemeCaptureCss } from './themeJson';
 import { createSingleFileSource } from './store';
 import {
+  DEFAULT_WEBVIEW_SETTINGS,
   isHostToWebview,
   MAX_BYTES,
   type AssetUris,
@@ -72,6 +77,9 @@ const shell = new Shell({
 
 const bridge = new HostBridge({ api });
 
+// 构建变体 → 远程资产策略（offline 版本 webview 绝不发起 ensure 请求；Task 13 注入 define）
+setRemoteAssetPolicy(currentBuildVariant());
+
 // 折叠态变更 → 上报宿主（workspaceState 持久化——spec §4.2）
 shell.onToggle = (collapsed) => {
   bridge.setTocCollapsed(collapsed);
@@ -84,6 +92,9 @@ let doc: { name: string; path: string; size: number; bytes: Uint8Array } | null 
 let assembled: Assembled | null = null;
 let highlight: HighlightRuntime | null = null;
 let currentInstance: { destroy(): void } | null = null;
+let grammarEnsurer: GrammarEnsurer | null = null;
+/** grammar-ready 后的高亮刷新串行链（避免并发 ready 交错重起 worker/重渲） */
+let grammarRefreshChain: Promise<void> = Promise.resolve();
 /** 动态令牌当前值（导出主题变量块用） */
 let themeVars: Record<string, string> = {};
 /** 当前文档的 languageId（语言级覆盖提示用） */
@@ -145,6 +156,10 @@ async function handleHostMessage(message: HostToWebview): Promise<void> {
     case 'file-stat':
     case 'export-result':
     case 'save-attachment-result':
+    case 'grammar-ready':
+    case 'grammar-failed':
+    case 'foreign-assets-ready':
+    case 'foreign-assets-failed':
       bridge.handleMessage(message);
       return;
     default:
@@ -173,12 +188,59 @@ async function onInit(message: Extract<HostToWebview, { kind: 'init' }>): Promis
   // 高亮链路先起（代码渲染器的首次渲染即用得上 tree-sitter）
   await startHighlight(settings);
   assemble(settings);
+  grammarEnsurer = createGrammarEnsurer();
 
   // toc 面板：停靠侧（`vviewer.toc.side`）+ 折叠态（宿主持久化值优先于设置缺省）
   shell.setSide(settings.tocSide);
   shell.setCollapsed(message.toc.collapsed);
 
   await rerender();
+  // 首渲完成后按需 ensure 缺失语言（在线：发 ensure-grammar；离线：不发请求）——
+  // 初始渲染已走 hljs 兜底，grammar-ready 后串行重起 worker 并重高亮
+  scheduleMissingGrammarEnsures();
+}
+
+/** 构造本会话的 grammar ensurer（每次 init 新建：失败记忆随重新打开清空可重试） */
+function createGrammarEnsurer(): GrammarEnsurer | null {
+  if (!assets) return null;
+  return new GrammarEnsurer({
+    assets,
+    getSettings: () => settings ?? DEFAULT_WEBVIEW_SETTINGS,
+    bridge,
+    remoteEnabled: isRemoteAssetsEnabled(),
+    onGrammarReady: () => {
+      scheduleGrammarRefresh();
+    },
+    onFailure: (lang, reason) => {
+      shell.setNotice(t('notice.grammar.unavailable', { lang, reason }), 'warn');
+      bridge.report('warn', t('notice.grammar.unavailable', { lang, reason }));
+    }
+  });
+}
+
+/** 按当前文档收集候选语言并触发 ensure（本地已有/离线/非 tree-sitter 自动跳过） */
+function scheduleMissingGrammarEnsures(): void {
+  if (!doc || !assets || !grammarEnsurer) return;
+  const candidates = collectGrammarCandidates(
+    { name: doc.name, languageId: currentLanguageId, bytes: doc.bytes },
+    assets.grammars
+  );
+  for (const lang of candidates) {
+    void grammarEnsurer.ensure(lang);
+  }
+}
+
+/** grammar-ready 后重起高亮 worker（新 grammar 表 + queriesBases）并全量重渲 */
+function scheduleGrammarRefresh(): void {
+  grammarRefreshChain = grammarRefreshChain
+    .then(async () => {
+      if (!settings || !assets) return;
+      await startHighlight(settings);
+      await rerender();
+    })
+    .catch((err: unknown) => {
+      console.warn('[vviewer] grammar refresh failed:', err);
+    });
 }
 
 // toc 面板：条目点击 → 滚动到目标（markdown heading id / code 符号行号）。
@@ -259,6 +321,20 @@ function assemble(current: WebviewSettings): void {
         shell.setNotice(t('notice.attachment.failed', { reason: result.error ?? '' }), 'error');
       }
       return result;
+    },
+    // online foreign 资产按需 ensure（离线策略不注入 → 缺包落错误卡，不发起远程请求）
+    foreignEnsureAssets: isRemoteAssetsEnabled()
+      ? async (pkg) => {
+          const result = await bridge.ensureForeignAssets(pkg);
+          if (result.ok) {
+            if (assets) (assets.foreignAssetBases ??= {})[pkg] = result.base;
+            return { ok: true, base: result.base };
+          }
+          return { ok: false, reason: result.reason };
+        }
+      : undefined,
+    foreignAssetsReady: (pkg, base) => {
+      if (assets) (assets.foreignAssetBases ??= {})[pkg] = base;
     },
     archiveEntryTarget: () => shell.elements.main
   });

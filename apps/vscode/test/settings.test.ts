@@ -17,9 +17,11 @@ import {
   normalizeBoolean,
   normalizeDiagramMode,
   normalizeExternalImages,
+  normalizeGplGrammarDir,
   normalizeHighlightEngine,
   normalizeSettings,
   normalizeTocSide,
+  readGplGrammarDir,
   readWebviewSettings,
   type ConfigurationLike,
   type WorkspaceLike
@@ -160,7 +162,23 @@ describe('设置 · 枚举面（与声明面一致）', () => {
       'markdown.diagramMode',
       'diagrams.allowRemoteServices',
       'markdown.externalImages',
-      'markdown.externalImageAllowlist'
+      'markdown.externalImageAllowlist',
+      'code.gplGrammarDir'
     ]);
+  });
+
+  it('gplGrammarDir 归一（trim；空/非字符串 → 空串）+ 读取', () => {
+    expect(normalizeGplGrammarDir('  /opt/grammars/gpl  ')).toBe('/opt/grammars/gpl');
+    expect(normalizeGplGrammarDir('   ')).toBe('');
+    expect(normalizeGplGrammarDir(undefined)).toBe('');
+    expect(normalizeGplGrammarDir(42)).toBe('');
+    const workspace = makeWorkspace({
+      scopes: [],
+      window: { [SETTING_KEYS.gplGrammarDir]: '  /opt/gpl ' },
+      byLanguage: {}
+    });
+    expect(readGplGrammarDir(workspace)).toBe('/opt/gpl');
+    const empty = makeWorkspace({ scopes: [], window: {}, byLanguage: {} });
+    expect(readGplGrammarDir(empty)).toBe('');
   });
 });

@@ -12,9 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Detection, FileSource, TreeStore } from '@bhxch/vviewer-core';
 import { FOREIGN_NESTED_DEPTH_LIMIT } from '@bhxch/vviewer-render-foreign';
 import { ARCHIVE_OPEN_EVENT, type ArchiveOpenDetail } from '@bhxch/vviewer-render-archive';
-import { createForeignFileRenderers, nestedDispatchName, nestedName } from '../src/webview/foreignRenderers';
 import {
-  FOREIGN_ASSETS_CDN_DEFAULT,
+  createForeignFileRenderers,
+  foreignAssetPackageForExtension,
+  nestedDispatchName,
+  nestedName
+} from '../src/webview/foreignRenderers';
+import {
   FOREIGN_ASSET_PACKAGES,
   resolveForeignAssetBase,
   resolveForeignAssetPackageBase,
@@ -257,17 +261,17 @@ describe('foreign · 注册表 owner 与 selector 同源', () => {
   });
 });
 
-describe('foreign · 资产基座解析（AssetUris.foreignAssetsBase 覆盖）', () => {
-  it('base override 优先、尾斜杠归一；null/空回落缺省 CDN', () => {
-    expect(resolveForeignAssetBase(null)).toBe(FOREIGN_ASSETS_CDN_DEFAULT);
-    expect(resolveForeignAssetBase('')).toBe(FOREIGN_ASSETS_CDN_DEFAULT);
-    expect(resolveForeignAssetBase('   ')).toBe(FOREIGN_ASSETS_CDN_DEFAULT);
+describe('foreign · 资产基座解析（Task 12 ruling：绝不回落 CDN）', () => {
+  it('base override 尾斜杠归一；null/空 → 空串（不回落 CDN）', () => {
+    expect(resolveForeignAssetBase(null)).toBe('');
+    expect(resolveForeignAssetBase('')).toBe('');
+    expect(resolveForeignAssetBase('   ')).toBe('');
     expect(resolveForeignAssetBase('https://webview/assets/foreign')).toBe(
       'https://webview/assets/foreign/'
     );
   });
 
-  it('per-package 派生：CDN 链替换包名；本地合并树同 base', () => {
+  it('per-package 派生：CDN 形态替换包名；本地合并树同 base；无 base → 空串', () => {
     const base = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-standard@3.4.2/viewer/';
     expect(resolveForeignAssetPackageBase('assets-standard', base)).toBe(base);
     expect(resolveForeignAssetPackageBase('assets-chm', base)).toBe(
@@ -277,9 +281,17 @@ describe('foreign · 资产基座解析（AssetUris.foreignAssetsBase 覆盖）'
     for (const pkg of FOREIGN_ASSET_PACKAGES as readonly ForeignAssetPackage[]) {
       expect(resolveForeignAssetPackageBase(pkg, merged), pkg).toBe(merged);
     }
+    expect(resolveForeignAssetPackageBase('assets-chm', '')).toBe('');
   });
 
-  it('mount 时经 setDefaultFileViewerAssetBaseUrl 注入覆写基座（null → 缺省 CDN）', async () => {
+  it('扩展名 → 所需资产包映射', () => {
+    expect(foreignAssetPackageForExtension('chm')).toBe('assets-chm');
+    expect(foreignAssetPackageForExtension('.DOCX')).toBe('assets-standard');
+    expect(foreignAssetPackageForExtension('ppt')).toBe('assets-ppt');
+    expect(foreignAssetPackageForExtension('eml')).toBeNull();
+  });
+
+  it('mount 时经 setDefaultFileViewerAssetBaseUrl 注入覆写基座；null 无 CDN 回落', async () => {
     const target = document.createElement('div');
     document.body.append(target);
     const renderer = createForeignFileRenderers({
@@ -307,8 +319,109 @@ describe('foreign · 资产基座解析（AssetUris.foreignAssetsBase 覆盖）'
     const target2 = document.createElement('div');
     document.body.append(target2);
     const instance2 = await rendererNull.render(bytes, target2, source, { ext: 'eml' } as Detection);
-    expect(coreMocks.setBase).toHaveBeenCalledWith(FOREIGN_ASSETS_CDN_DEFAULT);
+    expect(target2.textContent).toBe('mock-email');
+    // ruling：null 绝不回落 jsdelivr CDN（无基座时不注入任何 CDN setBase）
+    const called = coreMocks.setBase.mock.calls.map((c) => c[0] as string);
+    expect(called.some((v) => v.includes('jsdelivr'))).toBe(false);
     instance2.destroy();
+  });
+
+  it('在线缺失包 → 触发 ensureAssets；成功切到逐包缓存基座并回调', async () => {
+    const ensureAssets = vi.fn(async () => ({
+      ok: true,
+      base: 'https://webview/storage/foreign-assets-cache/v1/assets-chm/'
+    }));
+    const onAssetsReady = vi.fn();
+    const renderer = createForeignFileRenderers({
+      nestedDispatch: async () => {},
+      assetBase: null,
+      ensureAssets,
+      onAssetsReady
+    }).find((r) => r.id === 'foreign-chm')!;
+    coreMocks.setBase.mockClear();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const bytes = new Uint8Array([1, 2, 3]);
+    const source: FileSource = {
+      storeId: 'single:a.chm',
+      storeLabel: 'a.chm',
+      path: 'a.chm',
+      name: 'a.chm',
+      store: { id: 's', displayName: () => 's', listChildren: async () => [], read: async () => bytes }
+    };
+    const instance = await renderer.render(bytes, target, source, { ext: 'chm' } as Detection);
+    expect(ensureAssets).toHaveBeenCalledTimes(1);
+    expect(ensureAssets).toHaveBeenCalledWith('assets-chm');
+    expect(onAssetsReady).toHaveBeenCalledWith(
+      'assets-chm',
+      'https://webview/storage/foreign-assets-cache/v1/assets-chm/'
+    );
+    expect(coreMocks.setBase).toHaveBeenCalledWith(
+      'https://webview/storage/foreign-assets-cache/v1/assets-chm/'
+    );
+    expect(target.textContent).toBe('mock-chm');
+    instance.destroy();
+  });
+
+  it('在线 ensure 失败 → 抛错落错误卡（不静默回落 CDN）', async () => {
+    const ensureAssets = vi.fn(async () => ({
+      ok: false,
+      reason: 'foreign-download-failed'
+    }));
+    const renderer = createForeignFileRenderers({
+      nestedDispatch: async () => {},
+      assetBase: null,
+      ensureAssets
+    }).find((r) => r.id === 'foreign-chm')!;
+    coreMocks.setBase.mockClear();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const bytes = new Uint8Array([1, 2, 3]);
+    const source: FileSource = {
+      storeId: 'single:a.chm',
+      storeLabel: 'a.chm',
+      path: 'a.chm',
+      name: 'a.chm',
+      store: { id: 's', displayName: () => 's', listChildren: async () => [], read: async () => bytes }
+    };
+    await expect(
+      renderer.render(bytes, target, source, { ext: 'chm' } as Detection)
+    ).rejects.toThrow(/assets-chm/);
+    const called = coreMocks.setBase.mock.calls.map((c) => c[0] as string);
+    expect(called.some((v) => v.includes('jsdelivr'))).toBe(false);
+  });
+
+  it('逐包缓存映射：按组切换基座（chm → assets-chm；email 回落 assets-standard）', async () => {
+    const renderers = createForeignFileRenderers({
+      nestedDispatch: async () => {},
+      assetBase: null,
+      assetBases: {
+        'assets-chm': 'https://webview/storage/foreign-assets-cache/v1/assets-chm/',
+        'assets-standard': 'https://webview/storage/foreign-assets-cache/v1/assets-standard/'
+      }
+    });
+    const chm = renderers.find((r) => r.id === 'foreign-chm')!;
+    const email = renderers.find((r) => r.id === 'foreign-email')!;
+    coreMocks.setBase.mockClear();
+    const bytes = new Uint8Array([1, 2, 3]);
+    const sourceOf = (name: string): FileSource => ({
+      storeId: `single:${name}`,
+      storeLabel: name,
+      path: name,
+      name,
+      store: { id: 's', displayName: () => 's', listChildren: async () => [], read: async () => bytes }
+    });
+    const t1 = document.createElement('div');
+    document.body.append(t1);
+    const i1 = await chm.render(bytes, t1, sourceOf('a.chm'), { ext: 'chm' } as Detection);
+    const t2 = document.createElement('div');
+    document.body.append(t2);
+    const i2 = await email.render(bytes, t2, sourceOf('a.eml'), { ext: 'eml' } as Detection);
+    const called = coreMocks.setBase.mock.calls.map((c) => c[0] as string);
+    expect(called).toContain('https://webview/storage/foreign-assets-cache/v1/assets-chm/');
+    expect(called).toContain('https://webview/storage/foreign-assets-cache/v1/assets-standard/');
+    i1.destroy();
+    i2.destroy();
   });
 
   it('per-package 资产组按包名切换基座（chm → assets-chm）并恢复', async () => {

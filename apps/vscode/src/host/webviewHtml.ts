@@ -8,7 +8,9 @@
 // - `default-src 'none'`：默认全禁，逐条放开
 // - `script-src` 含 **`${webview.cspSource}`**——webview 入口 `main.js` 与动态 chunk
 //   `chunk-*.js` 都是外链脚本（ESM 入口 + code splitting），nonce 只覆盖宿主内联脚本、
-//   **覆盖不到 `import()` 的 chunk**；`'wasm-unsafe-eval'` 供 tree-sitter wasm 实例化
+//   **覆盖不到 `import()` 的 chunk**；`'wasm-unsafe-eval'` 供 tree-sitter wasm 实例化；
+//   仅当 `allowRemoteServices=true` 时追加 CDN 图表引擎 host（默认 false 不外联；offline
+//   本地引擎经 cspSource 加载不受此开关影响）
 // - `media-src` **显式列**——`default-src 'none'` 下回落即拦死 `<audio>`/`<video>`
 //   （av 渲染器的主功能面）
 // - `connect-src`——worker 内 fetch wasm（缺则 tree-sitter 静默降级 hljs）
@@ -26,6 +28,9 @@
 import { MARKDOWN_CSS } from '@bhxch/vviewer-markdown/css';
 import { SHELL_CSS } from '../webview/shellCss';
 
+/** CDN 图表引擎所需脚本源（allowRemoteServices=true 时放行；默认关闭） */
+export const REMOTE_DIAGRAM_CDN_HOSTS = ['https://cdn.jsdelivr.net'] as const;
+
 /** webview HTML 入参 */
 export interface WebviewHtmlOptions {
   /** `webview.cspSource`（webview 资源源） */
@@ -40,6 +45,8 @@ export interface WebviewHtmlOptions {
   title?: string;
   /** 文档语言标签（缺省 'en'） */
   lang?: string;
+  /** 是否允许外联图表服务（默认 false；true 时 script-src 放行 CDN 引擎 host） */
+  allowRemoteServices?: boolean;
 }
 
 /** CSP 的七条 directive 名（穷举面——缺一即对应功能面静默失效） */
@@ -63,15 +70,31 @@ export function composeStyleText(): string {
   return `${MARKDOWN_CSS}\n${SHELL_CSS}`;
 }
 
-/** 构造 CSP 头值（七 directive） */
-export function buildCsp(cspSource: string, nonce: string): string {
+/** CSP 构造选项 */
+export interface CspOptions {
+  /** 允许外联图表服务（CDN 动态 import 引擎）；默认 false（零外域脚本） */
+  allowRemoteServices?: boolean;
+}
+
+/** 构造 CSP 头值（七 directive；CDN host 仅在 allowRemoteServices=true 时放行） */
+export function buildCsp(
+  cspSource: string,
+  nonce: string,
+  options: CspOptions | boolean = {}
+): string {
+  const allowRemoteServices =
+    typeof options === 'boolean' ? options : options.allowRemoteServices === true;
+  const scriptSrcParts = [cspSource, `'nonce-${nonce}'`, `'wasm-unsafe-eval'`];
+  if (allowRemoteServices) {
+    scriptSrcParts.push(...REMOTE_DIAGRAM_CDN_HOSTS);
+  }
   return [
     `default-src 'none'`,
     // img-src 含 http:：与仓内 html 渲染器同款契约（packages/vviewer-render-text/src/html.ts
     // 「auto 档 img-src 加 https: http:」）——http 外链图片否则在网络栈之前被 CSP 拦死
     `img-src ${cspSource} data: blob: https: http:`,
     `style-src ${cspSource} 'unsafe-inline'`,
-    `script-src ${cspSource} 'nonce-${nonce}' 'wasm-unsafe-eval'`,
+    `script-src ${scriptSrcParts.join(' ')}`,
     `worker-src ${cspSource} blob:`,
     `font-src ${cspSource} data:`,
     `media-src ${cspSource} blob: data:`,
@@ -108,7 +131,7 @@ export function renderWebviewHtml(options: WebviewHtmlOptions): string {
   const { cspSource, nonce, scriptUri, styleText } = options;
   const title = escapeHtml(options.title ?? 'VViewer');
   const lang = escapeAttr(options.lang ?? 'en');
-  const csp = buildCsp(cspSource, nonce);
+  const csp = buildCsp(cspSource, nonce, { allowRemoteServices: options.allowRemoteServices === true });
   return `<!DOCTYPE html>
 <html lang="${lang}">
   <head>

@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CSP_DIRECTIVES,
+  REMOTE_DIAGRAM_CDN_HOSTS,
   buildCsp,
   composeStyleText,
   escapeHtml,
@@ -126,5 +127,55 @@ describe('HTML 模板 · 结构与转义', () => {
 
   it('escapeHtml 覆盖五类危险字符', () => {
     expect(escapeHtml(`<>&"'`)).toBe('&lt;&gt;&amp;&quot;&#39;');
+  });
+});
+
+describe('HTML 模板 · CDN 图表引擎 CSP 门控（Task 12 ruling）', () => {
+  const scriptSrcOf = (csp: string): string => csp.split('; ').find((d) => d.startsWith('script-src'))!;
+
+  it('默认（allowRemoteServices=false）script-src 不含 CDN 图表引擎 host', () => {
+    const csp = buildCsp(CSP_SOURCE, NONCE);
+    const scriptSrc = scriptSrcOf(csp);
+    for (const host of REMOTE_DIAGRAM_CDN_HOSTS) {
+      expect(scriptSrc).not.toContain(host);
+    }
+    expect(html()).not.toContain('cdn.jsdelivr.net');
+  });
+
+  it('allowRemoteServices=true → script-src 放行 CDN host（保留 cspSource/nonce/wasm-unsafe-eval）', () => {
+    const csp = buildCsp(CSP_SOURCE, NONCE, { allowRemoteServices: true });
+    const scriptSrc = scriptSrcOf(csp);
+    for (const host of REMOTE_DIAGRAM_CDN_HOSTS) {
+      expect(scriptSrc).toContain(host);
+    }
+    expect(scriptSrc).toContain(CSP_SOURCE);
+    expect(scriptSrc).toContain(`'nonce-${NONCE}'`);
+    expect(scriptSrc).toContain("'wasm-unsafe-eval'");
+    // 其余 directive 不因开关改变（connect-src 既有 https: 不变）
+    expect(csp).toContain("default-src 'none'");
+  });
+
+  it('renderWebviewHtml 透传 allowRemoteServices 到 CSP meta', () => {
+    const enabled = renderWebviewHtml({
+      cspSource: CSP_SOURCE,
+      nonce: NONCE,
+      scriptUri: 'https://webview/main.js',
+      styleText: '',
+      allowRemoteServices: true
+    });
+    expect(enabled).toContain(
+      `content="${buildCsp(CSP_SOURCE, NONCE, { allowRemoteServices: true })}"`
+    );
+    expect(scriptSrcOf(buildCsp(CSP_SOURCE, NONCE, { allowRemoteServices: true }))).toContain(
+      'https://cdn.jsdelivr.net'
+    );
+    const disabled = renderWebviewHtml({
+      cspSource: CSP_SOURCE,
+      nonce: NONCE,
+      scriptUri: 'https://webview/main.js',
+      styleText: '',
+      allowRemoteServices: false
+    });
+    expect(disabled).toContain(`content="${buildCsp(CSP_SOURCE, NONCE)}"`);
   });
 });

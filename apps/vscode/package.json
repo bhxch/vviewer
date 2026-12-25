@@ -137,6 +137,13 @@
           "scope": "window",
           "description": "%configuration.vviewer.markdown.externalImageAllowlist.description%",
           "title": "%configuration.vviewer.markdown.externalImageAllowlist.title%"
+        },
+        "vviewer.code.gplGrammarDir": {
+          "type": "string",
+          "default": "",
+          "scope": "window",
+          "description": "%configuration.vviewer.code.gplGrammarDir.description%",
+          "title": "%configuration.vviewer.code.gplGrammarDir.title%"
         }
       }
     }

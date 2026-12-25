@@ -16,5 +16,7 @@
   "configuration.vviewer.markdown.externalImages.title": "External image policy",
   "configuration.vviewer.markdown.externalImages.description": "Policy for images loaded from external hosts (blocked / manual / auto).",
   "configuration.vviewer.markdown.externalImageAllowlist.title": "External image allowlist",
-  "configuration.vviewer.markdown.externalImageAllowlist.description": "Host allowlist for external images (used when the policy is \"manual\")."
+  "configuration.vviewer.markdown.externalImageAllowlist.description": "Host allowlist for external images (used when the policy is \"manual\").",
+  "configuration.vviewer.code.gplGrammarDir.title": "Local GPL grammar directory",
+  "configuration.vviewer.code.gplGrammarDir.description": "Path to an unpacked GPL optional grammar package (containing grammars/manifest.json and queries/). Empty = disabled. GPL languages are not bundled and are only loaded when you point to your own copy; see the package README for license and source information."
 }

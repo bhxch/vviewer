@@ -14,6 +14,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  MAX_FENCE_SCAN_BYTES,
+  collectGrammarCandidates,
+  toGrammarTable
+} from '../src/webview/assets';
+import {
   FIX_COMMANDS,
   LIBARCHIVE_DEST,
   LIBARCHIVE_FILES,
@@ -296,3 +301,35 @@ describe('资产采集 · svgbob wasm 引擎（评审 important ⑦：wasm 从�
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+describe('webview 资产表 · Task 12 候选收集与 base 保留', () => {
+  const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  it('toGrammarTable 保留条目 base；折叠校验字段', () => {
+    const table = toGrammarTable({
+      grammars: {
+        nim: { file: 'nim.wasm', aliases: ['nims'], base: 'https://webview/gpl/grammars/' },
+        bash: { file: 'bash.wasm', abi: null, sha256: 'x' }
+      }
+    });
+    expect(table['nim']).toEqual({
+      file: 'nim.wasm',
+      aliases: ['nims'],
+      base: 'https://webview/gpl/grammars/'
+    });
+    expect(table['bash']).toEqual({ file: 'bash.wasm' });
+  });
+
+  it('超限 markdown 不扫围栏；本地别名命中的围栏语言被过滤', () => {
+    const huge = `\`\`\`python\n${'x'.repeat(MAX_FENCE_SCAN_BYTES + 16)}\n\`\`\`\n`;
+    expect(
+      collectGrammarCandidates({ name: 'big.md', languageId: 'markdown', bytes: enc(huge) }, {})
+    ).toEqual([]);
+    expect(
+      collectGrammarCandidates(
+        { name: 'a.md', languageId: 'markdown', bytes: enc('```sh\nls\n```\n~~~yaml\na: 1\n~~~\n') },
+        { bash: { file: 'bash.wasm', aliases: ['sh'] } }
+      )
+    ).toEqual(['yaml']);
+  });
+});

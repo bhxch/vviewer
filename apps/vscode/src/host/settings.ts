@@ -20,7 +20,8 @@ export const SETTING_KEYS = {
   diagramMode: 'markdown.diagramMode',
   allowRemoteServices: 'diagrams.allowRemoteServices',
   externalImages: 'markdown.externalImages',
-  externalImageAllowlist: 'markdown.externalImageAllowlist'
+  externalImageAllowlist: 'markdown.externalImageAllowlist',
+  gplGrammarDir: 'code.gplGrammarDir'
 } as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
@@ -101,6 +102,21 @@ export function normalizeAllowlist(value: unknown): string[] {
     out.push(trimmed);
   }
   return out;
+}
+
+/**
+ * 本地 GPL grammar 解包目录归一（Task 12）：非字符串/空白 → ''（=不启用），
+ * 字符串 trim 去首尾空白；目录不可读由 host 侧 warn 并跳过（不崩）。
+ */
+export function normalizeGplGrammarDir(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.trim();
+}
+
+/** 读 `vviewer.code.gplGrammarDir`（host 侧专用设置——不进 WebviewSettings，webview 只见已合并的 grammar 表） */
+export function readGplGrammarDir(workspace: WorkspaceLike): string {
+  const configuration = workspace.getConfiguration('vviewer');
+  return normalizeGplGrammarDir(configuration.get(SETTING_KEYS.gplGrammarDir));
 }
 
 /** 原始设置值形态（键 → 未知值） */
