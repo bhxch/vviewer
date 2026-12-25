@@ -455,7 +455,8 @@ async function renderDiagramFileBuffer(
     const html = await renderDiagramEngine(diagram.engine!, text, {
       mermaidTheme: dOpts?.mermaidTheme ?? 'default',
       renderer: dOpts?.rendererOf?.(diagram.id),
-      host: dOpts?.cdnEnginesHost
+      host: dOpts?.cdnEnginesHost,
+      ...(dOpts?.offlineEngines !== undefined ? { offlineEngines: dOpts.offlineEngines } : {})
     });
     if (!html) throw textError('text.diagram-empty-result');
     return sanitizeDiagramFragment(doc, html);

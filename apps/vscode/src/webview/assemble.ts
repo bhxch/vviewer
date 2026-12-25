@@ -88,6 +88,8 @@ import {
   type NestedDispatch
 } from '@bhxch/vviewer-render-foreign';
 import { allowRemoteOf, resolveDiagramMode, resolveDiagramRenderer } from './diagramGate';
+import { currentBuildVariant, type VscodeVariant } from '../buildVariant';
+import { resolveOfflineEngines } from '../offlineEngines';
 import { createVscodeRegistry, type DiagramFileRemoteCall } from './renderers';
 import { NESTED_ATTACHMENT_STORE, type ForeignEnsureAssetsFn } from './foreignRenderers';
 import type { ForeignAssetPackage } from './foreignAssets';
@@ -132,6 +134,8 @@ export interface AssembleDeps {
   foreignEnsureAssets?: ForeignEnsureAssetsFn;
   /** foreign 包 ensure 成功回调（回填 assets.foreignAssetBases） */
   foreignAssetsReady?: (pkg: ForeignAssetPackage, base: string) => void;
+  /** 构建变体（缺省 currentBuildVariant：offline → CDN 引擎族走本地资产 + 闸关可渲染） */
+  variant?: VscodeVariant;
 }
 
 /** 本层注入的缝（供单测逐条断言——getter 形态比对） */
@@ -185,25 +189,34 @@ export interface Assembled {
 }
 
 /**
- * 图表渲染选项（**逐语言外联闸**——spec H T5）。
+ * 图表渲染选项（**逐语言外联闸**——spec H T5；Task 13 离线引擎本地化）。
  *
- * - `modeOf` 经 `diagramGate.resolveDiagramMode`：**闸关**（默认）时仅离线引擎族
- *   （mermaid/graphviz/nomnoml/math/svgbob）给 'local'，其余（17 个 kroki-only 类型 +
- *   8 个 CDN 引擎族 + 未知语言）一律 'source'（源码块，零外联）；闸开时与 web 端同语义。
- * - `rendererOf` 恒 undefined——**禁选 'hpcc'**（graphviz 的 CDN 外联渲染器）。
+ * - `modeOf` 经 `diagramGate.resolveDiagramMode`：**闸关**（默认）时离线引擎族
+ *   （mermaid/graphviz/nomnoml/math/svgbob）+（offline 变体）7 个本地化 CDN 引擎给
+ *   'local'，其余（17 个 kroki-only 类型 + bytefield + 未知语言）一律 'source'
+ *   （源码块，零外联）；闸开时与 web 端同语义。
+ * - `offlineEngines`：offline 变体传 AssetUris.offlineEngineUrls（7 引擎本地模块
+ *   asWebviewUri URL；空/缺键不回落 CDN → 抛 offline-engine-unavailable 走既有回退）；
+ *   online 变体 undefined（既有 CDN 直链，受 allowRemoteServices 门控）。
+ * - `rendererOf` 恒 undefined——默认 viz-js 本地引擎；hpcc 若经 renderer 选中则走
+ *   offlineEngines 的 hpcc 本地模块（online 走既有 CDN）。
  * - `allowRemote` 经 `allowRemoteOf`：闸关 → false（包内降级链不经 kroki）。
  */
 export function diagramOptionsOf(deps: AssembleDeps): DiagramRenderOptions {
+  const variant = deps.variant ?? currentBuildVariant();
   const gate = {
     diagramMode: deps.settings.diagramMode,
-    allowRemoteServices: deps.settings.allowRemoteServices
+    allowRemoteServices: deps.settings.allowRemoteServices,
+    offline: variant === 'offline'
   };
+  const offlineEngines = resolveOfflineEngines(variant, deps.assets.offlineEngineUrls);
   return {
     krokiHost: DEFAULT_KROKI_HOST,
     mermaidTheme: deps.themeKind === 'dark' ? 'dark' : 'default',
     modeOf: (lang: string) => resolveDiagramMode(lang, gate),
     rendererOf: (lang: string) => resolveDiagramRenderer(lang, gate),
-    allowRemote: allowRemoteOf(gate)
+    allowRemote: allowRemoteOf(gate),
+    ...(offlineEngines !== undefined ? { offlineEngines } : {})
   };
 }
 

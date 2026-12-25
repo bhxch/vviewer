@@ -45,15 +45,17 @@ npm install @bhxch/vviewer-render-diagram
 | `createPlantumlUrl(source)` | PlantUML 官方服务器 URL：deflateRaw + 官方自定义 base64 字母表（0-9A-Za-z-_），编码向量已对官方服务器实测锚定 |
 | `DEFAULT_KROKI_HOST` / `DEFAULT_PLANTUML_HOST` | 默认服务地址常量 |
 | `DiagramMode` | `'local' \| 'kroki' \| 'server' \| 'official' \| 'source'` |
-| `renderDiagramEngine(engine, source, opts?)` | 单引擎渲染入口；opts `{ mermaidTheme, renderer }`（renderer=hpcc 走 CDN hpcc 引擎） |
+| `renderDiagramEngine(engine, source, opts?)` | 单引擎渲染入口；opts `{ mermaidTheme, renderer, host, offlineEngines }`（renderer=hpcc 走 hpcc 引擎；offlineEngines 见下） |
 | `renderMermaidInto(container, source, theme)` | 就地重渲染 mermaid 容器（外观主题联动）；成功 true，失败 false 保留旧图 |
 | `MERMAID_THEMES` / `MermaidTheme` | mermaid 原生五值主题枚举（'auto' 由 app 侧解析后注入具体值） |
 | `DiagramEngineId` | 引擎 id 联合：mermaid/graphviz/nomnoml/math/svgbob + CDN 八类 |
+| `OFFLINE_CDN_ENGINE_IDS` / `OfflineCdnEngines` / `resolveOfflineEngineUrl` | 离线本地化 CDN 引擎接缝（7 引擎：excalidraw/bpmn/vega/hpcc/wavedrom/dbml/d2；bytefield 无本地映射）：`offlineEngines: true` → `/engines/<id>.mjs`，对象 → 逐引擎 URL（缺键/bytefield 抛 `diagram.offline-engine-unavailable`，不回落 CDN） |
 
-`cdnEngines.ts`（renderExcalidrawCdn / renderBpmnCdn / renderVegaCdn /
+`cdnEngines.ts` 的渲染函数（renderExcalidrawCdn / renderBpmnCdn / renderVegaCdn /
 renderGraphvizHpcc / renderWavedromCdn / renderBytefieldCdn / renderDbmlCdn /
 renderD2Cdn 与测试注入口 `__setCdnLoaderForTest`）为包内实现细节，不经根导出；
-包内测试以相对引用覆盖。
+离线配置类型/常量/URL 解析在 `src/markdown/offlineEngines.ts`（包根静态导出，不拉主
+chunk）；包内测试以相对引用覆盖。
 
 ## CDN 直链隐式依赖面（版本钉死在 `src/markdown/cdnEngines.ts` 代码内）
 

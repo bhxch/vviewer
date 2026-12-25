@@ -268,6 +268,7 @@ export const zhCN = {
   'errors.diagram.katex-load-failed': 'katex 加载失败',
   'errors.diagram.vega-render-failed': 'vega 渲染失败',
   'errors.diagram.wavedrom-render-failed': 'wavedrom 渲染失败',
+  'errors.diagram.offline-engine-unavailable': '离线引擎不可用：{engine}',
 
   // —— doc 域码目录（errors.doc.*：render-doc 包 pdf/pptx/ooxml 3 处中文 throw 码
   //    上行——design 2026-11-28 L6 Task 5/M21。码单源 packages/vviewer-render-doc/src/errors.ts；

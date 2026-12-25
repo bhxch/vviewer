@@ -19,21 +19,23 @@
  *
  * 本包不依赖 @bhxch/vviewer-core（依赖方向不反转）——ErrorParams 以同形结构类型
  * 本地自持（Record<string, string | number>，string/number only 纪律同款）。
- * 本域四码现无插值，params 形备而未用；message 兜底 = code（无码路径降级可见，
- * 不静默）。
+ * offline-engine-unavailable 携带 `{engine}` 参数；其余码无插值，message 兜底 = code
+ * （无码路径降级可见，不静默）。
  */
 
 /** 错误参数（与 core tree/errors.ts ErrorParams 同形；本包零 core 依赖故本地自持）。 */
 type ErrorParams = Record<string, string | number>;
 
-/** diagram 域码清单（4 处中文 throw / 4 码：两本地引擎加载失败 + 两 CDN 渲染守卫）。 */
+/** diagram 域码清单（5 码：两本地引擎加载失败 + 两 CDN 渲染守卫 + 离线引擎无本地映射）。 */
 export const DIAGRAM_ERROR_CODES = [
   // 本地引擎加载失败（diagramEngines.ts：动态 import 失败 catch(() => null) 后守卫）
   'diagram.mermaid-load-failed',
   'diagram.katex-load-failed',
   // CDN 直链引擎产物守卫（cdnEngines.ts：渲染产物缺 svg）
   'diagram.vega-render-failed',
-  'diagram.wavedrom-render-failed'
+  'diagram.wavedrom-render-failed',
+  // 离线变体缺少该引擎的本地映射（如 bytefield-svg：无本地资产，不回落 CDN）
+  'diagram.offline-engine-unavailable'
 ] as const;
 
 export type DiagramErrorCode = (typeof DIAGRAM_ERROR_CODES)[number];

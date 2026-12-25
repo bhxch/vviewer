@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { OFFLINE_ENGINE_IDS } from '../src/offlineEngines';
 import {
   buildAssetUris,
   buildProviderWebviewOptions,
@@ -171,6 +172,16 @@ describe('资产 URI 映射（RF 5）', () => {
       foreignAssetsBase: null
     });
     expect(unavailable.foreignAssetsBase).toBeNull();
+  });
+
+  it('offlineEngineUrls：7 个本地 CDN 引擎 URL（asWebviewUri 绝对 URL；bytefield 不在列）', () => {
+    expect(Object.keys(assets.offlineEngineUrls ?? {}).sort()).toEqual([...OFFLINE_ENGINE_IDS].sort());
+    for (const id of OFFLINE_ENGINE_IDS) {
+      expect(assets.offlineEngineUrls?.[id]).toBe(
+        `https://webview.internal/ext/dist/webview/assets/engines/${id}.mjs`
+      );
+    }
+    expect(assets.offlineEngineUrls?.bytefield).toBeUndefined();
   });
 
   it('pdfjs worker 双支不同（按能力选支的消费面）', () => {

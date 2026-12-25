@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { DIAGRAM_TYPES } from '@bhxch/vviewer-render-diagram';
 import {
+  OFFLINE_CDN_ENGINES,
   OFFLINE_ENGINES,
   allowRemoteOf,
   resolveDiagramMode,
@@ -15,6 +16,7 @@ import {
 } from '../src/webview/diagramGate';
 
 const GATE_OFF = { diagramMode: 'local', allowRemoteServices: false } as const;
+const GATE_OFF_OFFLINE = { diagramMode: 'local', allowRemoteServices: false, offline: true } as const;
 const GATE_ON_LOCAL = { diagramMode: 'local', allowRemoteServices: true } as const;
 const GATE_ON_KROKI = { diagramMode: 'kroki', allowRemoteServices: true } as const;
 const GATE_ON_OFF = { diagramMode: 'off', allowRemoteServices: true } as const;
@@ -113,5 +115,45 @@ describe('图表外联闸 · 渲染器与包内 allowRemote 缝', () => {
   it('allowRemoteOf 随闸开关（闸关 → false：包内降级链不经 kroki）', () => {
     expect(allowRemoteOf(GATE_OFF)).toBe(false);
     expect(allowRemoteOf(GATE_ON_LOCAL)).toBe(true);
+  });
+});
+
+describe('图表外联闸 · offline 变体本地化 CDN 引擎（Task 13）', () => {
+  const OFFLINE_CDN_TYPES = DIAGRAM_TYPES.filter(
+    (t) => t.local && t.engine !== undefined && OFFLINE_CDN_ENGINES.has(t.engine)
+  );
+
+  it('offline 允许集 7 类（不含 bytefield）；vegalite 与 vega 分列', () => {
+    expect(OFFLINE_CDN_TYPES.map((t) => t.id).sort()).toEqual(
+      ['bpmn', 'd2', 'dbml', 'excalidraw', 'vega', 'vegalite', 'wavedrom'].sort()
+    );
+    expect(OFFLINE_CDN_TYPES.some((t) => t.id === 'bytefield')).toBe(false);
+  });
+
+  it('offline + 闸关：5 本地引擎 + 7 CDN 引擎族 → local；bytefield/kroki-only → source', () => {
+    for (const type of DIAGRAM_TYPES) {
+      const expected =
+        OFFLINE_TYPES.some((o) => o.id === type.id) ||
+        OFFLINE_CDN_TYPES.some((o) => o.id === type.id)
+          ? 'local'
+          : 'source';
+      expect(resolveDiagramMode(type.id, GATE_OFF_OFFLINE), `offline 闸关 ${type.id}`).toBe(expected);
+    }
+    expect(resolveDiagramMode('bytefield', GATE_OFF_OFFLINE)).toBe('source');
+    for (const type of DIAGRAM_TYPES) {
+      expect(['kroki', 'official', 'server']).not.toContain(
+        resolveDiagramMode(type.id, GATE_OFF_OFFLINE)
+      );
+    }
+  });
+
+  it('online 闸关行为不变：不传 offline 时 CDN 引擎族仍 source、bytefield source', () => {
+    expect(resolveDiagramMode('excalidraw', GATE_OFF)).toBe('source');
+    expect(resolveDiagramMode('bytefield', GATE_OFF)).toBe('source');
+    expect(resolveDiagramMode('excalidraw', { ...GATE_OFF, offline: false })).toBe('source');
+    // 闸开语义不受 offline 标志影响（offline 本地 loader 负责后续本地/回退）
+    expect(resolveDiagramMode('excalidraw', { ...GATE_ON_LOCAL, offline: true })).toBe('local');
+    expect(resolveDiagramMode('bytefield', { ...GATE_ON_LOCAL, offline: true })).toBe('local');
+    expect(resolveDiagramMode('excalidraw', { ...GATE_ON_OFF, offline: true })).toBe('source');
   });
 });

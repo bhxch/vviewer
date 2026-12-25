@@ -255,6 +255,7 @@ export const messages = {
   'errors.diagram.katex-load-failed': 'Failed to load katex',
   'errors.diagram.vega-render-failed': 'vega render failed',
   'errors.diagram.wavedrom-render-failed': 'wavedrom render failed',
+  'errors.diagram.offline-engine-unavailable': 'Offline engine unavailable: {engine}',
 
   // —— doc 域码目录（errors.doc.*：render-doc pdf/pptx/ooxml throw-chain codes；
   //    the docx signature message folds its single-caller kind into one full-sentence

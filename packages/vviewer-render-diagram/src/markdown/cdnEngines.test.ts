@@ -32,6 +32,7 @@ const {
   renderDbmlCdn,
   renderD2Cdn
 } = await vi.importActual<typeof import('./cdnEngines')>('./cdnEngines');
+import { resolveOfflineEngineUrl } from './offlineEngines';
 
 const seen: string[] = [];
 
@@ -348,5 +349,122 @@ describe('分发委派：renderDiagramEngine 四新 engine 走 cdnEngines', () =
     await renderDiagramEngine('graphviz', 'x').catch(() => {});
     await renderDiagramEngine('graphviz', 'x', { renderer: 'viz-js' }).catch(() => {});
     expect(hpccMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('离线引擎本地化（offlineEngines 接缝，Task 15 web / Task 13 VSCode）', () => {
+  const localBase = 'https://webview.internal/ext/dist/webview/assets/engines/';
+  const offlineMap = {
+    excalidraw: `${localBase}excalidraw.mjs`,
+    bpmn: `${localBase}bpmn.mjs`,
+    vega: `${localBase}vega.mjs`,
+    hpcc: `${localBase}hpcc.mjs`,
+    wavedrom: `${localBase}wavedrom.mjs`,
+    dbml: `${localBase}dbml.mjs`,
+    d2: `${localBase}d2.mjs`
+  } as const;
+
+  it('7 个允许引擎离线配置走本地 URL（不经 CDN），vegalite 复用 vega、hpcc 独立', async () => {
+    const urls: string[] = [];
+    __setCdnLoaderForTest(async (url) => {
+      urls.push(url);
+      throw new Error('loader-stop');
+    });
+    const calls: Array<() => Promise<unknown>> = [
+      () => renderExcalidrawCdn('{}', undefined, offlineMap),
+      () => renderBpmnCdn('<x/>', undefined, offlineMap),
+      () => renderVegaCdn('{}', undefined, offlineMap),
+      () => renderGraphvizHpcc('digraph{}', undefined, offlineMap),
+      () => renderWavedromCdn('{}', undefined, offlineMap),
+      () => renderDbmlCdn('Table a {}', undefined, offlineMap),
+      () => renderD2Cdn('a -> b', undefined, offlineMap)
+    ];
+    for (const call of calls) await expect(call()).rejects.toThrow('loader-stop');
+    expect(urls).toEqual(Object.values(offlineMap));
+    expect(urls.every((u) => u.startsWith(localBase))).toBe(true);
+    expect(urls.some((u) => u.includes('cdn.jsdelivr.net'))).toBe(false);
+
+    // vegalite 与 vega 共用同一本地模块（注册表 engine id 为 vegalite）
+    expect(resolveOfflineEngineUrl('vegalite', offlineMap)).toBe(offlineMap.vega);
+    expect(resolveOfflineEngineUrl('vega', offlineMap)).toBe(offlineMap.vega);
+    expect(resolveOfflineEngineUrl('hpcc', offlineMap)).toBe(offlineMap.hpcc);
+  });
+
+  it('offlineEngines=true 缺省本地路径 /engines/<id>.mjs；在线（undefined/false）仍走 CDN', async () => {
+    const urls: string[] = [];
+    __setCdnLoaderForTest(async (url) => {
+      urls.push(url);
+      throw new Error('loader-stop');
+    });
+    await expect(renderExcalidrawCdn('{}', undefined, true)).rejects.toThrow('loader-stop');
+    await expect(renderBpmnCdn('<x/>', undefined, true)).rejects.toThrow('loader-stop');
+    await expect(renderD2Cdn('a -> b', undefined, true)).rejects.toThrow('loader-stop');
+    await expect(renderVegaCdn('{}', undefined, true)).rejects.toThrow('loader-stop');
+    expect(urls).toEqual([
+      '/engines/excalidraw.mjs',
+      '/engines/bpmn.mjs',
+      '/engines/d2.mjs',
+      '/engines/vega.mjs'
+    ]);
+
+    urls.length = 0;
+    await expect(renderExcalidrawCdn('{}')).rejects.toThrow('loader-stop');
+    await expect(renderBpmnCdn('<x/>', undefined, false)).rejects.toThrow('loader-stop');
+    expect(urls).toEqual([
+      'https://cdn.jsdelivr.net/npm/@excalidraw/utils@0.1.5/+esm',
+      'https://cdn.jsdelivr.net/npm/bpmn-js@18.31.0/lib/NavigatedViewer.js/+esm'
+    ]);
+    expect(resolveOfflineEngineUrl('excalidraw', undefined)).toBeNull();
+    expect(resolveOfflineEngineUrl('excalidraw', false)).toBeNull();
+    expect(resolveOfflineEngineUrl('excalidraw', true)).toBe('/engines/excalidraw.mjs');
+    expect(resolveOfflineEngineUrl('vegalite', true)).toBe('/engines/vega.mjs');
+  });
+
+  it('bytefield 无本地映射：offline 配置下抛 offline-engine-unavailable（不触 loader、不回落 CDN）', async () => {
+    const urls: string[] = [];
+    __setCdnLoaderForTest(async (url) => {
+      urls.push(url);
+      return {};
+    });
+    await expect(renderBytefieldCdn('x', undefined, offlineMap)).rejects.toMatchObject({
+      code: 'diagram.offline-engine-unavailable',
+      params: { engine: 'bytefield' }
+    });
+    await expect(renderBytefieldCdn('x', undefined, true)).rejects.toMatchObject({
+      code: 'diagram.offline-engine-unavailable'
+    });
+    expect(urls).toEqual([]);
+    expect(resolveOfflineEngineUrl('bytefield', offlineMap)).toBeNull();
+    expect(resolveOfflineEngineUrl('bytefield', true)).toBeNull();
+
+    // 在线缺省路径行为不变
+    __setCdnLoaderForTest(async (url) => {
+      urls.push(url);
+      return { default: () => '<svg>bytefield</svg>' };
+    });
+    expect(await renderBytefieldCdn('x')).toBe('<svg>bytefield</svg>');
+    expect(urls).toEqual(['https://cdn.jsdelivr.net/npm/bytefield-svg@1.11.0/+esm']);
+  });
+
+  it('离线映射缺键（允许集内但无 URL）同样抛码且不触 loader（不回落 CDN）', async () => {
+    const urls: string[] = [];
+    __setCdnLoaderForTest(async (url) => {
+      urls.push(url);
+      return {};
+    });
+    await expect(renderExcalidrawCdn('{}', undefined, {})).rejects.toMatchObject({
+      code: 'diagram.offline-engine-unavailable',
+      params: { engine: 'excalidraw' }
+    });
+    expect(urls).toEqual([]);
+    expect(resolveOfflineEngineUrl('excalidraw', { excalidraw: '   ' })).toBeNull();
+  });
+
+  it('renderDiagramEngine 把 offlineEngines 透传给 cdnEngines（含 graphviz hpcc 渲染器）', async () => {
+    const { renderExcalidrawCdn: excMock, renderGraphvizHpcc: hpccMock } = await import('./cdnEngines');
+    await renderDiagramEngine('excalidraw', '{}', { offlineEngines: offlineMap });
+    expect(vi.mocked(excMock)).toHaveBeenCalledWith('{}', undefined, offlineMap);
+    await renderDiagramEngine('graphviz', 'digraph{}', { renderer: 'hpcc', offlineEngines: offlineMap });
+    expect(vi.mocked(hpccMock)).toHaveBeenCalledWith('digraph{}', undefined, offlineMap);
   });
 });

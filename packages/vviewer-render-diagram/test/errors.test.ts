@@ -33,12 +33,13 @@ function expectCoded(err: unknown, code: DiagramErrorCode, params?: Record<strin
 // ---------- 码单源身份 ----------
 
 describe('diagram 码单源（src/errors.ts）', () => {
-  it('码清单 4 成员', () => {
+  it('码清单 5 成员', () => {
     expect(DIAGRAM_ERROR_CODES).toEqual([
       'diagram.mermaid-load-failed',
       'diagram.katex-load-failed',
       'diagram.vega-render-failed',
-      'diagram.wavedrom-render-failed'
+      'diagram.wavedrom-render-failed',
+      'diagram.offline-engine-unavailable'
     ]);
   });
 

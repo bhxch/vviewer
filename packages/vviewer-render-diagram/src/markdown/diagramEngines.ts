@@ -5,6 +5,7 @@
 //（initialize { theme } 直透）；settings.diagrams.mermaidTheme 的 'auto'（跟随
 // 亮暗）在 app 侧解析为本联合，render-text 侧只见具体值。
 import { diagramError } from '../errors';
+import type { OfflineCdnEngines } from './offlineEngines';
 
 export const MERMAID_THEMES = ['default', 'dark', 'neutral', 'forest', 'base'] as const;
 export type MermaidTheme = (typeof MERMAID_THEMES)[number];
@@ -24,11 +25,18 @@ async function renderMermaid(source: string, theme: MermaidTheme): Promise<strin
 }
 
 /** graphviz 本地引擎（spec 2026-10-23 §9.1 双渲染器）：renderer==='hpcc' 走
- * CDN 直链 @hpcc-js/wasm-graphviz（cdnEngines 恒懒加载不进主 chunk）；缺省/其余值
- * 走既有 @viz-js/viz 路径——默认 settings.diagrams.renderers 为空 → rendererOf
- * 返回 undefined → viz，渲染结果零变化。 */
-async function renderGraphviz(source: string, renderer?: string): Promise<string> {
-  if (renderer === 'hpcc') return (await import('./cdnEngines')).renderGraphvizHpcc(source);
+ * @hpcc-js/wasm-graphviz（在线 CDN 直链，离线变体按 offlineEngines 本地加载；cdnEngines
+ * 恒懒加载不进主 chunk）；缺省/其余值走既有 @viz-js/viz 路径——默认
+ * settings.diagrams.renderers 为空 → rendererOf 返回 undefined → viz，渲染结果零变化。 */
+async function renderGraphviz(
+  source: string,
+  renderer?: string,
+  host?: string,
+  offlineEngines?: OfflineCdnEngines
+): Promise<string> {
+  if (renderer === 'hpcc') {
+    return (await import('./cdnEngines')).renderGraphvizHpcc(source, host, offlineEngines);
+  }
   const viz = await import('@viz-js/viz');
   const inst = await viz.instance();
   return inst.renderSVGElement(source).outerHTML;
@@ -78,13 +86,19 @@ async function renderSvgbob(source: string): Promise<string> {
 export async function renderDiagramEngine(
   engine: DiagramEngineId,
   source: string,
-  opts?: { mermaidTheme?: MermaidTheme; renderer?: string; host?: string }
+  opts?: {
+    mermaidTheme?: MermaidTheme;
+    renderer?: string;
+    host?: string;
+    /** 离线本地引擎配置（Task 15 web / Task 13 VSCode）；缺省 = 既有 CDN 直链 */
+    offlineEngines?: OfflineCdnEngines;
+  }
 ): Promise<string> {
   switch (engine) {
     case 'mermaid':
       return renderMermaid(source, opts?.mermaidTheme ?? 'default');
     case 'graphviz':
-      return renderGraphviz(source, opts?.renderer);
+      return renderGraphviz(source, opts?.renderer, opts?.host, opts?.offlineEngines);
     case 'nomnoml':
       return renderNomnoml(source);
     case 'math':
@@ -96,20 +110,20 @@ export async function renderDiagramEngine(
     // 重画通道触发即时生效）。本地引擎族（mermaid/graphviz/nomnoml/math/svgbob）
     // 不受 host 影响。
     case 'excalidraw':
-      return (await import('./cdnEngines')).renderExcalidrawCdn(source, opts?.host);
+      return (await import('./cdnEngines')).renderExcalidrawCdn(source, opts?.host, opts?.offlineEngines);
     case 'bpmn':
-      return (await import('./cdnEngines')).renderBpmnCdn(source, opts?.host);
+      return (await import('./cdnEngines')).renderBpmnCdn(source, opts?.host, opts?.offlineEngines);
     case 'vega':
     case 'vegalite':
-      return (await import('./cdnEngines')).renderVegaCdn(source, opts?.host);
+      return (await import('./cdnEngines')).renderVegaCdn(source, opts?.host, opts?.offlineEngines);
     case 'wavedrom':
-      return (await import('./cdnEngines')).renderWavedromCdn(source, opts?.host);
+      return (await import('./cdnEngines')).renderWavedromCdn(source, opts?.host, opts?.offlineEngines);
     case 'bytefield':
-      return (await import('./cdnEngines')).renderBytefieldCdn(source, opts?.host);
+      return (await import('./cdnEngines')).renderBytefieldCdn(source, opts?.host, opts?.offlineEngines);
     case 'dbml':
-      return (await import('./cdnEngines')).renderDbmlCdn(source, opts?.host);
+      return (await import('./cdnEngines')).renderDbmlCdn(source, opts?.host, opts?.offlineEngines);
     case 'd2':
-      return (await import('./cdnEngines')).renderD2Cdn(source, opts?.host);
+      return (await import('./cdnEngines')).renderD2Cdn(source, opts?.host, opts?.offlineEngines);
   }
 }
 

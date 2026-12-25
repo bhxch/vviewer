@@ -9,10 +9,11 @@
 //    `krokiType` 的类型**（plantuml/c4plantuml/ditaa/blockdiag/nwdiag/actdiag/seqdiag/
 //    erd/pikchr/packetdiag/rackdiag/goat/wireviz/structurizr/symbolator/tikz/umlet）
 //    请求 'local' 仍会被**升格为 kroki 外联**。故闸关时须**逐语言**判定。
-// 2. **CDN 引擎族必须出 'source'**：excalidraw/bpmn/vega/vegalite/wavedrom/bytefield/
-//    dbml/d2 虽 `local:true`，但 engine 是 CDN 直链（packages/vviewer-render-diagram/src/
-//    markdown/cdnEngines.ts:5 的 `CDN_DEFAULT='https://cdn.jsdelivr.net/npm'`）——
-//    `cdnEnginesHost` 只能换 host、不能禁用。
+// 2. **CDN 引擎族必须出 'source'**（online）：excalidraw/bpmn/vega/vegalite/wavedrom/
+//    bytefield/dbml/d2 虽 `local:true`，但 engine 是 CDN 直链（packages/vviewer-render-diagram/
+//    src/markdown/cdnEngines.ts 的 `CDN_DEFAULT='https://cdn.jsdelivr.net/npm'`）——
+//    `cdnEnginesHost` 只能换 host、不能禁用。offline 变体（Task 13）把 7 个允许引擎的
+//    本地模块随包采集（bytefield 除外），闸关时按本地引擎解析（OFFLINE_CDN_ENGINES）。
 // 3. **local 引擎失败的降级链含 kroki 外联一跳**：包内降级链（pipeline.ts 的 local 失败
 //    catch → `appendKrokiImg()` → kroki URL 的 `<img src>`）——由包内 additive 缝
 //    `DiagramRenderOptions.allowRemote` 封（false 时直接落源码块，不经 kroki）。
@@ -37,12 +38,37 @@ export const OFFLINE_ENGINES: ReadonlySet<string> = new Set([
   'svgbob'
 ]);
 
+/**
+ * 离线变体本地化的 CDN 引擎族（Task 13）：7 个允许引擎（excalidraw/bpmn/vega/
+ * vegalite/wavedrom/dbml/d2）——offline 构建已把本地模块打进 `webview/assets/
+ * engines/`，闸关时按本地引擎解析。bytefield-svg（EPL-2.0）**不在列**：离线仍
+ * 落源码块/既有错误回退（无本地映射）。
+ *
+ * 注意：这里用注册表 engine id（vegalite 与 vega 分列——二者共用 vega 本地模块，
+ * URL 别名映射在 cdnEngines.resolveOfflineEngineUrl 收口）。
+ */
+export const OFFLINE_CDN_ENGINES: ReadonlySet<string> = new Set([
+  'excalidraw',
+  'bpmn',
+  'vega',
+  'vegalite',
+  'wavedrom',
+  'dbml',
+  'd2'
+]);
+
 /** 图表闸的设置面（扩展设置的两项） */
 export interface DiagramGateSettings {
   /** 图表渲染模式（'off' = 落源码块） */
   diagramMode: 'local' | 'kroki' | 'off';
   /** 是否允许外联图表服务（默认 false——零外网 CDN 依赖） */
   allowRemoteServices: boolean;
+  /**
+   * 离线构建变体（Task 13）：true 时 `OFFLINE_CDN_ENGINES` 在闸关下也按本地引擎
+   * 解析（本地资产随包，零外网请求）；缺省 false = 在线店铺默认行为（CDN 引擎族
+   * 闸关落 source）。
+   */
+  offline?: boolean;
 }
 
 /**
@@ -58,8 +84,12 @@ export function resolveDiagramMode(lang: string, settings: DiagramGateSettings):
   const type = resolveDiagramType(lang);
   if (!type) return 'source';
   if (!settings.allowRemoteServices) {
-    const offline = type.local && type.engine !== undefined && OFFLINE_ENGINES.has(type.engine);
-    return offline ? 'local' : 'source';
+    const engine = type.engine;
+    const offlineLocal =
+      type.local &&
+      engine !== undefined &&
+      (OFFLINE_ENGINES.has(engine) || (settings.offline === true && OFFLINE_CDN_ENGINES.has(engine)));
+    return offlineLocal ? 'local' : 'source';
   }
   if (settings.diagramMode === 'off') return 'source';
   if (settings.diagramMode === 'kroki') return type.krokiType ? 'kroki' : 'source';

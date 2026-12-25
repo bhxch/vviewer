@@ -705,7 +705,10 @@ async function renderDiagramBlock(code: HTMLElement, type: DiagramType, ctx: Pip
     const html = await renderDiagramEngine(type.engine!, source, {
       mermaidTheme: ctx.diagram?.mermaidTheme ?? 'default',
       renderer: ctx.diagram?.rendererOf?.(type.id),
-      host: ctx.diagram?.cdnEnginesHost
+      host: ctx.diagram?.cdnEnginesHost,
+      ...(ctx.diagram?.offlineEngines !== undefined
+        ? { offlineEngines: ctx.diagram.offlineEngines }
+        : {})
     });
     view.innerHTML = html;
   } catch (e) {

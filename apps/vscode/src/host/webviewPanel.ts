@@ -41,6 +41,7 @@ import {
 import { t } from '../i18n/core';
 import { kindCssVars } from '../webview/theme';
 import { toGrammarTable } from '../webview/assets';
+import { OFFLINE_ENGINE_IDS } from '../offlineEngines';
 
 /** vscode 运行时（注入面——整命名空间注入，测试可换假实现） */
 export type VscodeRuntime = typeof vscode;
@@ -420,6 +421,9 @@ export function buildAssetUris(params: AssetUrisParams): AssetUris {
     themesUrl: asset('assets', 'themes.json'),
     highlightWorkerSourceUrl: asset('highlight-worker.js'),
     libarchiveWorkerUrl: asset('assets', 'libarchive', 'worker-bundle.js'),
+    offlineEngineUrls: Object.fromEntries(
+      OFFLINE_ENGINE_IDS.map((id) => [id, asset('assets', 'engines', `${id}.mjs`)])
+    ),
     foreignAssetsBase:
       params.foreignAssetsBase === undefined
         ? base('assets', 'foreign')

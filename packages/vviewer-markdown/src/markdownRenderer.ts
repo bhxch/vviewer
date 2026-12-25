@@ -17,7 +17,7 @@ import {
   parseFrontMatter
 } from '@bhxch/vviewer-markdown-engine';
 import { sanitizeHtml } from '@bhxch/vviewer-sanitize';
-import { renderMermaidInto, resolveDiagramType, DEFAULT_KROKI_HOST, type DiagramMode, type MermaidTheme } from '@bhxch/vviewer-render-diagram';
+import { renderMermaidInto, resolveDiagramType, DEFAULT_KROKI_HOST, type DiagramMode, type MermaidTheme, type OfflineCdnEngines } from '@bhxch/vviewer-render-diagram';
 import { enrichMarkdownDom } from './enrich';
 import { wireRelativeLinks, type RelativeLinkOpener, type RelativeLinkResolver } from './relativeLinks';
 import { runPipeline, removeLightboxOverlay, LIGHTBOX_OVERLAY_ID, type PipelineUiTexts } from './pipeline';
@@ -239,6 +239,14 @@ export interface DiagramRenderOptions {
    * 零改动，RF 1 兼容锚）。
    */
   allowRemote?: boolean;
+  /**
+   * 离线 CDN 引擎本地来源（Task 15 web / Task 13 VSCode 共用接缝）：
+   * - undefined / false：在线 CDN 直链（既有行为）
+   * - true：本地缺省 `/engines/<id>.mjs`（web 离线构建）
+   * - 对象：逐引擎本地 URL（VSCode asWebviewUri；缺键引擎不回落 CDN，抛码走回退链）
+   * markdown 图与 diagramFile 均经本字段透传给 renderDiagramEngine。
+   */
+  offlineEngines?: OfflineCdnEngines;
 }
 
 let diagramOptions: (() => DiagramRenderOptions) | null = null;

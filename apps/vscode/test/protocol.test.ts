@@ -194,9 +194,13 @@ describe('协议 · 远程资产可选字段（Task 12）', () => {
       ...emptyAssets(),
       grammars: { python: { file: 'python.wasm', base: 'https://webview/cache/v1/python/' } },
       queriesBases: { python: 'https://webview/cache/v1/queries/' },
-      foreignAssetBases: { 'assets-data': 'https://webview/cache/assets-data/' }
+      foreignAssetBases: { 'assets-data': 'https://webview/cache/assets-data/' },
+      offlineEngineUrls: { excalidraw: 'https://webview/assets/engines/excalidraw.mjs' }
     };
     expect(withRemote.queriesBases?.['python']).toBe('https://webview/cache/v1/queries/');
     expect(withRemote.foreignAssetBases?.['assets-data']).toBe('https://webview/cache/assets-data/');
+    expect(withRemote.offlineEngineUrls?.['excalidraw']).toBe(
+      'https://webview/assets/engines/excalidraw.mjs'
+    );
   });
 });

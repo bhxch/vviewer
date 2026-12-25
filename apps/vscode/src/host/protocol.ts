@@ -110,6 +110,12 @@ export interface AssetUris {
    * 或 foreign-assets-ready 后就地填充，mount 期按组包切换）
    */
   foreignAssetBases?: Record<string, string>;
+  /**
+   * 离线变体本地 CDN 引擎模块 URL（Task 13：7 个允许引擎 → `webview/assets/engines/
+   * <id>.mjs` 的 asWebviewUri 绝对 URL；bytefield-svg 不在列）。online 可缺省——
+   * 缺省时 webview 走既有 CDN 直链门控。
+   */
+  offlineEngineUrls?: Record<string, string>;
 }
 
 /** grammar-ready 条目的线缆形态（`base` 必填——宿主已映射为 asWebviewUri 缓存目录） */

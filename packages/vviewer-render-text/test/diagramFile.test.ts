@@ -1032,3 +1032,50 @@ describe('图表卡文案族注入缝（包内英文缺省 + 复位语义）', (
     );
   });
 });
+
+describe('diagramFile 渲染 · offlineEngines 接缝（Task 13 fix）', () => {
+  const OFFLINE_MAP = {
+    excalidraw: 'https://webview/assets/engines/excalidraw.mjs',
+    bpmn: 'https://webview/assets/engines/bpmn.mjs',
+    vega: 'https://webview/assets/engines/vega.mjs',
+    hpcc: 'https://webview/assets/engines/hpcc.mjs',
+    wavedrom: 'https://webview/assets/engines/wavedrom.mjs',
+    dbml: 'https://webview/assets/engines/dbml.mjs',
+    d2: 'https://webview/assets/engines/d2.mjs'
+  } as const;
+
+  afterEach(() => {
+    setDiagramOptions(null);
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+    document.body.innerHTML = '';
+  });
+
+  it('offlineEngines 随 diagramOptions 透传到 renderDiagramEngine（与 markdown 图共用）', async () => {
+    vi.mocked(renderDiagramEngine).mockResolvedValue('<svg id="offline-file"/>');
+    setOpts({ allowRemote: false, offlineEngines: OFFLINE_MAP }, () => 'local');
+    const { target } = await renderDiagramFile('excalidraw', 'excalidraw', '{"elements":[]}');
+    expect(vi.mocked(renderDiagramEngine)).toHaveBeenCalledWith(
+      'excalidraw',
+      '{"elements":[]}',
+      expect.objectContaining({ offlineEngines: OFFLINE_MAP })
+    );
+    expect(target.querySelector('svg#offline-file')).not.toBeNull();
+    expect(vi.mocked(createKrokiUrl)).not.toHaveBeenCalled();
+  });
+
+  it('bytefield 无本地映射 reject + allowRemote=false：直落源码回退，零 kroki 外联', async () => {
+    vi.mocked(renderDiagramEngine).mockRejectedValue(
+      Object.assign(new Error('diagram.offline-engine-unavailable'), {
+        code: 'diagram.offline-engine-unavailable',
+        params: { engine: 'bytefield' }
+      })
+    );
+    setOpts({ allowRemote: false, offlineEngines: OFFLINE_MAP }, () => 'local');
+    const { target } = await renderDiagramFile('bytefield', 'bytefield', '(draw-box "A")');
+    expect(vi.mocked(createKrokiUrl)).not.toHaveBeenCalled();
+    expect(target.querySelector('img')).toBeNull();
+    expect(target.querySelector('.vv-code-body')?.textContent ?? '').toContain('draw-box');
+    expect(target.querySelector('.vv-error-card')).not.toBeNull();
+  });
+});

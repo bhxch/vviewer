@@ -303,6 +303,7 @@ function assemble(current: WebviewSettings): void {
     settings: current,
     assets,
     themeKind: theme.kind,
+    variant: currentBuildVariant(),
     resolveImage: createImageResolver(bridge),
     resolveLink: createLinkResolver(bridge),
     openLink: createLinkOpener(bridge, (path) => {
