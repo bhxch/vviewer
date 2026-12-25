@@ -103,6 +103,8 @@ export default defineConfig(
     // ESLint 不读 .gitignore 须显式列——否则跑过 pnpm gen:svgbob-wasm 后 lint 必红）
     'packages/vviewer-render-diagram/tools/svgbob-wasm/out/**',
     'tools/grammar-builder/out/**',
+    // 离线资产构建产物（foreign ~150MiB + 引擎 chunk；tools/offline-assets 下载/打包，不入库）
+    'tools/offline-assets/out/**',
     'server/worker/.wrangler/**',
     'tools/lint-selfcheck/lint-fixtures/**',
     // e2e 多源语料：上游仓真实文件（tools/fetch-e2e-corpus.mjs 下载，不入库），非本仓代码

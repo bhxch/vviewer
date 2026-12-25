@@ -37,6 +37,8 @@ apps/desktop/src-tauri/gen/
 # tools/grammar-builder/grammars 与 out 为源缓存/失败清单。
 tools/grammar-builder/grammars/
 tools/grammar-builder/out/
+# 离线资产构建工具产物（构建期联网下载/打包，不入库；见 tools/offline-assets/README.md）
+tools/offline-assets/out/
 *.wasm
 
 # 构建源头化（spec F）：gen-sources 产物不入库——源清单再生见
