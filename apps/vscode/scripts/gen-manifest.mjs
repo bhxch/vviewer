@@ -109,15 +109,46 @@ export function toSelector(extensions) {
 }
 
 /**
+ * 校验 activationEvents：必须为字符串数组；每个 customEditors viewType 必须显式声明
+ * `onWebviewPanel:<viewType>`（serializer 恢复触发链，VS Code 不会从 customEditors
+ * 自动生成）与 `onCustomEditor:<viewType>`（custom editor 恢复触发链；新版本虽会自动
+ * 生成，显式声明保持 VSIX manifest 自描述且与 viewType 单源校验）。缺失即构建 fail-fast。
+ */
+export function assertActivationEvents(sourceManifest) {
+  const events = sourceManifest.activationEvents;
+  if (!Array.isArray(events) || events.some((event) => typeof event !== 'string')) {
+    throw new Error(
+      '[vscode] activationEvents 缺失或形态非法（须为字符串数组，含 onWebviewPanel/onCustomEditor 事件）'
+    );
+  }
+  const viewTypes = (sourceManifest.contributes?.customEditors ?? [])
+    .map((editor) => editor?.viewType)
+    .filter((viewType) => typeof viewType === 'string' && viewType !== '');
+  for (const viewType of viewTypes) {
+    for (const prefix of ['onWebviewPanel:', 'onCustomEditor:']) {
+      const required = `${prefix}${viewType}`;
+      if (!events.includes(required)) {
+        throw new Error(
+          `[vscode] activationEvents 缺 "${required}"（WebviewPanelSerializer/custom editor 恢复链无法激活）`
+        );
+      }
+    }
+  }
+  return [...events];
+}
+
+/**
  * 由 workspace 源 manifest 生成 VSIX manifest（构建产物 dist/package.json）。
  * - name 去 scope（vsce nameRegex 拒 `@`/`/`）
  * - main 重写为 ./extension.js（打包根相对）
  * - type 固定 commonjs（host bundle 是 CJS）
+ * - activationEvents 透传并校验（onWebviewPanel / onCustomEditor 触发链）
  * - devDependencies 只留 @types/vscode（vsce 的 engines/types 兼容校验读它；
  *   workspace 协议的 dependencies 对发布产物无意义，故不带）
  */
 export function buildVsixManifest(sourceManifest, claimed) {
   const selector = toSelector(claimed.extensions);
+  const activationEvents = assertActivationEvents(sourceManifest);
   const customEditors = (sourceManifest.contributes?.customEditors ?? []).map((editor) => ({
     ...editor,
     selector
@@ -136,6 +167,7 @@ export function buildVsixManifest(sourceManifest, claimed) {
     keywords: sourceManifest.keywords,
     icon: sourceManifest.icon,
     main: './extension.js',
+    activationEvents,
     repository: sourceManifest.repository,
     contributes: { ...sourceManifest.contributes, customEditors },
     devDependencies: typesVscode ? { '@types/vscode': typesVscode } : {}

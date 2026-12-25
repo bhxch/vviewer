@@ -12,6 +12,7 @@ import {
   readActiveThemeJson,
   type PanelStateEntry
 } from '../src/host/webviewPanel';
+import { VViewerEditorProvider } from '../src/host/editorProvider';
 import { renderPlaceholderHtml } from '../src/host/webviewHtml';
 import { captureCssFromThemeJson, resolveThemeCaptureCss } from '../src/webview/themeJson';
 import { setLocale } from '../src/i18n/core';
@@ -65,6 +66,8 @@ interface RuntimeOptions {
     extensionPath?: string;
     packageJSON?: unknown;
   } | null;
+  extensionsAll?: unknown[];
+  workbenchColorTheme?: unknown;
   files?: Record<string, Uint8Array>;
   missing?: string[];
   unreadable?: string[];
@@ -86,7 +89,11 @@ function makeRuntime(options: RuntimeOptions = {}) {
   const getExtension = vi.fn((id: string) =>
     options.themeExtension && id === options.activeTheme?.id ? options.themeExtension : undefined
   );
-  const getConfiguration = vi.fn(() => ({ get: () => undefined, inspect: () => undefined }));
+  const getConfiguration = vi.fn((section?: string) => ({
+    get: (key: string) =>
+      section === 'workbench' && key === 'colorTheme' ? options.workbenchColorTheme : undefined,
+    inspect: () => undefined
+  }));
   const runtime = {
     Uri: {
       joinPath: fakeJoinPath,
@@ -101,7 +108,7 @@ function makeRuntime(options: RuntimeOptions = {}) {
       onDidChangeActiveColorTheme: vi.fn(() => ({ dispose() {} })),
       showErrorMessage: vi.fn(async () => undefined)
     },
-    extensions: { getExtension },
+    extensions: { getExtension, all: options.extensionsAll ?? [] },
     workspace: {
       fs: { stat, readFile },
       textDocuments: [],
@@ -326,6 +333,96 @@ describe('host · 活动主题 JSON 读取', () => {
   });
 });
 
+describe('host · workbench.colorTheme 回落（评审修复）', () => {
+  const extensionEntry = {
+    id: 'pub.unit-theme',
+    extensionUri: fakeUri('/extensions/unit-theme'),
+    extensionPath: '/extensions/unit-theme',
+    packageJSON: {
+      contributes: {
+        themes: [
+          { id: 'unit-dark', label: 'Unit Dark', path: 'themes/unit-dark.json' },
+          { id: 'unit-light', label: 'Unit Light', path: 'themes/unit-light.json' }
+        ]
+      }
+    }
+  };
+  const themeFiles = {
+    '/extensions/unit-theme/themes/unit-dark.json': encode(THEME_JSON_TEXT),
+    '/extensions/unit-theme/themes/unit-light.json': encode(
+      JSON.stringify({ name: 'Unit Light', type: 'light', tokenColors: [] })
+    )
+  };
+
+  it('activeColorTheme.id 缺失 → workbench.colorTheme 匹配主题 id', async () => {
+    const { runtime } = makeRuntime({
+      activeTheme: { kind: 2 },
+      workbenchColorTheme: 'unit-dark',
+      extensionsAll: [extensionEntry],
+      files: themeFiles
+    });
+    expect(await readActiveThemeJson(runtime as never)).toBe(THEME_JSON_TEXT);
+  });
+
+  it('workbench.colorTheme 匹配主题 label', async () => {
+    const { runtime } = makeRuntime({
+      activeTheme: { kind: 1 },
+      workbenchColorTheme: 'Unit Light',
+      extensionsAll: [extensionEntry],
+      files: themeFiles
+    });
+    expect(await readActiveThemeJson(runtime as never)).toBe(
+      JSON.stringify({ name: 'Unit Light', type: 'light', tokenColors: [] })
+    );
+  });
+
+  it('workbench.colorTheme 支持 <extId>/<themeId> 形态', async () => {
+    const { runtime } = makeRuntime({
+      activeTheme: { kind: 2 },
+      workbenchColorTheme: 'pub.unit-theme/unit-dark',
+      extensionsAll: [extensionEntry],
+      files: themeFiles
+    });
+    expect(await readActiveThemeJson(runtime as never)).toBe(THEME_JSON_TEXT);
+  });
+
+  it('activeColorTheme.id 不可用/读取失败时回落到 workbench.colorTheme 候选', async () => {
+    const { runtime } = makeRuntime({
+      activeTheme: { kind: 2, id: 'pub.unit-theme' },
+      themeExtension: {
+        extensionUri: fakeUri('/extensions/unit-theme'),
+        packageJSON: {
+          contributes: { themes: [{ id: 'pub.unit-theme', path: 'themes/unit-broken.json' }] }
+        }
+      },
+      workbenchColorTheme: 'Unit Dark',
+      extensionsAll: [extensionEntry],
+      files: themeFiles,
+      unreadable: ['/extensions/unit-theme/themes/unit-broken.json']
+    });
+    expect(await readActiveThemeJson(runtime as never)).toBe(THEME_JSON_TEXT);
+  });
+
+  it('workbench.colorTheme 无匹配 / 读取失败 → undefined（回落 kind 令牌）', async () => {
+    const noMatch = makeRuntime({
+      activeTheme: { kind: 2 },
+      workbenchColorTheme: 'No Such Theme',
+      extensionsAll: [extensionEntry],
+      files: themeFiles
+    });
+    expect(await readActiveThemeJson(noMatch.runtime as never)).toBeUndefined();
+
+    const unreadable = makeRuntime({
+      activeTheme: { kind: 2 },
+      workbenchColorTheme: 'Unit Dark',
+      extensionsAll: [extensionEntry],
+      files: themeFiles,
+      unreadable: ['/extensions/unit-theme/themes/unit-dark.json']
+    });
+    expect(await readActiveThemeJson(unreadable.runtime as never)).toBeUndefined();
+  });
+});
+
 describe('webview · 主题 JSON → --vv-ts-* 转换与回落', () => {
   it('合法主题 JSON 产出捕获色 CSS，不读打包主题表', async () => {
     const converted = captureCssFromThemeJson(THEME_JSON_TEXT);
@@ -372,6 +469,63 @@ describe('webview · 主题 JSON → --vv-ts-* 转换与回落', () => {
     expect(loadPackaged).toHaveBeenCalledTimes(1);
     expect(resolved.captureCss).toBe('--vv-ts-keyword: #abcdef;');
     expect(resolved.failure).toBeUndefined();
+  });
+});
+
+describe('custom editor attach · 缺失/读取失败走占位 HTML（评审修复）', () => {
+  it('attach 文档缺失 → 同款占位 HTML（不装配 main.js）', async () => {
+    const state = makeWorkspaceState();
+    const { runtime } = makeRuntime({ missing: ['/workspace/missing.md'] });
+    const host = new PanelHost(runtime as never, makeContext(state) as never);
+    const panel = makePanel({ viewColumn: 1 });
+    await host.attach({ uri: fakeUri('/workspace/missing.md') } as never, panel.panel as never);
+    expect(panel.webview.html).toContain('Unable to restore document panel');
+    expect(panel.webview.html).toContain('/workspace/missing.md');
+    expect(panel.webview.html).not.toContain('/webview/main.js');
+    expect(panel.webview.options).toEqual({ enableScripts: false });
+  });
+
+  it('attach 文档存在但读取失败 → 同款占位 HTML，且不推空字节 init', async () => {
+    const state = makeWorkspaceState();
+    const { runtime } = makeRuntime({ unreadable: ['/workspace/secret.md'] });
+    const host = new PanelHost(runtime as never, makeContext(state) as never);
+    const panel = makePanel({ viewColumn: 1 });
+    await host.attach({ uri: fakeUri('/workspace/secret.md') } as never, panel.panel as never);
+    expect(panel.webview.html).toContain('Unable to restore document panel');
+    expect(panel.webview.html).toContain('/workspace/secret.md');
+    expect(panel.webview.html).not.toContain('/webview/main.js');
+    // 占位路径不注册 main.js 消息处理脚本；即便手动触发 ready 也不投递空 init
+    panel.receive({ kind: 'ready' });
+    await Promise.resolve();
+    expect(panel.posted.some((m) => (m as { kind?: string }).kind === 'init')).toBe(false);
+  });
+
+  it('VViewerEditorProvider.resolveCustomEditor → attach 读失败占位（custom editor 恢复链）', async () => {
+    const state = makeWorkspaceState();
+    const { runtime } = makeRuntime({ unreadable: ['/workspace/locked.md'] });
+    const host = new PanelHost(runtime as never, makeContext(state) as never);
+    const provider = new VViewerEditorProvider(host);
+    const panel = makePanel({ viewColumn: 1 });
+    await provider.resolveCustomEditor(
+      { uri: fakeUri('/workspace/locked.md'), dispose() {} } as never,
+      panel.panel as never
+    );
+    expect(panel.webview.html).toContain('Unable to restore document panel');
+    expect(panel.webview.html).toContain('/workspace/locked.md');
+  });
+
+  it('attach 成功路径仍装配 main.js 且 dispose 清理状态', async () => {
+    const state = makeWorkspaceState();
+    const { runtime } = makeRuntime({ files: { '/workspace/doc.md': encode('# hi') } });
+    const host = new PanelHost(runtime as never, makeContext(state) as never);
+    const panel = makePanel({ viewColumn: 1 });
+    await host.attach({ uri: fakeUri('/workspace/doc.md') } as never, panel.panel as never);
+    expect(panel.webview.html).toContain('/webview/main.js');
+    expect(state.peek()).toEqual([{ documentUri: 'file:///workspace/doc.md', column: 1 }]);
+    panel.triggerDispose();
+    await vi.waitFor(() => {
+      expect(state.peek()).toEqual([]);
+    });
   });
 });
 

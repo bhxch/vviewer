@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildVsixManifest, readSourceManifest } from '../scripts/gen-manifest.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(here, '..');
@@ -82,5 +83,43 @@ describe('清单 · custom editor selector（F5 开发宿主须能接管文件�
         expect((entry.filenamePattern as string).length).toBeGreaterThan(0);
       }
     }
+  });
+});
+
+describe('清单 · activationEvents（WebviewPanelSerializer / custom editor 恢复链）', () => {
+  it('源清单显式声明 onWebviewPanel 与 onCustomEditor（viewType 同源）', () => {
+    const source = readSourceManifest();
+    expect(source.activationEvents).toContain('onWebviewPanel:vviewer.viewer');
+    expect(source.activationEvents).toContain('onCustomEditor:vviewer.viewer');
+  });
+
+  it('VSIX manifest 透传 activationEvents（并照常生成 selector）', () => {
+    const source = readSourceManifest();
+    const built = buildVsixManifest(source, { extensions: ['md'], owners: { md: 'markdown' } });
+    expect(built.activationEvents).toEqual(source.activationEvents);
+    const contributes = built.contributes as { customEditors: Array<{ selector: string[] }> };
+    expect(contributes.customEditors[0]!.selector).toEqual(['*.md']);
+  });
+
+  it('缺 onWebviewPanel / onCustomEditor 事件或 activationEvents 非数组 → fail-fast', () => {
+    const source = readSourceManifest();
+    expect(() =>
+      buildVsixManifest(
+        { ...source, activationEvents: ['onWebviewPanel:vviewer.viewer'] },
+        { extensions: [], owners: {} }
+      )
+    ).toThrow(/onCustomEditor:vviewer\.viewer/);
+    expect(() =>
+      buildVsixManifest(
+        { ...source, activationEvents: ['onCustomEditor:vviewer.viewer'] },
+        { extensions: [], owners: {} }
+      )
+    ).toThrow(/onWebviewPanel:vviewer\.viewer/);
+    expect(() =>
+      buildVsixManifest(
+        { ...source, activationEvents: undefined },
+        { extensions: [], owners: {} }
+      )
+    ).toThrow(/activationEvents/);
   });
 });

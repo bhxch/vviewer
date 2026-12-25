@@ -18,6 +18,7 @@ export interface SourceManifest {
   keywords?: string[];
   icon?: string;
   main?: string;
+  activationEvents?: string[];
   repository?: unknown;
   contributes?: Record<string, unknown>;
   devDependencies?: Record<string, string>;
@@ -29,6 +30,7 @@ export declare const GENERATED_EXTENSIONS_PATH: string;
 export declare function assertGeneratedExtensions(repoRoot?: string): string;
 export declare function runRegistryCollection(repoRoot?: string): Promise<ClaimedExtensions>;
 export declare function toSelector(extensions: readonly string[]): string[];
+export declare function assertActivationEvents(sourceManifest: SourceManifest): string[];
 export declare function buildVsixManifest(
   sourceManifest: SourceManifest,
   claimed: ClaimedExtensions

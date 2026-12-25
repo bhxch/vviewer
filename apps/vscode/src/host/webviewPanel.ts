@@ -54,6 +54,7 @@ interface ThemeContributionLike {
 }
 
 interface ThemeExtensionLike {
+  id?: string;
   extensionUri?: vscode.Uri;
   extensionPath?: string;
   packageJSON?: {
@@ -61,6 +62,32 @@ interface ThemeExtensionLike {
       themes?: unknown;
     };
   };
+}
+
+/** 取扩展贡献的文本主题列表（非对象条目剔除） */
+function themesOf(extension: ThemeExtensionLike): ThemeContributionLike[] {
+  const raw = extension.packageJSON?.contributes?.themes;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (item): item is ThemeContributionLike => typeof item === 'object' && item !== null
+  );
+}
+
+/** 在单个扩展的主题贡献里按 id / label 匹配（单主题扩展回落唯一项） */
+function matchThemeInExtension(
+  extension: ThemeExtensionLike,
+  needle: string,
+  label?: string
+): ThemeContributionLike | undefined {
+  const themes = themesOf(extension);
+  return (
+    themes.find((theme) => theme.id === needle) ??
+    themes.find((theme) => theme.label === needle) ??
+    (label !== undefined
+      ? themes.find((theme) => theme.label === label) ?? themes.find((theme) => theme.id === label)
+      : undefined) ??
+    (themes.length === 1 ? themes[0] : undefined)
+  );
 }
 
 /** 解析主题文件 URI（`packageJSON.contributes.themes[].path` 相对扩展根） */
@@ -86,41 +113,124 @@ function resolveThemeFileUri(
   return runtime.Uri.joinPath(base, ...segments);
 }
 
+/** 读取主题文件原文；路径缺失/读取异常返回 undefined */
+async function readThemeSource(
+  runtime: VscodeRuntime,
+  extension: ThemeExtensionLike,
+  theme: ThemeContributionLike
+): Promise<string | undefined> {
+  if (typeof theme.path !== 'string' || theme.path.trim() === '') return undefined;
+  const uri = resolveThemeFileUri(runtime, extension, theme.path);
+  if (!uri) return undefined;
+  try {
+    const bytes = await runtime.workspace.fs.readFile(uri);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * 读取 VSCode 活动文本主题 JSON 原文（Task 11）。
+ * 按 `workbench.colorTheme` 配置值匹配 `extensions.all` 的主题贡献：
+ * - `<extId>/<themeId|themeLabel>` 形态先按扩展 id 定位，再在扩展内匹配
+ * - 否则全扩展按主题 id / label 匹配
+ */
+function findConfiguredTheme(
+  runtime: VscodeRuntime,
+  configured: string
+): { extension: ThemeExtensionLike; theme: ThemeContributionLike } | undefined {
+  const allRaw = (runtime.extensions as unknown as { all?: unknown }).all;
+  const extensions = Array.isArray(allRaw)
+    ? allRaw.filter(
+        (item): item is ThemeExtensionLike => typeof item === 'object' && item !== null
+      )
+    : [];
+  const slash = configured.indexOf('/');
+  if (slash > 0) {
+    const extensionId = configured.slice(0, slash);
+    const themePart = configured.slice(slash + 1);
+    const extension = extensions.find((item) => item.id === extensionId);
+    if (extension) {
+      const theme = matchThemeInExtension(extension, themePart);
+      if (theme) return { extension, theme };
+    }
+  }
+  for (const extension of extensions) {
+    const themes = themesOf(extension);
+    const theme =
+      themes.find((item) => item.id === configured) ??
+      themes.find((item) => item.label === configured) ??
+      themes.find(
+        (item) =>
+          typeof extension.id === 'string' &&
+          typeof item.id === 'string' &&
+          `${extension.id}/${item.id}` === configured
+      ) ??
+      themes.find(
+        (item) =>
+          typeof extension.id === 'string' &&
+          typeof item.label === 'string' &&
+          `${extension.id}/${item.label}` === configured
+      );
+    if (theme) return { extension, theme };
+  }
+  return undefined;
+}
+
+/** 读 `workbench.colorTheme` 配置（读取异常/形态非法 → undefined） */
+function readConfiguredColorTheme(runtime: VscodeRuntime): string | undefined {
+  try {
+    const configuration = runtime.workspace.getConfiguration('workbench');
+    const value = configuration.get<unknown>('colorTheme');
+    return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 读取 VSCode 活动文本主题 JSON 原文（Task 11 + 评审修复）。
  *
- * 路径：`activeColorTheme.id` → `extensions.getExtension(id)` → `packageJSON.contributes.themes`
- * 中匹配该主题（id / label / 单主题扩展回落）的 `path` → `workspace.fs.readFile` 原文。
- * 非文本主题（无 themes 贡献）、扩展缺失、路径非法、读取异常一律返回 undefined（调用方
+ * 两条候选路径（依次尝试，取首个读取成功者）：
+ * 1. `activeColorTheme.id`（较新运行时可能提供）→ `extensions.getExtension(id)` 的
+ *    `contributes.themes` 匹配 id / label / 单主题扩展回落；
+ * 2. `workbench.colorTheme` 配置值（公开稳定面；`activeColorTheme.id` 不在公开 types 且
+ *    实际运行时可能缺失或非扩展 id）→ 在 `extensions.all` 的 `contributes.themes` 中按
+ *    主题 id / label / `<extId>/<themeId>` 形态匹配。
+ *
+ * 非文本主题（无 themes 贡献）、无匹配、路径非法、读取异常一律返回 undefined（调用方
  * 省略 themeJson，webview 回落 kind 缺省令牌）——不抛错、不阻塞 init/主题推送。
  */
 export async function readActiveThemeJson(runtime: VscodeRuntime): Promise<string | undefined> {
   try {
     const active = runtime.window.activeColorTheme as unknown as ActiveColorThemeLike | undefined;
-    const activeId = typeof active?.id === 'string' ? active.id : undefined;
-    if (activeId === undefined || activeId === '') return undefined;
-    const extension = runtime.extensions.getExtension(activeId) as ThemeExtensionLike | null | undefined;
-    if (!extension) return undefined;
-    const themesRaw = extension.packageJSON?.contributes?.themes;
-    if (!Array.isArray(themesRaw)) return undefined;
-    const themes = themesRaw.filter(
-      (item): item is ThemeContributionLike => typeof item === 'object' && item !== null
-    );
-    const activeLabel = typeof active?.label === 'string' ? active.label : undefined;
-    const matched =
-      themes.find((theme) => theme.id === activeId) ??
-      (activeLabel !== undefined
-        ? themes.find((theme) => theme.label === activeLabel) ??
-          themes.find((theme) => theme.id === activeLabel)
-        : undefined) ??
-      (themes.length === 1 ? themes[0] : undefined);
-    if (!matched || typeof matched.path !== 'string' || matched.path.trim() === '') {
-      return undefined;
+    const activeId = typeof active?.id === 'string' && active.id !== '' ? active.id : undefined;
+    if (activeId !== undefined) {
+      const extension = runtime.extensions.getExtension(activeId) as
+        | ThemeExtensionLike
+        | null
+        | undefined;
+      if (extension) {
+        const theme = matchThemeInExtension(
+          extension,
+          activeId,
+          typeof active?.label === 'string' ? active.label : undefined
+        );
+        if (theme) {
+          const raw = await readThemeSource(runtime, extension, theme);
+          if (raw !== undefined) return raw;
+        }
+      }
     }
-    const uri = resolveThemeFileUri(runtime, extension, matched.path);
-    if (!uri) return undefined;
-    const bytes = await runtime.workspace.fs.readFile(uri);
-    return new TextDecoder().decode(bytes);
+    const configured = readConfiguredColorTheme(runtime);
+    if (configured !== undefined) {
+      const found = findConfiguredTheme(runtime, configured);
+      if (found) {
+        const raw = await readThemeSource(runtime, found.extension, found.theme);
+        if (raw !== undefined) return raw;
+      }
+    }
+    return undefined;
   } catch {
     return undefined;
   }
@@ -396,6 +506,15 @@ export class PanelHost implements vscode.Disposable {
       void this.handleMessage(this.panelMeta.get(panel)?.uri ?? document.uri, panel, message);
     });
 
+    // custom editor 恢复与 serializer 恢复同源：文档缺失/读取失败时渲染同款占位 HTML
+    // （引导重新打开；不留空字节 webview）。预读结果转交 sendInit 避免二次读。
+    const outcome = preloadedRead ?? (await readDocumentBytes(this.vscode.workspace.fs, document.uri));
+    if (!outcome.ok && outcome.reason === 'error') {
+      await this.showRestorePlaceholder(panel, document.uri, false);
+      return;
+    }
+    this.preloadedReads.set(panel, outcome);
+
     webview.html = renderWebviewHtml({
       cspSource: webview.cspSource,
       nonce,
@@ -471,8 +590,8 @@ export class PanelHost implements vscode.Disposable {
    * WebviewPanelSerializer 恢复入口（Task 11）。
    *
    * 从 workspaceState 持久化的 `{documentUri, column?}`（或 serializer state 参数）恢复
-   * panel：文档存在则走正常 attach 装配（预读结果传递以避免二次读）；文档不存在/读取
-   * 失败/无可恢复条目 → 展示占位 HTML 引导重新打开（不崩）；面板 dispose 清理状态。
+   * panel：文档存在则走正常 attach 装配；无可恢复条目 → 占位 HTML；文档缺失/读取失败由
+   * attach 统一渲染同款占位 HTML（引导重新打开，不崩）；面板 dispose 清理状态。
    */
   async restorePanel(panel: vscode.WebviewPanel, state?: unknown): Promise<void> {
     const stored = this.loadPanelStates();
@@ -490,11 +609,6 @@ export class PanelHost implements vscode.Disposable {
       await this.showRestorePlaceholder(panel, undefined);
       return;
     }
-    const outcome = await readDocumentBytes(this.vscode.workspace.fs, uri);
-    if (!outcome.ok && outcome.reason === 'error') {
-      await this.showRestorePlaceholder(panel, uri);
-      return;
-    }
     await this.attach(
       {
         uri,
@@ -502,15 +616,19 @@ export class PanelHost implements vscode.Disposable {
           // 只读文档：无资源需释放
         }
       },
-      panel,
-      outcome
+      panel
     );
   }
 
-  /** serializer 恢复失败占位 HTML（引导重新打开；无脚本；面板 dispose 清理状态） */
+  /**
+   * 恢复/读取失败占位 HTML（引导重新打开；无脚本；与 serializer 恢复同款）。
+   * `registerCleanup`：独立占位面板（无正常 attach 的 dispose 链）需自行登记状态清理；
+   * 经 attach 路径进入时由 attach 既有的 dispose 清理承接（避免重复登记）。
+   */
   private async showRestorePlaceholder(
     panel: vscode.WebviewPanel,
-    uri: vscode.Uri | undefined
+    uri: vscode.Uri | undefined,
+    registerCleanup = true
   ): Promise<void> {
     const title = t('viewer.placeholder.restoreTitle');
     const message = uri
@@ -525,7 +643,7 @@ export class PanelHost implements vscode.Disposable {
       message,
       lang: this.vscode.env?.language ?? 'en'
     });
-    if (uri) {
+    if (uri && registerCleanup) {
       const key = uri.toString();
       panel.onDidDispose(() => {
         this.restoredPanelUris.delete(key);
@@ -651,6 +769,10 @@ export class PanelHost implements vscode.Disposable {
     const preloaded = this.preloadedReads.get(panel);
     this.preloadedReads.delete(panel);
     const outcome = preloaded ?? (await readDocumentBytes(this.vscode.workspace.fs, uri));
+    if (!outcome.ok && outcome.reason === 'error') {
+      await this.showRestorePlaceholder(panel, uri, false);
+      return;
+    }
     const size = outcome.ok ? outcome.size : outcome.reason === 'too-large' ? outcome.size : 0;
     const bytes = outcome.ok ? outcome.bytes : new Uint8Array(0);
     const languageId = await this.resolveLanguageId(uri, size);

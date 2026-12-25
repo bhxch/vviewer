@@ -18,6 +18,10 @@
     "vscode": "^1.150.0"
   },
   "main": "./dist/extension.js",
+  "activationEvents": [
+    "onWebviewPanel:vviewer.viewer",
+    "onCustomEditor:vviewer.viewer"
+  ],
   "icon": "media/icon.png",
   "categories": [
     "Other",
