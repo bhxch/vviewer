@@ -29,6 +29,38 @@ function sha256Text(text: string | Buffer): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
+interface EngineModuleEntry {
+  pkg: string;
+  version: string;
+  urls: string[];
+  declaredLicense: string | null;
+  licenseSource: string;
+  licenseFallbackReason: string | null;
+  licenseDir: string;
+  licenseFiles: string[];
+  [key: string]: unknown;
+}
+
+interface EngineResultEntry {
+  id: string;
+  package: string;
+  version: string;
+  bundled: boolean;
+  selfContained: boolean;
+  moduleCount: number;
+  modules: EngineModuleEntry[];
+  licenseSource: string;
+  licenseFallbackReason: string | null;
+  licenseFiles: string[];
+  [key: string]: unknown;
+}
+
+function engineEntry(result: { engines: object[] }, index = 0): EngineResultEntry {
+  const entry = result.engines[index];
+  if (entry === undefined) throw new Error(`engine entry #${index} missing`);
+  return entry as EngineResultEntry;
+}
+
 /** 构造最小 ustar tar.gz（测试 fixture，不依赖系统 tar 创建；解包侧可用系统 tar）。 */
 function makeTarGz(entries: Record<string, string>): Buffer {
   const chunks: Buffer[] = [];
@@ -364,9 +396,22 @@ describe('fetchCdnEngines', () => {
       expect(entry.version).toBe(spec.licensePkg.split('@').at(-1));
       expect(entry.selfContained).toBe(true);
       expect(entry.bundled).toBe(false);
-      expect(entry.modules).toBe(1);
+      expect(entry.moduleCount).toBe(1);
+      expect(entry.modules).toHaveLength(1);
+      expect(entry.modules[0]).toMatchObject({
+        pkg: entry.package,
+        version: entry.version,
+        urls: [spec.url],
+        declaredLicense: spec.licenseId,
+        licenseSource: entry.licenseSource,
+        licenseFallbackReason: entry.licenseFallbackReason,
+        licenseFiles: entry.licenseFiles
+      });
       const licenseDir = path.join(outDir, 'licenses/engines', spec.id);
       expect(fs.existsSync(licenseDir)).toBe(true);
+      expect(fs.existsSync(path.join(outDir, entry.modules[0].licenseDir, entry.modules[0].licenseFiles[0]))).toBe(
+        true
+      );
     }
 
     // canonical 回退（npm 包未随附 LICENSE 的两包）：全文写入 LICENSE 且记录来源
@@ -481,7 +526,12 @@ describe('fetchCdnEngines', () => {
         'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm',
         'import{d}from"/npm/dep@1.0.0/+esm";export const value=d+1;\n'
       ],
-      ['https://cdn.jsdelivr.net/npm/dep@1.0.0/+esm', 'export const d=41;\n'],
+      [
+        'https://cdn.jsdelivr.net/npm/dep@1.0.0/+esm',
+        '/*! dep legal banner */\nexport const d=41;\n'
+      ],
+      ['https://cdn.jsdelivr.net/npm/dep@1.0.0/package.json', '{"name":"dep","version":"1.0.0","license":"MIT"}'],
+      ['https://cdn.jsdelivr.net/npm/dep@1.0.0/LICENSE', 'dep license\n'],
       ['https://cdn.jsdelivr.net/npm/demo@1.2.3/LICENSE', 'demo license\n']
     ]);
     const calls: string[] = [];
@@ -498,19 +548,179 @@ describe('fetchCdnEngines', () => {
     });
     const out = fs.readFileSync(path.join(outDir, 'engines/demo.mjs'), 'utf8');
     expect(out).toContain('41');
+    expect(out).toContain('/*! dep legal banner */');
     expect(out).not.toMatch(/\bimport\s*[^;]*\bfrom\s*["']/);
     expect(out).not.toContain('from"/npm/');
     expect(out).not.toContain('https://cdn.jsdelivr.net');
     expect(calls).toEqual([
       'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm',
       'https://cdn.jsdelivr.net/npm/dep@1.0.0/+esm',
-      'https://cdn.jsdelivr.net/npm/demo@1.2.3/LICENSE'
+      'https://cdn.jsdelivr.net/npm/demo@1.2.3/LICENSE',
+      'https://cdn.jsdelivr.net/npm/dep@1.0.0/package.json',
+      'https://cdn.jsdelivr.net/npm/dep@1.0.0/LICENSE'
     ]);
     expect(result.engines[0]).toMatchObject({
       id: 'demo',
       bundled: true,
       selfContained: true,
-      modules: 2
+      moduleCount: 2
+    });
+    const modules = engineEntry(result).modules;
+    expect(modules.map((m) => m.pkg)).toEqual(['demo', 'dep']);
+    expect(modules[0]).toMatchObject({
+      pkg: 'demo',
+      version: '1.2.3',
+      urls: ['https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm'],
+      declaredLicense: 'MIT',
+      licenseSource: 'package',
+      licenseFallbackReason: null,
+      licenseFiles: ['LICENSE']
+    });
+    expect(modules[1]).toMatchObject({
+      pkg: 'dep',
+      version: '1.0.0',
+      urls: ['https://cdn.jsdelivr.net/npm/dep@1.0.0/+esm'],
+      declaredLicense: 'MIT',
+      licenseSource: 'package',
+      licenseFallbackReason: null,
+      licenseFiles: ['LICENSE']
+    });
+    for (const mod of modules) {
+      const dir = path.join(outDir, String(mod.licenseDir));
+      expect(fs.existsSync(path.join(dir, 'LICENSE'))).toBe(true);
+    }
+    expect(fs.readFileSync(path.join(outDir, 'licenses/engines/demo/modules/dep@1.0.0/LICENSE'), 'utf8')).toBe(
+      'dep license\n'
+    );
+    expect(fs.readFileSync(path.join(outDir, 'licenses/engines/demo/modules/demo@1.2.3/LICENSE'), 'utf8')).toBe(
+      'demo license\n'
+    );
+  });
+
+  it('版本范围 URL（如 %5E）按 package.json version 归一合并到同一包坐标，只收一份许可', async () => {
+    const spec = {
+      id: 'demo',
+      url: 'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm',
+      licensePkg: 'demo@1.2.3',
+      licenseId: 'MIT',
+      licenseFiles: ['LICENSE']
+    };
+    const sources = new Map<string, string>([
+      [
+        'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm',
+        'import{a}from"/npm/dep@1.0.0/+esm";import{b}from"/npm/dep@%5E1.0.0/+esm";export const v=a+b;\n'
+      ],
+      ['https://cdn.jsdelivr.net/npm/dep@1.0.0/+esm', 'export const a=1;\n'],
+      ['https://cdn.jsdelivr.net/npm/dep@%5E1.0.0/+esm', 'export const b=2;\n'],
+      ['https://cdn.jsdelivr.net/npm/dep@1.0.0/package.json', '{"name":"dep","version":"1.0.0","license":"MIT"}'],
+      ['https://cdn.jsdelivr.net/npm/dep@%5E1.0.0/package.json', '{"name":"dep","version":"1.0.0","license":"MIT"}'],
+      ['https://cdn.jsdelivr.net/npm/dep@1.0.0/LICENSE', 'dep license\n'],
+      ['https://cdn.jsdelivr.net/npm/demo@1.2.3/LICENSE', 'demo license\n']
+    ]);
+    const calls: string[] = [];
+    const outDir = path.join(tmpRoot, 'range');
+    const result = await fetchCdnEngines({
+      outDir,
+      specs: [spec],
+      fetchText: async (url: string) => {
+        calls.push(url);
+        const text = sources.get(url);
+        if (text === undefined) throw new Error(`404 ${url}`);
+        return text;
+      }
+    });
+    const modules = engineEntry(result).modules;
+    expect(modules.map((m) => `${m.pkg}@${m.version}`)).toEqual(['demo@1.2.3', 'dep@1.0.0']);
+    expect(modules[1]?.urls).toEqual([
+      'https://cdn.jsdelivr.net/npm/dep@%5E1.0.0/+esm',
+      'https://cdn.jsdelivr.net/npm/dep@1.0.0/+esm'
+    ]);
+    expect(modules[1]?.licenseDir).toBe('licenses/engines/demo/modules/dep@1.0.0');
+    expect(fs.existsSync(path.join(outDir, 'licenses/engines/demo/modules/dep@%5E1.0.0'))).toBe(false);
+    expect(calls.filter((u) => u === 'https://cdn.jsdelivr.net/npm/dep@1.0.0/LICENSE')).toHaveLength(1);
+    expect(calls).not.toContain('https://cdn.jsdelivr.net/npm/dep@1.0.0/LICENSE.md');
+  });
+
+  it('传递依赖缺 LICENSE 文件时回退 package.json 声明许可 canonical 全文；缺声明/未知许可 fail-fast', async () => {
+    const spec = {
+      id: 'demo',
+      url: 'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm',
+      licensePkg: 'demo@1.2.3',
+      licenseId: 'MIT',
+      licenseFiles: ['LICENSE']
+    };
+    function makeFetch(depPkgJson: string, licenseHits: Record<string, string> = {}) {
+      const calls: string[] = [];
+      const fetchText = async (url: string) => {
+        calls.push(url);
+        if (url === 'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm') {
+          return 'import{d}from"/npm/dep@1.0.0/+esm";export const v=d;\n';
+        }
+        if (url === 'https://cdn.jsdelivr.net/npm/dep@1.0.0/+esm') return 'export const d=1;\n';
+        if (url === 'https://cdn.jsdelivr.net/npm/demo@1.2.3/LICENSE') return 'demo license\n';
+        if (url === 'https://cdn.jsdelivr.net/npm/dep@1.0.0/package.json') return depPkgJson;
+        if (url in licenseHits) return licenseHits[url]!;
+        throw new Error(`404 ${url}`);
+      };
+      return { fetchText, calls };
+    }
+
+    const canonicalMit = readRepoFile('tools/grammar-builder/canonical-licenses/MIT.txt');
+    const fallback = makeFetch('{"name":"dep","version":"1.0.0","license":"MIT"}');
+    const outDir = path.join(tmpRoot, 'fallback');
+    const result = await fetchCdnEngines({
+      outDir,
+      specs: [spec],
+      fetchText: fallback.fetchText
+    });
+    const depModule = engineEntry(result).modules.find((m) => m.pkg === 'dep');
+    expect(depModule).toMatchObject({
+      declaredLicense: 'MIT',
+      licenseSource: 'canonical',
+      licenseFallbackReason: 'license-file-missing',
+      licenseFiles: ['LICENSE']
+    });
+    expect(
+      fs.readFileSync(path.join(outDir, String(depModule?.licenseDir), 'LICENSE'), 'utf8')
+    ).toBe(canonicalMit);
+    // 四个候选名均探测过（404 顺序尝试）
+    for (const candidate of ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'COPYING']) {
+      expect(fallback.calls).toContain(
+        `https://cdn.jsdelivr.net/npm/dep@1.0.0/${candidate}`
+      );
+    }
+
+    await expect(
+      fetchCdnEngines({
+        outDir: path.join(tmpRoot, 'no-declared'),
+        specs: [spec],
+        fetchText: makeFetch('{"name":"dep","version":"1.0.0"}').fetchText
+      })
+    ).rejects.toThrow(/未声明许可/);
+
+    await expect(
+      fetchCdnEngines({
+        outDir: path.join(tmpRoot, 'unknown-license'),
+        specs: [spec],
+        fetchText: makeFetch('{"name":"dep","version":"1.0.0","license":"BUSL-1.1"}').fetchText
+      })
+    ).rejects.toThrow(/BUSL-1\.1/);
+
+    // 声明 SEE LICENSE IN 指定文件存在时优先抓取该文件
+    const custom = makeFetch('{"name":"dep","version":"1.0.0","license":"SEE LICENSE IN CUSTOM-LICENSE.txt"}', {
+      'https://cdn.jsdelivr.net/npm/dep@1.0.0/CUSTOM-LICENSE.txt': 'custom license full text\n'
+    });
+    const customResult = await fetchCdnEngines({
+      outDir: path.join(tmpRoot, 'custom-file'),
+      specs: [spec],
+      fetchText: custom.fetchText
+    });
+    const customModule = engineEntry(customResult).modules.find((m) => m.pkg === 'dep');
+    expect(customModule).toMatchObject({
+      declaredLicense: 'SEE LICENSE IN CUSTOM-LICENSE.txt',
+      licenseSource: 'package',
+      licenseFallbackReason: null,
+      licenseFiles: ['CUSTOM-LICENSE.txt']
     });
   });
 

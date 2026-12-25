@@ -36,7 +36,8 @@ node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
     wasm/**              # assets-data（wasm/data/…）与 assets-typst（wasm/typst/…）
   engines/<id>.mjs       # 7 个单文件自包含 ESM（excalidraw/d2/vega/hpcc/wavedrom/dbml/bpmn）
   licenses/foreign/<短包名>/<LICENSE|NOTICE|…>
-  licenses/engines/<id>/<LICENSE|LICENSE.txt|THIRD_PARTY_NOTICES.txt>
+  licenses/engines/<id>/<LICENSE|LICENSE.txt|THIRD_PARTY_NOTICES.txt>   # 引擎自身许可
+  licenses/engines/<id>/modules/<safePkg>@<ver>/<LICENSE|…>            # 加载的每个 npm 包坐标许可
   manifest.json          # { foreign: {...}, engines: {...} }
 ```
 
@@ -47,8 +48,12 @@ node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
   `bytes` / `sha256`（该包贡献文件的路径+内容合并摘要）；`foreign.totals` 汇总。
 - `engines.engines[]`：`id` / `url`（来源 URL）/ `package` / `version` /
   `licensePkg` / `licenseId` / `file` / `sha256` / `bytes` / `selfContained` /
-  `bundled` / `modules` / `licenseDir` / `licenseSource` / `licenseFallbackReason` /
-  `licenseFiles` / `licenseDetails`；`engines.totals` 汇总。
+  `bundled` / `moduleCount` / `modules` / `licenseDir` / `licenseSource` /
+  `licenseFallbackReason` / `licenseFiles` / `licenseDetails`；`engines.totals` 汇总。
+- `engines.engines[].modules[]`（去重排序，含入口包坐标与全部传递包坐标）：
+  `pkg` / `version` / `urls`（实际加载的 jsdelivr /npm/ 模块 URL，排序）/ `declaredLicense` /
+  `licenseSource`（`package` | `canonical`）/ `licenseFallbackReason` /
+  `licenseDir` / `licenseFiles` / `licenseDetails`。
 
 ## foreign 合并树
 
@@ -104,6 +109,32 @@ cdn.jsdelivr.net，离线必挂）。工具流程：
 4. 含相对/裸/非 jsdelivr 导入，或打包/落盘后仍残留 import 说明符或
    `https://cdn.jsdelivr.net` 字面量 → **fail-fast**（不产出不可离线文件）。
 
+打包产物保留 esbuild 缺省 `legalComments`（bundle 默认 `eof`）：依赖模块内的
+`/*! … */`、`@license` 等版权声明会保留到产物尾部（不再配置 `'none'` 丢弃）。
+bundle 图采集实际加载的 `/npm/<pkg>@<ver>/…` 包坐标（按包去重、排序，记录各自
+实际 URL）写入 manifest `modules[]`；`moduleCount` 为去重包坐标数（≠ URL 数，多入口
+包如 `diagram-js` 有多条子路径 URL）。jsdelivr 依赖重写可能保留版本范围 URL（实测
+bpmn 的 `tiny-svg@%5E4.1.4`）：按传递包 package.json 的 `version` 归一实际包坐标并
+合并同坐标的 URL，同一坐标只收一份许可。
+
+### 传递依赖许可
+
+对 `modules[]` 中每个包坐标（入口包复用引擎顶层许可结果，不重复抓取；其余逐包）：
+
+1. 抓 `https://cdn.jsdelivr.net/npm/<pkg>@<ver>/package.json` 取声明许可
+   （`license` 字符串/对象或 legacy `licenses[]`）。
+2. 依次探测 `LICENSE` / `LICENSE.md` / `LICENSE.txt` / `COPYING`（声明
+   `SEE LICENSE IN <file>` 时该指定文件优先）；命中则保存包内原文
+   （`licenseSource='package'`）。
+3. 均 404（无随附许可文件）时，按声明许可映射
+   `tools/grammar-builder/canonical-licenses/<SPDX>.txt` 全文写入 `LICENSE`
+   （`licenseSource='canonical'`、`licenseFallbackReason='license-file-missing'`）。
+4. 缺 `package.json`、无声明许可或声明许可不在 canonical 映射表内 → **fail-fast**
+   并点名包坐标/声明值（不静默留空）。
+
+每包许可落 `licenses/engines/<id>/modules/<safePkg>@<ver>/`（scope 的 `/` 归一为 `-`，
+如 `scope-name@1.2.3`；入口包同样落一份，根目录仍保留引擎顶层许可以兼容消费面）。
+
 ### 许可
 
 - 优先按 `licensePkg` 抓取包内声明的 `licenseFiles`（jsdelivr npm 路径）；任一候选
@@ -124,4 +155,6 @@ pnpm vitest run tools/offline-assets
 且 jsdom 跨 realm 的 `TextEncoder` 会使 esbuild 启动不变量失败）。用例覆盖：
 fixture tarball 解包合并/许可/清单、缺件与冲突抛错、workDir 缓存、CLI 参数错误；
 引擎清单 7 个且无 bytefield、默认 7 引擎 mock 抓取与 sha256/许可、缺许可抛错、
-bytefield 拒绝、自包含 fail-fast、`/npm/` 依赖图 esbuild 打包、manifest 分段合并。
+bytefield 拒绝、自包含 fail-fast、`/npm/` 依赖图 esbuild 打包与 legalComments 保留、
+传递依赖包坐标记录/许可收集/canonical 回退/缺声明与未知许可 fail-fast、
+manifest 分段合并。

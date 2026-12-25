@@ -30,6 +30,36 @@ const DEFAULT_CANONICAL_DIR = path.resolve(REPO_ROOT, 'tools', 'grammar-builder'
 const JSDELIVR_NPM_PREFIX = 'https://cdn.jsdelivr.net/npm/';
 const USAGE = '用法：node tools/offline-assets/fetch-cdn-engines.mjs --out <dir>';
 
+/** 传递依赖的 LICENSE 候选文件名（顺序探测；均 404 且声明许可可映射时回退 canonical 全文）。 */
+const DEPENDENCY_LICENSE_CANDIDATES = Object.freeze(['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'COPYING']);
+
+/** 声明许可（SPDX/常见简写）→ canonical 标准全文文件名（与 tools/license-bundle 同源先例）。 */
+const CANONICAL_LICENSE_FILE = Object.freeze({
+  '0BSD': '0BSD.txt',
+  'AGPL-3.0-only': 'AGPL-3.0-only.txt',
+  'Apache-2.0': 'Apache-2.0.txt',
+  'Apache-2.0 WITH LLVM-exception': 'Apache-2.0-WITH-LLVM-exception.txt',
+  'Artistic-2.0': 'Artistic-2.0.txt',
+  BSD: 'BSD-2-Clause.txt',
+  'BSD-2-Clause': 'BSD-2-Clause.txt',
+  'BSD-3-Clause': 'BSD-3-Clause.txt',
+  'BSL-1.0': 'BSL-1.0.txt',
+  'CC0-1.0': 'CC0-1.0.txt',
+  'EUPL-1.2': 'EUPL-1.2.txt',
+  'GPL-3.0-only': 'GPL-3.0-only.txt',
+  ISC: 'ISC.txt',
+  'LGPL-2.1-only': 'LGPL-2.1-only.txt',
+  MIT: 'MIT.txt',
+  'MIT-0': 'MIT-0.txt',
+  'MPL-2.0': 'MPL-2.0.txt',
+  'PSF-2.0': 'PSF-2.0.txt',
+  Unlicense: 'Unlicense.txt',
+  'Unicode-3.0': 'Unicode-3.0.txt',
+  'Unicode-DFS-2016': 'Unicode-DFS-2016.txt',
+  WTFPL: 'WTFPL.txt',
+  Zlib: 'Zlib.txt'
+});
+
 /** 7 个允许本地化的 CDN 图表引擎（版本钉死；bytefield/bytefield-svg 为 EPL-2.0 排除）。 */
 export const ENGINE_SPECS = Object.freeze([
   {
@@ -196,6 +226,82 @@ function normalizeCdnPath(specifier) {
   return null;
 }
 
+/**
+ * 从 jsdelivr `/npm/...` 路径解析 npm 包坐标（支持 scoped 与子路径入口）。
+ * `/npm/@scope/name@1.2.3/lib/x/+esm` → `{pkg:'@scope/name', version:'1.2.3'}`；
+ * `/npm/name@1.2.3/+esm` → `{pkg:'name', version:'1.2.3'}`。
+ */
+export function parseNpmCoordinate(pathname) {
+  const m = /^\/npm\/((?:@[^/]+\/)?[^/@]+)@([^/]+)(?:\/|$)/.exec(String(pathname ?? ''));
+  if (!m) return null;
+  return { pkg: m[1], version: m[2] };
+}
+
+/** 包坐标 → `outDir/licenses/engines/<id>/modules/<dir>/` 的目录名（scope 斜杠归一）。 */
+function moduleDirName(pkg, version) {
+  return `${pkg.replace(/^@/, '').replace(/\//g, '-')}@${version}`;
+}
+
+function isNotFoundError(err) {
+  const message = err instanceof Error ? err.message : String(err);
+  return /\b404\b|not found/i.test(message);
+}
+
+function errorMessage(err) {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** 从 package.json 提取声明许可（license 字符串/对象或 legacy licenses 数组）。 */
+function declaredLicenseOf(pkgJson) {
+  if (pkgJson === null || typeof pkgJson !== 'object') return '';
+  const license = pkgJson.license;
+  if (typeof license === 'string' && license.trim() !== '') return license.trim();
+  if (license && typeof license === 'object' && typeof license.type === 'string' && license.type.trim() !== '') {
+    return license.type.trim();
+  }
+  if (Array.isArray(pkgJson.licenses)) {
+    const types = pkgJson.licenses
+      .map((item) => (typeof item === 'string' ? item : item && typeof item.type === 'string' ? item.type : ''))
+      .map((item) => item.trim())
+      .filter((item) => item !== '');
+    if (types.length > 0) return types.join(' OR ');
+  }
+  return '';
+}
+
+/** 传递依赖 LICENSE 候选列表：`SEE LICENSE IN <file>` 指定文件优先，再试通用候选名。 */
+function dependencyLicenseCandidates(declaredLicense) {
+  const out = [];
+  const see = /^SEE LICEN[CS]E IN (.+)$/i.exec(declaredLicense);
+  if (see) {
+    const file = see[1].trim().replace(/^\.?\//, '');
+    if (file !== '' && !/[\\/]/.test(file)) out.push(file);
+  }
+  for (const candidate of DEPENDENCY_LICENSE_CANDIDATES) {
+    if (!out.includes(candidate)) out.push(candidate);
+  }
+  return out;
+}
+
+function readCanonicalLicense(canonicalLicensesDir, declaredLicense, context) {
+  const canonicalFile = CANONICAL_LICENSE_FILE[declaredLicense];
+  if (!canonicalFile) {
+    throw new Error(
+      `[cdn-engines] ${context} 无 LICENSE 文件且声明许可无法映射 canonical：` +
+        `${declaredLicense}（可用：${Object.keys(CANONICAL_LICENSE_FILE).sort().join(', ')}）`
+    );
+  }
+  const canonicalPath = path.join(canonicalLicensesDir, canonicalFile);
+  if (!fs.existsSync(canonicalPath)) {
+    throw new Error(`[cdn-engines] ${context} 的 canonical 许可文本缺失：${canonicalPath}`);
+  }
+  const text = fs.readFileSync(canonicalPath, 'utf8');
+  if (text.trim() === '') {
+    throw new Error(`[cdn-engines] ${context} 的 canonical 许可文本为空：${canonicalPath}`);
+  }
+  return { file: 'LICENSE', sourceUrl: `canonical:${canonicalFile}`, text };
+}
+
 let esbuildApi;
 function loadEsbuild() {
   if (!esbuildApi) {
@@ -233,7 +339,20 @@ async function bundleJsdelivrGraph({ spec, entryText, fetchText }) {
     [entryPath, entryText],
     [spec.url, entryText]
   ]);
-  const loadedUrls = new Set([spec.url]);
+  const urlsByPkg = new Map();
+
+  const recordModule = (pathname, url) => {
+    const coord = parseNpmCoordinate(pathname);
+    if (coord === null) return;
+    const key = `${coord.pkg}@${coord.version}`;
+    let entry = urlsByPkg.get(key);
+    if (entry === undefined) {
+      entry = { pkg: coord.pkg, version: coord.version, urls: new Set() };
+      urlsByPkg.set(key, entry);
+    }
+    entry.urls.add(url);
+  };
+  recordModule(entryPath, spec.url);
 
   const plugin = {
     name: 'jsdelivr-npm-graph',
@@ -256,17 +375,17 @@ async function bundleJsdelivrGraph({ spec, entryText, fetchText }) {
         return { external: true };
       });
       build.onLoad({ filter: /.*/, namespace: 'cdn' }, async (args) => {
+        const url = args.path === entryPath ? spec.url : `https://cdn.jsdelivr.net${args.path}`;
         let text = moduleTexts.get(args.path);
         if (text === undefined) {
-          const url = `https://cdn.jsdelivr.net${args.path}`;
           text = await fetchText(url);
           if (typeof text !== 'string' || text.trim() === '') {
             throw new Error(`空模块：GET ${url}`);
           }
           moduleTexts.set(args.path, text);
           moduleTexts.set(url, text);
-          loadedUrls.add(url);
         }
+        recordModule(args.path, url);
         return { contents: text, loader: 'js' };
       });
     }
@@ -282,11 +401,12 @@ async function bundleJsdelivrGraph({ spec, entryText, fetchText }) {
       target: 'es2022',
       write: false,
       logLevel: 'silent',
-      legalComments: 'none',
+      // legalComments 保持 esbuild 缺省（bundle 默认 'eof'）：保留依赖内 /*! / @license
+      // 等版权声明到产物尾部，不再用 'none' 丢弃。
       plugins: [plugin]
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorMessage(err);
     throw new Error(`[cdn-engines] 引擎 ${spec.id} 打包 jsdelivr 依赖图失败：${message}`, {
       cause: err
     });
@@ -295,10 +415,23 @@ async function bundleJsdelivrGraph({ spec, entryText, fetchText }) {
   if (typeof output !== 'string' || output.trim() === '') {
     throw new Error(`[cdn-engines] 引擎 ${spec.id} 打包产物为空`);
   }
-  return { text: output, modules: loadedUrls.size };
+  const modules = [...urlsByPkg.values()]
+    .map((entry) => ({
+      pkg: entry.pkg,
+      version: entry.version,
+      urls: [...entry.urls].sort()
+    }))
+    .sort((a, b) =>
+      a.pkg === b.pkg ? a.version.localeCompare(b.version) : a.pkg.localeCompare(b.pkg)
+    );
+  return { text: output, modules };
 }
 
 async function loadEngineModuleText(spec, fetchText) {
+  const entryCoord = parseNpmCoordinate(new URL(spec.url).pathname);
+  if (entryCoord === null) {
+    throw new Error(`[cdn-engines] 引擎 ${spec.id} URL 无法解析 npm 包坐标：${spec.url}`);
+  }
   const raw = await fetchText(spec.url);
   if (typeof raw !== 'string' || raw.trim() === '') {
     throw new Error(`[cdn-engines] 引擎 ${spec.id} 的 +esm 内容为空：${spec.url}`);
@@ -306,7 +439,11 @@ async function loadEngineModuleText(spec, fetchText) {
   const imports = findImportSpecifiers(raw);
   if (imports.length === 0) {
     assertSelfContained(raw, spec.id);
-    return { text: raw, bundled: false, modules: 1 };
+    return {
+      text: raw,
+      bundled: false,
+      modules: [{ pkg: entryCoord.pkg, version: entryCoord.version, urls: [spec.url] }]
+    };
   }
   const nonJsdelivr = imports.filter((s) => !s.startsWith('/npm/'));
   if (nonJsdelivr.length > 0) {
@@ -331,6 +468,7 @@ async function fetchEngineLicense(spec, fetchText, canonicalLicensesDir) {
       throw new Error(`[cdn-engines] 引擎 ${spec.id} 的 canonical 许可文本为空：${canonicalPath}`);
     }
     return {
+      declaredLicense: spec.licenseId,
       licenseSource: 'canonical',
       licenseFallbackReason: 'license-file-missing',
       files: [
@@ -350,8 +488,7 @@ async function fetchEngineLicense(spec, fetchText, canonicalLicensesDir) {
       text = await fetchText(url);
     } catch (err) {
       throw new Error(
-        `[cdn-engines] 引擎 ${spec.id} 的 LICENSE/NOTICE 抓取失败（${url}）：` +
-          `${err instanceof Error ? err.message : String(err)}`,
+        `[cdn-engines] 引擎 ${spec.id} 的 LICENSE/NOTICE 抓取失败（${url}）：${errorMessage(err)}`,
         { cause: err }
       );
     }
@@ -360,7 +497,175 @@ async function fetchEngineLicense(spec, fetchText, canonicalLicensesDir) {
     }
     files.push({ file, sourceUrl: url, text });
   }
-  return { licenseSource: 'package', licenseFallbackReason: null, files };
+  return {
+    declaredLicense: spec.licenseId,
+    licenseSource: 'package',
+    licenseFallbackReason: null,
+    files
+  };
+}
+
+/**
+ * 抓取传递依赖包的许可全文：
+ * ① 拉 package.json 取声明许可；
+ * ② 依次探测 LICENSE/LICENSE.md/LICENSE.txt/COPYING（`SEE LICENSE IN <file>` 指定文件优先），
+ *    命中即保存包内原文（licenseSource='package'）；
+ * ③ 均无文件时按声明许可映射 canonical 全文（licenseSource='canonical' +
+ *    licenseFallbackReason='license-file-missing'）；
+ * ④ 缺 package.json / 无声明许可 / 声明许可无法映射 canonical 均 fail-fast 并点名包坐标。
+ */
+async function fetchPackageJson({ id, pkg, version, fetchText }) {
+  const context = `引擎 ${id} 传递依赖 ${pkg}@${version}`;
+  const pkgJsonUrl = `${JSDELIVR_NPM_PREFIX}${pkg}@${version}/package.json`;
+  let pkgJsonText;
+  try {
+    pkgJsonText = await fetchText(pkgJsonUrl);
+  } catch (err) {
+    throw new Error(
+      `[cdn-engines] ${context} 的 package.json 抓取失败（${pkgJsonUrl}）：${errorMessage(err)}`,
+      { cause: err }
+    );
+  }
+  try {
+    const parsed = JSON.parse(String(pkgJsonText));
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('期望 JSON 对象');
+    }
+    return parsed;
+  } catch (err) {
+    throw new Error(`[cdn-engines] ${context} 的 package.json 解析失败：${errorMessage(err)}`, {
+      cause: err
+    });
+  }
+}
+
+async function fetchTransitiveLicense({ id, pkg, version, pkgJson, fetchText, canonicalLicensesDir }) {
+  const context = `引擎 ${id} 传递依赖 ${pkg}@${version}`;
+  const declaredLicense = declaredLicenseOf(pkgJson);
+  for (const file of dependencyLicenseCandidates(declaredLicense)) {
+    const url = `${JSDELIVR_NPM_PREFIX}${pkg}@${version}/${file}`;
+    let text;
+    try {
+      text = await fetchText(url);
+    } catch (err) {
+      if (isNotFoundError(err)) continue;
+      throw new Error(
+        `[cdn-engines] ${context} 的许可候选抓取失败（${url}）：${errorMessage(err)}`,
+        { cause: err }
+      );
+    }
+    if (typeof text !== 'string' || text.trim() === '') {
+      throw new Error(`[cdn-engines] ${context} 的许可文件内容为空：${url}`);
+    }
+    return {
+      declaredLicense: declaredLicense || null,
+      licenseSource: 'package',
+      licenseFallbackReason: null,
+      files: [{ file, sourceUrl: url, text }]
+    };
+  }
+  if (declaredLicense === '') {
+    throw new Error(
+      `[cdn-engines] ${context} 无 LICENSE 文件且 package.json 未声明许可（无法 canonical 回退）`
+    );
+  }
+  const fallback = readCanonicalLicense(canonicalLicensesDir, declaredLicense, context);
+  return {
+    declaredLicense,
+    licenseSource: 'canonical',
+    licenseFallbackReason: 'license-file-missing',
+    files: [fallback]
+  };
+}
+
+function writeLicenseDetails(licenseDir, files) {
+  fs.mkdirSync(licenseDir, { recursive: true });
+  return files.map((item) => {
+    fs.writeFileSync(path.join(licenseDir, item.file), item.text);
+    return {
+      file: item.file,
+      sourceUrl: item.sourceUrl,
+      bytes: Buffer.byteLength(item.text),
+      sha256: sha256Hex(item.text)
+    };
+  });
+}
+
+/**
+ * 收集并落盘引擎加载的全部 npm 包坐标许可：入口包复用引擎顶层许可结果（不再重复抓取），
+ * 传递依赖逐包抓取；每包落 `licenses/engines/<id>/modules/<safePkg>@<ver>/`。
+ * jsdelivr 依赖重写可能保留版本范围（如 `%5E4.1.4`，实际解析到 4.1.4）：按传递包
+ * package.json 的 `version` 归一实际包坐标并合并 URL（同一包坐标只收一份许可）。
+ */
+async function collectModuleLicenses({
+  id,
+  licenseRootDir,
+  modules,
+  entryPkg,
+  entryVersion,
+  entryLicense,
+  fetchText,
+  canonicalLicensesDir
+}) {
+  const groups = new Map();
+  for (const mod of modules) {
+    const isEntryRaw = mod.pkg === entryPkg && mod.version === entryVersion;
+    let pkgJson = null;
+    let resolvedVersion = mod.version;
+    if (!isEntryRaw) {
+      pkgJson = await fetchPackageJson({ id, pkg: mod.pkg, version: mod.version, fetchText });
+      const pjVersion = typeof pkgJson.version === 'string' ? pkgJson.version.trim() : '';
+      if (pjVersion !== '') resolvedVersion = pjVersion;
+    }
+    const isEntry = mod.pkg === entryPkg && resolvedVersion === entryVersion;
+    const key = `${mod.pkg}@${resolvedVersion}`;
+    let group = groups.get(key);
+    if (group === undefined) {
+      group = {
+        pkg: mod.pkg,
+        version: resolvedVersion,
+        urls: new Set(),
+        pkgJson,
+        isEntry
+      };
+      groups.set(key, group);
+    }
+    for (const url of mod.urls) group.urls.add(url);
+    if (isEntry) group.isEntry = true;
+  }
+
+  const sortedGroups = [...groups.values()].sort((a, b) =>
+    a.pkg === b.pkg ? a.version.localeCompare(b.version) : a.pkg.localeCompare(b.pkg)
+  );
+  const entries = [];
+  for (const group of sortedGroups) {
+    const dirName = moduleDirName(group.pkg, group.version);
+    const licenseDirRel = `licenses/engines/${id}/modules/${dirName}`;
+    const licenseDirAbs = path.join(licenseRootDir, 'modules', dirName);
+    const license = group.isEntry
+      ? entryLicense
+      : await fetchTransitiveLicense({
+          id,
+          pkg: group.pkg,
+          version: group.version,
+          pkgJson: group.pkgJson,
+          fetchText,
+          canonicalLicensesDir
+        });
+    const licenseDetails = writeLicenseDetails(licenseDirAbs, license.files);
+    entries.push({
+      pkg: group.pkg,
+      version: group.version,
+      urls: [...group.urls].sort(),
+      declaredLicense: license.declaredLicense ?? null,
+      licenseSource: license.licenseSource,
+      licenseFallbackReason: license.licenseFallbackReason,
+      licenseDir: licenseDirRel,
+      licenseFiles: licenseDetails.map((item) => item.file),
+      licenseDetails
+    });
+  }
+  return entries;
 }
 
 function readManifestObject(manifestPath) {
@@ -421,17 +726,17 @@ export async function fetchCdnEngines({
 
       const license = await fetchEngineLicense(spec, fetchText, canonicalLicensesDir);
       const licenseDir = path.join(licensesDir, spec.id);
-      fs.mkdirSync(licenseDir, { recursive: true });
-      const licenseEntries = [];
-      for (const item of license.files) {
-        fs.writeFileSync(path.join(licenseDir, item.file), item.text);
-        licenseEntries.push({
-          file: item.file,
-          sourceUrl: item.sourceUrl,
-          bytes: Buffer.byteLength(item.text),
-          sha256: sha256Hex(item.text)
-        });
-      }
+      const licenseEntries = writeLicenseDetails(licenseDir, license.files);
+      const modules = await collectModuleLicenses({
+        id: spec.id,
+        licenseRootDir: licenseDir,
+        modules: mod.modules,
+        entryPkg: parsedPkg.name,
+        entryVersion: parsedPkg.version,
+        entryLicense: license,
+        fetchText,
+        canonicalLicensesDir
+      });
       const bytes = Buffer.byteLength(moduleText);
       totalBytes += bytes;
       entries.push({
@@ -446,7 +751,8 @@ export async function fetchCdnEngines({
         bytes,
         selfContained: true,
         bundled: mod.bundled,
-        modules: mod.modules,
+        moduleCount: modules.length,
+        modules,
         licenseDir: `licenses/engines/${spec.id}`,
         licenseSource: license.licenseSource,
         licenseFallbackReason: license.licenseFallbackReason,
