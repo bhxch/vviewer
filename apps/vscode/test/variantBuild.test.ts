@@ -16,7 +16,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FIX_COMMANDS,
+  FULL_GRAMMAR_BUILD_COMMAND,
   OFFLINE_ENGINE_IDS,
+  OFFLINE_NO_WASM_CORE_GAPS,
   collectAssets,
   planAssets
 } from '../scripts/collect-assets.mjs';
@@ -62,6 +64,15 @@ function tmpDir(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `vv-vscode-variant-${prefix}-`));
   tempDirs.push(dir);
   return dir;
+}
+
+function captureError(fn: () => unknown): Error {
+  try {
+    fn();
+  } catch (err) {
+    return err instanceof Error ? err : new Error(String(err));
+  }
+  throw new Error('预期抛错但未抛');
 }
 
 function makeFixtureRepo(prefix = 'repo'): string {
@@ -119,6 +130,12 @@ function makeFixtureRepo(prefix = 'repo'): string {
       policies: [
         { grammar: 'bash', class: 'core', license: 'MIT' },
         { grammar: 'vim', class: 'core', license: 'Vim' },
+        // 5 个文档化无 wasm 缺口（policy core 但 web manifest 永不产 wasm）：合法缺省
+        { grammar: 'djot', class: 'core', license: 'MIT' },
+        { grammar: 'gitcommit', class: 'core', license: 'MIT' },
+        { grammar: 'ink', class: 'core', license: 'MIT' },
+        { grammar: 'nim', class: 'core', license: 'MIT' },
+        { grammar: 'wit', class: 'core', license: 'MIT' },
         { grammar: 'blueprint', class: 'gpl', license: 'GPL-3.0-only' },
         { grammar: 'groovy', class: 'exclude' },
         { grammar: 'jinja2', class: 'gpl', license: 'GPL-3.0-only' }
@@ -357,21 +374,36 @@ describe('构建变体 · planAssets', () => {
   it('offline 缺 core wasm / queries / foreign / engines / 许可即 fail-fast', () => {
     const rootWasm = makeFixtureRepo('missing-wasm');
     fs.rmSync(path.join(rootWasm, 'apps/web/static/grammars/bash.wasm'));
-    expect(() => planAssets({ variant: 'offline', repoRoot: rootWasm })).toThrow(/bash/);
+    const wasmErr = captureError(() => planAssets({ variant: 'offline', repoRoot: rootWasm }));
+    expect(wasmErr.message).toMatch(/bash/);
+    expect(wasmErr.message).toContain(FULL_GRAMMAR_BUILD_COMMAND);
+    expect(wasmErr.message).toContain('node tools/grammar-builder/build.mjs --fetch');
+    expect(wasmErr.message).toContain('node tools/grammar-builder/build.mjs --self-build --all');
+    expect(wasmErr.message).not.toContain('--lite');
 
     const rootQueries = makeFixtureRepo('missing-queries');
     fs.rmSync(path.join(rootQueries, 'packages/vviewer-highlight/assets/queries'), {
       recursive: true,
       force: true
     });
-    expect(() => planAssets({ variant: 'offline', repoRoot: rootQueries })).toThrow(/queries/);
+    const queriesErr = captureError(() =>
+      planAssets({ variant: 'offline', repoRoot: rootQueries })
+    );
+    expect(queriesErr.message).toMatch(/queries/);
+    expect(queriesErr.message).toContain(FULL_GRAMMAR_BUILD_COMMAND);
+    expect(queriesErr.message).not.toContain('--lite');
 
     const rootQueryLang = makeFixtureRepo('missing-query-lang');
     fs.rmSync(path.join(rootQueryLang, 'packages/vviewer-highlight/assets/queries/vim'), {
       recursive: true,
       force: true
     });
-    expect(() => planAssets({ variant: 'offline', repoRoot: rootQueryLang })).toThrow(/vim/);
+    const queryLangErr = captureError(() =>
+      planAssets({ variant: 'offline', repoRoot: rootQueryLang })
+    );
+    expect(queryLangErr.message).toMatch(/vim/);
+    expect(queryLangErr.message).toContain(FULL_GRAMMAR_BUILD_COMMAND);
+    expect(queryLangErr.message).not.toContain('--lite');
 
     const rootForeign = makeFixtureRepo('missing-foreign');
     fs.rmSync(path.join(rootForeign, 'tools/offline-assets/out/foreign-assets'), {
@@ -404,6 +436,77 @@ describe('构建变体 · planAssets', () => {
     expect(() => planAssets({ variant: 'offline', repoRoot: root })).toThrow(
       /grammar-policy\.json/
     );
+  });
+
+  it('offline core 完整性：文档化 5 个无 wasm 缺口（djot/gitcommit/ink/nim/wit）合法集通过', () => {
+    expect([...OFFLINE_NO_WASM_CORE_GAPS]).toEqual([
+      'djot',
+      'gitcommit',
+      'ink',
+      'nim',
+      'wit'
+    ]);
+    const root = makeFixtureRepo('core-gaps-ok');
+    const plan = planAssets({ variant: 'offline', repoRoot: root });
+    // policy core = {bash,vim}+5 缺口；减 5 缺口后与 manifest∩core（bash/vim）严格相等
+    expect(plan.grammars?.languages).toEqual(['bash', 'vim']);
+    expect(plan.grammars?.files.map((f) => f.grammar)).toEqual(['bash', 'vim']);
+  });
+
+  it('offline core 完整性：lite 34 子集（policy core 34 语 vs manifest 仅 2 语）→ fail-fast', () => {
+    const root = makeFixtureRepo('core-lite34');
+    const policyPath = path.join(root, 'tools/grammar-builder/grammar-policy.json');
+    const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8')) as {
+      policies: Array<Record<string, unknown>>;
+    };
+    const lite34 = [
+      'bash',
+      'vim',
+      ...Array.from({ length: 32 }, (_, i) => `lite-${String(i + 1).padStart(2, '0')}`)
+    ];
+    for (const grammar of lite34) {
+      if (!policy.policies.some((p) => p.grammar === grammar)) {
+        policy.policies.push({ grammar, class: 'core', license: 'MIT' });
+      }
+    }
+    fs.writeFileSync(policyPath, JSON.stringify(policy));
+    const err = captureError(() => planAssets({ variant: 'offline', repoRoot: root }));
+    expect(err.message).toMatch(/offline core grammar 完整性校验失败/);
+    expect(err.message).toMatch(/缺 32 个 core 语言 wasm/);
+    expect(err.message).toMatch(/lite-01/);
+    expect(err.message).toContain(FULL_GRAMMAR_BUILD_COMMAND);
+    expect(err.message).toContain('node tools/grammar-builder/build.mjs --fetch');
+    expect(err.message).toContain('node tools/grammar-builder/build.mjs --self-build --all');
+    expect(err.message).not.toContain('--lite');
+  });
+
+  it('offline core 完整性：缺失单个 core 语言（policy 有 python、manifest 无）→ fail-fast', () => {
+    const root = makeFixtureRepo('core-missing-lang');
+    const policyPath = path.join(root, 'tools/grammar-builder/grammar-policy.json');
+    const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8')) as {
+      policies: Array<Record<string, unknown>>;
+    };
+    policy.policies.push({ grammar: 'python', class: 'core', license: 'MIT' });
+    fs.writeFileSync(policyPath, JSON.stringify(policy));
+    const err = captureError(() => planAssets({ variant: 'offline', repoRoot: root }));
+    expect(err.message).toMatch(/缺 1 个 core 语言 wasm（python）/);
+    expect(err.message).toContain(FULL_GRAMMAR_BUILD_COMMAND);
+    expect(err.message).not.toContain('--lite');
+  });
+
+  it('offline core 完整性：无 wasm 缺口语言若出现在 manifest∩core（预期集外）→ fail-fast', () => {
+    const root = makeFixtureRepo('core-gap-present');
+    const manifestPath = path.join(root, 'apps/web/static/grammars/manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+      grammars: Record<string, unknown>;
+    };
+    manifest.grammars.nim = { file: 'nim.wasm', aliases: [] };
+    writeFile(path.join(root, 'apps/web/static/grammars/nim.wasm'), 'wasm-nim.wasm');
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+    const err = captureError(() => planAssets({ variant: 'offline', repoRoot: root }));
+    expect(err.message).toMatch(/manifest∩core 含预期外 core（nim/);
+    expect(err.message).toContain(FULL_GRAMMAR_BUILD_COMMAND);
+    expect(err.message).not.toContain('--lite');
   });
 });
 

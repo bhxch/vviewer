@@ -125,6 +125,8 @@ export declare const ASSET_SOURCES: {
   svgbobWasmFile: string;
   svgbobGlueFile: string;
 };
+export declare const FULL_GRAMMAR_BUILD_COMMAND: string;
+export declare const OFFLINE_NO_WASM_CORE_GAPS: readonly string[];
 export declare const FIX_COMMANDS: {
   grammars: string;
   queries: string;

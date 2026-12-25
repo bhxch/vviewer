@@ -18,6 +18,8 @@
 // - `dist/remote-assets.json`：`{variant, cdnBases, versionKey}`（host 运行期读取；offline 的
 //   cdnBases 恒为空数组）。
 // - 失败面纪律：**任一源缺失即 fail-fast 并打印可执行修复命令**，不做静默降级。
+//   online 构建跳过 grammars/queries（lite 34 集仅本地 dev fixture 调试用）；offline /
+//   缺件修复一律使用全量命令（`--fetch` + `--self-build --all`，**不含 `--lite`**）。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,12 +57,20 @@ export const ASSET_SOURCES = {
   svgbobGlueFile: 'svgbob_wasm.js'
 };
 
-/** 缺件修复命令（构建期报错原文附此，可直接复制执行） */
+/**
+ * 全量 grammar 构建修复命令（offline/缺件修复唯一口径；**不含 `--lite`**——lite 34 集
+ * 会静默缺 core 语言，仅允许本地 dev fixture 手工使用，见 README）。
+ * 与 tools/grammar-builder/build.mjs 实际 CLI 对齐：`--fetch` 缺省 selection=all；
+ * `--self-build` 缺省 lite，须显式 `--all` 才是全量 build-list + aliases。
+ */
+export const FULL_GRAMMAR_BUILD_COMMAND =
+  'pnpm gen:sources && node tools/grammar-builder/build.mjs --fetch && node tools/grammar-builder/build.mjs --self-build --all';
+
+/** 缺件修复命令（构建期报错原文附此，可直接复制执行；均不含 `--lite`） */
 export const FIX_COMMANDS = {
-  grammars:
-    'pnpm gen:sources && node tools/grammar-builder/build.mjs --fetch --lite && node tools/grammar-builder/build.mjs --self-build',
-  queries: 'pnpm gen:sources',
-  runtimeWasm: 'pnpm gen:grammars',
+  grammars: FULL_GRAMMAR_BUILD_COMMAND,
+  queries: FULL_GRAMMAR_BUILD_COMMAND,
+  runtimeWasm: FULL_GRAMMAR_BUILD_COMMAND,
   themes: 'pnpm gen:sources',
   icon: '重新生成 apps/vscode/media/icon.png（PNG，≥128×128；vsce 禁 SVG）',
   packages: 'pnpm install',
@@ -226,8 +236,23 @@ export function selectOfflineQueryDirs(availableDirs, options = {}) {
 }
 
 /**
+ * 文档化的 core 无 wasm 缺口（server/grammars-core-manifest.json 存在但 web
+ * `apps/web/static/grammars/manifest.json` 永不产出 wasm 的 5 个语言）。除此之外的
+ * 每个 policy class=core 语言都必须在 manifest∩core 在场且 wasm 文件在位——offline
+ * 打包集合即是「policy core 减这 5 个缺口」，防 lite 34 / 缺语言静默入包。
+ */
+export const OFFLINE_NO_WASM_CORE_GAPS = Object.freeze([
+  'djot',
+  'gitcommit',
+  'ink',
+  'nim',
+  'wit'
+]);
+
+/**
  * offline core grammar 计划：按 grammar-policy class=core 过滤 `apps/web/static/grammars`
- * （manifest 交集）+ 过滤后的 manifest 对象；缺 policy / 缺 core wasm 即 fail-fast。
+ * （manifest 交集）+ 过滤后的 manifest 对象；**完整性断言**：policy core − 5 个无 wasm
+ * 缺口 必须严格等于 manifest∩core 且对应 wasm 全部在位，否则 fail-fast（附全量修复命令）。
  */
 export function planOfflineGrammars({ repoRoot = REPO_ROOT } = {}) {
   const grammarsDir = path.join(repoRoot, ASSET_SOURCES.grammars);
@@ -242,12 +267,28 @@ export function planOfflineGrammars({ repoRoot = REPO_ROOT } = {}) {
   const nonCoreLanguages = policy.policies
     .filter((p) => p.class !== 'core')
     .map((p) => p.grammar);
-  // 仅取 web static manifest 在场的 core 语言（server manifest 中 5 个无 wasm 的语言——
-  // djot/gitcommit/ink/nim/wit——web 侧本就不产 wasm，按缺口跳过而非误报缺件）。
+  const gapSet = new Set(OFFLINE_NO_WASM_CORE_GAPS);
+  const expectedCore = new Set([...coreSet].filter((lang) => !gapSet.has(lang)));
   const languages = Object.keys(manifest.grammars).filter((lang) => coreSet.has(lang));
-  if (languages.length === 0) {
+  const actualCore = new Set(languages);
+  const missingFromManifest = [...expectedCore].filter((lang) => !actualCore.has(lang)).sort();
+  const unexpectedInManifest = [...actualCore].filter((lang) => !expectedCore.has(lang)).sort();
+  if (missingFromManifest.length > 0 || unexpectedInManifest.length > 0) {
+    const details = [];
+    if (missingFromManifest.length > 0) {
+      details.push(
+        `缺 ${missingFromManifest.length} 个 core 语言 wasm（${missingFromManifest.join(', ')}）`
+      );
+    }
+    if (unexpectedInManifest.length > 0) {
+      details.push(
+        `manifest∩core 含预期外 core（${unexpectedInManifest.join(', ')}；文档化无 wasm 缺口=${OFFLINE_NO_WASM_CORE_GAPS.join('/')}，缺口已可构建时须同步更新缺口清单）`
+      );
+    }
     throw missingSourceError(
-      `offline core grammar 集为空（policy class=core 与 ${ASSET_SOURCES.grammars}/manifest.json 无交集）`,
+      `offline core grammar 完整性校验失败：${details.join('；')}；` +
+        `期望 policy core(${coreSet.size}) − ${OFFLINE_NO_WASM_CORE_GAPS.length} 缺口 = ${expectedCore.size} 语，` +
+        `实际 manifest∩core = ${actualCore.size} 语（lite 34 集不满足 offline 全量要求）`,
       FIX_COMMANDS.grammars
     );
   }

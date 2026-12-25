@@ -20,6 +20,7 @@ import {
 } from '../src/webview/assets';
 import {
   FIX_COMMANDS,
+  FULL_GRAMMAR_BUILD_COMMAND,
   LIBARCHIVE_DEST,
   LIBARCHIVE_FILES,
   PACKAGED_THEMES,
@@ -361,5 +362,43 @@ describe('资产采集 · 离线查询目录过滤（Task 13）', () => {
         nonCoreLanguages: ['blueprint', 'groovy']
       })
     ).toEqual(['bash']);
+  });
+});
+
+describe('资产采集 · 缺件修复命令（Task 13 评审 Important）', () => {
+  it('FIX_COMMANDS 全部不含 --lite；grammars/queries/runtimeWasm 为全量 --fetch + --self-build --all', () => {
+    for (const [key, cmd] of Object.entries(FIX_COMMANDS)) {
+      expect(cmd, `FIX_COMMANDS.${key} 不得含 --lite`).not.toContain('--lite');
+    }
+    for (const key of ['grammars', 'queries', 'runtimeWasm'] as const) {
+      const cmd = FIX_COMMANDS[key];
+      expect(cmd).toContain('node tools/grammar-builder/build.mjs --fetch');
+      expect(cmd).toContain('node tools/grammar-builder/build.mjs --self-build --all');
+      expect(cmd).toBe(FULL_GRAMMAR_BUILD_COMMAND);
+    }
+  });
+
+  it('manifest / queries 缺件错误消息含全量修复命令且不出现 --lite', () => {
+    const capture = (fn: () => unknown): string => {
+      try {
+        fn();
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+      throw new Error('预期抛错但未抛');
+    };
+    const manifestErr = capture(() =>
+      readGrammarManifest(path.join(tmpDir('grammars-missing-cmd'), 'nope'))
+    );
+    expect(manifestErr).toMatch(/资产源缺失/);
+    expect(manifestErr).toContain(FULL_GRAMMAR_BUILD_COMMAND);
+    expect(manifestErr).not.toContain('--lite');
+
+    const queriesErr = capture(() =>
+      selectQueryLanguages(['bash'], path.join(tmpDir('queries-missing-cmd'), 'nope'))
+    );
+    expect(queriesErr).toMatch(/资产源缺失/);
+    expect(queriesErr).toContain(FULL_GRAMMAR_BUILD_COMMAND);
+    expect(queriesErr).not.toContain('--lite');
   });
 });

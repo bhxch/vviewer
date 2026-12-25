@@ -11,9 +11,16 @@
 前置（本仓 grammar 构建链产物不入库，新克隆需先生成）：
 
 ```bash
-pnpm gen:sources                                        # 生成语言清单与 generated-extensions.ts（其占位由 pnpm install 的 postinstall 生成）
-node tools/grammar-builder/build.mjs --fetch --lite     # 拉取 lite 集 grammar wasm
-node tools/grammar-builder/build.mjs --self-build        # 生成 manifest.json 与 runtime wasm
+# 全量（offline 变体 / 缺件修复必须；policy core 减 5 个无 wasm 缺口 = 284 语）
+pnpm gen:sources
+node tools/grammar-builder/build.mjs --fetch
+node tools/grammar-builder/build.mjs --self-build --all
+
+# 本地 dev fixture（仅调试用；online 构建已跳过 grammars/queries——离线包与缺件修复
+# 不得使用 --lite，lite 34 集会静默缺 core 语言）
+pnpm gen:sources
+node tools/grammar-builder/build.mjs --fetch --lite
+node tools/grammar-builder/build.mjs --self-build
 ```
 
 随后：
