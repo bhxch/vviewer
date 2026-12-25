@@ -26,6 +26,9 @@ export interface SourceManifest {
 
 export declare const REPO_ROOT: string;
 export declare const GENERATED_EXTENSIONS_PATH: string;
+export declare const VSIX_VARIANT_META: Readonly<
+  Record<'online' | 'offline', Readonly<{ name: string; displayName: string }>>
+>;
 
 export declare function assertGeneratedExtensions(repoRoot?: string): string;
 export declare function runRegistryCollection(repoRoot?: string): Promise<ClaimedExtensions>;
@@ -33,6 +36,7 @@ export declare function toSelector(extensions: readonly string[]): string[];
 export declare function assertActivationEvents(sourceManifest: SourceManifest): string[];
 export declare function buildVsixManifest(
   sourceManifest: SourceManifest,
-  claimed: ClaimedExtensions
+  claimed: ClaimedExtensions,
+  options?: { variant?: unknown }
 ): Record<string, unknown>;
 export declare function readSourceManifest(repoRoot?: string): SourceManifest;

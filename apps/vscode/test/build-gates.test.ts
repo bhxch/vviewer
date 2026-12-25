@@ -8,9 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  LICENSE_DIR_LIMIT_BYTES,
   SIZE_LIMIT_BYTES,
+  VARIANT_SIZE_LIMITS,
+  assertLicenseDirSize,
   assertUnderLimit,
-  dirSize
+  dirSize,
+  sizeLimitForVariant
 } from '../scripts/check-size.mjs';
 import {
   assertNoUnresolvedImports,
@@ -63,13 +67,30 @@ describe('构建门 · 体积门', () => {
     expect(dirSize(dir)).toBe(150);
   });
 
-  it('小于上限即通过；达到上限即失败（严格小于 100MB）', () => {
+  it('小于上限即通过；达到上限即失败（严格小于）', () => {
     expect(assertUnderLimit(SIZE_LIMIT_BYTES - 1, SIZE_LIMIT_BYTES, 'x')).toBe(SIZE_LIMIT_BYTES - 1);
     expect(() => assertUnderLimit(SIZE_LIMIT_BYTES, SIZE_LIMIT_BYTES, 'x')).toThrow(/超限/);
     expect(() => assertUnderLimit(SIZE_LIMIT_BYTES + 1, SIZE_LIMIT_BYTES, 'x')).toThrow(/超限/);
   });
 
-  it('上限常量即 100MB', () => {
-    expect(SIZE_LIMIT_BYTES).toBe(100 * 1024 * 1024);
+  it('上限常量按变体：online 50 MiB / offline 500 MiB', () => {
+    expect(SIZE_LIMIT_BYTES).toBe(50 * 1024 * 1024);
+    expect(VARIANT_SIZE_LIMITS).toEqual({
+      online: 50 * 1024 * 1024,
+      offline: 500 * 1024 * 1024
+    });
+    expect(sizeLimitForVariant('online')).toBe(50 * 1024 * 1024);
+    expect(sizeLimitForVariant('offline')).toBe(500 * 1024 * 1024);
+    expect(sizeLimitForVariant(undefined)).toBe(50 * 1024 * 1024);
+  });
+
+  it('许可目录上限 10 MiB（≤ 语义：等号通过，超出 fail-fast）', () => {
+    expect(LICENSE_DIR_LIMIT_BYTES).toBe(10 * 1024 * 1024);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-vscode-license-size-'));
+    fs.writeFileSync(path.join(dir, 'a'), Buffer.alloc(10));
+    expect(assertLicenseDirSize(dir, 10)).toBe(10);
+    fs.writeFileSync(path.join(dir, 'b'), Buffer.alloc(1));
+    expect(() => assertLicenseDirSize(dir, 10)).toThrow(/许可目录超限/);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

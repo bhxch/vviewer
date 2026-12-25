@@ -32,6 +32,7 @@ import {
   planPdfWorkers,
   readGrammarManifest,
   resolvePkgDir,
+  selectOfflineQueryDirs,
   selectQueryLanguages,
   trimThemes
 } from '../scripts/collect-assets.mjs';
@@ -331,5 +332,34 @@ describe('webview 资产表 · Task 12 候选收集与 base 保留', () => {
         { bash: { file: 'bash.wasm', aliases: ['sh'] } }
       )
     ).toEqual(['yaml']);
+  });
+});
+
+describe('资产采集 · 离线查询目录过滤（Task 13）', () => {
+  it('排除 non-core 直接同名与 languages.json 映射（如 nunjucks→jinja2），保留 helper 目录', () => {
+    const dirs = ['bash', 'ecma', 'blueprint', 'groovy', 'nunjucks', 'wren'];
+    const languages = {
+      bash: { grammar: 'bash' },
+      ecma: { grammar: 'ecma' },
+      blueprint: { grammar: 'blueprint' },
+      groovy: { grammar: 'groovy' },
+      nunjucks: { grammar: 'jinja2' },
+      wren: { grammar: 'wren' }
+    };
+    expect(
+      selectOfflineQueryDirs(dirs, {
+        languagesTable: languages,
+        nonCoreLanguages: ['blueprint', 'groovy', 'jinja2']
+      })
+    ).toEqual(['bash', 'ecma', 'wren']);
+  });
+
+  it('无 languages.json 映射时按目录同名排除 non-core', () => {
+    expect(
+      selectOfflineQueryDirs(['bash', 'blueprint', 'groovy'], {
+        languagesTable: null,
+        nonCoreLanguages: ['blueprint', 'groovy']
+      })
+    ).toEqual(['bash']);
   });
 });

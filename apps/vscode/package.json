@@ -150,6 +150,8 @@
   },
   "scripts": {
     "build": "node build.mjs",
+    "build:online": "node build.mjs --variant online",
+    "build:offline": "node build.mjs --variant offline",
     "e2e": "playwright test --config playwright.config.ts"
   },
   "devDependencies": {

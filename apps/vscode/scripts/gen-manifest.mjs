@@ -21,6 +21,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { svgbobStubPlugin } from './build-plugins.mjs';
+import { normalizeVariant, resolveVariant } from './variant.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** 仓库根（apps/vscode/scripts → 上溯三级） */
@@ -137,16 +138,22 @@ export function assertActivationEvents(sourceManifest) {
   return [...events];
 }
 
+/** 变体 vsix 标识（Task 13）：offline 独立扩展 ID 防 Marketplace 按 online 自动更新覆盖 */
+export const VSIX_VARIANT_META = Object.freeze({
+  online: Object.freeze({ name: 'vviewer-vscode', displayName: 'VViewer' }),
+  offline: Object.freeze({ name: 'vviewer-vscode-offline', displayName: 'VViewer Offline' })
+});
+
 /**
  * 由 workspace 源 manifest 生成 VSIX manifest（构建产物 dist/package.json）。
- * - name 去 scope（vsce nameRegex 拒 `@`/`/`）
+ * - name 去 scope（vsce nameRegex 拒 `@`/`/`）；offline 变体用独立 name/displayName
  * - main 重写为 ./extension.js（打包根相对）
  * - type 固定 commonjs（host bundle 是 CJS）
  * - activationEvents 透传并校验（onWebviewPanel / onCustomEditor 触发链）
  * - devDependencies 只留 @types/vscode（vsce 的 engines/types 兼容校验读它；
  *   workspace 协议的 dependencies 对发布产物无意义，故不带）
  */
-export function buildVsixManifest(sourceManifest, claimed) {
+export function buildVsixManifest(sourceManifest, claimed, options = {}) {
   const selector = toSelector(claimed.extensions);
   const activationEvents = assertActivationEvents(sourceManifest);
   const customEditors = (sourceManifest.contributes?.customEditors ?? []).map((editor) => ({
@@ -154,9 +161,11 @@ export function buildVsixManifest(sourceManifest, claimed) {
     selector
   }));
   const typesVscode = sourceManifest.devDependencies?.['@types/vscode'];
+  const variant = normalizeVariant(options?.variant);
+  const meta = VSIX_VARIANT_META[variant];
   return {
-    name: 'vviewer-vscode',
-    displayName: sourceManifest.displayName,
+    name: meta.name,
+    displayName: meta.displayName,
     description: sourceManifest.description,
     version: sourceManifest.version,
     publisher: sourceManifest.publisher,
@@ -180,8 +189,11 @@ export function readSourceManifest(repoRoot = REPO_ROOT) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-// CLI：node scripts/gen-manifest.mjs → 打印 VSIX manifest
+// CLI：node scripts/gen-manifest.mjs [--variant online|offline] → 打印 VSIX manifest
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+  const variant = resolveVariant({ env: process.env, argv: process.argv.slice(2) });
   const claimed = await runRegistryCollection();
-  console.log(JSON.stringify(buildVsixManifest(readSourceManifest(), claimed), null, 2));
+  console.log(
+    JSON.stringify(buildVsixManifest(readSourceManifest(), claimed, { variant }), null, 2)
+  );
 }

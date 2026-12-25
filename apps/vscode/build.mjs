@@ -7,16 +7,25 @@
 // - webview/binary-worker.js     hex 解析 worker（IIFE 自包含）
 // - webview/pdf/*.mjs   pdfjs worker 双分支（modern/legacy，按能力选支消费）
 // - webview/katex.min.css + fonts/  katex 排印样式与字体
-// - webview/assets/     grammar lite 集 / queries / web-tree-sitter.wasm / themes.json
-// - webview/assets/libarchive/  libarchive.js worker-bundle.js + libarchive.wasm
-// - package.json        VSIX manifest（name 去 scope、main 重写、selector 实跑生成）
+// - webview/assets/     online：runtime/themes（无 grammar/queries）；offline：另含 core
+//                       grammar / queries / foreign 合并树 / 7 个本地 CDN 引擎
+// - webview/assets/libarchive/  libarchive.js worker-bundle.js + libarchive.wasm（两版同）
+// - licenses/           第三方许可全文（JS 闭包 + helix MPL；offline 另含 grammar/foreign/engines）
+// - THIRD_PARTY_NOTICES.md / remote-assets.json  顶层许可索引与 host 远端资产元数据
+// - package.json        VSIX manifest（name 去 scope、main 重写、selector 实跑生成；
+//                       offline 独立 ID bhxch.vviewer-vscode-offline / VViewer Offline）
 // - .vscodeignore       构建脚本写出（vsce 从**包根**读——放源侧即死资产）
 // - README.md / LICENSE / CHANGELOG.md / media/icon.png  vsce 要求项与图标
 //
+// 变体（Task 13）：`VV_VSCODE_VARIANT=online|offline`（默认 online；CLI 同名 `--variant`
+// 参数优先）。`VV_VSCODE_CDN_BASES`/`VV_VSCODE_VERSION` 写入 dist/remote-assets.json，
+// 经 esbuild define `__VV_VSCODE_VARIANT__` 注入 host/webview bundle。
+//
 // 门禁（构建内 fail-fast）：
 // - 无未解析 import（metafile 扫描，唯一豁免 = host bundle 的 vscode）
-// - dist/ 递归字节 <100MB 预检
-// - vsce package 实包 .vsix 字节 <100MB（vsce 三条硬校验随之实跑）
+// - dist/ 递归字节预检（online <100MiB / offline <1GiB；可 env/arg 覆写）
+// - 单产物 licenses/ 目录 ≤ 10MiB
+// - vsce package 实包 .vsix 字节 <50MiB（online）/ <500MiB（offline）（vsce 三条硬校验随之实跑）
 
 import esbuild from 'esbuild';
 import fs from 'node:fs';
@@ -30,7 +39,14 @@ import {
   readSourceManifest,
   runRegistryCollection
 } from './scripts/gen-manifest.mjs';
-import { assertUnderLimit, dirSize } from './scripts/check-size.mjs';
+import {
+  assertLicenseDirSize,
+  assertUnderLimit,
+  dirSize,
+  resolveDistLimit,
+  sizeLimitForVariant
+} from './scripts/check-size.mjs';
+import { resolveVariant, vsixFileName } from './scripts/variant.mjs';
 import {
   katexCssStubPlugin,
   nodeBuiltinStubPlugin,
@@ -46,10 +62,6 @@ const DIST_DIR = path.join(APP_DIR, 'dist');
 const WEBVIEW_DIR = path.join(DIST_DIR, 'webview');
 const OUT_DIR = path.join(APP_DIR, 'out');
 const CACHE_DIR = path.join(OUT_DIR, 'build-cache');
-
-/** 体积门（spec §5：.vsix 实包字节 <100MB） */
-export const SIZE_LIMIT_BYTES = 100 * 1024 * 1024;
-
 
 /** 合并多份 metafile（供未解析 import 门扫描） */
 function mergeMetafiles(parts) {
@@ -93,9 +105,10 @@ function assertGeneratedExtensionsInPlace(repoRoot) {
   }
 }
 
-/** 构建四个 bundle */
-async function buildBundles() {
+/** 构建四个 bundle（define 注入构建变体，与 src/buildVariant.ts 同契约） */
+async function buildBundles(variant) {
   const metafiles = [];
+  const define = { __VV_VSCODE_VARIANT__: JSON.stringify(variant) };
 
   // host bundle（CJS；vscode 为唯一 external）
   const host = await esbuild.build({
@@ -106,6 +119,7 @@ async function buildBundles() {
     platform: 'node',
     target: 'node20',
     external: ['vscode'],
+    define,
     metafile: true,
     logLevel: 'warning',
     plugins: [svgbobStubPlugin]
@@ -124,6 +138,7 @@ async function buildBundles() {
     splitting: true,
     platform: 'browser',
     target: 'es2022',
+    define,
     metafile: true,
     logLevel: 'warning',
     plugins: [svgbobStubPlugin, katexCssStubPlugin, nodeBuiltinStubPlugin]
@@ -138,6 +153,7 @@ async function buildBundles() {
     format: 'iife',
     platform: 'browser',
     target: 'es2022',
+    define,
     metafile: true,
     logLevel: 'warning',
     plugins: [svgbobStubPlugin, nodeBuiltinStubPlugin]
@@ -154,6 +170,7 @@ async function buildBundles() {
     format: 'iife',
     platform: 'browser',
     target: 'es2022',
+    define,
     metafile: true,
     logLevel: 'warning',
     plugins: [nodeBuiltinStubPlugin]
@@ -186,16 +203,16 @@ function writeVscodeIgnore() {
   );
 }
 
-/** vsce package（cwd = 包根 dist/），产出 .vsix 并返回其路径 */
-function packageVsix() {
+/** vsce package（cwd = 包根 dist/），产出变体 .vsix 并返回其路径 */
+function packageVsix(variant) {
   const vsceBin = path.join(APP_DIR, 'node_modules/@vscode/vsce/vsce');
+  const vsix = path.join(OUT_DIR, vsixFileName(variant));
   fs.mkdirSync(OUT_DIR, { recursive: true });
   execFileSync(
     process.execPath,
-    [vsceBin, 'package', '--no-dependencies', '--out', path.join(OUT_DIR, 'vviewer-vscode.vsix')],
+    [vsceBin, 'package', '--no-dependencies', '--out', vsix],
     { cwd: DIST_DIR, stdio: 'inherit' }
   );
-  const vsix = path.join(OUT_DIR, 'vviewer-vscode.vsix');
   if (!fs.existsSync(vsix)) {
     throw new Error(`[vscode] vsce package 未产出 .vsix（${vsix}）`);
   }
@@ -203,6 +220,12 @@ function packageVsix() {
 }
 
 async function main() {
+  // 构建变体（env/CLI；默认 online）与变体体积门
+  const argv = process.argv.slice(2);
+  const variant = resolveVariant({ env: process.env, argv });
+  const vsixLimit = sizeLimitForVariant(variant);
+  const distLimit = resolveDistLimit({ variant, env: process.env, argv });
+
   // 生成物前置（扩展名清单与 core 包共用）——缺失即 fail-fast 并提示修复命令
   assertGeneratedExtensions(REPO_ROOT);
 
@@ -211,7 +234,7 @@ async function main() {
   fs.rmSync(CACHE_DIR, { recursive: true, force: true });
   fs.mkdirSync(WEBVIEW_DIR, { recursive: true });
 
-  const metafile = await buildBundles();
+  const metafile = await buildBundles(variant);
 
   // 门禁 ①：无未解析 import（唯一豁免 = host bundle 的 vscode）
   const unresolved = findUnresolvedImports(metafile, ['vscode']);
@@ -223,8 +246,13 @@ async function main() {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   fs.writeFileSync(path.join(CACHE_DIR, 'metafile.json'), JSON.stringify(metafile), 'utf8');
 
-  // 资产采集（grammar/queries/runtime/pdf worker/libarchive/katex/icon）
-  const assets = collectAssets({ repoRoot: REPO_ROOT, outDir: DIST_DIR });
+  // 资产采集（按变体：online 跳过 grammars/queries/foreign/engines；两版都落 licenses）
+  const assets = collectAssets({
+    repoRoot: REPO_ROOT,
+    outDir: DIST_DIR,
+    variant,
+    env: process.env
+  });
 
   // VSIX manifest（name 去 scope / main 重写 / selector 实跑注册表生成）
   const sourceManifest = readSourceManifest(REPO_ROOT);
@@ -251,7 +279,7 @@ async function main() {
   // 构建期 fail-fast（此前只告警，构建照过）+ 双指针修复命令
   assertGeneratedExtensionsInPlace(REPO_ROOT);
   const claimed = await runRegistryCollection(REPO_ROOT);
-  const vsixManifest = buildVsixManifest(sourceManifest, claimed);
+  const vsixManifest = buildVsixManifest(sourceManifest, claimed, { variant });
   fs.writeFileSync(
     path.join(DIST_DIR, 'package.json'),
     `${JSON.stringify(vsixManifest, null, 2)}\n`,
@@ -261,21 +289,33 @@ async function main() {
   copyPackagingFiles();
   writeVscodeIgnore();
 
-  // 门禁 ②：dist/ 递归字节 <100MB（预检）
+  // 门禁 ②：dist/ 递归字节（online <100MiB / offline <1GiB；可 env/arg 覆写）
   const distBytes = dirSize(DIST_DIR);
-  assertUnderLimit(distBytes, SIZE_LIMIT_BYTES, 'dist/ 递归字节');
+  assertUnderLimit(distBytes, distLimit, `dist/ 递归字节（${variant}）`);
 
-  // 门禁 ③：vsce package 实包字节 <100MB（vsce 三条硬校验随之实跑）
-  const vsix = packageVsix();
+  // 门禁 ③：licenses/ 单产物许可目录 ≤ 10MiB（collectAssets 已断言一次；产物级复检）
+  const licenseBytes = assertLicenseDirSize(path.join(DIST_DIR, 'licenses'));
+
+  // 门禁 ④：vsce package 实包字节（online <50MiB / offline <500MiB；vsce 硬校验随之实跑）
+  const vsix = packageVsix(variant);
   const vsixBytes = fs.statSync(vsix).size;
-  assertUnderLimit(vsixBytes, SIZE_LIMIT_BYTES, '.vsix 实包字节');
+  assertUnderLimit(vsixBytes, vsixLimit, `.vsix 实包字节（${variant}）`);
 
   console.log(
-    `[vscode] 构建完成：版本 ${vsixManifest.version}${derivedVersion ? '（tag 派生）' : '（manifest 自带）'}｜` +
+    `[vscode] 构建完成（${variant}）：版本 ${vsixManifest.version}${derivedVersion ? '（tag 派生）' : '（manifest 自带）'}｜` +
       `扩展名 ${claimed.extensions.length} 个｜grammar ${assets.languages} 语言｜` +
-      `queries ${assets.queryLanguages} 语言｜libarchive ${(assets.libarchive.bytes / 1024).toFixed(0)}KiB｜katex 字体 ${assets.fonts} 个｜` +
+      `queries ${assets.queryLanguages} 语言｜` +
+      (assets.foreign
+        ? `foreign ${assets.foreign.files} 文件 ${(assets.foreign.bytes / 1048576).toFixed(1)}MiB｜`
+        : '') +
+      (assets.engines
+        ? `engines ${assets.engines.ids.length} 个 ${(assets.engines.bytes / 1024).toFixed(0)}KiB｜`
+        : '') +
+      `licenses ${(licenseBytes / 1048576).toFixed(2)}MiB｜` +
+      `libarchive ${(assets.libarchive.bytes / 1024).toFixed(0)}KiB｜katex 字体 ${assets.fonts} 个｜` +
       `svgbob ${assets.svgbob.packaged ? `已入包 ${(assets.svgbob.bytes / 1024).toFixed(0)}KiB` : '未生成（围栏降级：需 pnpm gen:svgbob-wasm）'}｜` +
-      `dist ${(distBytes / 1048576).toFixed(1)}MiB｜vsix ${(vsixBytes / 1048576).toFixed(1)}MiB`
+      `dist ${(distBytes / 1048576).toFixed(1)}MiB/${(distLimit / 1048576).toFixed(0)}MiB｜` +
+      `vsix ${(vsixBytes / 1048576).toFixed(1)}MiB/${(vsixLimit / 1048576).toFixed(0)}MiB`
   );
 }
 

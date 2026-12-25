@@ -1,33 +1,35 @@
-// collect-assets.mjs — 扩展离线资产采集（spec H T1）。
+// collect-assets.mjs — 扩展资产采集（spec H T1；Task 13 online/offline 双变体）。
 //
-// 采集契约（计划 T1「资产采集契约」条）：
-// - grammar lite 集：源 `apps/web/static/grammars`（构建产物，不入库）→ `dist/webview/assets/grammars/`
-//   （34 个 wasm + manifest.json 原样拷贝；manifest 的 `grammars` 键集即语言集）。
-// - queries：源 `packages/vviewer-highlight/assets/queries/<lang>/` → `dist/webview/assets/queries/<lang>/`
-//   ——**仅** manifest 语言集命中项（canonical 语言名即查询目录名，alias 不另取：
-//   引擎按 canonical lang 取查询，packages/vviewer-highlight/src/core-parse.ts:484）。
-// - runtime：源 `apps/web/static/web-tree-sitter.wasm` → `dist/webview/assets/web-tree-sitter.wasm`
-//   （Parser.init 经 locateFile(joinPath(runtimeDir, 'web-tree-sitter.wasm')) 取用，core-parse.ts:210）。
-// - pdfjs worker 双分支：源 `pdfjs-dist/build/pdf.worker.min.mjs` 与
-//   `pdfjs-dist/legacy/build/pdf.worker.min.mjs` → `dist/webview/pdf/`（esbuild 不做
-//   vite 的裸说明符资产化——packages/vviewer-render-doc/src/pdf.ts:124-127 注释明说该
-//   能力是 vite 特有；两支都有消费面，注入按 preferModernBuild() 能力选支）。
-// - libarchive worker + wasm：源 `libarchive.js/dist/{worker-bundle.js,libarchive.wasm}`
-//   → `dist/webview/assets/libarchive/`（worker 内以 `new URL('libarchive.wasm',
-//   import.meta.url)` 相对定位 wasm，故二者必须同目录；与 apps/web vite 拷贝清单同源）。
-// - 主题表：源 `packages/vviewer-highlight/assets/themes.json` → 裁剪为 onelight +
-//   serika-dark 两键 → `dist/webview/assets/themes.json`。
-// - katex：源 `katex/dist/katex.min.css` + `katex/dist/fonts/*.woff2`（20 个；woff/ttf
-//   不取——web 端同款取舍）→ `dist/webview/katex.min.css` + `dist/webview/fonts/`。
-// - icon：源 `apps/vscode/media/icon.png` → `dist/media/icon.png`（VSIX 打包根相对路径）。
-//
-// 失败面纪律：**任一源缺失即 fail-fast 并打印可执行修复命令**，不做静默降级
-// （缺 grammar = 扩展无高亮，属构建期必须暴露的失败）。
+// 采集契约（计划 T1「资产采集契约」条 + Task 13 变体规则）：
+// - 公共（两版）：runtime wasm（`apps/web/static/web-tree-sitter.wasm`）、pdfjs worker 双分支、
+//   libarchive worker+wasm、主题表裁剪、katex 样式与字体、icon、svgbob wasm（有则入包）。
+// - online（默认）：**跳过** grammars / queries / foreign / CDN 引擎；高亮靠 host 远端通道，
+//   foreign 资产靠 host 按需缓存。
+// - offline：从 `apps/web/static/grammars` 按 `grammar-policy.json` class=core 过滤采集
+//   core wasm（写过滤后的 manifest.json）；queries 排除 non-core 语言查询（含 languages.json
+//   映射别名，如 nunjucks→jinja2），保留 helper/inherits 父目录；采集 `tools/offline-assets`
+//   产出 foreign 合并树（`VV_OFFLINE_FOREIGN_DIR`，缺省 `tools/offline-assets/out/foreign-assets`）
+//   与允许的 7 个 CDN 引擎本地化产物（`VV_OFFLINE_ENGINES_DIR`，缺省
+//   `tools/offline-assets/out/engines`；bytefield-svg 排除）。
+// - 许可 bundle（两版）：`dist/licenses/js/<pkg>/`（tools/license-bundle 的 JS 运行时闭包）+
+//   `licenses/helix/{MPL-2.0.txt,LICENSE-README.md}` + 顶层 `THIRD_PARTY_NOTICES.md`；
+//   offline 另含 `licenses/grammars/core/<lang>/`（server/grammar-licenses core 条目）与
+//   foreign/engines 许可全文（`<offline out>/licenses/{foreign,engines}`）。
+// - `dist/remote-assets.json`：`{variant, cdnBases, versionKey}`（host 运行期读取；offline 的
+//   cdnBases 恒为空数组）。
+// - 失败面纪律：**任一源缺失即 fail-fast 并打印可执行修复命令**，不做静默降级。
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { loadPolicy, validatePolicy } from '../../../tools/grammar-builder/gen-licenses.mjs';
+import {
+  collectJsLicenseEntries,
+  writeLicenseBundle
+} from '../../../tools/license-bundle/license-bundle.mjs';
+import { assertLicenseDirSize } from './check-size.mjs';
+import { normalizeVariant, parseCdnBases, resolveVariant } from './variant.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** 仓库根（apps/vscode/scripts → 上溯三级） */
@@ -38,8 +40,12 @@ export const ASSET_SOURCES = {
   grammars: 'apps/web/static/grammars',
   runtimeWasm: 'apps/web/static/web-tree-sitter.wasm',
   queries: 'packages/vviewer-highlight/assets/queries',
+  languages: 'packages/vviewer-highlight/assets/languages.json',
   themes: 'packages/vviewer-highlight/assets/themes.json',
   icon: 'apps/vscode/media/icon.png',
+  grammarPolicy: 'tools/grammar-builder/grammar-policy.json',
+  grammarLicenses: 'server/grammar-licenses',
+  notices: 'THIRD_PARTY_NOTICES.md',
   // svgbob wasm 引擎（glue JS 与 wasm 同目录——glue 经 new URL('svgbob_wasm_bg.wasm',
   // import.meta.url) 相对定位 wasm；构建产物里 glue 在 webview/ 根的 chunk 内，故 wasm
   // 亦须落 webview/ 根（评审 important ⑦：此前只对 glue JS 做条件桩、wasm 从未进包
@@ -59,8 +65,46 @@ export const FIX_COMMANDS = {
   icon: '重新生成 apps/vscode/media/icon.png（PNG，≥128×128；vsce 禁 SVG）',
   packages: 'pnpm install',
   svgbobWasm: 'pnpm gen:svgbob-wasm',
-  libarchive: 'pnpm install'
+  libarchive: 'pnpm install',
+  policy: 'git checkout tools/grammar-builder/grammar-policy.json',
+  grammarLicenses: 'node tools/grammar-builder/gen-licenses.mjs',
+  offlineForeign:
+    'node tools/offline-assets/fetch-foreign-assets.mjs --out tools/offline-assets/out',
+  offlineEngines:
+    'node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out',
+  helixLicense:
+    'git checkout packages/vviewer-highlight/assets/MPL-2.0.txt packages/vviewer-highlight/assets/LICENSE-README.md',
+  notices: 'git checkout THIRD_PARTY_NOTICES.md'
 };
+
+/** 离线允许本地化的 CDN 图表引擎 id（7 个；bytefield-svg EPL-2.0 排除） */
+export const OFFLINE_ENGINE_IDS = Object.freeze([
+  'excalidraw',
+  'd2',
+  'vega',
+  'hpcc',
+  'wavedrom',
+  'dbml',
+  'bpmn'
+]);
+
+/** offline-assets 产物缺省目录（相对仓库根） */
+export const OFFLINE_ASSET_DEFAULTS = Object.freeze({
+  foreignDir: 'tools/offline-assets/out/foreign-assets',
+  enginesDir: 'tools/offline-assets/out/engines'
+});
+
+/** helix 许可文本（两版都随包） */
+export const HELIX_LICENSE_FILES = Object.freeze([
+  {
+    srcRel: 'packages/vviewer-highlight/assets/MPL-2.0.txt',
+    destRel: 'licenses/helix/MPL-2.0.txt'
+  },
+  {
+    srcRel: 'packages/vviewer-highlight/assets/LICENSE-README.md',
+    destRel: 'licenses/helix/LICENSE-README.md'
+  }
+]);
 
 /** pdfjs worker 双分支采集清单（modern / legacy 各 ~1.3MB，均有消费面） */
 export const PDF_WORKERS = [
@@ -157,6 +201,390 @@ export function selectQueryLanguages(languages, queriesDir) {
     else missing.push(lang);
   }
   return { selected, missing };
+}
+
+/**
+ * 离线 queries 目录过滤（Task 13）：排除 non-core 策略语言对应的查询目录——
+ * 同时按目录同名（如 blueprint/groovy）与 `languages.json` 的 grammar 映射别名
+ * （如 nunjucks/jinja→jinja2）排除；helper/inherits 父目录（ecma/_typescript 等）
+ * 保留（与 server/grammar-lib/build.rs 的过滤口径一致，且补上映射别名）。
+ */
+export function selectOfflineQueryDirs(availableDirs, options = {}) {
+  const languagesTable =
+    options.languagesTable && typeof options.languagesTable === 'object'
+      ? options.languagesTable
+      : null;
+  const nonCore = new Set(
+    Array.isArray(options.nonCoreLanguages) ? options.nonCoreLanguages : []
+  );
+  return [...availableDirs].filter((dir) => {
+    if (nonCore.has(dir)) return false;
+    const mapped = languagesTable?.[dir]?.grammar;
+    if (typeof mapped === 'string' && nonCore.has(mapped)) return false;
+    return true;
+  });
+}
+
+/**
+ * offline core grammar 计划：按 grammar-policy class=core 过滤 `apps/web/static/grammars`
+ * （manifest 交集）+ 过滤后的 manifest 对象；缺 policy / 缺 core wasm 即 fail-fast。
+ */
+export function planOfflineGrammars({ repoRoot = REPO_ROOT } = {}) {
+  const grammarsDir = path.join(repoRoot, ASSET_SOURCES.grammars);
+  const policyPath = path.join(repoRoot, ASSET_SOURCES.grammarPolicy);
+  const { manifest } = readGrammarManifest(grammarsDir);
+  assertFile(policyPath, 'grammar-policy 许可策略', FIX_COMMANDS.policy);
+  const policy = loadPolicy(policyPath);
+  validatePolicy(policy, Object.keys(manifest.grammars));
+  const coreSet = new Set(
+    policy.policies.filter((p) => p.class === 'core').map((p) => p.grammar)
+  );
+  const nonCoreLanguages = policy.policies
+    .filter((p) => p.class !== 'core')
+    .map((p) => p.grammar);
+  // 仅取 web static manifest 在场的 core 语言（server manifest 中 5 个无 wasm 的语言——
+  // djot/gitcommit/ink/nim/wit——web 侧本就不产 wasm，按缺口跳过而非误报缺件）。
+  const languages = Object.keys(manifest.grammars).filter((lang) => coreSet.has(lang));
+  if (languages.length === 0) {
+    throw missingSourceError(
+      `offline core grammar 集为空（policy class=core 与 ${ASSET_SOURCES.grammars}/manifest.json 无交集）`,
+      FIX_COMMANDS.grammars
+    );
+  }
+  const filteredGrammars = {};
+  const files = [];
+  for (const lang of languages) {
+    const entry = manifest.grammars[lang];
+    const file =
+      typeof entry?.file === 'string' && entry.file.trim() !== ''
+        ? entry.file
+        : `${lang}.wasm`;
+    if (file.includes('/') || file.includes('\\') || file.includes('..')) {
+      throw missingSourceError(
+        `grammar manifest 条目文件名非法（${lang}: ${file}）`,
+        FIX_COMMANDS.grammars
+      );
+    }
+    const src = path.join(grammarsDir, file);
+    assertFile(src, `offline core grammar wasm（${lang}）`, FIX_COMMANDS.grammars);
+    const bytes = fs.statSync(src).size;
+    if (bytes === 0) {
+      throw missingSourceError(`offline core grammar wasm 为空文件（${src}）`, FIX_COMMANDS.grammars);
+    }
+    filteredGrammars[lang] = entry;
+    files.push({ grammar: lang, src, destRel: `webview/assets/grammars/${file}`, bytes });
+  }
+  return {
+    sourceDir: grammarsDir,
+    languages,
+    manifest: { ...manifest, grammars: filteredGrammars },
+    files,
+    nonCoreLanguages
+  };
+}
+
+/**
+ * offline queries 计划：选目录（排除 non-core 映射）+ 缺查询的 core 语言列表（informational）。
+ */
+export function planOfflineQueries({
+  repoRoot = REPO_ROOT,
+  coreLanguages = [],
+  nonCoreLanguages = []
+} = {}) {
+  const queriesDir = path.join(repoRoot, ASSET_SOURCES.queries);
+  assertDir(queriesDir, 'queries 目录', FIX_COMMANDS.queries);
+  const available = fs
+    .readdirSync(queriesDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+  if (available.length === 0) {
+    throw missingSourceError(`queries 目录为空（${queriesDir}）`, FIX_COMMANDS.queries);
+  }
+  let languagesTable = null;
+  const languagesPath = path.join(repoRoot, ASSET_SOURCES.languages);
+  if (fs.existsSync(languagesPath) && fs.statSync(languagesPath).isFile()) {
+    try {
+      languagesTable = JSON.parse(fs.readFileSync(languagesPath, 'utf8'));
+    } catch {
+      languagesTable = null;
+    }
+  }
+  const languages = selectOfflineQueryDirs(available, {
+    languagesTable,
+    nonCoreLanguages
+  });
+  if (languages.length === 0) {
+    throw missingSourceError(
+      `offline queries 目录集为空（${queriesDir}；全部被 non-core 策略过滤）`,
+      FIX_COMMANDS.queries
+    );
+  }
+  const dirs = languages.map((lang) => ({
+    lang,
+    src: path.join(queriesDir, lang),
+    destRel: `webview/assets/queries/${lang}`
+  }));
+  const covered = new Set();
+  for (const lang of languages) {
+    covered.add(lang);
+    const mapped = languagesTable?.[lang]?.grammar;
+    if (typeof mapped === 'string') covered.add(mapped);
+  }
+  const missing = coreLanguages.filter((lang) => !covered.has(lang));
+  if (missing.length > 0) {
+    throw missingSourceError(
+      `offline core grammar 缺对应 queries 目录（${missing.join(', ')}）`,
+      FIX_COMMANDS.queries
+    );
+  }
+  return { sourceDir: queriesDir, languages, dirs, missing };
+}
+
+/** 递归列出目录下全部文件（跟随符号链接目标；按相对路径排序）。 */
+function listFilesRecursive(root, relBase = '') {
+  const out = [];
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    const full = path.join(root, entry.name);
+    const rel = relBase === '' ? entry.name : `${relBase}/${entry.name}`;
+    if (entry.isDirectory()) {
+      out.push(...listFilesRecursive(full, rel));
+      continue;
+    }
+    if (entry.isFile() || entry.isSymbolicLink()) {
+      const stat = fs.statSync(full);
+      if (stat.isDirectory()) out.push(...listFilesRecursive(full, rel));
+      else out.push({ rel, src: full, bytes: stat.size });
+    }
+  }
+  out.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  return out;
+}
+
+/** 规划一棵目录树到 destBase 下的文件列表（目录缺失/为空即 fail-fast）。 */
+function planDirectoryFiles(srcDir, destBase, what, fix) {
+  assertDir(srcDir, what, fix);
+  const entries = listFilesRecursive(srcDir);
+  if (entries.length === 0) {
+    throw missingSourceError(`${what}为空目录（${srcDir}）`, fix);
+  }
+  const files = entries.map((entry) => ({
+    src: entry.src,
+    destRel: `${destBase}/${entry.rel}`,
+    bytes: entry.bytes
+  }));
+  return { files, bytes: files.reduce((sum, file) => sum + file.bytes, 0) };
+}
+
+/** 环境变量目录解析：相对路径锚定 repoRoot；缺省用仓库内默认路径。 */
+function resolveEnvDir(repoRoot, env, key, defaultRel) {
+  const raw = typeof env?.[key] === 'string' ? env[key].trim() : '';
+  return raw === '' ? path.join(repoRoot, defaultRel) : path.resolve(repoRoot, raw);
+}
+
+/** offline-assets 输出布局：`<out>/foreign-assets` + `<out>/licenses/foreign`，engines 同构。 */
+function siblingLicenseDir(assetDir, kind) {
+  return path.join(path.dirname(assetDir), 'licenses', kind);
+}
+
+function planOfflineForeign({ repoRoot, env }) {
+  const sourceDir = resolveEnvDir(
+    repoRoot,
+    env,
+    'VV_OFFLINE_FOREIGN_DIR',
+    OFFLINE_ASSET_DEFAULTS.foreignDir
+  );
+  const assets = planDirectoryFiles(
+    sourceDir,
+    'webview/assets/foreign',
+    'offline foreign 资产目录',
+    FIX_COMMANDS.offlineForeign
+  );
+  const licenses = planDirectoryFiles(
+    siblingLicenseDir(sourceDir, 'foreign'),
+    'licenses/foreign',
+    'offline foreign 许可目录',
+    FIX_COMMANDS.offlineForeign
+  );
+  return {
+    foreign: { sourceDir, files: assets.files, bytes: assets.bytes },
+    foreignLicenses: licenses.files
+  };
+}
+
+function planOfflineEngines({ repoRoot, env }) {
+  const sourceDir = resolveEnvDir(
+    repoRoot,
+    env,
+    'VV_OFFLINE_ENGINES_DIR',
+    OFFLINE_ASSET_DEFAULTS.enginesDir
+  );
+  assertDir(sourceDir, 'offline CDN 引擎目录', FIX_COMMANDS.offlineEngines);
+  const files = [];
+  let bytes = 0;
+  for (const id of OFFLINE_ENGINE_IDS) {
+    const src = path.join(sourceDir, `${id}.mjs`);
+    assertFile(src, `offline CDN 引擎 ${id}.mjs`, FIX_COMMANDS.offlineEngines);
+    const size = fs.statSync(src).size;
+    if (size === 0) {
+      throw missingSourceError(`offline CDN 引擎为空文件（${src}）`, FIX_COMMANDS.offlineEngines);
+    }
+    files.push({ src, destRel: `webview/assets/engines/${id}.mjs`, bytes: size });
+    bytes += size;
+  }
+  const licenseRoot = siblingLicenseDir(sourceDir, 'engines');
+  const licenseFiles = [];
+  for (const id of OFFLINE_ENGINE_IDS) {
+    const planned = planDirectoryFiles(
+      path.join(licenseRoot, id),
+      `licenses/engines/${id}`,
+      `offline 引擎许可目录（${id}）`,
+      FIX_COMMANDS.offlineEngines
+    );
+    licenseFiles.push(...planned.files);
+  }
+  return {
+    engines: { sourceDir, ids: [...OFFLINE_ENGINE_IDS], files, bytes },
+    engineLicenses: licenseFiles
+  };
+}
+
+function planGrammarLicenses({ repoRoot, languages }) {
+  const root = path.join(repoRoot, ASSET_SOURCES.grammarLicenses);
+  const indexPath = path.join(root, 'index.json');
+  assertFile(indexPath, 'grammar 许可索引 index.json', FIX_COMMANDS.grammarLicenses);
+  let index;
+  try {
+    index = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+  } catch (err) {
+    throw new Error(
+      `[vscode] grammar 许可索引非法 JSON（${indexPath}）：${err instanceof Error ? err.message : String(err)}`,
+      { cause: err }
+    );
+  }
+  if (!index || !Array.isArray(index.grammars)) {
+    throw new Error(`[vscode] grammar 许可索引结构非法（缺 grammars 数组）：${indexPath}`);
+  }
+  const coreByGrammar = new Map(
+    index.grammars.filter((e) => e && e.class === 'core').map((e) => [e.grammar, e])
+  );
+  const files = [];
+  for (const lang of languages) {
+    if (!coreByGrammar.has(lang)) {
+      throw missingSourceError(
+        `grammar 许可索引缺 core 条目（${lang}）`,
+        FIX_COMMANDS.grammarLicenses
+      );
+    }
+    const planned = planDirectoryFiles(
+      path.join(root, lang),
+      `licenses/grammars/core/${lang}`,
+      `grammar 许可目录（${lang}）`,
+      FIX_COMMANDS.grammarLicenses
+    );
+    files.push(...planned.files);
+  }
+  return files;
+}
+
+/**
+ * host 运行期读取的 dist 元数据（Task 12 契约）：`{variant, cdnBases, versionKey}`。
+ * offline 不发起远程资产请求 → cdnBases 恒为空数组。
+ */
+export function buildRemoteAssetsMeta({ variant, env = process.env } = {}) {
+  const resolved = normalizeVariant(variant ?? env?.VV_VSCODE_VARIANT);
+  const rawVersion = env?.VV_VSCODE_VERSION;
+  const versionKey =
+    typeof rawVersion === 'string' && rawVersion.trim() !== '' ? rawVersion.trim() : 'dev';
+  return {
+    variant: resolved,
+    cdnBases: resolved === 'offline' ? [] : parseCdnBases(env?.VV_VSCODE_CDN_BASES),
+    versionKey
+  };
+}
+
+/**
+ * 资产计划（不写盘；缺失即 fail-fast）。`{variant?, repoRoot?, env?}`：
+ * - online：grammars/queries/foreign/engines 均 null；许可含 JS 闭包 + helix + notices
+ * - offline：core grammars/queries + foreign 合并树 + 7 引擎 + core grammar 许可 +
+ *   foreign/engines 许可
+ */
+export function planAssets(options = {}) {
+  const repoRoot = options.repoRoot ?? REPO_ROOT;
+  const env = options.env ?? process.env;
+  const variant = normalizeVariant(options.variant ?? env?.VV_VSCODE_VARIANT);
+
+  const lockPath = options.lockPath ?? path.join(repoRoot, 'pnpm-lock.yaml');
+  const jsEntries =
+    options.jsLicenseEntries ??
+    collectJsLicenseEntries({ lockPath, repoRoot });
+
+  const helix = HELIX_LICENSE_FILES.map((item) => {
+    const src = path.join(repoRoot, item.srcRel);
+    assertFile(src, `helix 许可文件 ${item.srcRel}`, FIX_COMMANDS.helixLicense);
+    return { src, destRel: item.destRel, bytes: fs.statSync(src).size };
+  });
+  const noticesSrc = path.join(repoRoot, ASSET_SOURCES.notices);
+  assertFile(noticesSrc, 'THIRD_PARTY_NOTICES.md', FIX_COMMANDS.notices);
+  const notices = {
+    src: noticesSrc,
+    destRel: 'THIRD_PARTY_NOTICES.md',
+    bytes: fs.statSync(noticesSrc).size
+  };
+
+  let grammars = null;
+  let queries = null;
+  let foreign = null;
+  let engines = null;
+  let grammarCore = null;
+  let foreignLicenses = null;
+  let engineLicenses = null;
+
+  if (variant === 'offline') {
+    const grammarPlan = planOfflineGrammars({ repoRoot });
+    grammars = {
+      sourceDir: grammarPlan.sourceDir,
+      languages: grammarPlan.languages,
+      manifest: grammarPlan.manifest,
+      files: grammarPlan.files
+    };
+    const queryPlan = planOfflineQueries({
+      repoRoot,
+      coreLanguages: grammarPlan.languages,
+      nonCoreLanguages: grammarPlan.nonCoreLanguages
+    });
+    queries = {
+      sourceDir: queryPlan.sourceDir,
+      languages: queryPlan.languages,
+      dirs: queryPlan.dirs,
+      missing: queryPlan.missing
+    };
+    const foreignPlan = planOfflineForeign({ repoRoot, env });
+    foreign = foreignPlan.foreign;
+    foreignLicenses = foreignPlan.foreignLicenses;
+    const enginePlan = planOfflineEngines({ repoRoot, env });
+    engines = enginePlan.engines;
+    engineLicenses = enginePlan.engineLicenses;
+    grammarCore = planGrammarLicenses({ repoRoot, languages: grammarPlan.languages });
+  }
+
+  return {
+    variant,
+    repoRoot,
+    grammars,
+    queries,
+    foreign,
+    engines,
+    licenses: {
+      js: jsEntries,
+      helix,
+      notices,
+      grammarCore,
+      foreign: foreignLicenses,
+      engines: engineLicenses
+    },
+    remoteAssets: buildRemoteAssetsMeta({ variant, env })
+  };
 }
 
 /**
@@ -273,7 +701,11 @@ function copyFile(src, dest) {
 
 function copyDir(src, dest) {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.cpSync(src, dest, { recursive: true });
+  fs.cpSync(src, dest, { recursive: true, dereference: true });
+}
+
+function copyPlannedFiles(outDir, files) {
+  for (const file of files) copyFile(file.src, path.join(outDir, file.destRel));
 }
 
 /**
@@ -308,26 +740,33 @@ export function collectSvgbobWasm(genDir, webviewDir) {
 }
 
 /**
- * 采集全部资产到 dist/webview（+ dist/media/icon.png）。
+ * 采集全部资产到 dist/webview（+ dist/media/icon.png + dist/licenses + remote-assets.json）。
  * 返回采集摘要（供构建日志与单测断言）。
  */
 export function collectAssets(options = {}) {
   const repoRoot = options.repoRoot ?? REPO_ROOT;
+  const env = options.env ?? process.env;
   const outDir = options.outDir ?? path.join(repoRoot, 'apps/vscode/dist');
   const appDir = path.join(repoRoot, 'apps/vscode');
   const webviewDir = path.join(outDir, 'webview');
 
-  // grammar 集
-  const grammarsDir = path.join(repoRoot, ASSET_SOURCES.grammars);
-  const { languages } = readGrammarManifest(grammarsDir);
-  copyDir(grammarsDir, path.join(webviewDir, 'assets/grammars'));
+  const plan = planAssets({ ...options, repoRoot, env });
+  const variant = plan.variant;
 
-  // queries（仅 manifest 语言集命中项）
-  const queriesDir = path.join(repoRoot, ASSET_SOURCES.queries);
-  const { selected, missing } = selectQueryLanguages(languages, queriesDir);
-  for (const lang of selected) {
-    copyDir(path.join(queriesDir, lang), path.join(webviewDir, 'assets/queries', lang));
+  // 变体专属：grammars / queries / foreign / engines（online 全跳过）
+  if (plan.grammars) {
+    copyPlannedFiles(outDir, plan.grammars.files);
+    const manifestDest = path.join(webviewDir, 'assets/grammars/manifest.json');
+    fs.mkdirSync(path.dirname(manifestDest), { recursive: true });
+    fs.writeFileSync(manifestDest, `${JSON.stringify(plan.grammars.manifest, null, 2)}\n`, 'utf8');
   }
+  if (plan.queries) {
+    for (const dir of plan.queries.dirs) {
+      copyDir(dir.src, path.join(outDir, dir.destRel));
+    }
+  }
+  if (plan.foreign) copyPlannedFiles(outDir, plan.foreign.files);
+  if (plan.engines) copyPlannedFiles(outDir, plan.engines.files);
 
   // runtime wasm
   const runtimeWasm = path.join(repoRoot, ASSET_SOURCES.runtimeWasm);
@@ -349,7 +788,7 @@ export function collectAssets(options = {}) {
   for (const w of pdfWorkers) copyFile(w.src, path.join(webviewDir, w.outRel));
 
   // libarchive worker + wasm（libarchive.js 是 @bhxch/vviewer-render-archive 的依赖，
-  // 非扩展直依赖 → 自该包目录解析）
+  // 非扩展直依赖 → 自该包目录解析；online/offline 同）
   const libarchiveDistDir = path.join(
     resolvePkgDir('libarchive.js', path.join(repoRoot, 'packages/vviewer-render-archive'), 'root'),
     'dist'
@@ -382,23 +821,68 @@ export function collectAssets(options = {}) {
     webviewDir
   );
 
+  // 许可 bundle（两版都落 dist/licenses；先清旧目录防 stale 残留）
+  const licensesDir = path.join(outDir, 'licenses');
+  fs.rmSync(licensesDir, { recursive: true, force: true });
+  const licenseWrite = writeLicenseBundle({ outDir: licensesDir, js: plan.licenses.js });
+  copyPlannedFiles(outDir, plan.licenses.helix);
+  if (plan.licenses.grammarCore) copyPlannedFiles(outDir, plan.licenses.grammarCore);
+  if (plan.licenses.foreign) copyPlannedFiles(outDir, plan.licenses.foreign);
+  if (plan.licenses.engines) copyPlannedFiles(outDir, plan.licenses.engines);
+  copyPlannedFiles(outDir, [plan.licenses.notices]);
+  const licenseBytes = assertLicenseDirSize(licensesDir);
+
+  // host 运行期元数据（Task 12 读取 dist/remote-assets.json）
+  fs.writeFileSync(
+    path.join(outDir, 'remote-assets.json'),
+    `${JSON.stringify(plan.remoteAssets, null, 2)}\n`,
+    'utf8'
+  );
+
   return {
+    variant,
     outDir,
     webviewDir,
-    languages: languages.length,
-    queryLanguages: selected.length,
-    queryMissing: missing,
+    languages: plan.grammars ? plan.grammars.languages.length : 0,
+    queryLanguages: plan.queries ? plan.queries.languages.length : 0,
+    queryMissing: plan.queries ? plan.queries.missing : [],
     pdfWorkers: pdfWorkers.map((w) => ({ id: w.id, outRel: w.outRel, bytes: w.bytes })),
     libarchive,
     fonts: fonts.length,
     themes: Object.keys(trimmed),
-    svgbob
+    svgbob,
+    foreign: plan.foreign
+      ? { files: plan.foreign.files.length, bytes: plan.foreign.bytes }
+      : null,
+    engines: plan.engines
+      ? { ids: plan.engines.ids, files: plan.engines.files.length, bytes: plan.engines.bytes }
+      : null,
+    licenses: {
+      dir: licensesDir,
+      bytes: licenseBytes,
+      js: licenseWrite.js,
+      grammarCore: plan.licenses.grammarCore ? plan.licenses.grammarCore.length : 0,
+      foreign: plan.licenses.foreign ? plan.licenses.foreign.length : 0,
+      engines: plan.licenses.engines ? plan.licenses.engines.length : 0
+    },
+    remoteAssets: plan.remoteAssets
   };
 }
 
-// CLI 直跑形态：node scripts/collect-assets.mjs [outDir]
+// CLI 直跑形态：node scripts/collect-assets.mjs [outDir] [--variant online|offline]
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
-  const outDir = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
-  const summary = collectAssets(outDir ? { outDir } : {});
-  console.log(`[vscode] 资产采集完成：${JSON.stringify(summary)}`);
+  const argv = process.argv.slice(2);
+  const variant = resolveVariant({ env: process.env, argv });
+  let outDir;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--variant') {
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--variant=') || arg.startsWith('-')) continue;
+    outDir = path.resolve(arg);
+  }
+  const summary = collectAssets({ variant, ...(outDir ? { outDir } : {}) });
+  console.log(`[vscode] 资产采集完成（${summary.variant}）：${JSON.stringify(summary)}`);
 }
