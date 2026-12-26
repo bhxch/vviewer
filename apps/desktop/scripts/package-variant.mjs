@@ -9,8 +9,12 @@
 //   3. collect：Tauri 打包后归集安装包，offline 文件名插入 `_offline`。
 //
 // 布局依据（Tauri v2）：
-//   - externalBin sidecar 落在主程序同目录（deb/AppImage /usr/bin；macOS
-//     Contents/MacOS；Windows 安装根 = exe 目录）；
+//   - externalBin 源名（binaries/ 落位）为 vviewer-server-<triple>[.exe]
+//     （bundledName）；Tauri 2.13.1 bundler 的 copy_binaries / NSIS
+//     generate_binaries_data 会剥离 `-<target-triple>`，安装后实际文件名
+//     （installedName）为 vviewer-server[.exe]——sidecar 安装目录/同目录不变式
+//     一律以 installedName 为准（deb/AppImage /usr/bin；macOS Contents/MacOS；
+//     Windows 安装根 = exe 目录）；
 //   - server grammar 加载器只查可执行文件同目录（server/src/grammar_lib.rs
 //     candidate_paths），因此 offline 库必须与 sidecar 同目录：
 //       · Linux: bundle.linux.deb.files / bundle.linux.appimage.files
@@ -93,9 +97,18 @@ export function platformFromTriple(triple) {
   throw new Error(`无法从 target triple 识别桌面平台：${value}`);
 }
 
+/// binaries/ 落位源名（externalBin 约定带 target triple；仅用于 stage 源文件）。
 export function sidecarFileName(triple) {
   const platform = platformFromTriple(triple);
   return `vviewer-server-${triple}${platform === 'windows' ? '.exe' : ''}`;
+}
+
+/// Tauri bundler 安装后的实际 sidecar 文件名：copy_binaries / NSIS
+/// generate_binaries_data 对 externalBin 做 `.replace("-<target>", "")`，
+/// 剥离 target triple → `vviewer-server`（Windows 追加 `.exe`）。
+export function sidecarInstalledName(triple) {
+  const platform = platformFromTriple(triple);
+  return `vviewer-server${platform === 'windows' ? '.exe' : ''}`;
 }
 
 function archTokenFromTriple(triple, platform) {
@@ -249,13 +262,14 @@ export function planVariant(options = {}) {
   }
 
   const bundledName = sidecarFileName(targetTriple);
+  const installedName = sidecarInstalledName(targetTriple);
   const sidecarTarget = path.join(srcTauriDir, 'binaries', bundledName);
   const sidecarPackageDestination =
     platform === 'linux'
-      ? `/usr/bin/${bundledName}`
+      ? `/usr/bin/${installedName}`
       : platform === 'macos'
-        ? `MacOS/${bundledName}`
-        : bundledName;
+        ? `MacOS/${installedName}`
+        : installedName;
 
   let grammarLib;
   let configOverride = { version };
@@ -383,6 +397,7 @@ export function planVariant(options = {}) {
     sidecar: {
       source: sidecarSource,
       bundledName,
+      installedName,
       target: sidecarTarget,
       packageDestination: sidecarPackageDestination
     },

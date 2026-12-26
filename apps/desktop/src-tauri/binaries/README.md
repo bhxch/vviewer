@@ -2,7 +2,7 @@
 
 `tauri.conf.json > bundle > externalBin` 声明了 `binaries/vviewer-server`。
 按 Tauri externalBin 约定，**打包与本地 `tauri dev` 都要求本目录存在带
-target-triple 后缀的同名二进制**：
+target-triple 后缀的同名二进制**（bundledName，仅作为 externalBin 源名）：
 
 ```
 binaries/vviewer-server-<target-triple>
@@ -36,13 +36,14 @@ cp server/target/release/vviewer.exe `
 壳不用 tauri-plugin-shell，直接 `std::process::Command` spawn，按序探测
 （Windows 全形态追加 `.exe`）：
 
-1. `<主程序所在目录>/vviewer-server`——手动布局兜底（bundler 对 externalBin
-   实际保留 triple 命名 + 平台扩展名，即候选②；本裸名 bundler 不产出，仅为
-   手动拷贝形态容错）；
-2. `<主程序所在目录>/vviewer-server-<triple>`——release 打包形态（externalBin
-   落盘保留 triple 命名与平台扩展名，置于主程序同目录，deb/AppImage/NSIS/dmg
-   一致；Windows 为 `vviewer-server-<triple>.exe`）；
-3. `<CARGO_MANIFEST_DIR>/binaries/vviewer-server-<triple>`——dev 形态
+1. `<主程序所在目录>/vviewer-server[.exe]`——**release 实际形态**：Tauri 2.13.1
+   bundler 的 `copy_binaries` / NSIS `generate_binaries_data` 对 externalBin
+   安装名做 `.replace(format!("-{target}"), "")` 剥离 target triple，落盘裸名
+   （deb/AppImage `/usr/bin`、macOS `Contents/MacOS`、Windows 安装根；与
+   grammar 动态库同目录不变式一致）；
+2. `<主程序所在目录>/vviewer-server-<triple>[.exe]`——兼容/手动布局兜底
+   （旧布局或手工复制形态容错）；
+3. `<CARGO_MANIFEST_DIR>/binaries/vviewer-server-<triple>[.exe]`——dev 形态
    （`pnpm tauri dev` / `cargo run`；Windows 带 .exe）。
 
 全部落空 → 原生错误窗（含「重启服务」按钮）。

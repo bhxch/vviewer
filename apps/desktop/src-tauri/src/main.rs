@@ -570,10 +570,12 @@ fn resolve_sidecar() -> Result<PathBuf, String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            // 手动布局兜底（bundler 对 externalBin 实际保留 triple 命名 + 平台
-            // 扩展名——即候选②；本裸名 bundler 不产出，仅为手动拷贝形态容错）
+            // release 实际形态：Tauri 2.13.1 bundler 的 copy_binaries（Unix）/
+            // generate_binaries_data（NSIS）把 externalBin 安装名做
+            // `.replace(format!("-{target}"), "")` 剥离 triple → 裸名
+            // vviewer-server[.exe]，置于主程序同目录（与 grammar 库同目录不变式）
             candidates.push(dir.join(format!("vviewer-server{ext}")));
-            // release：externalBin 打包落盘形态（triple 命名保留，置于主程序同目录）
+            // 兼容/手动布局兜底：保留 triple 命名形态（旧布局或手工复制）
             candidates.push(dir.join(&with_triple));
         }
     }

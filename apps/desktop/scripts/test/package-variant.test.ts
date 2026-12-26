@@ -24,6 +24,7 @@ import {
   planVariant,
   platformFromTriple,
   sidecarFileName,
+  sidecarInstalledName,
   stageVariant,
   validateWebDist
 } from '../package-variant.mjs';
@@ -109,12 +110,17 @@ describe('variant / platform primitives', () => {
     expect(platformFromTriple('aarch64-apple-darwin')).toBe('macos');
     expect(platformFromTriple('x86_64-pc-windows-msvc')).toBe('windows');
     expect(() => platformFromTriple('wasm32-unknown-unknown')).toThrow(/triple|平台/);
+    // bundledName：binaries/ 落位与 externalBin 源名（带 target triple）
     expect(sidecarFileName('x86_64-unknown-linux-gnu')).toBe(
       'vviewer-server-x86_64-unknown-linux-gnu'
     );
     expect(sidecarFileName('x86_64-pc-windows-msvc')).toBe(
       'vviewer-server-x86_64-pc-windows-msvc.exe'
     );
+    // installedName：Tauri bundler 剥离 -<triple> 后的安装名
+    expect(sidecarInstalledName('x86_64-unknown-linux-gnu')).toBe('vviewer-server');
+    expect(sidecarInstalledName('aarch64-apple-darwin')).toBe('vviewer-server');
+    expect(sidecarInstalledName('x86_64-pc-windows-msvc')).toBe('vviewer-server.exe');
   });
 
   it('computes online names without marker and offline names with _offline after version', () => {
@@ -176,6 +182,9 @@ describe('planVariant (dry-run target resource manifest)', () => {
     expect(plan.variant).toBe('online');
     expect(plan.webDist.zipAsset).toBe('vviewer-web-dist.zip');
     expect(plan.grammarLib.included).toBe(false);
+    expect(plan.sidecar.bundledName).toBe('vviewer-server-x86_64-unknown-linux-gnu');
+    expect(plan.sidecar.installedName).toBe('vviewer-server');
+    expect(plan.sidecar.packageDestination).toBe('/usr/bin/vviewer-server');
     expect(plan.targetResources.map((r: { kind: string }) => r.kind)).toEqual([
       'web-dist',
       'sidecar'
@@ -231,9 +240,9 @@ describe('planVariant (dry-run target resource manifest)', () => {
     );
     expect(libResource).toBeTruthy();
     expect(libResource.destination).toBe('/usr/bin/libvviewer-grammars.so');
-    expect(sidecarResource.destination).toBe(
-      '/usr/bin/vviewer-server-x86_64-unknown-linux-gnu'
-    );
+    expect(plan.sidecar.bundledName).toBe('vviewer-server-x86_64-unknown-linux-gnu');
+    expect(plan.sidecar.installedName).toBe('vviewer-server');
+    expect(sidecarResource.destination).toBe('/usr/bin/vviewer-server');
     expect(libResource.sameDirAsSidecar).toBe(true);
     expect(path.posix.dirname(libResource.destination)).toBe(
       path.posix.dirname(sidecarResource.destination)
@@ -270,7 +279,9 @@ describe('planVariant (dry-run target resource manifest)', () => {
       (r: { kind: string }) => r.kind === 'sidecar'
     );
     expect(libResource.destination).toBe('MacOS/libvviewer-grammars.dylib');
-    expect(sidecarResource.destination).toBe('MacOS/vviewer-server-aarch64-apple-darwin');
+    expect(plan.sidecar.bundledName).toBe('vviewer-server-aarch64-apple-darwin');
+    expect(plan.sidecar.installedName).toBe('vviewer-server');
+    expect(sidecarResource.destination).toBe('MacOS/vviewer-server');
     expect(libResource.sameDirAsSidecar).toBe(true);
     expect(plan.tauriConfigOverride.bundle.macOS.files).toEqual({
       'MacOS/libvviewer-grammars.dylib': plan.grammarLib.stagedPath
@@ -292,6 +303,7 @@ describe('planVariant (dry-run target resource manifest)', () => {
     expect(plan.platform).toBe('windows');
     expect(plan.grammarLib.canonicalName).toBe('vviewer-grammars.dll');
     expect(plan.sidecar.bundledName).toBe('vviewer-server-x86_64-pc-windows-msvc.exe');
+    expect(plan.sidecar.installedName).toBe('vviewer-server.exe');
     const libResource = plan.targetResources.find(
       (r: { kind: string }) => r.kind === 'grammar-lib'
     );
@@ -299,7 +311,7 @@ describe('planVariant (dry-run target resource manifest)', () => {
       (r: { kind: string }) => r.kind === 'sidecar'
     );
     expect(libResource.destination).toBe('vviewer-grammars.dll');
-    expect(sidecarResource.destination).toBe('vviewer-server-x86_64-pc-windows-msvc.exe');
+    expect(sidecarResource.destination).toBe('vviewer-server.exe');
     expect(libResource.sameDirAsSidecar).toBe(true);
     const resources = plan.tauriConfigOverride.bundle.resources;
     const keys = Object.keys(resources);

@@ -63,8 +63,8 @@ macOS 出 .dmg / Windows 出 NSIS .exe；跨平台 targets 列表由 bundler 按
   `targetResources`、Tauri 配置覆盖 `tauriConfigOverride`、预期安装包名
   `installerNames`、web dist zip 资产名）；`--out <file>` 落盘计划、
   `--config-out <file>` 落盘配置覆盖。不写 staging 文件。
-- `stage`：按计划落位——sidecar 复制为
-  `src-tauri/binaries/vviewer-server-<triple>[.exe]`（保留可执行位）；
+- `stage`：按计划落位——sidecar 复制为 externalBin 源名
+  `src-tauri/binaries/vviewer-server-<triple>[.exe]`（`bundledName`，保留可执行位）；
   offline 另把动态库归一到规范名复制到 `src-tauri/variant-staging/offline/`
   （已 gitignore）并写出 Tauri `--config` 覆盖 JSON（`--config-out`）；
   online 清理陈旧 offline staging 且拒绝 `--grammar-lib`。
@@ -79,6 +79,11 @@ macOS 出 .dmg / Windows 出 NSIS .exe；跨平台 targets 列表由 bundler 按
 - `--sidecar <built vviewer binary>`；`--web-dist <dir>` 必须等于
   `tauri.conf.json` resources 源路径 `apps/web/build`（脚本校验变体拓扑与
   `licenses/`）
+- 命名区分：`bundledName` = `vviewer-server-<triple>[.exe]`（仅 `binaries/` 落位/
+  externalBin 源名）；`installedName` = `vviewer-server[.exe]`（Tauri 2.13.1
+  bundler `copy_binaries` / NSIS `generate_binaries_data` 剥离 `-<triple>` 后的
+  实际安装名；`plan.sidecar.installedName`、`targetResources.sidecar.destination`
+  与 sidecar 同目录不变式均以安装名为准）
 - offline：`--grammar-lib <path>`（必填，缺失/空文件/扩展名与平台不符 fail-fast；
   Cargo 产物 `libvviewer_grammars.so` / `.dylib` / `vviewer_grammars.dll` 可直传，
   脚本复制为规范名）
@@ -92,7 +97,8 @@ server 加载器只查可执行文件同目录（`server/src/grammar_lib.rs` 候
 Linux `libvviewer-grammars.so`/`libvviewer_grammars.so`/`libvviewer-grammars-linux-x86_64.so`；
 macOS `libvviewer-grammars.dylib`/`libvviewer_grammars.dylib`；Windows
 `vviewer-grammars.dll`/`vviewer_grammars.dll`）。Tauri 的 `externalBin` sidecar
-总在主程序同目录，但 `bundle.resources` 在 Linux/macOS 落资源目录
+安装名剥离 triple 后为 `vviewer-server[.exe]`，总在主程序同目录，但
+`bundle.resources` 在 Linux/macOS 落资源目录
 （`/usr/lib/<name>` / `Contents/Resources`），与 exe 目录不同——因此 offline
 配置覆盖按平台把库直接放进 exe 目录（与 sidecar 同目录）：
 
@@ -158,7 +164,7 @@ VV_DESKTOP_VARIANT=online node apps/desktop/scripts/package-variant.mjs collect 
 
 | 项 | 候选序 |
 | --- | --- |
-| server sidecar | ① `<主程序目录>/vviewer-server`（手动布局兜底；bundler 实际不产出此名，安装名保留 triple+扩展名）② `<主程序目录>/vviewer-server-<triple>`（release 打包形态）③ `src-tauri/binaries/vviewer-server-<triple>`（dev）——Windows 全形态追加 `.exe` |
+| server sidecar | ① `<主程序目录>/vviewer-server[.exe]`（**release 实际形态**：Tauri 2.13.1 bundler `copy_binaries`/NSIS `generate_binaries_data` 剥离 externalBin 名的 `-<triple>` 后落盘裸名）② `<主程序目录>/vviewer-server-<triple>[.exe]`（兼容/手动布局兜底）③ `src-tauri/binaries/vviewer-server-<triple>[.exe]`（dev） |
 | 前端产物 | ① `VV_WEB_DIST` 环境变量 ② `$RESOURCE/web-dist`（offline Windows 覆盖映射落点）③ `$RESOURCE/_up_/_up_/web/build`（默认 resources 打包形态：`../../web/build/` 中 `..` 按官方规则净化为 `_up_`）④ 仓库内 `apps/web/build`（dev） |
 | grammar 动态库 | 由 server sidecar 自行解析：显式 `--grammar-lib`/配置 > `VV_GRAMMAR_LIB` > **可执行文件同目录**规范名候选（offline 桌面安装包由打包脚本放到 sidecar 同目录；online 不打包 → 降级无 Rust 高亮） |
 | 浏览根 | `HOME`（无则 `USERPROFILE`） |
