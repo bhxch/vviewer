@@ -86,10 +86,35 @@ export async function fetchGrammarManifest(url: string): Promise<GrammarTable | 
 }
 
 /**
- * 装配三层候选并合并：same-origin 恒在；server 层（连接时快照，见下）拼
- * `${serverBase}/grammars/`；cdn 层直接用 cdnBase——spec C 拆包多基（Task 3）：
- * `|` 分隔多基逐基展开为独立 cdn 子包层（层名 cdn-p1..pN，单基时层名 'cdn'
- * 不变——既有 e2e 层名锚零回归），first-wins 合并同语义。逐层串行 fetch，
+ * 同源 grammar 层构建期开关（spec §5.3 / Task 15 fix）：vite define 注入
+ * `import.meta.env.VV_GRAMMAR_SAME_ORIGIN`（'1' 启用 / '0' 关闭；online 变体缺省 '0'，
+ * default/offline 缺省 '1'）。未注入（vitest/旧构建）按启用处理保持既有行为；
+ * 0/false/off 视为关闭。
+ */
+export function grammarSameOriginEnabled(switchValue?: string): boolean {
+  const raw =
+    switchValue ??
+    (import.meta as { env?: { VV_GRAMMAR_SAME_ORIGIN?: string } }).env?.VV_GRAMMAR_SAME_ORIGIN;
+  if (raw === undefined) return true;
+  const v = raw.trim().toLowerCase();
+  return !(v === '0' || v === 'false' || v === 'off');
+}
+
+/**
+ * 解析同源 grammar base：开关关闭 → 空串（调用方传空 base，assemble 不列同源候选，
+ * online 构建零同源 manifest fetch 避免每次 404 warn）；开启 → `${baseUrl}grammars/`
+ * （baseUrl 由 $app/paths resolve('/') 给出，base='' → '/'，子路径 → '/<base>/'）。
+ */
+export function resolveSameOriginGrammarBase(baseUrl: string, switchValue?: string): string {
+  return grammarSameOriginEnabled(switchValue) ? `${baseUrl}grammars/` : '';
+}
+
+/**
+ * 装配三层候选并合并：same-origin 仅在 base 非空时列出（online 构建经
+ * VV_GRAMMAR_SAME_ORIGIN 关闭传空串，不发起同源 manifest 请求）；server 层（连接时
+ * 快照，见下）拼 `${serverBase}/grammars/`；cdn 层直接用 cdnBase——spec C 拆包多基
+ * （Task 3）：`|` 分隔多基逐基展开为独立 cdn 子包层（层名 cdn-p1..pN，单基时层名
+ * 'cdn' 不变——既有 e2e 层名锚零回归），first-wins 合并同语义。逐层串行 fetch，
  * 命中的层以层名回报于 layers。
  */
 export async function assembleGrammarLayers(opts: {
@@ -97,9 +122,10 @@ export async function assembleGrammarLayers(opts: {
   serverBase?: string | null;
   cdnBase?: string | string[] | null;
 }): Promise<{ grammars: MergedGrammarTable; layers: string[] }> {
-  const candidates: Array<{ name: string; base: string }> = [
-    { name: 'same-origin', base: opts.sameOriginBase }
-  ];
+  const candidates: Array<{ name: string; base: string }> = [];
+  if (opts.sameOriginBase.trim() !== '') {
+    candidates.push({ name: 'same-origin', base: opts.sameOriginBase });
+  }
   if (opts.serverBase) candidates.push({ name: 'server', base: `${opts.serverBase.replace(/\/+$/, '')}/grammars/` });
   const cdnBases = Array.isArray(opts.cdnBase) ? opts.cdnBase : opts.cdnBase ? [opts.cdnBase] : [];
   cdnBases.forEach((base, i) => {

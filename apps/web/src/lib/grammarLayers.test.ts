@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { GrammarTable } from '@bhxch/vviewer-highlight';
 import {
   assembleGrammarLayers,
   fetchGrammarManifest,
   grammarTableHas,
   grammarWarmUrl,
-  mergeGrammarLayers
+  mergeGrammarLayers,
+  resolveSameOriginGrammarBase
 } from './grammarLayers';
 
 /**
@@ -179,6 +182,79 @@ describe('assembleGrammarLayers（三层编排）', () => {
       'https://cdn.example.com/g/manifest.json'
     ]);
     expect(layers).toEqual([]); // 全部 404 → 无命中层
+  });
+});
+
+describe('同源 grammar 层构建期开关（Task 15 fix：online 关闭避免 404 warn）', () => {
+  it('resolveSameOriginGrammarBase：开关启用/缺省（undefined）保持 base；0/false 关闭返回空串', () => {
+    expect(resolveSameOriginGrammarBase('/', '1')).toBe('/grammars/');
+    expect(resolveSameOriginGrammarBase('/vviewer/', '1')).toBe('/vviewer/grammars/');
+    expect(resolveSameOriginGrammarBase('/vviewer/', undefined)).toBe('/vviewer/grammars/');
+    expect(resolveSameOriginGrammarBase('/', '0')).toBe('');
+    expect(resolveSameOriginGrammarBase('/', 'false')).toBe('');
+    expect(resolveSameOriginGrammarBase('/', ' OFF ')).toBe('');
+  });
+
+  it('assembleGrammarLayers：sameOriginBase 空串/空白不列同源候选（零同源 manifest fetch）', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        return res(404);
+      })
+    );
+    const none = await assembleGrammarLayers({ sameOriginBase: '', serverBase: null, cdnBase: null });
+    expect(none).toEqual({ grammars: {}, layers: [] });
+    expect(urls).toEqual([]);
+
+    const cdnOnly = await assembleGrammarLayers({
+      sameOriginBase: '   ',
+      serverBase: null,
+      cdnBase: 'https://cdn.example.com/g/'
+    });
+    expect(cdnOnly).toEqual({ grammars: {}, layers: [] });
+    expect(urls).toEqual(['https://cdn.example.com/g/manifest.json']);
+  });
+
+  it('online 开关关闭（0）→ 解析 base 为空 → 仅请求 CDN manifest，零同源请求', async () => {
+    const base = resolveSameOriginGrammarBase('/vviewer/', '0');
+    expect(base).toBe('');
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        return url === 'https://cdn.example.com/g/manifest.json'
+          ? res(200, { grammars: table({ rust: { file: 'rust.wasm' } }) })
+          : res(404);
+      })
+    );
+    const { grammars, layers } = await assembleGrammarLayers({
+      sameOriginBase: base,
+      serverBase: null,
+      cdnBase: 'https://cdn.example.com/g/'
+    });
+    expect(urls).toEqual(['https://cdn.example.com/g/manifest.json']);
+    expect(layers).toEqual(['cdn']);
+    expect(grammars.rust?.base).toBe('https://cdn.example.com/g/');
+  });
+
+  it('源码锚：highlightClient 经 resolveSameOriginGrammarBase 传同源 base；vite.config 注入 online=0 开关', () => {
+    const repoRoot = resolve(__dirname, '../../../..');
+    const clientPath = ['apps/web/src/lib/highlightClient.ts', 'src/lib/highlightClient.ts']
+      .map((p) => resolve(process.cwd(), p))
+      .find((p) => existsSync(p));
+    expect(clientPath).toBeTruthy();
+    const clientSrc = readFileSync(clientPath!, 'utf8');
+    expect(clientSrc).toContain('resolveSameOriginGrammarBase');
+    expect(clientSrc).toMatch(/sameOriginBase:\s*resolveSameOriginGrammarBase\(baseUrl\)/);
+    const configPath = [resolve(repoRoot, 'apps/web/vite.config.ts'), 'vite.config.ts']
+      .find((p) => existsSync(p));
+    expect(configPath).toBeTruthy();
+    const configSrc = readFileSync(configPath!, 'utf8');
+    expect(configSrc).toContain("'import.meta.env.VV_GRAMMAR_SAME_ORIGIN'");
+    expect(configSrc).toMatch(/WEB_VARIANT === 'online' \? '0' : '1'/);
   });
 });
 

@@ -14,12 +14,20 @@ import {
 } from '@bhxch/vviewer-render-diagram';
 import { resolveWebOfflineEngines } from './offlineEngines';
 
-function readViewerSource(): string {
-  for (const rel of ['apps/web/src/lib/viewer.ts', '../../apps/web/src/lib/viewer.ts', 'src/lib/viewer.ts']) {
-    const p = resolve(process.cwd(), rel);
+function readSource(rel: string): string {
+  for (const base of ['', '../../', '../']) {
+    const p = resolve(process.cwd(), `${base}${rel}`);
     if (existsSync(p)) return readFileSync(p, 'utf8');
   }
-  throw new Error('apps/web/src/lib/viewer.ts 不可达（源码锚须在 monorepo 内运行）');
+  for (const fallback of [rel.replace(/^apps\/web\//, ''), rel]) {
+    const p = resolve(process.cwd(), fallback);
+    if (existsSync(p)) return readFileSync(p, 'utf8');
+  }
+  throw new Error(`${rel} 不可达（源码锚须在 monorepo 内运行）`);
+}
+
+function readViewerSource(): string {
+  return readSource('apps/web/src/lib/viewer.ts');
 }
 
 describe('resolveWebOfflineEngines（构建期 VV_OFFLINE_ENGINES → OfflineCdnEngines）', () => {
@@ -87,6 +95,26 @@ describe('离线引擎与回退链（bytefield 无本地映射 → 既有 diagra
   it('在线配置（undefined）下 bytefield 不走离线拒绝分支（保持 CDN 既有路径）', () => {
     expect(resolveOfflineEngineUrl('bytefield', resolveWebOfflineEngines(''))).toBeNull();
     expect(resolveWebOfflineEngines('')).toBeUndefined();
+  });
+});
+
+describe('offline 引擎 SW 路由（源码锚，Task 15 fix）', () => {
+  it('vite.config：同源 /engines/<id>.mjs CacheFirst 路由（复用 vv-cdn-engines 族，置于 CDN 通配前）', () => {
+    const src = readSource('apps/web/vite.config.ts');
+    const routeAt = src.indexOf('urlPattern: /\\/engines\\/[^/]+\\.mjs$/');
+    expect(routeAt, '缺同源 /engines/<id>.mjs CacheFirst 路由').toBeGreaterThan(-1);
+    const cdnEnginesAt = src.indexOf('urlPattern: CDN_ENGINES_PATTERN');
+    expect(cdnEnginesAt).toBeGreaterThan(-1);
+    expect(routeAt).toBeLessThan(cdnEnginesAt);
+    // 复用 vv-cdn-engines 缓存族（已入 genSwCleanup 跨版本清理与 check-pwa-build 断言）
+    const routeBlock = src.slice(routeAt, routeAt + 600);
+    expect(routeBlock).toContain("handler: 'CacheFirst'");
+    expect(routeBlock).toContain('cacheName: `vv-cdn-engines-${BUILD_REVISION}`');
+  });
+
+  it('offline 引擎不落入 PWA precache globPatterns（仅 .mjs 且 build 根拷贝，不进 client 预缓存）', () => {
+    const src = readSource('apps/web/vite.config.ts');
+    expect(src).not.toMatch(/globPatterns:[^\n]*mjs/);
   });
 });
 

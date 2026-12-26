@@ -26,6 +26,7 @@ import {
   assembleGrammarLayers,
   grammarTableHas,
   grammarWarmUrl,
+  resolveSameOriginGrammarBase,
   type MergedGrammarTable
 } from './grammarLayers';
 import { resolveGrammarCdnBases } from './cdnProfiles';
@@ -419,7 +420,7 @@ async function create(gen: number): Promise<HighlightClient> {
   }
   const serverBase = loadLastServer()?.baseUrl ?? null;
   const { grammars, layers } = await assembleGrammarLayers({
-    sameOriginBase: `${baseUrl}grammars/`,
+    sameOriginBase: resolveSameOriginGrammarBase(baseUrl),
     serverBase,
     cdnBase: cdnBases && cdnBases.length > 0 ? cdnBases : null
   });

@@ -24,6 +24,7 @@ const GAPS = ['djot', 'gitcommit', 'ink', 'nim', 'wit'];
 
 let root: string;
 let policyPath: string;
+let languagesPath: string;
 
 function write(rel: string, content: string | Buffer = 'x'): string {
   const p = path.isAbsolute(rel) ? rel : path.join(root, rel);
@@ -38,10 +39,24 @@ function makePolicy(): string {
     { grammar: 'bravo', class: 'core', license: 'Apache-2.0' },
     ...GAPS.map((g) => ({ grammar: g, class: 'core', license: 'MIT' })),
     { grammar: 'gpllang', class: 'gpl', license: 'GPL-3.0-only' },
+    { grammar: 'jinja2', class: 'gpl', license: 'GPL-3.0-only' },
     { grammar: 'excllang', class: 'exclude', reason: 'none' }
   ];
   write('policy.json', JSON.stringify({ schemaVersion: 1, policies }, null, 2));
+  write(
+    'languages.json',
+    JSON.stringify({
+      jinja: { grammar: 'jinja2' },
+      nunjucks: { grammar: 'jinja2' },
+      alpha: { grammar: 'alpha' }
+    })
+  );
+  languagesPath = path.join(root, 'languages.json');
   return path.join(root, 'policy.json');
+}
+
+function check(opts: Parameters<typeof checkWebRelease>[0]) {
+  return checkWebRelease({ languagesPath, ...opts });
 }
 
 function seedLicenses(build: string, variant: 'online' | 'offline'): void {
@@ -88,6 +103,7 @@ function makeOffline(overrides: Record<string, string | Buffer> = {}): string {
   write('offline/grammars/bravo.wasm', 'bravo-wasm');
   write('offline/queries/alpha/a.scm', '(a)');
   write('offline/queries/bravo/b.scm', '(b)');
+  write('offline/queries/_typescript/helper.scm', '(helper)');
   write('offline/foreign-assets/vendor/docx/a.js', 'foreign');
   for (const id of GATE_ENGINES) write(`offline/engines/${id}.mjs`, `export default 1;\n`);
   for (const [rel, content] of Object.entries(overrides)) write(`offline/${rel}`, content);
@@ -118,6 +134,7 @@ describe('limits / parseWebReleaseArgs', () => {
       dir: 'apps/web/build',
       policyPath: 'p.json',
       zipPath: null,
+      languagesPath: null,
       help: false
     });
     expect(parseWebReleaseArgs(['--variant=online', '--dir=out', '--zip=web.zip'])).toEqual({
@@ -125,8 +142,12 @@ describe('limits / parseWebReleaseArgs', () => {
       dir: 'out',
       policyPath: null,
       zipPath: 'web.zip',
+      languagesPath: null,
       help: false
     });
+    expect(
+      parseWebReleaseArgs(['--variant', 'online', '--dir', 'out', '--languages', 'langs.json'])
+    ).toMatchObject({ languagesPath: 'langs.json' });
     expect(() => parseWebReleaseArgs(['--variant', 'lite', '--dir', 'out'])).toThrow(/variant/);
     expect(() => parseWebReleaseArgs(['--variant', 'online'])).toThrow(/--dir/);
   });
@@ -135,7 +156,7 @@ describe('limits / parseWebReleaseArgs', () => {
 describe('online 门禁', () => {
   it('正例：无 grammar/queries/foreign/engines，licenses 基础项齐全，测量字节', () => {
     const dir = makeOnline();
-    const result = checkWebRelease({ variant: 'online', dir, policyPath });
+    const result = check({ variant: 'online', dir, policyPath });
     expect(result.ok, result.errors.join('\n')).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.measured.totalBytes).toBeGreaterThan(0);
@@ -154,7 +175,7 @@ describe('online 门禁', () => {
       'engines/excalidraw.mjs'
     ]) {
       const dir = makeOnline({ [rel]: 'x' });
-      const result = checkWebRelease({ variant: 'online', dir, policyPath });
+      const result = check({ variant: 'online', dir, policyPath });
       expect(result.ok, rel).toBe(false);
       expect(result.errors.join('\n'), rel).toMatch(/online/);
       fs.rmSync(path.join(root, 'online'), { recursive: true, force: true });
@@ -163,21 +184,21 @@ describe('online 门禁', () => {
 
   it('反例：任何位置出现 gpl/exclude wasm、缺许可文件、许可目录超限、体积超限均红', () => {
     const gplDir = makeOnline({ '_app/immutable/gpllang.wasm': 'gpl' });
-    let res = checkWebRelease({ variant: 'online', dir: gplDir, policyPath });
+    let res = check({ variant: 'online', dir: gplDir, policyPath });
     expect(res.ok).toBe(false);
     expect(res.errors.join('\n')).toMatch(/gpllang\.wasm/);
     fs.rmSync(path.join(root, 'online'), { recursive: true, force: true });
 
     const missingLicense = makeOnline();
     fs.rmSync(path.join(missingLicense, 'licenses/THIRD_PARTY_NOTICES.md'));
-    res = checkWebRelease({ variant: 'online', dir: missingLicense, policyPath });
+    res = check({ variant: 'online', dir: missingLicense, policyPath });
     expect(res.ok).toBe(false);
     expect(res.errors.join('\n')).toMatch(/THIRD_PARTY_NOTICES/);
     fs.rmSync(path.join(root, 'online'), { recursive: true, force: true });
 
     const bigLicense = makeOnline();
     fs.writeFileSync(path.join(bigLicense, 'licenses/extra.txt'), Buffer.alloc(4096, 0x41));
-    res = checkWebRelease({
+    res = check({
       variant: 'online',
       dir: bigLicense,
       policyPath,
@@ -190,7 +211,7 @@ describe('online 门禁', () => {
     const big = makeOnline();
     // 不可压缩随机字节：deflate 估算仍 > 1024B（全 A 缓冲区会压缩到几十字节，测不到门）
     fs.writeFileSync(path.join(big, '_app/immutable/big.js'), Buffer.from(Array.from({ length: 2048 }, (_, i) => (i * 131 + 17) % 256)));
-    res = checkWebRelease({
+    res = check({
       variant: 'online',
       dir: big,
       policyPath,
@@ -204,7 +225,7 @@ describe('online 门禁', () => {
     const dir = makeOnline();
     const zipPath = path.join(root, 'online.zip');
     fs.writeFileSync(zipPath, Buffer.alloc(2048, 0x7a));
-    const res = checkWebRelease({
+    const res = check({
       variant: 'online',
       dir,
       zipPath,
@@ -221,7 +242,7 @@ describe('online 门禁', () => {
 describe('offline 门禁', () => {
   it('正例：core grammar/manifest/queries/licenses/foreign-assets/engines 齐全', () => {
     const dir = makeOffline();
-    const result = checkWebRelease({ variant: 'offline', dir, policyPath });
+    const result = check({ variant: 'offline', dir, policyPath });
     expect(result.ok, result.errors.join('\n')).toBe(true);
     expect(result.measured.languages).toBe(2);
     expect(result.measured.foreignFiles).toBe(1);
@@ -272,6 +293,22 @@ describe('offline 门禁', () => {
           return dir;
         },
         /queries.*gpllang|gpllang.*queries/
+      ],
+      [
+        'non-core 别名查询目录 nunjucks→jinja2',
+        () => {
+          const dir = makeOffline({ 'queries/nunjucks/n.scm': '(n)' });
+          return dir;
+        },
+        /nunjucks.*jinja2|jinja2.*nunjucks/
+      ],
+      [
+        'non-core 别名查询目录 jinja→jinja2',
+        () => {
+          const dir = makeOffline({ 'queries/jinja/j.scm': '(j)' });
+          return dir;
+        },
+        /jinja.*jinja2|jinja2.*jinja/
       ],
       [
         '缺 foreign-assets',
@@ -330,7 +367,7 @@ describe('offline 门禁', () => {
     for (const [label, build, re] of cases) {
       fs.rmSync(path.join(root, 'offline'), { recursive: true, force: true });
       const dir = build();
-      const result = checkWebRelease({ variant: 'offline', dir, policyPath });
+      const result = check({ variant: 'offline', dir, policyPath });
       expect(result.ok, label).toBe(false);
       expect(result.errors.join('\n'), label).toMatch(re);
     }
@@ -338,14 +375,14 @@ describe('offline 门禁', () => {
 
   it('反例：gpl wasm、许可目录超限、总体积超限', () => {
     let dir = makeOffline({ 'grammars/gpllang.wasm': 'gpl' });
-    let res = checkWebRelease({ variant: 'offline', dir, policyPath });
+    let res = check({ variant: 'offline', dir, policyPath });
     expect(res.ok).toBe(false);
     expect(res.errors.join('\n')).toMatch(/gpllang\.wasm/);
     fs.rmSync(path.join(root, 'offline'), { recursive: true, force: true });
 
     dir = makeOffline();
     fs.writeFileSync(path.join(dir, 'licenses/extra.txt'), Buffer.alloc(4096, 0x41));
-    res = checkWebRelease({
+    res = check({
       variant: 'offline',
       dir,
       policyPath,
@@ -357,7 +394,7 @@ describe('offline 门禁', () => {
 
     dir = makeOffline();
     fs.writeFileSync(path.join(dir, '_app/immutable/big.js'), Buffer.from(Array.from({ length: 2048 }, (_, i) => (i * 131 + 17) % 256)));
-    res = checkWebRelease({
+    res = check({
       variant: 'offline',
       dir,
       policyPath,
@@ -371,7 +408,7 @@ describe('offline 门禁', () => {
 describe('CLI', () => {
   it('正例 exit 0 并打印测得体积；反例 exit 1 并列出错误', () => {
     const okDir = makeOffline();
-    const ok = spawnSync(process.execPath, [SCRIPT, '--variant', 'offline', '--dir', okDir, '--policy', policyPath], {
+    const ok = spawnSync(process.execPath, [SCRIPT, '--variant', 'offline', '--dir', okDir, '--policy', policyPath, '--languages', languagesPath], {
       encoding: 'utf8'
     });
     expect(ok.status, ok.stderr).toBe(0);
@@ -380,7 +417,7 @@ describe('CLI', () => {
 
     fs.rmSync(path.join(okDir, 'engines/bytefield.mjs'), { force: true });
     fs.writeFileSync(path.join(okDir, 'engines/bytefield.mjs'), 'x');
-    const bad = spawnSync(process.execPath, [SCRIPT, '--variant', 'offline', '--dir', okDir, '--policy', policyPath], {
+    const bad = spawnSync(process.execPath, [SCRIPT, '--variant', 'offline', '--dir', okDir, '--policy', policyPath, '--languages', languagesPath], {
       encoding: 'utf8'
     });
     expect(bad.status).toBe(1);

@@ -50,8 +50,9 @@ export const OFFLINE_NO_WASM_CORE_GAPS = Object.freeze([
 ]);
 
 const DEFAULT_POLICY_PATH = path.join(REPO_ROOT, 'tools/grammar-builder/grammar-policy.json');
+const DEFAULT_LANGUAGES_PATH = path.join(REPO_ROOT, 'packages/vviewer-highlight/assets/languages.json');
 const USAGE =
-  '用法：node tools/web-release-gate.mjs --variant <online|offline> --dir <build> [--policy <path>] [--zip <file>]';
+  '用法：node tools/web-release-gate.mjs --variant <online|offline> --dir <build> [--policy <path>] [--languages <path>] [--zip <file>]';
 
 function mib(bytes) {
   return (bytes / 1048576).toFixed(2);
@@ -145,20 +146,21 @@ export function readPolicy(policyPath) {
  * @param {string[]} argv
  */
 export function parseWebReleaseArgs(argv) {
-  const opts = { variant: '', dir: '', policyPath: null, zipPath: null, help: false };
+  const opts = { variant: '', dir: '', policyPath: null, languagesPath: null, zipPath: null, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
       opts.help = true;
       continue;
     }
-    if (arg === '--variant' || arg === '--dir' || arg === '--policy' || arg === '--zip') {
+    if (arg === '--variant' || arg === '--dir' || arg === '--policy' || arg === '--languages' || arg === '--zip') {
       const value = argv[i + 1];
       if (value === undefined) throw new Error(`[web-release-gate] 缺少参数值：${arg}\n${USAGE}`);
       i += 1;
       if (arg === '--variant') opts.variant = value;
       else if (arg === '--dir') opts.dir = value;
       else if (arg === '--zip') opts.zipPath = value;
+      else if (arg === '--languages') opts.languagesPath = value;
       else opts.policyPath = value;
       continue;
     }
@@ -172,6 +174,10 @@ export function parseWebReleaseArgs(argv) {
     }
     if (arg.startsWith('--policy=')) {
       opts.policyPath = arg.slice('--policy='.length);
+      continue;
+    }
+    if (arg.startsWith('--languages=')) {
+      opts.languagesPath = arg.slice('--languages='.length);
       continue;
     }
     if (arg.startsWith('--zip=')) {
@@ -195,6 +201,7 @@ export function parseWebReleaseArgs(argv) {
  *   dir: string,
  *   zipPath?: string | null,
  *   policyPath?: string | null,
+ *   languagesPath?: string | null,
  *   limits?: typeof WEB_RELEASE_LIMITS,
  *   gaps?: readonly string[],
  *   engineIds?: readonly string[]
@@ -205,6 +212,7 @@ export function checkWebRelease({
   dir,
   zipPath = null,
   policyPath = DEFAULT_POLICY_PATH,
+  languagesPath = DEFAULT_LANGUAGES_PATH,
   limits = WEB_RELEASE_LIMITS,
   gaps = OFFLINE_NO_WASM_CORE_GAPS,
   engineIds = OFFLINE_ENGINE_IDS
@@ -312,6 +320,18 @@ export function checkWebRelease({
   } catch (err) {
     errors.push(err?.message ?? String(err));
   }
+  let languagesTable = /** @type {Record<string, { grammar?: string }>} */ ({});
+  try {
+    const parsed = JSON.parse(fs.readFileSync(languagesPath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('期望 JSON 对象（目录名 → { grammar } 映射）');
+    }
+    languagesTable = parsed;
+  } catch (err) {
+    errors.push(
+      `[web-release-gate] languages.json 不可读/非法（${languagesPath}）：${err instanceof Error ? err.message : String(err)}`
+    );
+  }
   if (policy !== null) {
     for (const f of files) {
       const base = path.posix.basename(f.rel);
@@ -321,8 +341,15 @@ export function checkWebRelease({
       }
       if (f.rel.startsWith('queries/')) {
         const seg = f.rel.split('/')[1];
-        if (seg && policy.nonCore.has(seg)) {
-          errors.push(`[web-release-gate] queries/ 不得包含非 core 语言目录：${seg}（${f.rel}）`);
+        if (seg) {
+          const mapped = languagesTable?.[seg]?.grammar;
+          const direct = policy.nonCore.has(seg);
+          const alias = typeof mapped === 'string' && policy.nonCore.has(mapped);
+          if (direct || alias) {
+            errors.push(
+              `[web-release-gate] queries/ 不得包含非 core 语言目录：${seg}${alias ? ` → ${mapped}` : ''}（${f.rel}）`
+            );
+          }
         }
       }
     }
@@ -521,7 +548,8 @@ export function main(argv = process.argv.slice(2)) {
     variant: opts.variant,
     dir,
     zipPath: opts.zipPath ? path.resolve(opts.zipPath) : null,
-    policyPath: opts.policyPath ? path.resolve(opts.policyPath) : DEFAULT_POLICY_PATH
+    policyPath: opts.policyPath ? path.resolve(opts.policyPath) : DEFAULT_POLICY_PATH,
+    languagesPath: opts.languagesPath ? path.resolve(opts.languagesPath) : DEFAULT_LANGUAGES_PATH
   });
   if (result.ok) {
     const m = result.measured;

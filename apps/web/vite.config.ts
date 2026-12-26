@@ -107,6 +107,17 @@ const OFFLINE_ENGINES_BUILD_BASE = (() => {
   if (explicit !== '') return explicit === '0' || explicit === 'false' ? '' : explicit;
   return WEB_VARIANT === 'offline' ? `${kitBase}/engines/` : '';
 })();
+
+// grammar 同源层构建期开关（spec §5.3，Task 15 fix）：online 变体关闭（产物无
+// grammars/queries，避免每次启动同源 manifest 404 warn）；default（未设变体）/offline
+// 保持启用。显式 VV_GRAMMAR_SAME_ORIGIN=0|1 可覆写；'1' 启用 / '0' 关闭。
+const GRAMMAR_SAME_ORIGIN_SWITCH = (() => {
+  const explicit = (process.env.VV_GRAMMAR_SAME_ORIGIN ?? '').trim().toLowerCase();
+  if (explicit !== '') {
+    return explicit === '0' || explicit === 'false' || explicit === 'off' ? '0' : '1';
+  }
+  return WEB_VARIANT === 'online' ? '0' : '1';
+})();
 const FOREIGN_ASSETS_ENV_MIRROR =
   FOREIGN_ASSETS_ENV_BASE !== '' && /^https?:\/\//.test(FOREIGN_ASSETS_ENV_BASE)
     ? FOREIGN_ASSETS_ENV_BASE
@@ -1130,6 +1141,19 @@ export default defineConfig({
               cacheableResponse: { statuses: [200] }
             }
           },
+          {
+            // Task 15 fix：offline 变体同源本地 CDN 引擎（/engines/<id>.mjs，7 个
+            // ~39MiB，单文件多超 workbox 2MiB/总量预算，故不进 precache）。CacheFirst
+            // 复用 vv-cdn-engines 缓存族（同族 LRU 预算），首次使用后离线二次可用；
+            // 置于 vv-cdn-engines jsdelivr 通配前。
+            urlPattern: /\/engines\/[^/]+\.mjs$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: `vv-cdn-engines-${BUILD_REVISION}`,
+              expiration: { maxEntries: 48, purgeOnQuotaError: true },
+              cacheableResponse: { statuses: [200] }
+            }
+          },
           // L9：grammar CDN 档跨域路由展开区（unpkg/cn 逐包 + default 档 env 逐基；
           // CacheFirst、共享 vv-grammars-<REV>）。必须在下方 vv-cdn-engines jsdelivr
           // 通配之前注册（先匹配先赢——release 的 default 档 base 即 jsdelivr 域，
@@ -1186,6 +1210,9 @@ export default defineConfig({
     // Task 15：离线 CDN 引擎本地 base（offline 变体缺省 `${kitBase}/engines/`，
     // 在线/未设空串 = CDN 直链既有行为）。offlineEngines.ts 解析为 7 引擎本地 URL。
     'import.meta.env.VV_OFFLINE_ENGINES': JSON.stringify(OFFLINE_ENGINES_BUILD_BASE),
+    // Task 15 fix（spec §5.3）：grammar 同源层构建期开关——online 变体 '0'（关闭同源
+    // 候选，零同源 manifest fetch）；default/offline '1'（保持既有同源层）。
+    'import.meta.env.VV_GRAMMAR_SAME_ORIGIN': JSON.stringify(GRAMMAR_SAME_ORIGIN_SWITCH),
     // spec C §3.2（Task 3）：settings.cdn.grammars unpkg/cn 档的子包数（grammarProfiles
     // 的 unpkg/cnGrammarsBases 按 p1..pN 展开多基）。缺省 '1' = 单基兼容锚；release
     // 链首发装箱定稿后经 CI env 注入真实包数。

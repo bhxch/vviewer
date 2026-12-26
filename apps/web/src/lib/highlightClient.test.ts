@@ -55,6 +55,7 @@ vi.mock('./grammarLayers', () => ({
         })
       );
     }),
+  resolveSameOriginGrammarBase: (baseUrl: string) => `${baseUrl}grammars/`,
   grammarTableHas: () => true,
   grammarWarmUrl: () => ''
 }));
