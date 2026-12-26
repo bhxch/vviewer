@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CANONICAL_FILE, EXPRESSION_ALIASES } from '../grammar-builder/canonical-license-map.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
@@ -33,32 +34,7 @@ const USAGE = '用法：node tools/offline-assets/fetch-cdn-engines.mjs --out <d
 /** 传递依赖的 LICENSE 候选文件名（顺序探测；均 404 且声明许可可映射时回退 canonical 全文）。 */
 const DEPENDENCY_LICENSE_CANDIDATES = Object.freeze(['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'COPYING']);
 
-/** 声明许可（SPDX/常见简写）→ canonical 标准全文文件名（与 tools/license-bundle 同源先例）。 */
-const CANONICAL_LICENSE_FILE = Object.freeze({
-  '0BSD': '0BSD.txt',
-  'AGPL-3.0-only': 'AGPL-3.0-only.txt',
-  'Apache-2.0': 'Apache-2.0.txt',
-  'Apache-2.0 WITH LLVM-exception': 'Apache-2.0-WITH-LLVM-exception.txt',
-  'Artistic-2.0': 'Artistic-2.0.txt',
-  BSD: 'BSD-2-Clause.txt',
-  'BSD-2-Clause': 'BSD-2-Clause.txt',
-  'BSD-3-Clause': 'BSD-3-Clause.txt',
-  'BSL-1.0': 'BSL-1.0.txt',
-  'CC0-1.0': 'CC0-1.0.txt',
-  'EUPL-1.2': 'EUPL-1.2.txt',
-  'GPL-3.0-only': 'GPL-3.0-only.txt',
-  ISC: 'ISC.txt',
-  'LGPL-2.1-only': 'LGPL-2.1-only.txt',
-  MIT: 'MIT.txt',
-  'MIT-0': 'MIT-0.txt',
-  'MPL-2.0': 'MPL-2.0.txt',
-  'PSF-2.0': 'PSF-2.0.txt',
-  Unlicense: 'Unlicense.txt',
-  'Unicode-3.0': 'Unicode-3.0.txt',
-  'Unicode-DFS-2016': 'Unicode-DFS-2016.txt',
-  WTFPL: 'WTFPL.txt',
-  Zlib: 'Zlib.txt'
-});
+/** canonical 映射单源见 ../grammar-builder/canonical-license-map.mjs（与 gen-licenses/license-bundle 共用） */
 
 /** 7 个允许本地化的 CDN 图表引擎（版本钉死；bytefield/bytefield-svg 为 EPL-2.0 排除）。 */
 export const ENGINE_SPECS = Object.freeze([
@@ -131,6 +107,16 @@ function sha256Hex(value) {
   return createHash('sha256').update(value).digest('hex');
 }
 
+/** 码点序比较（跨 locale 确定性；不用 localeCompare） */
+function compareText(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function canonicalFileFor(license) {
+  const key = EXPRESSION_ALIASES[license] ?? license;
+  return CANONICAL_FILE[key] ?? null;
+}
+
 function defaultFetchText(url) {
   return fetch(url).then(async (res) => {
     if (!res.ok) throw new Error(`下载失败：GET ${url} -> HTTP ${res.status}`);
@@ -167,7 +153,19 @@ function validateSpecs(specs) {
     if (!/@\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?(?:\/|$)/.test(url.slice(JSDELIVR_NPM_PREFIX.length))) {
       throw new Error(`[cdn-engines] 引擎 ${id} URL 未钉死精确版本：${url}`);
     }
-    parsePinnedPackage(licensePkg);
+    if (/%2e%2e|%2f|%5c/i.test(url) || url.split('/').includes('..')) {
+      throw new Error(`[cdn-engines] 引擎 ${id} URL 含路径穿越段：${url}`);
+    }
+    const pinned = parsePinnedPackage(licensePkg);
+    const urlCoord = parseNpmCoordinate(new URL(url).pathname);
+    if (urlCoord === null) {
+      throw new Error(`[cdn-engines] 引擎 ${id} URL 无法解析 npm 包坐标：${url}`);
+    }
+    if (urlCoord.pkg !== pinned.name || urlCoord.version !== pinned.version) {
+      throw new Error(
+        `[cdn-engines] 引擎 ${id} URL 包坐标（${urlCoord.pkg}@${urlCoord.version}）与 licensePkg（${licensePkg}）不一致`
+      );
+    }
     if (licenseId.trim() === '') throw new Error(`[cdn-engines] 引擎 ${id} 缺少 licenseId`);
     const licenseFiles = spec.licenseFiles ?? [];
     if (!Array.isArray(licenseFiles)) {
@@ -181,6 +179,18 @@ function validateSpecs(specs) {
     if (licenseFiles.length === 0 && (typeof spec.canonicalLicense !== 'string' || spec.canonicalLicense.trim() === '')) {
       throw new Error(`[cdn-engines] 引擎 ${id} 无可用许可来源（licenseFiles 与 canonicalLicense 均为空）`);
     }
+    if (spec.canonicalLicense !== undefined) {
+      const canonicalLicense = String(spec.canonicalLicense);
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.txt$/.test(canonicalLicense) || canonicalLicense.includes('..')) {
+        throw new Error(`[cdn-engines] 引擎 ${id} 的 canonicalLicense 非法（须为 canonical-licenses 下 .txt 文件名）：${canonicalLicense}`);
+      }
+      const expected = canonicalFileFor(licenseId.trim());
+      if (expected !== null && expected !== canonicalLicense) {
+        throw new Error(
+          `[cdn-engines] 引擎 ${id} canonicalLicense=${canonicalLicense} 与 licenseId=${licenseId} 映射（${expected}）不一致`
+        );
+      }
+    }
   }
 }
 
@@ -188,6 +198,10 @@ function validateSpecs(specs) {
  * 提取源码中的 ESM 外部导入说明符（静态 import/export-from 与动态 import("...")）。
  * 约束：语句边界锚定 + 子句字符集不含引号/分号/括号，避免把压缩代码里的字符串字面量
  * （如 "imported Memory" / { name: "import" }）误判为导入。
+ * 块注释语义：扫描器**不剥注释**（fail-closed）——注释内行首出现的 `import ... from "..."`
+ * 片段也会被当作潜在外部导入触发依赖图打包/自包含检查，宁可多做一次可分析处理，也不放过
+ * 真实残留；动态 import 支持 `import("...")` 字面量形态，模板字符串等不可静态分析形态由
+ * esbuild 打包后 `assertSelfContained` 兜底拒绝。
  */
 export function findImportSpecifiers(text) {
   const specs = new Set();
@@ -211,9 +225,10 @@ function assertSelfContained(text, id) {
         `${external.slice(0, 5).join(', ')}${external.length > 5 ? ` 等 ${external.length} 个` : ''}`
     );
   }
-  if (text.includes('https://cdn.jsdelivr.net')) {
+  // 覆盖 https:// / http:// / 协议相对 //cdn.jsdelivr.net 直链（离线构建期一律不可达）
+  if (/(?:https?:)?\/\/cdn\.jsdelivr\.net/i.test(text)) {
     throw new Error(
-      `[cdn-engines] 引擎 ${id} 的产物非自包含：残留 https://cdn.jsdelivr.net 直链`
+      `[cdn-engines] 引擎 ${id} 的产物非自包含：残留 cdn.jsdelivr.net 直链`
     );
   }
 }
@@ -284,11 +299,11 @@ function dependencyLicenseCandidates(declaredLicense) {
 }
 
 function readCanonicalLicense(canonicalLicensesDir, declaredLicense, context) {
-  const canonicalFile = CANONICAL_LICENSE_FILE[declaredLicense];
+  const canonicalFile = canonicalFileFor(declaredLicense);
   if (!canonicalFile) {
     throw new Error(
       `[cdn-engines] ${context} 无 LICENSE 文件且声明许可无法映射 canonical：` +
-        `${declaredLicense}（可用：${Object.keys(CANONICAL_LICENSE_FILE).sort().join(', ')}）`
+        `${declaredLicense}（可用：${Object.keys(CANONICAL_FILE).sort().join(', ')}）`
     );
   }
   const canonicalPath = path.join(canonicalLicensesDir, canonicalFile);
@@ -421,9 +436,7 @@ async function bundleJsdelivrGraph({ spec, entryText, fetchText }) {
       version: entry.version,
       urls: [...entry.urls].sort()
     }))
-    .sort((a, b) =>
-      a.pkg === b.pkg ? a.version.localeCompare(b.version) : a.pkg.localeCompare(b.pkg)
-    );
+    .sort((a, b) => compareText(a.pkg, b.pkg) || compareText(a.version, b.version));
   return { text: output, modules };
 }
 
@@ -634,8 +647,8 @@ async function collectModuleLicenses({
     if (isEntry) group.isEntry = true;
   }
 
-  const sortedGroups = [...groups.values()].sort((a, b) =>
-    a.pkg === b.pkg ? a.version.localeCompare(b.version) : a.pkg.localeCompare(b.pkg)
+  const sortedGroups = [...groups.values()].sort(
+    (a, b) => compareText(a.pkg, b.pkg) || compareText(a.version, b.version)
   );
   const entries = [];
   for (const group of sortedGroups) {
@@ -681,7 +694,9 @@ function writeManifestSection(manifestPath, key, section) {
   const manifest = readManifestObject(manifestPath);
   manifest[key] = section;
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const tmpPath = `${manifestPath}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  fs.renameSync(tmpPath, manifestPath);
 }
 
 /**
@@ -710,10 +725,14 @@ export async function fetchCdnEngines({
   const licensesDir = path.join(outRoot, 'licenses', 'engines');
   const manifestPath = path.join(outRoot, 'manifest.json');
 
-  fs.rmSync(enginesDir, { recursive: true, force: true });
-  fs.rmSync(licensesDir, { recursive: true, force: true });
-  fs.mkdirSync(enginesDir, { recursive: true });
-  fs.mkdirSync(licensesDir, { recursive: true });
+  // 原子落盘：全部产物先写 staging 目录，成功后整体替换 engines/ 与 licenses/engines/
+  // 并原子写 manifest；失败只清理 staging，保留上次成功产物与 manifest 分段
+  fs.mkdirSync(outRoot, { recursive: true });
+  const stageRoot = fs.mkdtempSync(path.join(outRoot, '.cdn-engines-stage-'));
+  const stagedEnginesDir = path.join(stageRoot, 'engines');
+  const stagedLicensesDir = path.join(stageRoot, 'licenses-engines');
+  fs.mkdirSync(stagedEnginesDir, { recursive: true });
+  fs.mkdirSync(stagedLicensesDir, { recursive: true });
 
   const entries = [];
   let totalBytes = 0;
@@ -722,10 +741,10 @@ export async function fetchCdnEngines({
       const parsedPkg = parsePinnedPackage(spec.licensePkg);
       const mod = await loadEngineModuleText(spec, fetchText);
       const moduleText = mod.text.endsWith('\n') ? mod.text : `${mod.text}\n`;
-      fs.writeFileSync(path.join(enginesDir, `${spec.id}.mjs`), moduleText);
+      fs.writeFileSync(path.join(stagedEnginesDir, `${spec.id}.mjs`), moduleText);
 
       const license = await fetchEngineLicense(spec, fetchText, canonicalLicensesDir);
-      const licenseDir = path.join(licensesDir, spec.id);
+      const licenseDir = path.join(stagedLicensesDir, spec.id);
       const licenseEntries = writeLicenseDetails(licenseDir, license.files);
       const modules = await collectModuleLicenses({
         id: spec.id,
@@ -764,19 +783,22 @@ export async function fetchCdnEngines({
       engines: entries,
       totals: { engines: entries.length, bytes: totalBytes }
     };
-    writeManifestSection(manifestPath, 'engines', section);
-    return { ...section, manifestPath };
-  } catch (err) {
+    fs.mkdirSync(path.join(outRoot, 'licenses'), { recursive: true });
     fs.rmSync(enginesDir, { recursive: true, force: true });
     fs.rmSync(licensesDir, { recursive: true, force: true });
-    throw err;
+    fs.renameSync(stagedEnginesDir, enginesDir);
+    fs.renameSync(stagedLicensesDir, licensesDir);
+    writeManifestSection(manifestPath, 'engines', section);
+    return { ...section, manifestPath };
+  } finally {
+    fs.rmSync(stageRoot, { recursive: true, force: true });
   }
 }
 
 /**
- * 解析 CLI 参数（纯函数）。
+ * 解析 CLI 参数（纯函数）。--help/-h 返回 ok:true + help:true（CLI 退出码 0）。
  * @param {string[]} argv
- * @returns {{ ok: true, outDir: string } | { ok: false, error: string }}
+ * @returns {{ ok: true, help?: boolean, outDir?: string } | { ok: false, error: string }}
  */
 export function parseEngineCliArgs(argv) {
   let outDir;
@@ -793,7 +815,7 @@ export function parseEngineCliArgs(argv) {
           i += 1;
         }
       } else if (arg === '--help' || arg === '-h') {
-        return fail('帮助');
+        return { ok: true, help: true };
       } else {
         return fail(`未知参数：${arg}`);
       }
@@ -814,6 +836,10 @@ async function main() {
   if (!parsed.ok) {
     console.error(`[offline-assets] ${parsed.error}`);
     process.exit(1);
+  }
+  if (parsed.help) {
+    console.log(USAGE);
+    return;
   }
   try {
     const result = await fetchCdnEngines({ outDir: parsed.outDir });

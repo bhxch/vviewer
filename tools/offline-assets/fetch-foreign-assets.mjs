@@ -47,6 +47,9 @@ export function parsePackageSpec(spec) {
   if (!m) throw new Error(`无效包规格（期望 name@version）：${spec}`);
   const name = m[1];
   const version = m[2];
+  if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
+    throw new Error(`无效钉死版本（须精确 semver，不接受范围/标签）：${spec}`);
+  }
   const shortName = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name;
   const safeName = name.replace(/^@/, '').replace(/\//g, '-');
   return {
@@ -60,6 +63,11 @@ export function parsePackageSpec(spec) {
 
 function sha256Hex(value) {
   return createHash('sha256').update(value).digest('hex');
+}
+
+/** 码点序比较（跨 locale 确定性；不用 localeCompare） */
+function compareText(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /** 归一 tarball 下载结果（跨 realm/测试环境兼容 Buffer/Uint8Array/ArrayBuffer）。 */
@@ -79,9 +87,60 @@ function defaultFetchTarball(url) {
   });
 }
 
-/** 默认解包器：系统 tar（GNU/BSD 均可；npm tarball 内含 pax/长路径，系统 tar 最稳）。 */
-function defaultExtract(tarballPath, destDir) {
-  const res = spawnSync('tar', ['-xzf', tarballPath, '-C', destDir], { encoding: 'utf8' });
+function runTar(args) {
+  const res = spawnSync('tar', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (res.error) {
+    throw new Error(`解包失败（需要系统 tar）：${res.error.message}`);
+  }
+  if (res.status !== 0) {
+    throw new Error(`tar 列表失败（exit ${res.status}）：${(res.stderr ?? '').trim()}`);
+  }
+  return String(res.stdout ?? '');
+}
+
+/**
+ * 解包前 tar 条目安全校验（纯函数）：拒绝绝对路径、`..` 路径段、NUL、符号链接/硬链接
+ * （防 tarball 越出解包目录或替换目标路径）。
+ * @param {string} namesText `tar -tzf` 输出
+ * @param {string} verboseText `tar -tvzf` 输出
+ */
+export function assertSafeTarListing(namesText, verboseText) {
+  for (const raw of String(namesText).split('\n')) {
+    const name = raw.trim();
+    if (name === '') continue;
+    if (name.includes('\0')) throw new Error(`tar 条目名含 NUL：${JSON.stringify(name)}`);
+    const normalized = name.replace(/\\/g, '/');
+    if (normalized.startsWith('/') || /^[A-Za-z]:\//.test(normalized)) {
+      throw new Error(`tar 含绝对路径条目（拒绝解包）：${name}`);
+    }
+    if (normalized.split('/').includes('..')) {
+      throw new Error(`tar 含路径穿越条目（拒绝解包）：${name}`);
+    }
+  }
+  for (const raw of String(verboseText).split('\n')) {
+    const line = raw.trim();
+    if (line === '') continue;
+    // 首字符为类型：l = 符号链接，h = 硬链接
+    if (/^[lh]/.test(line)) {
+      throw new Error(`tar 含符号链接/硬链接条目（拒绝解包）：${line}`);
+    }
+  }
+}
+
+/**
+ * 默认解包器：系统 tar（GNU/BSD 均可；npm tarball 内含 pax/长路径，系统 tar 最稳）。
+ * 安全口径：先 `-tzf`/`-tvzf` 校验条目（无绝对路径/`..`/链接），再用 `--no-same-owner`
+ * `--no-same-permissions` 解包（不恢复 tarball 属主/权限位，降低不可信输入风险）。
+ */
+export function defaultExtract(tarballPath, destDir) {
+  const namesText = runTar(['-tzf', tarballPath]);
+  const verboseText = runTar(['-tvzf', tarballPath]);
+  assertSafeTarListing(namesText, verboseText);
+  const res = spawnSync(
+    'tar',
+    ['-xzf', tarballPath, '-C', destDir, '--no-same-owner', '--no-same-permissions'],
+    { encoding: 'utf8' }
+  );
   if (res.error) {
     throw new Error(`解包失败（需要系统 tar）：${res.error.message}`);
   }
@@ -104,14 +163,16 @@ function writeManifestSection(manifestPath, key, section) {
   const manifest = readManifestObject(manifestPath);
   manifest[key] = section;
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const tmpPath = `${manifestPath}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  fs.renameSync(tmpPath, manifestPath);
 }
 
 /** 递归列出目录内普通文件（相对路径，`/` 分隔，字典序）。 */
 function listFilesSorted(rootDir) {
   const out = [];
   const walk = (dir, relParts) => {
-    const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => compareText(a.name, b.name));
     for (const entry of entries) {
       const rel = [...relParts, entry.name];
       const abs = path.join(dir, entry.name);
@@ -159,6 +220,10 @@ export async function fetchForeignAssets({
   const foreignAssetsDir = path.join(outRoot, 'foreign-assets');
   const licensesDir = path.join(outRoot, 'licenses', 'foreign');
   const manifestPath = path.join(outRoot, 'manifest.json');
+  const priorManifest = readManifestObject(manifestPath);
+  const priorPackages = Array.isArray(priorManifest?.foreign?.packages)
+    ? priorManifest.foreign.packages
+    : [];
 
   let workRoot;
   let tempWork = false;
@@ -170,11 +235,14 @@ export async function fetchForeignAssets({
     tempWork = true;
   }
 
-  // 幂等重跑：清理本工具拥有的输出目录（不触碰 manifest 中其他工具分段）。
-  fs.rmSync(foreignAssetsDir, { recursive: true, force: true });
-  fs.rmSync(licensesDir, { recursive: true, force: true });
-  fs.mkdirSync(foreignAssetsDir, { recursive: true });
-  fs.mkdirSync(licensesDir, { recursive: true });
+  // 原子落盘：全部产物先写 staging 目录，成功后整体替换 foreign-assets/ 与 licenses/foreign/
+  // 并原子写 manifest；失败只清 staging（保留上次成功产物与 manifest 分段）。
+  fs.mkdirSync(outRoot, { recursive: true });
+  const stageRoot = fs.mkdtempSync(path.join(outRoot, '.foreign-assets-stage-'));
+  const stagedAssetsDir = path.join(stageRoot, 'foreign-assets');
+  const stagedLicensesDir = path.join(stageRoot, 'licenses-foreign');
+  fs.mkdirSync(stagedAssetsDir, { recursive: true });
+  fs.mkdirSync(stagedLicensesDir, { recursive: true });
 
   const packages = [];
   const mergedFiles = new Map(); // mergedRel -> { spec, sha256 }
@@ -185,14 +253,34 @@ export async function fetchForeignAssets({
     for (const spec of parsedSpecs) {
       const versioned = `${spec.safeName}-${spec.version}`;
       const tarballPath = path.join(workRoot, `${versioned}.tgz`);
-      if (!fs.existsSync(tarballPath)) {
+      let tarballBuf = null;
+      if (fs.existsSync(tarballPath)) {
+        tarballBuf = fs.readFileSync(tarballPath);
+        const cachedSha = sha256Hex(tarballBuf);
+        const prior = priorPackages.find(
+          (p) => p && p.spec === `${spec.name}@${spec.version}`
+        );
+        const gzipMagicOk = tarballBuf.length >= 2 && tarballBuf[0] === 0x1f && tarballBuf[1] === 0x8b;
+        // 缓存校验：已记录同 spec 的 tarballSha256 时必须一致；gzip 魔数损坏则重下
+        if (
+          !gzipMagicOk ||
+          (prior &&
+            typeof prior.tarballSha256 === 'string' &&
+            prior.tarballSha256 !== '' &&
+            prior.tarballSha256 !== cachedSha)
+        ) {
+          fs.rmSync(tarballPath, { force: true });
+          tarballBuf = null;
+        }
+      }
+      if (tarballBuf === null) {
         const fetched = tarballBytesOrNull(await fetchTarball(spec.tarballUrl));
         if (fetched === null || fetched.byteLength === 0) {
           throw new Error(`tarball 下载结果为空或类型非法：${spec.name}@${spec.version}`);
         }
         fs.writeFileSync(tarballPath, fetched);
+        tarballBuf = fs.readFileSync(tarballPath);
       }
-      const tarballBuf = fs.readFileSync(tarballPath);
       const tarballSha256 = sha256Hex(tarballBuf);
 
       const extractDir = path.join(workRoot, 'extract', versioned);
@@ -212,7 +300,7 @@ export async function fetchForeignAssets({
         .readdirSync(viewerDir, { withFileTypes: true })
         .filter((entry) => entry.isDirectory())
         .map((entry) => entry.name)
-        .sort();
+        .sort(compareText);
       if (viewerDirs.length === 0) {
         throw new Error(`[foreign-assets] ${spec.name}@${spec.version} 的 viewer/ 下没有资产子目录`);
       }
@@ -221,13 +309,13 @@ export async function fetchForeignAssets({
         .readdirSync(packageDir, { withFileTypes: true })
         .filter((entry) => entry.isFile())
         .map((entry) => entry.name);
-      const licenseFiles = rootEntries.filter((name) => LICENSE_FILE_RE.test(name)).sort();
+      const licenseFiles = rootEntries.filter((name) => LICENSE_FILE_RE.test(name)).sort(compareText);
       if (licenseFiles.length === 0) {
         throw new Error(
           `[foreign-assets] ${spec.name}@${spec.version} 缺少 LICENSE/NOTICE/COPYING 文件`
         );
       }
-      const licenseDir = path.join(licensesDir, spec.shortName);
+      const licenseDir = path.join(stagedLicensesDir, spec.shortName);
       fs.mkdirSync(licenseDir, { recursive: true });
       for (const file of licenseFiles) {
         fs.copyFileSync(path.join(packageDir, file), path.join(licenseDir, file));
@@ -246,7 +334,7 @@ export async function fetchForeignAssets({
             );
           }
           const src = path.join(srcRoot, relUnderSubdir);
-          const dest = path.join(foreignAssetsDir, rel);
+          const dest = path.join(stagedAssetsDir, rel);
           const buf = fs.readFileSync(src);
           fs.mkdirSync(path.dirname(dest), { recursive: true });
           fs.writeFileSync(dest, buf);
@@ -260,7 +348,7 @@ export async function fetchForeignAssets({
       if (packageFiles.length === 0) {
         throw new Error(`[foreign-assets] ${spec.name}@${spec.version} 未发现任何可合并资产文件`);
       }
-      packageFiles.sort((a, b) => a.rel.localeCompare(b.rel));
+      packageFiles.sort((a, b) => compareText(a.rel, b.rel));
       const combined = createHash('sha256');
       for (const file of packageFiles) combined.update(`${file.rel}\0${file.sha256}\n`);
       packages.push({
@@ -285,22 +373,23 @@ export async function fetchForeignAssets({
       packages,
       totals: { packages: packages.length, files: totalFiles, bytes: totalBytes }
     };
-    writeManifestSection(manifestPath, 'foreign', section);
-    return { ...section, manifestPath };
-  } catch (err) {
-    // 失败不留半成品（已写出的资产/许可目录清掉；不改动其他工具分段）。
+    fs.mkdirSync(path.join(outRoot, 'licenses'), { recursive: true });
     fs.rmSync(foreignAssetsDir, { recursive: true, force: true });
     fs.rmSync(licensesDir, { recursive: true, force: true });
-    throw err;
+    fs.renameSync(stagedAssetsDir, foreignAssetsDir);
+    fs.renameSync(stagedLicensesDir, licensesDir);
+    writeManifestSection(manifestPath, 'foreign', section);
+    return { ...section, manifestPath };
   } finally {
+    fs.rmSync(stageRoot, { recursive: true, force: true });
     if (tempWork) fs.rmSync(workRoot, { recursive: true, force: true });
   }
 }
 
 /**
- * 解析 CLI 参数（纯函数，供单测；失败返回 error 文本）。
+ * 解析 CLI 参数（纯函数，供单测；失败返回 error 文本）。--help/-h 返回 ok:true + help:true。
  * @param {string[]} argv
- * @returns {{ ok: true, outDir: string, workDir: string | undefined } | { ok: false, error: string }}
+ * @returns {{ ok: true, help?: boolean, outDir?: string, workDir?: string } | { ok: false, error: string }}
  */
 export function parseForeignCliArgs(argv) {
   let outDir;
@@ -318,7 +407,7 @@ export function parseForeignCliArgs(argv) {
     try {
       if (arg === '--out' || arg.startsWith('--out=')) outDir = readValue('--out');
       else if (arg === '--work-dir' || arg.startsWith('--work-dir=')) workDir = readValue('--work-dir');
-      else if (arg === '--help' || arg === '-h') return fail('帮助');
+      else if (arg === '--help' || arg === '-h') return { ok: true, help: true };
       else return fail(`未知参数：${arg}`);
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err));
@@ -338,6 +427,10 @@ async function main() {
   if (!parsed.ok) {
     console.error(`[offline-assets] ${parsed.error}`);
     process.exit(1);
+  }
+  if (parsed.help) {
+    console.log(USAGE);
+    return;
   }
   try {
     const result = await fetchForeignAssets({ outDir: parsed.outDir, workDir: parsed.workDir });

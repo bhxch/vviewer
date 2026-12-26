@@ -13,7 +13,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FOREIGN_PACKAGE_SPECS, fetchForeignAssets, parseForeignCliArgs } from '../fetch-foreign-assets.mjs';
+import {
+  FOREIGN_PACKAGE_SPECS,
+  assertSafeTarListing,
+  defaultExtract,
+  fetchForeignAssets,
+  parseForeignCliArgs,
+  parsePackageSpec
+} from '../fetch-foreign-assets.mjs';
 import { ENGINE_SPECS, fetchCdnEngines, parseEngineCliArgs } from '../fetch-cdn-engines.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -259,7 +266,7 @@ describe('fetchForeignAssets', () => {
         specs: ['@file-viewer/assets-standard@3.4.2'],
         fetchTarball: async () => tar
       })
-    ).rejects.toThrow(/LICENSE|NOTICE/);
+    ).rejects.toThrow(/缺少 LICENSE\/NOTICE\/COPYING/);
     expect(fs.existsSync(path.join(outDir, 'foreign-assets/vendor/a.txt'))).toBe(false);
     expect(fs.existsSync(path.join(outDir, 'manifest.json'))).toBe(false);
   });
@@ -312,11 +319,11 @@ describe('fetchForeignAssets', () => {
 
   it('CLI 缺 --out / 未知参数以非 0 退出且不触网', () => {
     const missing = spawnSync(process.execPath, [FOREIGN_SCRIPT], { encoding: 'utf8' });
-    expect(missing.status).not.toBe(0);
-    expect(missing.stderr).toContain('--out');
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('缺少 --out');
     const unknown = spawnSync(process.execPath, [FOREIGN_SCRIPT, '--bogus'], { encoding: 'utf8' });
-    expect(unknown.status).not.toBe(0);
-    expect(unknown.stderr).toContain('bogus');
+    expect(unknown.status).toBe(1);
+    expect(unknown.stderr).toContain('未知参数：--bogus');
   });
 });
 
@@ -461,7 +468,7 @@ describe('fetchCdnEngines', () => {
         specs: [spec],
         fetchText
       })
-    ).rejects.toThrow(/LICENSE|demo/);
+    ).rejects.toThrow(/引擎 demo 的 LICENSE\/NOTICE 抓取失败/);
     expect(fs.existsSync(path.join(tmpRoot, 'out/engines/demo.mjs'))).toBe(false);
   });
 
@@ -475,7 +482,7 @@ describe('fetchCdnEngines', () => {
     ]) {
       await expect(
         fetchCdnEngines({ outDir: path.join(tmpRoot, 'out'), specs: [bad], fetchText })
-      ).rejects.toThrow(/bytefield/i);
+      ).rejects.toThrow(/拒绝 bytefield-svg/);
     }
     expect(fetchText).not.toHaveBeenCalled();
   });
@@ -492,10 +499,11 @@ describe('fetchCdnEngines', () => {
       throw new Error(`unexpected ${url}`);
     };
     for (const [entry, pattern] of [
-      ["export { x } from './dep.js';\n", /相对|自包含|external/],
-      ["export * from '../up.js';\n", /相对|自包含|external/],
-      ['export const u = "https://cdn.jsdelivr.net/npm/x@1.0.0/x.js";\n', /cdn\.jsdelivr\.net/],
-      ['import x from "left-pad";\nexport default x;\n', /左|bare|自包含|external/]
+      ["export { x } from './dep.js';\n", /不可本地化的外部依赖.*\.\/dep\.js/],
+      ["export * from '../up.js';\n", /不可本地化的外部依赖.*\.\.\/up\.js/],
+      ['export const u = "https://cdn.jsdelivr.net/npm/x@1.0.0/x.js";\n', /残留 cdn\.jsdelivr\.net 直链/],
+      ['export const u = "http://cdn.jsdelivr.net/npm/x@1.0.0/x.js";\n', /残留 cdn\.jsdelivr\.net 直链/],
+      ['import x from "left-pad";\nexport default x;\n', /不可本地化的外部依赖 left-pad/]
     ] as const) {
       await expect(
         fetchCdnEngines({
@@ -754,14 +762,193 @@ describe('fetchCdnEngines', () => {
     expect(parseEngineCliArgs(['--out'])).toMatchObject({ ok: false });
     expect(parseEngineCliArgs(['--out', 'x', '--bogus'])).toMatchObject({ ok: false });
     expect(parseEngineCliArgs(['--out=x'])).toEqual({ ok: true, outDir: 'x' });
+    expect(parseEngineCliArgs(['--help'])).toEqual({ ok: true, help: true });
 
     const missing = spawnSync(process.execPath, [ENGINES_SCRIPT], { encoding: 'utf8' });
-    expect(missing.status).not.toBe(0);
-    expect(missing.stderr).toContain('--out');
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('缺少 --out');
     const bogus = spawnSync(process.execPath, [ENGINES_SCRIPT, '--out', 'x', '--bogus'], {
       encoding: 'utf8'
     });
-    expect(bogus.status).not.toBe(0);
-    expect(bogus.stderr).toContain('bogus');
+    expect(bogus.status).toBe(1);
+    expect(bogus.stderr).toContain('未知参数：--bogus');
+  });
+});
+
+
+describe('Task 14 minor 收口：版本钉死/tar 安全/原子落盘/缓存校验/自包含扫描/help', () => {
+  it('parsePackageSpec 要求精确 semver（拒绝 latest/范围）', () => {
+    expect(parsePackageSpec('@file-viewer/assets-standard@3.4.2').version).toBe('3.4.2');
+    expect(() => parsePackageSpec('@file-viewer/assets-standard@latest')).toThrow(/精确 semver/);
+    expect(() => parsePackageSpec('@file-viewer/assets-standard@^3.4.2')).toThrow(/精确 semver/);
+  });
+
+  it('tar 条目安全校验：拒绝绝对路径、.. 穿越与符号/硬链接；defaultExtract 正常解包 fixture', () => {
+    expect(() => assertSafeTarListing('/etc/passwd\n', '')).toThrow(/绝对路径/);
+    expect(() => assertSafeTarListing('package/../../evil.txt\n', '')).toThrow(/路径穿越/);
+    expect(() => assertSafeTarListing('package/a\n', 'lrwxrwxrwx x -> /etc/passwd\n')).toThrow(/符号链接/);
+    expect(() => assertSafeTarListing('package/a\n', 'hrw-r--r-- x link to y\n')).toThrow(/硬链接/);
+    const ok = makeTarGz({ 'package/LICENSE': 'license\n', 'package/viewer/vendor/a.txt': 'A' });
+    const tarPath = path.join(tmpRoot, 'ok.tgz');
+    fs.writeFileSync(tarPath, ok);
+    const dest = path.join(tmpRoot, 'extract-ok');
+    fs.mkdirSync(dest, { recursive: true });
+    defaultExtract(tarPath, dest);
+    expect(fs.readFileSync(path.join(dest, 'package/viewer/vendor/a.txt'), 'utf8')).toBe('A');
+
+    const bad = makeTarGz({ '../evil.txt': 'evil' });
+    const badPath = path.join(tmpRoot, 'bad.tgz');
+    fs.writeFileSync(badPath, bad);
+    expect(() => defaultExtract(badPath, path.join(tmpRoot, 'extract-bad'))).toThrow(/路径穿越/);
+  });
+
+  it('foreign 失败路径保留上次成功产物与 manifest 分段（staging 原子替换）', async () => {
+    const outDir = path.join(tmpRoot, 'atomic-foreign');
+    const workDir = path.join(tmpRoot, 'atomic-foreign-work');
+    const specs = ['@file-viewer/assets-standard@3.4.2'];
+    const good = fixturePackageTar({ license: 'good license\n', vendor: { 'a.txt': 'GOOD' } });
+    await fetchForeignAssets({ outDir, workDir, specs, fetchTarball: async () => good });
+    const goodManifest = fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8');
+
+    const bad = fixturePackageTar({ license: null, notice: null, vendor: { 'evil.txt': 'BAD' } });
+    fs.rmSync(path.join(workDir, 'file-viewer-assets-standard-3.4.2.tgz'), { force: true });
+    await expect(
+      fetchForeignAssets({ outDir, workDir, specs, fetchTarball: async () => bad })
+    ).rejects.toThrow(/缺少 LICENSE\/NOTICE\/COPYING/);
+    expect(fs.readFileSync(path.join(outDir, 'foreign-assets/vendor/a.txt'), 'utf8')).toBe('GOOD');
+    expect(fs.existsSync(path.join(outDir, 'foreign-assets/vendor/evil.txt'))).toBe(false);
+    expect(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8')).toBe(goodManifest);
+    expect(fs.readdirSync(outDir).some((n) => n.startsWith('.foreign-assets-stage-'))).toBe(false);
+  });
+
+  it('foreign 缓存校验：manifest 记录的 tarballSha256 与缓存不一致时重下', async () => {
+    const outDir = path.join(tmpRoot, 'cache-hash');
+    const workDir = path.join(tmpRoot, 'cache-hash-work');
+    const specs = ['@file-viewer/assets-standard@3.4.2'];
+    const good = fixturePackageTar({ license: 'l\n', vendor: { 'a.txt': 'A' } });
+    await fetchForeignAssets({ outDir, workDir, specs, fetchTarball: async () => good });
+    const tarPath = path.join(workDir, 'file-viewer-assets-standard-3.4.2.tgz');
+    const tampered = fixturePackageTar({ license: 'l\n', vendor: { 'a.txt': 'TAMPERED' } });
+    fs.writeFileSync(tarPath, tampered);
+    let fetchCalls = 0;
+    await fetchForeignAssets({
+      outDir,
+      workDir,
+      specs,
+      fetchTarball: async () => {
+        fetchCalls += 1;
+        return good;
+      }
+    });
+    expect(fetchCalls).toBe(1);
+    expect(fs.readFileSync(path.join(outDir, 'foreign-assets/vendor/a.txt'), 'utf8')).toBe('A');
+  });
+
+  it('CDN 引擎失败路径保留上次成功产物与 manifest 分段', async () => {
+    const outDir = path.join(tmpRoot, 'atomic-engines');
+    const spec = {
+      id: 'demo',
+      url: 'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm',
+      licensePkg: 'demo@1.2.3',
+      licenseId: 'MIT',
+      licenseFiles: ['LICENSE']
+    };
+    const goodFetch = async (url: string) =>
+      url.endsWith('+esm') ? 'export const ok = 1;\n' : 'license\n';
+    await fetchCdnEngines({ outDir, specs: [spec], fetchText: goodFetch });
+    const goodManifest = fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8');
+    const failingFetch = async (url: string) => {
+      if (url.endsWith('+esm')) return 'export const ok = 1;\n';
+      throw new Error(`404 ${url}`);
+    };
+    await expect(fetchCdnEngines({ outDir, specs: [spec], fetchText: failingFetch })).rejects.toThrow(
+      /LICENSE\/NOTICE 抓取失败/
+    );
+    expect(fs.readFileSync(path.join(outDir, 'engines/demo.mjs'), 'utf8')).toBe('export const ok = 1;\n');
+    expect(fs.readFileSync(path.join(outDir, 'licenses/engines/demo/LICENSE'), 'utf8')).toBe('license\n');
+    expect(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8')).toBe(goodManifest);
+    expect(fs.readdirSync(outDir).some((n) => n.startsWith('.cdn-engines-stage-'))).toBe(false);
+  });
+
+  it('validateSpecs：URL 包坐标与 licensePkg 不一致 / canonicalLicense 路径穿越或映射不一致均拒绝（不触网）', async () => {
+    const fetchText = vi.fn(async () => 'export const x = 1;\n');
+    const base = {
+      id: 'demo',
+      url: 'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm',
+      licensePkg: 'demo@1.2.3',
+      licenseId: 'MIT',
+      licenseFiles: ['LICENSE']
+    };
+    for (const [spec, pattern] of [
+      [{ ...base, licensePkg: 'other@1.2.3' }, /不一致/],
+      [{ ...base, url: 'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm', licensePkg: 'demo@1.2.4' }, /不一致/],
+      [{ ...base, licenseFiles: [], canonicalLicense: '../MIT.txt' }, /canonicalLicense 非法/],
+      [{ ...base, licenseFiles: [], canonicalLicense: 'sub/MIT.txt' }, /canonicalLicense 非法/],
+      [{ ...base, licenseFiles: [], canonicalLicense: 'ISC.txt' }, /映射.*不一致/]
+    ] as const) {
+      await expect(
+        fetchCdnEngines({ outDir: path.join(tmpRoot, `bad-spec-${Math.random().toString(36).slice(2)}`), specs: [spec as never], fetchText })
+      ).rejects.toThrow(pattern);
+    }
+    expect(fetchText).not.toHaveBeenCalled();
+  });
+
+  it('自包含扫描：动态 import("/npm/...") 正常进入依赖图打包；块注释内 import 按 fail-closed 处理', async () => {
+    const spec = {
+      id: 'demo',
+      url: 'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm',
+      licensePkg: 'demo@1.2.3',
+      licenseId: 'MIT',
+      licenseFiles: ['LICENSE']
+    };
+    const sources = new Map<string, string>([
+      [
+        'https://cdn.jsdelivr.net/npm/demo@1.2.3/+esm',
+        'export async function load(){ return import("/npm/dep@1.0.0/+esm"); }\n'
+      ],
+      ['https://cdn.jsdelivr.net/npm/dep@1.0.0/+esm', 'export const d = 7;\n'],
+      ['https://cdn.jsdelivr.net/npm/dep@1.0.0/package.json', '{"name":"dep","version":"1.0.0","license":"MIT"}'],
+      ['https://cdn.jsdelivr.net/npm/dep@1.0.0/LICENSE', 'dep license\n'],
+      ['https://cdn.jsdelivr.net/npm/demo@1.2.3/LICENSE', 'demo license\n']
+    ]);
+    const result = await fetchCdnEngines({
+      outDir: path.join(tmpRoot, 'dynamic-import'),
+      specs: [spec],
+      fetchText: async (url: string) => {
+        const text = sources.get(url);
+        if (text === undefined) throw new Error(`404 ${url}`);
+        return text;
+      }
+    });
+    expect(result.engines[0]?.bundled).toBe(true);
+    expect(result.engines[0]?.moduleCount).toBe(2);
+
+    // 块注释内行首 import 片段：扫描器不剥注释（fail-closed），触发一次无实际依赖的打包
+    const commentOut = await fetchCdnEngines({
+      outDir: path.join(tmpRoot, 'block-comment-import'),
+      specs: [spec],
+      fetchText: async (url: string) => {
+        if (url.endsWith('+esm')) {
+          return '/*\nimport x from "/npm/dep@1.0.0/+esm";\n*/\nexport const ok = 1;\n';
+        }
+        if (url.endsWith('/LICENSE')) return 'license\n';
+        throw new Error(`404 ${url}`);
+      }
+    });
+    expect(commentOut.engines[0]?.bundled).toBe(true);
+    expect(commentOut.engines[0]?.moduleCount).toBe(1);
+  });
+
+  it('--help 打印用法并以退出码 0 结束（两脚本）', () => {
+    for (const [script, needle] of [
+      [FOREIGN_SCRIPT, '--work-dir'],
+      [ENGINES_SCRIPT, 'fetch-cdn-engines.mjs --out']
+    ] as const) {
+      const res = spawnSync(process.execPath, [script, '--help'], { encoding: 'utf8' });
+      expect(res.status, needle).toBe(0);
+      expect(res.stdout).toContain(needle);
+      expect(res.stderr).toBe('');
+    }
+    expect(parseForeignCliArgs(['--help'])).toEqual({ ok: true, help: true });
   });
 });

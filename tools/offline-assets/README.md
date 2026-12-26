@@ -16,11 +16,17 @@ node tools/offline-assets/fetch-foreign-assets.mjs \
 node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
 ```
 
-两个脚本可共用同一 `--out` 目录，互为幂等：各自只清理自己拥有的输出子目录，并
-**合并写入** `<out>/manifest.json` 中的 `foreign` / `engines` 分段（互不覆盖）。
+两个脚本可共用同一 `--out` 目录，互为幂等：各自只替换自己拥有的输出子目录，并
+**合并写入** `<out>/manifest.json` 中的 `foreign` / `engines` 分段（互不覆盖）。写盘采用
+staging + 整体替换（manifest 原子写）：失败只清 staging，保留上次成功产物与 manifest 分段；
+`--help`/`-h` 打印用法并以退出码 0 结束。
 
 - `--work-dir`（仅 foreign）：持久化 tarball 缓存与解包目录；缺省在系统临时目录建
-  临时工作目录，结束后删除。指定 `--work-dir` 时若同名 tarball 已在缓存则跳过下载。
+  临时工作目录，结束后删除。指定 `--work-dir` 时若同名 tarball 已在缓存且校验通过则跳过下载：
+  缓存校验对照既有 `manifest.json` 记录的 `tarballSha256`（不一致或 gzip 魔数损坏即重下）；
+  tarball 解包前经 `tar -tzf`/`-tvzf` 校验拒绝绝对路径、`..` 路径段与符号/硬链接条目，
+  解包带 `--no-same-owner --no-same-permissions`。包规格 `name@version` 必须精确 semver
+  （拒绝范围/标签）。
 - 依赖：Node ≥ 26（内置 fetch）、系统 `tar`（解 npm tarball）、esbuild（workspace
   依赖，位于 `apps/vscode/node_modules/esbuild`；仅当 +esm 入口含 `/npm/` 依赖导入时
   用于打包单文件）。
@@ -63,9 +69,10 @@ node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
   `package/viewer/vendor/`，而 `assets-data`（`viewer/wasm/data/`）与 `assets-typst`
   （`viewer/wasm/typst/`）在 `viewer/wasm/`；@file-viewer/core 的 `defaultPath`
   （`vendor/docx/…`、`wasm/data/…`、`wasm/typst/…`）全部相对 assets base 根解析。
-  因此工具合并 `package/viewer/` 下的**全部子目录**并保留相对布局，跳过 viewer 根
-  的清单/元数据文件（`file-viewer-asset-pack.json`、`flyfish-viewer-assets.json`、
-  `THIRD_PARTY_LICENSES.assets.json` 等，运行时不经 base 拉取且跨包同名）。
+  因此工具只合并 `package/viewer/` 下的**全部子目录**并保留相对布局；`viewer/` 根下的
+  **普通文件一律不参与合并**（无论清单/元数据如 `file-viewer-asset-pack.json`、
+  `flyfish-viewer-assets.json`、`THIRD_PARTY_LICENSES.assets.json`，还是其它文件——运行时
+  不经 base 拉取且跨包可能同名）。
 - 跨包合并路径冲突 fail-fast（不静默覆盖）；缺 `viewer/` 资产子目录或缺根级
   `LICENSE/NOTICE/COPYING`（`/(?:licen[cs]e|copying|notice)/i`）均抛错且不留下半成品。
 - 许可文件只复制包根命中上述正则的文件到 `licenses/foreign/<短包名>/`（保留文件名），
@@ -107,7 +114,9 @@ cdn.jsdelivr.net，离线必挂）。工具流程：
 3. 仅含 `/npm/` 依赖 → 递归抓取 jsdelivr 依赖图，经 esbuild 打成**单文件 ESM**
    （`bundled=true`，`modules` 为模块数）。
 4. 含相对/裸/非 jsdelivr 导入，或打包/落盘后仍残留 import 说明符或
-   `https://cdn.jsdelivr.net` 字面量 → **fail-fast**（不产出不可离线文件）。
+   `https://`/`http://`/协议相对 `//cdn.jsdelivr.net` 字面量 → **fail-fast**（不产出不可离线
+   文件）。扫描器不剥注释（fail-closed：块注释内行首 import 片段也按潜在导入处理），支持
+   动态 `import("...")` 字面量；不可静态分析的形态由 esbuild 打包后自包含断言兜底。
 
 打包产物保留 esbuild 缺省 `legalComments`（bundle 默认 `eof`）：依赖模块内的
 `/*! … */`、`@license` 等版权声明会保留到产物尾部（不再配置 `'none'` 丢弃）。
@@ -137,6 +146,9 @@ bpmn 的 `tiny-svg@%5E4.1.4`）：按传递包 package.json 的 `version` 归一
 
 ### 许可
 
+- 引擎 URL 的 npm 包坐标（`<pkg>@<ver>`）须与 `licensePkg` 完全一致；`canonicalLicense`
+  须为 canonical-licenses 下安全 `.txt` 文件名（拒绝 `/`、`..` 路径穿越）且与 `licenseId`
+  的 canonical 映射一致（映射单源 `tools/grammar-builder/canonical-license-map.mjs`）。
 - 优先按 `licensePkg` 抓取包内声明的 `licenseFiles`（jsdelivr npm 路径）；任一候选
   抓取失败或内容为空即抛错（fail-fast）。
 - `@excalidraw/utils@0.1.5` 与 `@softwaretechnik/dbml-renderer@1.0.31` 的 npm tarball
