@@ -13,6 +13,8 @@
 ```
 apps/desktop/
 ├── package.json            # @tauri-apps/cli devDep（pnpm tauri 入口）
+├── scripts/
+│   └── package-variant.mjs # online/offline 变体打包辅助（plan/stage/collect）
 └── src-tauri/
     ├── tauri.conf.json     # externalBin sidecar / resources web-dist / 产物矩阵
     ├── Cargo.toml          # 独立 workspace（锁文件同目录入库）
@@ -44,12 +46,121 @@ pnpm --filter desktop dev
 macOS 出 .dmg / Windows 出 NSIS .exe；跨平台 targets 列表由 bundler 按宿主
 过滤，未支持目标仅告警跳过）。
 
+## online / offline 变体打包（release-variants Task 16）
+
+桌面端随 GitHub Release 出两套安装包（spec 2026-12-24 §5.2/§5.4/§5.7）：
+
+| 变体 | web dist 源 | sidecar | grammar 动态库 | 安装包命名 |
+| --- | --- | --- | --- | --- |
+| online（默认） | `vviewer-web-dist.zip`（无 grammars/queries/foreign-assets/engines） | slim server 二进制 | **不打包** | 既有名 `VViewer_<ver>_<arch>…`（无 `offline` 标记） |
+| offline | `vviewer-web-dist-offline.zip`（含 `grammars/` `queries/` `foreign-assets/` `engines/` `licenses/`） | 同上 | core grammar 库（规范名，sidecar 同目录） | `VViewer_<ver>_offline_<arch>…`（版本号后插入 `_offline_`） |
+
+### 辅助脚本 `scripts/package-variant.mjs`
+
+环境变量 `VV_DESKTOP_VARIANT=online|offline`（亦可用 `--variant`）；子命令：
+
+- `plan`（或 `--plan`）：dry-run，校验输入并输出 JSON 计划（目标资源清单
+  `targetResources`、Tauri 配置覆盖 `tauriConfigOverride`、预期安装包名
+  `installerNames`、web dist zip 资产名）；`--out <file>` 落盘计划、
+  `--config-out <file>` 落盘配置覆盖。不写 staging 文件。
+- `stage`：按计划落位——sidecar 复制为
+  `src-tauri/binaries/vviewer-server-<triple>[.exe]`（保留可执行位）；
+  offline 另把动态库归一到规范名复制到 `src-tauri/variant-staging/offline/`
+  （已 gitignore）并写出 Tauri `--config` 覆盖 JSON（`--config-out`）；
+  online 清理陈旧 offline staging 且拒绝 `--grammar-lib`。
+- `collect`：归集 Tauri `bundle/` 下 `.deb/.AppImage/.dmg/.exe` 到 `--dist-dir`；
+  offline 统一改名为 `_offline` 标记（二次改名/前缀不符即 fail-fast），online
+  保持原名并拒绝带 `_offline_` 的文件。
+
+常见输入：
+
+- `--target-triple <triple>`（如 `x86_64-unknown-linux-gnu` /
+  `aarch64-apple-darwin` / `x86_64-pc-windows-msvc`）
+- `--sidecar <built vviewer binary>`；`--web-dist <dir>` 必须等于
+  `tauri.conf.json` resources 源路径 `apps/web/build`（脚本校验变体拓扑与
+  `licenses/`）
+- offline：`--grammar-lib <path>`（必填，缺失/空文件/扩展名与平台不符 fail-fast；
+  Cargo 产物 `libvviewer_grammars.so` / `.dylib` / `vviewer_grammars.dll` 可直传，
+  脚本复制为规范名）
+- `--version <ver>`（写入 Tauri 配置覆盖，决定安装包版本名；缺省读
+  `src-tauri/tauri.conf.json`）
+- `--src-tauri <dir>`（默认 `apps/desktop/src-tauri`；测试夹具可用临时目录）
+
+### grammar 库同目录落位（Tauri 布局语义）
+
+server 加载器只查可执行文件同目录（`server/src/grammar_lib.rs` 候选名：
+Linux `libvviewer-grammars.so`/`libvviewer_grammars.so`/`libvviewer-grammars-linux-x86_64.so`；
+macOS `libvviewer-grammars.dylib`/`libvviewer_grammars.dylib`；Windows
+`vviewer-grammars.dll`/`vviewer_grammars.dll`）。Tauri 的 `externalBin` sidecar
+总在主程序同目录，但 `bundle.resources` 在 Linux/macOS 落资源目录
+（`/usr/lib/<name>` / `Contents/Resources`），与 exe 目录不同——因此 offline
+配置覆盖按平台把库直接放进 exe 目录（与 sidecar 同目录）：
+
+| 平台 | sidecar 安装目录 | 库目的路径 | Tauri 机制（`--config` 覆盖） |
+| --- | --- | --- | --- |
+| Linux deb/AppImage | `/usr/bin` | `/usr/bin/libvviewer-grammars.so` | `bundle.linux.deb.files` + `bundle.linux.appimage.files`（键=目的路径，值=staging 绝对源路径） |
+| macOS | `Contents/MacOS` | `MacOS/libvviewer-grammars.dylib`（相对 `Contents`） | `bundle.macOS.files` |
+| Windows | exe 安装根 | `vviewer-grammars.dll`（资源根） | `bundle.resources` 映射（Windows `resource_dir` == exe 目录）；同映射把 web dist 显式落到 `web-dist/` |
+
+- offline sidecar 启动参数保持现状（`serve --port … --emit-ready-line
+  --web-dist <resource> --root …`，不传 `--grammar-lib`/`--compute`）：库在同目录
+  即被 server 自动加载并启用 Rust 高亮（health 宣告 compute-highlight）；
+- online 无库：server 正常启动，日志告警 "grammar library not found"，
+  health 无高亮能力，前端回落 CDN wasm / hljs；
+- Windows offline 的 `web-dist/` resource 由 `main.rs::resolve_web_dist` 首选
+  候选消费（候选序：`VV_WEB_DIST` → `$RESOURCE/web-dist` →
+  `$RESOURCE/_up_/_up_/web/build` → 仓库 `apps/web/build`）。
+
+### release.yml 接线命令（Task 17 引用；本任务不改 release.yml）
+
+```sh
+# matrix.triple 示例：x86_64-unknown-linux-gnu / aarch64-apple-darwin / x86_64-pc-windows-msvc
+# web job 产物：online 为 vviewer-web-dist.zip，offline 为 vviewer-web-dist-offline.zip；
+# 对应变体解包到 apps/web/build 后执行（资源源路径固定）。
+VERSION="${GITHUB_REF_NAME#v}"
+
+# 1) 构建 sidecar（per-target；Windows 产物带 .exe）
+cargo build --release --manifest-path server/Cargo.toml --target "$TRIPLE"
+SIDECAR="server/target/$TRIPLE/release/vviewer"
+[ "$RUNNER_OS" = "Windows" ] && SIDECAR="$SIDECAR.exe"
+
+# 2) offline 额外构建 core grammar 动态库（cdylib）
+#    Linux:  server/target/$TRIPLE/release/libvviewer_grammars.so
+#    macOS:  server/target/$TRIPLE/release/libvviewer_grammars.dylib
+#    Windows: server/target/$TRIPLE/release/vviewer_grammars.dll
+#    （需先生成 server/grammars-core-manifest.json 且有 grammar 源树，见 Task 5）
+cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib --target "$TRIPLE"
+
+# 3) stage：落位 sidecar(+库) 并写 Tauri 配置覆盖（含 version 烙印）
+VV_DESKTOP_VARIANT=online node apps/desktop/scripts/package-variant.mjs stage \
+  --target-triple "$TRIPLE" \
+  --sidecar "$SIDECAR" \
+  --web-dist apps/web/build \
+  --version "$VERSION" \
+  --config-out "$PWD/desktop-tauri-config.json"
+# offline：同一命令改用 VV_DESKTOP_VARIANT=offline 并追加：
+#   --grammar-lib "server/target/$TRIPLE/release/<platform-cdylib-name>"
+
+# 4) Tauri 打包（deb+AppImage / dmg / NSIS 按宿主；配置覆盖已含 version）
+pnpm --filter desktop exec tauri build \
+  --target "$TRIPLE" \
+  --config "$PWD/desktop-tauri-config.json"
+
+# 5) 归集安装包（offline 文件名自动插入 _offline；online 保持原名）
+VV_DESKTOP_VARIANT=online node apps/desktop/scripts/package-variant.mjs collect \
+  --bundle-dir "apps/desktop/src-tauri/target/$TRIPLE/release/bundle" \
+  --dist-dir dist \
+  --version "$VERSION"
+# offline：VV_DESKTOP_VARIANT=offline（同一 collect 命令）
+```
+
 ## 运行期路径解析
 
 | 项 | 候选序 |
 | --- | --- |
 | server sidecar | ① `<主程序目录>/vviewer-server`（手动布局兜底；bundler 实际不产出此名，安装名保留 triple+扩展名）② `<主程序目录>/vviewer-server-<triple>`（release 打包形态）③ `src-tauri/binaries/vviewer-server-<triple>`（dev）——Windows 全形态追加 `.exe` |
-| 前端产物 | ① `VV_WEB_DIST` 环境变量 ② `$RESOURCE/_up_/_up_/web/build`（resources 打包形态：`../../web/build/` 中 `..` 按官方规则净化为 `_up_`）③ 仓库内 `apps/web/build`（dev） |
+| 前端产物 | ① `VV_WEB_DIST` 环境变量 ② `$RESOURCE/web-dist`（offline Windows 覆盖映射落点）③ `$RESOURCE/_up_/_up_/web/build`（默认 resources 打包形态：`../../web/build/` 中 `..` 按官方规则净化为 `_up_`）④ 仓库内 `apps/web/build`（dev） |
+| grammar 动态库 | 由 server sidecar 自行解析：显式 `--grammar-lib`/配置 > `VV_GRAMMAR_LIB` > **可执行文件同目录**规范名候选（offline 桌面安装包由打包脚本放到 sidecar 同目录；online 不打包 → 降级无 Rust 高亮） |
 | 浏览根 | `HOME`（无则 `USERPROFILE`） |
 
 server 额外参数固定：`serve --port <粘性|0> --emit-ready-line`（粘性=上次成功

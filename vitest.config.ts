@@ -19,7 +19,9 @@ export default defineConfig({
       // apps/web 根级用例（构建期 Node 侧模块与其同目录的直测，如 vite.gitInfo.test.ts）
       'apps/web/*.test.ts',
       'apps/vscode/src/**/*.test.ts',
-      'apps/vscode/test/**/*.test.ts'
+      'apps/vscode/test/**/*.test.ts',
+      // 桌面端打包变体辅助脚本（release-variants spec Task 16）
+      'apps/desktop/scripts/test/**/*.test.ts'
     ],
     environment: 'jsdom',
     // fail-fast 双保险（占位文件不入库）：扩展名清单占位由 `pnpm install` 的 postinstall

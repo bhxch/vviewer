@@ -29,6 +29,8 @@ server/target/
 # （tauri-build 每次 build 重新生成 gen/schemas，均不入库）
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/binaries/vviewer-server-*
+# 桌面变体打包 staging（Task 16：offline grammar 库落位源，构建期生成、不进库）
+apps/desktop/src-tauri/variant-staging/
 apps/desktop/src-tauri/gen/
 
 # grammar wasm 资产（构建产物，不入库）：构建器、aliases.json（自有资产）、helix-pin.json

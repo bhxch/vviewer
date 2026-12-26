@@ -601,6 +601,16 @@ fn resolve_sidecar() -> Result<PathBuf, String> {
         })
 }
 
+/// release 形态下 web dist 的 resource 相对路径候选（顺序即优先级）：
+/// ① offline Windows（scope 2026-12-24 release-variants §5.4）：打包脚本的
+///    `bundle.resources` 覆盖映射把离线 web dist 显式落到 `web-dist/`
+///    （Windows `resource_dir` == exe 目录）；② 既有默认 resources 列表
+///    `../../web/build/` → `$RESOURCE/_up_/_up_/web/build`（官方净化规则：
+///    相对路径中的 `..` 落盘为 `_up_`，目录结构保留）。
+fn web_dist_resource_candidates() -> [&'static str; 2] {
+    ["web-dist", "_up_/_up_/web/build"]
+}
+
 /// 前端构建产物路径解析（兼容 dev/release 两形态，候选序即优先级）。
 fn resolve_web_dist(app: &AppHandle) -> Result<PathBuf, String> {
     // 1) 显式覆盖：VV_WEB_DIST（本地手动形态）
@@ -610,14 +620,12 @@ fn resolve_web_dist(app: &AppHandle) -> Result<PathBuf, String> {
             return Ok(p);
         }
     }
-    // 2) release：resources 打包 `../../web/build/` → $RESOURCE/_up_/_up_/web/build
-    //    （官方净化规则：相对路径中的 `..` 落盘为 `_up_`，目录结构保留）
-    let bundled = app
-        .path()
-        .resolve("_up_/_up_/web/build", BaseDirectory::Resource);
-    if let Ok(p) = bundled {
-        if p.is_dir() {
-            return Ok(p);
+    // 2) release：见 [`web_dist_resource_candidates`]
+    for rel in web_dist_resource_candidates() {
+        if let Ok(p) = app.path().resolve(rel, BaseDirectory::Resource) {
+            if p.is_dir() {
+                return Ok(p);
+            }
         }
     }
     // 3) dev / 源码树直跑：编译期锚定仓库内 apps/web/build
@@ -647,6 +655,7 @@ mod tests {
     use super::collect_stderr;
     use super::dialog_plugin;
     use super::kill_server;
+    use super::web_dist_resource_candidates;
     use super::orchestrate_sticky;
     use super::reap_after_restart_window;
     use super::wait_restart_window;
@@ -657,6 +666,24 @@ mod tests {
     use super::WaitFailure;
     use std::collections::VecDeque;
     use tauri_plugin_dialog::DialogExt;
+
+    /// release web-dist 解析候选：offline Windows 显式 `web-dist/` 优先，
+    /// 其次既有 `../../web/build/` 归一化路径（online/Linux/macOS 不变）。
+    #[test]
+    fn web_dist_resource_candidates_prefer_offline_windows_then_legacy() {
+        assert_eq!(web_dist_resource_candidates(), ["web-dist", "_up_/_up_/web/build"]);
+    }
+
+    /// sidecar 启动参数保持现状（spec §5.3/§5.4）：offline 由同目录库自动启用高亮，
+    /// 不新增 `--grammar-lib` / `--compute` 参数（online 无库时 server 自行降级）。
+    #[test]
+    fn sidecar_args_unchanged_keep_no_grammar_lib_or_compute_flags() {
+        const SRC: &str = include_str!("main.rs");
+        assert!(SRC.contains(concat!(".arg(\"--web-", "dist\")")));
+        assert!(SRC.contains(concat!(".arg(\"--ro", "ot\")")));
+        assert!(!SRC.contains(concat!("\"--grammar-", "lib\"")));
+        assert!(!SRC.contains(concat!("\"--com", "pute\"")));
+    }
 
     /// C1 契约锚：dialog 插件经同一 `init::<R>()`（[`dialog_plugin`]）注册后，
     /// `DialogExt` 取态入口（错误窗三条路径的唯一入口）可取 state 不 panic——
