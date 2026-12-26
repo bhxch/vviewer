@@ -32,6 +32,7 @@ const CANONICAL_FILE = {
   'CC0-1.0': 'CC0-1.0.txt',
   Unlicense: 'Unlicense.txt',
   'Artistic-2.0': 'Artistic-2.0.txt',
+  'CDLA-Permissive-2.0': 'CDLA-Permissive-2.0.txt',
   'EUPL-1.2': 'EUPL-1.2.txt',
   'LGPL-2.1-only': 'LGPL-2.1-only.txt',
   'GPL-3.0-only': 'GPL-3.0-only.txt',

@@ -91,6 +91,7 @@ jobs:
           cp -r server/grammar-licenses artifacts/grammar-wasm/grammar-licenses
           cp server/grammars-core-manifest.json artifacts/grammar-wasm/
           cp tools/grammar-builder/languages.toml artifacts/grammar-wasm/
+          cp tools/grammar-builder/build-list.json artifacts/grammar-wasm/
           mkdir -p artifacts/grammar-wasm/sources
           node --input-type=module -e "
             import fs from 'node:fs';

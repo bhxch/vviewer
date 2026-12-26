@@ -119,15 +119,51 @@ jobs:
              tools/grammar-builder/aliases.json \
              stage-gpl-source/SOURCE/tools/grammar-builder/
           cp tools/grammar-builder/shim/cxx-runtime-shim.cc stage-gpl-source/SOURCE/tools/grammar-builder/shim/
+          # §5.5 B 闭合构建输入：helix pin / canonical 许可全文 / languages.toml / build-list.json
+          # （来自 grammar-wasm artifact——与 grammar-job gen-sources 产物同源）
+          cp tools/grammar-builder/helix-pin.json stage-gpl-source/SOURCE/tools/grammar-builder/
+          cp -r tools/grammar-builder/canonical-licenses stage-gpl-source/SOURCE/tools/grammar-builder/canonical-licenses
+          cp "$ART/languages.toml" "$ART/build-list.json" stage-gpl-source/SOURCE/tools/grammar-builder/
           cp packages/vviewer-highlight/assets/MPL-2.0.txt stage-gpl-source/SOURCE/MPL-2.0.txt
           cp packages/vviewer-highlight/assets/LICENSE-README.md stage-gpl-source/SOURCE/LICENSE-README.md
           tar --zstd -cf "vviewer-grammars-gpl-source-${VERSION}.tar.zst" -C stage-gpl-source .
+      - name: 发布硬门（GPL 单包 ≤50MiB / grammar 许可目录 ≤10MiB）
+        run: node tools/release-assets/check-release-gates.mjs --gpl-dir dist-gpl --license-dir dist-core/LICENSES
       - uses: actions/upload-artifact@v7
         with:
           name: grammar-assets
           path: |
             grammar-wasm-core.tar.zst
             vviewer-grammars-gpl-*.tar.zst
+          if-no-files-found: error
+
+  rust-licenses:
+    name: Rust crate 许可全文（cargo metadata + license-bundle）
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      # spec §5.5 C：server workspace（主二进制 + grammar-lib）与 desktop 壳（tauri/wry 等）
+      # 的 cargo metadata 运行时闭包许可全文；license-bundle --rust-only 跳过 JS 采集。
+      - name: 生成 Rust 运行时闭包许可全文（server + desktop 壳）
+        run: |
+          set -euo pipefail
+          mkdir -p rust-license-work
+          cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked > rust-license-work/server-metadata.json
+          cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked > rust-license-work/desktop-metadata.json
+          node tools/license-bundle/license-bundle.mjs --rust-only --out rust-licenses \
+            --rust-metadata rust-license-work/server-metadata.json \
+            --rust-metadata rust-license-work/desktop-metadata.json
+          ls -la rust-licenses/rust | head
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rust-licenses
+          path: rust-licenses
           if-no-files-found: error
 
   web:
@@ -264,6 +300,8 @@ jobs:
         run: node tools/grammar-builder/gen-sources.mjs
       - run: cargo build --release --manifest-path server/Cargo.toml --target x86_64-unknown-linux-gnu
       - run: cp server/target/x86_64-unknown-linux-gnu/release/vviewer vviewer-linux-x86_64
+      - name: 发布硬门（server 主二进制 ≤80MiB）
+        run: node tools/release-assets/check-release-gates.mjs --server-binary vviewer-linux-x86_64
       - uses: actions/upload-artifact@v7
         with:
           name: vviewer-linux-x86_64
@@ -316,6 +354,8 @@ jobs:
           mkdir -p dist-grammar-lib
           cp "server/target/${{ matrix.triple }}/release/${{ matrix.built }}" "dist-grammar-lib/${{ matrix.lib }}"
           ls -la dist-grammar-lib
+      - name: 发布硬门（grammar 动态库 ≤300MiB）
+        run: node tools/release-assets/check-release-gates.mjs --grammar-lib "dist-grammar-lib/${{ matrix.lib }}"
       - uses: actions/upload-artifact@v7
         with:
           name: grammar-lib-${{ matrix.artifact }}
@@ -325,7 +365,7 @@ jobs:
   desktop:
     name: 桌面端打包（${{ matrix.artifact }}-${{ matrix.variant }}）
     runs-on: ${{ matrix.os }}
-    needs: [web, grammar-lib]
+    needs: [web, grammar-lib, rust-licenses]
     permissions:
       contents: read
     strategy:
@@ -391,6 +431,16 @@ jobs:
               unzip -q "$ZIP" -d apps/web/build
               ;;
           esac
+      - name: 下载 rust 许可全文 artifact（cargo metadata + license-bundle）
+        uses: actions/download-artifact@v8
+        with:
+          name: rust-licenses
+          path: rust-licenses
+      - name: 合并 rust 许可全文到 web dist resources 的 licenses/rust
+        shell: bash
+        run: node tools/release-assets/merge-rust-licenses.mjs --rust-dir rust-licenses --target-licenses apps/web/build/licenses
+      - name: 发布硬门（desktop 资源 licenses/ ≤10MiB）
+        run: node tools/release-assets/check-release-gates.mjs --license-dir apps/web/build/licenses
       - name: 下载 grammar 动态库 artifact（offline 同平台）
         if: matrix.variant == 'offline'
         uses: actions/download-artifact@v8
@@ -430,6 +480,9 @@ jobs:
             --bundle-dir "apps/desktop/src-tauri/target/${{ matrix.triple }}/release/bundle" \
             --dist-dir dist \
             --version "$VERSION"
+      - name: 发布硬门（desktop 安装包 online ≤150MiB / offline ≤600MiB 每文件）
+        shell: bash
+        run: node tools/release-assets/check-release-gates.mjs --desktop-dir dist
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.artifact }}-${{ matrix.variant }}
@@ -588,6 +641,14 @@ jobs:
           VV_NPM_PACKAGE_NAME: ${{ vars.NPM_SCOPE }}/vviewer-grammars-gpl
           VV_NPM_OUT: ${{ github.workspace }}/dist-npm-gpl
         run: node tools/grammar-builder/pack-npm.mjs
+      - name: 发布硬门（GPL 单包 ≤50MiB / grammar 包 LICENSES ≤10MiB）
+        run: |
+          set -euo pipefail
+          ARGS=(--gpl-dir dist-npm-gpl --license-dir dist-npm/LICENSES)
+          for i in $(seq 1 "$VV_NPM_PACKAGE_COUNT"); do
+            ARGS+=(--license-dir "dist-npm/p${i}/LICENSES")
+          done
+          node tools/release-assets/check-release-gates.mjs "${ARGS[@]}"
       - name: 包数一致性 fail-fast（workflow N 与实际装箱漂移 → 缺包/漏包发布，publish 前拦截）
         run: |
           ACTUAL=$(find dist-npm -maxdepth 1 -type d -name 'p*' | wc -l)
@@ -711,6 +772,12 @@ jobs:
         run: |
           export VV_NPM_PACKAGE_VERSION="${GITHUB_REF_NAME#v}"
           node tools/pack-packages.mjs
+      - name: 发布硬门（源码包 LICENSES/ ≤10MiB/包）
+        run: |
+          set -euo pipefail
+          for pkg in $(node tools/pack-packages.mjs --list); do
+            node tools/release-assets/check-release-gates.mjs --license-dir "packages/$pkg/dist/LICENSES"
+          done
       - name: 发布门 + npm publish（逐包，OIDC trusted publishing）
         id: gate
         env:
@@ -738,9 +805,11 @@ jobs:
   release:
     name: 聚合发布 GitHub Release
     runs-on: ubuntu-latest
-    # 全部产物 job 入 needs（vsix reusable + grammar-lib + grammar-assets 含在内）；
-    # publish-npm/publish-packages 失败或跳过同样阻断聚合（既有语义）
-    needs: [grammar, grammar-assets, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]
+    # 全部产物 job 入 needs（vsix reusable + grammar-lib + grammar-assets + rust-licenses 含在内）。
+    # !cancelled()：publish-npm / publish-packages 在 vars.NPM_SCOPE 未配置时跳过、vscode online
+    # fail-fast 时，grammar-assets/GPL/offline 资产与 Release 仍须创建（online vsix 条件跳过）。
+    needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]
+    if: ${{ !cancelled() }}
     permissions:
       contents: write
       actions: write
@@ -764,7 +833,11 @@ jobs:
           cp artifacts/grammar-lib-linux-x86_64/libvviewer-grammars.so release-assets/libvviewer-grammars-linux-x86_64.so
           cp artifacts/web-dist-online/vviewer-web-dist.zip release-assets/vviewer-web-dist.zip
           cp artifacts/web-dist-offline/vviewer-web-dist-offline.zip release-assets/vviewer-web-dist-offline.zip
-          cp artifacts/vsix-online/vviewer-vscode.vsix "release-assets/vviewer-vscode-${VERSION}.vsix"
+          if [ -f artifacts/vsix-online/vviewer-vscode.vsix ]; then
+            cp artifacts/vsix-online/vviewer-vscode.vsix "release-assets/vviewer-vscode-${VERSION}.vsix"
+          else
+            echo "::warning::vsix-online 缺失（vars.NPM_SCOPE 未配置或 online vsix 构建失败）——跳过 vviewer-vscode-${VERSION}.vsix（offline/GPL 资产照常发布）"
+          fi
           cp artifacts/vsix-offline/vviewer-vscode-offline.vsix "release-assets/vviewer-vscode-offline-${VERSION}.vsix"
           cp artifacts/grammar-assets/grammar-wasm-core.tar.zst release-assets/grammar-wasm-core.tar.zst
           cp "artifacts/grammar-assets/vviewer-grammars-gpl-${VERSION}.tar.zst" release-assets/
@@ -776,13 +849,26 @@ jobs:
           cp artifacts/grammar-lib-linux-x86_64/libvviewer-grammars.so offline-stage/libvviewer-grammars.so
           unzip -q artifacts/web-dist-offline/vviewer-web-dist-offline.zip -d offline-stage/web-dist
           cp -r offline-stage/web-dist/licenses offline-stage/LICENSES
+          # Rust 许可全文：并入 offline LICENSES/；同时作为独立资产（覆盖 standalone server /
+          # grammar-lib 二进制，不与 GPL wasm 包混放；desktop 安装包已在 desktop job 合并资源）
+          node tools/release-assets/merge-rust-licenses.mjs --rust-dir artifacts/rust-licenses --target-licenses offline-stage/LICENSES
+          mkdir -p rust-licenses-stage
+          cp -r artifacts/rust-licenses/rust rust-licenses-stage/rust
+          cp artifacts/rust-licenses/manifest.json rust-licenses-stage/manifest.json
+          printf '%s\n' \
+            '# vviewer Rust crate licenses' \
+            '' \
+            '覆盖 server 主二进制 / grammar-lib / desktop 壳的 cargo metadata 运行时依赖闭包；' \
+            'LICENSES/rust 全文与 manifest.json（licenseSource/declaredLicense/fallbackReason）。' \
+            > rust-licenses-stage/README.md
+          tar --zstd -cf "release-assets/vviewer-rust-licenses-${VERSION}.tar.zst" -C rust-licenses-stage .
           printf '%s\n' \
             '# vviewer offline server' \
             '' \
             '- `vviewer`：server 主体（slim，无内置 grammar）' \
             '- `libvviewer-grammars.so`：core grammar 动态库（与可执行同目录自动加载）' \
             '- `web-dist/`：offline web 前端（内置 core grammar/queries/foreign 合并树/允许的引擎）' \
-            '- `LICENSES/`：第三方许可全文（JS 运行时、core grammar、helix MPL、foreign/engines）' \
+            '- `LICENSES/`：第三方许可全文（JS 运行时、Rust crate、core grammar、helix MPL、foreign/engines）' \
             > offline-stage/README.md
           tar --zstd -cf release-assets/vviewer-offline-linux-x86_64.tar.zst -C offline-stage .
           # 桌面安装包（online 原名 + offline `_offline_`；4 平台 × 2 变体共 10 个文件）
@@ -797,6 +883,21 @@ jobs:
             cp "$f" release-assets/
           done
           ls -la release-assets
+      - name: 发布硬门（spec §8 体积/许可/资产全量校验；上传前强制点）
+        env:
+          NPM_SCOPE: ${{ vars.NPM_SCOPE }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          ARGS=(--version "$VERSION" --release-dir release-assets --desktop-dir release-assets \
+            --offline-stage offline-stage \
+            --license-dir offline-stage/LICENSES \
+            --license-dir offline-stage/web-dist/licenses \
+            --license-dir artifacts/rust-licenses)
+          if [ -z "${NPM_SCOPE:-}" ]; then
+            ARGS+=(--allow-missing-online-vsix)
+          fi
+          node tools/release-assets/check-release-gates.mjs "${ARGS[@]}"
       - name: 创建/重跑 Release 并上传资产（GPL 源码同 tag 同渠道；--clobber 幂等）
         env:
           GH_TOKEN: ${{ github.token }}
@@ -806,7 +907,8 @@ jobs:
           NOTES="$(printf '%s\n' \
             '## 发布资产说明' \
             '- online 默认资产保持既有名；offline 变体资产以 `-offline` 命名（offline web dist / vsix / 桌面安装包 `_offline`）。' \
-            '- **GPL 可选 grammar 包与对应源码随本 Release 同附**：`vviewer-grammars-gpl-<ver>.tar.zst`（wasm+queries+LICENSES+SOURCE-MANIFEST）与 `vviewer-grammars-gpl-source-<ver>.tar.zst`（完整构建输入与 GPL 源码；GPLv3 §6(d) 同一分发渠道提供源码）。')"
+            '- **GPL 可选 grammar 包与对应源码随本 Release 同附**：`vviewer-grammars-gpl-<ver>.tar.zst`（wasm+queries+LICENSES+SOURCE-MANIFEST）与 `vviewer-grammars-gpl-source-<ver>.tar.zst`（完整构建输入与 GPL 源码；GPLv3 §6(d) 同一分发渠道提供源码）。' \
+            '- Rust crate 许可全文随 `vviewer-rust-licenses-<ver>.tar.zst` 附上（覆盖 server 主二进制 / grammar-lib / desktop 壳）；offline server 包与 desktop 安装包内亦含 `licenses/rust/`。')"
           gh release create "$tag" --title "vviewer ${tag}" --generate-notes --notes "$NOTES" release-assets/* \
             || gh release upload "$tag" release-assets/* --clobber
       - name: 触发 Pages 部署（发布后即时生效）

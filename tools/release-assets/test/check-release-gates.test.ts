@@ -1,0 +1,199 @@
+// check-release-gates.test.ts — 发布产物硬门（spec §8 / Task 17 评审修复）单测。
+//
+// 覆盖：硬门常量为 spec §8 全量口径；资产清单/体积/许可目录/gpl 目录/gpl 单包/桌面安装包
+// 分变体门限；缺失资产与旧资产名；--allow-missing-online-vsix 分支（NPM_SCOPE 未配置时
+// Release 仍创建）；CLI 参数解析。
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  RELEASE_HARD_LIMITS_MIB,
+  RELEASE_HARD_LIMITS_BYTES,
+  checkReleaseGates,
+  parseCheckReleaseGatesArgs
+} from '../check-release-gates.mjs';
+import { planReleaseAssets } from '../plan-release-assets.mjs';
+
+const VERSION = '1.2.3';
+let tmpRoot: string;
+
+function writeFileSize(file: string, bytes: number): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, Buffer.alloc(bytes, 0x41));
+}
+
+function makeReleaseFixture(opts: { omit?: string; omitOnlineVsix?: boolean } = {}): string {
+  const dir = fs.mkdtempSync(path.join(tmpRoot, 'release-'));
+  const plan = planReleaseAssets({ version: VERSION });
+  for (const asset of plan.assets) {
+    if (opts.omit && asset.name === opts.omit) continue;
+    if (opts.omitOnlineVsix && asset.name === `vviewer-vscode-${VERSION}.vsix`) continue;
+    writeFileSize(path.join(dir, asset.name), 16);
+  }
+  return dir;
+}
+
+beforeAll(() => {
+  tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-release-gates-'));
+});
+
+afterAll(() => {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+});
+
+describe('RELEASE_HARD_LIMITS_MIB', () => {
+  it('覆盖 spec §8 全量硬门（含 server/grammar-lib/offline-server/desktop/GPL/license）', () => {
+    expect(RELEASE_HARD_LIMITS_MIB).toEqual({
+      vscodeOnline: 50,
+      vscodeOffline: 500,
+      webOnline: 40,
+      webOffline: 500,
+      serverBinary: 80,
+      grammarLib: 300,
+      offlineServerTar: 600,
+      desktopOnline: 150,
+      desktopOffline: 600,
+      gplPackage: 50,
+      licenseDir: 10
+    });
+    expect(RELEASE_HARD_LIMITS_BYTES.serverBinary).toBe(80 * 1024 * 1024);
+  });
+});
+
+describe('checkReleaseGates', () => {
+  it('合规 fixture 无问题；缺 online vsix 仅在 allowMissingOnlineVsix 时放行', () => {
+    const releaseDir = makeReleaseFixture({ omitOnlineVsix: true });
+    const problems = checkReleaseGates({
+      version: VERSION,
+      releaseDir,
+      desktopDir: releaseDir,
+      allowMissingOnlineVsix: true
+    }).problems;
+    expect(problems).toEqual([]);
+
+    const strict = checkReleaseGates({
+      version: VERSION,
+      releaseDir,
+      desktopDir: releaseDir,
+      allowMissingOnlineVsix: false
+    }).problems;
+    expect(strict.join('\n')).toContain(`vviewer-vscode-${VERSION}.vsix`);
+  });
+
+  it('每个常驻资产缺失 / 旧 grammar-wasm.tar.zst 在场均报问题', () => {
+    const missing = makeReleaseFixture({ omit: 'vviewer-offline-linux-x86_64.tar.zst' });
+    expect(
+      checkReleaseGates({ version: VERSION, releaseDir: missing, desktopDir: missing }).problems.join('\n')
+    ).toContain('vviewer-offline-linux-x86_64.tar.zst');
+
+    const legacy = makeReleaseFixture();
+    writeFileSize(path.join(legacy, 'grammar-wasm.tar.zst'), 4);
+    expect(
+      checkReleaseGates({ version: VERSION, releaseDir: legacy, desktopDir: legacy }).problems.join('\n')
+    ).toContain('grammar-wasm.tar.zst');
+  });
+
+  it('server ≤80MiB / grammar-lib ≤300MiB / offline-server ≤600MiB 硬门', () => {
+    const releaseDir = makeReleaseFixture();
+    const tiny = { serverBinary: 8, grammarLib: 8, offlineServerTar: 8 };
+    const { problems } = checkReleaseGates({
+      version: VERSION,
+      releaseDir,
+      desktopDir: releaseDir,
+      limits: { ...RELEASE_HARD_LIMITS_BYTES, ...tiny }
+    });
+    const text = problems.join('\n');
+    expect(text).toContain('vviewer-linux-x86_64');
+    expect(text).toContain('libvviewer-grammars-linux-x86_64.so');
+    expect(text).toContain('vviewer-offline-linux-x86_64.tar.zst');
+    expect(text).toContain('80MiB');
+  });
+
+  it('desktop online ≤150MiB/个、offline ≤600MiB/个（按文件名 `_offline_` 区分）', () => {
+    const dir = fs.mkdtempSync(path.join(tmpRoot, 'desktop-'));
+    writeFileSize(path.join(dir, `VViewer_${VERSION}_amd64.deb`), 16);
+    writeFileSize(path.join(dir, `VViewer_${VERSION}_offline_amd64.deb`), 16);
+    const tiny = { desktopOnline: 8, desktopOffline: 12 };
+    const { problems } = checkReleaseGates({
+      desktopDir: dir,
+      limits: { ...RELEASE_HARD_LIMITS_BYTES, ...tiny }
+    });
+    const text = problems.join('\n');
+    expect(text).toContain(`VViewer_${VERSION}_amd64.deb`);
+    expect(text).toContain(`VViewer_${VERSION}_offline_amd64.deb`);
+    expect(text).toContain('150MiB');
+    expect(text).toContain('600MiB');
+  });
+
+  it('licenses 目录 ≤10MiB（含缺失/空目录 fail-fast）与 gpl 目录 ≤50MiB + LICENSES ≤10MiB', () => {
+    const dir = fs.mkdtempSync(path.join(tmpRoot, 'lic-'));
+    const lic = path.join(dir, 'licenses');
+    writeFileSize(path.join(lic, 'js/a/LICENSE'), 16);
+    expect(
+      checkReleaseGates({ licenseDirs: [lic], limits: { ...RELEASE_HARD_LIMITS_BYTES, licenseDir: 8 } })
+        .problems.join('\n')
+    ).toContain('10MiB');
+    expect(
+      checkReleaseGates({ licenseDirs: [path.join(dir, 'missing')] }).problems.join('\n')
+    ).toContain('licenses');
+    fs.mkdirSync(path.join(dir, 'empty'), { recursive: true });
+    expect(
+      checkReleaseGates({ licenseDirs: [path.join(dir, 'empty')] }).problems.join('\n')
+    ).toContain('空');
+
+    const gpl = path.join(dir, 'gpl');
+    writeFileSize(path.join(gpl, 'grammars/jq.wasm'), 16);
+    writeFileSize(path.join(gpl, 'LICENSES/jq/LICENSE'), 16);
+    expect(checkReleaseGates({ gplDir: gpl }).problems).toEqual([]);
+    expect(
+      checkReleaseGates({ gplDir: gpl, limits: { ...RELEASE_HARD_LIMITS_BYTES, gplPackage: 8 } }).problems.join('\n')
+    ).toContain('50MiB');
+    expect(
+      checkReleaseGates({ gplDir: gpl, limits: { ...RELEASE_HARD_LIMITS_BYTES, licenseDir: 8 } }).problems.join('\n')
+    ).toContain('10MiB');
+  });
+
+  it('offline-stage 断言 vviewer / 规范名 grammar 库 / web-dist / LICENSES/rust / README', () => {
+    const dir = fs.mkdtempSync(path.join(tmpRoot, 'stage-'));
+    fs.mkdirSync(path.join(dir, 'web-dist'), { recursive: true });
+    writeFileSize(path.join(dir, 'vviewer'), 4);
+    writeFileSize(path.join(dir, 'libvviewer-grammars.so'), 4);
+    writeFileSize(path.join(dir, 'LICENSES/rust/serde/LICENSE'), 4);
+    writeFileSize(path.join(dir, 'README.md'), 4);
+    expect(checkReleaseGates({ offlineStageDir: dir }).problems).toEqual([]);
+    fs.rmSync(path.join(dir, 'LICENSES/rust'), { recursive: true, force: true });
+    expect(checkReleaseGates({ offlineStageDir: dir }).problems.join('\n')).toContain('rust');
+  });
+});
+
+describe('parseCheckReleaseGatesArgs', () => {
+  it('解析 release/desktop/license/gpl/offline/version/allow-missing 参数', () => {
+    const opts = parseCheckReleaseGatesArgs([
+      '--version',
+      VERSION,
+      '--release-dir',
+      'rel',
+      '--desktop-dir',
+      'desk',
+      '--license-dir',
+      'a',
+      '--license-dir=b',
+      '--gpl-dir',
+      'gpl',
+      '--offline-stage',
+      'stage',
+      '--allow-missing-online-vsix'
+    ]);
+    expect(opts).toMatchObject({
+      version: VERSION,
+      releaseDir: 'rel',
+      desktopDir: 'desk',
+      licenseDirs: ['a', 'b'],
+      gplDir: 'gpl',
+      offlineStageDir: 'stage',
+      allowMissingOnlineVsix: true
+    });
+    expect(() => parseCheckReleaseGatesArgs(['--unknown'])).toThrow(/未知参数/);
+  });
+});

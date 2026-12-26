@@ -6,8 +6,10 @@
 // fallbackReason。
 // 缺许可文件的依赖按声明许可回退 canonical 标准全文（LICENSE-canonical.txt，licenseSource='canonical'）；
 // 仅当声明许可缺失或无法解析为 canonical 时才汇总抛错列名（人工裁定门，不静默跳过）。
-// 用法：node tools/license-bundle/license-bundle.mjs --out <dir> [--rust-metadata <json>]
-//        [--extra <dir>]... [--canonical-licenses <dir>]
+// 用法：node tools/license-bundle/license-bundle.mjs --out <dir> [--rust-metadata <json>]...
+//        [--rust-only] [--extra <dir>]... [--canonical-licenses <dir>]
+// --rust-only：仅采集 cargo metadata 的 Rust 运行时依赖许可全文（Combined 缺省仍同时采集 JS）；
+// --rust-metadata 可重复传入（server workspace + desktop 壳等），同名 crate 去重保留真实许可文件优先。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,7 +47,8 @@ const CANONICAL_FILE = {
   'PSF-2.0': 'PSF-2.0.txt',
   'Unicode-3.0': 'Unicode-3.0.txt',
   'Unicode-DFS-2016': 'Unicode-DFS-2016.txt',
-  'BSL-1.0': 'BSL-1.0.txt'
+  'BSL-1.0': 'BSL-1.0.txt',
+  'CDLA-Permissive-2.0': 'CDLA-Permissive-2.0.txt'
 };
 
 /** 非 SPDX / 常见上游简写归一（duck 的 BSD → BSD-2-Clause；MIT & Apache → AND） */
@@ -77,13 +80,16 @@ export const ALLOWED_RUNTIME_LICENSES = Object.freeze([
   'PSF-2.0',
   'Unicode-3.0',
   'Unicode-DFS-2016',
-  'BSL-1.0'
+  'BSL-1.0',
+  // Rust 运行时闭包（webpki-root-certs / rustls 信任根）声明 CDLA-Permissive-2.0：
+  // 宽松数据许可，2026-12-26 人工裁定纳入允许清单（canonical 全文随 canonical-licenses）
+  'CDLA-Permissive-2.0'
 ]);
 
 const ALLOWED_LICENSE_SET = new Set(ALLOWED_RUNTIME_LICENSES);
 
 const USAGE =
-  '用法：node tools/license-bundle/license-bundle.mjs --out <dir> [--rust-metadata <json>] [--extra <dir>]... [--canonical-licenses <dir>]';
+  '用法：node tools/license-bundle/license-bundle.mjs --out <dir> [--rust-metadata <json>]... [--rust-only] [--extra <dir>]... [--canonical-licenses <dir>]';
 
 /** AND 复合许可拼接分隔（与 gen-licenses.mjs 的复合拼接保持一致） */
 const COMPOSITE_SEPARATOR = `\n\n${'='.repeat(72)}\n\n`;
@@ -822,12 +828,16 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
   };
 }
 
-function parseCliArgs(argv) {
-  const opts = { out: null, rustMetadata: null, extras: [], canonicalLicensesDir: null, help: false };
+export function parseCliArgs(argv) {
+  const opts = { out: null, rustMetadata: [], rustOnly: false, extras: [], canonicalLicensesDir: null, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
       opts.help = true;
+      continue;
+    }
+    if (arg === '--rust-only') {
+      opts.rustOnly = true;
       continue;
     }
     if (
@@ -840,7 +850,7 @@ function parseCliArgs(argv) {
       if (value === undefined) throw new Error(`license-bundle: 缺少参数值：${arg}`);
       i += 1;
       if (arg === '--out') opts.out = value;
-      else if (arg === '--rust-metadata') opts.rustMetadata = value;
+      else if (arg === '--rust-metadata') opts.rustMetadata.push(value);
       else if (arg === '--extra') opts.extras.push(value);
       else opts.canonicalLicensesDir = value;
       continue;
@@ -850,7 +860,7 @@ function parseCliArgs(argv) {
       continue;
     }
     if (arg.startsWith('--rust-metadata=')) {
-      opts.rustMetadata = arg.slice('--rust-metadata='.length);
+      opts.rustMetadata.push(arg.slice('--rust-metadata='.length));
       continue;
     }
     if (arg.startsWith('--extra=')) {
@@ -865,6 +875,24 @@ function parseCliArgs(argv) {
   }
   if (!opts.help && !opts.out) throw new Error(USAGE);
   return opts;
+}
+
+/** 合并多个 cargo metadata 的 rust 条目：同名 crate 去重（真实许可文件优先），确定性排序 */
+function mergeRustEntries(entries) {
+  const byName = new Map();
+  const score = (e) => (e.licenseSource === 'file' ? 1000 : 0) + (Array.isArray(e.files) ? e.files.length : 0);
+  for (const e of entries) {
+    const prev = byName.get(e.name);
+    if (!prev) {
+      byName.set(e.name, e);
+      continue;
+    }
+    if (prev.version === e.version) continue;
+    if (score(e) > score(prev)) byName.set(e.name, e);
+  }
+  return [...byName.values()].sort(
+    (a, b) => compareText(a.name, b.name) || compareText(String(a.version ?? ''), String(b.version ?? ''))
+  );
 }
 
 /**
@@ -889,10 +917,14 @@ export function main(argv = process.argv.slice(2)) {
     if (!stat.isDirectory()) throw new Error(`license-bundle: canonical-licenses 不是目录：${canonicalLicensesDir}`);
   }
   const lockPath = process.env.VV_PNPM_LOCK ?? path.join(repoRoot, 'pnpm-lock.yaml');
-  const js = collectJsLicenseEntries({ lockPath, repoRoot, canonicalLicensesDir });
-  const rust = opts.rustMetadata
-    ? collectRustLicenseEntries({ metadataPath: path.resolve(opts.rustMetadata), canonicalLicensesDir })
-    : [];
+  const js = opts.rustOnly ? [] : collectJsLicenseEntries({ lockPath, repoRoot, canonicalLicensesDir });
+  const rustEntries = [];
+  for (const metadataPath of opts.rustMetadata) {
+    rustEntries.push(
+      ...collectRustLicenseEntries({ metadataPath: path.resolve(metadataPath), canonicalLicensesDir })
+    );
+  }
+  const rust = mergeRustEntries(rustEntries);
   const extras = opts.extras.map((dir) => path.resolve(dir));
   const outDir = path.resolve(opts.out);
   const summary = writeLicenseBundle({ outDir, js, rust, extras, canonicalLicensesDir });

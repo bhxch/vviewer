@@ -297,6 +297,7 @@ export function collectGrammarArtifactProblems(text) {
     'grammar-licenses',
     'grammars-core-manifest.json',
     'languages.toml',
+    'build-list.json',
     'artifacts/grammar-wasm/sources'
   ]) {
     if (!text.includes(needle)) {
@@ -429,6 +430,9 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
     if (!serverJob.includes('vviewer-linux-x86_64')) {
       problems.push('release.yml server job 缺 vviewer-linux-x86_64 产物上传');
     }
+    if (!serverJob.includes('check-release-gates.mjs') || !serverJob.includes('--server-binary')) {
+      problems.push('release.yml server job 缺 check-release-gates.mjs --server-binary（spec §8 ≤80MiB 硬门）');
+    }
   }
 
   // ...（grammar-lib 四平台 core 库）
@@ -445,7 +449,9 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
       ['libvviewer-grammars.dylib', 'macOS 规范名 libvviewer-grammars.dylib'],
       ['vviewer-grammars.dll', 'Windows 规范名 vviewer-grammars.dll'],
       ['ld_classic', 'macOS arm64 经典链接器 RUSTFLAGS（-ld_classic）'],
-      ['grammar-lib-${{ matrix.artifact }}', 'grammar-lib artifact 上传']
+      ['grammar-lib-${{ matrix.artifact }}', 'grammar-lib artifact 上传'],
+      ['check-release-gates.mjs', 'check-release-gates.mjs（spec §8 ≤300MiB 硬门）'],
+      ['--grammar-lib', '--grammar-lib 体积门口径']
     ]) {
       if (!grammarLibJob.includes(needle)) {
         problems.push(`release.yml grammar-lib job 缺 ${label}`);
@@ -482,6 +488,18 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
     if (!desktopJob.includes('collect')) {
       problems.push('release.yml desktop job 缺 package-variant.mjs collect 归集（offline _offline 命名）');
     }
+    if (!(/\bneeds:\s*\[[^\]]*\brust-licenses\b/).test(desktopJob)) {
+      problems.push('release.yml desktop job needs 缺 rust-licenses（desktop 安装包须含 licenses/rust）');
+    }
+    if (!desktopJob.includes('merge-rust-licenses.mjs') || !desktopJob.includes('apps/web/build/licenses')) {
+      problems.push('release.yml desktop job 缺 merge-rust-licenses.mjs 并入 resources licenses/rust');
+    }
+    if (!desktopJob.includes('check-release-gates.mjs --license-dir apps/web/build/licenses')) {
+      problems.push('release.yml desktop job 缺 licenses/ ≤10MiB 硬门（check-release-gates.mjs）');
+    }
+    if (!desktopJob.includes('check-release-gates.mjs --desktop-dir dist')) {
+      problems.push('release.yml desktop job 缺 desktop 安装包体积硬门（check-release-gates.mjs --desktop-dir）');
+    }
   }
 
   // ...（publish-npm core split + GPL optional）
@@ -506,16 +524,24 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
         problems.push(`release.yml publish-npm 缺 ${key}（core 许可/GPL 源码输入）`);
       }
     }
+    if (!publishNpmJob.includes('check-release-gates.mjs') || !publishNpmJob.includes('--gpl-dir')) {
+      problems.push('release.yml publish-npm 缺 check-release-gates.mjs --gpl-dir（GPL ≤50MiB / 许可目录硬门）');
+    }
   }
 
   // ...（publish-packages 许可全文）
   const publishPackagesJob = findJobBlock(release, 'publish-packages');
   if (!publishPackagesJob) {
     problems.push('release.yml 缺 publish-packages job');
-  } else if (!publishPackagesJob.includes('license-bundle.mjs')) {
-    problems.push(
-      'release.yml publish-packages 缺 license-bundle.mjs（打包前生成仓库根 LICENSES/）'
-    );
+  } else {
+    if (!publishPackagesJob.includes('license-bundle.mjs')) {
+      problems.push(
+        'release.yml publish-packages 缺 license-bundle.mjs（打包前生成仓库根 LICENSES/）'
+      );
+    }
+    if (!publishPackagesJob.includes('check-release-gates.mjs') || !publishPackagesJob.includes('--license-dir')) {
+      problems.push('release.yml publish-packages 缺 check-release-gates.mjs --license-dir（源码包 LICENSES ≤10MiB）');
+    }
   }
 
   // ...（grammar-assets：core 快照 + GPL 包/源码构建输入闭合 §5.5 B）
@@ -523,6 +549,15 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
   if (!grammarAssetsJob) {
     problems.push('release.yml 缺 grammar-assets job（GPL 资产须不依赖 NPM_SCOPE 恒产出）');
   } else {
+    const gaNeeds = findJobNeeds(release, 'grammar-assets') ?? [];
+    if (!gaNeeds.includes('grammar')) {
+      problems.push('release.yml grammar-assets job needs 须含 grammar');
+    }
+    for (const forbidden of ['publish-npm', 'publish-packages']) {
+      if (gaNeeds.includes(forbidden)) {
+        problems.push(`release.yml grammar-assets job 不得依赖 ${forbidden}（NPM_SCOPE 未配置时仍须产出 GPL/core 资产）`);
+      }
+    }
     for (const [needle, label] of [
       ['grammar-wasm-core.tar.zst', 'core 快照 grammar-wasm-core.tar.zst'],
       ['vviewer-grammars-gpl-source-', 'GPL 源码 tar'],
@@ -530,10 +565,39 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
       ['dist-gpl/queries', 'GPL 查询源（SOURCE/queries）'],
       ['cxx-runtime-shim.cc', '构建输入 shim（cxx-runtime-shim.cc，§5.5 B）'],
       ['tools/grammar-builder', '构建脚本（tools/grammar-builder，§5.5 B）'],
-      ['MPL-2.0.txt', 'helix MPL-2.0 全文（GPL 查询源许可）']
+      ['MPL-2.0.txt', 'helix MPL-2.0 全文（GPL 查询源许可）'],
+      ['helix-pin.json', 'helix-pin.json（gen-sources pin 锚）'],
+      ['canonical-licenses', 'canonical-licenses 整目录（gen-licenses 回退全文）'],
+      ['languages.toml', 'languages.toml（gen-sources 源清单）'],
+      ['build-list.json', 'build-list.json（gen-sources 构建清单）'],
+      ['check-release-gates.mjs', 'check-release-gates.mjs（GPL ≤50MiB / 许可目录硬门）']
     ]) {
       if (!grammarAssetsJob.includes(needle)) {
         problems.push(`release.yml grammar-assets job 缺 ${label}`);
+      }
+    }
+  }
+
+  // ...（rust-licenses：spec §5.5 C Rust crate 许可全文）
+  const rustLicensesJob = findJobBlock(release, 'rust-licenses');
+  if (!rustLicensesJob) {
+    problems.push('release.yml 缺 rust-licenses job（cargo metadata + license-bundle --rust-only）');
+  } else {
+    for (const [needle, label] of [
+      [
+        'cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked',
+        'server workspace cargo metadata --locked'
+      ],
+      [
+        'cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked',
+        'desktop 壳 cargo metadata --locked'
+      ],
+      ['license-bundle.mjs', 'license-bundle.mjs 调用'],
+      ['--rust-only', '--rust-only 标记'],
+      ['name: rust-licenses', 'rust-licenses artifact 上传']
+    ]) {
+      if (!rustLicensesJob.includes(needle)) {
+        problems.push(`release.yml rust-licenses job 缺 ${label}`);
       }
     }
   }
@@ -549,6 +613,7 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
       'web',
       'server',
       'grammar-lib',
+      'rust-licenses',
       'desktop',
       'vscode',
       'publish-npm',
@@ -557,6 +622,11 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
       if (!needs.includes(need)) {
         problems.push(`release.yml release job needs 缺 ${need}`);
       }
+    }
+    if (!/if:\s*\$\{\{\s*!cancelled\(\)\s*\}\}/.test(releaseJob)) {
+      problems.push(
+        'release.yml release job 缺 if: ${{ !cancelled() }}（publish-npm/publish-packages 跳过时仍须建 Release）'
+      );
     }
     for (const asset of [
       'vviewer-linux-x86_64',
@@ -569,11 +639,24 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
       'grammar-wasm-core.tar.zst',
       'vviewer-grammars-gpl-',
       'vviewer-grammars-gpl-source-',
+      'vviewer-rust-licenses-',
       'artifacts/desktop-*'
     ]) {
       if (!releaseJob.includes(asset)) {
         problems.push(`release.yml release job 资产清单缺 ${asset}`);
       }
+    }
+    if (!releaseJob.includes('merge-rust-licenses.mjs') || !releaseJob.includes('artifacts/rust-licenses')) {
+      problems.push('release.yml release job 缺 merge-rust-licenses.mjs（offline LICENSES/rust 合并）');
+    }
+    if (!releaseJob.includes('check-release-gates.mjs')) {
+      problems.push('release.yml release job 上传前须跑 check-release-gates.mjs（spec §8 硬门）');
+    }
+    if (!releaseJob.includes('--allow-missing-online-vsix')) {
+      problems.push('release.yml release job 缺 --allow-missing-online-vsix（NPM_SCOPE 未配置分支）');
+    }
+    if (!releaseJob.includes('if [ -f artifacts/vsix-online/vviewer-vscode.vsix ]')) {
+      problems.push('release.yml release job 缺 vsix-online 缺失时的条件跳过分支');
     }
     if (!releaseJob.includes('offline-stage/LICENSES')) {
       problems.push('release.yml offline server 包缺 LICENSES/（§5.2/§5.5）');

@@ -86,6 +86,12 @@ export const DEFAULT_PACK_LIMIT_BYTES = 50 * 1024 * 1024;
  * 与 release.yml 的 VV_NPM_PACKAGE_COUNT 声明值同源对齐（漂移由 CI 装箱 fail-fast 兜底）。 */
 export const DEFAULT_MIN_SPLIT_PACKS = 6;
 
+/** GPL 可选单包硬门（spec 2026-12-24 §8：GPL 包含源码 ≤50 MiB；解包字节口径） */
+export const DEFAULT_GPL_LIMIT_BYTES = 50 * 1024 * 1024;
+
+/** 单产物许可目录硬门（spec §8：licenses/LICENSES 目录 ≤10 MiB） */
+export const LICENSE_DIR_LIMIT_BYTES = 10 * 1024 * 1024;
+
 /** 按 env 解析输入/输出路径（与 build.mjs 的 env 名对齐；main(env) 可注入测试）。
  * licenseFile 支持 VV_LICENSE_FILE 覆写：publish-npm job 不跑 gen（spec F §8），
  * GRAMMAR_LICENSES.md 随 grammar-wasm artifact 下发，指向解包路径。 */
@@ -672,6 +678,8 @@ function packNpmCore({
   packageClass = 'core',
   langs,
   description,
+  gplLimitBytes = DEFAULT_GPL_LIMIT_BYTES,
+  licenseDirLimitBytes = LICENSE_DIR_LIMIT_BYTES,
 }) {
   assertPackageClass(packageClass);
   const { allWasmFiles, manifest, manifestEntries } = probeInputs({ grammarsDir, queriesDir, licenseFile });
@@ -781,6 +789,29 @@ function packNpmCore({
   // README（npm 页）：包级说明（布局契约/CDN 引用/配套运行时），源 GRAMMARS-NPM-README.md。
   // 参与内容哈希——README 变更即触发该包随 tag 发新版本（与 pack-packages 同口径）。
   fs.copyFileSync(path.join(here, 'GRAMMARS-NPM-README.md'), path.join(outDir, 'README.md'));
+
+  // 体积硬门（spec §8，写盘后按实际字节复核；超限清理 outDir 不残留残包）：
+  // ① 所有 grammar 包（core 单包/拆分子包/gpl）LICENSES 目录 ≤10MiB；
+  // ② GPL 可选单包（含 SOURCE/ 源码）解包总字节 ≤50MiB（不含 package.json 元数据）。
+  const licenseDirBytes = walkFiles(path.join(outDir, 'LICENSES')).reduce((sum, f) => sum + f.bytes, 0);
+  if (licenseDirBytes > licenseDirLimitBytes) {
+    fs.rmSync(outDir, { recursive: true, force: true });
+    throw new Error(
+      `packNpm: 许可目录超限（spec §8 ≤10MiB）：LICENSES ${(licenseDirBytes / 1024 / 1024).toFixed(2)}MB > ${(licenseDirLimitBytes / 1024 / 1024).toFixed(2)}MB`,
+    );
+  }
+  if (packageClass === 'gpl') {
+    const gplBytes = walkFiles(outDir).reduce(
+      (sum, f) => (path.relative(outDir, f.file) === 'package.json' ? sum : sum + f.bytes),
+      0,
+    );
+    if (gplBytes > gplLimitBytes) {
+      fs.rmSync(outDir, { recursive: true, force: true });
+      throw new Error(
+        `packNpm: GPL 可选包解包体积超限（spec §8 ≤50MiB，含 SOURCE/ 源码）：${(gplBytes / 1024 / 1024).toFixed(2)}MB > ${(gplLimitBytes / 1024 / 1024).toFixed(2)}MB`,
+      );
+    }
+  }
 
   const repository = readRepository(repoPkgJson);
   const contentHash = contentHashOf(outDir);
@@ -1130,7 +1161,25 @@ export async function main(env = process.env) {
     console.log(`[pack-npm] split 完成：${results.length} 包 -> ${paths.outDir}`);
     return results;
   }
-  const r = packNpm({ ...paths, name: env.VV_NPM_PACKAGE_NAME, version: env.VV_NPM_PACKAGE_VERSION });
+  let gplLimitBytes;
+  if (env.VV_NPM_GPL_LIMIT_MB != null && env.VV_NPM_GPL_LIMIT_MB !== '') {
+    const mbNum = Number(env.VV_NPM_GPL_LIMIT_MB);
+    if (!Number.isFinite(mbNum) || mbNum <= 0) throw new Error(`pack-npm: VV_NPM_GPL_LIMIT_MB 非法: ${env.VV_NPM_GPL_LIMIT_MB}`);
+    gplLimitBytes = mbNum * 1024 * 1024;
+  }
+  let licenseDirLimitBytes;
+  if (env.VV_NPM_LICENSE_DIR_LIMIT_MB != null && env.VV_NPM_LICENSE_DIR_LIMIT_MB !== '') {
+    const mbNum = Number(env.VV_NPM_LICENSE_DIR_LIMIT_MB);
+    if (!Number.isFinite(mbNum) || mbNum <= 0) throw new Error(`pack-npm: VV_NPM_LICENSE_DIR_LIMIT_MB 非法: ${env.VV_NPM_LICENSE_DIR_LIMIT_MB}`);
+    licenseDirLimitBytes = mbNum * 1024 * 1024;
+  }
+  const r = packNpm({
+    ...paths,
+    name: env.VV_NPM_PACKAGE_NAME,
+    version: env.VV_NPM_PACKAGE_VERSION,
+    ...(gplLimitBytes !== undefined ? { gplLimitBytes } : {}),
+    ...(licenseDirLimitBytes !== undefined ? { licenseDirLimitBytes } : {}),
+  });
   console.log(
     `[pack-npm] ${r.files} files, ${(r.bytes / 1024 / 1024).toFixed(1)}MB -> ${paths.outDir}` +
       ` (${env.VV_NPM_PACKAGE_NAME}@${env.VV_NPM_PACKAGE_VERSION}) contentHash=${r.contentHash}`,

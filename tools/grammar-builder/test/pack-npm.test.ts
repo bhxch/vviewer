@@ -14,6 +14,8 @@ import {
   MANIFEST_ENTRY_BASE,
   DEFAULT_PACK_LIMIT_BYTES,
   DEFAULT_MIN_SPLIT_PACKS,
+  DEFAULT_GPL_LIMIT_BYTES,
+  LICENSE_DIR_LIMIT_BYTES,
 } from '../pack-npm.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1051,6 +1053,35 @@ describe('packNpm class 模式异常路径（publish 前即失败）', () => {
     const f5 = fixture();
     rmSync(path.join(f5.licensesDir, 'jq', 'LICENSE'), { force: true });
     expect(() => packNpm(GPL_ARGS(f5))).toThrow(/许可全文缺失/);
+  });
+});
+
+describe('packNpm 体积硬门（spec §8：GPL 包 ≤50MiB / 许可目录 ≤10MiB）', () => {
+  it('常量与 spec §8 一致', () => {
+    expect(DEFAULT_GPL_LIMIT_BYTES).toBe(50 * 1024 * 1024);
+    expect(LICENSE_DIR_LIMIT_BYTES).toBe(10 * 1024 * 1024);
+  });
+
+  it('GPL 单包超限 fail-fast 且清理 outDir；许可目录超限 fail-fast', () => {
+    const f = fixture();
+    expect(() => packNpm({ ...GPL_ARGS(f), gplLimitBytes: 10 })).toThrow(/GPL.*50|超限/);
+    expect(existsSync(f.outDir)).toBe(false);
+
+    const f2 = fixture();
+    expect(() => packNpm({ ...GPL_ARGS(f2), licenseDirLimitBytes: 10 })).toThrow(/许可.*10|LICENSES/);
+    expect(existsSync(f2.outDir)).toBe(false);
+
+    // main() 支持 VV_NPM_GPL_LIMIT_MB 覆写（供测试/演练；缺省 50）
+    const f3 = fixture();
+    return expect(
+      main({
+        VV_NPM_PACKAGE_NAME: '@scope/vviewer-grammars-gpl',
+        VV_NPM_PACKAGE_VERSION: '1.2.3',
+        VV_NPM_PACKAGE_CLASS: 'gpl',
+        VV_NPM_GPL_LIMIT_MB: '0.00001',
+        ...packEnv(f3),
+      }),
+    ).rejects.toThrow(/GPL.*超限/);
   });
 });
 

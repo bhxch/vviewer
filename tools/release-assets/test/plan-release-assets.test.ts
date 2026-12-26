@@ -31,6 +31,12 @@ describe('RELEASE_SIZE_GATES_MIB', () => {
       vscodeOffline: 500,
       webOnline: 40,
       webOffline: 500,
+      serverBinary: 80,
+      grammarLib: 300,
+      offlineServerTar: 600,
+      desktopOnline: 150,
+      desktopOffline: 600,
+      gplPackage: 50,
       licenseDir: 10
     });
   });
@@ -64,6 +70,7 @@ describe('planReleaseAssets', () => {
       expect(names.has(n), `缺 offline 资产 ${n}`).toBe(true);
     }
     for (const n of [
+      'vviewer-rust-licenses-1.2.3.tar.zst',
       'vviewer-grammars-gpl-1.2.3.tar.zst',
       'vviewer-grammars-gpl-source-1.2.3.tar.zst'
     ]) {

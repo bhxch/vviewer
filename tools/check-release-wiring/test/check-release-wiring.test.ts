@@ -236,6 +236,7 @@ jobs:
           cp -r server/grammar-licenses artifacts/grammar-wasm/grammar-licenses
           cp server/grammars-core-manifest.json artifacts/grammar-wasm/
           cp tools/grammar-builder/languages.toml artifacts/grammar-wasm/
+          cp tools/grammar-builder/build-list.json artifacts/grammar-wasm/
           mkdir -p artifacts/grammar-wasm/sources
 `;
 
@@ -311,6 +312,7 @@ jobs:
       - run: node tools/grammar-builder/gen-sources.mjs
       - run: cargo build --release --manifest-path server/Cargo.toml
       - run: cp server/target/release/vviewer vviewer-linux-x86_64
+      - run: node tools/release-assets/check-release-gates.mjs --server-binary vviewer-linux-x86_64
   grammar-lib:
     strategy:
       matrix:
@@ -327,6 +329,7 @@ jobs:
       - run: node tools/grammar-builder/gen-licenses.mjs
       - run: cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib --target \${{ matrix.triple }}
       - run: cp server/target/\${{ matrix.triple }}/release/\${{ matrix.built }} dist-grammar-lib/\${{ matrix.lib }}
+      - run: node tools/release-assets/check-release-gates.mjs --grammar-lib "dist-grammar-lib/\${{ matrix.lib }}"
       - uses: actions/upload-artifact@v7
         with:
           name: grammar-lib-\${{ matrix.artifact }}
@@ -345,10 +348,24 @@ jobs:
           cp -r dist-gpl/queries stage-gpl-source/SOURCE/queries
           cp tools/grammar-builder/build.mjs tools/grammar-builder/shim/cxx-runtime-shim.cc stage-gpl-source/SOURCE/tools/grammar-builder/
           cp packages/vviewer-highlight/assets/MPL-2.0.txt stage-gpl-source/SOURCE/MPL-2.0.txt
+          cp tools/grammar-builder/helix-pin.json stage-gpl-source/SOURCE/tools/grammar-builder/
+          cp -r tools/grammar-builder/canonical-licenses stage-gpl-source/SOURCE/tools/grammar-builder/canonical-licenses
+          cp tools/grammar-builder/languages.toml tools/grammar-builder/build-list.json stage-gpl-source/SOURCE/tools/grammar-builder/
           cp dist-gpl/SOURCE-MANIFEST.json stage-gpl-source/
           tar --zstd -cf "vviewer-grammars-gpl-source-1.2.3.tar.zst" -C stage-gpl-source .
+      - run: node tools/release-assets/check-release-gates.mjs --gpl-dir dist-gpl --license-dir dist-core/LICENSES
+  rust-licenses:
+    steps:
+      - run: |
+          cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked > server.json
+          cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked > desktop.json
+          node tools/license-bundle/license-bundle.mjs --rust-only --out rust-licenses --rust-metadata server.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rust-licenses
+          path: rust-licenses
   desktop:
-    needs: [web, grammar-lib]
+    needs: [web, grammar-lib, rust-licenses]
     strategy:
       matrix:
         include:
@@ -364,8 +381,15 @@ jobs:
         if: matrix.variant == 'offline'
         with:
           name: grammar-lib-\${{ matrix.artifact }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: rust-licenses
+          path: rust-licenses
+      - run: node tools/release-assets/merge-rust-licenses.mjs --rust-dir rust-licenses --target-licenses apps/web/build/licenses
+      - run: node tools/release-assets/check-release-gates.mjs --license-dir apps/web/build/licenses
       - run: VV_DESKTOP_VARIANT=\${{ matrix.variant }} node apps/desktop/scripts/package-variant.mjs stage --grammar-lib grammar-lib/lib
       - run: VV_DESKTOP_VARIANT=\${{ matrix.variant }} node apps/desktop/scripts/package-variant.mjs collect
+      - run: node tools/release-assets/check-release-gates.mjs --desktop-dir dist
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-\${{ matrix.artifact }}-\${{ matrix.variant }}
@@ -387,12 +411,15 @@ jobs:
         run: node tools/grammar-builder/pack-npm.mjs
       - run: |
           cp dist-npm-gpl/package.json /tmp/x
+      - run: node tools/release-assets/check-release-gates.mjs --gpl-dir dist-npm-gpl
   publish-packages:
     needs: []
     steps:
       - run: node tools/license-bundle/license-bundle.mjs --out LICENSES
+      - run: node tools/release-assets/check-release-gates.mjs --license-dir packages/x/dist/LICENSES
   release:
-    needs: [grammar, grammar-assets, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]
+    if: \${{ !cancelled() }}
+    needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]
     steps:
       - run: node tools/release-assets/plan-release-assets.mjs --version "\${GITHUB_REF_NAME#v}"
       - run: |
@@ -409,17 +436,28 @@ jobs:
           cp artifacts/grammar-lib-linux-x86_64/libvviewer-grammars.so release-assets/libvviewer-grammars-linux-x86_64.so
           cp artifacts/web-dist-online/vviewer-web-dist.zip release-assets/vviewer-web-dist.zip
           cp artifacts/web-dist-offline/vviewer-web-dist-offline.zip release-assets/vviewer-web-dist-offline.zip
-          cp artifacts/vsix-online/vviewer-vscode.vsix release-assets/vviewer-vscode-\${VERSION}.vsix
+          if [ -f artifacts/vsix-online/vviewer-vscode.vsix ]; then
+            cp artifacts/vsix-online/vviewer-vscode.vsix release-assets/vviewer-vscode-\${VERSION}.vsix
+          else
+            echo "skip online vsix"
+          fi
           cp artifacts/vsix-offline/vviewer-vscode-offline.vsix release-assets/vviewer-vscode-offline-\${VERSION}.vsix
           cp artifacts/grammar-assets/grammar-wasm-core.tar.zst release-assets/grammar-wasm-core.tar.zst
           cp artifacts/grammar-assets/vviewer-grammars-gpl-\${VERSION}.tar.zst release-assets/
           cp artifacts/grammar-assets/vviewer-grammars-gpl-source-\${VERSION}.tar.zst release-assets/
           mkdir -p offline-stage/web-dist
           cp -r offline-stage/web-dist/licenses offline-stage/LICENSES
+          node tools/release-assets/merge-rust-licenses.mjs --rust-dir artifacts/rust-licenses --target-licenses offline-stage/LICENSES
+          tar --zstd -cf release-assets/vviewer-rust-licenses-\${VERSION}.tar.zst -C rust-licenses-stage .
           echo '# offline' > offline-stage/README.md
           pop=offline-stage
           tar --zstd -cf release-assets/vviewer-offline-linux-x86_64.tar.zst -C "$pop" .
           for f in artifacts/desktop-*/*; do cp "$f" release-assets/; done
+      - run: |
+          ARGS=(--version "\${GITHUB_REF_NAME#v}" --release-dir release-assets --desktop-dir release-assets --offline-stage offline-stage --license-dir offline-stage/LICENSES --license-dir artifacts/rust-licenses)
+          if [ -z "\${NPM_SCOPE:-}" ]; then ARGS+=(--allow-missing-online-vsix); fi
+          node tools/release-assets/check-release-gates.mjs "\${ARGS[@]}"
+      - run: |
           gh release create "$tag" --generate-notes --notes "GPL 源码：vviewer-grammars-gpl-source-<ver>.tar.zst" release-assets/* \
             || gh release upload "$tag" release-assets/* --clobber
           gh workflow run pages-deploy.yml --ref "$GITHUB_REF_NAME"
@@ -609,7 +647,7 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       else expect(joined).toMatch(needle);
     };
     expectProblem(
-      RELEASE_FIXTURE.replace(/needs: \[grammar, grammar-assets, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages\]/, 'needs: [grammar, web]'),
+      RELEASE_FIXTURE.replace(/needs: \[grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages\]/, 'needs: [grammar, web]'),
       /needs/
     );
     expectProblem(
@@ -650,7 +688,7 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
     );
     expectProblem(RELEASE_FIXTURE.replace('--clobber', ''), /clobber/);
     expectProblem(RELEASE_FIXTURE.replace('gh workflow run pages-deploy.yml', 'true'), /pages-deploy/);
-    expectProblem(RELEASE_FIXTURE.replace('offline-stage/LICENSES', 'offline-stage/x'), /LICENSES/);
+    expectProblem(RELEASE_FIXTURE.replace(/offline-stage\/LICENSES/g, 'offline-stage/x'), /LICENSES/);
     expectProblem(RELEASE_FIXTURE.replace(/cxx-runtime-shim\.cc/g, 'x.cc'), /cxx-runtime-shim/);
   });
 
@@ -670,7 +708,104 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
     expectProblem(PAGES_FIXTURE.replace('test -s apps/web/build/licenses/LICENSE', 'true'), /licenses/);
   });
 
-  it('grammar.yml：artifact 携带许可索引 / core manifest / languages.toml / GPL 源码', () => {
+  it('release.yml：rust-licenses job（cargo metadata --locked + license-bundle --rust-only）与产物接入', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp) => {
+      expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
+    };
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        'cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked',
+        'cargo metadata'
+      ),
+      /rust-licenses.*cargo metadata|server workspace cargo metadata/
+    );
+    expectProblem(RELEASE_FIXTURE.replace('--rust-only', '--other'), /rust-only/);
+    expectProblem(
+      RELEASE_FIXTURE.replace(/name: rust-licenses/g, 'name: other'),
+      /rust-licenses artifact/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        'node tools/release-assets/merge-rust-licenses.mjs --rust-dir rust-licenses --target-licenses apps/web/build/licenses',
+        'true'
+      ),
+      /merge-rust-licenses/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('--license-dir apps/web/build/licenses', ''),
+      /licenses\/ ≤10MiB|check-release-gates/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('--desktop-dir dist', ''),
+      /desktop 安装包体积硬门|--desktop-dir/
+    );
+  });
+
+  it('release.yml：server/grammar-lib/publish-npm/publish-packages 体积与许可硬门', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp) => {
+      expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
+    };
+    expectProblem(
+      RELEASE_FIXTURE.replace('--server-binary vviewer-linux-x86_64', ''),
+      /server-binary|80MiB/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('--grammar-lib "dist-grammar-lib/${{ matrix.lib }}"', ''),
+      /grammar-lib.*300MiB|--grammar-lib/
+    );
+    expectProblem(RELEASE_FIXTURE.replace('--gpl-dir dist-npm-gpl', ''), /gpl-dir|50MiB/);
+    expectProblem(
+      RELEASE_FIXTURE.replace('--license-dir packages/x/dist/LICENSES', ''),
+      /源码包 LICENSES|--license-dir/
+    );
+  });
+
+  it('release.yml：release 聚合 job 级 needs/if 与 NPM_SCOPE 未配置分支', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp) => {
+      expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
+    };
+    expectProblem(
+      RELEASE_FIXTURE.replace("    if: ${{ !cancelled() }}\n    needs: [grammar, grammar-assets, rust-licenses", "    needs: [grammar, grammar-assets, rust-licenses"),
+      /!cancelled/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('if [ -f artifacts/vsix-online/vviewer-vscode.vsix ]; then', 'if true; then'),
+      /vsix-online 缺失|条件跳过/
+    );
+    expectProblem(RELEASE_FIXTURE.replace('--allow-missing-online-vsix', ''), /allow-missing-online-vsix/);
+    expectProblem(
+      RELEASE_FIXTURE.replace(/vviewer-rust-licenses-\$\{VERSION\}\.tar\.zst/g, 'x'),
+      /vviewer-rust-licenses-/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/merge-rust-licenses\.mjs --rust-dir artifacts\/rust-licenses/g, 'x'),
+      /merge-rust-licenses/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('node tools/release-assets/check-release-gates.mjs "${ARGS[@]}"', 'true'),
+      /check-release-gates/
+    );
+  });
+
+  it('release.yml：grammar-assets 不依赖 NPM_SCOPE，GPL source 构建输入闭合（helix-pin/canonical-licenses/languages/build-list）', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp) => {
+      expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
+    };
+    expectProblem(
+      RELEASE_FIXTURE.replace('  grammar-assets:\n    needs: [grammar]', '  grammar-assets:\n    needs: [grammar, publish-npm]'),
+      /grammar-assets.*不得依赖|publish-npm/
+    );
+    expectProblem(RELEASE_FIXTURE.replace(/helix-pin\.json/g, 'x.json'), /helix-pin/);
+    expectProblem(RELEASE_FIXTURE.replace(/canonical-licenses/g, 'x-licenses'), /canonical-licenses/);
+    expectProblem(RELEASE_FIXTURE.replace(/build-list\.json/g, 'x-list.json'), /build-list/);
+    expectProblem(RELEASE_FIXTURE.replace(/languages\.toml/g, 'x.toml'), /languages\.toml/);
+  });
+
+  it('grammar.yml：artifact 携带许可索引 / core manifest / languages.toml / build-list.json / GPL 源码', () => {
     const base = makeFixtureFiles();
     const problems = collectOrchestrationProblems({
       ...base,

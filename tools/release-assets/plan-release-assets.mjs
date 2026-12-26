@@ -17,12 +17,18 @@ import { fileURLToPath } from 'node:url';
 
 export const RELEASE_ASSET_CATEGORIES = Object.freeze(['core', 'offline', 'gpl', 'gpl-source']);
 
-/** spec §8 体积硬门限（MiB；与 apps/vscode/scripts/check-size.mjs 和 web-release-gate 同源） */
+/** spec §8 体积/许可硬门限（MiB；与 check-size.mjs / web-release-gate / check-release-gates 同源） */
 export const RELEASE_SIZE_GATES_MIB = Object.freeze({
   vscodeOnline: 50,
   vscodeOffline: 500,
   webOnline: 40,
   webOffline: 500,
+  serverBinary: 80,
+  grammarLib: 300,
+  offlineServerTar: 600,
+  desktopOnline: 150,
+  desktopOffline: 600,
+  gplPackage: 50,
   licenseDir: 10
 });
 
@@ -116,6 +122,12 @@ export function planReleaseAssets({ version }) {
   add('vviewer-web-dist.zip', 'core', 'artifacts/web-dist-online/vviewer-web-dist.zip');
   add(`vviewer-vscode-${v}.vsix`, 'core', 'artifacts/vsix-online/vviewer-vscode.vsix');
   add('grammar-wasm-core.tar.zst', 'core', 'artifacts/grammar-assets/grammar-wasm-core.tar.zst');
+  add(
+    `vviewer-rust-licenses-${v}.tar.zst`,
+    'core',
+    'artifacts/rust-licenses/rust + manifest.json',
+    'Rust crate 许可全文（cargo metadata 运行时闭包；覆盖 server/grammar-lib/desktop 壳）'
+  );
   for (const p of DESKTOP_PLATFORMS) {
     for (const name of desktopAssetNamesFor(v, 'online', p)) {
       add(name, 'core', `artifacts/desktop-${p.artifact}-online/${name}`);

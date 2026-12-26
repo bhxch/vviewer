@@ -8,6 +8,7 @@ import {
   collectJsLicenseEntries,
   collectRustLicenseEntries,
   isAllowedRuntimeLicense,
+  main,
   writeLicenseBundle
 } from '../license-bundle.mjs';
 
@@ -141,6 +142,7 @@ let canonicalDir: string;
 let altCanonicalDir: string;
 let metadataPath: string;
 let metadataNoResolvePath: string;
+let metadataSecondPath: string;
 let extrasDir: string;
 
 beforeAll(() => {
@@ -411,6 +413,24 @@ beforeAll(() => {
   );
   writeFile(path.join(tmpRoot, 'registry/solo-0.4.0/Cargo.toml'), '[package]\nname = "solo"\n');
   writeFile(path.join(tmpRoot, 'registry/solo-0.4.0/LICENSE'), 'solo license\n');
+
+  // 第二个 metadata（模拟 desktop 壳 workspace）：多 --rust-metadata 合并支持
+  metadataSecondPath = path.join(tmpRoot, 'cargo-metadata-second.json');
+  writeFile(
+    metadataSecondPath,
+    JSON.stringify({
+      packages: [
+        {
+          name: 'second',
+          version: '0.5.0',
+          license: 'MIT',
+          manifest_path: path.join(tmpRoot, 'registry/second-0.5.0/Cargo.toml')
+        }
+      ]
+    })
+  );
+  writeFile(path.join(tmpRoot, 'registry/second-0.5.0/Cargo.toml'), '[package]\nname = "second"\n');
+  writeFile(path.join(tmpRoot, 'registry/second-0.5.0/LICENSE'), 'second license\n');
 });
 
 afterAll(() => {
@@ -435,7 +455,8 @@ describe('ALLOWED_RUNTIME_LICENSES / isAllowedRuntimeLicense', () => {
       'PSF-2.0',
       'Unicode-3.0',
       'Unicode-DFS-2016',
-      'BSL-1.0'
+      'BSL-1.0',
+      'CDLA-Permissive-2.0'
     ]);
   });
 
@@ -468,6 +489,7 @@ describe('ALLOWED_RUNTIME_LICENSES / isAllowedRuntimeLicense', () => {
       '(MIT OR Apache-2.0) AND Unicode-3.0',
       '(MIT OR Apache-2.0) AND Unicode-DFS-2016',
       'Apache-2.0 OR BSL-1.0',
+      'CDLA-Permissive-2.0',
       // cargo metadata 斜杠双许可简写按 OR 语义
       'MIT/Apache-2.0',
       'Apache-2.0/MIT',
@@ -880,5 +902,32 @@ describe('writeLicenseBundle', () => {
       canonicalLicensesDir: altCanonicalDir
     });
     expect(fs.readFileSync(path.join(outDir, 'js/raw-isc/LICENSE-canonical.txt'), 'utf8')).toBe('ALT ISC\n');
+  });
+});
+
+describe('CLI main（rust-only / 多 --rust-metadata）', () => {
+  it('--rust-only 跳过 JS 采集、合并多个 cargo metadata 的 rust 许可全文并写 manifest', () => {
+    const outDir = path.join(tmpRoot, 'out-rust-only');
+    main([
+      '--out',
+      outDir,
+      '--rust-only',
+      '--rust-metadata',
+      metadataNoResolvePath,
+      `--rust-metadata=${metadataSecondPath}`,
+      '--canonical-licenses',
+      canonicalDir
+    ]);
+    expect(fs.existsSync(path.join(outDir, 'js'))).toBe(false);
+    expect(fs.readFileSync(path.join(outDir, 'rust/solo/LICENSE'), 'utf8')).toBe('solo license\n');
+    expect(fs.readFileSync(path.join(outDir, 'rust/second/LICENSE'), 'utf8')).toBe('second license\n');
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    expect(manifest.js).toEqual([]);
+    expect(manifest.rust.map((e: { name: string }) => e.name)).toEqual(['second', 'solo']);
+  });
+
+  it('未知参数仍抛错；--rust-only 缺 --out 抛用法错误', () => {
+    expect(() => main(['--out', path.join(tmpRoot, 'out-bad'), '--unknown'])).toThrow(/未知参数/);
+    expect(() => main(['--rust-only'])).toThrow(/用法|--out/);
   });
 });
