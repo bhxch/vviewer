@@ -718,7 +718,7 @@ function probeInputs({ grammarsDir, queriesDir }) {
  * queries/<lang>/ 及其 inherits 闭包父查询目录 + manifest 本包条目；语言条目与其 wasm/闭包恒同包）。
  * 返回 { files, bytes, contentHash }——files/bytes 覆盖包内全部文件，Task 5 publish job 用于发布日志。
  * 残包拦截：grammarsDir 缺失/无 wasm/manifest 缺失/manifest 引用悬空/queriesDir 缺失/
- * license 文件缺失/name|version|outDir 缺失/装箱语言不在 manifest 中，任一命中即抛错
+ * name|version|outDir 缺失/装箱语言不在 manifest 中/许可索引或 core manifest 缺失，任一命中即抛错
  * （publish 前即失败，不产出不完整包）。
  */
 function packNpmCore({

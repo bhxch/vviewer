@@ -656,7 +656,6 @@ export function buildLicenseArtifacts(options = {}) {
       fs.writeFileSync(path.join(dir, 'COPYRIGHT'), out.copyrightText);
     }
   }
-  const upstreamLookup = new Map();
   for (const g of manifest.grammars) {
     const e = /** @type {LicenseIndexEntry} */ (entryByGrammar.get(g.name));
     let fileCell = '—';
@@ -671,7 +670,6 @@ export function buildLicenseArtifacts(options = {}) {
         ? 'upstream (mismatch; see LICENSE-canonical.txt)'
         : 'upstream (mismatch)'
       : e.licenseSource;
-    upstreamLookup.set(g.name, fileCell);
     mdRows.push(
       `| ${e.grammar} | ${e.class} | ${e.license ?? '—'} | ${fileCell} | ${sourceCell} |`,
     );

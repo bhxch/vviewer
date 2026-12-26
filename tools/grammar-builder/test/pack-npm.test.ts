@@ -192,10 +192,8 @@ function fixture(options: { exclude?: boolean } = {}) {
   }
   const repoPkgJson = path.join(dir, 'repo-pkg.json');
   writeFileSync(repoPkgJson, JSON.stringify({ name: 'vviewer', repository: 'https://github.com/x/vviewer' }));
-  const licenseFile = path.join(dir, 'GRAMMAR_LICENSES.md');
-  writeFileSync(licenseFile, '# Grammar Licenses\n\nfixture license text\n');
   const meta = writeLicenseMetadata(dir, { core: coreLangs, gpl: gplLangs, exclude });
-  return { dir, grammars, queries, repoPkgJson, licenseFile, ...meta, outDir: path.join(dir, 'dist-npm') };
+  return { dir, grammars, queries, repoPkgJson, ...meta, outDir: path.join(dir, 'dist-npm') };
 }
 
 /** 测试内独立重走 outDir（与实现各自的遍历互为对照） */
@@ -531,10 +529,8 @@ function fixtureSized(sizes: Record<string, number>) {
   }
   const repoPkgJson = path.join(dir, 'repo-pkg.json');
   writeFileSync(repoPkgJson, JSON.stringify({ name: 'vviewer', repository: 'https://github.com/x/vviewer' }));
-  const licenseFile = path.join(dir, 'GRAMMAR_LICENSES.md');
-  writeFileSync(licenseFile, '# Grammar Licenses\n\nfixture license text\n');
   const meta = writeLicenseMetadata(dir, { core: Object.keys(sizes) });
-  return { dir, grammars, queries, repoPkgJson, licenseFile, ...meta, outDir: path.join(dir, 'dist-npm') };
+  return { dir, grammars, queries, repoPkgJson, ...meta, outDir: path.join(dir, 'dist-npm') };
 }
 
 const SPLIT_ARGS = (f: ReturnType<typeof fixtureSized>, packLimitBytes?: number, minPacks?: number) => ({
@@ -561,7 +557,6 @@ function packEnv(f: {
   grammars: string;
   queries: string;
   outDir: string;
-  licenseFile: string;
   licensesDir: string;
   coreManifest: string;
   sourcesDir: string;
