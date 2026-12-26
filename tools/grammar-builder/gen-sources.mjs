@@ -431,7 +431,7 @@ export function deriveServerManifest(grammarDoc, exceptList = []) {
     cSymbol: cSymbolOf(e.name),
   }));
   return {
-    note: '由 gen-sources.mjs 从 helix pin 派生（node tools/grammar-builder/gen-sources.mjs）；server/core/build.rs 的编译与 FFI 输入，期望条目数=grammars 数组长度（动态门禁真相源，spec F §5）；grammars[].queries = 该语言在上游 pin 是否有 highlights 查询资产（false = 上游已删该语言 queries 目录 → 服务端不注册该语言，见 annotateManifestQueries）',
+    note: '由 gen-sources.mjs 从 helix pin 派生（node tools/grammar-builder/gen-sources.mjs）；全量服务端清单，期望条目数=grammars 数组长度（动态门禁真相源，spec F §5）；server/grammar-lib 的编译输入为 gen-licenses 派生的 core 子集 grammars-core-manifest.json；grammars[].queries = 该语言在上游 pin 是否有 highlights 查询资产（false = 上游已删该语言 queries 目录 → 服务端不注册该语言，见 annotateManifestQueries）',
     generatedAt: new Date().toISOString(),
     grammars,
   };

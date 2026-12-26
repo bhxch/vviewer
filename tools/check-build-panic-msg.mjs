@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // tools/check-build-panic-msg.mjs — server/grammar-lib/build.rs 的 panic 文案文本门禁（PKG-02）。
 //
-// 背景（spec F「构建源头化」+ spec 2026-12-24 §5.6）：grammar 编译入口已从
-// server/core/build.rs 迁至 server/grammar-lib/build.rs。该脚本编译期读取三类输入：
+// 背景（spec F「构建源头化」+ spec 2026-12-24 §5.6）：grammar 编译入口位于
+// server/grammar-lib/build.rs（原 core 的 grammar 编译已迁出）。该脚本编译期读取三类输入：
 //   ① `tools/grammar-builder/grammar-policy.json`（**入库**许可策略单一事实源，
 //      spec §5.1——缺失仅属仓库损坏，文案只需指明文件名）；
 //   ② `server/grammars-core-manifest.json`（gen-licenses 产物，**不入库**）——缺失

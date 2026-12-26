@@ -46,7 +46,8 @@ import {
  * manifest 各层加载失败经 grammarLayers 跳层折叠，不再导致整体 rejected。
  *
  * M6：注入前经 compute router 路由——远程 store 文件（有服务端 path 语义）在
- * auto/remote 策略且服务器宣告 compute 能力时走 POST /api/compute/highlight，
+ * auto/remote 策略且服务器宣告高亮能力时（compute-highlight，或旧服务端兼容判据
+ * compute + 非空 computeLanguages）走 POST /api/compute/highlight，
  * 其余走本地 tree-sitter worker；结果统一带执行位置回调（状态栏指示）。
  * 注入语言不再路由豁免：服务端已接线 injections（阶段 1），auto 下注入语言
  * 同样走远程；显式 remote 仍远程。

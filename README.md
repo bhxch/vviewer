@@ -14,7 +14,7 @@
 后端两档能力，由 `/api/health` 的 `capabilities` 宣告，前端自动适配：
 
 - **档 1 file-server**：目录树、Range 文件流、服务端语言/编码检测、SSE 变更推送（文件修改自动刷新）、Bearer token 路径安全。
-- **档 2 `--compute`**：在档 1 上追加服务端计算——tree-sitter / comrak 远程高亮与渲染（`TopBar` 计算策略可切换 本地/远程/自动）+ Markdown 图表单图服务端渲染（graphviz/svgbob 原生引擎，health `diagrams` 宣告，图表按语言模式可切「服务端」档）。
+- **档 2 服务端计算（`--compute` + 可选 grammar 动态库）**：`--compute` 启用 Markdown 服务端渲染（comrak）与图表单图服务端渲染（graphviz/svgbob 原生引擎，health 宣告 `compute` + `diagrams`，图表按语言模式可切「服务端」档）；语法高亮由独立 grammar 动态库承载——库加载成功时 health 宣告 `compute-highlight` 与 `computeLanguages` 并挂载 `POST /api/compute/highlight`（**不要求 `--compute`**），库缺失/损坏/ABI 不匹配只告警不阻断启动，前端自动回退本地 wasm/hljs；`TopBar` 计算策略可切换 本地/远程/自动（旧服务端兼容判据：`compute` 且 `computeLanguages` 非空）。
 - **kroki 代发 `--kroki-host`**（独立于 `--compute`）：配置 kroki 上游（默认 `https://kroki.io`）后 health 宣告 `kroki-proxy`，图表 kroki 通道改经 `/api/kroki` 服务端代发内联 svg（浏览器不直连 kroki.io；上游 host 只来自部署侧配置，SSRF 防线收口在服务端），代发不可用时自动回落浏览器直发。
 
 跨文件搜索依赖 ripgrep（rg）——**可选**：缺失时自动降级系统 grep（功能差异：无大文件跳过、结果顺序不保证、正则为 ERE 方言、无列定位）；两者皆缺时搜索退回浏览器内执行。`GET /api/health` 经 `searchEngine` 字段宣告实际引擎。Workers 部署（配置/secrets/资产纪律/体积门禁/CI）见 [`server/README.md`](server/README.md)「Workers 部署」。
@@ -23,7 +23,7 @@
 
 | 格式 | 能力 |
 | --- | --- |
-| 代码/文本 | tree-sitter 高亮：34 语言 lite 集 wasm 随包内置，其余 helix 301 语言经「同源 → 服务端 → CDN」三层资产链按需加载（查询资产与 helix 版本对齐）；≤2MB 整文件高亮（失败 hljs 整文件兜底），>2MB 可视区懒高亮（chunk 失败行级 hljs 兜底，非流式来源 >200MB 降纯文本）；语言检测表对齐 helix（342 语言/670 扩展名），支持手动指定高亮语言（属性面板语言行 datalist / Tab 右键 / 状态栏浮层轻入口，检测值回显 placeholder，「（手动）」徽标标生效态，随会话快照恢复、复制标签页继承，置空回自动）；编码：BOM 识别 UTF-8/16/32（UTF-32 定长解码），严格 UTF-8 失败文本经 chardet 精判（Shift-JIS/Big5/EUC 系/windows-125x/KOI8-R 等白名单高置信采纳，低置信/映射外维持 gb18030 兜底——永不比今天更差；服务端 `X-VV-Encoding` 头仍最优先）；虚拟滚动；自动换行（设置中心「代码视图」/状态栏「换行」开关/Alt+Z，长行在视图宽度内折行，可变行高虚拟滚动）；状态栏实时显示引擎与执行位置 |
+| 代码/文本 | tree-sitter 高亮：core 集 284 语言 wasm + queries（manifest 301 = 296 wasm + 5 无 wasm 缺口；`gpl` 11 语言与 `exclude` groovy 单列）经「同源 → 服务端 → CDN」三层资产链按需加载（online 版默认走 npm CDN 拆分子包，offline 版内置全部 core；本地 dev/e2e 可用 lite 34 子集）；≤2MB 整文件高亮（失败 hljs 整文件兜底），>2MB 可视区懒高亮（chunk 失败行级 hljs 兜底，非流式来源 >200MB 降纯文本）；语言检测表对齐 helix（342 语言/670 扩展名），支持手动指定高亮语言（属性面板语言行 datalist / Tab 右键 / 状态栏浮层轻入口，检测值回显 placeholder，「（手动）」徽标标生效态，随会话快照恢复、复制标签页继承，置空回自动）；编码：BOM 识别 UTF-8/16/32（UTF-32 定长解码），严格 UTF-8 失败文本经 chardet 精判（Shift-JIS/Big5/EUC 系/windows-125x/KOI8-R 等白名单高置信采纳，低置信/映射外维持 gb18030 兜底——永不比今天更差；服务端 `X-VV-Encoding` 头仍最优先）；虚拟滚动；自动换行（设置中心「代码视图」/状态栏「换行」开关/Alt+Z，长行在视图宽度内折行，可变行高虚拟滚动）；状态栏实时显示引擎与执行位置 |
 | JSON Lines | .jsonl/.ndjson 行卡片视图：逐行 JSON 美化 + 卡片级懒高亮、可变高度虚拟滚动、长行折叠、失败行计数随滚动渐进统计；窗口流式渐进加载（「已加载 N 行」，滚动到底才确定总行数）；非流式来源 >200MB 委托 code 纯文本 |
 | Markdown | 本地管线：GFM 表格/任务列表、callout、KaTeX 公式、围栏代码高亮、TOC 侧栏、图片灯箱（图+图表 svg 共画廊导航 ←/→、缩放滚轮/+/−/按钮、拖拽平移、r/f 重置）；图表矩阵（按语言模式设置 + 运行时回退链）：本地打包引擎 mermaid/graphviz/nomnoml/svgbob（wasm 产物入包）+ CDN 直链引擎 excalidraw/bpmn/vega/vegalite/wavedrom/bytefield/dbml/d2（jsdelivr 按需动态 import，graphviz 渲染器可切 viz-js/hpcc）+ kroki 通道 30 类与源码模式，本地/CDN 引擎失败自动降 kroki img、kroki 上游为默认 kroki.io 时 plantuml/C4 再自动回落 PlantUML 官方服务器（自建 kroki 地址不回落，两跳均败落错误卡），plantuml/C4 亦可显式选「官方服务器」档直连官方渲染（失败自动回落 Kroki）+源码；mermaid 主题设置（auto 跟随外观）切换即时重画已开文档；--compute 时 graphviz/svgbob 可切服务端渲染、kroki 通道可经服务端代发（health `diagrams`/`kroki-proxy` 宣告）；math 围栏、图/源码切换；扩展语法 ==高亮==/++插入++/描述列表/行内脚注 ^[注]、callout 折叠后缀（[!note]- 收起 / [!note]+ 展开）、wikilink 页内锚跳与图片嵌入（[[#标题]] / ![[图\|宽]]）、代码块语言徽标（点击徽标即复制代码）、\(..\)/\[..\] 数学定界符与 \ce{} 化学式；导出：属性面板一键导出自包含单文件 HTML（交互壳剥离、图片 data URI 内联、KaTeX 排印样式全内联、mermaid svg 成品、静态目录）或经隐藏 iframe 打印模板唤起系统打印另存 PDF（@page A4、分页保护、mermaid 浅色重画）；后端版可切远程 comrak 渲染（双引擎样式归一） |
 | HTML | 沙箱 iframe 预览（sandbox 无 `allow-scripts`）+ DOMPurify 净化，源码/渲染双视图 |
@@ -49,19 +49,112 @@
 | 设置 | 统一设置中心（⚙ / `Ctrl+,`，全屏页十二组：外观/语言与辅助功能/字体/代码视图/图表/打开方式/布局/搜索与排除/自动刷新/计算/存储与数据/关于；「语言与辅助功能」节提供界面语言 zh-CN/en 与减少动效三态，全量 UI 文案随语言即时切换）；草稿模型：表单/JSON 双视图共享草稿（非法 JSON 标红停留、文本不丢），改动统一「应用」经订阅链一次生效、脏态关闭确认；导入/导出（schemaVersion 文件、合并=缺项保留现状 / 替换=整体覆盖、变更摘要逐组 diff）；存储与数据：七分类用量估算与精细清除（设置/会话快照/目录授权/导入主题/网络字体/挂载配置/运行时缓存）+ 恢复出厂（全分类+清缓存+注销 Service Worker）；关于：双端版本、存储用量与配额（usage 细分）、持久化存储申请 |
 | 移动 | 601-900px 文件树收进抽屉（右栏保留），≤600px 右栏（目录/属性）再收进独立抽屉，触摸滚动可用 |
 
+## 发布产物（GitHub Release）
+
+每个版本 tag 的 GitHub Release 同时提供**联网版（online，默认名）**与**离线版（offline，
+名称含 `-offline` / `_offline`）**资产；离线版仅在 Release 提供。资产矩阵由
+`node tools/release-assets/plan-release-assets.mjs --version <ver>` 校验（当前 21 个资产：
+core 11 / offline 8 / gpl 1 / gpl-source 1）。
+
+| 资产 | 变体 | 说明 |
+| --- | --- | --- |
+| `vviewer-linux-x86_64` | online | server 主体（slim，无内置 grammar）；配 `vviewer-web-dist.zip` 使用；需 Rust 端高亮时另配 grammar 动态库 |
+| `libvviewer-grammars-linux-x86_64.so` | core | 独立 Linux core grammar 动态库（online server 可选自配：放可执行同目录改名 `libvviewer-grammars.so`，或 `--grammar-lib` / TOML `grammar_lib` / `VV_GRAMMAR_LIB` 指定；缺失自动回退前端高亮） |
+| `vviewer-offline-linux-x86_64.tar.zst` | offline | **offline server 单一离线包**：`vviewer` + `libvviewer-grammars.so`（同目录）+ `web-dist/` + `LICENSES/` + README；解包即用 |
+| `vviewer-web-dist.zip` | online | 联网版前端静态目录（无 grammars/queries/foreign-assets/engines；运行时从 npm CDN 拉 grammar、按需加载 foreign/图表引擎） |
+| `vviewer-web-dist-offline.zip` | offline | 离线版前端（内置 core grammar/queries、7 个允许的 CDN 引擎（不含 EPL-2.0 bytefield-svg）、foreign 合并树、`licenses/`） |
+| `vviewer-vscode-<ver>.vsix` | online | 联网版扩展（ID `bhxch.vviewer-vscode`，同时上传商店）；**需要网络**按需下载 grammar 与 foreign 资产（无网回退 hljs/错误卡）；图表 CDN 引擎仍受 `vviewer.diagrams.allowRemoteServices`（默认 false）门控 |
+| `vviewer-vscode-offline-<ver>.vsix` | offline | 离线版扩展（**仅 Release**，不进商店；独立 ID **`bhxch.vviewer-vscode-offline`**，显示名 `VViewer Offline`）；内置全部 core grammar/queries、7 个允许引擎、foreign 合并树与 `licenses/`。**与 online 版互斥**：两版共享命令/设置命名空间且自定义编辑器认领重叠，同一 VSCode 实例只能安装其一（从 VSIX 安装 offline 前先卸载 online） |
+| `VViewer_<ver>_<arch>…` | online | 桌面安装包（Linux `.deb`/`.AppImage`、macOS arm64/x64 `.dmg`、Windows NSIS `.exe`；瘦 sidecar + online web dist，不带 grammar 库） |
+| `VViewer_<ver>_offline_<arch>…` | offline | 桌面离线安装包（同 5 个安装包；附 offline web dist + core grammar 动态库放 sidecar 同目录，启动自动 Rust 高亮） |
+| `grammar-wasm-core.tar.zst` | core | core grammar wasm+queries 快照（含 `LICENSES/` 与索引、不含 copyleft；替代旧 `grammar-wasm.tar.zst`，旧名不再产出） |
+| `vviewer-grammars-gpl-<ver>.tar.zst` | GPL 可选 | GPL 可选 grammar 包（`grammars/` + `queries/` + `LICENSES/` + `SOURCE-MANIFEST.json`；仅 `class=gpl` 11 语言，显式获取） |
+| `vviewer-grammars-gpl-source-<ver>.tar.zst` | GPL 源码 | 对应源码与完整构建输入（`SOURCE/` + `LICENSES/` + 查询源/构建脚本/`MPL-2.0.txt`，GPLv3 §6(d) 同渠道履约） |
+| `vviewer-rust-licenses-<ver>.tar.zst` | core | Rust 运行时依赖许可全文与 `manifest.json`（覆盖独立 server 主二进制 / grammar 库与 desktop 壳；离线 server 包与 desktop 安装包内亦含 `licenses/rust/`） |
+
+**online 与 offline 取舍**：
+
+- online 版体积小、默认资产名不变；无网时代码高亮回落 hljs、foreign 格式落错误卡/降级，
+  PWA 缓存访问过的 grammar/queries。
+- offline 版用于断网环境：内置全部 core grammar（284 语言 wasm）+ queries、7 个允许的图表
+  引擎（bytefield-svg 因 EPL-2.0 不内置，离线落源码块/kroki 回退）、10 个
+  `@file-viewer/assets-*` 合并树（foreign 20 组）；**不内置网络字体预设**，也不改变
+  kroki/PlantUML/open-vsx/外链图片等外部服务的默认门控；仍不含 GPL grammar（见下）。
+- 体积预期与硬门限（CI 强制，超限即红；实测值记入 release notes）：
+
+  | 产物 | 硬门限 | 本地实测参考（2026-12） |
+  | --- | --- | --- |
+  | online vsix / offline vsix | ≤50 MiB / ≤500 MiB | online ~14 MiB；offline 合成 foreign 35.5 MiB（真实 foreign 约 150 MiB 原始，仍低于上限） |
+  | online web-dist / offline web-dist | ≤40 MiB / ≤500 MiB（zip 字节口径） | online zip 14.69 MiB（展开 46.30 MiB）；offline zip 估算 115.33 MiB（展开 465.01 MiB） |
+  | server 主二进制 / 独立 grammar 库 | ≤80 MiB / ≤300 MiB | — |
+  | offline server 单包 | ≤600 MiB | — |
+  | 桌面安装包 online / offline | ≤150 MiB/个 / ≤600 MiB/个 | — |
+  | GPL 可选 npm 包（含源码） / 单产物许可目录 | ≤50 MiB / ≤10 MiB | GPL 包 ~16.8 MiB（11 语言含 `SOURCE/`） |
+
+**GPL 可选 grammar 包（默认关闭，显式 opt-in）**：
+
+- 获取：Release 的 `vviewer-grammars-gpl-<ver>.tar.zst`（+ 同 tag 的 `-source-` 源码资产），
+  或 npm `@bhxch/vviewer-grammars-gpl@<ver>`（同一 tarball 内含 `SOURCE/` 与 `LICENSES/`）。
+  覆盖 11 个 `class=gpl` 语言（blueprint、drools、gas、hare、jinja2、jq、nginx、prolog、slint、
+  spade、vala；逐语言许可，含 GPL/AGPL/LGPL/EUPL）。**不随任何主资产分发、不自动加载**。
+- web / desktop（含 offline web-dist）：把解包目录自托管为静态路径（例如放到 server
+  `--web-dist` 下的 `gpl-grammars/`，或任意静态站点），在**设置中心 → 网络资源 → 语法高亮
+  （grammar CDN）→ 自定义**填入 `https://<host>/<path>/grammars/`（多基以 `|` 分隔，每段须以
+  `/grammars/` 结尾；queries 自动按兄弟目录 `/queries/` 推导）。未配置/目录不可达时对应语言
+  回退 hljs。
+- VSCode：设置 **`vviewer.code.gplGrammarDir`** 指向解包后的 GPL 包目录（含
+  `grammars/manifest.json` 与 `queries/`）；默认空 = 不启用；目录缺失/不可读仅告警并回退
+  hljs。online/offline 两版均支持，不自动下载/启用。
+
+**许可全文位置**：
+
+- web / Pages / vsix：`licenses/`（`LICENSE`、`THIRD_PARTY_NOTICES.md`、
+  `helix/{MPL-2.0.txt,LICENSE-README.md}`、`js/<pkg>/` 运行时依赖全文；offline 另含
+  `grammars/core/<lang>/`、`foreign/`、`engines/`）。Pages 部署在 `/licenses/`（如
+  `/licenses/LICENSE`、`/licenses/THIRD_PARTY_NOTICES.md`），设置中心「关于」节链接指向本地
+  许可副本。
+- 桌面安装包：Tauri 资源 `licenses/` 含 `js/`、`rust/`、grammar/helix/引擎/foreign 许可；
+  offline server 单包：`LICENSES/` 同（另含 `LICENSES/rust/`）；独立 server 主二进制 /
+  grammar 库：随 `vviewer-rust-licenses-<ver>.tar.zst`（`rust/` + `manifest.json`）。web /
+  vsix / Pages 无 Rust 运行时，不含 `rust/` 目录。
+- npm grammar 包：`LICENSES/` + `GRAMMAR_LICENSES.md`（指向全文的索引）+
+  `THIRD_PARTY_NOTICES.md` + `MPL-2.0.txt` + `LICENSE-README.md`；GPL 包另含 `SOURCE/`、
+  `SOURCE-MANIFEST.json`；源码包 `@bhxch/vviewer-*` 随附 `THIRD_PARTY_NOTICES.md`、生成后的
+  `LICENSES/` 与 highlight `assets/MPL-2.0.txt`。
+- 完整许可政策与来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；旧版本补救
+  （npm deprecate、旧 Release 删除并保留 tag）见
+  [docs/release-license-runbook.md](docs/release-license-runbook.md)。
+
 ## 快速开始
 
 ### 后端单二进制（推荐）
 
 ```bash
 pnpm install
+pnpm gen:sources      # 必需：生成 languages.json 等（构建源头化，不入库）
 pnpm build:all        # 前端 → apps/web/build + cargo build --release → server/target/release/vviewer
 
 ./server/target/release/vviewer serve --root /path/to/data --web-dist apps/web/build
 # 打开 http://127.0.0.1:8321（本机免鉴权；局域网加 --allow-lan --token-gen）
 ```
 
-需要服务端计算（远程高亮/comrak 渲染/图表服务端渲染）时追加 `--compute`；kroki 图表通道需服务端代发时追加 `--kroki-host <上游>`（独立于 `--compute`）；跨文件搜索除外：属文件服务基础能力，无需 `--compute`——rg 可选，缺失时自动降级系统 grep（差异与引擎宣告见上）。全部参数可改用 TOML 配置文件承载（`--config`，含 S3/WebDAV 附加挂载 `[[mount]]` 与 kroki 上游节）：全参示例与 600 权限建议见 [`server/README.md`](server/README.md)「配置文件」。
+需要服务端计算时：`--compute` 启用 Markdown 服务端渲染与图表单图渲染；server 端语法高亮
+由独立 grammar 动态库承载，库文件存在（`--grammar-lib` / 同目录 `libvviewer-grammars.so` /
+`VV_GRAMMAR_LIB`）即自动启用（health 宣告 `compute-highlight`，**无需 `--compute`**），缺失时
+正常启动并回退前端高亮。本地构建 grammar 动态库（需全量 grammar 源树）：
+
+```bash
+node tools/grammar-builder/build.mjs --fetch
+node tools/grammar-builder/build.mjs --self-build --all
+node tools/grammar-builder/gen-licenses.mjs
+cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib
+```
+
+kroki 图表通道需服务端代发时追加 `--kroki-host <上游>`（独立于 `--compute`）；跨文件搜索
+除外：属文件服务基础能力，无需 `--compute`——rg 可选，缺失时自动降级系统 grep（差异与引擎
+宣告见上）。全部参数可改用 TOML 配置文件承载（`--config`，含 `grammar_lib`、S3/WebDAV
+附加挂载 `[[mount]]` 与 kroki 上游节）：全参示例与 600 权限建议见
+[`server/README.md`](server/README.md)「配置文件」。
 
 ### 桌面应用（Tauri 薄壳）
 
@@ -75,8 +168,10 @@ tag（`v*`）推送后 release workflow 在 GitHub Release 附三平台安装包
 | Linux | `.AppImage` / `.deb` | AppImage `chmod +x` 后直跑；发行版缺 libfuse2 报「dlopen libfuse.so.2 失败」时 `sudo apt install libfuse2`，或以 `./VViewer*.AppImage --appimage-extract-and-run` 免 fuse 兜底运行；deb `sudo dpkg -i *.deb` |
 
 应用为单实例薄壳：启动时内嵌 server sidecar（只绑 127.0.0.1、内核随机端口，无
-token、`--allow-lan` 未开），就绪后窗口导航本机页面，退出自动回收子进程。发布前
-按[手动冒烟清单](apps/desktop/README.md#手动冒烟清单)（含发布前必过的故障路径
+token、`--allow-lan` 未开），就绪后窗口导航本机页面，退出自动回收子进程。Release 另
+提供 offline 桌面安装包（`VViewer_<ver>_offline_<arch>…`，内置 core grammar 库与 offline
+web dist，断网即用）；桌面端 online/offline 打包细节见
+[`apps/desktop/README.md`](apps/desktop/README.md)。发布前按[手动冒烟清单](apps/desktop/README.md#手动冒烟清单)（含发布前必过的故障路径
 抽查）逐项过一遍；从源码
 本地运行/打包见 [`apps/desktop/README.md`](apps/desktop/README.md)「本地开发」。
 
@@ -84,15 +179,21 @@ token、`--allow-lan` 未开），就绪后窗口导航本机页面，退出自�
 
 ```bash
 pnpm install
-pnpm --filter web build
+pnpm gen:sources
+pnpm --filter web build:online    # 联网版（无内置 grammar/queries/foreign/引擎，走 CDN）
+pnpm --filter web build:offline   # 离线版（需先备全量 grammar + tools/offline-assets 产物）
 # 将 apps/web/build/ 整目录部署到任意静态托管（Nginx/对象存储/GitHub Pages 等）
 ```
 
+`pnpm --filter web build` 为本地 dev/e2e 缺省构建（保留同源层，不走变体门禁）。
+
 **GitHub Pages**：推送到 main（前端面变更）时 `pages-deploy.yml` 自动构建并部署到
-`gh-pages` 分支——项目站点会自动注入子路径 base（`VV_BASE_PATH=/<repo>/`，贯通
-SvelteKit 路由、PWA manifest 与高亮资产路径；`<owner>.github.io` 用户站点自动按根
-路径）。首次启用需在 Settings → Pages 把 Source 设为 `gh-pages` 分支。自建托管需
-子路径部署时同样以 `VV_BASE_PATH=/前缀 pnpm --filter web build` 构建。
+`gh-pages` 分支——**online 构建**（无内置 lite grammar，运行时走 npm CDN）+ `/licenses/`
+静态许可目录（`LICENSE`、`THIRD_PARTY_NOTICES.md`、helix MPL、JS 运行时依赖全文；
+设置中心「关于」节的许可链接指向本地副本）。项目站点会自动注入子路径 base
+（`VV_BASE_PATH=/<repo>/`，贯通 SvelteKit 路由、PWA manifest 与高亮资产路径；
+`<owner>.github.io` 用户站点自动按根路径）。首次启用需在 Settings → Pages 把 Source
+设为 `gh-pages` 分支。自建托管需子路径部署时同样以 `VV_BASE_PATH=/前缀 pnpm --filter web build:online` 构建。
 
 打开页面后拖入或选择本地文件夹即可浏览；`file://` 直开不可用（worker/模块限制），需经 HTTP 访问。
 
@@ -113,7 +214,7 @@ packages/
   vviewer-render-archive/   jszip/libarchive 包内树与递归预览
 apps/web/           SvelteKit 5 + adapter-static 壳（TopBar/FileTree/TabBar/ViewerPane）、PWA
 apps/desktop/       Tauri 2 桌面薄壳：spawn server sidecar（VV_READY 就绪导航/单实例/退出回收）
-server/             Rust axum：tree/file/events SSE/ticket/search/compute（高亮·渲染·图表单图）/kroki 代发端点，只读
+server/             Rust axum：tree/file/events SSE/ticket/search/compute（markdown·图表）/kroki 代发端点，只读；主二进制 slim，高亮经可选 grammar 动态库（server/grammar-lib，core grammar 集）
 ```
 
 设计与实施文档（含各里程碑验收标准与实测数据）：
@@ -136,10 +237,33 @@ pnpm gen:sources              # 再生源清单产物（languages.toml / build-l
 ```
 
 ```bash
+# 全量 grammar 资产（offline 变体 / grammar 动态库 / 缺件修复需要；~230MiB wasm）：
+node tools/grammar-builder/build.mjs --fetch
+node tools/grammar-builder/build.mjs --self-build --all
+node tools/grammar-builder/gen-licenses.mjs   # 许可索引/全文 + grammars-core-manifest.json
+
+# 离线版额外资产（foreign 合并树 + 7 个允许的图表引擎，输出不入库）：
+node tools/offline-assets/fetch-foreign-assets.mjs --out tools/offline-assets/out
+node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
+
+# 前端 / 扩展变体
+pnpm --filter web build:online                 # 联网版前端
+pnpm --filter web build:offline                # 离线版前端（依赖上面全量 + 离线资产）
+pnpm --filter @bhxch/vviewer-vscode build:online
+pnpm --filter @bhxch/vviewer-vscode build:offline
+
+# server 主二进制 + grammar 动态库（服务端高亮 / e2e-server 需要；产物同目录自动加载）
+cargo build --manifest-path server/Cargo.toml -p vviewer -p vviewer-grammar-lib
+```
+
+> `pnpm gen:grammars` 仅构建 lite 34 语言子集（本地 dev fixture）；offline 构建、
+> grammar 动态库与高亮 e2e 须用上列 `--fetch` + `--self-build --all` 全量命令。
+
+```bash
 pnpm test                     # vitest 全仓单元测试
 cargo test --manifest-path server/Cargo.toml   # Rust 单元/集成测试
 cd apps/web && npx playwright test             # E2E 默认通道（chromium + mobile 双 project）
-cd apps/web && npx playwright test -c playwright.server.config.ts   # E2E 服务端通道（需先 pnpm build:all）
+cd apps/web && npx playwright test -c playwright.server.config.ts   # E2E 服务端通道（需先 pnpm gen:sources、pnpm build 与 cargo build -p vviewer -p vviewer-grammar-lib）
 pnpm lint                     # ESLint 全仓门禁（runes/a11y/i18n 纪律，CI 同款）
 pnpm typecheck                # TS 类型检查（含 svelte-check）
 cargo clippy --manifest-path server/Cargo.toml --workspace --all-targets -- -D warnings   # clippy 门（CI 同款，警告即失败）
@@ -151,4 +275,6 @@ E2E 双通道（Playwright/chromium）：默认通道 `apps/web/e2e/`（桌面�
 
 ## License
 
-本项目以 Apache-2.0 许可发布。运行时分发的第三方组件及其许可清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（仅接受 MIT / Apache-2.0 / BSD / ISC 引入；完整许可文本随各 npm 包分发）。
+本项目以 Apache-2.0 许可发布。运行时分发的第三方组件及其许可清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；允许的运行时许可清单、MPL-2.0 边界与完整许可全文位置见该文件与[发布产物](#发布产物github-release)节（web-dist / vsix / 桌面 / server 包 / npm 包随附 `licenses/` 或 `LICENSES/`，含 JS/Rust 运行时依赖、grammar 与离线资产全文）。
+
+`class=gpl` 的 11 个 copyleft grammar 不进入主 Apache-2.0 资产与 server 动态库，单独通过 `@bhxch/vviewer-grammars-gpl` 与 Release 的 `vviewer-grammars-gpl-*`（含对应源码）显式选择使用。旧版本的补救步骤（npm deprecate、旧 Release 删除而保留 tag）见 [docs/release-license-runbook.md](docs/release-license-runbook.md)。

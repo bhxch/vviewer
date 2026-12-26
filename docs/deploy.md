@@ -15,8 +15,56 @@ pnpm build:all        # = pnpm build（前端 → apps/web/build）+ cargo build
 # 3. 打开 http://127.0.0.1:8321，点 TopBar「连接服务器」，输入地址后连接
 ```
 
-发布物只需两个东西：`server/target/release/vviewer`（单二进制）和前端静态目录
-`apps/web/build/`（`--web-dist` 指定）。
+发布物为 slim 主二进制 `vviewer` + 前端静态目录（`--web-dist` 指定）；需要服务端 Rust
+高亮时另加可选 grammar 动态库（`libvviewer-grammars.so`，见下节）。本地构建完整说明见
+[server/README.md](../server/README.md)。
+
+## 联网版 / 离线版与 grammar 动态库
+
+每个 GitHub Release 同时提供联网版（online，默认名）与离线版（offline，名称含
+`-offline` / `_offline`）资产：
+
+| 资产 | 用途 |
+| --- | --- |
+| `vviewer-linux-x86_64` | online server 主体（slim，无内置 grammar） |
+| `vviewer-web-dist.zip` | online web 前端（无内置 grammar/queries/foreign/引擎；运行时走 npm CDN） |
+| `libvviewer-grammars-linux-x86_64.so` | 独立 core grammar 动态库（online server 按需自配） |
+| `vviewer-offline-linux-x86_64.tar.zst` | **offline server 单一离线包**：`vviewer` + `libvviewer-grammars.so`（同目录）+ `web-dist/` + `LICENSES/` + README |
+| `vviewer-web-dist-offline.zip` | offline web 前端（内置 core grammar/queries、7 个允许的图表引擎、foreign 合并树、`licenses/`） |
+| `VViewer_<ver>_offline_<arch>…` | offline 桌面安装包（含 grammar 库与 offline web dist；online 桌面保持无 `_offline_` 原名） |
+| `vviewer-grammars-gpl-<ver>.tar.zst` / `...-source-...tar.zst` / `vviewer-rust-licenses-<ver>.tar.zst` | GPL 可选 grammar 包与对应源码、Rust crate 许可全文（许可位置与体积门限见根 README「发布产物」） |
+
+offline server 解包即用：
+
+```bash
+tar --zstd -xf vviewer-offline-linux-x86_64.tar.zst -C /opt/vviewer-offline
+/opt/vviewer-offline/vviewer serve --root /srv/data --web-dist /opt/vviewer-offline/web-dist
+```
+
+同目录的 `libvviewer-grammars.so` 启动时自动加载（health 宣告 `compute-highlight` +
+`computeLanguages`，`POST /api/compute/highlight` 启用），**无需 `--compute`**。online
+server 使用独立 grammar 库时：把 `libvviewer-grammars-linux-x86_64.so` 复制为可执行同目录的
+规范名 `libvviewer-grammars.so`（或经 `--grammar-lib` / TOML `grammar_lib` /
+`VV_GRAMMAR_LIB` 指定）。库缺失/损坏/ABI 不匹配只告警并继续启动（不返回非零退出码），
+health 不再宣告 `compute-highlight`/`computeLanguages`，前端自动回落本地 wasm/hljs；
+`--compute` 仍只控制 markdown/diagram 端点与 `compute` 能力宣告（不再附带高亮）。
+
+**本地构建**：主二进制只需 `pnpm gen:sources` 产出的 `languages.json`；grammar 动态库需
+全量 grammar 源树 + `gen-licenses` 产出的 core manifest：
+
+```bash
+pnpm gen:sources
+node tools/grammar-builder/build.mjs --fetch
+node tools/grammar-builder/build.mjs --self-build --all
+node tools/grammar-builder/gen-licenses.mjs
+cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib
+```
+
+前端变体：`pnpm --filter web build:online`（联网版）/ `build:offline`（离线版；另需
+`tools/offline-assets` 产物，见 `tools/offline-assets/README.md`）。GPL 可选 grammar 默认不
+内置、不进入 server 动态库；前端用户可通过设置中心自定义 grammar CDN 显式指向自托管 GPL
+包（见根 [`README.md`](../README.md)）。旧版本补救步骤见
+[`release-license-runbook.md`](release-license-runbook.md)。
 
 ## 出站 TLS：运行镜像必须自带系统 CA 证书包
 
@@ -129,6 +177,8 @@ After=network.target
 [Service]
 User=viewer
 ExecStart=/opt/vviewer/vviewer serve --root /srv/vviewer-data --web-dist /opt/vviewer/web --token-gen
+# 需要服务端高亮时把 libvviewer-grammars.so 放 /opt/vviewer/ 同目录，或加：
+# ExecStart=/opt/vviewer/vviewer serve --root /srv/vviewer-data --web-dist /opt/vviewer/web --grammar-lib /opt/vviewer/libvviewer-grammars.so --token-gen
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
@@ -221,8 +271,9 @@ Windows 主机上合法反斜杠路径 canonicalize 正常解析返回 200；POS
 2. **内嵌引入构建顺序耦合**。cargo build 需要前置 `pnpm build`（产物进入编译期资源），
    `pnpm build:all` 的两步顺序从"约定"升级为"硬依赖"；开发期每次改前端都要重编 Rust 才能
    在二进制里看到效果（或引入 debug 期双路径读取逻辑），构建系统复杂度净增。
-3. **收益面窄**。grammar wasm（lite 集 34 个 + 全量集，构建期生成）、libarchive wasm 等运行时资产本就无法全部内嵌
-   （体积与按需加载设计），内嵌只省"拷贝一个目录"，改善有限。
+3. **收益面窄**。grammar wasm（online 版不内置、运行时从 CDN 拉；offline 版构建期生成 core
+   全量）、libarchive wasm 等运行时资产本就无法全部内嵌（体积与按需加载设计），内嵌只省
+   "拷贝一个目录"，改善有限。
 
 **后果**：`--web-dist` 保持唯一前端挂载通道；未来若出现明确的单文件分发需求（如单文件
 Demo 发布），再评估 include_dir 仅内嵌 index.html 占位页的折中方案。

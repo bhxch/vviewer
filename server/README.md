@@ -9,22 +9,25 @@ SSE 变更推送、Bearer token 鉴权与路径安全。全部接口只读。
 业务逻辑与 HTTP 框架分离，依赖倒置方向单向：`vviewer`（axum 适配层）→ `vviewer-core`
 （`server/core/`，框架无关业务核）。core 只产出纯类型响应（`CoreResponse { status,
 headers, body }`，body 为聚合字节或 chunk 流），适配层统一经 `src/adapt.rs` 重建 axum
-响应；core 不依赖 axum/tower-http/notify，compute 重依赖（comrak/tree-sitter 等）仅经
-`native` feature 进入（见下 feature 矩阵）——worker 形态（阶段三）可复用 core 而不拖入
-native 重依赖。
+响应；core 不依赖 axum/tower-http/notify，compute 重依赖（comrak 等）仅经 `native`
+feature 进入（见下 feature 矩阵）——worker 形态（阶段三）可复用 core 而不拖入 native
+重依赖。语法高亮计算位于独立 cdylib `server/grammar-lib`（`vviewer-grammar-lib`，见下
+「grammar 动态库」），主程序运行时经 `libloading` 加载。
 
 | 层 | 位置 | 职责 |
 |---|---|---|
-| 业务核 `vviewer-core` | `server/core/src/` | 全部业务 handler：`auth`（constant-time 比较）/`health`/`tree`/`file`（MIME/编码检测+窗读取）/`mounts`（挂载配置构造+三 API 业务体）/`search`（rg/grep 探测链+NDJSON pump）/`tickets`+`events`（SSE wire 编码+驱动）/`guard`（路径安全）/`compute`（markdown/highlight/diagrams，`native` 门控）；业务状态核 `CoreState`（配置/多根容器/运行时挂载容器） |
-| 适配层 `vviewer`（lib） | `server/src/` | 路由声明与 feature 门控挂载（`routes/`，每 handler 只做参数提取→core 调用→响应重建）；HTTP 语义解析（Range 家族单源在 `vviewer-core::range`，适配层仅构造 416/304 响应）；中间件（`auth.rs` 头部提取/`lib.rs` no-cache）；tower-http 层（静态 ServeDir/SPA fallback/CORS/压缩/trace）；watch 广播中心（`watch/` 目录：hub/health/recovery/inspect，notify 域） |
-| 装配根（lib） | `server/src/assembly.rs`+`config.rs`（bin 薄壳 `main.rs` 仅 clap CLI 解析） | CLI/TOML 配置解析合并、启动校验链（exit 2 契约）、bind/就绪行（`VV_READY`）、tokio runtime 装配——升 lib 面可测（单测随迁 + `tests/assembly.rs` 冒烟） |
+| 业务核 `vviewer-core` | `server/core/src/` | 全部业务 handler：`auth`（constant-time 比较）/`health`/`tree`/`file`（MIME/编码检测+窗读取）/`mounts`（挂载配置构造+三 API 业务体）/`search`（rg/grep 探测链+NDJSON pump）/`tickets`+`events`（SSE wire 编码+驱动）/`guard`（路径安全）/`compute`（markdown/diagrams，`native` 门控）；业务状态核 `CoreState`（配置/多根容器/运行时挂载容器） |
+| grammar 动态库 `vviewer-grammar-lib` | `server/grammar-lib/` | core 策略子集的原生 tree-sitter grammar 编译 + 高亮计算 + 版本化 C ABI（`vv_grammar_abi_version`/`vv_grammar_supported_languages`/`vv_grammar_highlight`/`vv_grammar_free`），产物 cdylib `libvviewer-grammars.so` / `.dylib` / `vviewer-grammars.dll` |
+| 适配层 `vviewer`（lib） | `server/src/` | 路由声明与 feature 门控挂载（`routes/`，每 handler 只做参数提取→core 调用→响应重建）；高亮 HTTP 适配与动态库加载（`grammar_lib.rs`、`highlight_route.rs`）；HTTP 语义解析（Range 家族单源在 `vviewer-core::range`，适配层仅构造 416/304 响应）；中间件（`auth.rs` 头部提取/`lib.rs` no-cache）；tower-http 层（静态 ServeDir/SPA fallback/CORS/压缩/trace）；watch 广播中心（`watch/` 目录：hub/health/recovery/inspect，notify 域） |
+| 装配根（lib） | `server/src/assembly.rs`+`config.rs`（bin 薄壳 `main.rs` 仅 clap CLI 解析） | CLI/TOML 配置解析合并、启动校验链（exit 2 契约）、bind/就绪行（`VV_READY`）、grammar 动态库一次性加载、tokio runtime 装配——升 lib 面可测（单测随迁 + `tests/assembly.rs` 冒烟） |
 
 feature 矩阵（`native` 默认开启；worker 形态 `--no-default-features` 裁剪）：
 
 | 能力 | native（默认） | `--no-default-features` |
 |---|---|---|
 | watch + `/api/events`（notify） | 挂载；SSE 变更推送 | `watch.rs` 编译不存在；路由不挂载（watch=false 能力缺失） |
-| compute `/api/compute/*`（comrak/tree-sitter/diagrams，core 侧同 feature） | `--compute` 时挂载 + health 宣告 compute/computeLanguages/diagrams | core compute 域编译不存在（build.rs 跳过 grammar 编译）；路由不挂载；health **即使 `--compute` 也不宣告**（编译期 × 运行时双重门） |
+| compute markdown/diagram（comrak/diagrams，core 侧同 feature） | `--compute` 时挂载 `/api/compute/markdown`、`/api/compute/diagram` + health 宣告 `compute`/`diagrams` | core compute 域编译不存在；路由不挂载；health **即使 `--compute` 也不宣告**（编译期 × 运行时双重门） |
+| grammar 动态库（`libloading`，仅 native） | 启动尝试加载 core grammar 库；成功后挂 `/api/compute/highlight` + health 宣告 `compute-highlight`/`computeLanguages`（**与 `--compute` 解耦**）；缺失/坏库/ABI 不符仅告警降级 | `libloading` 不进构建图，不加载动态库、不挂高亮路由/不宣告（高亮不可用） |
 | search `/api/search`（rg/grep，依赖仅 tokio process） | 两形态一致：core handler 恒在，health `searchEngine` 按探测链宣告；worker 侧裁剪为阶段三政策（适配层不挂路由 + 宣告另置，机制挂点在 core::health） | 同左 |
 | health/tree/file/mounts/ticket/auth | 恒在 | 恒在 |
 
@@ -36,11 +39,22 @@ feature 矩阵（`native` 默认开启；worker 形态 `--no-default-features` �
 ```bash
 # 前端构建产物（--web-dist 指定后直接浏览器访问；省略则仅提供 API）
 pnpm build
+# server 主程序仅需 gen-sources 产物（server/core/src/detect.rs include_str! languages.json）
+pnpm gen:sources
 
 # 编译并启动（默认 127.0.0.1:8321，免鉴权）
 cargo build --release --manifest-path server/Cargo.toml
 ./server/target/release/vviewer serve --root ./samples/m5 --web-dist apps/web/build
 # 打开 http://127.0.0.1:8321 → TopBar「连接服务器」→ 输入地址连接
+```
+
+需要 Rust 端高亮（`compute-highlight`）时另行构建 grammar 动态库（需全量 grammar 源树 +
+core manifest，见下「构建前置」）：
+
+```bash
+cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib
+# 产物 server/target/release/libvviewer_grammars.so 与 vviewer 同目录，启动时自动加载；
+# 也可显式 --grammar-lib <PATH>（缺库时正常启动，前端回落本地 wasm / hljs）
 ```
 
 ## CLI 参数
@@ -58,6 +72,9 @@ cargo build --release --manifest-path server/Cargo.toml
 | `--hidden` | — | 目录列表隐藏 dot 开头条目（默认显示全部） |
 | `--cors-origin <URL>` | 无 | 允许来自该精确 origin 的跨域 API 访问（见下文 CORS）；省略时不加 CORS 层 |
 | `--log-file <PATH>` | stdout | 日志写文件（ANSI 关闭），超 10MB 滚动为 `<PATH>.old` 单备份；不可用则拒绝启动（exit 2） |
+| `--compute` | — | 启用服务端计算端点 `/api/compute/markdown`、`/api/compute/diagram` 并经 health 宣告 `compute` + `diagrams`；**不控制高亮**（高亮由 grammar 动态库加载状态自动决定，见下「grammar 动态库」） |
+| `--grammar-lib <PATH>` | 无 | grammar 动态库路径；优先级 CLI/TOML `grammar_lib` > 环境变量 `VV_GRAMMAR_LIB` > 可执行文件同目录候选名（Linux 规范名 `libvviewer-grammars.so`、macOS `.dylib`、Windows `vviewer-grammars.dll`）。缺失/加载失败/ABI 不匹配记录告警并降级（不阻断启动、不返回非零退出码） |
+| `--emit-ready-line` | — | 绑定成功后输出 `VV_READY port=<n>`（桌面薄壳按行首消费；显式端口默认不输出，仅 `--port 0` 或本 flag 开启） |
 | `--kroki-host <URL>` | `https://kroki.io` | kroki 转发上游 host（`POST /api/kroki` 的服务端代发）。仅接受非空 `http(s)://` 绝对 URL，非法值拒绝启动（exit 2）——SSRF 防线：上游只来自部署侧配置 |
 
 配置错误一律 exit code 2 并输出 `error: ...`（空 token、`--allow-lan` 无 token、root/web-dist 不存在、端口占用等）。
@@ -83,12 +100,14 @@ cargo build --release --manifest-path server/Cargo.toml
 root = ["/data/docs", "/data/books"]    # 对应 --root（数组，首个为 0 号根）
 web_dist = "./dist"                     # 对应 --web-dist
 port = 8321                             # 对应 --port
+emit_ready_line = false                 # 对应 --emit-ready-line
 token = "..."                           # 对应 --token
 allow_lan = false                       # 对应 --allow-lan
 hidden = false                          # 对应 --hidden
 cors_origin = "https://a.example.com"   # 对应 --cors-origin
-compute = false                         # 对应 --compute
+compute = false                         # 对应 --compute（仅 markdown/diagram 端点）
 log_file = "./vviewer.log"              # 对应 --log-file
+grammar_lib = "/opt/vviewer/libvviewer-grammars.so"  # 对应 --grammar-lib（CLI > 本键 > VV_GRAMMAR_LIB > 同目录候选）
 
 [kroki]                                 # kroki 转发上游（节可选；对应 --kroki-host）
 host = "https://kroki.io"               # 非空 http(s):// URL，非法值拒绝启动
@@ -119,7 +138,7 @@ health/mounts 回显与错误信息（误把凭据写进 endpoint 时展示面�
 
 | 端点 | 鉴权 | 说明 |
 |---|---|---|
-| `GET /api/health` | 免 | 能力发现：`{"name":"vviewer","version":"…","capabilities":["file-server","kroki-proxy"]}`；`--compute` 时 capabilities 追加 `"compute"` 并宣告 `computeLanguages`（服务端高亮支持的 canonical 语言排序清单，客户端 auto 策略据此路由：server-served 文件不限大小走服务端高亮、本地来源 >2MB 恒本地分块，语言未在宣告集合内时 auto 零请求直落本地；显式 remote 不做集合门控） |
+| `GET /api/health` | 免 | 能力发现：`{"name":"vviewer","version":"…","capabilities":["file-server","kroki-proxy"]}`；`--compute` 追加 `"compute"` 并宣告 `diagrams`（图表子集）；grammar 动态库加载成功追加 `"compute-highlight"` 并宣告 `computeLanguages`（core 语言排序清单，**与 `--compute` 解耦**；无库时两字段均省略）。前端高亮能力判据 = `compute-highlight` 或旧服务端兼容判据 `compute` + 非空 `computeLanguages`；markdown/diagram 远程仍以 `compute` 为准。客户端 auto 策略：server-served 文件语言已宣告走服务端高亮、本地来源 >2MB 恒本地分块、无能力或语言未宣告零请求直落本地；显式 remote 不做能力/集合门控 |
 | `GET /api/tree?path=` | Bearer | 单层目录列表 `{entries:[{name,kind,size?,mtime?}]}`；目录优先 + 名称自然排序 |
 | `GET /api/file?path=` | Bearer | 文件内容（支持 `Range: bytes=a-b`，206/416）；响应头 `X-VV-Lang`（helix 语言名）/`X-VV-Encoding`（utf-8/utf-16le/utf-16be/gb18030）为服务端检测结果 |
 | `POST /api/ticket` | Bearer | 签发一次性 SSE 票据（30s 过期），供 EventSource 无法自带请求头时走 `?ticket=` 升级 |
@@ -129,8 +148,50 @@ health/mounts 回显与错误信息（误把凭据写进 endpoint 时展示面�
 | `DELETE /api/mounts/{index}` | Bearer | 删除运行时挂载；静态项 405。见下节 |
 | `POST /api/kroki` | Bearer | 图表渲染代发：`{"lang":"svgbob","source":"…"}` → `{"svg":"…"}`。上游 = `--kroki-host`（默认 https://kroki.io），lang 白名单 `[a-z0-9-]`，body 上限 1MB；转发不算计算（不要求 `--compute`），上游错误按 4xx→400/5xx→500 透传消息前 200 字节 |
 | `POST /api/compute/markdown` | Bearer | Markdown → HTML 服务端整篇渲染（需 `--compute`）：`{"text":"…","options":{"wikilinks":true?}}` → `{"html":"…"}`；text 应用层上限 5MB（413），路由原始 body 闸门 6MB |
-| `POST /api/compute/highlight` | Bearer | 服务端语法高亮（需 `--compute`）：`{"path?":"…","text?":"…","lang":"…","range?":[a,b],"cacheId?":"…"}` → `{"intervals":[…],"captures":[…],"baseLine":n,"cacheId?":"…"}`；text 应用层上限 20MB（413），处理超时 504；响应按 Accept-Encoding 协商 gzip |
+| `POST /api/compute/highlight` | Bearer | 服务端语法高亮（需已加载 grammar 动态库，**不要求 `--compute`**；无库时路由 404）：`{"path?":"…","text?":"…","lang":"…","range?":[a,b],"cacheId?":"…"}` → `{"intervals":[…],"captures":[…],"baseLine":n,"cacheId?":"…"}`；text 应用层上限 20MB（413），处理超时 504；响应按 Accept-Encoding 协商 gzip |
 | `POST /api/compute/diagram` | Bearer | 图表单图渲染（需 `--compute`）：`{"lang":"…","source":"…"}` → `{"svg":"…"}`。NATIVE 子集 graphviz/svgbob；非 NATIVE/渲染失败 400；body 闸门 6MB |
+
+## grammar 动态库（Rust 侧高亮）
+
+主二进制 `vviewer` **不再静态编译 tree-sitter grammar**；原生 grammar 编译与高亮计算位于
+独立 cdylib crate `server/grammar-lib`（`vviewer-grammar-lib`，产物规范名
+`libvviewer-grammars.so` / `libvviewer-grammars.dylib` / `vviewer-grammars.dll`，Cargo 默认
+下划线名亦可被自动识别）。语言集 = `grammar-policy.json` 的 `class=core` 子集
+（`server/grammars-core-manifest.json`，当前 289 条；**gpl/exclude 不得进入动态库**）。
+
+**加载顺序**（启动时尝试一次）：
+
+1. CLI `--grammar-lib <PATH>`（或 TOML `grammar_lib`，CLI > 文件）；
+2. 环境变量 `VV_GRAMMAR_LIB`（非空绝对/相对路径；设成空串视为显式禁用并告警）；
+3. 可执行文件同目录候选名：Linux `libvviewer-grammars.so` → `libvviewer_grammars.so` →
+   `libvviewer-grammars-linux-x86_64.so`；macOS `.dylib` 两支；Windows
+   `vviewer-grammars.dll` / `vviewer_grammars.dll`。
+
+**C ABI**：版本常量 `vv_grammar_abi_version() == 1` + `vv_grammar_supported_languages` /
+`vv_grammar_highlight` / `vv_grammar_free` 四符号；ABI 版本不匹配或缺符号视同加载失败。
+字符串 UTF-8 传入/传出，响应沿用 `{intervals, captures, baseLine}` 与
+`{error:{code,message}}` 错误 envelope。
+
+**运行时语义**：
+
+- 加载成功 → 自动启用高亮：挂载 `POST /api/compute/highlight`，health `capabilities`
+  追加 `compute-highlight` 并宣告排序后的 `computeLanguages`；**无需 `--compute`**。
+- 缺失 / 坏库 / ABI 不匹配 / 缺符号 → 记录告警（含路径与原因，`info`/`warn`），**不阻断
+  启动**（不返回非零退出码）；不挂高亮路由、不宣告 `compute-highlight`/`computeLanguages`，
+  前端自动回落本地 wasm/hljs；`--compute` 下的 markdown/diagram 仍正常。
+- `--compute` 仅控制 markdown/diagram 端点与 `compute` 能力宣告（与旧版一致）。
+- 分发形态：offline server 单包（`vviewer-offline-linux-x86_64.tar.zst`）把规范名库与
+  `vviewer` 同目录；desktop offline 安装包把库放到 sidecar 同目录；desktop online 不打包
+  库；独立 Release 资产 `libvviewer-grammars-linux-x86_64.so` 供 online server 按需自配
+  （放到可执行同目录并改名为规范名，或显式指定路径）。
+
+构建（需先备 core manifest 与全量 grammar 源树，见下「构建前置」）：
+
+```bash
+cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib
+# Linux 产物：server/target/release/libvviewer_grammars.so
+# 发布/同目录自动发现用规范名：cp ... libvviewer-grammars.so
+```
 
 ## 运行时挂载三 API
 
@@ -200,9 +261,10 @@ TOML `[[mount]]` 是启动期静态装配；三 API 在**运行时**增删内存
 `/api/compute/*` 响应按 `Accept-Encoding` 协商 gzip（`CompressionLayer`，BUG-10：highlight
 intervals 可达十余 MB）；file/tree 等 Range 流端点不压缩——压缩会破坏字节区间语义。
 
-## 高亮 range 协议（compute）
+## 高亮 range 协议（compute · grammar 动态库）
 
-`POST /api/compute/highlight` 的 path 模式支持可视区分块请求（大文件懒高亮，spec
+服务端高亮计算由已加载的 grammar 动态库承载（线协议与既有实现一致）；`POST
+/api/compute/highlight` 的 path 模式支持可视区分块请求（大文件懒高亮，spec
 `docs/superpowers/specs/2026-10-09-full-grammar-alignment-design.md` §5.1）：
 
 ```json
@@ -261,9 +323,9 @@ console.warn 跳层，不阻塞其余层。实现：`apps/web/src/lib/grammarLay
 
 | 层 | base | 说明 |
 |---|---|---|
-| 同源 | `<页面源>/grammars/` | 页面部署自带的资产（如 GitHub Pages 上的 lite 集），恒在 |
-| 服务端 | `<serverBase>/grammars/` | 本服务伺服：`--web-dist` 目录下的 `grammars/`（manifest.json 与 *.wasm **同目录**）。默认 web 构建仅含 lite 集；把全量 wasm 集（CI `grammar.yml` 的 `grammar-wasm` artifact，或 npm 包解包出的 `grammars/`）放入该目录即可升级本层语言覆盖 |
-| CDN | jsdelivr npm 包 | 构建期注入（`VV_GRAMMAR_CDN`，以 `/grammars/` 结尾），形态 `https://cdn.jsdelivr.net/npm/<scope>/vviewer-grammars-full@<version>/grammars/` |
+| 同源 | `<页面源>/grammars/` | 页面部署自带的资产：offline web-dist 内置 core 全量 `grammars/` + `queries/`；online 变体构建期关闭同源层（`VV_GRAMMAR_SAME_ORIGIN=0`，避免 404 warn）；本地 dev/e2e 缺省保留（资产在位时） |
+| 服务端 | `<serverBase>/grammars/` | 本服务伺服：`--web-dist` 目录下的 `grammars/`（manifest.json 与 *.wasm **同目录**）。offline web-dist 已含 core 全量；online web-dist 默认无 `grammars/`，可把 `grammar-wasm-core.tar.zst` 解包或 core npm 包解包出的 `grammars/`（+ `queries/`）放入该目录升级本层覆盖。GPL 可选包不进入本层默认资产（见下） |
+| CDN | jsdelivr npm 包（core 拆分子包多基） | 构建期注入（`VV_GRAMMAR_CDN`，以 `/grammars/` 结尾；拆分子包以 `\|` 分隔多基），形态 `https://cdn.jsdelivr.net/npm/<scope>/vviewer-grammars-full-p1..pN@<version>/grammars/`（unpkg/cn 档为无版本段重定向形态；`VV_GRAMMAR_PACK_COUNT` 与发布包数同源） |
 
 - **服务端层为连接时快照**：客户端只在启动时读一次「上次成功连接」的会话记录
   （sessionStorage `vviewer-last-server`）——会话中新连接的服务器不进入资产链，
@@ -273,43 +335,74 @@ console.warn 跳层，不阻塞其余层。实现：`apps/web/src/lib/grammarLay
   层作用于全部路由（含 `--web-dist` 静态文件），配精确页面源即可；缺配时服务端层整体
   跳过（console.warn 留痕），同源/CDN 层不受影响：
   `vviewer serve --root … --web-dist … --cors-origin https://<pages-host>`。
+- **GPL 可选 grammar（默认不加载）**：主资产、server grammar 动态库与默认 CDN 链均不含
+  `class=gpl` 语言；`@bhxch/vviewer-grammars-gpl`（或 Release 的
+  `vviewer-grammars-gpl-<ver>.tar.zst`）由用户显式获取并自托管为静态目录后，在设置中心
+  「网络资源 → 语法高亮（grammar CDN）→ 自定义」填入其 `/grammars/` base（多基以 `|`
+  分隔）作为 CDN 层合并；目录缺失/未启用时对应语言回退 hljs。服务端只做静态伺服，不自动
+  加载 GPL 语言。
 - **npm 发布运营清单（首次发布前一次性准备）**：
   1. 仓库 variable `NPM_SCOPE`（带 `@` 前缀，如 `@vviewer`）——release `web` / `publish-npm`
      两 job 的总开关，未配置时 npm 发布与 CDN 注入整体跳过（不影响其余 release 产物）；
   2. 仓库 secret `NPM_TOKEN`（npm automation token，publish 步注入 `NODE_AUTH_TOKEN`）；
-  3. 首发走 tag：`publish-npm` 挂在 push `v*` 触发的 release 流程上（**内容哈希去重**：
-     打包时计算 `contentHash` 与线上 latest 对比——前端-only 变更零发包、复用线上
-     latest 版本；grammar 资产变化才发新版本，版本号即当时的 tag）；publish 带
-     `--provenance` 供应链签名（publish-npm job 持 `id-token: write`，npm 页面展示
-     "Published with provenance"）；gh-pages 每次部署自解析 npm latest 注入 CDN
-     （包未首发时自动缺席），发布成功后 release 会重触发一次 Pages 部署确保即时生效。
+  3. 每次 tag 发布：`publish-npm` 挂 push `v*` 触发的 release 流程——发 core 全量包
+     `@bhxch/vviewer-grammars-full` + 拆分子包 `-p1..pN`（`VV_NPM_PACKAGE_COUNT` 同源，
+     默认 6）+ GPL 可选单包 `@bhxch/vviewer-grammars-gpl`（含 `SOURCE/`，**不计入默认
+     CDN 包数**）；**内容哈希去重**（core 聚合 + 全量 + GPL 三口径全部未变才复用线上
+     latest；同版本重跑要求 core 全量与 GPL 均在场）；publish 带 `--provenance` 供应链
+     签名（publish-npm job 持 `id-token: write`，npm 页面展示 "Published with
+     provenance"）；gh-pages 每次部署自解析 npm latest 注入 CDN（包未首发时自动缺席），
+     发布成功后 release 会重触发一次 Pages 部署确保即时生效。
+  4. 旧版本补救（npm deprecate / 旧 Release 删除保留 tag）见
+     [`docs/release-license-runbook.md`](../docs/release-license-runbook.md)。
 
-## 构建前置（grammar 源树）
+## 构建前置（生成物与 grammar 源树）
 
-`cargo build` / `cargo test` 在构建期以源码编译全部 grammar（build.rs + cc/FFI，非
-crates.io 预编 crate），需要先备好语法源树（一次性：全量 301 仓浅取，约 3-4GB 磁盘）。
-阶段二起 grammar 编译链随 compute 域入业务核（`server/core/build.rs`）：`--no-default-features`
-（worker 形态）整体跳过 grammar 编译与 C/C++ 工具链依赖；`VV_GRAMMAR_SOURCES` 相对路径
-仍以 server crate 为基准：
+- 主程序 `cargo build --manifest-path server/Cargo.toml` **不再编译 tree-sitter
+  grammar**，只需 gen-sources 产物 `packages/vviewer-highlight/assets/languages.json`
+  （`server/core/src/detect.rs` 的 `include_str!` 输入）：
+  `pnpm gen:sources`（需联网）。
+- grammar 动态库（`-p vviewer-grammar-lib`；`--workspace` 也会带上该成员）额外需要
+  `server/grammars-core-manifest.json`（gen-licenses 产物）与 core 集 grammar 源树
+  （全量浅取约 3-4GB 磁盘）：
 
 ```bash
+pnpm gen:sources
 node tools/grammar-builder/build.mjs --fetch
+node tools/grammar-builder/build.mjs --self-build --all
+node tools/grammar-builder/gen-licenses.mjs
+cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib
 ```
 
-- 源树落在 `tools/grammar-builder/out/grammars/`（build.rs 默认读取位置）；源已存在时
-  增量跳过，CI 由 `.github/actions/setup-grammars` 三层缓存覆盖。
-- 源树位置可用环境变量 `VV_GRAMMAR_SOURCES` 覆盖（绝对路径或相对 server crate 路径）。
-- **partial 构建语义**：源缺失的语言跳过编译、不阻塞构建（本地开发友好），但对应语言
-  运行时 `/api/compute/*` 请求返回 400 unsupported language；CI 全源环境以
-  `GENERATED_COUNT==manifest 条目数` 门禁收口（`full_registry_count_matches_manifest`，
-  spec F 构建源头化后期望数随 helix pin refresh 自然增长）。
+- 源树落在 `tools/grammar-builder/out/grammars/`（`grammar-lib/build.rs` 默认读取位置）；
+  源已存在时增量跳过，CI 由 `.github/actions/setup-grammars` 三层缓存覆盖；`--lite`
+  子集仅适用于本地 fixture（offline/grammar-lib 与缺件修复须全量）。
+- 源树位置可用环境变量 `VV_GRAMMAR_SOURCES` 覆盖（绝对路径或相对 `server/` 目录的路径）。
+- `grammar-lib/build.rs` 读取 `grammars-core-manifest.json`（缺失 panic 文案给出
+  `pnpm gen:sources` / `gen-sources.mjs --refresh` + `gen-licenses.mjs` 双指针；文本门禁
+  `node tools/check-build-panic-msg.mjs`）。
+- **partial 构建语义**：源缺失的 core 语言跳过编译、不阻塞构建（本地开发友好），但对应
+  语言运行时 `/api/compute/*` 请求返回 400 unsupported language；CI 全源环境以
+  `GENERATED_COUNT == core manifest 条目数` 门禁收口
+  （`full_registry_count_matches_manifest`，spec F 构建源头化后期望数随 helix pin refresh
+  自然增长）。
+- `--no-default-features`（worker 形态）不需要 grammar 源树，也不加载 grammar 动态库
+  （见 feature 矩阵）。
 
 ## 构建说明
 
-- `cargo build --release --manifest-path server/Cargo.toml` → 单二进制
-  `server/target/release/vviewer`（发布物只需这一个文件 + 可选的前端静态目录）。
-- `pnpm build`（仓库根）→ `apps/web/build/` 前端产物，用 `--web-dist` 指给 server。
-  两者无构建期耦合：server 不嵌入前端资产，`--web-dist` 运行时读取，二者可独立升级。
+- `cargo build --release --manifest-path server/Cargo.toml` → slim 主二进制
+  `server/target/release/vviewer`（无内置 grammar；发布物只需这一个文件 + 可选的前端
+  静态目录 + 可选 grammar 动态库）。需要服务端高亮时追加
+  `cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib`，把
+  产物库放可执行同目录（改规范名）或用 `--grammar-lib`/环境变量指定。
+- 前端：`pnpm --filter web build:online`（联网版，无内置 grammar/queries/foreign/引擎，
+  运行时走 npm CDN 与按需资产）或 `pnpm --filter web build:offline`（离线版，内置 core
+  grammar/queries、7 个允许的图表引擎、foreign 合并树与 `licenses/`；需先备全量 grammar
+  与 `tools/offline-assets` 产物）；`pnpm build` 为本地 dev/e2e 缺省构建。用 `--web-dist`
+  指给 server。两者无构建期耦合：server 不嵌入前端资产，`--web-dist` 运行时读取，二者可
+  独立升级。发布资产矩阵（online/offline/GPL 可选包/源码、`vviewer-rust-licenses`）见根
+  [`README.md`](../README.md)。
 - **RustEmbed 内嵌（后续评估项，M7）**：把 `apps/web/build` 在编译期嵌进二进制
   （`include_dir` vs `RustEmbed`，取舍：真·单文件发布 vs 每次前端改动都要重编 Rust）。
   M5 先落地 `--web-dist` 外挂模式。
@@ -325,6 +418,8 @@ After=network.target
 [Service]
 User=viewer
 ExecStart=/opt/vviewer/vviewer serve --root /srv/vviewer-data --web-dist /opt/vviewer/web --port 8321 --token-gen
+# 服务端高亮：把 libvviewer-grammars.so 放 /opt/vviewer/（可执行同目录）自动加载，
+# 或加 --grammar-lib /opt/vviewer/libvviewer-grammars.so；缺失时正常启动并回退前端高亮
 # --token-gen 每次启动换新令牌并打印到 journal：固定令牌场景改用 Environment 传参脚本
 # ExecStart=/bin/sh -c 'exec /opt/vviewer/vviewer serve --root /srv/vviewer-data --web-dist /opt/vviewer/web --token "$VV_TOKEN"'
 Environment=VV_TOKEN=change-me

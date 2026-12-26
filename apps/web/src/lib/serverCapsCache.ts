@@ -23,7 +23,8 @@ const LAST_SERVER_KEY = SESSION_LAST_SERVER_KEY;
 const CAPABILITIES_KEY = 'vv:capabilities';
 
 /** 连接时 health computeLanguages 的会话缓存键（BUG-06c：auto 策略远程路由的
- * 服务端语言集合依据；空/缺失 = 未知，路由保持既有先试远程行为）。 */
+ * 服务端语言集合依据；空/缺失 = 无语言宣告，高亮判据按 spec §5.6——新服务端
+ * `compute-highlight` 或旧服务端 `compute` + 非空表，`compute` + 空表不算高亮能力）。 */
 const COMPUTE_LANGUAGES_KEY = 'vv:compute-languages';
 
 /** 连接时 health diagrams 子集的会话缓存键（spec 2026-10-23 §8.3：图表 server

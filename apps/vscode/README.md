@@ -1,10 +1,20 @@
 # VViewer（VSCode 扩展）
 
 在 VSCode 内以 webview **只读**渲染文件：markdown 全效果（管线 / 图表 / katex / 灯箱 / 导出 HTML）、
-代码（tree-sitter 离线高亮 + 大纲）、图片 / 音视频 / PDF / HTML / JSONL / hex 基础渲染器。
+代码（tree-sitter 高亮 + 大纲）、图片 / 音视频 / PDF / HTML / JSONL / hex 基础渲染器。
 
-扩展不依赖外网 CDN：tree-sitter grammar / queries / runtime、pdfjs worker、katex 字体全部随扩展打包，
-运行期经 `webview.asWebviewUri` 映射到本地资源。图表的外联服务（kroki / PlantUML）**默认关闭**。
+扩展提供 online（默认，商店与 Release）与 offline（仅 Release）两个构建变体：
+
+- **online**（ID `bhxch.vviewer-vscode`）：不内置 grammar/queries/foreign 资产与 CDN 图表引擎，
+  运行时由扩展 host **经网络**按需拉取并缓存到 `globalStorage`（无网该语言回落 hljs、foreign
+  落错误卡/降级；图表 CDN 引擎仍受 `vviewer.diagrams.allowRemoteServices` 默认 false 门控）。
+- **offline**（ID `bhxch.vviewer-vscode-offline`，显示名 `VViewer Offline`）：仅在 GitHub Release
+  分发、不进商店；内置全部 core grammar/queries（284 语言）、7 个允许的本地图表引擎与 foreign
+  合并树，断网即用（bytefield-svg 除外，落源码块/kroki 回退）。**与 online 版互斥**：两版共享
+  命令/设置命名空间且自定义编辑器认领重叠，同一 VSCode 实例只能安装其一。
+
+两版均内置 pdfjs worker、katex 字体等本地资产（经 `webview.asWebviewUri` 访问）；kroki / PlantUML
+等外联服务默认关闭；许可全文随 `licenses/` 分发（web/vsix 无 Rust 运行时，不含 `rust/`）。
 
 ## 构建
 
@@ -27,8 +37,12 @@ node tools/grammar-builder/build.mjs --self-build
 
 ```bash
 pnpm install
-pnpm --filter @bhxch/vviewer-vscode build
+pnpm --filter @bhxch/vviewer-vscode build          # online（默认；不采 grammars/queries）
+pnpm --filter @bhxch/vviewer-vscode build:offline  # offline（需全量 core grammar + tools/offline-assets 产物）
 ```
+
+离线版额外资产：`node tools/offline-assets/fetch-foreign-assets.mjs --out tools/offline-assets/out`
+与 `fetch-cdn-engines.mjs --out tools/offline-assets/out`（见 `tools/offline-assets/README.md`）。
 
 构建产物在 `apps/vscode/dist/`（同时是 `.vsix` 的打包根）：
 
@@ -93,6 +107,7 @@ dist/
 | `vviewer.diagrams.allowRemoteServices` | boolean | — | `false` | window | 是否允许外联图表服务（kroki / PlantUML） |
 | `vviewer.markdown.externalImages` | string | `blocked` / `manual` / `auto` | `blocked` | window | 外链图片策略 |
 | `vviewer.markdown.externalImageAllowlist` | array\<string\> | — | `[]` | window | 外链图片域名白名单（`manual` 档生效） |
+| `vviewer.code.gplGrammarDir` | string | 目录路径 | `""` | window | 解包后的 GPL 可选语法包目录（含 `grammars/manifest.json` 与 `queries/`）；空 = 不启用。GPL 语法不随扩展分发，仅在指向自备副本时加载；目录缺失仅告警并回落 hljs |
 
 设置变更**实时生效**（不要求重开文件）：宿主订阅配置与主题变更，重算后推给已开 webview，
 webview 侧重装渲染缝并全量重渲。
@@ -138,4 +153,4 @@ webview 侧重装渲染缝并全量重渲。
 | 8 | 切换 VSCode 主题（深/浅） | 页面配色随主题变化（`--ui-*` 令牌整体替换），**无需重开文件**；mermaid 图重画 |
 | 9 | 设置 `vviewer.toc.side` 为 `left` | 目录面板移到左侧；`vviewer.toc.defaultCollapsed` 决定初始折叠态；折叠钮的展开态同步 |
 | 10 | 按上文示例配置 `"[python]": { "vviewer.code.highlightEngine": "plain" }` | 打开 `.py` 文件后引擎为 plain、`.md` 文件不受影响（**per-language 覆盖生效**）；提示条给出语言专属设置的提示 |
-| 11 | **断开网络**后重复第 1~7 步 | 全部功能正常：markdown 渲染、图表（mermaid/katex 等本地引擎）、代码高亮（本地 grammar）、图片/音视频/PDF 均可用——**扩展零外网依赖** |
+| 11 | **offline 版**：断开网络后重复第 1~7 步 | 全部功能正常：markdown 渲染、图表（mermaid/katex 等本地引擎与 7 个本地 CDN 引擎）、代码高亮（core 全量本地 grammar）、foreign 20 组、图片/音视频/PDF 均可用——**offline 版零外网依赖**（online 版无网时高亮回落 hljs、foreign 落错误卡） |

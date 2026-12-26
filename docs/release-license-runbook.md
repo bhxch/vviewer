@@ -1,0 +1,302 @@
+# 旧版本许可补救 Runbook（新版本发布后由用户执行）
+
+适用范围：发布双版本（online/offline）、GPL 可选 grammar 包与许可履约链的
+**新版本（如 `v0.1.6`）已完成 Release 且验证通过后**，由仓库所有者手工执行的旧版本
+补救动作（设计见 `docs/superpowers/specs/2026-12-24-release-variants-grammar-licensing-design.md`
+§5.5 D / §8）。
+
+> 本文命令**不自动执行**，请逐节确认后手工运行。所有下载/删除动作均不可逆或影响旧客户端，
+> 先完成 §1 验证再执行 §2/§3。
+
+## 0. 前置变量与权限
+
+```bash
+export NEW_VERSION=0.1.6   # ← 换成刚发布的新版本（与 tag v<NEW_VERSION> 一致，无 v 前缀）
+export REPO=bhxch/vviewer
+```
+
+- GitHub 权限：`gh auth status` 显示对 `bhxch/vviewer` 有 `repo` 权限（删除 Release）。
+- npm 权限：`npm whoami` 为 `@bhxch` scope 下有发布/维护权限的账号；账号开启 2FA 时
+  `npm deprecate` 可加 `--otp=<6位码>`，或直接走 §2.3 网页 UI 后备路径。
+- 工具：`gh`、`npm`、`node`、`unzip`、`tar`、`zstd`（解包核对用）。
+
+## 1. 删除旧 Release 前的验证清单
+
+**未全部通过前不要执行 §2/§3 的删除/弃用命令。**
+
+### 1.1 新 Release 资产矩阵齐全（21 个）
+
+```bash
+node tools/release-assets/plan-release-assets.mjs --version "$NEW_VERSION"
+gh release view "v${NEW_VERSION}" -R "$REPO" --json assets --jq '.assets[].name' | sort
+```
+
+期望资产（`<ver>` = `$NEW_VERSION`；分类 core 11 / offline 8 / gpl 1 / gpl-source 1）：
+
+- core：
+  - `vviewer-linux-x86_64`
+  - `libvviewer-grammars-linux-x86_64.so`
+  - `vviewer-web-dist.zip`
+  - `vviewer-vscode-<ver>.vsix`
+  - `grammar-wasm-core.tar.zst`
+  - `vviewer-rust-licenses-<ver>.tar.zst`
+  - `VViewer_<ver>_amd64.deb`
+  - `VViewer_<ver>_amd64.AppImage`
+  - `VViewer_<ver>_aarch64.dmg`
+  - `VViewer_<ver>_x64.dmg`
+  - `VViewer_<ver>_x64-setup.exe`
+- offline：
+  - `vviewer-offline-linux-x86_64.tar.zst`
+  - `vviewer-web-dist-offline.zip`
+  - `vviewer-vscode-offline-<ver>.vsix`
+  - `VViewer_<ver>_offline_amd64.deb`
+  - `VViewer_<ver>_offline_amd64.AppImage`
+  - `VViewer_<ver>_offline_aarch64.dmg`
+  - `VViewer_<ver>_offline_x64.dmg`
+  - `VViewer_<ver>_offline_x64-setup.exe`
+- gpl / gpl-source：
+  - `vviewer-grammars-gpl-<ver>.tar.zst`
+  - `vviewer-grammars-gpl-source-<ver>.tar.zst`
+
+核对项：
+
+- [ ] release workflow 全绿（含 `registry`/`vscode-build`/`grammar-assets`/`rust-licenses`/
+      `web` online+offline/`server`/`grammar-lib`/`desktop` 10 个安装包/`vscode`/`publish-npm`/
+      `publish-packages`）。
+- [ ] 资产列表与期望逐一吻合，**无旧 `grammar-wasm.tar.zst`**（替代为
+      `grammar-wasm-core.tar.zst`），无缺失、无重名、版本号与 tag 一致。
+- [ ] 发布硬门 `check-release-gates` 已在 CI 通过（体积与许可硬门：online vsix ≤50 MiB、
+      offline vsix ≤500 MiB、web-dist online ≤40 MiB / offline ≤500 MiB（zip 字节）、
+      server 主二进制 ≤80 MiB、grammar 库 ≤300 MiB、offline server 单包 ≤600 MiB、
+      桌面 online ≤150 MiB/个、offline ≤600 MiB/个、GPL 包 ≤50 MiB、单产物许可目录 ≤10 MiB）。
+- [ ] `vviewer-vscode-<ver>.vsix` 与 `vviewer-vscode-offline-<ver>.vsix` 均在 Release；
+      offline vsix 仅 Release 提供（不进 Marketplace / Open VSX）；商店上传 job 仅消费
+      online artifact。
+
+### 1.2 新 Release 许可全文与关键资产抽查
+
+下载到临时目录（`$TMPDIR`）抽查，避免污染工作区：
+
+```bash
+work=$(mktemp -d)
+cd "$work"
+base="https://github.com/${REPO}/releases/download/v${NEW_VERSION}"
+# 或使用 gh release download "v${NEW_VERSION}" -R "$REPO" --dir "$work" --pattern '...'
+```
+
+- [ ] `vviewer-web-dist.zip`（online）：含 `licenses/LICENSE`、`licenses/THIRD_PARTY_NOTICES.md`、
+      `licenses/helix/MPL-2.0.txt` + `LICENSE-README.md`、`licenses/js/<pkg>/`；**不含**
+      `grammars/`、`queries/`、`foreign-assets/`、`engines/`；按裁决**不含** `licenses/rust/`
+      （web 无 Rust 运行时）。
+- [ ] `vviewer-web-dist-offline.zip`（offline）：含 `grammars/manifest.json`（284 core 语言，
+      无 gpl/exclude）、`queries/`、`foreign-assets/`、恰好 7 个 `engines/*.mjs`（无
+      bytefield）、`licenses/{LICENSE,THIRD_PARTY_NOTICES.md,helix,js,grammars/core/<lang>,foreign,engines}`；
+      **不含** `licenses/rust/`；无 `class=gpl`/`groovy` wasm。
+- [ ] `vviewer-offline-linux-x86_64.tar.zst`：解包含 `vviewer`、`libvviewer-grammars.so`（同目录）、
+      `web-dist/`、`LICENSES/rust/`（含 js/rust/grammar/helix/foreign/engines 全量）、`README.md`；
+      可执行与库同目录启动即宣告 `compute-highlight`。
+- [ ] `vviewer-rust-licenses-<ver>.tar.zst`：含 `rust/<crate>/`、`manifest.json`、`README.md`。
+- [ ] `vviewer-grammars-gpl-<ver>.tar.zst`：含 `grammars/`、`queries/`、`LICENSES/`、
+      `SOURCE-MANIFEST.json`、`THIRD_PARTY_NOTICES.md`；仅 11 个 gpl 语言。
+- [ ] `vviewer-grammars-gpl-source-<ver>.tar.zst`：含 `SOURCE/`（11 语言源树 + `BUILDING.md` +
+      `queries/` + `tools/grammar-builder/{build,gen-sources,gen-licenses,grammar-policy,aliases,
+      helix-pin,languages.toml,build-list.json}` + `canonical-licenses/` + `shim/cxx-runtime-shim.cc`）、
+      `LICENSES/`、`SOURCE-MANIFEST.json`、`SOURCE/MPL-2.0.txt`、`SOURCE/LICENSE-README.md`。
+- [ ] `grammar-wasm-core.tar.zst`：含 `grammars/`、`queries/`、`LICENSES/`、`GRAMMAR_LICENSES.md`、
+      `THIRD_PARTY_NOTICES.md`；不含 copyleft。
+- [ ] 桌面安装包（10 个）：online 无 `_offline_` 名（不带 grammar 库），offline 含 `_offline_`
+      名（附 grammar 库同 sidecar 目录）；安装包资源内含 `licenses/` 与 `licenses/rust/`。
+- [ ] vsix 抽查（`unzip -p <file>.vsix extension/package.json` 或 `package.json`）：
+      - online：`name` 为 `vviewer-vscode`（ID `bhxch.vviewer-vscode`）、`displayName` `VViewer`；
+      - offline：`name` 为 `vviewer-vscode-offline`（ID `bhxch.vviewer-vscode-offline`）、
+        `displayName` `VViewer Offline`；`licenses/` 在场、含 core grammar/foreign/engines 许可，
+        无 `rust/`；仅 Release 分发。
+
+### 1.3 npm 包与 Pages 已就绪
+
+```bash
+VER="$NEW_VERSION"
+npm view "@bhxch/vviewer-grammars-full@${VER}" version
+for i in 1 2 3 4 5 6; do npm view "@bhxch/vviewer-grammars-full-p${i}@${VER}" version; done
+npm view "@bhxch/vviewer-grammars-gpl@${VER}" version
+npm view "@bhxch/vviewer-grammars-gpl@${VER}" dist.unpackedSize
+curl -fsI "https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p1@${VER}/grammars/manifest.json"
+```
+
+- [ ] core 全量包 + `p1..p6`（若包数因实际装箱变化，以 `VV_NPM_PACKAGE_COUNT` 与
+      `npm view @bhxch/vviewer-grammars-full version` 为准）+ GPL 可选包均为 `$NEW_VERSION`；
+      旧版本 `@bhxch/vviewer-grammars-full` 若内容零变化复用线上 latest 版本，则以 release
+      outputs 的 `version` 为准（与 online vsix 注入版本一致）。
+- [ ] GPL 可选包为单包、含 `SOURCE/` 与 `SOURCE-MANIFEST.json`，解包 ≤50 MiB。
+- [ ] core npm 包内含 `LICENSES/`、`GRAMMAR_LICENSES.md`、`THIRD_PARTY_NOTICES.md`、
+      `MPL-2.0.txt`、`LICENSE-README.md`；不含 gpl/exclude。
+- [ ] 源码包 `@bhxch/vviewer-*` 新版本随附 `THIRD_PARTY_NOTICES.md`、生成后的 `LICENSES/`
+      （如发布链生成）与 `vviewer-highlight` 的 `assets/MPL-2.0.txt`。
+- [ ] GitHub Pages 已重新部署为 online 构建并带 `/licenses/`（见 §4）。
+
+### 1.4 文档与链接指向新版本
+
+- [ ] 根 `README.md` 的资产表/体积说明与本 Release 一致；无硬编码旧 Release 下载链接。
+- [ ] 工作区/文档内不再引用旧 Release 页 URL（`rg -n 'releases/tag/v0\.1\.(0|3|4|5)' README.md docs`；
+      本 runbook 的删除命令与历史说明除外）。
+- [ ] 设置中心「关于」节构建信息链（commit / tag / 源码 tree）按当前构建自动派生；旧 tag
+      tree 页在本轮删除 Release 后仍可访问（§3 保留 tag）。
+
+## 2. npm：deprecate 旧 grammar 包版本（不 unpublish）
+
+受影响包：`@bhxch/vviewer-grammars-full` 及拆分子包 `-p1..-p6`（若历史上发布过其它 `-pN`
+一并按同样方式处理）。受影响版本（spec §5.5 D）：`0.0.0-stage`（预发布，逐版本）、`0.0.0`、
+`0.1.0`、`0.1.1`、`0.1.2`、`0.1.3`、`0.1.4`、`0.1.5`。
+
+**只做 `npm deprecate`，不要 `npm unpublish`**：超 72h 的版本 npm 不允许撤回，且旧 web/旧
+客户端按精确版本钉死 CDN URL——保持可下载才不破坏旧客户端；deprecate 只给安装/查看加警告。
+
+### 2.1 可复制命令（逐包逐版本）
+
+```bash
+export NEW_VERSION=0.1.6
+MSG="旧版 grammar 包未拆分 copyleft 语言且缺完整许可全文/源码；请改用 @bhxch/vviewer-grammars-full@${NEW_VERSION}（及拆分子包 -p1..p6）的 core 集；copyleft（GPL/AGPL/LGPL/EUPL）语言请改用 @bhxch/vviewer-grammars-gpl@${NEW_VERSION}（含许可全文与对应源码）。"
+
+AFFECTED_VERSIONS=("0.0.0-stage" "0.0.0" "0.1.0" "0.1.1" "0.1.2" "0.1.3" "0.1.4" "0.1.5")
+PKGS=("@bhxch/vviewer-grammars-full")
+for i in 1 2 3 4 5 6; do PKGS+=("@bhxch/vviewer-grammars-full-p${i}"); done
+
+for pkg in "${PKGS[@]}"; do
+  echo "== ${pkg}"
+  for v in "${AFFECTED_VERSIONS[@]}"; do
+    if npm view "${pkg}@${v}" version >/dev/null 2>&1; then
+      npm deprecate "${pkg}@${v}" "${MSG}" || echo "FAILED: ${pkg}@${v}（稍后单独重试）"
+    else
+      echo "skip（未发布）: ${pkg}@${v}"
+    fi
+  done
+done
+```
+
+- 若新版本号不是 `0.1.6`（如后续版本），保持 `AFFECTED_VERSIONS` 为该旧版集合即可；**不要**
+  把 `NEW_VERSION` 加进集合。
+- 账号启用 2FA 时：`npm deprecate --otp=<6位码> ...`，或先 `npm login --auth-type=web`。
+- 若脚本因限速/网络中断，重复执行是幂等的（已 deprecate 会覆盖同消息）。
+
+### 2.2 验证
+
+```bash
+for pkg in "${PKGS[@]}"; do
+  printf '%s: ' "$pkg"
+  npm view "${pkg}@0.1.5" deprecated 2>/dev/null || echo "(0.1.5 未发布/无)"
+done
+# 确认版本仍存在且新版本未被弃用：
+npm view @bhxch/vviewer-grammars-full versions --json
+npm view "@bhxch/vviewer-grammars-full@${NEW_VERSION}" deprecated 2>/dev/null || echo "new version not deprecated ✓"
+```
+
+- [ ] `-full` 与所有实际存在的 `-p1..-p6` 的每个受影响版本均显示弃用消息。
+- [ ] 版本列表未减少（无 unpublish）；新版本 `$NEW_VERSION` 未被弃用。
+- [ ] `@bhxch/vviewer-grammars-gpl@$NEW_VERSION` 正常（新增包无旧版本需 deprecate）。
+
+### 2.3 网页 UI 后备路径（CLI 不可用时）
+
+1. 登录 npmjs.com → 打开各包页面（`@bhxch/vviewer-grammars-full` 与 `-p1..-p6`）→
+   **Settings** → **Deprecate**（或版本列表的操作菜单）→ 选择/输入旧版本 → 粘贴 §2.1 的
+   `MSG` → 保存。
+2. 对每个包重复；逐包确认版本列表出现 deprecated 标记且旧版本仍可下载（只是警告）。
+3. 若账号无网页操作权限，用具备维护权限的个人 granular access token 在本地执行 §2.1。
+
+### 2.4 旧 npm 源码包（`@bhxch/vviewer-*`）不 deprecate
+
+旧版本源码包**不做任何弃用**：它们没有 copyleft 问题，仅缺少 MPL 全文；新版本已补
+`LICENSES/`、`THIRD_PARTY_NOTICES.md` 与 highlight `assets/MPL-2.0.txt`，随正常发版修复。
+无需对旧源码包执行 deprecate/unpublish，也无需补发旧版本。
+
+## 3. GitHub Release：删除旧 Release（保留 tag）
+
+旧 Release 列表（以 §1 验证通过为前提）：`v0.1.0`、`v0.1.3`、`v0.1.4`，以及已被新版本
+取代的 `v0.1.5`（如新版本为 `v0.1.6`）。先确认实际存在的 Release：
+
+```bash
+gh release list -R bhxch/vviewer
+```
+
+### 3.1 可复制命令（**禁止加 `--cleanup-tag`**）
+
+```bash
+for tag in v0.1.0 v0.1.3 v0.1.4 v0.1.5; do
+  if gh release view "$tag" -R bhxch/vviewer >/dev/null 2>&1; then
+    gh release delete "$tag" -R bhxch/vviewer --yes
+  else
+    echo "skip（无 Release）: $tag"
+  fi
+done
+```
+
+等价逐条命令（与上面同效，**均为 `gh release delete <tag> -R bhxch/vviewer --yes`，
+绝不加 `--cleanup-tag`**）：
+
+```bash
+gh release delete v0.1.0 -R bhxch/vviewer --yes
+gh release delete v0.1.3 -R bhxch/vviewer --yes
+gh release delete v0.1.4 -R bhxch/vviewer --yes
+# 被新版本取代时（如新版本 v0.1.6）：
+gh release delete v0.1.5 -R bhxch/vviewer --yes
+```
+
+- **不要加 `--cleanup-tag`**：tag 必须保留——旧 tag 的源码树链接、设置中心「关于」节的
+  tag/source tree 链接依赖 tag；删除 Release 只移除 Release 页与资产，不影响 git tag。
+- 若 `gh release list` 显示其它旧 tag 的 Release（例如历史遗留 `v0.1.1`/`v0.1.2`），同样用
+  `gh release delete <tag> -R bhxch/vviewer --yes` 删除，**不创建** v0.1.1/v0.1.2 补救
+  Release，也不向旧 Release 补传 source 资产。
+- **已下载副本无法召回**：删除 Release 只停止后续下载分发；已下载副本的许可义务不因删除
+  消失，本动作是收紧暴露面的用户裁决。
+
+### 3.2 验证 tag 仍在、tree 页可达
+
+```bash
+git ls-remote --tags https://github.com/bhxch/vviewer.git \
+  | grep -E 'refs/tags/v0\.1\.(0|3|4|5)$'
+gh api repos/bhxch/vviewer/git/ref/tags/v0.1.0 --jq .ref   # 期望 refs/tags/v0.1.0
+curl -fsI https://github.com/bhxch/vviewer/tree/v0.1.0 | head -1   # 200/302 可访问
+```
+
+- [ ] `v0.1.0`/`v0.1.3`/`v0.1.4`（及被取代的 `v0.1.5`）Release 已不存在（旧 Release 页 404
+      属预期）。
+- [ ] 所有旧 tag 仍在远端；`https://github.com/bhxch/vviewer/tree/<tag>` 可访问。
+- [ ] 新版本 `v$NEW_VERSION` Release 页与 21 个资产可下载（未被误删）。
+
+## 4. 旧 GitHub Pages 说明（无需手工删除）
+
+下一次 `pages-deploy.yml` 部署（发布后自动触发或推送 main）即切换到 **online 构建 +
+`/licenses/`**；`gh-pages` 每次部署 `force_orphan` 覆盖单提交历史，旧页面自动消失，**无需
+手工删旧页面**。验证：
+
+```bash
+PAGES=https://bhxch.github.io/vviewer   # 按实际 Pages URL 调整
+curl -fsS -o /dev/null -w '%{http_code}\n' "$PAGES/licenses/LICENSE"
+curl -fsS "$PAGES/licenses/THIRD_PARTY_NOTICES.md" | head -5
+```
+
+- [ ] `/licenses/LICENSE`、`/licenses/THIRD_PARTY_NOTICES.md` 返回 200 且内容非空。
+- [ ] 页面为 online 构建（无内置 grammar 资产，高亮走 CDN；PWA 旧 Service Worker 残留时按
+      `docs/deploy.md` FAQ 硬刷新/清站点数据后复验）。
+- [ ] 设置中心「关于」节许可链接指向本地 `/licenses/` 副本且可达。
+
+## 5. 完成勾选表
+
+| # | 项目 | 完成 |
+| --- | --- | --- |
+| 1 | §1 新 Release 21 个资产齐全、无旧 `grammar-wasm.tar.zst`、CI 体积/许可硬门通过 | [ ] |
+| 2 | §1.2 web-dist / offline tar / vsix / GPL / rust-licenses 许可全文抽查通过（web/vsix/Pages 无 `rust/`；Rust 二进制分发面有 `licenses/rust`） | [ ] |
+| 3 | §1.3 npm 新版本（core 全量 + p1..p6 + GPL）与 CDN URL 可达；source 包随附许可文本 | [ ] |
+| 4 | §1.4 README/文档链接指向新版本（无旧 Release 链接） | [ ] |
+| 5 | §2 旧 grammar 包（full + p1..p6）受影响版本逐版本 `npm deprecate` 完成并验证；未 unpublish；旧源码包未 deprecate | [ ] |
+| 6 | §3 旧 Release（v0.1.0/v0.1.3/v0.1.4 + 被取代的 v0.1.5）删除完成；**未加 `--cleanup-tag`**；旧 tag 保留且 tree 页可访问 | [ ] |
+| 7 | §4 Pages 已切 online + `/licenses/` 且可访问；旧 Pages 无需手工删除 | [ ] |
+| 8 | 已知悉「已下载副本无法召回、旧副本许可义务不因删除消失」 | [ ] |
+
+执行记录（手工填写）：
+
+- 执行日期：`____-__-__`
+- 新版本 / tag：`v____________`
+- 操作人：`____________`
+- npm deprecate 结果摘要：`________________________________________________`
+- 旧 Release 删除结果摘要：`________________________________________________`
+- 备注 / 异常：`________________________________________________`

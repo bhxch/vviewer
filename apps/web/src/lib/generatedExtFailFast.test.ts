@@ -9,7 +9,7 @@
 //     不指向真实原因；
 //   · vscode 构建只 `console.warn` → 构建照过、selector 认领面静默缩水。
 // 故两侧统一升为 **fail-fast**（spec M16：两侧口径必须一致，否则同一缺陷在 vscode
-// 侧继续潜伏），错误文案给出**双指针**修复命令（照 server/core/build.rs:46-49 形态）。
+// 侧继续潜伏），错误文案给出**双指针**修复命令（照 server/grammar-lib/build.rs 缺失提示形态）。
 //
 // 根 vitest 无 svelte 插件，vite.config.ts 不可安全 import（sveltekit() 插件在模块
 // 求值期即被构造）——按仓内既有「源码契约断言」先例（appShellZenSide.test.ts 等）

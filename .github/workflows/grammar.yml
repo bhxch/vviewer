@@ -9,7 +9,8 @@
 # server/grammars-manifest.json 条目数（gen-sources 产出即真相，随 pin refresh 自然增长）；
 # fetch 失败被 self-build 的 parser.c-missing 失败条目吸收（fetch-failures 仅打印不参与等式）。
 # 产物不入库：wasm/manifest/queries/licenses 仅存在于 artifact（release 的
-# grammar-wasm.tar.zst 与 web 包的 lite 集由各 job 自行生成）。
+# grammar-wasm-core.tar.zst、GPL 可选包/对应源码资产、web/vsix 各变体由各 job
+# 自行生成或消费）。
 name: Grammar
 
 on:

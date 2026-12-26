@@ -235,7 +235,7 @@ const GRAMMAR_CDN_RUNTIME_CACHING: NonNullable<
  *
  * 缺源处置（评审 important ⑫）：查询树随 gen-sources 产出（构建源头化，不入库）——
  * 干净克隆上该目录不存在，此前 cpSync 抛裸 ENOENT（无修复指引）。按仓内既定口径
- * （server/core/build.rs 与 apps/vscode/scripts/collect-assets.mjs 同款）**fail-fast
+ * （server/grammar-lib/build.rs 与 apps/vscode/scripts/collect-assets.mjs 同款）**fail-fast
  * 并给出可执行修复命令**：`pnpm gen:sources`（构建源头化，源清单再生；需联网）。
  */
 function copyTsQueries(): Plugin {
@@ -273,7 +273,7 @@ function copyTsQueries(): Plugin {
  * D-1 根因：copyTsQueries 只对 queries 树 fail-fast，对本清单**零检查** → 占位
  * 空集下构建静默通过 → 产物「无 generated 补空位」→ e2e BND-09 恒红，且报错只
  * 呈现为「ipynb 落 hex 兜底」，不指向真实原因。故与 queries 树同款处置：**构建期
- * fail-fast 并给出可执行修复命令**（双指针，照 server/core/build.rs:46-49 形态）。
+ * fail-fast 并给出可执行修复命令**（双指针，照 server/grammar-lib/build.rs 缺失提示形态）。
  * 干净克隆下 `pnpm build` 因此失败——这是期望行为（明确的修复指引优于静默坏产物）。
  */
 const GENERATED_EXT_PATH = fileURLToPath(

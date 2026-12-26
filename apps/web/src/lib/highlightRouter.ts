@@ -2,7 +2,8 @@
 // code.ts 渲染端只认 attachHighlightRouter 注入的 fn（不感知策略）；本模块读
 // settings 的 computePolicy 做硬护栏：local 恒 null；无服务端 path（用户添加的
 // 文件/文件夹）恒 null、零 POST；remote 恒走远程；auto 须过服务端可服务门
-//（capabilities 含 compute 且语言已宣告，见下）且有服务端 path 才走远程——auto
+//（高亮能力判据：compute-highlight 或旧服务端 compute + 非空 computeLanguages，
+// 且语言已宣告，见下）且有服务端 path 才走远程——auto
 // 失败 console.warn + null 回退本地 hljs 分块（可用性优先），显式 remote 失败
 // 抛错（渲染端错误卡片，不静默回退）。经 computeRouter 组装鉴权头直连
 // /api/compute/highlight。与 highlightClient 的常规远程高亮独立：该链路只在

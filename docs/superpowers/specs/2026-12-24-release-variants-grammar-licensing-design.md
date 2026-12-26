@@ -245,10 +245,11 @@
 | `grammar-wasm-core.tar.zst` | core grammar wasm+queries 全量快照（原 `grammar-wasm.tar.zst` 的替代；不再含 copyleft） |
 | `vviewer-grammars-gpl-<ver>.tar.zst` | GPL 可选包（wasm+queries+LICENSES+SOURCE-MANIFEST） |
 | `vviewer-grammars-gpl-source-<ver>.tar.zst` | GPL 对应源码（见 §5.5） |
+| `vviewer-rust-licenses-<ver>.tar.zst` | Rust crate 许可全文与 manifest（`cargo metadata` 运行时闭包；覆盖 standalone server 主二进制/grammar 库与 desktop 壳；离线 server 包与 desktop 安装包内亦并入 `licenses/rust/`） |
 
 > 命名裁量：online 保持既有资产名（兼容既有文档/脚本）；offline 加 `-offline`。旧的
-> `grammar-wasm.tar.zst` 不再产出（或短期保留为 core 的别名并注明）；release notes 写明
-> 拆分。
+> `grammar-wasm.tar.zst` 不再产出（`plan-release-assets` / `check-release-gates` 拒绝
+> 旧名）；release notes 写明拆分。
 
 **npm 资产**
 
@@ -441,8 +442,17 @@
   - Rust 侧：从 `cargo metadata`（server 主二进制、grammar 库、desktop 壳）收集
     crate LICENSE/NOTICE/COPYING，产 `LICENSES/rust/<crate>/`；
   - 无 LICENSE 文件或许可不在允许清单的依赖：fail-fast 人工裁定，不得静默跳过。
-- 各分发面（web-dist、vsix、桌面安装包、server 二进制/离线包、grammar 包、Pages）
-  的 `licenses/` 目录统一包含 `js/`、`rust/`、grammar 与离线资产（引擎/foreign）许可；
+- **允许清单追加 `CDLA-Permissive-2.0`**（裁决）：Rust 运行时闭包中 `webpki-root-certs`
+  （rustls 信任根数据）声明 `CDLA-Permissive-2.0`，属宽松数据许可，纳入
+  `ALLOWED_RUNTIME_LICENSES`；canonical 全文落
+  `tools/grammar-builder/canonical-licenses/CDLA-Permissive-2.0.txt`，`THIRD_PARTY_NOTICES.md`
+  政策文案、`gen-licenses.mjs` 映射与 `license-bundle` 单测清单同步。
+- **Rust 许可目录的覆盖范围（裁决）**：仅**承载 Rust 二进制产物**的分发面随附
+  `licenses/rust/`——包含 `vviewer` sidecar / grammar 库的 offline server 包、desktop
+  online/offline 安装包（Tauri 资源内），以及独立 server 主二进制/grammar 库经由
+  `vviewer-rust-licenses-<ver>.tar.zst` 资产覆盖；web-dist、vsix、Pages 无 Rust 运行时，
+  不设 `rust/` 子目录；npm grammar 包（wasm）与纯 JS 源码包同样不含 `rust/`。JS 侧
+  `licenses/js/` 与 grammar/离线资产（引擎/foreign）许可在各自分发面随附；
   `THIRD_PARTY_NOTICES.md` 保留为可读索引并链接/列出对应全文位置。
 - `tools/check-notices` 由 warning-only 升级为发版硬门禁，并新增产物内许可覆盖检查
   （对照锁文件/metadata，缺文本或版权行即红）；产物增加数 MB 量级，经体积门记录。
@@ -667,7 +677,9 @@ void vv_grammar_free(char *ptr);                  /* 释放返回字符串 */
     断言（online vsix ≤ 50 MiB、offline vsix ≤ 500 MiB、online web-dist ≤ 40 MiB、
     offline web-dist ≤ 500 MiB、server 主二进制 ≤ 80 MiB、grammar 库 ≤ 300 MiB、
     offline server 包 ≤ 600 MiB、online 桌面 ≤ 150 MiB/个、offline 桌面 ≤ 600 MiB/个、
-    GPL 包含源码 ≤ 50 MiB、单产物许可目录 ≤ 10 MiB）。
+    GPL 包含源码 ≤ 50 MiB、单产物许可目录 ≤ 10 MiB）。web-dist 上限按**分发 zip
+    字节**计量，展开目录字节同步记录（本地实测：online 展开 46.30 MiB / zip 14.69 MiB；
+    offline 展开 465.01 MiB / zip 估算 115.33 MiB）。
 13. 补救动作（用户执行）完成记录：受影响 npm grammar 包旧版本 deprecate 清单与结果；
     旧 GitHub Release 删除清单；tag 保留、旧 tag tree 页可访问；文档/README 的下载链接
     均已指向新版本。
@@ -718,9 +730,15 @@ void vv_grammar_free(char *ptr);                  /* 释放返回字符串 */
      `exclude` 1（groovy）。
    - **体积硬门限**（发版 CI 强制，超限即红并回评审改设计；实测值记入 release notes）：
      online vsix ≤ 50 MiB；offline vsix ≤ 500 MiB；online web-dist ≤ 40 MiB；offline
-     web-dist ≤ 500 MiB；server 主二进制 ≤ 80 MiB；独立 grammar 库 ≤ 300 MiB；offline
+     web-dist ≤ 500 MiB（web-dist 两档按分发 zip 字节计量，展开目录字节同时记录）；
+     server 主二进制 ≤ 80 MiB；独立 grammar 库 ≤ 300 MiB；offline
      server 单包 ≤ 600 MiB；online 桌面安装包 ≤ 150 MiB/个；offline 桌面安装包 ≤ 600 MiB/个；
      GPL 可选 npm 包（含源码）≤ 50 MiB；单产物许可全文目录 ≤ 10 MiB。
+   - **许可补充裁决**：运行时允许清单追加 `CDLA-Permissive-2.0`（`webpki-root-certs`，
+     canonical 全文 + `THIRD_PARTY_NOTICES.md` 登记）；`licenses/rust/` 仅随承载 Rust
+     二进制产物的分发面（offline server 包 / desktop 安装包 / 独立
+     `vviewer-rust-licenses-<ver>.tar.zst`），web-dist / vsix / Pages 不含 `rust/`
+     （详见 §5.5 C）。
    - **旧版本补救**：见 §5.5 D——新版本完成后由**用户**执行：受影响 npm grammar 包旧版本
      `npm deprecate`（不下架）；删除旧 GitHub Release（保留 tag，不加 `--cleanup-tag`）；
      不补传旧 Release source 资产；旧源码包不 deprecate、随新版本修复；旧 Pages 由下一次

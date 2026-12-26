@@ -8,19 +8,22 @@ grammar 资产管线（spec F 构建源头化）：**唯一上游事实源 = hel
 pnpm gen:sources        # = node tools/grammar-builder/gen-sources.mjs（按 pin 全量生成）
 node tools/grammar-builder/build.mjs --fetch        # 源树浅取（--lite / --languages 收窄）
 node tools/grammar-builder/build.mjs --self-build   # wasm 自建（默认 lite）
-node tools/grammar-builder/gen-licenses.mjs          # GRAMMAR_LICENSES.md 再生（pack-npm 的 license 输入）
+node tools/grammar-builder/gen-licenses.mjs          # 许可索引/全文 + core manifest 再生（pack-npm / grammar-lib 输入）
 pnpm gen:grammars       # = pnpm gen:sources && --fetch --lite && --self-build
 ```
 
 > **本地打包链**：上述四步跑完后 `node tools/grammar-builder/pack-npm.mjs` 仍会因缺
-> `server/GRAMMAR_LICENSES.md` 抛错（license 输入缺失即 fail-fast）——须先跑
+> `server/GRAMMAR_LICENSES.md` / `server/grammar-licenses/` / `server/grammars-core-manifest.json`
+> 抛错（license/core 输入缺失即 fail-fast）——须先跑
 > `node tools/grammar-builder/gen-licenses.mjs`（需全量源树，即 `--fetch --all` 或全量
-> `gen:sources` 产物）。发布链（release.yml 的 publish-npm job）由 grammar-wasm
-> artifact 随包下发该文件，不经本地再生。
+> `gen:sources` 产物）。发布链（release.yml 的 publish-npm / grammar-assets job）由
+> grammar-wasm artifact 随包下发这些产物（含 `grammar-licenses/`、`grammars-core-manifest.json`、
+> `languages.toml`、`build-list.json` 与 GPL 源树 `sources/`），不经本地再生。
 
 **生成物一律不入库**（`.gitignore`，spec F 出库清单）：`tools/grammar-builder/languages.toml`、
 `build-list.json`、`packages/vviewer-highlight/assets/{languages.json, themes.json, queries/}`、
-`server/grammars-manifest.json`、`server/GRAMMAR_LICENSES.md`。**例外**：
+`server/grammars-manifest.json`、`server/GRAMMAR_LICENSES.md`、`server/grammar-licenses/`、
+`server/grammars-core-manifest.json`。**例外**：
 `packages/vviewer-core/src/registry/generated-extensions.ts` **不入库**——占位（空集）由
 `pnpm install` 的 postinstall 钩子写（`tools/grammar-builder/gen-placeholder.mjs`；离线可用；
 绝不覆盖已存在的真实清单），真实清单由 `pnpm gen:sources` 就地覆写——core
@@ -80,16 +83,18 @@ vitest 由 `tools/vitest-stubs/generated-in-place.ts`（setupFiles）做同一�
 `pnpm install` → 缓存（工具链/源树/gen 产物/生成物，key 含 `helix-pin.json` hash——pin
 不变即命中；`helix-pin.json`/`aliases.json` 入库文件不进缓存 paths）→ 缓存未命中时
 `gen-sources` → `--fetch`（全量）→ `--self-build --all` → `gen-licenses`（全量源树在手
-再生 license）→ **动态等式门禁**（wasm manifest 键数 + self-build 失败清单数 ==
-`server/grammars-manifest.json` 条目数——gen-sources 产出即真相，随 pin refresh 自然
-增长；fetch 失败被 parser.c-missing 失败条目吸收，fetch-failures 仅打印）→ artifact
-`grammar-wasm`（grammars + queries + GRAMMAR_LICENSES.md 同根布局，spec F §8——
-publish-npm 不跑 gen，经 `VV_QUERIES_DIR`/`VV_LICENSE_FILE` 消费解包路径）。
-server 全量门禁：`full_registry_count_matches_manifest`（registry 数 == manifest 条目数）。
+再生 license 索引/全文与 core manifest）→ **动态等式门禁**（wasm manifest 键数 +
+self-build 失败清单数 == `server/grammars-manifest.json` 条目数——gen-sources 产出即真相，
+随 pin refresh 自然增长；fetch 失败被 parser.c-missing 失败条目吸收，fetch-failures
+仅打印）→ artifact `grammar-wasm`（同根布局：grammars + queries + GRAMMAR_LICENSES.md +
+`grammar-licenses/` + `grammars-core-manifest.json` + `languages.toml` + `build-list.json` +
+`class=gpl` 语言源树 `sources/`——publish-npm 不跑 gen，经对应 `VV_*` env 消费解包路径）。
+server 全量门禁：`full_registry_count_matches_manifest`（grammar-lib registry 数 ==
+core manifest 条目数）。
 
 ## 选择面与语言解析
 
-- **lite**（默认，本地开发/测试/release web 包）：`aliases.json` 键（原 tree-sitter-wasms
+- **lite**（默认，本地开发/测试/dev fixture；release 的 offline 变体与 grammar-lib 用全量 core，online 不内置 grammar）：`aliases.json` 键（原 tree-sitter-wasms
   36 键），其中 objc/systemrdl 无查询资产且 helix 未收录（无源可取），实际产出 **34**
   （全自建；vue 经 cxx 分支自建，仓库不再保留任何预编译 wasm 输入）。
 - 语言解析顺序：build-list 的 `helixLang`/`name`（含 `_`/`-` 变体）→ `languages.toml`
@@ -99,15 +104,18 @@ server 全量门禁：`full_registry_count_matches_manifest`（registry 数 == m
 
 ## wasm 集与服务端集的口径差
 
-两侧语言集合同源于 gen-sources 派生清单，口径如下（数字动态，以 manifest 实值为准）：
+两侧语言集合同源于 gen-sources 派生清单与许可策略（`grammar-policy.json`），口径如下
+（数字动态，以 manifest 实值为准）：
 
-- **服务端集 = manifest 条目数（当前 301）**：`server/core/build.rs` 源码编译（cc 编 C，
-  C++ 外置 scanner 经 cc 平台 C++ 编译器），全量无缺口。清单 = gen-sources 派生的
-  `server/grammars-manifest.json`，与 `build-list.json` 条目一一对应（随 pin refresh
-  自然增长；上游删除语言的查询目录时 build.rs 物化空串三件套保 include_str 恒可解析）。
-- **wasm 集 = 296（缺口 5）**：全部由源码自建（C 外置 scanner 走 `tree-sitter build --wasm`，
-  C++ 外置 scanner 含 astro/haskell-persistent/lean/org/vue 走 build.mjs cxx 两步自建通道）。
-  剩余 **5 项缺口**如实记入 `out/failure-list.json`，由动态等式门禁吸收：
+- **服务端集 = grammar-lib core 集（当前 289）**：`server/grammar-lib/build.rs` 源码编译
+  （cc 编 C，C++ 外置 scanner 经 cc 平台 C++ 编译器），清单 = gen-licenses 按 policy
+  过滤后的 `server/grammars-core-manifest.json`（manifest 301 − gpl 11 − exclude 1；
+  gpl/exclude 不得进入 grammar 动态库）。原生编译无 wasm 缺口问题。
+- **wasm 集 = 296（总 manifest 301 − 缺口 5）**：全部由源码自建（C 外置 scanner 走
+  `tree-sitter build --wasm`，C++ 外置 scanner 含 astro/haskell-persistent/lean/org/vue
+  走 build.mjs cxx 两步自建通道）。296 = core wasm 284 + gpl 11 + exclude groovy 1
+  （groovy 不入任何发布包）；剩余 **5 项缺口**如实记入 `out/failure-list.json`，由动态
+  等式门禁吸收（5 项均为 core 语言，原生编译由 grammar-lib 覆盖）：
   - **wasm 禁用符号（4 项）**：`djot`、`gitcommit`、`ink`、`nim`（外置 scanner 引用了
     wasm 运行时不可用的原生符号）。
   - **源树缺文件（1 项）**：`wit`（上游构建输入缺失导致链接期报 `No such file or directory`）。
@@ -119,48 +127,65 @@ server 全量门禁：`full_registry_count_matches_manifest`（registry 数 == m
   node -p "require('./tools/grammar-builder/out/failure-list.json').map(f => f.name).join(', ')"
   # 集合规模（动态计数）
   node -p "require('./server/grammars-manifest.json').grammars.length"
+  node -p "require('./server/grammars-core-manifest.json').grammars.length"
   node -p "Object.keys(require('./apps/web/static/grammars/manifest.json').grammars).length"
   ```
 
 ## npm 资产包（pack-npm）
 
-把 grammar wasm 集打成可发布的 npm 单包（spec §3 阶段 2：manifest + wasm + queries +
-许可证聚合一个包）。发布由 CI 承接（`.github/workflows/release.yml` 的 `publish-npm`
-job——**不跑 gen**：queries/GRAMMAR_LICENSES.md 随 `grammar-wasm` artifact 下发，经
-`VV_QUERIES_DIR`/`VV_LICENSE_FILE` 指向解包路径，spec F §8）；本地打包：
+按 `grammar-policy.json` 的 `class` 拆成两套发布包（布局与许可细节全文见
+[`GRAMMARS-NPM-README.md`](GRAMMARS-NPM-README.md)）：**core 包**（`@bhxch/vviewer-grammars-full`
+与体积均衡拆分子包 `-p1..pN`，仅 `class=core`）与 **GPL 可选单包**
+（`@bhxch/vviewer-grammars-gpl`，仅 `class=gpl`，同包附 `SOURCE/` 源码与
+`SOURCE-MANIFEST.json`）。发布由 CI 承接（`.github/workflows/release.yml` 的
+`publish-npm` job——**不跑 gen**：queries / 许可索引与全文 / core manifest / GPL 源树随
+`grammar-wasm` artifact 下发，经 `VV_QUERIES_DIR`、`VV_LICENSE_FILE`、
+`VV_NPM_LICENSES_DIR`、`VV_NPM_CORE_MANIFEST`、`VV_GRAMMAR_SOURCES`、`VV_LANGUAGES_TOML`
+指向解包路径）；本地打包：
 
 ```bash
+# core 全量单包
+VV_NPM_PACKAGE_CLASS=core \
 VV_NPM_PACKAGE_NAME='@your-scope/vviewer-grammars-full' \
 VV_NPM_PACKAGE_VERSION='0.0.0-local' \
 VV_NPM_OUT=/tmp/dist-npm \
+node tools/grammar-builder/pack-npm.mjs
+
+# core 拆分子包（p1..pN）与 GPL 可选单包
+VV_NPM_PACKAGE_CLASS=core VV_NPM_SPLIT=1 \
+VV_NPM_PACKAGE_NAME='@your-scope/vviewer-grammars-full' \
+VV_NPM_PACKAGE_VERSION='0.0.0-local' VV_NPM_OUT=/tmp/dist-npm-split \
+node tools/grammar-builder/pack-npm.mjs
+
+VV_NPM_PACKAGE_CLASS=gpl \
+VV_NPM_PACKAGE_NAME='@your-scope/vviewer-grammars-gpl' \
+VV_NPM_PACKAGE_VERSION='0.0.0-local' VV_NPM_OUT=/tmp/dist-npm-gpl \
 node tools/grammar-builder/pack-npm.mjs
 ```
 
 - **输入**：`VV_GRAMMARS_OUT`（默认 `apps/web/static/grammars`——本地即 lite 集 34
   wasm；CI publish 下载 `grammar.yml` 的 `grammar-wasm` artifact，为全量集）+
-  `VV_QUERIES_DIR`（默认 `packages/vviewer-highlight/assets/queries`）+ license 聚合
-  `VV_LICENSE_FILE`（默认仓库根 `server/GRAMMAR_LICENSES.md`，缺失即抛错——许可证
-  聚合必须随包）。
-- **包布局**（与客户端三层装配 `apps/web/src/lib/grammarLayers.ts` 的 base 契约同构）：
-
-  ```
-  package.json            # private:false；files: [grammars, queries, GRAMMAR_LICENSES.md]
-  grammars/manifest.json  # 条目统一注入 base:'./'，与 *.wasm 同目录
-  grammars/*.wasm
-  queries/                # 整目录随包；客户端不走 CDN 取 queries，仅供独立消费
-  GRAMMAR_LICENSES.md
-  ```
-
+  `VV_QUERIES_DIR`（默认 `packages/vviewer-highlight/assets/queries`）+ `VV_LICENSE_FILE`
+  （默认仓库根 `server/GRAMMAR_LICENSES.md`）+ `VV_NPM_LICENSES_DIR`（默认
+  `server/grammar-licenses`）+ `VV_NPM_CORE_MANIFEST`（默认
+  `server/grammars-core-manifest.json`）；GPL 包另需 `VV_GRAMMAR_SOURCES`（源树）与
+  `VV_LANGUAGES_TOML`（上游 URL/commit）。
+- **包布局**：core 包为 `grammars/manifest.json` + `*.wasm`、`queries/`、`LICENSES/`、
+  `GRAMMAR_LICENSES.md`（指向 `LICENSES/` 的索引）、`THIRD_PARTY_NOTICES.md`、
+  `LICENSE-README.md`、`MPL-2.0.txt`；GPL 包在上述基础上增 `SOURCE/<lang>/`、
+  `SOURCE/BUILDING.md`、`SOURCE-MANIFEST.json`（`package.json.license` 为
+  `SEE LICENSE IN LICENSES/README.md`）。
 - **`base` 字段语义**：包内条目 `base:'./'` 为同目录相对前缀（node_modules 直读场景的
   wasm 位置）；客户端运行时三层装配会以层 base（CDN 形态 `<pkg>@<ver>/grammars/`，
   以 `/` 结尾）覆写条目 base，wasm URL = `${base}${file}`——manifest 与 wasm 恒同目录，
   客户端不再插入中间段。
-- **残包拦截**（publish 前即失败，不出残包）：grammarsDir 缺失/无 wasm、manifest 引用
-  悬空 wasm、queriesDir 或 license 缺失、name/version/outDir 缺失，任一命中即抛错。
+- **残包/体积/许可拦截**（publish 前即失败，不出残包）：grammarsDir 缺失/无 wasm、
+  manifest 引用悬空 wasm、queriesDir 或 license 缺失、name/version/outDir 缺失、
+  mismatch 缺 canonical 伴生全文、拆分子包超 50MB / 包数漂移、GPL 包解包超 50MiB、
+  单包 LICENSES 目录超 10MiB，任一命中即抛错（`VV_NPM_SPLIT=1` 对 gpl 拒绝）。
 - **规模实测**（lite 集；2026-11-19 复核，queries 树随 helix pin **全树**再生——
-  1190 个 .scm / 5.0MB，旧记的「queries ~1.1MB」已作废）：992 files / 47.5MB
-  （34 wasm 共 46.4MB + manifest 7.6KB + queries 5.0MB + license 20.9KB）；npm 发布为
-  gzip tarball。测试：
+  1190 个 .scm / 5.0MB）：992 files / 47.5MB；core 全量拆 6 包；GPL 单包含 `SOURCE/`
+  实测 511 files / 16.8MB。测试：
   `pnpm vitest run tools/grammar-builder`（pack-npm 在列）。
 
 ## 构建要点（实测结论）
@@ -207,7 +232,11 @@ checkout）同步消灭——grep 门（两条本机绝对路径字面量仓内�
 `VV_LANGUAGES_TOML` / `VV_GRAMMARS_DIR` / `VV_GRAMMARS_OUT` / `VV_MANIFEST_OUT` /
 `VV_FAILURE_OUT` / `VV_FETCH_FAILURES_OUT` / `VV_RUNTIME_WASM` / `VV_QUERIES_DIR` /
 `VV_LICENSE_FILE`（pack-npm；publish-npm artifact 解包路径）/ `VV_NPM_OUT` /
-`VV_NPM_PACKAGE_NAME` / `VV_NPM_PACKAGE_VERSION`；cxx 工具链路径覆写沿用 CLI 的
+`VV_NPM_PACKAGE_NAME` / `VV_NPM_PACKAGE_VERSION` / `VV_NPM_PACKAGE_CLASS`
+（core 缺省 | gpl）/ `VV_NPM_SPLIT`（1 = core 拆分 p1..pN；gpl 拒绝）/ `VV_NPM_SPLIT_LIMIT_MB` /
+`VV_NPM_SPLIT_MIN_PACKS` / `VV_NPM_GPL_LIMIT_MB` / `VV_NPM_LICENSE_DIR_LIMIT_MB` /
+`VV_NPM_LICENSES_DIR` / `VV_NPM_CORE_MANIFEST` / `VV_GRAMMAR_SOURCES`（GPL 源树）/
+`VV_THIRD_PARTY_NOTICES` / `VV_LICENSE_README` / `VV_MPL_FILE`；cxx 工具链路径覆写沿用 CLI 的
 `TREE_SITTER_WASI_SDK_PATH` / `TREE_SITTER_BINARYEN_PATH`。
 
 ## 测试

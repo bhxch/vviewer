@@ -92,7 +92,7 @@ function isPlaceholderGeneratedExtensions(src) {
  * 真实清单由 `pnpm gen:sources` 就地
  * 覆写生成。未跑该步时 selector 只含专有渲染器扩展名（认领面静默缩水）→ 此前只
  * 打告警、构建照过；现升为 fail-fast，错误文案给出双指针修复命令
- * （照 server/core/build.rs:46-49 形态）。文件缺失沿用 gen-manifest 的既有 fail-fast。
+ * （照 server/grammar-lib/build.rs 缺失提示形态）。文件缺失沿用 gen-manifest 的既有 fail-fast。
  */
 function assertGeneratedExtensionsInPlace(repoRoot) {
   const file = assertGeneratedExtensions(repoRoot);
