@@ -426,6 +426,9 @@
   - web（含 offline web-dist）：约定目录/设置项声明本地 GPL 包目录（如 web-dist 同源
     `gpl-grammars/` 或 server 静态挂载路径；online 亦可把自定义 grammar CDN 指向自行托管
     的 GPL 包），用户显式启用后作为额外 grammar 层参与 first-wins 合并；queries 随层。
+    注意自定义 grammar CDN 档会替换构建期注入的 core 多基：online 版同源层关闭，须在多基中
+    同时保留 core 分包基址（或以 `|` 分隔自托管/服务端层 core + GPL base）；只有 offline
+    web-dist（同源层已内建 core）可只填 GPL base。
   - desktop：同 web 机制（资源/用户目录约定或设置），sidecar 提供静态访问；不内置默认包。
   - VSCode：新增设置 `vviewer.code.gplGrammarDir`（默认空=不启用），host 读取该目录下
     解包的 GPL 包 manifest/wasm/queries，经 `asWebviewUri` 交给现有 worker/查询链；不自动

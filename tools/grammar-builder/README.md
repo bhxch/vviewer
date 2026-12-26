@@ -111,6 +111,9 @@ core manifest 条目数）。
   （cc 编 C，C++ 外置 scanner 经 cc 平台 C++ 编译器），清单 = gen-licenses 按 policy
   过滤后的 `server/grammars-core-manifest.json`（manifest 301 − gpl 11 − exclude 1；
   gpl/exclude 不得进入 grammar 动态库）。原生编译无 wasm 缺口问题。
+  > grammar-lib 本地构建只需 `pnpm gen:sources` → `build.mjs --fetch` → `gen-licenses.mjs` →
+  > `cargo build -p vviewer-grammar-lib`（**无需 `--self-build`**）；`--self-build --all` 仅
+  > 构建 offline web/vsix 高亮所需的 wasm 资产。
 - **wasm 集 = 296（总 manifest 301 − 缺口 5）**：全部由源码自建（C 外置 scanner 走
   `tree-sitter build --wasm`，C++ 外置 scanner 含 astro/haskell-persistent/lean/org/vue
   走 build.mjs cxx 两步自建通道）。296 = core wasm 284 + gpl 11 + exclude groovy 1

@@ -338,9 +338,13 @@ console.warn 跳层，不阻塞其余层。实现：`apps/web/src/lib/grammarLay
 - **GPL 可选 grammar（默认不加载）**：主资产、server grammar 动态库与默认 CDN 链均不含
   `class=gpl` 语言；`@bhxch/vviewer-grammars-gpl`（或 Release 的
   `vviewer-grammars-gpl-<ver>.tar.zst`）由用户显式获取并自托管为静态目录后，在设置中心
-  「网络资源 → 语法高亮（grammar CDN）→ 自定义」填入其 `/grammars/` base（多基以 `|`
-  分隔）作为 CDN 层合并；目录缺失/未启用时对应语言回退 hljs。服务端只做静态伺服，不自动
-  加载 GPL 语言。
+  「网络资源 → 语法高亮（grammar CDN）→ 自定义」填入 `/grammars/` 多基（多基以 `|` 分隔）
+  作为 CDN 层合并。**注意自定义档会替换构建期注入的 core 分包多基**：online 版同源层关闭，
+  须在自定义多基里同时保留 core 分包基址
+  （`.../vviewer-grammars-full-p1..p6@<ver>/grammars/`，或以 `|` 分隔自托管/服务端层 core
+  基址 + GPL base），只填 GPL base 会让全部 core 语言回落 hljs；只有 offline web-dist
+  （同源层已内建 core）可只填 GPL base。目录缺失/未启用时对应语言回退 hljs。服务端只做静态
+  伺服，不自动加载 GPL 语言。
 - **npm 发布运营清单（首次发布前一次性准备）**：
   1. 仓库 variable `NPM_SCOPE`（带 `@` 前缀，如 `@vviewer`）——release `web` / `publish-npm`
      两 job 的总开关，未配置时 npm 发布与 CDN 注入整体跳过（不影响其余 release 产物）；
@@ -369,14 +373,17 @@ console.warn 跳层，不阻塞其余层。实现：`apps/web/src/lib/grammarLay
 ```bash
 pnpm gen:sources
 node tools/grammar-builder/build.mjs --fetch
-node tools/grammar-builder/build.mjs --self-build --all
 node tools/grammar-builder/gen-licenses.mjs
 cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib
 ```
 
+> grammar 动态库直接原生编译 grammar 源树，**不需要** `node tools/grammar-builder/build.mjs
+> --self-build --all`——该步仅用于构建 offline web/vsix 高亮所需的 wasm 资产。
+
 - 源树落在 `tools/grammar-builder/out/grammars/`（`grammar-lib/build.rs` 默认读取位置）；
-  源已存在时增量跳过，CI 由 `.github/actions/setup-grammars` 三层缓存覆盖；`--lite`
-  子集仅适用于本地 fixture（offline/grammar-lib 与缺件修复须全量）。
+  源已存在时增量跳过，CI 由 `.github/actions/setup-grammars` 三层缓存覆盖；`--fetch` 须
+  全量（offline/grammar-lib 与缺件修复），`--lite` 仅适用于本地 fixture；`--self-build --all`
+  仅在需要 wasm 资产（offline web/vsix）时执行。
 - 源树位置可用环境变量 `VV_GRAMMAR_SOURCES` 覆盖（绝对路径或相对 `server/` 目录的路径）。
 - `grammar-lib/build.rs` 读取 `grammars-core-manifest.json`（缺失 panic 文案给出
   `pnpm gen:sources` / `gen-sources.mjs --refresh` + `gen-licenses.mjs` 双指针；文本门禁

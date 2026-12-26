@@ -97,11 +97,17 @@ core 11 / offline 8 / gpl 1 / gpl-source 1）。
   或 npm `@bhxch/vviewer-grammars-gpl@<ver>`（同一 tarball 内含 `SOURCE/` 与 `LICENSES/`）。
   覆盖 11 个 `class=gpl` 语言（blueprint、drools、gas、hare、jinja2、jq、nginx、prolog、slint、
   spade、vala；逐语言许可，含 GPL/AGPL/LGPL/EUPL）。**不随任何主资产分发、不自动加载**。
-- web / desktop（含 offline web-dist）：把解包目录自托管为静态路径（例如放到 server
-  `--web-dist` 下的 `gpl-grammars/`，或任意静态站点），在**设置中心 → 网络资源 → 语法高亮
-  （grammar CDN）→ 自定义**填入 `https://<host>/<path>/grammars/`（多基以 `|` 分隔，每段须以
-  `/grammars/` 结尾；queries 自动按兄弟目录 `/queries/` 推导）。未配置/目录不可达时对应语言
-  回退 hljs。
+- web / desktop GPL opt-in：把解包目录自托管为静态路径（例如放到 server `--web-dist` 下的
+  `gpl-grammars/`，或任意静态站点），在**设置中心 → 网络资源 → 语法高亮（grammar CDN）→
+  自定义**填入多基地址（多基以 `|` 分隔，每段须以 `/grammars/` 结尾；queries 自动按兄弟目录
+  `/queries/` 推导）。**注意自定义档会替换构建期注入的 core 分包多基**：
+  - **online 版**（同源层关闭）：必须先有一层提供 core——在自定义多基中同时保留 core 分包
+    基址与 GPL base，例如
+    `https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p1@<ver>/grammars/|…|…-p6@<ver>/grammars/|https://<host>/<path>/grammars/`
+    （或以 `|` 分隔自托管/服务端层 core 基址 + GPL base；`<ver>` 为 core 包实际发布版本，
+    与 Release/tag 一致或取 publish-npm 解析结果）。只填 GPL base 会使全部 core 语言回落 hljs。
+  - **offline web-dist**（含 offline 桌面）：同源层已内建 core，自定义档只需填 GPL base。
+  未配置/目录不可达时对应语言回退 hljs。
 - VSCode：设置 **`vviewer.code.gplGrammarDir`** 指向解包后的 GPL 包目录（含
   `grammars/manifest.json` 与 `queries/`）；默认空 = 不启用；目录缺失/不可读仅告警并回退
   hljs。online/offline 两版均支持，不自动下载/启用。
@@ -141,11 +147,11 @@ pnpm build:all        # 前端 → apps/web/build + cargo build --release → se
 需要服务端计算时：`--compute` 启用 Markdown 服务端渲染与图表单图渲染；server 端语法高亮
 由独立 grammar 动态库承载，库文件存在（`--grammar-lib` / 同目录 `libvviewer-grammars.so` /
 `VV_GRAMMAR_LIB`）即自动启用（health 宣告 `compute-highlight`，**无需 `--compute`**），缺失时
-正常启动并回退前端高亮。本地构建 grammar 动态库（需全量 grammar 源树）：
+正常启动并回退前端高亮。本地构建 grammar 动态库（需全量 grammar 源树；**无需构建 wasm**）：
 
 ```bash
+pnpm gen:sources
 node tools/grammar-builder/build.mjs --fetch
-node tools/grammar-builder/build.mjs --self-build --all
 node tools/grammar-builder/gen-licenses.mjs
 cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib
 ```
@@ -237,10 +243,12 @@ pnpm gen:sources              # 再生源清单产物（languages.toml / build-l
 ```
 
 ```bash
-# 全量 grammar 资产（offline 变体 / grammar 动态库 / 缺件修复需要；~230MiB wasm）：
+# grammar 源树 + 许可/core manifest（grammar 动态库前置；全量浅取约 3-4GB 源树）：
 node tools/grammar-builder/build.mjs --fetch
-node tools/grammar-builder/build.mjs --self-build --all
 node tools/grammar-builder/gen-licenses.mjs   # 许可索引/全文 + grammars-core-manifest.json
+
+# 全量 wasm 资产（offline web/vsix 高亮需要；~230MiB wasm；grammar 动态库不需要本步）：
+node tools/grammar-builder/build.mjs --self-build --all
 
 # 离线版额外资产（foreign 合并树 + 7 个允许的图表引擎，输出不入库）：
 node tools/offline-assets/fetch-foreign-assets.mjs --out tools/offline-assets/out
@@ -248,7 +256,7 @@ node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
 
 # 前端 / 扩展变体
 pnpm --filter web build:online                 # 联网版前端
-pnpm --filter web build:offline                # 离线版前端（依赖上面全量 + 离线资产）
+pnpm --filter web build:offline                # 离线版前端（依赖上面 wasm 全量 + 离线资产）
 pnpm --filter @bhxch/vviewer-vscode build:online
 pnpm --filter @bhxch/vviewer-vscode build:offline
 
@@ -256,14 +264,16 @@ pnpm --filter @bhxch/vviewer-vscode build:offline
 cargo build --manifest-path server/Cargo.toml -p vviewer -p vviewer-grammar-lib
 ```
 
-> `pnpm gen:grammars` 仅构建 lite 34 语言子集（本地 dev fixture）；offline 构建、
-> grammar 动态库与高亮 e2e 须用上列 `--fetch` + `--self-build --all` 全量命令。
+> grammar 动态库只需 `pnpm gen:sources` + `build.mjs --fetch` + `gen-licenses.mjs`（原生编译
+> grammar 源树，**不需要 `--self-build`**）；`--self-build --all` 仅 offline web/vsix 的高亮
+> wasm 需要。`pnpm gen:grammars` 仅构建 lite 34 语言子集（本地 dev fixture）；offline 构建与
+> 高亮 e2e 的 wasm 须用上列 `--fetch` + `--self-build --all` 全量命令。
 
 ```bash
 pnpm test                     # vitest 全仓单元测试
 cargo test --manifest-path server/Cargo.toml   # Rust 单元/集成测试
 cd apps/web && npx playwright test             # E2E 默认通道（chromium + mobile 双 project）
-cd apps/web && npx playwright test -c playwright.server.config.ts   # E2E 服务端通道（需先 pnpm gen:sources、pnpm build 与 cargo build -p vviewer -p vviewer-grammar-lib）
+cd apps/web && npx playwright test -c playwright.server.config.ts   # E2E 服务端通道（需先 gen:sources + build.mjs --fetch + gen-licenses.mjs、pnpm build 与 cargo build -p vviewer -p vviewer-grammar-lib）
 pnpm lint                     # ESLint 全仓门禁（runes/a11y/i18n 纪律，CI 同款）
 pnpm typecheck                # TS 类型检查（含 svelte-check）
 cargo clippy --manifest-path server/Cargo.toml --workspace --all-targets -- -D warnings   # clippy 门（CI 同款，警告即失败）

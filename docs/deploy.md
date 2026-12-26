@@ -55,15 +55,20 @@ health 不再宣告 `compute-highlight`/`computeLanguages`，前端自动回落�
 ```bash
 pnpm gen:sources
 node tools/grammar-builder/build.mjs --fetch
-node tools/grammar-builder/build.mjs --self-build --all
 node tools/grammar-builder/gen-licenses.mjs
 cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib
 ```
 
+grammar 动态库原生编译源树，**不需要** `build.mjs --self-build --all`（该步仅构建 offline
+web/vsix 高亮所需的 wasm 资产）。
+
 前端变体：`pnpm --filter web build:online`（联网版）/ `build:offline`（离线版；另需
-`tools/offline-assets` 产物，见 `tools/offline-assets/README.md`）。GPL 可选 grammar 默认不
-内置、不进入 server 动态库；前端用户可通过设置中心自定义 grammar CDN 显式指向自托管 GPL
-包（见根 [`README.md`](../README.md)）。旧版本补救步骤见
+`tools/offline-assets` 产物，见 `tools/offline-assets/README.md` 且 offline wasm 需先
+`--fetch` + `--self-build --all`）。GPL 可选 grammar 默认不内置、不进入 server 动态库；前端
+用户可通过设置中心「网络资源 → 语法高亮（grammar CDN）→ 自定义」显式指向自托管 GPL 包
+（自定义档会替换构建期 core 多基：online 版须在多基中同时保留 core 分包基址或自托管/服务端
+层 core + GPL base；offline web-dist 同源层已内建 core，可只填 GPL base；详见根
+[`README.md`](../README.md)）。旧版本补救步骤见
 [`release-license-runbook.md`](release-license-runbook.md)。
 
 ## 出站 TLS：运行镜像必须自带系统 CA 证书包
