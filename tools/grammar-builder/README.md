@@ -36,7 +36,9 @@ lifecycle 脚本（`pnpm install --ignore-scripts`）或只装子包，占位不
 vitest 由 `tools/vitest-stubs/generated-in-place.ts`（setupFiles）做同一检查——两者文案
 同源同措辞，含三条修复命令。
 入库保留：脚本、测试、
-`aliases.json`（vviewer 自有资产）、`helix-pin.json`、`shim/cxx-runtime-shim.cc`、本 README。任何消费端在产物缺失时
+`aliases.json`（vviewer 自有资产）、`helix-pin.json`、`grammar-policy.json`、
+`canonical-licenses/`（标准许可全文与 README）、`canonical-license-map.mjs`、
+`GRAMMARS-NPM-README.md`、`shim/cxx-runtime-shim.cc`、本 README。任何消费端在产物缺失时
 报错统一指向 `pnpm gen:sources`。
 
 ## gen-sources.mjs（单源生成器）
@@ -87,8 +89,9 @@ vitest 由 `tools/vitest-stubs/generated-in-place.ts`（setupFiles）做同一�
 self-build 失败清单数 == `server/grammars-manifest.json` 条目数——gen-sources 产出即真相，
 随 pin refresh 自然增长；fetch 失败被 parser.c-missing 失败条目吸收，fetch-failures
 仅打印）→ artifact `grammar-wasm`（同根布局：grammars + queries + GRAMMAR_LICENSES.md +
-`grammar-licenses/` + `grammars-core-manifest.json` + `languages.toml` + `build-list.json` +
-`class=gpl` 语言源树 `sources/`——publish-npm 不跑 gen，经对应 `VV_*` env 消费解包路径）。
+`grammar-licenses/`（含 index.json/逐语言 LICENSE/COPYRIGHT）+ `grammars-core-manifest.json` +
+`languages.toml` + `build-list.json` + `class=gpl` 语言源树 `sources/`——publish-npm 不跑 gen，
+经对应 `VV_*` env 消费解包路径）。
 server 全量门禁：`full_registry_count_matches_manifest`（grammar-lib registry 数 ==
 core manifest 条目数）。
 
@@ -142,9 +145,9 @@ core manifest 条目数）。
 （`@bhxch/vviewer-grammars-gpl`，仅 `class=gpl`，同包附 `SOURCE/` 源码与
 `SOURCE-MANIFEST.json`）。发布由 CI 承接（`.github/workflows/release.yml` 的
 `publish-npm` job——**不跑 gen**：queries / 许可索引与全文 / core manifest / GPL 源树随
-`grammar-wasm` artifact 下发，经 `VV_QUERIES_DIR`、`VV_LICENSE_FILE`、
+`grammar-wasm` artifact 下发，经 `VV_QUERIES_DIR`、
 `VV_NPM_LICENSES_DIR`、`VV_NPM_CORE_MANIFEST`、`VV_GRAMMAR_SOURCES`、`VV_LANGUAGES_TOML`
-指向解包路径）；本地打包：
+指向解包路径；包内 `GRAMMAR_LICENSES.md` 由 pack-npm 重新生成，不再消费外部 licenseFile 输入）；本地打包：
 
 ```bash
 # core 全量单包
@@ -168,9 +171,8 @@ node tools/grammar-builder/pack-npm.mjs
 
 - **输入**：`VV_GRAMMARS_OUT`（默认 `apps/web/static/grammars`——本地即 lite 集 34
   wasm；CI publish 下载 `grammar.yml` 的 `grammar-wasm` artifact，为全量集）+
-  `VV_QUERIES_DIR`（默认 `packages/vviewer-highlight/assets/queries`）+ `VV_LICENSE_FILE`
-  （默认仓库根 `server/GRAMMAR_LICENSES.md`）+ `VV_NPM_LICENSES_DIR`（默认
-  `server/grammar-licenses`）+ `VV_NPM_CORE_MANIFEST`（默认
+  `VV_QUERIES_DIR`（默认 `packages/vviewer-highlight/assets/queries`）+ `VV_NPM_LICENSES_DIR`
+  （默认 `server/grammar-licenses`）+ `VV_NPM_CORE_MANIFEST`（默认
   `server/grammars-core-manifest.json`）；GPL 包另需 `VV_GRAMMAR_SOURCES`（源树）与
   `VV_LANGUAGES_TOML`（上游 URL/commit）。
 - **包布局**：core 包为 `grammars/manifest.json` + `*.wasm`、`queries/`、`LICENSES/`、
@@ -183,7 +185,7 @@ node tools/grammar-builder/pack-npm.mjs
   以 `/` 结尾）覆写条目 base，wasm URL = `${base}${file}`——manifest 与 wasm 恒同目录，
   客户端不再插入中间段。
 - **残包/体积/许可拦截**（publish 前即失败，不出残包）：grammarsDir 缺失/无 wasm、
-  manifest 引用悬空 wasm、queriesDir 或 license 缺失、name/version/outDir 缺失、
+  manifest 引用悬空 wasm、queriesDir 缺失、name/version/outDir 缺失、
   mismatch 缺 canonical 伴生全文、拆分子包超 50MB / 包数漂移、GPL 包解包超 50MiB、
   单包 LICENSES 目录超 10MiB，任一命中即抛错（`VV_NPM_SPLIT=1` 对 gpl 拒绝）。
 - **规模实测**（lite 集；2026-11-19 复核，queries 树随 helix pin **全树**再生——
@@ -234,7 +236,7 @@ checkout）同步消灭——grep 门（两条本机绝对路径字面量仓内�
 
 `VV_LANGUAGES_TOML` / `VV_GRAMMARS_DIR` / `VV_GRAMMARS_OUT` / `VV_MANIFEST_OUT` /
 `VV_FAILURE_OUT` / `VV_FETCH_FAILURES_OUT` / `VV_RUNTIME_WASM` / `VV_QUERIES_DIR` /
-`VV_LICENSE_FILE`（pack-npm；publish-npm artifact 解包路径）/ `VV_NPM_OUT` /
+`VV_NPM_OUT` /
 `VV_NPM_PACKAGE_NAME` / `VV_NPM_PACKAGE_VERSION` / `VV_NPM_PACKAGE_CLASS`
 （core 缺省 | gpl）/ `VV_NPM_SPLIT`（1 = core 拆分 p1..pN；gpl 拒绝）/ `VV_NPM_SPLIT_LIMIT_MB` /
 `VV_NPM_SPLIT_MIN_PACKS` / `VV_NPM_GPL_LIMIT_MB` / `VV_NPM_LICENSE_DIR_LIMIT_MB` /
@@ -247,4 +249,4 @@ checkout）同步消灭——grep 门（两条本机绝对路径字面量仓内�
 `pnpm vitest run tools/grammar-builder`（build.mjs 选择面解析、stub CLI 全链路、cxx
 两步构建/import 门禁/冷启动重排、writeManifest 无条目级 source 断言、fetch 本地 fixture
 + cSymbol 交叉验证、ensureGenProducts、gen-sources 纯函数/派生/盘态守门/网络面 mock、
-pack-npm 含 VV_LICENSE_FILE 注入；manifest 磁盘校验在产物存在时才跑，fresh clone 自动跳过）。
+pack-npm 环境变量路径覆写；manifest 磁盘校验在产物存在时才跑，fresh clone 自动跳过）。

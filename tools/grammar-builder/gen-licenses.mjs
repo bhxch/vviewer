@@ -11,6 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse as parseToml } from 'smol-toml';
+import { CANONICAL_FILE, COMPOSITE_SEPARATOR, EXPRESSION_ALIASES } from './canonical-license-map.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../..');
@@ -21,44 +23,18 @@ export const POLICY_CLASSES = Object.freeze(['core', 'gpl', 'exclude']);
 /** canonical 标准许可文本目录（上游 LICENSE 缺失或源树未取时的回退；文件随本脚本入库） */
 const CANONICAL_DIR = path.join(here, 'canonical-licenses');
 
-/** SPDX 许可标识 → canonical 文本文件名（别名归一：SPDX 弃用写法 / 上游声明写法） */
-const CANONICAL_FILE = {
-  MIT: 'MIT.txt',
-  ISC: 'ISC.txt',
-  'Apache-2.0': 'Apache-2.0.txt',
-  '0BSD': '0BSD.txt',
-  WTFPL: 'WTFPL.txt',
-  'MPL-2.0': 'MPL-2.0.txt',
-  'CC0-1.0': 'CC0-1.0.txt',
-  Unlicense: 'Unlicense.txt',
-  'Artistic-2.0': 'Artistic-2.0.txt',
-  'CDLA-Permissive-2.0': 'CDLA-Permissive-2.0.txt',
-  'EUPL-1.2': 'EUPL-1.2.txt',
-  'LGPL-2.1-only': 'LGPL-2.1-only.txt',
-  'GPL-3.0-only': 'GPL-3.0-only.txt',
-  'GPL-3.0-or-later': 'GPL-3.0-only.txt',
-  'GPL-3.0': 'GPL-3.0-only.txt',
-  GPLv3: 'GPL-3.0-only.txt',
-  'GNU GPL': 'GPL-3.0-only.txt',
-  'AGPL-3.0-only': 'AGPL-3.0-only.txt',
-  'AGPL-3.0-or-later': 'AGPL-3.0-only.txt',
-  AGPLv3: 'AGPL-3.0-only.txt',
-  'Apache-2.0 WITH LLVM-exception': 'Apache-2.0-WITH-LLVM-exception.txt',
-};
-
-/** 非 SPDX 连接符写法归一（上游 package.json 出现过的写法） */
-const EXPRESSION_ALIASES = {
-  'MIT & Apache-2.0': 'MIT AND Apache-2.0',
-};
+/** canonical 映射与表达式别名见 canonical-license-map.mjs（与 license-bundle/offline-assets 单源共用） */
 
 /** @typedef {{ grammar: string, class: 'core' | 'gpl' | 'exclude', license?: string, reason?: string, notes?: string }} PolicyEntry */
 /** @typedef {{ schemaVersion: number, policies: PolicyEntry[] }} GrammarPolicy */
 /** @typedef {{ name: string, dir: string, subpath: string, cSymbol: string, queries?: boolean, [key: string]: unknown }} ManifestGrammar */
 /** @typedef {{ note?: string, generatedAt?: string, grammars: ManifestGrammar[], [key: string]: unknown }} GrammarManifest */
 /** @typedef {'upstream' | 'canonical' | 'none'} LicenseSource */
-/** @typedef {{ grammar: string, class: 'core' | 'gpl' | 'exclude', license: string | null, declaredLicense: string, notes: string | null, reason: string | null, licenseFile: string | null, licenseCanonicalFile: string | null, licenseSource: LicenseSource, licenseMismatch: boolean, canonicalLicenseFile: string | null, canonicalLicenseNote: string | null, upstreamFile: string | null, fallbackReason: 'license-file-missing' | 'source-missing' | 'upstream-spdx-stub' | null }} LicenseIndexEntry */
+/** 上游 pin 源信息（来自 gen-sources 生成的 languages.toml；缺失时 null） */
+/** @typedef {{ url: string, commit: string, subpath: string }} UpstreamSource */
+/** @typedef {{ grammar: string, class: 'core' | 'gpl' | 'exclude', license: string | null, declaredLicense: string, notes: string | null, reason: string | null, licenseFile: string | null, canonicalCompanionFile: string | null, licenseSource: LicenseSource, licenseMismatch: boolean, canonicalTemplateFile: string | null, canonicalLicenseNote: string | null, canonicalCopyrightPlaceholder: boolean, upstreamCopyright: string | null, declaredAuthor: string | null, upstreamSource: UpstreamSource | null, copyrightFile: string | null, upstreamFile: string | null, fallbackReason: 'license-file-missing' | 'source-missing' | 'upstream-spdx-stub' | null }} LicenseIndexEntry */
 /** @typedef {{ schemaVersion: number, grammars: LicenseIndexEntry[] }} LicenseIndex */
-/** @typedef {{ sourcesDir?: string, manifestPath?: string, policyPath?: string, outRoot?: string }} BuildOptions */
+/** @typedef {{ sourcesDir?: string, manifestPath?: string, policyPath?: string, outRoot?: string, languagesTomlPath?: string }} BuildOptions */
 
 /**
  * 策略 JSON 形状校验（schemaVersion=1 / policies 数组 / 条目含非空 grammar）。
@@ -130,9 +106,14 @@ export function validatePolicy(policy, manifestNames) {
       );
     }
   }
-  const missing = [...new Set(manifestNames)].filter((name) => !seen.has(name)).sort();
+  const manifestSet = new Set(manifestNames);
+  const missing = [...manifestSet].filter((name) => !seen.has(name)).sort();
   if (missing.length > 0) {
     throw new Error(`grammar-policy: missing policy entry for manifest grammar(s): ${missing.join(', ')}`);
+  }
+  const stale = [...seen].filter((name) => !manifestSet.has(name)).sort();
+  if (stale.length > 0) {
+    throw new Error(`grammar-policy: stale policy entry not in manifest: ${stale.join(', ')}`);
   }
   return policy;
 }
@@ -188,7 +169,7 @@ function canonicalLicenseSpec(license) {
         files.push(...sub.files);
         texts.push(sub.text);
       }
-      if (ok) spec = { files, text: texts.join(`\n\n${'='.repeat(72)}\n\n`) };
+      if (ok) spec = { files, text: texts.join(COMPOSITE_SEPARATOR) };
     }
   }
   canonicalSpecCache.set(raw, spec);
@@ -205,6 +186,7 @@ const LICENSE_FAMILY = {
   WTFPL: 'WTFPL',
   'MPL-2.0': 'MPL-2.0',
   'CC0-1.0': 'CC0-1.0',
+  'CDLA-Permissive-2.0': 'CDLA-Permissive-2.0',
   Unlicense: 'Unlicense',
   'Artistic-2.0': 'Artistic-2.0',
   'EUPL-1.2': 'EUPL-1.2',
@@ -253,6 +235,7 @@ function detectLicenseFamily(text) {
   if (/EUROPEAN UNION PUBLIC LICENCE/i.test(text)) return 'EUPL-1.2';
   if (/The Artistic License 2\.0/i.test(text)) return 'Artistic-2.0';
   if (/CC0 1\.0 Universal/i.test(text)) return 'CC0-1.0';
+  if (/Community Data License Agreement - Permissive/i.test(text)) return 'CDLA-Permissive-2.0';
   if (/This is free and unencumbered software released into the public domain/i.test(text)) return 'Unlicense';
   if (/DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE/i.test(text)) return 'WTFPL';
   if (
@@ -393,6 +376,86 @@ function relPosix(from, to) {
   return path.relative(from, to).split(path.sep).join('/');
 }
 
+/** 读出 package.json 的 author/contributors（canonical 版权占位符回退时的可得作者信息） */
+function readDeclaredAuthor(sourcesDir, g) {
+  const pkgPath = path.join(sourcesDir, g.dir, g.subpath ?? '', 'package.json');
+  try {
+    const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    /** @param {unknown} value */
+    const toText = (value) => {
+      if (typeof value === 'string') return value.trim();
+      if (value && typeof value === 'object') {
+        const v = /** @type {{ name?: unknown, email?: unknown, url?: unknown }} */ (value);
+        const name = typeof v.name === 'string' ? v.name.trim() : '';
+        const email = typeof v.email === 'string' && v.email.trim() !== '' ? `<${v.email.trim()}>` : '';
+        const url = typeof v.url === 'string' && v.url.trim() !== '' ? `(${v.url.trim()})` : '';
+        return [name, email, url].filter(Boolean).join(' ');
+      }
+      return '';
+    };
+    const names = [];
+    const author = toText(parsed?.author);
+    if (author !== '') names.push(author);
+    if (Array.isArray(parsed?.contributors)) {
+      for (const contributor of parsed.contributors) {
+        const text = toText(contributor);
+        if (text !== '') names.push(text);
+      }
+    }
+    return names.length > 0 ? [...new Set(names)].slice(0, 10).join(', ') : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 上游许可正文中的版权行（过滤标准许可模板/附录占位行） */
+function extractCopyrightLines(text) {
+  const lines = [];
+  for (const raw of String(text ?? '').split('\n')) {
+    const line = raw.trim();
+    if (line.length === 0 || line.length > 240) continue;
+    if (!/^(?:copyright\b|\(c\)\s|©)/i.test(line)) continue;
+    if (/Free Software Foundation|Mozilla Foundation|Apache Software Foundation|Unicode, Inc\.|Sam Hocevar/i.test(line)) continue;
+    if (/\[(?:yyyy|year|name of copyright owner|name)\]|<year>|<name of author>|<copyright holders>/i.test(line)) continue;
+    lines.push(line);
+  }
+  return lines.length > 0 ? [...new Set(lines)].slice(0, 5).join('\n') : null;
+}
+
+/** canonical 标准模板是否仍含版权占位行（MIT/ISC/MIT-0/BSD 的 `<copyright holders>` 模板） */
+function hasCopyrightPlaceholder(text) {
+  return String(text ?? '')
+    .split('\n')
+    .some((line) => /^\s*copyright\b/i.test(line) && /<copyright holders>/i.test(line));
+}
+
+/** 读 gen-sources 生成的 languages.toml 的上游 pin 信息（可选；缺失/无条目返回空表） */
+function loadUpstreamSources(languagesTomlPath) {
+  /** @type {Map<string, UpstreamSource>} */
+  const map = new Map();
+  if (!languagesTomlPath || !fs.existsSync(languagesTomlPath)) return map;
+  let doc;
+  try {
+    doc = parseToml(fs.readFileSync(languagesTomlPath, 'utf8'));
+  } catch (err) {
+    throw new Error(
+      `[gen-licenses] languages.toml 解析失败: ${languagesTomlPath}（${err instanceof Error ? err.message : String(err)}）`,
+      { cause: err },
+    );
+  }
+  for (const g of doc.grammar ?? []) {
+    if (!g || typeof g.name !== 'string') continue;
+    const src = g.source ?? {};
+    if (typeof src.git !== 'string' || typeof src.rev !== 'string') continue;
+    map.set(g.name, {
+      url: src.git,
+      commit: src.rev,
+      subpath: typeof src.subpath === 'string' ? src.subpath : '',
+    });
+  }
+  return map;
+}
+
 /**
  * 生成全部许可产物并落盘。
  * @param {BuildOptions} [options]
@@ -404,6 +467,7 @@ export function buildLicenseArtifacts(options = {}) {
     manifestPath = path.join(repoRoot, 'server/grammars-manifest.json'),
     policyPath = path.join(here, 'grammar-policy.json'),
     outRoot = repoRoot,
+    languagesTomlPath = path.join(here, 'languages.toml'),
   } = options;
 
   let manifestText;
@@ -423,10 +487,13 @@ export function buildLicenseArtifacts(options = {}) {
   const policy = loadPolicy(policyPath);
   validatePolicy(policy, manifest.grammars.map((g) => g.name));
   const policyByGrammar = new Map(policy.policies.map((p) => [p.grammar, p]));
+  const upstreamSources = loadUpstreamSources(languagesTomlPath);
+  const serverDir = path.join(outRoot, 'server');
+  const licensesRoot = path.join(serverDir, 'grammar-licenses');
 
   /** @type {LicenseIndexEntry[]} */
   const entries = [];
-  /** @type {Array<{ grammar: string, text: string, canonicalCompanionText: string | null }>} */
+  /** @type {Array<{ grammar: string, text: string, canonicalCompanionText: string | null, copyrightText: string | null }>} */
   const licenseOutputs = [];
 
   for (const g of manifest.grammars) {
@@ -453,11 +520,16 @@ export function buildLicenseArtifacts(options = {}) {
         notes,
         reason,
         licenseFile: null,
-        licenseCanonicalFile: null,
+        canonicalCompanionFile: null,
         licenseSource: 'none',
         licenseMismatch: false,
-        canonicalLicenseFile: null,
+        canonicalTemplateFile: null,
         canonicalLicenseNote: 'excluded from distribution: no license full text emitted',
+        canonicalCopyrightPlaceholder: false,
+        upstreamCopyright: null,
+        declaredAuthor: null,
+        upstreamSource: upstreamSources.get(g.name) ?? null,
+        copyrightFile: null,
         upstreamFile: upstreamRel,
         fallbackReason: null,
       });
@@ -466,10 +538,12 @@ export function buildLicenseArtifacts(options = {}) {
 
     /** @type {CanonicalLicenseSpec | null} */
     const canonical = canonicalLicenseSpec(resolvedLicense);
-    const canonicalLicenseFile =
+    const canonicalTemplateFile =
       canonical && canonical.files.length === 1
         ? relPosix(repoRoot, path.join(CANONICAL_DIR, /** @type {string} */ (canonical.files[0])))
         : null;
+    const declaredAuthor = readDeclaredAuthor(sourcesDir, g);
+    const upstreamSource = upstreamSources.get(g.name) ?? null;
     /** @type {string | null} */
     let canonicalLicenseNote = null;
     if (!canonical) {
@@ -489,8 +563,11 @@ export function buildLicenseArtifacts(options = {}) {
     let licenseMismatch = false;
     /** @type {string | null} */
     let canonicalCompanionText = null;
+    /** @type {string | null} */
+    let upstreamCopyright = null;
     if (upstream !== null) {
       const upstreamText = fs.readFileSync(upstream, 'utf8');
+      upstreamCopyright = extractCopyrightLines(upstreamText);
       // 上游文件只有一行 SPDX-License-Identifier（实测 wast/wat，56 字节）不构成全文：
       // 优先回退 canonical 全文（许可履约要求逐包含全文），原文件仍在 upstreamFile 留痕。
       const spdxStub = /^\s*SPDX-License-Identifier:[^\n]*\s*$/.test(upstreamText);
@@ -517,7 +594,19 @@ export function buildLicenseArtifacts(options = {}) {
       fallbackReason = sourcePresent ? 'license-file-missing' : 'source-missing';
     }
 
-    licenseOutputs.push({ grammar: g.name, text: licenseText, canonicalCompanionText });
+    const canonicalCopyrightPlaceholder =
+      (licenseSource === 'canonical' && hasCopyrightPlaceholder(licenseText)) ||
+      (canonicalCompanionText !== null && hasCopyrightPlaceholder(canonicalCompanionText));
+    const copyrightLines = [];
+    if (upstreamCopyright !== null) copyrightLines.push(upstreamCopyright);
+    if (declaredAuthor !== null) copyrightLines.push(`Author: ${declaredAuthor}`);
+    if (upstreamSource !== null) {
+      const subpathSuffix = upstreamSource.subpath !== '' ? ` (${upstreamSource.subpath})` : '';
+      copyrightLines.push(`Upstream: ${upstreamSource.url} @ ${upstreamSource.commit}${subpathSuffix}`);
+    }
+    const copyrightText = copyrightLines.length > 0 ? `${copyrightLines.join('\n')}\n` : null;
+    const licenseDirRel = relPosix(outRoot, path.join(licensesRoot, g.name));
+    licenseOutputs.push({ grammar: g.name, text: licenseText, canonicalCompanionText, copyrightText });
     entries.push({
       grammar: g.name,
       class: policyEntry.class,
@@ -525,13 +614,18 @@ export function buildLicenseArtifacts(options = {}) {
       declaredLicense,
       notes,
       reason,
-      licenseFile: `server/grammar-licenses/${g.name}/LICENSE`,
-      licenseCanonicalFile:
-        canonicalCompanionText !== null ? `server/grammar-licenses/${g.name}/LICENSE-canonical.txt` : null,
+      licenseFile: `${licenseDirRel}/LICENSE`,
+      canonicalCompanionFile:
+        canonicalCompanionText !== null ? `${licenseDirRel}/LICENSE-canonical.txt` : null,
       licenseSource,
       licenseMismatch,
-      canonicalLicenseFile,
+      canonicalTemplateFile,
       canonicalLicenseNote,
+      canonicalCopyrightPlaceholder,
+      upstreamCopyright,
+      declaredAuthor,
+      upstreamSource,
+      copyrightFile: copyrightText !== null ? `${licenseDirRel}/COPYRIGHT` : null,
       upstreamFile: upstreamRel,
       fallbackReason,
     });
@@ -544,8 +638,6 @@ export function buildLicenseArtifacts(options = {}) {
   const index = /** @type {LicenseIndex} */ ({ schemaVersion: 1, grammars: entries });
 
   // ---- 全部字节已在内存算定，落盘（先清旧 licenses 目录避免残留已删除语言）----
-  const serverDir = path.join(outRoot, 'server');
-  const licensesRoot = path.join(serverDir, 'grammar-licenses');
   fs.mkdirSync(serverDir, { recursive: true });
   fs.rmSync(licensesRoot, { recursive: true, force: true });
   fs.mkdirSync(licensesRoot, { recursive: true });
@@ -560,6 +652,9 @@ export function buildLicenseArtifacts(options = {}) {
     if (out.canonicalCompanionText !== null) {
       fs.writeFileSync(path.join(dir, 'LICENSE-canonical.txt'), out.canonicalCompanionText);
     }
+    if (out.copyrightText !== null) {
+      fs.writeFileSync(path.join(dir, 'COPYRIGHT'), out.copyrightText);
+    }
   }
   const upstreamLookup = new Map();
   for (const g of manifest.grammars) {
@@ -572,7 +667,7 @@ export function buildLicenseArtifacts(options = {}) {
       fileCell = '(canonical)';
     }
     const sourceCell = e.licenseMismatch
-      ? e.licenseCanonicalFile
+      ? e.canonicalCompanionFile
         ? 'upstream (mismatch; see LICENSE-canonical.txt)'
         : 'upstream (mismatch)'
       : e.licenseSource;
@@ -596,7 +691,10 @@ export function buildLicenseArtifacts(options = {}) {
     '`server/grammar-licenses/<grammar>/LICENSE`（上游 LICENSE/COPYING 原文；源树或上游文件缺失时回退',
     'canonical 标准文本，并在下表 license source 列与 `server/grammar-licenses/index.json` 中记录）。',
     '`licenseMismatch=true` 的 grammar 另附 `LICENSE-canonical.txt`（policy 对应 SPDX canonical 全文）；',
-    '机器可读字段（notes / licenseMismatch / canonicalLicenseFile / licenseCanonicalFile）见 index.json。',
+    'canonical 标准模板（MIT/ISC/MIT-0/BSD）保留版权占位行 `<year> <copyright holders>`，不臆造版权人：',
+    'index.json 以 canonicalCopyrightPlaceholder / upstreamCopyright / declaredAuthor / upstreamSource 留痕，',
+    '`COPYRIGHT` 文件汇总可得版权行与上游 URL/commit（上游源树/package.json 可得时）。',
+    '机器可读字段（notes / licenseMismatch / canonicalTemplateFile / canonicalCompanionFile / copyrightFile）见 index.json。',
     `覆盖 ${entries.length} 个 grammar（core ${counts.core} / gpl ${counts.gpl} / exclude ${counts.exclude}；licenseMismatch ${mismatchCount}）。`,
     '本文件由 `node tools/grammar-builder/gen-licenses.mjs` 生成（不入库）。',
     '',

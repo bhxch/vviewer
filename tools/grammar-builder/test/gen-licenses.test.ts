@@ -35,10 +35,10 @@ interface IndexEntry {
   notes: string | null;
   reason: string | null;
   licenseFile: string | null;
-  licenseCanonicalFile: string | null;
+  canonicalCompanionFile: string | null;
   licenseSource: string;
   licenseMismatch: boolean;
-  canonicalLicenseFile: string | null;
+  canonicalTemplateFile: string | null;
   canonicalLicenseNote: string | null;
   upstreamFile: string | null;
   fallbackReason: string | null;
@@ -226,9 +226,9 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
       notes: 'fixture alpha note',
       licenseSource: 'upstream',
       licenseFile: 'server/grammar-licenses/alpha/LICENSE',
-      licenseCanonicalFile: null,
+      canonicalCompanionFile: null,
       licenseMismatch: false,
-      canonicalLicenseFile: 'tools/grammar-builder/canonical-licenses/MIT.txt',
+      canonicalTemplateFile: 'tools/grammar-builder/canonical-licenses/MIT.txt',
       canonicalLicenseNote: null,
       upstreamFile: 'alpha/LICENSE',
       fallbackReason: null,
@@ -239,9 +239,9 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
       notes: null,
       licenseSource: 'upstream',
       licenseFile: 'server/grammar-licenses/beta/LICENSE',
-      licenseCanonicalFile: null,
+      canonicalCompanionFile: null,
       licenseMismatch: false,
-      canonicalLicenseFile: 'tools/grammar-builder/canonical-licenses/GPL-3.0-only.txt',
+      canonicalTemplateFile: 'tools/grammar-builder/canonical-licenses/GPL-3.0-only.txt',
       canonicalLicenseNote: null,
       upstreamFile: 'beta/COPYING',
     });
@@ -251,9 +251,9 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
       notes: null,
       licenseSource: 'none',
       licenseFile: null,
-      licenseCanonicalFile: null,
+      canonicalCompanionFile: null,
       licenseMismatch: false,
-      canonicalLicenseFile: null,
+      canonicalTemplateFile: null,
       reason: 'no license found',
     });
     expect(byName.get('gamma')?.canonicalLicenseNote).toBeTruthy();
@@ -263,9 +263,9 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
       notes: null,
       licenseSource: 'canonical',
       licenseFile: 'server/grammar-licenses/delta/LICENSE',
-      licenseCanonicalFile: null,
+      canonicalCompanionFile: null,
       licenseMismatch: false,
-      canonicalLicenseFile: 'tools/grammar-builder/canonical-licenses/ISC.txt',
+      canonicalTemplateFile: 'tools/grammar-builder/canonical-licenses/ISC.txt',
       canonicalLicenseNote: null,
       upstreamFile: null,
       fallbackReason: 'license-file-missing',
@@ -339,8 +339,8 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
       licenseSource: 'canonical',
       fallbackReason: 'upstream-spdx-stub',
       licenseMismatch: false,
-      licenseCanonicalFile: null,
-      canonicalLicenseFile: 'tools/grammar-builder/canonical-licenses/MIT.txt',
+      canonicalCompanionFile: null,
+      canonicalTemplateFile: 'tools/grammar-builder/canonical-licenses/MIT.txt',
       upstreamFile: 'alpha/LICENSE',
     });
     const text = fs.readFileSync(path.join(fx.outRoot, 'server', 'grammar-licenses', 'alpha', 'LICENSE'), 'utf8');
@@ -383,8 +383,8 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
         licenseSource: 'upstream',
         licenseMismatch: true,
         licenseFile: 'server/grammar-licenses/alpha/LICENSE',
-        licenseCanonicalFile: 'server/grammar-licenses/alpha/LICENSE-canonical.txt',
-        canonicalLicenseFile: `tools/grammar-builder/canonical-licenses/${c.canonicalFile}`,
+        canonicalCompanionFile: 'server/grammar-licenses/alpha/LICENSE-canonical.txt',
+        canonicalTemplateFile: `tools/grammar-builder/canonical-licenses/${c.canonicalFile}`,
         canonicalLicenseNote: null,
         upstreamFile: 'alpha/LICENSE',
       });
@@ -400,8 +400,8 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
         license: 'GPL-3.0-or-later',
         notes: null,
         licenseMismatch: false,
-        canonicalLicenseFile: 'tools/grammar-builder/canonical-licenses/GPL-3.0-only.txt',
-        licenseCanonicalFile: null,
+        canonicalTemplateFile: 'tools/grammar-builder/canonical-licenses/GPL-3.0-only.txt',
+        canonicalCompanionFile: null,
       });
       expect(fs.existsSync(path.join(licensesRoot, 'beta', 'LICENSE-canonical.txt'))).toBe(false);
     }
@@ -432,8 +432,8 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
       notes: 'nginx 形态',
       licenseSource: 'upstream',
       licenseMismatch: true,
-      licenseCanonicalFile: 'server/grammar-licenses/alpha/LICENSE-canonical.txt',
-      canonicalLicenseFile: 'tools/grammar-builder/canonical-licenses/GPL-3.0-only.txt',
+      canonicalCompanionFile: 'server/grammar-licenses/alpha/LICENSE-canonical.txt',
+      canonicalTemplateFile: 'tools/grammar-builder/canonical-licenses/GPL-3.0-only.txt',
     });
     const dir = path.join(fx.outRoot, 'server', 'grammar-licenses', 'alpha');
     expect(fs.readFileSync(path.join(dir, 'LICENSE'), 'utf8')).toBe(notice);
@@ -456,8 +456,8 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
       licenseSource: 'upstream',
       licenseMismatch: true,
       upstreamFile: 'alpha/README.md',
-      licenseCanonicalFile: 'server/grammar-licenses/alpha/LICENSE-canonical.txt',
-      canonicalLicenseFile: 'tools/grammar-builder/canonical-licenses/MIT.txt',
+      canonicalCompanionFile: 'server/grammar-licenses/alpha/LICENSE-canonical.txt',
+      canonicalTemplateFile: 'tools/grammar-builder/canonical-licenses/MIT.txt',
     });
     expect(
       fs.readFileSync(path.join(fx.outRoot, 'server', 'grammar-licenses', 'alpha', 'LICENSE-canonical.txt'), 'utf8'),
@@ -481,15 +481,15 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
       licenseSource: 'upstream',
       licenseMismatch: false,
       upstreamFile: 'alpha/LICENSE-MIT',
-      licenseCanonicalFile: null,
-      canonicalLicenseFile: 'tools/grammar-builder/canonical-licenses/MIT.txt',
+      canonicalCompanionFile: null,
+      canonicalTemplateFile: 'tools/grammar-builder/canonical-licenses/MIT.txt',
     });
     const dir = path.join(fx.outRoot, 'server', 'grammar-licenses', 'alpha');
     expect(fs.readFileSync(path.join(dir, 'LICENSE'), 'utf8')).toBe(MIT_TEXT);
     expect(fs.existsSync(path.join(dir, 'LICENSE-canonical.txt'))).toBe(false);
   });
 
-  it('复合 SPDX 表达式（MIT OR Apache-2.0）：canonicalLicenseFile 为 null 并说明，全文拼接', () => {
+  it('复合 SPDX 表达式（MIT OR Apache-2.0）：canonicalTemplateFile 为 null 并说明，全文拼接', () => {
     const fx = makeFixture();
     writePolicy(fx.policyPath, [
       { grammar: 'alpha', class: 'core', license: 'MIT OR Apache-2.0' },
@@ -508,8 +508,8 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
     expect(byName.get('alpha')).toMatchObject({
       license: 'MIT OR Apache-2.0',
       licenseMismatch: false,
-      canonicalLicenseFile: null,
-      licenseCanonicalFile: null,
+      canonicalTemplateFile: null,
+      canonicalCompanionFile: null,
     });
     expect(byName.get('alpha')?.canonicalLicenseNote).toMatch(/composite SPDX expression.*MIT\.txt.*Apache-2\.0\.txt/);
     // delta 无上游文件 → canonical 拼接全文（MIT + Apache-2.0）
@@ -517,8 +517,8 @@ describe('buildLicenseArtifacts（core manifest / 许可全文 / index / 汇总�
       license: 'MIT OR Apache-2.0',
       licenseSource: 'canonical',
       licenseMismatch: false,
-      canonicalLicenseFile: null,
-      licenseCanonicalFile: null,
+      canonicalTemplateFile: null,
+      canonicalCompanionFile: null,
     });
     expect(byName.get('delta')?.canonicalLicenseNote).toMatch(/MIT\.txt.*Apache-2\.0\.txt/);
     const text = fs.readFileSync(path.join(fx.outRoot, 'server', 'grammar-licenses', 'delta', 'LICENSE'), 'utf8');
@@ -608,5 +608,125 @@ describe('grammar-policy.json（入库策略）', () => {
         expect(typeof p.license === 'string' && p.license.length > 0, `${p.grammar} 须有 license`).toBe(true);
       }
     }
+  });
+});
+
+describe('gen-licenses 补充场景（Task 1/3 终审 minor 收口）', () => {
+  it('loadPolicy 非法 JSON 显式报错', () => {
+    const fx = makeFixture();
+    fs.writeFileSync(fx.policyPath, '{not json\n');
+    expect(() => loadPolicy(fx.policyPath)).toThrow(/非法 JSON/);
+  });
+
+  it('validatePolicy 拒绝 manifest 中不存在的 stale 策略条目', () => {
+    const fx = makeFixture();
+    const policy = { schemaVersion: 1, policies: [...fx.policies, { grammar: 'stale-lang', class: 'core', license: 'MIT' }] };
+    expect(() => validatePolicy(policy as never, fx.manifest.grammars.map((g) => g.name))).toThrow(
+      /stale policy entry.*stale-lang/,
+    );
+  });
+
+  it('许可文件定位：subpath 目录与 LICENSES/<SPDX>.txt 兜底', () => {
+    const fx = makeFixture();
+    fs.mkdirSync(path.join(fx.sourcesDir, 'eps', 'crates', 'eps'), { recursive: true });
+    fs.writeFileSync(path.join(fx.sourcesDir, 'eps', 'crates', 'eps', 'LICENSE'), MIT_TEXT);
+    fs.mkdirSync(path.join(fx.sourcesDir, 'lam', 'LICENSES'), { recursive: true });
+    fs.writeFileSync(path.join(fx.sourcesDir, 'lam', 'LICENSES', 'MIT.txt'), MIT_TEXT);
+    const manifest = {
+      ...fx.manifest,
+      grammars: [
+        ...fx.manifest.grammars,
+        { name: 'eps', dir: 'eps', subpath: 'crates/eps', cSymbol: 'tree_sitter_eps', queries: true },
+        { name: 'lam', dir: 'lam', subpath: '', cSymbol: 'tree_sitter_lam', queries: true },
+      ],
+    };
+    writeJson(fx.manifestPath, manifest);
+    writePolicy(fx.policyPath, [
+      ...fx.policies,
+      { grammar: 'eps', class: 'core', license: 'MIT' },
+      { grammar: 'lam', class: 'core', license: 'MIT' },
+    ]);
+    const result = buildLicenseArtifacts({
+      sourcesDir: fx.sourcesDir,
+      manifestPath: fx.manifestPath,
+      policyPath: fx.policyPath,
+      outRoot: fx.outRoot,
+    }) as { index: LicenseIndex; coreManifest: GrammarManifest };
+    const byName = new Map(result.index.grammars.map((g) => [g.grammar, g]));
+    expect(byName.get('eps')).toMatchObject({
+      licenseSource: 'upstream',
+      upstreamFile: 'eps/crates/eps/LICENSE',
+    });
+    expect(byName.get('lam')).toMatchObject({
+      licenseSource: 'upstream',
+      upstreamFile: 'lam/LICENSES/MIT.txt',
+    });
+  });
+
+  it('canonical 占位符标记 + COPYRIGHT + 上游 URL/commit + declaredAuthor 留痕（languages.toml）', () => {
+    const fx = makeFixture();
+    writeJson(path.join(fx.sourcesDir, 'delta', 'package.json'), {
+      license: 'ISC',
+      author: 'Fixture Author <author@example.invalid>',
+    });
+    const languagesTomlPath = path.join(fx.root, 'languages.toml');
+    fs.writeFileSync(
+      languagesTomlPath,
+      [
+        '[[grammar]]',
+        'name = "delta"',
+        'source = { git = "https://example.invalid/delta", rev = "' + 'b'.repeat(40) + '", subpath = "grammars/delta" }',
+        '',
+      ].join('\n'),
+    );
+    const result = buildLicenseArtifacts({
+      sourcesDir: fx.sourcesDir,
+      manifestPath: fx.manifestPath,
+      policyPath: fx.policyPath,
+      outRoot: fx.outRoot,
+      languagesTomlPath,
+    }) as { index: LicenseIndex; coreManifest: GrammarManifest };
+    const delta = result.index.grammars.find((g) => g.grammar === 'delta');
+    expect(delta).toMatchObject({
+      licenseSource: 'canonical',
+      canonicalCopyrightPlaceholder: true,
+      upstreamCopyright: null,
+      declaredAuthor: 'Fixture Author <author@example.invalid>',
+      upstreamSource: {
+        url: 'https://example.invalid/delta',
+        commit: 'b'.repeat(40),
+        subpath: 'grammars/delta',
+      },
+      copyrightFile: 'server/grammar-licenses/delta/COPYRIGHT',
+      canonicalTemplateFile: 'tools/grammar-builder/canonical-licenses/ISC.txt',
+      licenseFile: 'server/grammar-licenses/delta/LICENSE',
+    });
+    const license = fs.readFileSync(path.join(fx.outRoot, 'server', 'grammar-licenses', 'delta', 'LICENSE'), 'utf8');
+    expect(license).toContain('Copyright (c) <year> <copyright holders>');
+    const copyright = fs.readFileSync(path.join(fx.outRoot, 'server', 'grammar-licenses', 'delta', 'COPYRIGHT'), 'utf8');
+    expect(copyright).toContain('Author: Fixture Author <author@example.invalid>');
+    expect(copyright).toContain('Upstream: https://example.invalid/delta @ ' + 'b'.repeat(40));
+    // 上游 LICENSE 模板占位（非 canonical 回退）不标 canonicalCopyrightPlaceholder
+    expect(result.index.grammars.find((g) => g.grammar === 'alpha')?.canonicalCopyrightPlaceholder).toBe(false);
+    // 副本 COPYRIGHT 位于 outRoot 下（licenseFile 路径相对 outRoot 派生）
+    expect(delta?.licenseFile).toBe(
+      `${path.relative(fx.outRoot, path.join(fx.outRoot, 'server', 'grammar-licenses', 'delta', 'LICENSE')).split(path.sep).join('/')}`,
+    );
+  });
+
+  it('canonical-licenses 目录注释/文本完整：WTFPL 版本与版权头、0BSD 直引号、README 占位符说明、映射文件齐全', async () => {
+    const { CANONICAL_FILE } = await import('../canonical-license-map.mjs');
+    for (const file of new Set(Object.values(CANONICAL_FILE))) {
+      expect(fs.existsSync(path.join(canonicalDir, file)), file).toBe(true);
+    }
+    const wtfpl = fs.readFileSync(path.join(canonicalDir, 'WTFPL.txt'), 'utf8');
+    expect(wtfpl).toContain('Version 2, December 2004');
+    expect(wtfpl).toContain('Copyright (C) 2004 Sam Hocevar');
+    const zeroBsd = fs.readFileSync(path.join(canonicalDir, '0BSD.txt'), 'utf8');
+    expect(zeroBsd).toContain('"AS IS"');
+    expect(zeroBsd).not.toContain('\u201cAS IS\u201d');
+    const readme = fs.readFileSync(path.join(canonicalDir, 'README.md'), 'utf8');
+    expect(readme).toContain('<year> <copyright holders>');
+    expect(readme).toContain('canonicalCopyrightPlaceholder');
   });
 });

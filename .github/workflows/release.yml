@@ -80,7 +80,6 @@ jobs:
           VV_NPM_OUT="$GITHUB_WORKSPACE/dist-core" \
           VV_GRAMMARS_OUT="$ART" \
           VV_QUERIES_DIR="$ART/queries" \
-          VV_LICENSE_FILE="$ART/GRAMMAR_LICENSES.md" \
           VV_NPM_LICENSES_DIR="$ART/grammar-licenses" \
           VV_NPM_CORE_MANIFEST="$ART/grammars-core-manifest.json" \
           node tools/grammar-builder/pack-npm.mjs
@@ -95,7 +94,6 @@ jobs:
           VV_NPM_OUT="$GITHUB_WORKSPACE/dist-gpl" \
           VV_GRAMMARS_OUT="$ART" \
           VV_QUERIES_DIR="$ART/queries" \
-          VV_LICENSE_FILE="$ART/GRAMMAR_LICENSES.md" \
           VV_NPM_LICENSES_DIR="$ART/grammar-licenses" \
           VV_NPM_CORE_MANIFEST="$ART/grammars-core-manifest.json" \
           VV_GRAMMAR_SOURCES="$ART/sources" \
@@ -615,7 +613,6 @@ jobs:
             echo "VV_NPM_PACKAGE_VERSION=${VERSION}"
             echo "VV_GRAMMARS_OUT=${ART}"
             echo "VV_QUERIES_DIR=${ART}/queries"
-            echo "VV_LICENSE_FILE=${ART}/GRAMMAR_LICENSES.md"
             echo "VV_NPM_LICENSES_DIR=${ART}/grammar-licenses"
             echo "VV_NPM_CORE_MANIFEST=${ART}/grammars-core-manifest.json"
             echo "VV_GRAMMAR_SOURCES=${ART}/sources"

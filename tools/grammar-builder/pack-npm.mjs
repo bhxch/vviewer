@@ -45,7 +45,7 @@
 //   （不产任何包，独占成包照样破镜像站低准入线）；②装箱门禁——每包解包总字节
 //   （wasm+queries+manifest+许可/通知+README）≤ 每包门禁，写盘后实走复核。
 // 输入路径可覆写：VV_GRAMMARS_OUT（默认 apps/web/static/grammars，与 build.mjs 同名同义）、
-// VV_QUERIES_DIR（默认 packages/vviewer-highlight/assets/queries）、VV_LICENSE_FILE、
+// VV_QUERIES_DIR（默认 packages/vviewer-highlight/assets/queries）、
 // VV_NPM_LICENSES_DIR、VV_NPM_CORE_MANIFEST、VV_GRAMMAR_SOURCES、VV_LANGUAGES_TOML、
 // VV_THIRD_PARTY_NOTICES、VV_LICENSE_README、VV_MPL_FILE。outDir 应指向空目录（脚本不清理
 // 既有内容；已含打包产物时 fail-fast 拒跑——ledger H8；拆分模式对根目录按含 p* 子目录同口径拒跑）。
@@ -93,15 +93,13 @@ export const DEFAULT_GPL_LIMIT_BYTES = 50 * 1024 * 1024;
 export const LICENSE_DIR_LIMIT_BYTES = 10 * 1024 * 1024;
 
 /** 按 env 解析输入/输出路径（与 build.mjs 的 env 名对齐；main(env) 可注入测试）。
- * licenseFile 支持 VV_LICENSE_FILE 覆写：publish-npm job 不跑 gen（spec F §8），
- * GRAMMAR_LICENSES.md 随 grammar-wasm artifact 下发，指向解包路径。 */
+ * 包内 GRAMMAR_LICENSES.md 由本脚本按选中的语言重新生成（不再消费外部 licenseFile 输入）。 */
 export function resolvePathsFrom(env = process.env) {
   return {
     grammarsDir: env.VV_GRAMMARS_OUT ?? path.join(repoRoot, 'apps/web/static/grammars'),
     queriesDir: env.VV_QUERIES_DIR ?? path.join(repoRoot, 'packages/vviewer-highlight/assets/queries'),
     outDir: env.VV_NPM_OUT,
     repoPkgJson: path.join(repoRoot, 'package.json'),
-    licenseFile: env.VV_LICENSE_FILE ?? path.join(repoRoot, 'server/GRAMMAR_LICENSES.md'),
     packageClass: env.VV_NPM_PACKAGE_CLASS ?? 'core',
     licensesDir: env.VV_NPM_LICENSES_DIR ?? path.join(repoRoot, 'server/grammar-licenses'),
     coreManifest: env.VV_NPM_CORE_MANIFEST ?? path.join(repoRoot, 'server/grammars-core-manifest.json'),
@@ -244,7 +242,10 @@ function selectClassEntries({ manifestEntries, packageClass, indexByGrammar, cor
     if (!coreNames) throw new Error(`${label}: core manifest 未加载`);
     for (const name of coreNames) {
       const idx = indexByGrammar.get(name);
-      if (idx && idx.class !== 'core') {
+      if (!idx) {
+        throw new Error(`${label}: core manifest 与 index 不一致（core manifest 语言缺 index 条目: ${name}）`);
+      }
+      if (idx.class !== 'core') {
         throw new Error(
           `${label}: core manifest 与 index 不一致（core manifest 语言在 index 非 core: ${name}/${idx.class}）`,
         );
@@ -307,13 +308,15 @@ function licenseEntriesFor({ selectedEntries, licensesDir, indexByGrammar, packa
     if (fs.existsSync(localCanonical)) canonicalSrc = localCanonical;
     else if (idx.licenseMismatch) {
       throw new Error(
-        `${label}: ${lang} licenseMismatch 缺 canonical 伴生全文: ${localCanonical}（index.licenseCanonicalFile=${idx.licenseCanonicalFile ?? 'null'}；先跑 gen-licenses.mjs 或检查 VV_NPM_LICENSES_DIR）`,
+        `${label}: ${lang} licenseMismatch 缺 canonical 伴生全文: ${localCanonical}（index.canonicalCompanionFile=${idx.canonicalCompanionFile ?? 'null'}；先跑 gen-licenses.mjs 或检查 VV_NPM_LICENSES_DIR）`,
       );
     }
+    const localCopyright = path.join(dir, 'COPYRIGHT');
+    const copyrightSrc = fs.existsSync(localCopyright) ? localCopyright : null;
     if (packageClass === 'gpl' && (typeof idx.license !== 'string' || idx.license.trim() === '')) {
       throw new Error(`${label}: gpl 语言缺 policy license: ${lang}`);
     }
-    out.push({ lang, idx, licenseSrc, canonicalSrc });
+    out.push({ lang, idx, licenseSrc, canonicalSrc, copyrightSrc });
   }
   return out;
 }
@@ -321,6 +324,7 @@ function licenseEntriesFor({ selectedEntries, licensesDir, indexByGrammar, packa
 function licenseRelFiles(lic) {
   const files = [`LICENSES/${lic.lang}/LICENSE`];
   if (lic.canonicalSrc) files.push(`LICENSES/${lic.lang}/LICENSE-canonical.txt`);
+  if (lic.copyrightSrc) files.push(`LICENSES/${lic.lang}/COPYRIGHT`);
   return files;
 }
 
@@ -336,12 +340,23 @@ function renderGrammarLicensesMd(licenseEntries, packageClass) {
     const mismatch = e.licenseMismatch ? 'mismatch（canonical 伴生全文见 LICENSE-canonical.txt）' : '—';
     return `| ${lic.lang} | ${e.class} | ${e.license ?? '—'} | ${files} | ${e.licenseSource ?? '—'} | ${mismatch} |`;
   });
+  const notes = [];
+  if (licenseEntries.some((lic) => lic.idx.canonicalCopyrightPlaceholder)) {
+    notes.push(
+      'canonical 标准模板（MIT/ISC/MIT-0/BSD 等）保留版权占位行 `<year> <copyright holders>`，不臆造版权人；' +
+        '包内 `LICENSES/<grammar>/COPYRIGHT`（如可得）与仓库 `server/grammar-licenses/index.json` 记录上游版权行/作者/来源。',
+    );
+  }
+  if (licenseEntries.some((lic) => lic.idx.upstreamSource)) {
+    notes.push('逐语言上游 URL/commit 见 `LICENSES/README.md` 的 upstream 列与 `LICENSES/<grammar>/COPYRIGHT`。');
+  }
   return [
     '# Grammar Licenses',
     '',
     intro,
     '策略单源：仓库 `tools/grammar-builder/grammar-policy.json`；本文件由 `pack-npm.mjs` 按本包语言生成。',
     `覆盖 ${licenseEntries.length} 个 grammar。`,
+    ...(notes.length > 0 ? ['', ...notes] : []),
     '',
     '| grammar | class | license | files | license source | mismatch |',
     '| --- | --- | --- | --- | --- | --- |',
@@ -350,40 +365,75 @@ function renderGrammarLicensesMd(licenseEntries, packageClass) {
   ].join('\n');
 }
 
+/** 许可族归类（用于 GPL 包按实际语言动态分组说明；不硬编码语言名） */
+function licenseFamilyOf(license) {
+  const raw = typeof license === 'string' ? license.trim() : '';
+  if (/^AGPL/i.test(raw)) return 'AGPL-3.0';
+  if (/^LGPL/i.test(raw)) return 'LGPL-2.1';
+  if (/^GPL/i.test(raw) || /^GNU GPL/i.test(raw) || /^GPLv3/i.test(raw)) return 'GPL-3.0';
+  if (/^EUPL/i.test(raw)) return 'EUPL-1.2';
+  return raw !== '' ? raw : 'UNKNOWN';
+}
+
 /** 包内 LICENSES/README.md：多许可声明 + 逐语言明细（GPL 包亦为 package.json license 字段指向文件）。 */
-function renderLicensesReadme(licenseEntries, packageClass, upstreamByLang = null) {
+export function renderLicensesReadme(licenseEntries, packageClass, upstreamByLang = null) {
   const rows = licenseEntries.map((lic) => {
     const e = lic.idx;
     const files = licenseRelFiles(lic).join('<br>');
-    const upstream = upstreamByLang?.get(lic.lang);
+    const upstream = upstreamByLang?.get(lic.lang) ?? e.upstreamSource ?? null;
     const upCell = upstream
-      ? `${upstream.git}@${upstream.rev}${upstream.subpath ? ` (${upstream.subpath})` : ''}`
+      ? `${upstream.url ?? upstream.git}@${upstream.commit ?? upstream.rev}${upstream.subpath ? ` (${upstream.subpath})` : ''}`
       : '—';
+    const canonicalNote = e.canonicalCopyrightPlaceholder ? '是（模板含版权占位符，见 COPYRIGHT）' : '否';
     return `| ${lic.lang} | ${e.class} | ${e.license ?? '—'} | ${e.declaredLicense || '—'} | ${
       e.licenseMismatch ? '是（附 LICENSE-canonical.txt）' : '否'
-    } | ${files} | ${upCell} |`;
+    } | ${canonicalNote} | ${files} | ${upCell} |`;
   });
   const lines = [
     '# Grammar Licenses（包内许可全文目录）',
     '',
     packageClass === 'gpl'
-      ? '本包为 GPL 可选 grammar 包（class=gpl），按语言分别许可。各语言上游许可全文位于 `LICENSES/<grammar>/LICENSE`；上游许可文本与 policy 许可不一致或非全文时（licenseMismatch），另附 policy 对应 SPDX 许可的 canonical 全文 `LICENSES/<grammar>/LICENSE-canonical.txt`。'
-      : '本包为 core grammar 包（宽松/MPL 许可），按语言分别许可。各语言许可全文位于 `LICENSES/<grammar>/LICENSE`；licenseMismatch 语言另附 canonical 全文 `LICENSES/<grammar>/LICENSE-canonical.txt`。',
+      ? '本包为 GPL 可选 grammar 包（class=gpl），**按语言分别许可**（多许可并存：GPL/AGPL/LGPL/EUPL 及与上游声明不一致按更严格口径归档的语言）。各语言上游许可全文位于 `LICENSES/<grammar>/LICENSE`；上游许可文本与 policy 许可不一致或非全文时（licenseMismatch），另附 policy 对应 SPDX 许可的 canonical 全文 `LICENSES/<grammar>/LICENSE-canonical.txt`；可得时另附 `COPYRIGHT`（版权行/作者/上游 URL@commit）。'
+      : '本包为 core grammar 包（宽松/MPL 许可），按语言分别许可。各语言许可全文位于 `LICENSES/<grammar>/LICENSE`；licenseMismatch 语言另附 canonical 全文 `LICENSES/<grammar>/LICENSE-canonical.txt`；可得时另附 `COPYRIGHT`（版权行/作者/上游 URL@commit）。',
     '',
-    '| grammar | class | license | declared | licenseMismatch | files | upstream |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    'canonical 标准模板（MIT/ISC/MIT-0/BSD 等）保留版权占位行 `<year> <copyright holders>`（不臆造版权人）；`COPYRIGHT` 与仓库 `server/grammar-licenses/index.json` 记录上游版权行/作者/来源 URL 与 pin commit（可得时）。`canonicalCompanionFile`/`canonicalTemplateFile` 字段语义见仓库 index.json。',
+    '',
+    '| grammar | class | license | declared | licenseMismatch | canonical 占位符 | files | upstream |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...rows,
     '',
   ];
   if (packageClass === 'gpl') {
+    const groups = new Map();
+    for (const lic of licenseEntries) {
+      const family = licenseFamilyOf(lic.idx.license);
+      const list = groups.get(family) ?? [];
+      list.push(lic.lang);
+      groups.set(family, list);
+    }
+    const groupList = [...groups.entries()]
+      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+      .map(([family, langs]) => `${family}（${langs.sort().join('、')}）`);
     lines.push(
-      '## 源码与特别说明',
+      '## 许可族与特别说明',
       '',
+      `- 本包按语言分别许可，实际许可族：${groupList.length > 0 ? groupList.join('；') : '—'}。各语言许可全文见对应 \`LICENSES/<grammar>/\`（含 licenseMismatch 的 canonical 伴生全文）；按相应许可提供对应源码，未加额外限制。`,
       '- 对应源码：`SOURCE/<grammar>/`（上游 pin commit 源树整树，构建输入）与 `SOURCE/BUILDING.md`（构建管线、工具链版本来源与编译参数）；机器可读映射 `SOURCE-MANIFEST.json`（wasm sha256 ↔ 源码路径 ↔ 上游 URL/commit ↔ 许可）。',
-      '- GPL-3.0 / AGPL-3.0 / LGPL-2.1 / EUPL-1.2：许可全文见各语言 `LICENSES/<grammar>/`（含 canonical 伴生全文）；按相应许可提供对应源码，未加额外限制。',
-      '- AGPL-3.0（drools、prolog）：适用 AGPLv3 网络条款说明——若经网络向用户提供修改后的程序，须向这些用户提供对应源码；本包当前仅用于前端高亮，不进入 server 库。',
-      '- LGPL-2.1-only（vala）：wasm 以独立文件运行时加载、可替换；重建/替换方法见 `SOURCE/BUILDING.md`（不进入 server 库，避免静态组合重链接义务）。',
-      '- EUPL-1.2（spade）：按 EUPL 提供对应源码并注明修改（本包源码为上游 pin 原样，未修改）。',
+      ...(groups.has('AGPL-3.0')
+        ? [
+            `- AGPL-3.0（${groups.get('AGPL-3.0').slice().sort().join('、')}）：适用 AGPLv3 网络条款说明——若经网络向用户提供修改后的程序，须向这些用户提供对应源码；本包当前仅用于前端高亮，不进入 server 库。`,
+          ]
+        : []),
+      ...(groups.has('LGPL-2.1')
+        ? [
+            `- LGPL-2.1（${groups.get('LGPL-2.1').slice().sort().join('、')}）：wasm 以独立文件运行时加载、可替换；重建/替换方法见 \`SOURCE/BUILDING.md\`（不进入 server 库，避免静态组合重链接义务）。`,
+          ]
+        : []),
+      ...(groups.has('EUPL-1.2')
+        ? [
+            `- EUPL-1.2（${groups.get('EUPL-1.2').slice().sort().join('、')}）：按 EUPL 提供对应源码并注明修改（本包源码为上游 pin 原样，未修改）。`,
+          ]
+        : []),
       '- `MPL-2.0.txt` 与 `LICENSE-README.md` 为随包附带的 MPL-2.0 全文及 helix 查询资产修改声明；`THIRD_PARTY_NOTICES.md` 为第三方组件可读索引。',
       '',
     );
@@ -452,6 +502,7 @@ function copyLicenseFiles({ licenseEntries, outDir }) {
     fs.mkdirSync(destDir, { recursive: true });
     fs.copyFileSync(lic.licenseSrc, path.join(destDir, 'LICENSE'));
     if (lic.canonicalSrc) fs.copyFileSync(lic.canonicalSrc, path.join(destDir, 'LICENSE-canonical.txt'));
+    if (lic.copyrightSrc) fs.copyFileSync(lic.copyrightSrc, path.join(destDir, 'COPYRIGHT'));
   }
 }
 
@@ -489,8 +540,9 @@ function treeSitterCliVersion() {
 function renderBuildingMd({ licenseEntries, upstreamByLang }) {
   const langList = licenseEntries.map((l) => l.lang).join(', ');
   const upstreamRows = licenseEntries.map((lic) => {
-    const up = upstreamByLang.get(lic.lang);
-    return `| ${lic.lang} | ${up.git} | ${up.rev} | ${up.subpath || '—'} |`;
+    const up = upstreamByLang?.get(lic.lang) ?? lic.idx.upstreamSource ?? null;
+    if (!up) return `| ${lic.lang} | — | — | — |`;
+    return `| ${lic.lang} | ${up.url ?? up.git} | ${up.commit ?? up.rev} | ${up.subpath || '—'} |`;
   });
   return [
     '# Building the GPL grammar wasm from SOURCE/',
@@ -513,7 +565,14 @@ function renderBuildingMd({ licenseEntries, upstreamByLang }) {
     '## 编译参数',
     '',
     '- C 外置 scanner：`tree-sitter build --wasm`（cli ≥0.26 免 emcc，使用同源 wasi-sdk/binaryen）',
-    '- C++ 外置 scanner：wasi-sdk `clang --target=wasm32-wasip1 -fPIC -shared --no-wasm-opt -Os -Wl,--export=__wasm_call_ctors -Wl,--allow-undefined -Wl,--no-entry -nostdlib -fno-exceptions -fvisibility=hidden` + `shim/cxx-runtime-shim.cc`，随后 `wasm-opt -Os` 与建后 import 白名单门禁（完整参数以 `build.mjs` 为准）',
+    '- C++ 外置 scanner（两步，`build.mjs` cxx 通道）：先单独编译 shim，再与 `parser.c`/scanner 链接（`<c_symbol>` 为 manifest 的 cSymbol，如 `tree_sitter_jq`）；随后 `wasm-opt -Os` 与建后 import 白名单门禁（完整参数以 `build.mjs` 为准）：',
+    '  ```bash',
+    '  clang --target=wasm32-wasip1 -c -o <out>.shim.o -fPIC -fno-exceptions -Os shim/cxx-runtime-shim.cc',
+    '  clang --target=wasm32-wasip1 -o <out>.tmp.wasm -fPIC -shared --no-wasm-opt -Os \\',
+    '    -Wl,--export=<c_symbol> -Wl,--export=__wasm_call_ctors -Wl,--allow-undefined -Wl,--no-entry \\',
+    '    -nostdlib -fno-exceptions -fvisibility=hidden -I . parser.c <scanner.cc|cpp> <out>.shim.o',
+    '  wasm-opt -Os <out>.tmp.wasm -o <out>.tmp.wasm && mv <out>.tmp.wasm <out>.wasm',
+    '  ```',
     '',
     '## 重建步骤',
     '',
@@ -633,7 +692,7 @@ export function queryClosureForLang(lang, queriesDir, cache = new Map()) {
  * 只读输入探测：packNpm / packNpmSplit 共享的校验与 manifest 读取（不写任何盘）。
  * 错误语义与消息与单包同源同序（grammarsDir → 无 wasm → manifest → 引用悬空 → queriesDir → license）。
  */
-function probeInputs({ grammarsDir, queriesDir, licenseFile }) {
+function probeInputs({ grammarsDir, queriesDir }) {
   if (!grammarsDir || !fs.existsSync(grammarsDir)) throw new Error(`packNpm: grammarsDir 不存在: ${grammarsDir}`);
   const allWasmFiles = fs.readdirSync(grammarsDir).filter((f) => f.endsWith('.wasm')).sort();
   if (!allWasmFiles.length) throw new Error(`packNpm: grammarsDir 无 *.wasm: ${grammarsDir}`);
@@ -644,10 +703,6 @@ function probeInputs({ grammarsDir, queriesDir, licenseFile }) {
   const dangling = Object.values(manifestEntries).map((e) => e.file).filter((f) => !allWasmFiles.includes(f));
   if (dangling.length) throw new Error(`packNpm: manifest 引用的 wasm 缺失: ${dangling.join(', ')}（清单与目录不一致）`);
   if (!queriesDir || !fs.existsSync(queriesDir)) throw new Error(`packNpm: queriesDir 不存在: ${queriesDir}`);
-  // license 聚合是打包前置（SEE LICENSE IN 指向必须随包）
-  if (!licenseFile || !fs.existsSync(licenseFile)) {
-    throw new Error(`packNpm: GRAMMAR_LICENSES.md 缺失: ${licenseFile}（先跑 gen-licenses.mjs？或设 VV_LICENSE_FILE（publish-npm artifact 解包路径））`);
-  }
   return { allWasmFiles, manifest, manifestEntries };
 }
 
@@ -667,7 +722,6 @@ function packNpmCore({
   name,
   version,
   repoPkgJson = resolvePathsFrom().repoPkgJson,
-  licenseFile = resolvePathsFrom().licenseFile,
   licensesDir = resolvePathsFrom().licensesDir,
   coreManifest = resolvePathsFrom().coreManifest,
   grammarSourcesDir = resolvePathsFrom().grammarSourcesDir,
@@ -682,7 +736,7 @@ function packNpmCore({
   licenseDirLimitBytes = LICENSE_DIR_LIMIT_BYTES,
 }) {
   assertPackageClass(packageClass);
-  const { allWasmFiles, manifest, manifestEntries } = probeInputs({ grammarsDir, queriesDir, licenseFile });
+  const { allWasmFiles, manifest, manifestEntries } = probeInputs({ grammarsDir, queriesDir });
   if (!outDir) throw new Error('packNpm: outDir 必填');
   if (!name || !version) throw new Error('packNpm: name 与 version 必填');
   // outDir fail-fast（ledger H8）：已含打包产物（上次运行的 package.json）时拒跑——
@@ -717,6 +771,9 @@ function packNpmCore({
         );
       }
     }
+  } else if (languagesToml && fs.existsSync(languagesToml)) {
+    // core 包若在位 languages.toml 则填 LICENSES/README 的 upstream 列（缺失不致命）
+    upstreamByLang = loadGrammarSources(languagesToml);
   }
 
   fs.mkdirSync(outDir, { recursive: true });
@@ -862,7 +919,6 @@ export function packNpmSplit({
   name,
   version,
   repoPkgJson = resolvePathsFrom().repoPkgJson,
-  licenseFile = resolvePathsFrom().licenseFile,
   licensesDir = resolvePathsFrom().licensesDir,
   coreManifest = resolvePathsFrom().coreManifest,
   grammarSourcesDir = resolvePathsFrom().grammarSourcesDir,
@@ -889,7 +945,7 @@ export function packNpmSplit({
     throw new Error(`packNpmSplit: minPacks 非法: ${minPacks}`);
   }
   // 只读探测（不写盘——门禁第 1 段预检失败即零产物）
-  const { allWasmFiles, manifest, manifestEntries } = probeInputs({ grammarsDir, queriesDir, licenseFile });
+  const { allWasmFiles, manifest, manifestEntries } = probeInputs({ grammarsDir, queriesDir });
   // 拆分仅装箱 core 语言（gpl/exclude 不进 core 子包）
   const indexByGrammar = loadLicenseIndex(licensesDir);
   const coreNames = loadCoreManifestNames(coreManifest);
@@ -1072,7 +1128,6 @@ export function packNpmSplit({
       name: subName,
       version,
       repoPkgJson,
-      licenseFile,
       licensesDir,
       coreManifest,
       grammarSourcesDir,
@@ -1112,21 +1167,17 @@ export async function main(env = process.env) {
   const missing = required.filter(([, v]) => !v).map(([k]) => k);
   if (missing.length) {
     throw new Error(
-      `pack-npm: 缺少环境变量 ${missing.join(', ')}（publish job 设置）。` +
+      `packNpm: 缺少环境变量 ${missing.join(', ')}（publish job 设置）。` +
         `本地示例：VV_NPM_PACKAGE_NAME=@scope/vviewer-grammars-full VV_NPM_PACKAGE_VERSION=0.0.0 ` +
         `VV_NPM_OUT=/tmp/dist-npm node tools/grammar-builder/pack-npm.mjs`,
     );
   }
   const paths = resolvePathsFrom(env);
   const packageClass = paths.packageClass;
-  if (!NPM_PACKAGE_CLASSES.includes(packageClass)) {
-    throw new Error(
-      `pack-npm: VV_NPM_PACKAGE_CLASS 非法: ${JSON.stringify(packageClass)}（允许 ${NPM_PACKAGE_CLASSES.join(' | ')}）`,
-    );
-  }
+  assertPackageClass(packageClass);
   if (packageClass === 'gpl' && env.VV_NPM_SPLIT === '1') {
     throw new Error(
-      'pack-npm: gpl 包不支持拆分（VV_NPM_SPLIT=1 对 gpl 拒绝——GPL 可选包为单包，连同 SOURCE/ 源码一并分发）',
+      'packNpm: gpl 包不支持拆分（VV_NPM_SPLIT=1 对 gpl 拒绝——GPL 可选包为单包，连同 SOURCE/ 源码一并分发）',
     );
   }
   // 拆分模式（spec C）：VV_NPM_SPLIT=1 → packNpmSplit 产 outDir/p1..pN 子包集；
@@ -1136,13 +1187,13 @@ export async function main(env = process.env) {
     let packLimitBytes;
     if (env.VV_NPM_SPLIT_LIMIT_MB != null && env.VV_NPM_SPLIT_LIMIT_MB !== '') {
       const mbNum = Number(env.VV_NPM_SPLIT_LIMIT_MB);
-      if (!Number.isFinite(mbNum) || mbNum <= 0) throw new Error(`pack-npm: VV_NPM_SPLIT_LIMIT_MB 非法: ${env.VV_NPM_SPLIT_LIMIT_MB}`);
+      if (!Number.isFinite(mbNum) || mbNum <= 0) throw new Error(`packNpm: VV_NPM_SPLIT_LIMIT_MB 非法: ${env.VV_NPM_SPLIT_LIMIT_MB}`);
       packLimitBytes = mbNum * 1024 * 1024;
     }
     let minPacks;
     if (env.VV_NPM_SPLIT_MIN_PACKS != null && env.VV_NPM_SPLIT_MIN_PACKS !== '') {
       const mpNum = Number(env.VV_NPM_SPLIT_MIN_PACKS);
-      if (!Number.isInteger(mpNum) || mpNum <= 0) throw new Error(`pack-npm: VV_NPM_SPLIT_MIN_PACKS 非法: ${env.VV_NPM_SPLIT_MIN_PACKS}`);
+      if (!Number.isInteger(mpNum) || mpNum <= 0) throw new Error(`packNpm: VV_NPM_SPLIT_MIN_PACKS 非法: ${env.VV_NPM_SPLIT_MIN_PACKS}`);
       minPacks = mpNum;
     }
     const results = packNpmSplit({
@@ -1164,13 +1215,13 @@ export async function main(env = process.env) {
   let gplLimitBytes;
   if (env.VV_NPM_GPL_LIMIT_MB != null && env.VV_NPM_GPL_LIMIT_MB !== '') {
     const mbNum = Number(env.VV_NPM_GPL_LIMIT_MB);
-    if (!Number.isFinite(mbNum) || mbNum <= 0) throw new Error(`pack-npm: VV_NPM_GPL_LIMIT_MB 非法: ${env.VV_NPM_GPL_LIMIT_MB}`);
+    if (!Number.isFinite(mbNum) || mbNum <= 0) throw new Error(`packNpm: VV_NPM_GPL_LIMIT_MB 非法: ${env.VV_NPM_GPL_LIMIT_MB}`);
     gplLimitBytes = mbNum * 1024 * 1024;
   }
   let licenseDirLimitBytes;
   if (env.VV_NPM_LICENSE_DIR_LIMIT_MB != null && env.VV_NPM_LICENSE_DIR_LIMIT_MB !== '') {
     const mbNum = Number(env.VV_NPM_LICENSE_DIR_LIMIT_MB);
-    if (!Number.isFinite(mbNum) || mbNum <= 0) throw new Error(`pack-npm: VV_NPM_LICENSE_DIR_LIMIT_MB 非法: ${env.VV_NPM_LICENSE_DIR_LIMIT_MB}`);
+    if (!Number.isFinite(mbNum) || mbNum <= 0) throw new Error(`packNpm: VV_NPM_LICENSE_DIR_LIMIT_MB 非法: ${env.VV_NPM_LICENSE_DIR_LIMIT_MB}`);
     licenseDirLimitBytes = mbNum * 1024 * 1024;
   }
   const r = packNpm({

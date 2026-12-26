@@ -78,8 +78,18 @@ SOURCE-MANIFEST.json       # wasm sha256 ↔ SOURCE/<lang> ↔ 上游 URL/commit
 ```
 
 - `package.json` `files`：core 白名单 + `SOURCE`、`SOURCE-MANIFEST.json`
-- `package.json` `license`：`SEE LICENSE IN LICENSES/README.md`（多许可声明 + 源码获取说明
-  + AGPL/LGPL/EUPL 特别说明，指向 `LICENSES/<grammar>/` 与 `SOURCE/`）
+- `package.json` `license`：`SEE LICENSE IN LICENSES/README.md`（**多许可声明** + 源码获取说明，
+  指向 `LICENSES/<grammar>/` 与 `SOURCE/`）
+- **按语言分别许可的多许可说明**（实际语言/许可族以 `LICENSES/README.md` 动态分组为准）：
+  - **GPL-3.0**：随包附 GPL 全文、版权行/来源信息与 `SOURCE/<grammar>/` 对应源码（GPLv3 §6(d) 同渠道）；
+  - **AGPL-3.0**：同上源码义务，并适用 AGPLv3 网络条款说明——若经网络向用户提供修改后的程序，
+    须向这些用户提供对应源码；本包当前仅用于前端高亮，不进入 server 库；
+  - **LGPL-2.1**：wasm 以独立文件运行时加载、可替换，重建/替换方法见 `SOURCE/BUILDING.md`
+    （不进入 server 库，避免静态组合重链接义务）；
+  - **EUPL-1.2**：按 EUPL 提供对应源码并注明修改（源码为上游 pin 原样，未修改）；
+  - 上游声明与许可文件不一致/非全文（`licenseMismatch`）的语言按更严格口径归档并另附
+    canonical 全文 `LICENSES/<grammar>/LICENSE-canonical.txt`；canonical 模板版权占位符说明见
+    `LICENSES/README.md`（`<year> <copyright holders>` 不臆造版权人）与 `COPYRIGHT` 留痕。
 - `licenseMismatch` 语言（上游许可文本与 policy 许可不一致或非全文）另附
   `LICENSES/<grammar>/LICENSE-canonical.txt` 全文，并在 `LICENSES/README.md` 与
   `SOURCE-MANIFEST.json` 标注
