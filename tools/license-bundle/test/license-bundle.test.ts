@@ -1105,9 +1105,18 @@ packages: {}
       })
     );
     const diffEntries = collectRustLicenseEntries({ metadataPath: meta3, canonicalLicensesDir: canonicalDir });
-    expect(() =>
-      writeLicenseBundle({ outDir: path.join(base, 'out-diff'), js: [], rust: diffEntries, extras: [] })
-    ).toThrow(/多版本许可内容不一致/);
+    const diffOut = path.join(base, 'out-diff');
+    const diffSummary = writeLicenseBundle({ outDir: diffOut, js: [], rust: diffEntries, extras: [] });
+    expect(diffSummary.rust).toBe(2);
+    expect(fs.readFileSync(path.join(diffOut, 'rust/dup2/1.0.0/LICENSE.A'), 'utf8')).toBe('license A\n');
+    expect(fs.readFileSync(path.join(diffOut, 'rust/dup2/2.0.0/LICENSE.B'), 'utf8')).toBe('license B\n');
+    const diffManifest = JSON.parse(fs.readFileSync(path.join(diffOut, 'manifest.json'), 'utf8'));
+    expect(diffManifest.rust).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'dup2', version: '1.0.0', files: ['1.0.0/LICENSE.A'] }),
+        expect.objectContaining({ name: 'dup2', version: '2.0.0', files: ['2.0.0/LICENSE.B'] })
+      ])
+    );
   });
 
   it('CLI 多 --rust-metadata 同名 crate 多版本：mergeRustEntries 保留版本并在 manifest 记录 versions', () => {

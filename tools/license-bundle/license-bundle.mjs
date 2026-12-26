@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // license-bundle.mjs — 运行时依赖许可全文采集与落盘（JS 闭包自 pnpm-lock；Rust 闭包自 cargo metadata）。
 // 产出布局：<outDir>/js/<pkg>/<LICENSE|NOTICE|LICENSE-canonical.txt>、
-// <outDir>/rust/<crate>/<LICENSE|LICENSE-canonical.txt>，并把 --extra 目录（grammar/helix 等既有
+// <outDir>/rust/<crate>/<LICENSE|LICENSE-canonical.txt>（同名多版本内容不同时为
+// <outDir>/rust/<crate>/<version>/<...>，manifest 逐版本记录），并把 --extra 目录（grammar/helix 等既有
 // 许可目录）合并进 outDir；另写 <outDir>/manifest.json 记录每个条目的 licenseSource/declaredLicense/
 // fallbackReason。
 // 缺许可文件的依赖按声明许可回退 canonical 标准全文（LICENSE-canonical.txt，licenseSource='canonical'）；
@@ -812,8 +813,9 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
     return '';
   };
 
-  // rust 输出目录按 crate 名索引：同名多版本内容一致则合并写一份并在 manifest 记 versions；
-  // 内容不一致 fail-fast（不静默覆盖）
+  // rust 输出目录按 crate 名索引：同名多版本许可内容一致时合并写 rust/<crate>/ 一份并在
+  // manifest 记 versions；内容不一致时按版本分目录 rust/<crate>/<version>/ 保留各版本全文
+  // （manifest 逐版本记录，防静默覆盖丢失任一版本许可文本）
   const rustGroups = new Map();
   for (const prepared of rustPrepared) {
     const name = String(prepared.entry.name);
@@ -821,28 +823,54 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
     list.push(prepared);
     rustGroups.set(name, list);
   }
-  const rustOutputs = [];
+  const rustManifestInput = [];
+  const rustOutputTasks = [];
+  let rustOutputCount = 0;
   for (const name of [...rustGroups.keys()].sort(compareText)) {
     const group = rustGroups.get(name);
     if (!group || group.length === 0) continue;
-    const versions = [...new Set(group.map((p) => String(p.entry.version ?? '')))].sort(compareText);
-    const first = group[0];
-    const signature = outputSignature(first);
-    for (const other of group.slice(1)) {
-      if (outputSignature(other) !== signature) {
+    const byVersion = new Map();
+    for (const prepared of group) {
+      const version = String(prepared.entry.version ?? '');
+      const prev = byVersion.get(version);
+      if (!prev) {
+        byVersion.set(version, prepared);
+        continue;
+      }
+      if (outputSignature(prev) !== outputSignature(prepared)) {
         throw new Error(
-          `license-bundle: 同名 crate 多版本许可内容不一致（rust/${name}；versions=${versions.join(', ')}）——请人工确认后在 cargo metadata 层面收敛`,
+          `license-bundle: 同名同版本 crate 许可内容不一致（rust/${name}@${version}）——metadata 重复且文件不同，须人工确认`,
         );
       }
     }
-    rustOutputs.push({ prepared: first, versions });
+    const versions = [...byVersion.keys()].sort(compareText);
+    const signatures = new Set([...byVersion.values()].map(outputSignature));
+    if (signatures.size === 1) {
+      const first = /** @type {any} */ (byVersion.values().next().value);
+      rustOutputTasks.push({ prepared: first, destDir: path.join(outDir, 'rust', name) });
+      rustManifestInput.push(versions.length > 1 ? { ...first, versions } : first);
+      rustOutputCount += 1;
+      continue;
+    }
+    for (const version of versions) {
+      const prepared = /** @type {any} */ (byVersion.get(version));
+      const prefixed = {
+        ...prepared,
+        outputFiles: prepared.outputFiles.map((f) => `${version}/${f}`),
+      };
+      rustOutputTasks.push({ prepared, destDir: path.join(outDir, 'rust', name, version) });
+      rustManifestInput.push(prefixed);
+      rustOutputCount += 1;
+    }
   }
-  const rustManifestInput = rustOutputs.map(({ prepared, versions }) =>
-    versions.length > 1 ? { ...prepared, versions } : prepared,
-  );
-  const outputPrepared = [...jsPrepared, ...rustOutputs.map(({ prepared }) => prepared)];
-  for (const prepared of outputPrepared) {
-    const destDir = path.join(outDir, prepared.kind, prepared.entry.name);
+  const outputTasks = [
+    ...jsPrepared.map((prepared) => ({
+      prepared,
+      destDir: path.join(outDir, 'js', prepared.entry.name),
+    })),
+    ...rustOutputTasks,
+  ];
+  for (const { prepared, destDir } of outputTasks) {
     fs.mkdirSync(destDir, { recursive: true });
     if (prepared.licenseSource === 'file') {
       for (const src of prepared.files) fs.copyFileSync(src, path.join(destDir, path.basename(src)));
@@ -871,7 +899,7 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
   }
   return {
     js: jsPrepared.length,
-    rust: rustOutputs.length,
+    rust: rustOutputCount,
     fallbacks
   };
 }
