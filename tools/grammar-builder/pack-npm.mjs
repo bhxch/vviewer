@@ -125,14 +125,20 @@ function readRepository(pkgJsonPath) {
   return null;
 }
 
-/** 递归收集文件（相对稳定序），返回 [{ file, bytes }] */
+/** 递归收集文件（相对稳定序），返回 [{ file, bytes }]；符号链接按目标类型展开 */
 function walkFiles(dir) {
   const out = [];
   const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const e of entries) {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) out.push(...walkFiles(p));
-    else out.push({ file: p, bytes: fs.statSync(p).size });
+    let stat;
+    try {
+      stat = fs.statSync(p);
+    } catch {
+      continue; // 断链跳过（同许可目录遍历口径）
+    }
+    if (stat.isDirectory()) out.push(...walkFiles(p));
+    else if (stat.isFile()) out.push({ file: p, bytes: stat.size });
   }
   return out;
 }
@@ -517,7 +523,7 @@ function copyGplSources({ licenseEntries, grammarSourcesDir, outDir, label = 'pa
         `${label}: GPL 源码树缺失: ${src}（先跑 build.mjs --fetch --languages ${lic.lang} 或设 VV_GRAMMAR_SOURCES）`,
       );
     }
-    fs.cpSync(src, path.join(outDir, 'SOURCE', lic.lang), { recursive: true });
+    fs.cpSync(src, path.join(outDir, 'SOURCE', lic.lang), { recursive: true, dereference: true });
   }
 }
 
@@ -804,7 +810,7 @@ function packNpmCore({
     for (const dirName of [...queryDirs].sort()) {
       const srcDir = path.join(queriesDir, dirName);
       if (fs.existsSync(srcDir) && fs.statSync(srcDir).isDirectory()) {
-        fs.cpSync(srcDir, path.join(outDir, 'queries', dirName), { recursive: true, filter: scmFilter });
+        fs.cpSync(srcDir, path.join(outDir, 'queries', dirName), { recursive: true, filter: scmFilter, dereference: true });
       }
     }
   } else {
@@ -819,7 +825,7 @@ function packNpmCore({
       }
       return scmFilter(src);
     };
-    fs.cpSync(queriesDir, path.join(outDir, 'queries'), { recursive: true, filter });
+    fs.cpSync(queriesDir, path.join(outDir, 'queries'), { recursive: true, filter, dereference: true });
   }
   // 固定许可/通知文件（包内路径固定）
   fs.copyFileSync(notices.thirdPartyNotices, path.join(outDir, 'THIRD_PARTY_NOTICES.md'));
