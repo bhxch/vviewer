@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { collectRuntimeDeps, findLicense, isRegistered, main, parseNoticesNames, readLicense } from '../check-notices.mjs';
+import { collectRuntimeDepNames } from '../../license-bundle/license-bundle.mjs';
 
 // vitest 根配置 cwd = 仓库根（与既有 readLicense/findLicense 用例一致）
 const REPO_ROOT = process.cwd();
@@ -68,6 +69,37 @@ describe('collectRuntimeDeps', () => {
   it('汇总各 importer 的 dependencies 段，跳过 workspace 链接与 devDependencies', () => {
     // '@file-viewer/core' 锚定 scoped 名：闭引号不入捕获组（T1 评审移交）
     expect(collectRuntimeDeps(LOCK_FIXTURE)).toEqual(['@file-viewer/core', 'libarchive.js', 'artplayer', 'hls.js']);
+  });
+
+  it('与 license-bundle 共用锁解析（parity）：跳过 optionalDependencies/link/workspace', () => {
+    const lock = `lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      runtime-a:
+        specifier: ^1.0.0
+        version: 1.0.0
+      '@scope/rt':
+        specifier: ^2.0.0
+        version: 2.0.0
+    optionalDependencies:
+      opt-only:
+        specifier: ^1.0.0
+        version: 1.0.0
+  packages/app:
+    dependencies:
+      '@bhxch/vviewer-core':
+        specifier: workspace:*
+        version: link:../core
+      runtime-b:
+        specifier: ^3.0.0
+        version: 3.0.0
+
+packages: {}
+`;
+    expect(collectRuntimeDeps(lock)).toEqual(['runtime-a', '@scope/rt', 'runtime-b']);
+    expect(collectRuntimeDepNames(lock)).toEqual(collectRuntimeDeps(lock));
   });
 
   it('无 importers 段返回空数组', () => {

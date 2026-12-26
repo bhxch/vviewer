@@ -33,6 +33,8 @@ export declare const ALLOWED_RUNTIME_LICENSES: readonly string[];
 
 export declare function isAllowedRuntimeLicense(license: string | null | undefined): boolean;
 
+export declare function collectRuntimeDepNames(lockText: string): string[];
+
 export declare function collectJsLicenseEntries(options: {
   lockPath: string;
   repoRoot: string;

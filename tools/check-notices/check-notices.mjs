@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // check-notices.mjs — THIRD_PARTY_NOTICES 完整性检查（默认 warning-only；--strict 缺登记或许可不在允许清单 exit 1）。
 // 汇总 pnpm-lock importers 的运行时直接依赖（dependencies 段；跳过 @bhxch/vviewer-* workspace
-// 链接与 devDependencies——后者不随运行时分发），从 node_modules/<pkg>/package.json 读
+// 链接与 devDependencies；optionalDependencies 不纳入——可选平台包可能未安装，约定见
+// license-bundle.mjs parseImportersSection），从 node_modules/<pkg>/package.json 读
 // license 字段，与 NOTICES 表格登记名对比，并用 license-bundle 的共享允许清单校验声明许可。
 // --emit-bundle <dir>：调 license-bundle 采集运行时 JS 依赖许可全文写入 <dir>（缺许可文件 fail-fast）。
 // 用法：node tools/check-notices/check-notices.mjs [--strict] [--emit-bundle <dir>]
@@ -11,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ALLOWED_RUNTIME_LICENSES,
   collectJsLicenseEntries,
+  collectRuntimeDepNames,
   isAllowedRuntimeLicense,
   writeLicenseBundle
 } from '../license-bundle/license-bundle.mjs';
@@ -25,38 +27,11 @@ export const PATHS = {
 };
 
 /**
- * pnpm-lock importers 段的运行时直接依赖去重清单。
- * 只认 `dependencies:` 段 6 空格缩进的条目（8 空格的 specifier/version 字段天然不匹配）；
- * @bhxch/vviewer-* workspace 链接不是第三方，跳过。
+ * pnpm-lock importers 段的运行时直接依赖去重清单——与 license-bundle 共用同一锁解析
+ * （collectRuntimeDepNames），仅检索 dependencies（跳过 dev/optional 与 workspace link）。
  */
 export function collectRuntimeDeps(lockText) {
-  const m = lockText.match(/\nimporters:\n(.*?)\n\npackages:/s);
-  if (!m) return [];
-  const out = [];
-  let section = null;
-  for (const line of m[1].split('\n')) {
-    if (/^ {2}\S.*:\s*$/.test(line)) {
-      section = null; // 下一个 importer
-      continue;
-    }
-    if (/^ {4}dependencies:\s*$/.test(line)) {
-      section = 'runtime';
-      continue;
-    }
-    if (/^ {4}(devDependencies|optionalDependencies):\s*$/.test(line)) {
-      section = null;
-      continue;
-    }
-    // 字符类排除引号：scoped 名的闭引号不得吞进捕获组（否则 '@file-viewer/core'
-    // 捕获成 "@file-viewer/core'"，与 NOTICES 登记名比对恒失配——T1 评审移交）。
-    const d = line.match(/^ {6}'?([^\s:']+)'?:/);
-    if (d && section === 'runtime') {
-      const name = d[1];
-      if (name.startsWith('@bhxch/vviewer-')) continue;
-      if (!out.includes(name)) out.push(name);
-    }
-  }
-  return out;
+  return collectRuntimeDepNames(lockText);
 }
 
 /** NOTICES 表格第一列组件名（跳过表头与分隔行） */
@@ -168,17 +143,20 @@ export function main(options = {}) {
   }
 
   if (options.emitBundle) {
+    // repoRoot 内 canonical 目录定位（隔离：fixture 仓无该目录时不回落到本仓真实目录）
+    const emitCanonicalDir =
+      options.canonicalLicensesDir ?? path.join(root, 'tools/grammar-builder/canonical-licenses');
     const js = collectJsLicenseEntries({
       lockPath,
       repoRoot: root,
-      canonicalLicensesDir: options.canonicalLicensesDir
+      canonicalLicensesDir: emitCanonicalDir
     });
     const summary = writeLicenseBundle({
       outDir: options.emitBundle,
       js,
       rust: [],
       extras: [],
-      canonicalLicensesDir: options.canonicalLicensesDir
+      canonicalLicensesDir: emitCanonicalDir
     });
     console.log(`[check-notices] 已写出 JS 许可 bundle：${options.emitBundle}（js=${summary.js}，canonical 回退=${summary.fallbacks.length}）`);
     if (summary.fallbacks.length > 0) {

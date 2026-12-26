@@ -6,11 +6,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ALLOWED_RUNTIME_LICENSES,
   collectJsLicenseEntries,
+  collectRuntimeDepNames,
   collectRustLicenseEntries,
   isAllowedRuntimeLicense,
   main,
   writeLicenseBundle
 } from '../license-bundle.mjs';
+import { CANONICAL_FILE } from '../../grammar-builder/canonical-license-map.mjs';
 
 const LOCK = `lockfileVersion: '9.0'
 
@@ -931,3 +933,222 @@ describe('CLI main（rust-only / 多 --rust-metadata）', () => {
     expect(() => main(['--rust-only'])).toThrow(/用法|--out/);
   });
 });
+
+
+describe('Task 2 minor 收口：锁解析共用、隔离、extras 冲突、Rust license_file/多版本、CLI', () => {
+  it('collectRuntimeDepNames 与 check-notices 共用锁解析：跳过 dev/optional/workspace link', () => {
+    const lock = `lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      runtime-a:
+        specifier: ^1.0.0
+        version: 1.0.0
+      '@scope/rt':
+        specifier: ^2.0.0
+        version: 2.0.0
+    devDependencies:
+      dev-only:
+        specifier: ^1.0.0
+        version: 1.0.0
+    optionalDependencies:
+      opt-only:
+        specifier: ^1.0.0
+        version: 1.0.0
+  packages/app:
+    dependencies:
+      '@bhxch/vviewer-core':
+        specifier: workspace:*
+        version: link:../core
+      linked-other:
+        specifier: workspace:*
+        version: link:../other
+      runtime-b:
+        specifier: ^3.0.0
+        version: 3.0.0
+
+packages: {}
+`;
+    expect(collectRuntimeDepNames(lock)).toEqual(['runtime-a', '@scope/rt', 'runtime-b']);
+  });
+
+  it('repoRoot 缺 canonical-licenses 时不回落到模块默认真实仓库目录（隔离）', () => {
+    const isoRoot = path.join(tmpRoot, 'isolated-repo');
+    writeFile(
+      path.join(isoRoot, 'pnpm-lock.yaml'),
+      `lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      iso-mit:
+        specifier: ^1.0.0
+        version: 1.0.0
+
+packages: {}
+`
+    );
+    writePackage(path.join(isoRoot, 'node_modules/iso-mit'), 'iso-mit', '1.0.0', 'MIT');
+    const entries = collectJsLicenseEntries({ lockPath: path.join(isoRoot, 'pnpm-lock.yaml'), repoRoot: isoRoot });
+    const iso = entries.find((e) => e.name === 'iso-mit');
+    expect(iso?.licenseSource).toBe('missing');
+    expect(iso?.canonicalFiles).toEqual([]);
+    expect(() =>
+      writeLicenseBundle({ outDir: path.join(isoRoot, 'out-isolated'), js: entries, rust: [], extras: [] })
+    ).toThrow(/iso-mit/);
+  });
+
+  it('extras 目录缺失/非目录/含保留路径（manifest.json、js、rust）均 fail-fast', () => {
+    const outDir = path.join(tmpRoot, 'out-extras-check');
+    expect(() =>
+      writeLicenseBundle({ outDir, js: [], rust: [], extras: [path.join(tmpRoot, 'no-such-extras')] })
+    ).toThrow(/extras 目录不存在/);
+    const fileExtra = path.join(tmpRoot, 'file-extra');
+    writeFile(fileExtra, 'x');
+    expect(() => writeLicenseBundle({ outDir, js: [], rust: [], extras: [fileExtra] })).toThrow(/extras 不是目录/);
+    for (const reserved of ['manifest.json', 'js', 'rust']) {
+      const extra = path.join(tmpRoot, `reserved-${reserved.replace('.', '-')}`);
+      if (reserved === 'manifest.json') writeFile(path.join(extra, reserved), '{}');
+      else writeFile(path.join(extra, reserved, 'x/LICENSE'), 'x\n');
+      expect(() => writeLicenseBundle({ outDir, js: [], rust: [], extras: [extra] })).toThrow(
+        new RegExp(`extras 目录含保留路径.*${reserved.replace('.', '\\.')}`)
+      );
+    }
+  });
+
+  it('canonical 映射单源：所有映射文件在仓库 canonical-licenses 存在', () => {
+    const canonicalDir = path.join(constRoot(), 'tools/grammar-builder/canonical-licenses');
+    for (const file of new Set(Object.values(CANONICAL_FILE))) {
+      expect(fs.existsSync(path.join(canonicalDir, file)), file).toBe(true);
+    }
+  });
+
+  it('Rust license_file 不再冒充 declaredLicense：有 license 时附加文件，无 license 时 UNKNOWN 且政策门拒绝', () => {
+    const base = path.join(tmpRoot, 'rust-license-file');
+    const crateDir = path.join(base, 'crate');
+    writeFile(path.join(crateDir, 'Cargo.toml'), '[package]\nname = "lc"\n');
+    writeFile(path.join(crateDir, 'LICENSE.custom'), 'custom license text\n');
+    const metadataPath = path.join(base, 'metadata.json');
+    writeFile(
+      metadataPath,
+      JSON.stringify({
+        packages: [
+          {
+            name: 'lc',
+            version: '1.0.0',
+            license: 'MIT',
+            license_file: 'LICENSE.custom',
+            manifest_path: path.join(crateDir, 'Cargo.toml')
+          },
+          {
+            name: 'lc-only-file',
+            version: '1.0.1',
+            license_file: 'LICENSE.custom',
+            manifest_path: path.join(crateDir, 'Cargo.toml')
+          }
+        ]
+      })
+    );
+    const entries = collectRustLicenseEntries({ metadataPath, canonicalLicensesDir: canonicalDir });
+    const lc = entries.find((e) => e.name === 'lc');
+    expect(lc?.declaredLicense).toBe('MIT');
+    expect(lc?.files.map((f) => path.basename(f))).toEqual(['LICENSE.custom']);
+    const onlyFile = entries.find((e) => e.name === 'lc-only-file');
+    expect(onlyFile?.declaredLicense).toBe('UNKNOWN');
+    expect(onlyFile?.licenseSource).toBe('file');
+    expect(() => writeLicenseBundle({ outDir: path.join(base, 'out'), js: [], rust: entries, extras: [] })).toThrow(
+      /lc-only-file.*license-not-allowed|license-not-allowed.*lc-only-file/
+    );
+  });
+
+  it('Rust 同名多版本同 crate 目录：内容一致合并写入并记录 versions；内容不一致 fail-fast', () => {
+    const base = path.join(tmpRoot, 'rust-multi-version');
+    const crateDir = path.join(base, 'crate');
+    writeFile(path.join(crateDir, 'Cargo.toml'), '[package]\nname = "dup"\n');
+    writeFile(path.join(crateDir, 'LICENSE'), 'same license text\n');
+    const metadataPath = path.join(base, 'metadata.json');
+    writeFile(
+      metadataPath,
+      JSON.stringify({
+        packages: [
+          { name: 'dup', version: '1.0.0', license: 'MIT', manifest_path: path.join(crateDir, 'Cargo.toml') },
+          { name: 'dup', version: '2.0.0', license: 'MIT', manifest_path: path.join(crateDir, 'Cargo.toml') }
+        ]
+      })
+    );
+    const entries = collectRustLicenseEntries({ metadataPath, canonicalLicensesDir: canonicalDir });
+    expect(entries.map((e) => e.version)).toEqual(['1.0.0', '2.0.0']);
+    const outDir = path.join(base, 'out');
+    const summary = writeLicenseBundle({ outDir, js: [], rust: entries, extras: [] });
+    expect(summary.rust).toBe(1);
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    expect(manifest.rust).toHaveLength(1);
+    expect(manifest.rust[0]).toMatchObject({ name: 'dup', versions: ['1.0.0', '2.0.0'] });
+    expect(manifest.rust[0].version).toBeUndefined();
+
+    // 不同目录模拟同名 crate 两版本随附不同许可内容
+    const diffDir = path.join(base, 'crate2');
+    writeFile(path.join(diffDir, 'Cargo.toml'), '[package]\nname = "dup2"\n');
+    writeFile(path.join(diffDir, 'LICENSE.A'), 'license A\n');
+    const diffDir2 = path.join(base, 'crate2-v2');
+    writeFile(path.join(diffDir2, 'Cargo.toml'), '[package]\nname = "dup2"\n');
+    writeFile(path.join(diffDir2, 'LICENSE.B'), 'license B\n');
+    const meta3 = path.join(base, 'metadata3.json');
+    writeFile(
+      meta3,
+      JSON.stringify({
+        packages: [
+          { name: 'dup2', version: '1.0.0', license: 'MIT', manifest_path: path.join(diffDir, 'Cargo.toml') },
+          { name: 'dup2', version: '2.0.0', license: 'MIT', manifest_path: path.join(diffDir2, 'Cargo.toml') }
+        ]
+      })
+    );
+    const diffEntries = collectRustLicenseEntries({ metadataPath: meta3, canonicalLicensesDir: canonicalDir });
+    expect(() =>
+      writeLicenseBundle({ outDir: path.join(base, 'out-diff'), js: [], rust: diffEntries, extras: [] })
+    ).toThrow(/多版本许可内容不一致/);
+  });
+
+  it('CLI 多 --rust-metadata 同名 crate 多版本：mergeRustEntries 保留版本并在 manifest 记录 versions', () => {
+    const base = path.join(tmpRoot, 'rust-cli-multi');
+    const crateDir = path.join(base, 'crate');
+    writeFile(path.join(crateDir, 'Cargo.toml'), '[package]\nname = "cli-dup"\n');
+    writeFile(path.join(crateDir, 'LICENSE'), 'same license\n');
+    const m1 = path.join(base, 'm1.json');
+    const m2 = path.join(base, 'm2.json');
+    writeFile(
+      m1,
+      JSON.stringify({
+        packages: [{ name: 'cli-dup', version: '1.0.0', license: 'MIT', manifest_path: path.join(crateDir, 'Cargo.toml') }]
+      })
+    );
+    writeFile(
+      m2,
+      JSON.stringify({
+        packages: [{ name: 'cli-dup', version: '2.0.0', license: 'MIT', manifest_path: path.join(crateDir, 'Cargo.toml') }]
+      })
+    );
+    const outDir = path.join(base, 'out');
+    main(['--out', outDir, '--rust-only', '--rust-metadata', m1, '--rust-metadata', m2, '--canonical-licenses', canonicalDir]);
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    expect(manifest.rust).toHaveLength(1);
+    expect(manifest.rust[0]).toMatchObject({ name: 'cli-dup', versions: ['1.0.0', '2.0.0'] });
+  });
+
+  it('CLI --canonical-licenses 缺失/非目录与 --extra 缺失报错；未知参数报错', () => {
+    const out = path.join(tmpRoot, 'out-cli');
+    expect(() => main(['--out', out, '--canonical-licenses', path.join(tmpRoot, 'no-canon')])).toThrow(/不存在/);
+    const canonFile = path.join(tmpRoot, 'canon-file');
+    writeFile(canonFile, 'x');
+    expect(() => main(['--out', out, '--canonical-licenses', canonFile])).toThrow(/不是目录/);
+    expect(() => main(['--out', out, '--rust-only', '--extra', path.join(tmpRoot, 'no-extra')])).toThrow(
+      /extras 目录不存在/
+    );
+    expect(() => main(['--out', out, '--bogus'])).toThrow(/未知参数/);
+  });
+});
+
+function constRoot(): string {
+  return process.cwd();
+}
