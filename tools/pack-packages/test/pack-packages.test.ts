@@ -18,6 +18,8 @@ function write(file: string, content: string): void {
 
 interface FixtureOptions {
   withLicenses?: boolean;
+  licensesDotOnly?: boolean;
+  licensesIsFile?: boolean;
   withNotices?: boolean;
   noticesText?: string;
   licenseText?: string;
@@ -28,19 +30,24 @@ interface Fixture {
 }
 
 /** 临时 fixture 仓：8 包清单中用到的两包（普通包 + highlight）emit 产物、根许可/通知、生成 LICENSES/。 */
-function makeFixture({ withLicenses = true, withNotices = true, noticesText = '# Third-Party Notices\n\nfixture notices\n', licenseText = 'fixture third-party license\n' }: FixtureOptions = {}): Fixture {
+function makeFixture({ withLicenses = true, licensesDotOnly = false, licensesIsFile = false, withNotices = true, noticesText = '# Third-Party Notices\n\nfixture notices\n', licenseText = 'fixture third-party license\n' }: FixtureOptions = {}): Fixture {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-packages-'));
   tmpRoots.push(root);
   write(path.join(root, 'package.json'), JSON.stringify({ name: 'fixture', private: true, repository: { type: 'git', url: 'git+https://example.invalid/vviewer.git' } }));
   write(path.join(root, 'LICENSE'), 'Apache License 2.0\n');
   if (withNotices) write(path.join(root, 'THIRD_PARTY_NOTICES.md'), noticesText);
-  if (withLicenses) {
+  if (licensesIsFile) {
+    write(path.join(root, 'LICENSES'), 'not a directory');
+  } else if (withLicenses) {
     write(path.join(root, 'LICENSES/js/alpha/LICENSE'), licenseText);
     write(path.join(root, 'LICENSES/rust/beta/LICENSE'), 'fixture rust license\n');
     write(path.join(root, 'LICENSES/helix/MPL-2.0.txt'), 'fixture MPL text\n');
     write(path.join(root, 'LICENSES/helix/LICENSE-README.md'), 'fixture MPL notice\n');
     write(path.join(root, 'LICENSES/README.md'), 'fixture licenses index\n');
     write(path.join(root, 'LICENSES/.gitkeep'), '');
+  } else if (licensesDotOnly) {
+    write(path.join(root, 'LICENSES/.gitkeep'), '');
+    write(path.join(root, 'LICENSES/nested/.keep'), '');
   }
 
   // 普通包（emitRoot='.'）
@@ -135,6 +142,19 @@ describe('packOne 许可文本随源码包分发', () => {
     expect(fs.existsSync(path.join(dist, 'LICENSES'))).toBe(false);
     expect(fs.existsSync(path.join(dist, 'THIRD_PARTY_NOTICES.md'))).toBe(true);
     expect(readPkgJson(root, 'vviewer-detect').files).not.toContain('LICENSES');
+  });
+
+  it('仓库根 LICENSES 仅点文件时不产出空 dist/LICENSES（files 不含 LICENSES）', () => {
+    const { root } = makeFixture({ withLicenses: false, licensesDotOnly: true });
+    packFixture(root, 'vviewer-detect');
+    const dist = path.join(root, 'packages/vviewer-detect/dist');
+    expect(fs.existsSync(path.join(dist, 'LICENSES'))).toBe(false);
+    expect(readPkgJson(root, 'vviewer-detect').files).not.toContain('LICENSES');
+  });
+
+  it('仓库根 LICENSES 非目录即 fail-fast', () => {
+    const { root } = makeFixture({ withLicenses: false, licensesIsFile: true });
+    expect(() => packFixture(root, 'vviewer-detect')).toThrow(/LICENSES 非目录/);
   });
 
   it('缺根 THIRD_PARTY_NOTICES.md 即 fail-fast（不产出缺通知的残包）', () => {

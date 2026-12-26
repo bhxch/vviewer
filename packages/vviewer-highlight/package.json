@@ -24,7 +24,8 @@
     "assets/themes.json",
     "assets/vscode",
     "assets/vscode-icons",
-    "assets/LICENSE-README.md"
+    "assets/LICENSE-README.md",
+    "assets/MPL-2.0.txt"
   ],
   "dependencies": {
     "web-tree-sitter": "~0.27.3"

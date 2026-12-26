@@ -49,10 +49,15 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
 
 /**
+ * @typedef {{ from: string, to: string, expect?: string[] }} PackageCopy
+ * @typedef {{ dir: string, emitRoot?: string, copies?: PackageCopy[] }} PackageConfig
+ */
+
+/**
  * 发布包清单（单一来源）。dir=workspace 包目录（npm 名后缀必须与之一致，脚本断言）；
  * emitRoot=dist 内 js/d.ts 根（默认 '.'；highlight 因 JSON 引用出 src，emit rootDir=包根）；
  * copies=非 emit 资产复制（from 相对包根，to 相对 dist；expect 为复制前存在性断言）。
- * @type {{ dir: string; emitRoot?: string; copies?: { from: string; to: string; expect?: string[] }[] }[]}
+ * @type {PackageConfig[]}
  */
 export const PACKAGES = [
   { dir: 'vviewer-detect' },
@@ -345,7 +350,7 @@ function filesFieldOf(distRoot) {
 }
 
 /**
- * @param {{ dir: string, emitRoot?: string, copies?: { from: string, to: string, expect?: string[] }[] }} pkg
+ * @param {PackageConfig} pkg
  * @param {{ scope: string, version: string, root?: string }} opts
  */
 export function packOne({ dir, emitRoot = '.', copies = [] }, { scope, version, root = repoRoot }) {
@@ -397,10 +402,16 @@ export function packOne({ dir, emitRoot = '.', copies = [] }, { scope, version, 
   const rootLicenses = path.join(root, 'LICENSES');
   if (fs.existsSync(rootLicenses)) {
     if (!fs.statSync(rootLicenses).isDirectory()) fail(`${dir}: 仓库根 LICENSES 非目录`);
-    fs.cpSync(rootLicenses, path.join(distRoot, 'LICENSES'), {
-      recursive: true,
-      filter: (src) => !path.basename(src).startsWith('.'),
-    });
+    // 仅点文件（如 .gitkeep）不构成许可内容：跳过整目录复制，避免产出空 dist/LICENSES
+    const packagedLicenseFiles = walkFiles(rootLicenses).filter((file) =>
+      path.relative(rootLicenses, file).split(path.sep).every((seg) => !seg.startsWith('.')),
+    );
+    if (packagedLicenseFiles.length > 0) {
+      fs.cpSync(rootLicenses, path.join(distRoot, 'LICENSES'), {
+        recursive: true,
+        filter: (src) => !path.basename(src).startsWith('.'),
+      });
+    }
   }
 
   // 垫片指令回注：tsc d.ts emit 丢弃 /// <reference path（实测），按 dist 相对路径

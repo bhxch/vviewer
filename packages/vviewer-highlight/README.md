@@ -70,7 +70,7 @@ tree-sitter-cli 0.27 自建（产物含 dylink.0 节，实测 0.27 运行时可�
   `dist/assets/`，两态路径一致。
 - `tsc` 只 emit `.js`/`.d.ts`，assets 不会进 dist——pack-packages.mjs 需显式
   `cp -r assets dist/`；files 白名单（`assets/queries`、`assets/languages.json`、
-  `assets/themes.json`、`assets/vscode`、`assets/LICENSE-README.md`）即发布资产面。
+  `assets/themes.json`、`assets/vscode`、`assets/LICENSE-README.md`、`assets/MPL-2.0.txt`）即发布资产面。
 - 发布版去 `private` 由 pack 脚本产出（同 `tools/grammar-builder/pack-npm.mjs`
   惯例），workspace 态保持 `private: true`。
 - assets 体积 ~5.3M（queries 307 语言目录为头部）；`queries/` 各语言 `.scm` 与
