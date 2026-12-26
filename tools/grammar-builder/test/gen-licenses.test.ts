@@ -40,6 +40,11 @@ interface IndexEntry {
   licenseMismatch: boolean;
   canonicalTemplateFile: string | null;
   canonicalLicenseNote: string | null;
+  canonicalCopyrightPlaceholder?: boolean;
+  upstreamCopyright?: string | null;
+  declaredAuthor?: string | null;
+  upstreamSource?: { url: string; commit: string; subpath: string } | null;
+  copyrightFile?: string | null;
   upstreamFile: string | null;
   fallbackReason: string | null;
 }

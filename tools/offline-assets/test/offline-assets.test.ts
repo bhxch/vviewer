@@ -920,8 +920,8 @@ describe('Task 14 minor 收口：版本钉死/tar 安全/原子落盘/缓存校�
         return text;
       }
     });
-    expect(result.engines[0]?.bundled).toBe(true);
-    expect(result.engines[0]?.moduleCount).toBe(2);
+    expect(engineEntry(result).bundled).toBe(true);
+    expect(engineEntry(result).moduleCount).toBe(2);
 
     // 块注释内行首 import 片段：扫描器不剥注释（fail-closed），触发一次无实际依赖的打包
     const commentOut = await fetchCdnEngines({
@@ -935,8 +935,8 @@ describe('Task 14 minor 收口：版本钉死/tar 安全/原子落盘/缓存校�
         throw new Error(`404 ${url}`);
       }
     });
-    expect(commentOut.engines[0]?.bundled).toBe(true);
-    expect(commentOut.engines[0]?.moduleCount).toBe(1);
+    expect(engineEntry(commentOut).bundled).toBe(true);
+    expect(engineEntry(commentOut).moduleCount).toBe(1);
   });
 
   it('--help 打印用法并以退出码 0 结束（两脚本）', () => {

@@ -759,7 +759,7 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
     };
     expectProblem(
-      RELEASE_FIXTURE.replace(/    if: \$\{\{ !cancelled\(\) && needs\.publish-npm\.result != 'failure' && needs\.publish-packages\.result != 'failure' \}\}\n    needs: \[grammar, grammar-assets, rust-licenses/, '    needs: [grammar, grammar-assets, rust-licenses'),
+      RELEASE_FIXTURE.replace(/\s{4}if: \$\{\{ !cancelled\(\) && needs\.publish-npm\.result != 'failure' && needs\.publish-packages\.result != 'failure' \}\}\n\s{4}needs: \[grammar, grammar-assets, rust-licenses/, '    needs: [grammar, grammar-assets, rust-licenses'),
       /!cancelled/
     );
     expectProblem(
@@ -780,8 +780,8 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
     );
     expectProblem(
       RELEASE_FIXTURE.replace(
-        'plan-release-assets.mjs --version "\${GITHUB_REF_NAME#v}" --release-dir release-assets',
-        'plan-release-assets.mjs --version "\${GITHUB_REF_NAME#v}"'
+        'plan-release-assets.mjs --version "${GITHUB_REF_NAME#v}" --release-dir release-assets',
+        'plan-release-assets.mjs --version "${GITHUB_REF_NAME#v}"'
       ),
       /plan-release-assets.*--release-dir/
     );
@@ -822,7 +822,7 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       /grammar-assets.*NPM_SCOPE/
     );
     expectProblem(
-      RELEASE_FIXTURE.replace('VV_NPM_PACKAGE_NAME="\${NPM_SCOPE}/vviewer-grammars-gpl"', 'VV_NPM_PACKAGE_NAME="@bhxch/vviewer-grammars-gpl"'),
+      RELEASE_FIXTURE.replace('VV_NPM_PACKAGE_NAME="${NPM_SCOPE}/vviewer-grammars-gpl"', 'VV_NPM_PACKAGE_NAME="@bhxch/vviewer-grammars-gpl"'),
       /硬编码 @bhxch/
     );
   });
