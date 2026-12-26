@@ -81,6 +81,30 @@ jobs:
           cp -r apps/web/static/grammars/. artifacts/grammar-wasm/
           cp -r packages/vviewer-highlight/assets/queries artifacts/grammar-wasm/queries
           cp server/GRAMMAR_LICENSES.md artifacts/grammar-wasm/
+      # Task 17（spec §5.2/§5.5/§5.7）：artifact 同时携带 publish-npm core/GPL 打包与 Release
+      # GPL 资产所需输入——许可索引（server/grammar-licenses，含 index.json 与逐语言全文）、
+      # core manifest（grammar-lib/core 过滤口径）、languages.toml（GPL SOURCE-MANIFEST 上游
+      # URL/commit）与 GPL 语言的 pin 源树（11 个 class=gpl 语言；不打包全量 1.9G 源树）。
+      - name: 归集许可索引 / core manifest / languages.toml / GPL 源码（publish-npm 与 GPL 资产输入）
+        run: |
+          set -euo pipefail
+          cp -r server/grammar-licenses artifacts/grammar-wasm/grammar-licenses
+          cp server/grammars-core-manifest.json artifacts/grammar-wasm/
+          cp tools/grammar-builder/languages.toml artifacts/grammar-wasm/
+          mkdir -p artifacts/grammar-wasm/sources
+          node --input-type=module -e "
+            import fs from 'node:fs';
+            import path from 'node:path';
+            const idx = JSON.parse(fs.readFileSync('server/grammar-licenses/index.json', 'utf8'));
+            const gpl = idx.grammars.filter((g) => g.class === 'gpl').map((g) => g.grammar);
+            if (gpl.length === 0) throw new Error('GPL 语言集为空（许可索引异常）');
+            for (const lang of gpl) {
+              const src = path.join('tools/grammar-builder/out/grammars', lang);
+              if (!fs.existsSync(src)) throw new Error('GPL 源码树缺失: ' + src);
+              fs.cpSync(src, path.join('artifacts/grammar-wasm/sources', lang), { recursive: true });
+            }
+            console.log('[grammar] staged GPL sources: ' + gpl.length + ' langs (' + gpl.join(',') + ')');
+          "
       # 多路径直传 upload-artifact 会按 LCA 重排根结构破坏 publish-npm 解包假设——staging 保布局
       - uses: actions/upload-artifact@v7
         with:

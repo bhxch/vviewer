@@ -1,35 +1,29 @@
-# Release 流水线（L1）：push tag v* 触发。四路产物聚合发布：
-#   grammar：复用 Grammar self-build（workflow_call，产出全量 wasm + manifest）
-#   web：pnpm build → dist zip
-#   server：cargo build --release（targets：x86_64-unknown-linux-gnu 起步；
-#           后续扩平台在下方 server job 注释的 matrix 上展开）
-#   desktop：Tauri 薄壳三平台 matrix（linux deb+AppImage / macOS dmg×2 aarch64+
-#           x86_64 分产物 / Windows NSIS）——server sidecar per-target 构建复制为
-#           externalBin 命名、web job dist 复用为 resources、tauri CLI 打包；未签名
-#           直出（Gatekeeper/SmartScreen 注记见 README 桌面端章节）
-#   publish-npm：grammar-wasm artifact → npm <scope>/vviewer-grammars-full 全量包 +
-#           <scope>/vviewer-grammars-full-p1..pN 拆分子包（spec C：每包 ≤50MB、
-#           聚合 hash 单门去重 + 全量包 contentHash 并列、包数一致性 fail-fast、
-#           N 包同 tag 同版本、已解析版本与子包名 JSON 数组下发 outputs.version/packages；
-#           scope 未配置则 npm 分发与 CDN env 均不启用；--provenance 签名需
-#           job 级 id-token: write）
-#   publish-packages：源码包（vviewer-detect/sanitize/markdown-engine/markdown/
-#           markdown-highlight-worker/lightbox/highlight/render-diagram 八个）随 tag
-#           逐包上 npm：清单单一来源 = tools/pack-packages.mjs 的 PACKAGES 常量
-#           （--list 供构建/发布两循环共用）；逐包 tsc emit → 打包
-#           （非 emit 资产复制 + 发布版 package.json + 相对 specifier 补显式扩展名 +
-#           contentHash）→ 发布门逐包两分支（同版本已存在→跳过 tag 重跑幂等；否则发布
-#           ——含内容零变化包：依赖钉版恒为发布版本，同 tag 版本须全量在场防依赖图
-#           悬空，v0.1.3 ETARGET 教训）→ npm publish --provenance。render-diagram
-#           第二批：发布前以 rust 链（同 ci.yml web job）跑 gen:svgbob-wasm 出 svgbob
-#           glue 产物；outputs.published 下发已发布 {pkg: version} JSON。scope 门控/
-#           OIDC trusted publishing 形态与 publish-npm 完全一致（npm 侧逐包页配
-#           Trusted Publisher）
-# 聚合 job 以 gh CLI 建 GitHub Release 并上传：vviewer 二进制、web dist zip、
-# grammar-wasm.tar.zst。发布写权限仅授予聚合 release job（job 级 contents: write）；
-# publish-npm 与 publish-packages 另持 id-token: write（provenance，无内容写权限）；
-# 顶层 contents: read 兜底，web/server/desktop job 级再显式声明 read（grammar 由被调
-# workflow 自身的 contents: read 约束）——与实现一一对应，勿只改注释不改权限。
+# Release 流水线（L1 + 2026-12-24 双版本/许可编排，spec §5.2/§5.5/§5.7 / Task 17）：
+# push tag v* 触发。产物链：
+#   grammar：复用 Grammar self-build（workflow_call，全量 wasm + manifest + queries +
+#           GRAMMAR_LICENSES.md + 许可索引/core manifest/languages.toml/GPL 源码）
+#   grammar-assets：GPL 可选包与 core 快照（不依赖 NPM_SCOPE，Release 恒产出）：
+#           grammar-wasm-core.tar.zst（core wasm+queries+LICENSES，不再含 copyleft）、
+#           vviewer-grammars-gpl-<ver>.tar.zst（grammars/queries/LICENSES/SOURCE-MANIFEST）、
+#           vviewer-grammars-gpl-source-<ver>.tar.zst（SOURCE+构建输入/查询源/MPL-2.0）
+#   web：matrix online/offline（online 不拉 grammar wasm；offline 全量 core + foreign/engines），
+#           经 build:online/offline 与 web-release-gate --zip 实包门禁，artifact web-dist-<variant>
+#   server：slim 主二进制（无 tree-sitter/grammar 编译；仅 gen-sources 产 languages.json）
+#   grammar-lib：四平台 core grammar 动态库（libvviewer-grammars.so/.dylib / vviewer-grammars.dll）
+#   desktop：平台×变体 matrix，Task 16 package-variant.mjs stage/collect（offline 文件名 `_offline`）
+#   vscode：调用 reusable vscode-build.yml（matrix online/offline）；online needs publish-npm 取
+#           outputs.version/packages 组装 VV_GRAMMAR_CDN（NPM_SCOPE 未配置 → online fail-fast；
+#           offline 不依赖 publish-npm 照跑）；artifact vsix-<variant>
+#   publish-npm：core 拆分子包 p1..pN + 全量包 + GPL 可选单包（同包 SOURCE/），含 LICENSES/；
+#           scope 未配置则跳过；--provenance 需 job 级 id-token: write
+#   publish-packages：8 源码包（先 license-bundle 生成仓库根 LICENSES/ 再打包，含通知/许可全文）
+#   publish-openvsx / publish-marketplace：`needs: vscode`、`vars.PUBLISH_GATE == 'on'` +
+#           PAT 脚本内判空守卫，仅消费 vsix-online artifact（原 publish-vscode.yml 退役）
+#   release：聚合各 artifact 按 §5.2 资产矩阵建 Release 并上传（含 offline server 包 /
+#           offline web dist / vsix online+offline / desktop online+offline / grammar-wasm-core /
+#           GPL 包与 GPL 源码），并触发 Pages 重部署。
+# 权限：仅聚合 release job 持 contents: write + actions: write；publish-npm / publish-packages
+# 持 id-token: write（provenance）；其余 job contents: read；顶层 read 兜底。
 name: Release
 
 on:
@@ -39,11 +33,10 @@ on:
 permissions:
   contents: read
 
-# 拆分子包数（spec C Task 2）：**单一来源**——publish-npm job 的装箱 fail-fast 与
-# web job 的 VV_GRAMMAR_PACK_COUNT 注入同读此值（此前两处各写一份字面量，漂移无人
-# 报警：web 侧恒为 1 → unpkg/cn 两档在生产构建中只展开 p1，静默丢掉 5/6 语言）。
-# 与 packages/vviewer-markdown 的 GRAMMAR_PACK_COUNT 同值（tools/check-release-wiring
-# 门禁跨仓比对：三层口径漂移即红）。
+# 拆分子包数（core class 集；spec C Task 2 + 2026-12-24 Task 3 重算仍为 6）：
+# **单一来源**——publish-npm 装箱 fail-fast、web/vscode 构建面 VV_GRAMMAR_PACK_COUNT 与
+# pages-deploy 同读此值；与 packages/vviewer-markdown 的 GRAMMAR_PACK_COUNT 同值
+# （tools/check-release-wiring 跨仓比对：三层口径漂移即红）。GPL 可选包不计入默认 CDN 包数。
 env:
   VV_NPM_PACKAGE_COUNT: '6'
 
@@ -56,13 +49,10 @@ jobs:
     name: grammar wasm（复用 Grammar self-build）
     uses: ./.github/workflows/grammar.yml
 
-  web:
-    name: web dist 构建
+  grammar-assets:
+    name: GPL 可选包 / core 快照（Release 资产；不依赖 NPM_SCOPE）
     runs-on: ubuntu-latest
-    # publish-npm scope 未配置时被跳过——needs 里有 skipped job 会级联跳过依赖 job，
-    # 故 !cancelled() 保住 web 常跑（CDN 步骤按 outputs.version 自行决定是否注入）
-    needs: [publish-npm]
-    if: ${{ !cancelled() }}
+    needs: [grammar]
     permissions:
       contents: read
     steps:
@@ -73,27 +63,130 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # 产物不入库：web 包内置 lite 集（aliases.json 键，产出 34）需构建期生成
-      - uses: ./.github/actions/setup-grammars
+      - uses: actions/download-artifact@v8
         with:
-          languages: lite
-      # 第 3 层 CDN base 构建期烙入：多基（spec C 拆包子包）——读 publish-npm outputs.packages
-      # （子包名 JSON 数组）逐包拼 jsdelivr URL，`|` 分隔（解析器兼容无分隔符单值）。
-      # 版本取 publish-npm 已解析版本（内容变化 → 新 tag 版本；内容零变化 → 复用线上
-      # latest，CDN URL 稳定）。scope 未配置（publish-npm 跳过、version 输出为空）则不
-      # 注入 env——第 3 层整体缺席，而非注入畸形 URL
+          name: grammar-wasm
+          path: artifacts/grammar-wasm
+      - name: 打包 core 快照与 GPL 可选包（pack-npm；含 LICENSES/SOURCE）
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          ART="$GITHUB_WORKSPACE/artifacts/grammar-wasm"
+          rm -rf dist-core dist-gpl stage-core stage-gpl stage-gpl-source
+          # core 单包（不拆）→ grammar-wasm-core.tar.zst（grammars/queries/LICENSES/索引）
+          VV_NPM_PACKAGE_CLASS=core \
+          VV_NPM_PACKAGE_NAME="vviewer-grammars-core-snapshot" \
+          VV_NPM_PACKAGE_VERSION="$VERSION" \
+          VV_NPM_OUT="$GITHUB_WORKSPACE/dist-core" \
+          VV_GRAMMARS_OUT="$ART" \
+          VV_QUERIES_DIR="$ART/queries" \
+          VV_LICENSE_FILE="$ART/GRAMMAR_LICENSES.md" \
+          VV_NPM_LICENSES_DIR="$ART/grammar-licenses" \
+          VV_NPM_CORE_MANIFEST="$ART/grammars-core-manifest.json" \
+          node tools/grammar-builder/pack-npm.mjs
+          mkdir -p stage-core
+          cp -r dist-core/grammars dist-core/queries dist-core/LICENSES stage-core/
+          cp dist-core/GRAMMAR_LICENSES.md dist-core/THIRD_PARTY_NOTICES.md stage-core/
+          tar --zstd -cf grammar-wasm-core.tar.zst -C stage-core .
+          # GPL 单包（仅 class=gpl；同包附 SOURCE/ 源码；VV_NPM_SPLIT 拒绝）
+          VV_NPM_PACKAGE_CLASS=gpl \
+          VV_NPM_PACKAGE_NAME="@bhxch/vviewer-grammars-gpl" \
+          VV_NPM_PACKAGE_VERSION="$VERSION" \
+          VV_NPM_OUT="$GITHUB_WORKSPACE/dist-gpl" \
+          VV_GRAMMARS_OUT="$ART" \
+          VV_QUERIES_DIR="$ART/queries" \
+          VV_LICENSE_FILE="$ART/GRAMMAR_LICENSES.md" \
+          VV_NPM_LICENSES_DIR="$ART/grammar-licenses" \
+          VV_NPM_CORE_MANIFEST="$ART/grammars-core-manifest.json" \
+          VV_GRAMMAR_SOURCES="$ART/sources" \
+          VV_LANGUAGES_TOML="$ART/languages.toml" \
+          node tools/grammar-builder/pack-npm.mjs
+          # GPL 分发资产：grammars/+queries/+LICENSES/+SOURCE-MANIFEST.json
+          mkdir -p stage-gpl
+          cp -r dist-gpl/grammars dist-gpl/queries dist-gpl/LICENSES stage-gpl/
+          cp dist-gpl/SOURCE-MANIFEST.json dist-gpl/THIRD_PARTY_NOTICES.md stage-gpl/
+          tar --zstd -cf "vviewer-grammars-gpl-${VERSION}.tar.zst" -C stage-gpl .
+          # GPL 对应源码 + 全部构建输入（§5.5 B：pin 源树 + build/gen 脚本 + shim +
+          # 查询源 + MPL-2.0 + BUILDING.md 工具链版本/编译参数）
+          mkdir -p stage-gpl-source
+          cp -r dist-gpl/SOURCE stage-gpl-source/SOURCE
+          cp -r dist-gpl/LICENSES stage-gpl-source/LICENSES
+          cp dist-gpl/SOURCE-MANIFEST.json stage-gpl-source/
+          cp -r dist-gpl/queries stage-gpl-source/SOURCE/queries
+          mkdir -p stage-gpl-source/SOURCE/tools/grammar-builder/shim
+          cp tools/grammar-builder/build.mjs tools/grammar-builder/gen-sources.mjs \
+             tools/grammar-builder/gen-licenses.mjs tools/grammar-builder/grammar-policy.json \
+             tools/grammar-builder/aliases.json \
+             stage-gpl-source/SOURCE/tools/grammar-builder/
+          cp tools/grammar-builder/shim/cxx-runtime-shim.cc stage-gpl-source/SOURCE/tools/grammar-builder/shim/
+          cp packages/vviewer-highlight/assets/MPL-2.0.txt stage-gpl-source/SOURCE/MPL-2.0.txt
+          cp packages/vviewer-highlight/assets/LICENSE-README.md stage-gpl-source/SOURCE/LICENSE-README.md
+          tar --zstd -cf "vviewer-grammars-gpl-source-${VERSION}.tar.zst" -C stage-gpl-source .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: grammar-assets
+          path: |
+            grammar-wasm-core.tar.zst
+            vviewer-grammars-gpl-*.tar.zst
+          if-no-files-found: error
+
+  web:
+    name: web dist（${{ matrix.variant }}）
+    runs-on: ubuntu-latest
+    # publish-npm scope 未配置时被跳过——needs 里有 skipped job 会级联跳过依赖 job，
+    # 故 !cancelled() 保住 web 双变体常跑（online 的 CDN 步骤按 outputs.version 自决定）
+    needs: [publish-npm]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [online, offline]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # —— online 准备：gen-sources + runtime wasm（不拉取/编译 grammar wasm）
+      - name: online gen-sources（清单/主题/扩展名/查询源；不编译 grammar wasm）
+        if: matrix.variant == 'online'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/grammar-builder/gen-sources.mjs
+      - name: online 就位 tree-sitter 运行时 wasm
+        if: matrix.variant == 'online'
+        run: |
+          mkdir -p apps/web/static
+          node --input-type=module -e "import { ensureRuntimeWasm } from './tools/grammar-builder/build.mjs'; ensureRuntimeWasm();"
+      # —— offline 准备：全量 core grammar + 许可索引 + Task 14 离线资产
+      - uses: ./.github/actions/setup-grammars
+        if: matrix.variant == 'offline'
+        with:
+          languages: all
+      - name: offline 生成 grammar 许可索引与 core manifest（gen-licenses）
+        if: matrix.variant == 'offline'
+        run: node tools/grammar-builder/gen-licenses.mjs
+      - name: offline 下载 foreign 合并树与允许的 CDN 引擎（Task 14 工具）
+        if: matrix.variant == 'offline'
+        run: |
+          node tools/offline-assets/fetch-foreign-assets.mjs --out tools/offline-assets/out
+          node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
+      # 第 3 层 CDN base 构建期烙入（online）：读 publish-npm outputs.packages 逐包拼
+      # jsdelivr URL（version 取已解析版本；内容零变化复用线上 latest → URL 稳定）。
+      # scope 未配置/version 为空则不注入 env——第 3 层整体缺席，不注入畸形 URL。
       - name: 计算 CDN 资产 base（publish-npm 产出已解析版本时，子包多基）
-        if: needs['publish-npm'].outputs.version != ''
+        if: matrix.variant == 'online' && needs['publish-npm'].outputs.version != ''
         env:
           VERSION: ${{ needs['publish-npm'].outputs.version }}
           PACKAGES: ${{ needs['publish-npm'].outputs.packages }}
         run: |
           BASES=$(node -p "JSON.parse(process.argv[1]).map((p) => 'https://cdn.jsdelivr.net/npm/' + p + '@${VERSION}/grammars/').join('|')" "$PACKAGES")
           echo "VV_GRAMMAR_CDN=${BASES}" >> "$GITHUB_ENV"
-      # unpkg/cn 两档的展开参数（评审 important ④）：子包数与 npm scope。
-      # 二者与 CDN base 层**独立**——CDN base 层缺席（scope 未配置）时，用户在设置面
-      # 切 unpkg/cn 档仍须展开正确的 p1..pN 与 scope，否则该档恒只展开 p1（静默丢掉
-      # 5/6 语言，缺层仅 console.warn）。
+      # unpkg/cn 两档的展开参数（子包数 + npm scope；与 CDN base 层独立）
       - name: 注入 unpkg/cn 档展开参数（子包数 + scope）
         env:
           NPM_SCOPE: ${{ vars.NPM_SCOPE || '@bhxch' }}
@@ -101,11 +194,8 @@ jobs:
           echo "VV_GRAMMAR_PACK_COUNT=${VV_NPM_PACKAGE_COUNT}" >> "$GITHUB_ENV"
           echo "VV_NPM_SCOPE=${NPM_SCOPE}" >> "$GITHUB_ENV"
           echo "unpkg/cn 档展开参数：${NPM_SCOPE} × ${VV_NPM_PACKAGE_COUNT} 包"
-      # —— svgbob wasm glue 不入库（spec §7）：构建期生成。v0.1.0 时代 svbob 走 kroki
-      # 无此需求，P2 引入 wasm glue 后 ci.yml web job / pages-deploy 均已接线、本 job
-      # 漏接——v0.1.1 首个踩中的 release（vite 静态解析动态 import，缺产物即构建失败）。
-      # rust 链照抄 publish-packages job（wasm-bindgen CLI 缓存 + dtolnay wasm32 +
-      # Swatinem；wasm-opt 沿 setup-grammars 缓存的 binaryen，缺则脚本自行降级）
+      # svgbob wasm glue 不入库（spec §7）：构建期生成（wasm-bindgen CLI 缓存 + dtolnay
+      # wasm32 + Swatinem；wasm-opt 沿 binaryen 缓存，缺则脚本自行降级）
       - uses: actions/cache@v6
         with:
           path: ~/.cache/svgbob/wasm-bindgen-cli
@@ -117,27 +207,41 @@ jobs:
         with:
           workspaces: packages/vviewer-render-diagram/tools/svgbob-wasm
       - run: pnpm gen:svgbob-wasm
-      - run: pnpm --filter web build
-      # adapter-static 产物在 apps/web/build；zip 内容平铺（解包即站点根），落仓库根供上传
-      - run: zip -qr "$GITHUB_WORKSPACE/vviewer-web-dist.zip" .
-        working-directory: apps/web/build
+      - name: 构建 web dist（online 变体；build:online 内含 web-release-gate）
+        if: matrix.variant == 'online'
+        run: pnpm --filter web build:online
+      - name: 构建 web dist（offline 变体；build:offline 内含 web-release-gate）
+        if: matrix.variant == 'offline'
+        run: pnpm --filter web build:offline
+      - name: zip web dist（内容平铺，解包即站点根）
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.variant }}" = "online" ]; then
+            OUT="$GITHUB_WORKSPACE/vviewer-web-dist.zip"
+          else
+            OUT="$GITHUB_WORKSPACE/vviewer-web-dist-offline.zip"
+          fi
+          rm -f "$OUT"
+          (cd apps/web/build && zip -qr "$OUT" .)
+      - name: web-release-gate --zip 实包体积/内容门禁（${{ matrix.variant }}）
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.variant }}" = "online" ]; then
+            node tools/web-release-gate.mjs --variant online --dir apps/web/build --zip vviewer-web-dist.zip
+          else
+            node tools/web-release-gate.mjs --variant offline --dir apps/web/build --zip vviewer-web-dist-offline.zip
+          fi
       - uses: actions/upload-artifact@v7
         with:
-          name: web-dist
-          path: vviewer-web-dist.zip
+          name: web-dist-${{ matrix.variant }}
+          path: vviewer-web-dist*.zip
           if-no-files-found: error
 
   server:
-    name: server 单二进制（x86_64-unknown-linux-gnu）
+    name: server slim 主二进制（x86_64-unknown-linux-gnu）
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # 平台扩展预留（matrix 展开即可，每项需对应 runner 与 target）：
-    # strategy:
-    #   matrix:
-    #     include:
-    #       - { os: macos-latest, target: aarch64-apple-darwin, artifact: vviewer-macos-aarch64 }
-    #       - { os: windows-latest, target: x86_64-pc-windows-msvc, artifact: vviewer-windows-x64.exe }
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -152,10 +256,12 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: ./.github/actions/setup-grammars
-        with:
-          languages: all
-          fetch-only: 'true'
+      # Task 7 后主 crate 不再编译 tree-sitter/grammar；仅 server/core/src/detect.rs
+      # include_str! 依赖 gen-sources 产出的 languages.json（不拉取 grammar 源树）
+      - name: gen-sources（仅生成 languages.json 等清单产物）
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/grammar-builder/gen-sources.mjs
       - run: cargo build --release --manifest-path server/Cargo.toml --target x86_64-unknown-linux-gnu
       - run: cp server/target/x86_64-unknown-linux-gnu/release/vviewer vviewer-linux-x86_64
       - uses: actions/upload-artifact@v7
@@ -164,12 +270,62 @@ jobs:
           path: vviewer-linux-x86_64
           if-no-files-found: error
 
-  desktop:
-    name: 桌面端三平台打包（Tauri 薄壳 + server sidecar）
+  grammar-lib:
+    name: grammar 动态库（${{ matrix.artifact }}）
     runs-on: ${{ matrix.os }}
-    # web dist 复用 web job 产物（grammar wasm self-build 全仓只跑一次，spec「依赖
-    # 既有 grammar/web 构建链」）；web 以 !cancelled() 常跑，publish-npm 失败不拦
-    needs: [web]
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64, lib: libvviewer-grammars.so, built: libvviewer_grammars.so, rustflags: '' }
+          - { os: macos-15, triple: aarch64-apple-darwin, artifact: macos-aarch64, lib: libvviewer-grammars.dylib, built: libvviewer_grammars.dylib, rustflags: '-C link-arg=-Wl,-ld_classic' }
+          - { os: macos-15-intel, triple: x86_64-apple-darwin, artifact: macos-x86_64, lib: libvviewer-grammars.dylib, built: libvviewer_grammars.dylib, rustflags: '' }
+          - { os: windows-latest, triple: x86_64-pc-windows-msvc, artifact: windows-x64, lib: vviewer-grammars.dll, built: vviewer_grammars.dll, rustflags: '' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.triple }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # 全量 core 编译输入：fetch-only 源树 + gen-sources 生成物（queries/languages/manifest）
+      - uses: ./.github/actions/setup-grammars
+        with:
+          languages: all
+          fetch-only: 'true'
+      - name: core manifest 再生（grammar-lib build.rs 输入；出库不入库）
+        run: node tools/grammar-builder/gen-licenses.mjs
+      - name: 构建 core grammar 动态库（per-target）
+        # macOS arm64 经典链接器（同桌面 sidecar 教训：ld 对 cc scanner 目标对齐检查）
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags || '' }}
+        run: cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib --target ${{ matrix.triple }}
+      - name: 复制规范名产物（libvviewer-grammars.so / .dylib / vviewer-grammars.dll）
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-grammar-lib
+          cp "server/target/${{ matrix.triple }}/release/${{ matrix.built }}" "dist-grammar-lib/${{ matrix.lib }}"
+          ls -la dist-grammar-lib
+      - uses: actions/upload-artifact@v7
+        with:
+          name: grammar-lib-${{ matrix.artifact }}
+          path: dist-grammar-lib/*
+          if-no-files-found: error
+
+  desktop:
+    name: 桌面端打包（${{ matrix.artifact }}-${{ matrix.variant }}）
+    runs-on: ${{ matrix.os }}
+    needs: [web, grammar-lib]
     permissions:
       contents: read
     strategy:
@@ -177,18 +333,17 @@ jobs:
       matrix:
         include:
           # deb/AppImage 的 glibc 兼容面取受支持最老 LTS（webkit2gtk-4.1 可用）
-          - { os: ubuntu-22.04, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64 }
-          # macOS 双 arch 分产物 = 双 host 原生编译：server build.rs 手动 g++ 不带
-          # -arch，单 runner 交叉编 x86_64 不可行；末代 Intel runner macos-13 已于
-          # 2025-12 退役，钉定 macos-15（arm64）+ macos-15-intel（x86_64）
-          - { os: macos-15, triple: aarch64-apple-darwin, artifact: macos-aarch64, rustflags: '-C link-arg=-Wl,-ld_classic' }
-          - { os: macos-15-intel, triple: x86_64-apple-darwin, artifact: macos-x86_64 }
-          - { os: windows-latest, triple: x86_64-pc-windows-msvc, artifact: windows-x64 }
+          - { os: ubuntu-22.04, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64, variant: online, grammarLib: libvviewer-grammars.so, rustflags: '' }
+          - { os: ubuntu-22.04, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64, variant: offline, grammarLib: libvviewer-grammars.so, rustflags: '' }
+          # macOS 双 arch 分产物；arm64 用经典链接器绕过 cc scanner 目标对齐错误
+          - { os: macos-15, triple: aarch64-apple-darwin, artifact: macos-aarch64, variant: online, grammarLib: libvviewer-grammars.dylib, rustflags: '-C link-arg=-Wl,-ld_classic' }
+          - { os: macos-15, triple: aarch64-apple-darwin, artifact: macos-aarch64, variant: offline, grammarLib: libvviewer-grammars.dylib, rustflags: '-C link-arg=-Wl,-ld_classic' }
+          - { os: macos-15-intel, triple: x86_64-apple-darwin, artifact: macos-x86_64, variant: online, grammarLib: libvviewer-grammars.dylib, rustflags: '' }
+          - { os: macos-15-intel, triple: x86_64-apple-darwin, artifact: macos-x86_64, variant: offline, grammarLib: libvviewer-grammars.dylib, rustflags: '' }
+          - { os: windows-latest, triple: x86_64-pc-windows-msvc, artifact: windows-x64, variant: online, grammarLib: vviewer-grammars.dll, rustflags: '' }
+          - { os: windows-latest, triple: x86_64-pc-windows-msvc, artifact: windows-x64, variant: offline, grammarLib: vviewer-grammars.dll, rustflags: '' }
     steps:
       - uses: actions/checkout@v7
-      # Tauri Linux 构建系统依赖（官方 prerequisites 子集）：runner 不预装——
-      # webkit2gtk-4.1/rsvg 缺失时 pkg-config 在编译 src-tauri 期确定性失败；
-      # patchelf 为 AppImage 打包（linuxdeploy）所需
       - name: 安装 Tauri Linux 系统依赖
         if: runner.os == 'Linux'
         run: |
@@ -197,7 +352,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.triple }}
-      # 双 workspace：server（sidecar 源）+ 桌面壳（独立 Cargo workspace）
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -209,98 +363,174 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # server build.rs 按 grammars-manifest.json（301 全集）源码编译 grammar：
-      # 源树由 fetch 管线产出（缺源仅 partial 告警不断链）。桌面壳 spawn 不带
-      # --compute（档 1），全量非运行期所需——为与 server 单二进制同构建面（同一
-      # build.rs 全集清单，产物二进制逐字节等价）并留 compute 接入空间；若桌面产物
-      # 需裁体积，收缩点在此（partial 构建合法），非本步默认行为
-      - uses: ./.github/actions/setup-grammars
+      # sidecar 为 slim 主二进制（Task 7 去 tree-sitter）；只需 gen-sources 产 languages.json
+      - name: gen-sources（server/core/src/detect.rs include_str! languages.json）
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/grammar-builder/gen-sources.mjs
+      - name: 下载 web dist artifact（${{ matrix.variant }}）
+        uses: actions/download-artifact@v8
         with:
-          languages: all
-          fetch-only: 'true'
-      # （工具链垫片步已随 C++ scanner cc 迁移退役：build.rs 不再调用外部
-      # g++/ar/objcopy，cc 按目标平台自选 cl/clang++/g++ 与归档工具——mingw 垫片
-      # 曾是 windows LNK1143 的直接来源，勿复活）
-      # 前端 dist：web job 产物 zip 内容平铺（解包即站点根），落 apps/web/build
-      # （tauri.conf.json resources "../../web/build/" 的源路径）
-      - uses: actions/download-artifact@v8
-        with:
-          name: web-dist
+          name: web-dist-${{ matrix.variant }}
           path: .
-      - name: 解包 web dist 到 resources 源路径
+      - name: 解包 web dist 到 resources 源路径（apps/web/build）
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p apps/web/build
+          if [ "${{ matrix.variant }}" = "online" ]; then
+            ZIP="vviewer-web-dist.zip"
+          else
+            ZIP="vviewer-web-dist-offline.zip"
+          fi
           case "$RUNNER_OS" in
             Windows)
-              powershell.exe -NoProfile -Command \
-                "Expand-Archive -Path vviewer-web-dist.zip -DestinationPath apps/web/build -Force"
+              powershell.exe -NoProfile -Command "Expand-Archive -Path '$ZIP' -DestinationPath apps/web/build -Force"
               ;;
             *)
-              unzip -q vviewer-web-dist.zip -d apps/web/build
+              unzip -q "$ZIP" -d apps/web/build
               ;;
           esac
-      - name: 构建 server sidecar（per-target）
-        # macOS arm64 新版 ld 对 cc 编译的 tree-sitter scanner 目标文件报
-        # __compact_unwind 段对齐错误（v0.1.1 首跑实测）——经典链接器绕过；
-        # 其余腿不带（macos-intel/ubuntu/windows 本轮实测通过，不变更已绿面）
+      - name: 下载 grammar 动态库 artifact（offline 同平台）
+        if: matrix.variant == 'offline'
+        uses: actions/download-artifact@v8
+        with:
+          name: grammar-lib-${{ matrix.artifact }}
+          path: grammar-lib
+      - name: 构建 server sidecar（per-target；slim 主二进制）
         env:
           RUSTFLAGS: ${{ matrix.rustflags || '' }}
         run: cargo build --release --manifest-path server/Cargo.toml --target ${{ matrix.triple }}
-      - name: 复制 sidecar 为 externalBin 命名（<名>-<target-triple>）
+      - name: stage sidecar / offline grammar 库 / Tauri 配置覆盖（package-variant.mjs）
         shell: bash
         run: |
-          mkdir -p apps/desktop/src-tauri/binaries
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          SIDECAR="server/target/${{ matrix.triple }}/release/vviewer"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cp "server/target/${{ matrix.triple }}/release/vviewer.exe" \
-               "apps/desktop/src-tauri/binaries/vviewer-server-${{ matrix.triple }}.exe"
-          else
-            cp "server/target/${{ matrix.triple }}/release/vviewer" \
-               "apps/desktop/src-tauri/binaries/vviewer-server-${{ matrix.triple }}"
+            SIDECAR="$SIDECAR.exe"
           fi
-      # 版本烙印：--config JSON 覆盖合并 conf（tag v1.2.3 → 产物文件名 1.2.3，而非
-      # conf 静态 0.1.0）；bundle targets 按宿主过滤，未支持目标仅告警跳过
+          ARGS=(--target-triple "${{ matrix.triple }}" --sidecar "$SIDECAR" --web-dist apps/web/build --version "$VERSION" --config-out "$PWD/desktop-tauri-config.json")
+          if [ "${{ matrix.variant }}" = "offline" ]; then
+            ARGS+=(--grammar-lib "grammar-lib/${{ matrix.grammarLib }}")
+          fi
+          VV_DESKTOP_VARIANT="${{ matrix.variant }}" node apps/desktop/scripts/package-variant.mjs stage "${ARGS[@]}"
       - name: Tauri 打包（deb+AppImage / dmg / NSIS 按宿主）
         shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          pnpm --filter desktop exec tauri build \
-            --target "${{ matrix.triple }}" \
-            --config "{\"version\":\"$VERSION\"}"
-      - name: 归集安装包（平铺）
+          set -euo pipefail
+          CONFIG_PATH="$(pwd -W 2>/dev/null || pwd)/desktop-tauri-config.json"
+          pnpm --filter desktop exec tauri build --target "${{ matrix.triple }}" --config "$CONFIG_PATH"
+      - name: 归集安装包（online 原名 / offline `_offline_` 命名）
         shell: bash
         run: |
-          mkdir -p dist
-          find "apps/desktop/src-tauri/target/${{ matrix.triple }}/release/bundle" -type f \
-            \( -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.exe' \) \
-            -exec cp -v {} dist/ \;
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          VV_DESKTOP_VARIANT="${{ matrix.variant }}" node apps/desktop/scripts/package-variant.mjs collect \
+            --bundle-dir "apps/desktop/src-tauri/target/${{ matrix.triple }}/release/bundle" \
+            --dist-dir dist \
+            --version "$VERSION"
       - uses: actions/upload-artifact@v7
         with:
-          name: desktop-${{ matrix.artifact }}
+          name: desktop-${{ matrix.artifact }}-${{ matrix.variant }}
           path: dist/*
           if-no-files-found: error
 
-  publish-npm:
-    name: npm 资产包发布（grammars-full 全量 + 拆分子包 p1..pN）
+  vscode:
+    name: VSCode 扩展构建（${{ matrix.variant }}）
+    permissions:
+      contents: read
+    needs: [publish-npm]
+    # publish-npm scope 未配置时跳过 → needs skipped 级联跳过依赖 job；!cancelled() 保住
+    # offline 照跑；online 在 reusable workflow 内对空 CDN 输入 fail-fast（报明 NPM_SCOPE）
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [online, offline]
+    uses: ./.github/workflows/vscode-build.yml
+    with:
+      variant: ${{ matrix.variant }}
+      version: ${{ github.ref_name }}
+      cdn_bases: ''
+      cdn_packages: ${{ matrix.variant == 'online' && needs['publish-npm'].outputs.packages || '' }}
+      cdn_version: ${{ matrix.variant == 'online' && needs['publish-npm'].outputs.version || '' }}
+      publish_grammar_assets: true
+
+  publish-openvsx:
+    name: publish（Open VSX）
+    needs: [vscode]
+    # 对外发布闸门：PUBLISH_GATE 非 on 即跳过；PAT 空则上传步脚本内 exit 0（secrets 不可入 if）
+    if: ${{ vars.PUBLISH_GATE == 'on' }}
     runs-on: ubuntu-latest
-    # publish-npm 不跑 gen：queries/GRAMMAR_LICENSES.md 随 grammar-wasm artifact 下发
-    # （spec F §8 artifact 契约扩展，pack-npm 经 VV_QUERIES_DIR/VV_LICENSE_FILE 解包路径消费）。
-    # scope 未配置（repo variable）则整个包分发未启用：job 跳过，web 侧 CDN env
-    # 同门控不注入（三层解析链的第 3 层整体缺席）。发布走 OIDC trusted publishing
-    # 免长驻 NPM_TOKEN：id-token: write 供 npm 换短时发布凭据与 provenance 签名，
-    # npm 侧须在包页配 Trusted Publisher（bhxch/vviewer/release.yml + 允许 npm publish）。
-    # 拆分子包（spec C）：jsdelivr 按包 150MB 准入 403 → 全量包 228MB 拆 p1..pN 子包
-    # （每包 ≤50MB，pack-npm.mjs 拆分模式 first-fit-decreasing 装箱）+ 全量包照旧发布
-    # （存量 standalone 兼容）。N 包同 tag 同版本（版本对齐简单化）。
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: vsix-online
+          path: artifact
+      - name: 上传 Open VSX（PAT 走环境变量；仅 online vsix）
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "${OVSX_PAT}" ]; then
+            echo "[publish] OVSX_PAT 未配置——跳过 Open VSX 上传（发布属仓外操作）"
+            exit 0
+          fi
+          pnpm --filter @bhxch/vviewer-vscode exec ovsx publish \
+            --packagePath artifact/vviewer-vscode.vsix
+
+  publish-marketplace:
+    name: publish（MS Marketplace）
+    needs: [vscode]
+    if: ${{ vars.PUBLISH_GATE == 'on' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: vsix-online
+          path: artifact
+      - name: 上传 MS Marketplace（PAT 走环境变量；仅 online vsix）
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "${VSCE_PAT}" ]; then
+            echo "[publish] VSCE_PAT 未配置——跳过 MS Marketplace 上传（发布属仓外操作）"
+            exit 0
+          fi
+          pnpm --filter @bhxch/vviewer-vscode exec vsce publish \
+            --packagePath artifact/vviewer-vscode.vsix \
+            --no-dependencies
+
+  publish-npm:
+    name: npm 资产包发布（core 全量 + p1..pN 拆分 + GPL 可选单包）
+    runs-on: ubuntu-latest
+    # scope 未配置（repo variable）则整个包分发未启用：job 跳过，web online CDN env 同门控
+    # 不注入；vscode online 由 reusable workflow fail-fast 报明原因。发布走 OIDC trusted
+    # publishing（id-token: write，免长驻 NPM_TOKEN；npm 侧须为 core 全量/子包与 GPL 包逐包
+    # 配置 Trusted Publisher：bhxch/vviewer/release.yml + 允许 npm publish）。
     if: vars.NPM_SCOPE != ''
     needs: [grammar]
     permissions:
       contents: read
       id-token: write
-    # 版本下发给 web job（CDN env）与 release 触发 pages 的 input：
-    # 内容变化 → 新 tag 版本；内容零变化 → 复用线上 latest（CDN URL 稳定、缓存继续命中）。
-    # packages 下发子包名 JSON 数组（["<scope>/vviewer-grammars-full-p1", … "-pN"]），
-    # web job 直接消费拼多基 CDN URL
     outputs:
       version: ${{ steps.gate.outputs.version }}
       packages: ${{ steps.gate.outputs.packages }}
@@ -311,38 +541,53 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v8
         with:
           name: grammar-wasm
           path: artifacts/grammar-wasm
       # 版本归一与 web job 同法同值（tag v1.2.3 → npm 版本 1.2.3，无 v 前缀）；
-      # VV_GRAMMARS_OUT/VV_QUERIES_DIR/VV_LICENSE_FILE 指向 artifact 解包目录
-      # （pack-npm 默认读构建产物路径与仓库生成物路径，本 job 无构建、不跑 gen——
-      # queries/GRAMMAR_LICENSES.md 随 grammar-wasm artifact 下发，spec F §8）
-      # GITHUB_ENV 仅对后续 step 生效：归一与打包必须分两步，pack-npm 才读得到变量
-      - name: 归一版本号
-        env:
-          NPM_SCOPE: ${{ vars.NPM_SCOPE }}
+      # 输入面全部指向 artifact（无构建、不跑 gen）：
+      #   grammars/queries/GRAMMAR_LICENSES.md（原有）
+      #   + grammar-licenses/（Task 1 许可索引与全文）
+      #   + grammars-core-manifest.json（core class 过滤）
+      #   + languages.toml（GPL SOURCE-MANIFEST 上游 URL/commit）
+      #   + sources/（GPL 语言 pin 源树，供 GPL 包同包 SOURCE/）
+      - name: 归一版本号与打包输入
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          echo "VV_NPM_PACKAGE_VERSION=${VERSION}" >> "$GITHUB_ENV"
-          echo "VV_NPM_PACKAGE_NAME=${NPM_SCOPE}/vviewer-grammars-full" >> "$GITHUB_ENV"
-          echo "VV_NPM_OUT=$GITHUB_WORKSPACE/dist-npm" >> "$GITHUB_ENV"
-          echo "VV_GRAMMARS_OUT=$GITHUB_WORKSPACE/artifacts/grammar-wasm" >> "$GITHUB_ENV"
-          echo "VV_QUERIES_DIR=$GITHUB_WORKSPACE/artifacts/grammar-wasm/queries" >> "$GITHUB_ENV"
-          echo "VV_LICENSE_FILE=$GITHUB_WORKSPACE/artifacts/grammar-wasm/GRAMMAR_LICENSES.md" >> "$GITHUB_ENV"
-          # 拆分子包数（spec C Task 2）：装箱器保底 6 包（pack-npm.mjs DEFAULT_MIN_SPLIT_PACKS，
-          # FFD 不足时均衡细分补足），上游 wasm 体积收缩不再改本值；容量超限自然加包（>6）
-          # 时 fail-fast 拦截 → 按实际装箱结果上调本值，npm 侧 Trusted Publisher 逐包配置
-          # 同步对齐（v0.1.2 首跑曾以立项估值 6 对实测 5 漂移拦截，保底机制为此引入）。
-          # 值源 = workflow 级 env（单一来源，web job 的 VV_GRAMMAR_PACK_COUNT 注入同读）。
-          echo "VV_NPM_PACKAGE_COUNT=${VV_NPM_PACKAGE_COUNT}" >> "$GITHUB_ENV"
+          ART="$GITHUB_WORKSPACE/artifacts/grammar-wasm"
+          {
+            echo "VV_NPM_PACKAGE_VERSION=${VERSION}"
+            echo "VV_GRAMMARS_OUT=${ART}"
+            echo "VV_QUERIES_DIR=${ART}/queries"
+            echo "VV_LICENSE_FILE=${ART}/GRAMMAR_LICENSES.md"
+            echo "VV_NPM_LICENSES_DIR=${ART}/grammar-licenses"
+            echo "VV_NPM_CORE_MANIFEST=${ART}/grammars-core-manifest.json"
+            echo "VV_GRAMMAR_SOURCES=${ART}/sources"
+            echo "VV_LANGUAGES_TOML=${ART}/languages.toml"
+            echo "VV_NPM_PACKAGE_COUNT=${VV_NPM_PACKAGE_COUNT}"
+          } >> "$GITHUB_ENV"
       # 打包顺序约束（pack-npm 双产物同落 dist-npm）：拆分先行、全量后置——packNpmSplit 的
-      # outDir fail-fast 会拒「根目录已含单包打包产物（package.json）」，反向顺序必失败
-      - name: 打包 npm 资产包（拆分子包 p1..pN 先行 + 全量包后置）
+      # outDir fail-fast 会拒「根目录已含单包打包产物（package.json）」，反向顺序必失败。
+      # core class 仅 class=core 语言（不含 gpl/exclude）；随包附 LICENSES 全文与索引。
+      - name: 打包 core npm 资产包（拆分子包 p1..pN 先行 + 全量包后置）
+        env:
+          VV_NPM_PACKAGE_CLASS: core
+          VV_NPM_PACKAGE_NAME: ${{ vars.NPM_SCOPE }}/vviewer-grammars-full
+          VV_NPM_OUT: ${{ github.workspace }}/dist-npm
         run: |
           VV_NPM_SPLIT=1 node tools/grammar-builder/pack-npm.mjs
           node tools/grammar-builder/pack-npm.mjs
+      # GPL 可选单包（class=gpl；同包 SOURCE/<lang>/ 源码整树 + SOURCE-MANIFEST.json 满足
+      # GPLv3 §6(d)；VV_NPM_SPLIT 对 gpl 拒绝；不参与默认 CDN 包数）
+      - name: 打包 GPL 可选单包（同包附 SOURCE/ 源码；不拆）
+        env:
+          VV_NPM_PACKAGE_CLASS: gpl
+          VV_NPM_PACKAGE_NAME: ${{ vars.NPM_SCOPE }}/vviewer-grammars-gpl
+          VV_NPM_OUT: ${{ github.workspace }}/dist-npm-gpl
+        run: node tools/grammar-builder/pack-npm.mjs
       - name: 包数一致性 fail-fast（workflow N 与实际装箱漂移 → 缺包/漏包发布，publish 前拦截）
         run: |
           ACTUAL=$(find dist-npm -maxdepth 1 -type d -name 'p*' | wc -l)
@@ -351,45 +596,43 @@ jobs:
             exit 1
           fi
           echo "子包数一致：p1..p${ACTUAL}"
-      # 内容去重门（spec C §3.1 落定——聚合 hash 单门）：聚合 hash =
-      # sha256(逐包 contentHash 按包名 p1..pN 序拼接换行) 前 16 hex，与全量包 contentHash
-      # 并列判据——任一子包内容变化即整包集重发（N 包同版本）。线上侧逐包 npm view 缺包时
-      # 以 'missing' 行参与聚合（首发必不等 → 发布）。SKIP_PUBLISH 三分支语义保留：
-      # ① 内容零变化复用线上 latest / ② 同版本已存在 tag 重跑幂等 / ③ 否则发布
-      - name: 内容去重门（聚合 hash 单门 + 全量包 contentHash 并列）
+      # 内容去重门（聚合 hash 单门 + 全量包 contentHash + GPL 包 contentHash 并列）：
+      # 三个口径全部未变化才复用线上 latest；GPL 包未发布/内容变化均触发整批新版本发布。
+      # 同版本已存在分支要求 core 全量 + GPL 包同版本均已存在（避免 tag 重跑漏发 GPL）。
+      - name: 内容去重门（core 聚合 + 全量 + GPL contentHash）
         id: gate
         env:
           NPM_SCOPE: ${{ vars.NPM_SCOPE }}
         run: |
           PKG="${NPM_SCOPE}/vviewer-grammars-full"
+          PKG_GPL="${NPM_SCOPE}/vviewer-grammars-gpl"
           N="$VV_NPM_PACKAGE_COUNT"
           agg_local=$(i=1; while [ $i -le $N ]; do node -p "require('./dist-npm/p${i}/package.json').contentHash"; i=$((i+1)); done | sha256sum | cut -c1-16)
           H_FULL_NEW=$(node -p "require('./dist-npm/package.json').contentHash")
+          H_GPL_NEW=$(node -p "require('./dist-npm-gpl/package.json').contentHash")
           agg_remote=$(i=1; while [ $i -le $N ]; do npm view "${PKG}-p${i}" contentHash 2>/dev/null || echo missing; i=$((i+1)); done | sha256sum | cut -c1-16)
           H_FULL_LATEST=$(npm view "$PKG" contentHash 2>/dev/null || true)
           VER_LATEST=$(npm view "$PKG" version 2>/dev/null || true)
-          if [ "$agg_local" = "$agg_remote" ] && [ -n "$H_FULL_LATEST" ] && [ "$H_FULL_NEW" = "$H_FULL_LATEST" ]; then
+          H_GPL_LATEST=$(npm view "$PKG_GPL" contentHash 2>/dev/null || true)
+          if [ "$agg_local" = "$agg_remote" ] && [ -n "$H_FULL_LATEST" ] && [ "$H_FULL_NEW" = "$H_FULL_LATEST" ] && [ -n "$H_GPL_LATEST" ] && [ "$H_GPL_NEW" = "$H_GPL_LATEST" ]; then
             echo "SKIP_PUBLISH=1" >> "$GITHUB_ENV"
             echo "version=${VER_LATEST}" >> "$GITHUB_OUTPUT"
-            echo "内容未变化（聚合 ${agg_local} + 全量 ${H_FULL_NEW}）：跳过发布，复用已发布版本 ${VER_LATEST}"
-          elif npm view "$PKG@$VV_NPM_PACKAGE_VERSION" version >/dev/null 2>&1; then
+            echo "内容未变化（聚合 ${agg_local} + 全量 ${H_FULL_NEW} + GPL ${H_GPL_NEW}）：跳过发布，复用已发布版本 ${VER_LATEST}"
+          elif npm view "$PKG@$VV_NPM_PACKAGE_VERSION" version >/dev/null 2>&1 \
+            && npm view "$PKG_GPL@$VV_NPM_PACKAGE_VERSION" version >/dev/null 2>&1; then
             echo "SKIP_PUBLISH=1" >> "$GITHUB_ENV"
             echo "version=${VV_NPM_PACKAGE_VERSION}" >> "$GITHUB_OUTPUT"
-            echo "同版本已存在：跳过发布（tag 重跑）"
+            echo "同版本已存在（core 全量 + GPL）：跳过发布（tag 重跑）"
           else
             echo "version=${VV_NPM_PACKAGE_VERSION}" >> "$GITHUB_OUTPUT"
-            echo "内容变化（聚合 ${agg_local} ≠ 线上 ${agg_remote:-无} 或全量变化）：发布 ${VV_NPM_PACKAGE_VERSION}"
+            echo "内容变化（聚合 ${agg_local} ≠ 线上 ${agg_remote:-无} 或全量/GPL 变化）：发布 ${VV_NPM_PACKAGE_VERSION}"
           fi
           echo "packages=$(node -p "JSON.stringify(Array.from({length: $N}, (_, i) => '${NPM_SCOPE}/vviewer-grammars-full-p' + (i + 1)))")" >> "$GITHUB_OUTPUT"
-      - name: npm publish（逐子包 + 全量包，OIDC trusted publishing，免长驻 token）
+      - name: npm publish（逐子包 + 全量包 + GPL 可选包；OIDC trusted publishing）
         if: env.SKIP_PUBLISH != '1'
-        # OIDC 发布要求 npm CLI ≥ 11.5.1（node 22 自带 10.x，须显式升级）；
-        # 凭据由 npm 以 id-token: write 的 OIDC 自动换取，不设 NODE_AUTH_TOKEN。
-        # --provenance：供应链签名，发布页展示 "Published with provenance"；
-        # npm 侧 Trusted Publisher（bhxch/vviewer/release.yml）须逐包勾选允许 npm publish
-        # ——2026-09-03 后新建配置默认仅允许 stage publish，漏勾发布即被拒。
-        # 单包 publish 失败时先查该包该版本是否已在线上（上一轮部分发布成功的 tag 重跑
-        # 幂等补发；不在则真失败）——防 N 包中途失败重跑被 EP409 卡死
+        # OIDC 发布要求 npm CLI ≥ 11.5.1（node 22 自带 10.x，须显式升级）；凭据由 OIDC
+        # 自动换取，不设 NODE_AUTH_TOKEN；--provenance 供应链签名。单包失败先查线上同版本
+        # （部分发布成功的 tag 重跑幂等补发），否则真失败。
         run: |
           npm install -g npm@^11.5.1
           npm --version
@@ -413,38 +656,25 @@ jobs:
             publish_or_skip "./dist-npm/p${i}" || exit 1
           done
           publish_or_skip "./dist-npm" || exit 1
+          publish_or_skip "./dist-npm-gpl" || exit 1
 
   publish-packages:
-    name: npm 源码包发布（清单动态）
+    name: npm 源码包发布（清单动态 + 许可全文随包）
     runs-on: ubuntu-latest
-    # 与 publish-npm 同形：scope variable 门控（未配置则源码包分发未启用、job 跳过）、
-    # OIDC trusted publishing（id-token: write 供 npm 换短时发布凭据与 --provenance
-    # 签名；无 NODE_AUTH_TOKEN、不配 registry-url）——npm 侧须逐包在包页配 Trusted
-    # Publisher（bhxch/vviewer/release.yml + 允许 npm publish，同 publish-npm 注记）。
-    # 与 grammar/publish-npm 无产物依赖（六包构建不消费 grammar-wasm），并行跑、不设
-    # needs；发布面不在 web/CDN 链路上（pages-deploy 的 CDN env 仅指 vviewer-grammars-full）
     if: vars.NPM_SCOPE != ''
     permissions:
       contents: read
       id-token: write
-    # 已发布 {pkg: version} JSON（tag 重跑 → 同版本），供
-    # 聚合 release job 消费（needs 收录本 job 后可读）
     outputs:
       published: ${{ steps.gate.outputs.published }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      # 不配 registry-url（同 publish-npm）：无 NODE_AUTH_TOKEN 时 .npmrc 空 authToken
-      # 会干扰 OIDC 换凭据
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # —— render-diagram（第二批）发布前置：svgbob wasm glue 不入库（spec §7），构建
-      # 期生成。rust 链照抄 ci.yml web job（wasm-bindgen CLI 缓存 + dtolnay 装 wasm32
-      # target + Swatinem cargo 缓存；wasm-opt 沿 setup-grammars 缓存的 binaryen，缺则
-      # 脚本自行降级）
       - uses: actions/cache@v6
         with:
           path: ~/.cache/svgbob/wasm-bindgen-cli
@@ -456,17 +686,18 @@ jobs:
         with:
           workspaces: packages/vviewer-render-diagram/tools/svgbob-wasm
       - run: pnpm gen:svgbob-wasm
-      # —— 打包：清单单一来源 = pack-packages.mjs 的 PACKAGES 常量（--list 输出，构建/
-      # 发布两循环共用，不在 YAML 重复维护）。逐包 tsc emit（tsconfig.build.json：include
-      # src 排除 *.test.ts、rootDir src；highlight 因 src/langdetect.ts 跨 rootDir 引
-      # ../assets/languages.json 而 rootDir=包根）→ pack-packages.mjs 复制非 emit 资产
-      # （highlight assets/ 整目录、markdown-engine 垫片 d.ts 并回注 /// reference 到
-      # dist/index.d.ts——tsc d.ts emit 会丢弃该指令、render-diagram svgbob gen 产物）、
-      # 相对 specifier 补显式扩展名（node 原生 ESM 可解析）并产出发布版 package.json
-      # （private:false、files 白名单按 dist 实际布局、contentHash=sha256 前 16 hex）
-      # spec F Errata ④：highlight 源码包复制 assets/ 整目录（含 queries/）——出库后
-      # clean checkout 无 queries/，pack 静默残缺且 contentHash 漂移无门可拦，逐包构建前
-      # 先 gen（无 wasm 依赖；网络面 1-2 次 API + raw 拉取，量级可承受）
+      # §5.5 C：打包前生成仓库根 LICENSES/（JS 运行时依赖闭包 + helix MPL 全文/README +
+      # 项目 LICENSE/THIRD_PARTY_NOTICES）；pack-packages.mjs 随每个源码包整树复制。
+      - name: 生成仓库根 LICENSES/（license-bundle：JS 闭包 + helix 许可）
+        run: |
+          set -euo pipefail
+          rm -rf LICENSES
+          EXTRAS="$RUNNER_TEMP/licenses-extras"
+          rm -rf "$EXTRAS"
+          mkdir -p "$EXTRAS/helix"
+          cp packages/vviewer-highlight/assets/MPL-2.0.txt packages/vviewer-highlight/assets/LICENSE-README.md "$EXTRAS/helix/"
+          cp LICENSE THIRD_PARTY_NOTICES.md "$EXTRAS/"
+          node tools/license-bundle/license-bundle.mjs --out LICENSES --extra "$EXTRAS"
       - name: gen-sources（highlight 包 queries/ 资产供链，spec F Errata ④）
         run: node tools/grammar-builder/gen-sources.mjs
       - name: 逐包构建（tsc emit dist）
@@ -474,26 +705,17 @@ jobs:
           for pkg in $(node tools/pack-packages.mjs --list); do
             pnpm exec tsc -p "packages/$pkg/tsconfig.build.json"
           done
-      - name: 打包发布面（非 emit 资产复制 + dist package.json）
+      - name: 打包发布面（非 emit 资产复制 + 通知/许可全文 + dist package.json）
         env:
           NPM_SCOPE: ${{ vars.NPM_SCOPE }}
         run: |
-          # 版本归一与 publish-npm 同法同值（tag v1.2.3 → npm 版本 1.2.3，无 v 前缀）
           export VV_NPM_PACKAGE_VERSION="${GITHUB_REF_NAME#v}"
           node tools/pack-packages.mjs
-      # 发布门（逐包两分支）：① 同版本已存在于线上 → 跳过（tag 重跑幂等）；② 否则发布
-      # ——含内容零变化的包。依赖钉版恒为发布版本（pack-packages.mjs mapDependencies
-      # workspace:*→VV_NPM_PACKAGE_VERSION），同 tag 版本必须全量在场，否则依赖图悬空：
-      # v0.1.3 实测 markdown 0.1.3 独发、5 个依赖 0.1.3 缺失 → ETARGET 装机失败
-      # （「内容零变化复用线上 latest」分支因此移除——源码包走 npm 安装非 CDN 直链，
-      # 同内容新版本无缓存面代价；grammar 包无相互依赖，publish-npm 三分支语义不变）。
-      # published JSON 聚合各包 resolved version（跳过者取线上同版本）
       - name: 发布门 + npm publish（逐包，OIDC trusted publishing）
         id: gate
         env:
           NPM_SCOPE: ${{ vars.NPM_SCOPE }}
         run: |
-          # OIDC 发布要求 npm CLI ≥ 11.5.1（node 22 自带 10.x，须显式升级；同 publish-npm）
           npm install -g npm@^11.5.1
           npm --version
           VERSION="${GITHUB_REF_NAME#v}"
@@ -505,8 +727,6 @@ jobs:
               VER="$VERSION"
               echo "$pkg: 同版本已存在：跳过发布（tag 重跑）"
             else
-              # --provenance：供应链签名，发布页展示 "Published with provenance"（同
-              # publish-npm；npm 侧 Trusted Publisher 须勾选允许 npm publish）
               npm publish "./$DIST" --access public --provenance
               VER="$VERSION"
               echo "$pkg: 发布 $VER"
@@ -518,46 +738,79 @@ jobs:
   release:
     name: 聚合发布 GitHub Release
     runs-on: ubuntu-latest
-    # publish-npm 入 needs：npm 包发布成功后才值得以 tag ref 重部署 pages（CDN 注入
-    # 指向该版本）；publish 失败时 pages 保持上一次部署（可重跑 publish 后重触发）。
-    # publish-packages 同入 needs：六源码包与 GitHub Release 同批出闸（发布失败同样
-    # 阻断聚合，语义与 publish-npm 一致）；其 outputs.published 为已发布 {pkg: version}
-    # JSON，本 job 及后续步骤可消费
-    needs: [grammar, web, server, desktop, publish-npm, publish-packages]
-    # 全工作流唯一写权限点：建 Release + 上传产物（job 级显式覆盖顶层 read 兜底）；
-    # actions: write 供 gh workflow run 以 tag ref 触发 pages 部署（CDN 注入生效）
+    # 全部产物 job 入 needs（vsix reusable + grammar-lib + grammar-assets 含在内）；
+    # publish-npm/publish-packages 失败或跳过同样阻断聚合（既有语义）
+    needs: [grammar, grammar-assets, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]
     permissions:
       contents: write
       actions: write
     steps:
-      # job 只下载 artifact，工作目录无 .git；gh release create --generate-notes
-      # 与 gh workflow run 的 repo 归属探测都经 git remote，缺 checkout 即 fatal
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
-      # grammar 包：全量 wasm + manifest（cli + cxx 通道全量自建，见 grammar.yml）
-      - run: tar --zstd -cf grammar-wasm.tar.zst -C artifacts/grammar-wasm .
-      # 先建 Release 附产物；重跑（release 已存在）时降级为 upload --clobber 覆盖。
-      # 桌面产物：desktop-* artifact 内已平铺（deb/AppImage/dmg×2/NSIS exe），逐文件并入
-      - run: |
-          tag="${GITHUB_REF_NAME}"
-          files=(
-            "artifacts/vviewer-linux-x86_64/vviewer-linux-x86_64"
-            "artifacts/web-dist/vviewer-web-dist.zip"
-            "grammar-wasm.tar.zst"
-          )
+      - name: 校验 Release 资产矩阵（plan-release-assets）
+        run: node tools/release-assets/plan-release-assets.mjs --version "${GITHUB_REF_NAME#v}"
+      - name: 组装 Release 资产（§5.2 矩阵 + offline server 包 + GPL 源码）
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          rm -rf release-assets offline-stage
+          mkdir -p release-assets
+          cp artifacts/vviewer-linux-x86_64/vviewer-linux-x86_64 release-assets/vviewer-linux-x86_64
+          cp artifacts/grammar-lib-linux-x86_64/libvviewer-grammars.so release-assets/libvviewer-grammars-linux-x86_64.so
+          cp artifacts/web-dist-online/vviewer-web-dist.zip release-assets/vviewer-web-dist.zip
+          cp artifacts/web-dist-offline/vviewer-web-dist-offline.zip release-assets/vviewer-web-dist-offline.zip
+          cp artifacts/vsix-online/vviewer-vscode.vsix "release-assets/vviewer-vscode-${VERSION}.vsix"
+          cp artifacts/vsix-offline/vviewer-vscode-offline.vsix "release-assets/vviewer-vscode-offline-${VERSION}.vsix"
+          cp artifacts/grammar-assets/grammar-wasm-core.tar.zst release-assets/grammar-wasm-core.tar.zst
+          cp "artifacts/grammar-assets/vviewer-grammars-gpl-${VERSION}.tar.zst" release-assets/
+          cp "artifacts/grammar-assets/vviewer-grammars-gpl-source-${VERSION}.tar.zst" release-assets/
+          # offline server 单一离线包：vviewer + 规范名库同目录 + web-dist/ + LICENSES/ + README
+          mkdir -p offline-stage/web-dist
+          cp artifacts/vviewer-linux-x86_64/vviewer-linux-x86_64 offline-stage/vviewer
+          chmod +x offline-stage/vviewer
+          cp artifacts/grammar-lib-linux-x86_64/libvviewer-grammars.so offline-stage/libvviewer-grammars.so
+          unzip -q artifacts/web-dist-offline/vviewer-web-dist-offline.zip -d offline-stage/web-dist
+          cp -r offline-stage/web-dist/licenses offline-stage/LICENSES
+          printf '%s\n' \
+            '# vviewer offline server' \
+            '' \
+            '- `vviewer`：server 主体（slim，无内置 grammar）' \
+            '- `libvviewer-grammars.so`：core grammar 动态库（与可执行同目录自动加载）' \
+            '- `web-dist/`：offline web 前端（内置 core grammar/queries/foreign 合并树/允许的引擎）' \
+            '- `LICENSES/`：第三方许可全文（JS 运行时、core grammar、helix MPL、foreign/engines）' \
+            > offline-stage/README.md
+          tar --zstd -cf release-assets/vviewer-offline-linux-x86_64.tar.zst -C offline-stage .
+          # 桌面安装包（online 原名 + offline `_offline_`；4 平台 × 2 变体共 10 个文件）
           shopt -s nullglob
-          for f in artifacts/desktop-*/*; do files+=("$f"); done
-          gh release create "$tag" --title "vviewer ${tag}" --generate-notes "${files[@]}" \
-            || gh release upload "$tag" "${files[@]}" --clobber
+          desktop_files=(artifacts/desktop-*/*)
+          if [ "${#desktop_files[@]}" -ne 10 ]; then
+            echo "::error::桌面安装包数量异常：期望 10（4 平台 online + offline），实际 ${#desktop_files[@]}"
+            printf '  %s\n' "${desktop_files[@]}"
+            exit 1
+          fi
+          for f in "${desktop_files[@]}"; do
+            cp "$f" release-assets/
+          done
+          ls -la release-assets
+      - name: 创建/重跑 Release 并上传资产（GPL 源码同 tag 同渠道；--clobber 幂等）
         env:
           GH_TOKEN: ${{ github.token }}
-      # 以 tag ref 重触发 Pages 部署：pages-deploy 自身只有 push main 触发（到不了
-      # 新发布的包）——grammar 资产内容变化后即时生效（CDN 版本由 pages 部署自解析
-      # npm latest，无需透传）；内容零变化时重部署为等价重建，无害。
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          NOTES="$(printf '%s\n' \
+            '## 发布资产说明' \
+            '- online 默认资产保持既有名；offline 变体资产以 `-offline` 命名（offline web dist / vsix / 桌面安装包 `_offline`）。' \
+            '- **GPL 可选 grammar 包与对应源码随本 Release 同附**：`vviewer-grammars-gpl-<ver>.tar.zst`（wasm+queries+LICENSES+SOURCE-MANIFEST）与 `vviewer-grammars-gpl-source-<ver>.tar.zst`（完整构建输入与 GPL 源码；GPLv3 §6(d) 同一分发渠道提供源码）。')"
+          gh release create "$tag" --title "vviewer ${tag}" --generate-notes --notes "$NOTES" release-assets/* \
+            || gh release upload "$tag" release-assets/* --clobber
       - name: 触发 Pages 部署（发布后即时生效）
         if: needs['publish-npm'].outputs.version != ''
-        run: gh workflow run pages-deploy.yml --ref "$GITHUB_REF_NAME"
         env:
           GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages-deploy.yml --ref "$GITHUB_REF_NAME"

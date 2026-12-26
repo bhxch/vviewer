@@ -145,10 +145,10 @@ jobs:
   vscode:
     name: vscode（扩展构建 + 打包门）
     runs-on: ubuntu-latest
-    # 扩展面此前**无 PR 门禁**：两道打包门（产物无未解析 import / .vsix <100MB）只在
-    # tag 触发的 publish-vscode.yml 跑 → 扩展构建/打包坏掉要到打 tag 才暴露（评审
-    # important ⑭）。本 job 把同一构建脚本（build.mjs 内含两道 fail-fast 门）在 PR
-    # 阶段跑一遍。
+    # 扩展面此前**无 PR 门禁**：打包门（产物无未解析 import / .vsix online 50MiB）只在
+    # tag 触发的发布链跑（Task 17 起为 release.yml → vscode-build.yml reusable workflow）
+    # → 扩展构建/打包坏掉要到打 tag 才暴露（评审 important ⑭）。本 job 把同一构建脚本
+    # （build.mjs 内含 fail-fast 门）在 PR 阶段跑一遍。
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -163,10 +163,10 @@ jobs:
       - uses: ./.github/actions/setup-grammars
         with:
           languages: lite
-      # 扩展构建（内含两道门禁：① esbuild 产物无未解析 import ② vsce 实包 .vsix
-      # <100MB；另有 dist/ 递归字节预检）。svgbob wasm 引擎产物由发布链生成
-      # （publish-vscode.yml 跑 gen:svgbob-wasm 取完整能力）——PR 门不强制 Rust
-      # 工具链（构建走条件桩按设计降级，采集面另有单测覆盖）。
+      # 扩展构建（内含门禁：① esbuild 产物无未解析 import ② vsce 实包 .vsix
+      # online 50MiB；另有 dist/ 递归字节与 licenses ≤10MiB 门）。svgbob wasm 引擎
+      # 产物由发布链生成（vscode-build.yml 跑 gen:svgbob-wasm 取完整能力）——PR 门
+      # 不强制 Rust 工具链（构建走条件桩按设计降级，采集面另有单测覆盖）。
       - run: pnpm build:vscode
 
   vscode-e2e:

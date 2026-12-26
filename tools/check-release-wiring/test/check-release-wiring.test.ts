@@ -7,11 +7,15 @@ import { describe, expect, it } from 'vitest';
 import {
   CHECKED_FILES,
   collectProblems,
+  collectOrchestrationProblems,
+  findJobBlock,
+  findJobNeeds,
   findPlaceholderVersions,
   hasEnvInjection,
   readNumericConst,
   readScopeFallback,
   readStringConst,
+  readWorkflowCallInputs,
   readWorkflowEnvValue,
   stripComments,
   checkRepo
@@ -116,5 +120,567 @@ describe('仓内实况（门禁自身被门禁）', () => {
     for (const rel of Object.values(CHECKED_FILES)) {
       expect(rel).toMatch(/^[./\w-]+\.(yml|ts)$/);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task 17：online/offline 发布编排静态接线（vsix reusable / Release 资产 / Pages）
+// ---------------------------------------------------------------------------
+
+const VSCODE_BUILD_FIXTURE = `
+on:
+  workflow_call:
+    inputs:
+      variant:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      cdn_bases:
+        required: false
+        default: ''
+        type: string
+      cdn_packages:
+        required: false
+        default: ''
+        type: string
+      cdn_version:
+        required: false
+        default: ''
+        type: string
+      publish_grammar_assets:
+        required: false
+        default: false
+        type: boolean
+jobs:
+  build:
+    steps:
+      - name: 归一
+        run: |
+          VARIANT="\${{ inputs.variant }}"
+          case "$VARIANT" in online|offline) ;; *) exit 1 ;; esac
+          echo "VV_VSCODE_VARIANT=$VARIANT" >> "$GITHUB_ENV"
+          echo "VV_VSCODE_VERSION=$V" >> "$GITHUB_ENV"
+      - name: 组装 online grammar CDN 多基（fail-fast：NPM_SCOPE 未配置时 publish-npm 跳过）
+        if: inputs.variant == 'online'
+        env:
+          CDN_BASES_INPUT: \${{ inputs.cdn_bases }}
+          CDN_PACKAGES: \${{ inputs.cdn_packages }}
+          CDN_VERSION: \${{ inputs.cdn_version }}
+        run: |
+          set -euo pipefail
+          if [ -n "\${CDN_BASES_INPUT}" ]; then
+            echo "VV_VSCODE_CDN_BASES=\${CDN_BASES_INPUT}" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          if [ -z "\${CDN_PACKAGES}" ] || [ -z "\${CDN_VERSION}" ]; then
+            echo "::error::online vsix 构建缺少 grammar CDN 版本/包列表（vars.NPM_SCOPE 未配置导致 publish-npm 跳过，或 publish-npm 未产出 outputs）——配置 NPM_SCOPE 后重试，或仅构建 offline 变体"
+            exit 1
+          fi
+          BASES=$(node -p "1" "$CDN_PACKAGES")
+          echo "VV_VSCODE_CDN_BASES=\${BASES}" >> "$GITHUB_ENV"
+      - name: online gen-sources
+        if: inputs.variant == 'online'
+        run: node tools/grammar-builder/gen-sources.mjs
+      - name: online runtime wasm
+        if: inputs.variant == 'online'
+        run: node --input-type=module -e "import { ensureRuntimeWasm } from './tools/grammar-builder/build.mjs'; ensureRuntimeWasm();"
+      - uses: ./.github/actions/setup-grammars
+        if: inputs.variant == 'offline'
+        with:
+          languages: all
+      - name: offline gen-licenses
+        if: inputs.variant == 'offline'
+        run: node tools/grammar-builder/gen-licenses.mjs
+      - name: offline 离线资产
+        if: inputs.variant == 'offline'
+        run: |
+          node tools/offline-assets/fetch-foreign-assets.mjs --out tools/offline-assets/out
+          node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
+      - name: 构建
+        run: pnpm --filter @bhxch/vviewer-vscode build
+      - run: node apps/vscode/scripts/check-size.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vsix-\${{ inputs.variant }}
+          path: artifact-out/*
+`;
+
+const PAGES_FIXTURE = `
+env:
+  VV_NPM_PACKAGE_COUNT: '6'
+jobs:
+  deploy:
+    steps:
+      - name: gen-sources
+        run: node tools/grammar-builder/gen-sources.mjs
+      - name: 注入 unpkg/cn 档展开参数（子包数 + scope）
+        env:
+          NPM_SCOPE: \${{ vars.NPM_SCOPE || '@bhxch' }}
+        run: |
+          echo "VV_NPM_SCOPE=\${NPM_SCOPE}" >> "$GITHUB_ENV"
+          echo "VV_GRAMMAR_PACK_COUNT=\${VV_NPM_PACKAGE_COUNT}" >> "$GITHUB_ENV"
+      - name: 构建前端（online 变体 + 子路径 base）
+        run: pnpm --filter web build:online
+      - name: 断言 licenses/
+        run: test -s apps/web/build/licenses/LICENSE
+`;
+
+const GRAMMAR_FIXTURE = `
+jobs:
+  self-build:
+    steps:
+      - run: node tools/grammar-builder/gen-licenses.mjs
+      - run: |
+          cp -r server/grammar-licenses artifacts/grammar-wasm/grammar-licenses
+          cp server/grammars-core-manifest.json artifacts/grammar-wasm/
+          cp tools/grammar-builder/languages.toml artifacts/grammar-wasm/
+          mkdir -p artifacts/grammar-wasm/sources
+`;
+
+const RELEASE_FIXTURE = `
+env:
+  VV_NPM_PACKAGE_COUNT: '6'
+jobs:
+  vscode:
+    needs: [publish-npm]
+    if: \${{ !cancelled() }}
+    strategy:
+      matrix:
+        variant: [online, offline]
+    uses: ./.github/workflows/vscode-build.yml
+    with:
+      variant: \${{ matrix.variant }}
+      version: \${{ github.ref_name }}
+      cdn_bases: ''
+      cdn_packages: \${{ matrix.variant == 'online' && needs['publish-npm'].outputs.packages || '' }}
+      cdn_version: \${{ matrix.variant == 'online' && needs['publish-npm'].outputs.version || '' }}
+      publish_grammar_assets: true
+  publish-openvsx:
+    needs: [vscode]
+    if: \${{ vars.PUBLISH_GATE == 'on' }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: vsix-online
+      - name: 上传 Open VSX
+        env:
+          OVSX_PAT: \${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "\${OVSX_PAT}" ]; then echo skip; exit 0; fi
+          ovsx publish
+  publish-marketplace:
+    needs: [vscode]
+    if: \${{ vars.PUBLISH_GATE == 'on' }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: vsix-online
+      - name: 上传 MS Marketplace
+        env:
+          VSCE_PAT: \${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "\${VSCE_PAT}" ]; then echo skip; exit 0; fi
+          vsce publish
+  web:
+    needs: [publish-npm]
+    if: \${{ !cancelled() }}
+    strategy:
+      matrix:
+        variant: [online, offline]
+    steps:
+      - name: 注入 unpkg/cn 档展开参数（子包数 + scope）
+        env:
+          NPM_SCOPE: \${{ vars.NPM_SCOPE || '@bhxch' }}
+        run: |
+          echo "VV_NPM_SCOPE=\${NPM_SCOPE}" >> "$GITHUB_ENV"
+          echo "VV_GRAMMAR_PACK_COUNT=\${VV_NPM_PACKAGE_COUNT}" >> "$GITHUB_ENV"
+      - run: pnpm --filter web build:online
+      - run: pnpm --filter web build:offline
+      - run: node tools/offline-assets/fetch-foreign-assets.mjs --out tools/offline-assets/out
+      - run: node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
+      - run: node tools/web-release-gate.mjs --variant online --dir apps/web/build --zip vviewer-web-dist.zip
+      - run: node tools/web-release-gate.mjs --variant offline --dir apps/web/build --zip vviewer-web-dist-offline.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-dist-\${{ matrix.variant }}
+          path: vviewer-web-dist.zip vviewer-web-dist-offline.zip
+  server:
+    steps:
+      - run: node tools/grammar-builder/gen-sources.mjs
+      - run: cargo build --release --manifest-path server/Cargo.toml
+      - run: cp server/target/release/vviewer vviewer-linux-x86_64
+  grammar-lib:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64, lib: libvviewer-grammars.so, built: libvviewer_grammars.so, rustflags: '' }
+          - { os: macos-15, triple: aarch64-apple-darwin, artifact: macos-aarch64, lib: libvviewer-grammars.dylib, built: libvviewer_grammars.dylib, rustflags: '-C link-arg=-Wl,-ld_classic' }
+          - { os: macos-15-intel, triple: x86_64-apple-darwin, artifact: macos-x86_64, lib: libvviewer-grammars.dylib, built: libvviewer_grammars.dylib, rustflags: '' }
+          - { os: windows-latest, triple: x86_64-pc-windows-msvc, artifact: windows-x64, lib: vviewer-grammars.dll, built: vviewer_grammars.dll, rustflags: '' }
+    steps:
+      - uses: ./.github/actions/setup-grammars
+        with:
+          languages: all
+          fetch-only: 'true'
+      - run: node tools/grammar-builder/gen-licenses.mjs
+      - run: cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib --target \${{ matrix.triple }}
+      - run: cp server/target/\${{ matrix.triple }}/release/\${{ matrix.built }} dist-grammar-lib/\${{ matrix.lib }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: grammar-lib-\${{ matrix.artifact }}
+  grammar-assets:
+    needs: [grammar]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: grammar-wasm
+          path: artifacts/grammar-wasm
+      - run: VV_NPM_PACKAGE_CLASS=core node tools/grammar-builder/pack-npm.mjs
+      - run: tar --zstd -cf grammar-wasm-core.tar.zst -C stage-core .
+      - run: VV_NPM_PACKAGE_CLASS=gpl node tools/grammar-builder/pack-npm.mjs
+      - run: |
+          cp -r dist-gpl/SOURCE stage-gpl-source/SOURCE
+          cp -r dist-gpl/queries stage-gpl-source/SOURCE/queries
+          cp tools/grammar-builder/build.mjs tools/grammar-builder/shim/cxx-runtime-shim.cc stage-gpl-source/SOURCE/tools/grammar-builder/
+          cp packages/vviewer-highlight/assets/MPL-2.0.txt stage-gpl-source/SOURCE/MPL-2.0.txt
+          cp dist-gpl/SOURCE-MANIFEST.json stage-gpl-source/
+          tar --zstd -cf "vviewer-grammars-gpl-source-1.2.3.tar.zst" -C stage-gpl-source .
+  desktop:
+    needs: [web, grammar-lib]
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64, variant: online, rustflags: '' }
+          - { os: ubuntu-22.04, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64, variant: offline, rustflags: '' }
+          - { os: macos-15, triple: aarch64-apple-darwin, artifact: macos-aarch64, variant: online, rustflags: '-C link-arg=-Wl,-ld_classic' }
+          - { os: macos-15, triple: aarch64-apple-darwin, artifact: macos-aarch64, variant: offline, rustflags: '-C link-arg=-Wl,-ld_classic' }
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist-\${{ matrix.variant }}
+      - uses: actions/download-artifact@v8
+        if: matrix.variant == 'offline'
+        with:
+          name: grammar-lib-\${{ matrix.artifact }}
+      - run: VV_DESKTOP_VARIANT=\${{ matrix.variant }} node apps/desktop/scripts/package-variant.mjs stage --grammar-lib grammar-lib/lib
+      - run: VV_DESKTOP_VARIANT=\${{ matrix.variant }} node apps/desktop/scripts/package-variant.mjs collect
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-\${{ matrix.artifact }}-\${{ matrix.variant }}
+  publish-npm:
+    needs: [grammar]
+    steps:
+      - name: 打包 core
+        env:
+          VV_NPM_PACKAGE_CLASS: core
+          VV_NPM_PACKAGE_NAME: \${{ vars.NPM_SCOPE }}/vviewer-grammars-full
+          VV_NPM_LICENSES_DIR: x
+          VV_GRAMMAR_SOURCES: y
+          VV_LANGUAGES_TOML: z
+        run: VV_NPM_SPLIT=1 node tools/grammar-builder/pack-npm.mjs
+      - name: 打包 gpl
+        env:
+          VV_NPM_PACKAGE_CLASS: gpl
+          VV_NPM_PACKAGE_NAME: \${{ vars.NPM_SCOPE }}/vviewer-grammars-gpl
+        run: node tools/grammar-builder/pack-npm.mjs
+      - run: |
+          cp dist-npm-gpl/package.json /tmp/x
+  publish-packages:
+    needs: []
+    steps:
+      - run: node tools/license-bundle/license-bundle.mjs --out LICENSES
+  release:
+    needs: [grammar, grammar-assets, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]
+    steps:
+      - run: node tools/release-assets/plan-release-assets.mjs --version "\${GITHUB_REF_NAME#v}"
+      - run: |
+          files=(
+            artifacts/vviewer-linux-x86_64/vviewer-linux-x86_64
+            artifacts/grammar-lib-linux-x86_64/libvviewer-grammars.so
+            artifacts/web-dist-online/vviewer-web-dist.zip
+            artifacts/web-dist-offline/vviewer-web-dist-offline.zip
+            artifacts/vsix-online/vviewer-vscode.vsix
+            artifacts/vsix-offline/vviewer-vscode-offline.vsix
+            artifacts/grammar-assets/grammar-wasm-core.tar.zst
+          )
+          cp artifacts/vviewer-linux-x86_64/vviewer-linux-x86_64 release-assets/vviewer-linux-x86_64
+          cp artifacts/grammar-lib-linux-x86_64/libvviewer-grammars.so release-assets/libvviewer-grammars-linux-x86_64.so
+          cp artifacts/web-dist-online/vviewer-web-dist.zip release-assets/vviewer-web-dist.zip
+          cp artifacts/web-dist-offline/vviewer-web-dist-offline.zip release-assets/vviewer-web-dist-offline.zip
+          cp artifacts/vsix-online/vviewer-vscode.vsix release-assets/vviewer-vscode-\${VERSION}.vsix
+          cp artifacts/vsix-offline/vviewer-vscode-offline.vsix release-assets/vviewer-vscode-offline-\${VERSION}.vsix
+          cp artifacts/grammar-assets/grammar-wasm-core.tar.zst release-assets/grammar-wasm-core.tar.zst
+          cp artifacts/grammar-assets/vviewer-grammars-gpl-\${VERSION}.tar.zst release-assets/
+          cp artifacts/grammar-assets/vviewer-grammars-gpl-source-\${VERSION}.tar.zst release-assets/
+          mkdir -p offline-stage/web-dist
+          cp -r offline-stage/web-dist/licenses offline-stage/LICENSES
+          echo '# offline' > offline-stage/README.md
+          pop=offline-stage
+          tar --zstd -cf release-assets/vviewer-offline-linux-x86_64.tar.zst -C "$pop" .
+          for f in artifacts/desktop-*/*; do cp "$f" release-assets/; done
+          gh release create "$tag" --generate-notes --notes "GPL 源码：vviewer-grammars-gpl-source-<ver>.tar.zst" release-assets/* \
+            || gh release upload "$tag" release-assets/* --clobber
+          gh workflow run pages-deploy.yml --ref "$GITHUB_REF_NAME"
+`;
+
+function makeFixtureFiles() {
+  return {
+    release: RELEASE_FIXTURE,
+    pages: PAGES_FIXTURE,
+    vscodeBuild: VSCODE_BUILD_FIXTURE,
+    grammar: GRAMMAR_FIXTURE,
+    markdownDefault:
+      "export const GRAMMAR_PACK_SCOPE = '@bhxch';\nexport const GRAMMAR_PACK_COUNT = 6;\n",
+    webProfiles: "export const GRAMMAR_PACK_SCOPE = '@bhxch';\n"
+  };
+}
+
+describe('workflow 解析纯函数（Task 17）', () => {
+  it('readWorkflowCallInputs：读取 workflow_call.inputs 键集', () => {
+    expect(readWorkflowCallInputs(VSCODE_BUILD_FIXTURE)).toEqual(
+      expect.arrayContaining([
+        'variant',
+        'version',
+        'cdn_bases',
+        'cdn_packages',
+        'cdn_version',
+        'publish_grammar_assets'
+      ])
+    );
+    expect(readWorkflowCallInputs('on:\n  push:\n    tags: [v*]\n')).toEqual([]);
+  });
+
+  it('findJobBlock / findJobNeeds：按 2 空格 job 边界取块与 needs', () => {
+    const block = findJobBlock(RELEASE_FIXTURE, 'vscode');
+    expect(block).not.toBeNull();
+    expect(block).toContain('./.github/workflows/vscode-build.yml');
+    expect(findJobBlock(RELEASE_FIXTURE, 'no-such-job')).toBeNull();
+    expect(findJobNeeds(RELEASE_FIXTURE, 'release')).toEqual(
+      expect.arrayContaining(['grammar', 'vscode', 'grammar-lib', 'desktop'])
+    );
+    expect(findJobNeeds(RELEASE_FIXTURE, 'vscode')).toEqual(['publish-npm']);
+  });
+});
+
+describe('online/offline 发布编排静态接线（Task 17）', () => {
+  it('合规 fixture 无问题', () => {
+    expect(collectOrchestrationProblems(makeFixtureFiles())).toEqual([]);
+  });
+
+  it('vscode-build.yml：缺 workflow_call 输入 / 体积门 / offline 资产 / online fail-fast 各被捕获', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (patch: Partial<typeof base>, needle: RegExp | string) => {
+      const problems = collectOrchestrationProblems({ ...base, ...patch });
+      expect(problems.length).toBeGreaterThan(0);
+      const joined = problems.join('\n');
+      if (typeof needle === 'string') expect(joined).toContain(needle);
+      else expect(joined).toMatch(needle);
+    };
+    expectProblem({ vscodeBuild: base.vscodeBuild.replace('cdn_bases:', 'cdn_other:') }, /inputs\.cdn_bases/);
+    expectProblem(
+      { vscodeBuild: base.vscodeBuild.replace('publish_grammar_assets:', 'other_input:') },
+      /publish_grammar_assets/
+    );
+    expectProblem(
+      { vscodeBuild: base.vscodeBuild.replace('node apps/vscode/scripts/check-size.mjs', 'true') },
+      /check-size/
+    );
+    expectProblem(
+      { vscodeBuild: base.vscodeBuild.replace('languages: all', 'languages: lite') },
+      /languages: all/
+    );
+    expectProblem(
+      { vscodeBuild: base.vscodeBuild.replace(/fetch-cdn-engines\.mjs/g, 'other.mjs') },
+      /fetch-cdn-engines/
+    );
+    expectProblem(
+      { vscodeBuild: base.vscodeBuild.replace(/VV_VSCODE_CDN_BASES/g, 'OTHER') },
+      /VV_VSCODE_CDN_BASES/
+    );
+    // NPM_SCOPE fail-fast 规则：错误文案须点明 NPM_SCOPE 且 exit 1
+    expectProblem(
+      { vscodeBuild: base.vscodeBuild.replace(/vars\.NPM_SCOPE[^）)]*/g, 'scope') },
+      /NPM_SCOPE/
+    );
+    expectProblem(
+      { vscodeBuild: base.vscodeBuild.replace(/exit 1/g, 'exit 0') },
+      /fail-fast|exit 1|NPM_SCOPE/
+    );
+  });
+
+  it('release.yml：vscode job 必须调用 reusable、needs publish-npm 并传 outputs', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp) => {
+      expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
+    };
+    expectProblem(
+      RELEASE_FIXTURE.replace('./.github/workflows/vscode-build.yml', './.github/workflows/other.yml'),
+      /vscode-build\.yml/
+    );
+    expectProblem(RELEASE_FIXTURE.replace('needs: [publish-npm]', 'needs: []'), /publish-npm/);
+    expectProblem(
+      RELEASE_FIXTURE.replace(/cdn_packages: \$\{\{[^\n]+\}\}/, 'cdn_packages: x'),
+      /cdn_packages/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/cdn_version: \$\{\{[^\n]+\}\}/, 'cdn_version: x'),
+      /cdn_version/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/publish_grammar_assets: true/g, 'publish_grammar_assets: false'),
+      /publish_grammar_assets/
+    );
+  });
+
+  it('release.yml：商店上传 job 移入 release.yml 且只消费 vsix-online + 闸门/PAT 守卫', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp | string) => {
+      const joined = collectOrchestrationProblems({ ...base, release }).join('\n');
+      if (typeof needle === 'string') expect(joined).toContain(needle);
+      else expect(joined).toMatch(needle);
+    };
+    expectProblem(RELEASE_FIXTURE.replace(/ {2}publish-openvsx:[\s\S]*?\n {2}publish-marketplace:/, '  publish-marketplace:'), /publish-openvsx/);
+    expectProblem(
+      RELEASE_FIXTURE.replace(/name: vsix-online/g, 'name: vscode-extension'),
+      /vsix-online/
+    );
+    expectProblem(RELEASE_FIXTURE.replace("if: ${{ vars.PUBLISH_GATE == 'on' }}", "if: true"), /PUBLISH_GATE/);
+    expectProblem(
+      RELEASE_FIXTURE.replace('if [ -z "${OVSX_PAT}" ]; then echo skip; exit 0; fi', 'true'),
+      /OVSX_PAT/
+    );
+  });
+
+  it('release.yml：web 双变体 / server slim / grammar-lib / desktop / npm 许可接线', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp | string) => {
+      const joined = collectOrchestrationProblems({ ...base, release }).join('\n');
+      if (typeof needle === 'string') expect(joined).toContain(needle);
+      else expect(joined).toMatch(needle);
+    };
+    expectProblem(RELEASE_FIXTURE.replace('build:offline', 'build:other'), /build:offline/);
+    expectProblem(RELEASE_FIXTURE.replace(/fetch-foreign-assets\.mjs/g, 'x.mjs'), /fetch-foreign-assets/);
+    expectProblem(
+      RELEASE_FIXTURE.replace(/--variant offline --dir apps\/web\/build --zip vviewer-web-dist-offline\.zip/g, ''),
+      /web-release-gate|zip/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        '      - run: node tools/grammar-builder/gen-sources.mjs\n      - run: cargo build --release',
+        '      - uses: ./.github/actions/setup-grammars\n      - run: cargo build --release'
+      ),
+      /server.*setup-grammars|slim/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('languages: all\n          fetch-only:', 'languages: lite\n          fetch-only:'),
+      /languages: all/
+    );
+    expectProblem(RELEASE_FIXTURE.replace(/-p vviewer-grammar-lib/g, '-p other'), /vviewer-grammar-lib/);
+    expectProblem(RELEASE_FIXTURE.replace(/wd_classic|ld_classic/g, 'other'), /ld_classic|rustflags/);
+    expectProblem(
+      RELEASE_FIXTURE.replace(/VV_DESKTOP_VARIANT=/g, 'OTHER='),
+      /VV_DESKTOP_VARIANT|package-variant/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/VV_NPM_PACKAGE_CLASS: gpl/g, 'VV_NPM_PACKAGE_CLASS: core'),
+      /gpl/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/VV_NPM_PACKAGE_CLASS: core/g, 'VV_NPM_PACKAGE_CLASS: gpl'),
+      /core/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('VV_GRAMMAR_SOURCES: y', 'REMOVED: y'),
+      /VV_GRAMMAR_SOURCES/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('node tools/license-bundle/license-bundle.mjs --out LICENSES', 'true'),
+      /license-bundle/
+    );
+  });
+
+  it('release.yml：release 聚合 job 资产清单完整、无旧 grammar-wasm.tar.zst、notes 提 GPL 源码', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp | string) => {
+      const joined = collectOrchestrationProblems({ ...base, release }).join('\n');
+      if (typeof needle === 'string') expect(joined).toContain(needle);
+      else expect(joined).toMatch(needle);
+    };
+    expectProblem(
+      RELEASE_FIXTURE.replace(/needs: \[grammar, grammar-assets, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages\]/, 'needs: [grammar, web]'),
+      /needs/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/vviewer-offline-linux-x86_64\.tar\.zst/g, 'x'),
+      /vviewer-offline-linux-x86_64\.tar\.zst/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/libvviewer-grammars-linux-x86_64\.so/g, 'x'),
+      /libvviewer-grammars-linux-x86_64\.so/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/vviewer-web-dist-offline\.zip/g, 'x'),
+      /vviewer-web-dist-offline\.zip/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/vviewer-vscode-offline-\$\{VERSION\}\.vsix/g, 'x'),
+      /vviewer-vscode-offline/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/grammar-wasm-core\.tar\.zst/g, 'x'),
+      /grammar-wasm-core\.tar\.zst/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/vviewer-grammars-gpl-source-/g, 'x'),
+      /vviewer-grammars-gpl-source/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(' --notes "GPL 源码：vviewer-grammars-gpl-source-<ver>.tar.zst"', ''),
+      /源码|GPL/
+    );
+    // 旧名 grammar-wasm.tar.zst 禁止再产出（核心快照为 -core）
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        'cp artifacts/grammar-assets/grammar-wasm-core.tar.zst release-assets/grammar-wasm-core.tar.zst',
+        'cp artifacts/grammar-wasm/grammar-wasm.tar.zst release-assets/grammar-wasm.tar.zst'
+      ),
+      /grammar-wasm\.tar\.zst/
+    );
+    expectProblem(RELEASE_FIXTURE.replace('--clobber', ''), /clobber/);
+    expectProblem(RELEASE_FIXTURE.replace('gh workflow run pages-deploy.yml', 'true'), /pages-deploy/);
+    expectProblem(RELEASE_FIXTURE.replace('offline-stage/LICENSES', 'offline-stage/x'), /LICENSES/);
+    expectProblem(RELEASE_FIXTURE.replace(/cxx-runtime-shim\.cc/g, 'x.cc'), /cxx-runtime-shim/);
+  });
+
+  it('pages-deploy.yml：online 变体 + gen-sources + licenses 断言，不再 setup-grammars lite', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (pages: string, needle: RegExp) => {
+      expect(collectOrchestrationProblems({ ...base, pages }).join('\n')).toMatch(needle);
+    };
+    expectProblem(PAGES_FIXTURE.replace('pnpm --filter web build:online', 'pnpm --filter web build'), /build:online/);
+    expectProblem(
+      PAGES_FIXTURE.replace(
+        '      - name: gen-sources\n        run: node tools/grammar-builder/gen-sources.mjs',
+        '      - uses: ./.github/actions/setup-grammars\n        with: { languages: lite }'
+      ),
+      /gen-sources|setup-grammars/
+    );
+    expectProblem(PAGES_FIXTURE.replace('test -s apps/web/build/licenses/LICENSE', 'true'), /licenses/);
+  });
+
+  it('grammar.yml：artifact 携带许可索引 / core manifest / languages.toml / GPL 源码', () => {
+    const base = makeFixtureFiles();
+    const problems = collectOrchestrationProblems({
+      ...base,
+      grammar: GRAMMAR_FIXTURE.replace(/grammar-licenses/g, 'x')
+    }).join('\n');
+    expect(problems).toMatch(/grammar-licenses/);
+    const problems2 = collectOrchestrationProblems({
+      ...base,
+      grammar: GRAMMAR_FIXTURE.replace(/languages\.toml/g, 'x')
+    }).join('\n');
+    expect(problems2).toMatch(/languages\.toml/);
   });
 });

@@ -29,6 +29,8 @@ export const REPO_ROOT = path.resolve(HERE, '..', '..');
 export const CHECKED_FILES = {
   release: '.github/workflows/release.yml',
   pages: '.github/workflows/pages-deploy.yml',
+  vscodeBuild: '.github/workflows/vscode-build.yml',
+  grammar: '.github/workflows/grammar.yml',
   markdownDefault: 'packages/vviewer-markdown/src/highlightDefault.ts',
   webProfiles: 'apps/web/src/lib/cdnProfiles.ts'
 };
@@ -119,9 +121,500 @@ export function findPlaceholderVersions(text) {
   return hits;
 }
 
+// ---------------------------------------------------------------------------
+// Task 17：online/offline 发布编排静态接线（vsix reusable / Release 资产 / Pages）
+// ---------------------------------------------------------------------------
+
+/**
+ * 取 jobs.<job> 的块文本（2 空格 job 边界；不含注释/空行截断）。
+ * @param {string} text workflow 文本
+ * @param {string} job job 名
+ * @returns {string | null} 块文本（未命中 null）
+ */
+export function findJobBlock(text, job) {
+  const lines = text.split('\n');
+  const escaped = job.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const startRe = new RegExp(`^  ${escaped}:\\s*$`);
+  let start = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (startRe.test(lines[i])) {
+      start = i;
+      break;
+    }
+  }
+  if (start < 0) return null;
+  const block = [lines[start]];
+  for (let j = start + 1; j < lines.length; j += 1) {
+    const line = lines[j];
+    if (/^ {2}[A-Za-z0-9_-]+:\s*$/.test(line) || /^[^ \t#]/.test(line)) break;
+    block.push(line);
+  }
+  return block.join('\n');
+}
+
+/**
+ * 读 job 的 `needs:`（inline 数组或单值；本仓 workflow 均用 inline 形态）。
+ * @param {string} text workflow 文本
+ * @param {string} job job 名
+ * @returns {string[] | null} needs 列表（无 job/无 needs → null）
+ */
+export function findJobNeeds(text, job) {
+  const block = findJobBlock(text, job);
+  if (block === null) return null;
+  const m = /^\s{4}needs:\s*(.+)$/m.exec(block);
+  if (!m) return null;
+  const raw = m[1].trim();
+  if (raw.startsWith('[')) {
+    return raw
+      .replace(/^\[|\]$/g, '')
+      .split(',')
+      .map((s) => s.trim().replace(/^['"]|['"]$/g, ''))
+      .filter(Boolean);
+  }
+  return [raw.replace(/^['"]|['"]$/g, '')];
+}
+
+/**
+ * 读 `on.workflow_call.inputs` 的键集。
+ * @param {string} text workflow 文本
+ * @returns {string[]} input 名列表
+ */
+export function readWorkflowCallInputs(text) {
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = /^(\s*)workflow_call:\s*$/.exec(lines[i]);
+    if (!m) continue;
+    const base = m[1].length;
+    let inputsIndent = -1;
+    const out = [];
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const line = lines[j];
+      if (line.trim() === '' || line.trim().startsWith('#')) continue;
+      const ind = line.length - line.trimStart().length;
+      if (ind <= base) break;
+      if (inputsIndent < 0) {
+        if (/^\s*inputs:\s*$/.test(line) && ind === base + 2) inputsIndent = ind + 2;
+        continue;
+      }
+      if (ind < inputsIndent) break;
+      if (ind === inputsIndent) {
+        const km = /^\s*([A-Za-z0-9_]+):/.exec(line);
+        if (km) out.push(km[1]);
+      }
+    }
+    return out;
+  }
+  return [];
+}
+
+/** vscode-build.yml 的静态接线检查（纯函数） */
+export function collectVscodeBuildProblems(text) {
+  const problems = [];
+  if (text === undefined || text === null) return ['缺 vscode-build.yml（vsix reusable workflow）'];
+  if (!/^\s*workflow_call:\s*$/m.test(text)) {
+    problems.push('vscode-build.yml 缺 workflow_call 触发器（reusable workflow）');
+  }
+  const inputs = readWorkflowCallInputs(text);
+  for (const name of [
+    'variant',
+    'version',
+    'cdn_bases',
+    'cdn_packages',
+    'cdn_version',
+    'publish_grammar_assets'
+  ]) {
+    if (!inputs.includes(name)) problems.push(`vscode-build.yml 缺 inputs.${name}`);
+  }
+  for (const envKey of ['VV_VSCODE_VARIANT', 'VV_VSCODE_VERSION', 'VV_VSCODE_CDN_BASES']) {
+    if (!text.includes(envKey)) problems.push(`vscode-build.yml 未注入 ${envKey}`);
+  }
+  if (!text.includes('pnpm --filter @bhxch/vviewer-vscode build')) {
+    problems.push('vscode-build.yml 未复用既有扩展构建命令（pnpm --filter @bhxch/vviewer-vscode build）');
+  }
+  if (!text.includes('apps/vscode/scripts/check-size.mjs')) {
+    problems.push('vscode-build.yml 缺 check-size.mjs 体积门复检（online 50MiB / offline 500MiB）');
+  }
+  if (!/name:\s*vsix-\$\{\{\s*inputs\.variant\s*\}\}/.test(text)) {
+    problems.push('vscode-build.yml 未上传 artifact vsix-${{ inputs.variant }}');
+  }
+  if (!/licenses/.test(text)) {
+    problems.push('vscode-build.yml artifact 未含 licenses/（许可履约审计）');
+  }
+  if (!/gen-sources\.mjs|gen:sources/.test(text)) {
+    problems.push('vscode-build.yml online 准备缺 gen-sources（不编译 lite wasm）');
+  }
+  if (!text.includes('languages: all')) {
+    problems.push('vscode-build.yml offline 须 setup-grammars languages: all（全 core grammar）');
+  }
+  if (!text.includes('fetch-foreign-assets.mjs')) {
+    problems.push('vscode-build.yml offline 缺 fetch-foreign-assets.mjs（Task 14 工具）');
+  }
+  if (!text.includes('fetch-cdn-engines.mjs')) {
+    problems.push('vscode-build.yml offline 缺 fetch-cdn-engines.mjs（Task 14 工具）');
+  }
+  // online grammar CDN 组装 fail-fast 守卫（NPM_SCOPE 未配置 → publish-npm 跳过 → 必须显式失败）
+  if (!text.includes("inputs.variant == 'online'")) {
+    problems.push('vscode-build.yml online 专属步骤缺 if: inputs.variant == \'online\' 条件');
+  }
+  if (!text.includes('CDN_PACKAGES') || !text.includes('CDN_VERSION')) {
+    problems.push('vscode-build.yml online 缺 CDN_PACKAGES/CDN_VERSION 输入校验');
+  }
+  if (!/if \[ -z "\$\{CDN_PACKAGES\}" \][\s\S]{0,600}?exit\s+1/.test(text)) {
+    problems.push(
+      'vscode-build.yml online fail-fast 守卫缺失（NPM_SCOPE 未配置导致 publish-npm 跳过时须 exit 1 并报明原因）'
+    );
+  }
+  if (!text.includes('vars.NPM_SCOPE')) {
+    problems.push('vscode-build.yml online fail-fast 文案须点明 vars.NPM_SCOPE 未配置原因');
+  }
+  return problems;
+}
+
+/** pages-deploy.yml 的静态接线检查（纯函数） */
+export function collectPagesProblems(text) {
+  const problems = [];
+  if (text === undefined || text === null) return ['缺 pages-deploy.yml'];
+  if (!text.includes('build:online')) {
+    problems.push('pages-deploy.yml 须构建 online 变体（pnpm --filter web build:online）');
+  }
+  if (!/gen-sources\.mjs|gen:sources/.test(text)) {
+    problems.push('pages-deploy.yml 缺 gen-sources 步骤（languages/themes/扩展名生成物）');
+  }
+  if (/uses:\s*\.\/\.github\/actions\/setup-grammars/.test(text) || /languages:\s*lite/.test(text)) {
+    problems.push('pages-deploy.yml 不再调用 setup-grammars lite wasm（保留 gen-sources 步骤）');
+  }
+  if (!text.includes('build/licenses/')) {
+    problems.push('pages-deploy.yml 缺构建产物 licenses/ 在位断言（/licenses/ 可访问）');
+  }
+  return problems;
+}
+
+/** grammar.yml 的 artifact 契约检查（纯函数） */
+export function collectGrammarArtifactProblems(text) {
+  const problems = [];
+  if (text === undefined || text === null) return ['缺 grammar.yml'];
+  for (const needle of [
+    'grammar-licenses',
+    'grammars-core-manifest.json',
+    'languages.toml',
+    'artifacts/grammar-wasm/sources'
+  ]) {
+    if (!text.includes(needle)) {
+      problems.push(`grammar.yml artifact 缺 ${needle}（publish-npm / Release GPL 资产输入）`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * release.yml 的静态接线检查（纯函数）。
+ * @param {string} release release.yml 文本
+ * @param {string} vscodeBuild vscode-build.yml 文本
+ * @returns {string[]} 问题清单
+ */
+export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
+  const problems = [];
+  if (release === undefined || release === null) return ['缺 release.yml'];
+  // ...（vscode job）
+  const vscodeJob = findJobBlock(release, 'vscode');
+  if (!vscodeJob) {
+    problems.push('release.yml 缺 vscode job（调用 vsix reusable workflow）');
+  } else {
+    if (!vscodeJob.includes('./.github/workflows/vscode-build.yml')) {
+      problems.push('release.yml vscode job 未调用 ./.github/workflows/vscode-build.yml');
+    }
+    const needs = findJobNeeds(release, 'vscode') ?? [];
+    if (!needs.includes('publish-npm')) {
+      problems.push('release.yml vscode job 缺 needs: publish-npm（online CDN 版本须取 publish-npm outputs）');
+    }
+    if (!/if:\s*\$\{\{\s*!cancelled\(\)\s*\}\}/.test(vscodeJob)) {
+      problems.push(
+        'release.yml vscode job 缺 if: ${{ !cancelled() }}（publish-npm 跳过时 offline 仍需照跑）'
+      );
+    }
+    if (!/variant:\s*\[online,\s*offline\]/.test(vscodeJob)) {
+      problems.push('release.yml vscode job matrix 须含 variant: [online, offline]');
+    }
+    if (!/needs\[['"]publish-npm['"]\]\.outputs\.packages/.test(vscodeJob)) {
+      problems.push(
+        'release.yml vscode job 未传 cdn_packages（needs.publish-npm.outputs.packages，online CDN 多基）'
+      );
+    }
+    if (!/needs\[['"]publish-npm['"]\]\.outputs\.version/.test(vscodeJob)) {
+      problems.push(
+        'release.yml vscode job 未传 cdn_version（needs.publish-npm.outputs.version，online CDN 版本）'
+      );
+    }
+    if (!/publish_grammar_assets:\s*true/.test(vscodeJob)) {
+      problems.push('release.yml vscode job 须传 publish_grammar_assets: true（artifact 随附 licenses/）');
+    }
+  }
+  // online fail-fast：reusable workflow 守卫（点明 NPM_SCOPE）由 collectVscodeBuildProblems 检查
+  if (vscodeBuild && !/vars\.NPM_SCOPE/.test(vscodeBuild)) {
+    problems.push('online vsix fail-fast 守卫缺 vars.NPM_SCOPE 原因说明（NPM_SCOPE 未配置时 publish-npm 跳过）');
+  }
+
+  // ...（商店上传 job 移入 release.yml）
+  for (const [job, pat] of [
+    ['publish-openvsx', 'OVSX_PAT'],
+    ['publish-marketplace', 'VSCE_PAT']
+  ]) {
+    const block = findJobBlock(release, job);
+    if (!block) {
+      problems.push(`release.yml 缺 ${job} job（自 publish-vscode.yml 移入，仅消费 online vsix）`);
+      continue;
+    }
+    const needs = findJobNeeds(release, job) ?? [];
+    if (!needs.includes('vscode')) problems.push(`release.yml ${job} job 缺 needs: vscode`);
+    if (!block.includes("vars.PUBLISH_GATE == 'on'")) {
+      problems.push(`release.yml ${job} job 缺 if: vars.PUBLISH_GATE == 'on' 门控`);
+    }
+    if (!block.includes('vsix-online')) {
+      problems.push(`release.yml ${job} job 须只消费 vsix-online artifact`);
+    }
+    if (!block.includes(pat)) {
+      problems.push(`release.yml ${job} job 缺 ${pat} 注入`);
+    }
+    if (!new RegExp(`if \\[ -z "\\$\\{${pat}\\}" \\][\\s\\S]{0,400}?exit 0`).test(block)) {
+      problems.push(`release.yml ${job} job 缺 PAT 空值脚本守卫（${pat} 未配置时跳过上传）`);
+    }
+  }
+
+  // ...（web matrix online/offline）
+  const webJob = findJobBlock(release, 'web');
+  if (!webJob) {
+    problems.push('release.yml 缺 web job');
+  } else {
+    if (!/variant:\s*\[online,\s*offline\]/.test(webJob)) {
+      problems.push('release.yml web job matrix 须含 variant: [online, offline]');
+    }
+    if (!webJob.includes('build:online') || !webJob.includes('build:offline')) {
+      problems.push('release.yml web job 须分别调用 build:online / build:offline');
+    }
+    if (!webJob.includes('fetch-foreign-assets.mjs')) {
+      problems.push('release.yml web offline 缺 fetch-foreign-assets.mjs（Task 14 工具产物）');
+    }
+    if (!webJob.includes('fetch-cdn-engines.mjs')) {
+      problems.push('release.yml web offline 缺 fetch-cdn-engines.mjs（Task 14 工具产物）');
+    }
+    if (
+      !/web-release-gate\.mjs --variant online --dir apps\/web\/build --zip\s+\S+/.test(webJob) ||
+      !/web-release-gate\.mjs --variant offline --dir apps\/web\/build --zip\s+\S+/.test(webJob)
+    ) {
+      problems.push(
+        'release.yml web job 缺 web-release-gate.mjs --variant <online|offline> --zip 实包门禁'
+      );
+    }
+    if (!webJob.includes('name: web-dist-${{ matrix.variant }}')) {
+      problems.push('release.yml web job 须上传 web-dist-${{ matrix.variant }} artifact');
+    }
+  }
+
+  // ...（server slim 主二进制）
+  const serverJob = findJobBlock(release, 'server');
+  if (!serverJob) {
+    problems.push('release.yml 缺 server job');
+  } else {
+    if (!/gen-sources\.mjs|gen:sources/.test(serverJob)) {
+      problems.push(
+        'release.yml server job 缺 gen-sources（server/core/src/detect.rs include_str! languages.json）'
+      );
+    }
+    if (/uses:\s*\.\/\.github\/actions\/setup-grammars/.test(serverJob)) {
+      problems.push('release.yml server job 不应调用 setup-grammars（slim 主二进制无 grammar 编译）');
+    }
+    if (!serverJob.includes('cargo build --release')) {
+      problems.push('release.yml server job 缺 cargo build --release');
+    }
+    if (!serverJob.includes('vviewer-linux-x86_64')) {
+      problems.push('release.yml server job 缺 vviewer-linux-x86_64 产物上传');
+    }
+  }
+
+  // ...（grammar-lib 四平台 core 库）
+  const grammarLibJob = findJobBlock(release, 'grammar-lib');
+  if (!grammarLibJob) {
+    problems.push('release.yml 缺 grammar-lib job');
+  } else {
+    for (const [needle, label] of [
+      ['vviewer-grammar-lib', 'vviewer-grammar-lib crate 构建'],
+      ['./.github/actions/setup-grammars', 'setup-grammars（源树/查询）'],
+      ['languages: all', 'setup-grammars languages: all'],
+      ['gen-licenses.mjs', 'gen-licenses（core manifest 输入）'],
+      ['libvviewer-grammars.so', 'Linux 规范名 libvviewer-grammars.so'],
+      ['libvviewer-grammars.dylib', 'macOS 规范名 libvviewer-grammars.dylib'],
+      ['vviewer-grammars.dll', 'Windows 规范名 vviewer-grammars.dll'],
+      ['ld_classic', 'macOS arm64 经典链接器 RUSTFLAGS（-ld_classic）'],
+      ['grammar-lib-${{ matrix.artifact }}', 'grammar-lib artifact 上传']
+    ]) {
+      if (!grammarLibJob.includes(needle)) {
+        problems.push(`release.yml grammar-lib job 缺 ${label}`);
+      }
+    }
+  }
+
+  // ...（desktop 平台×变体）
+  const desktopJob = findJobBlock(release, 'desktop');
+  if (!desktopJob) {
+    problems.push('release.yml 缺 desktop job');
+  } else {
+    if (!desktopJob.includes('package-variant.mjs')) {
+      problems.push('release.yml desktop job 未使用 Task 16 package-variant.mjs');
+    }
+    if (!desktopJob.includes('VV_DESKTOP_VARIANT')) {
+      problems.push('release.yml desktop job 缺 VV_DESKTOP_VARIANT 变体注入');
+    }
+    if (!/variant:\s*online/.test(desktopJob) || !/variant:\s*offline/.test(desktopJob)) {
+      problems.push('release.yml desktop matrix 须覆盖 online 与 offline 两变体');
+    }
+    if (!desktopJob.includes('web-dist-${{ matrix.variant }}')) {
+      problems.push('release.yml desktop job 须按变体下载 web-dist-${{ matrix.variant }}');
+    }
+    if (!desktopJob.includes('grammar-lib-${{ matrix.artifact }}')) {
+      problems.push('release.yml desktop offline 须下载同平台 grammar-lib-${{ matrix.artifact }}');
+    }
+    if (!desktopJob.includes('--grammar-lib')) {
+      problems.push('release.yml desktop offline 缺 --grammar-lib（grammar 库同目录落位）');
+    }
+    if (!desktopJob.includes('desktop-${{ matrix.artifact }}-${{ matrix.variant }}')) {
+      problems.push('release.yml desktop job 须上传 desktop-<platform>-<variant> artifact');
+    }
+    if (!desktopJob.includes('collect')) {
+      problems.push('release.yml desktop job 缺 package-variant.mjs collect 归集（offline _offline 命名）');
+    }
+  }
+
+  // ...（publish-npm core split + GPL optional）
+  const publishNpmJob = findJobBlock(release, 'publish-npm');
+  if (!publishNpmJob) {
+    problems.push('release.yml 缺 publish-npm job');
+  } else {
+    if (!/(VV_NPM_PACKAGE_CLASS:\s*core|VV_NPM_PACKAGE_CLASS=core)/.test(publishNpmJob)) {
+      problems.push('release.yml publish-npm 未显式设置 VV_NPM_PACKAGE_CLASS: core');
+    }
+    if (!/(VV_NPM_PACKAGE_CLASS:\s*gpl|VV_NPM_PACKAGE_CLASS=gpl)/.test(publishNpmJob)) {
+      problems.push('release.yml publish-npm 未设置 VV_NPM_PACKAGE_CLASS: gpl（GPL 可选包）');
+    }
+    if (!publishNpmJob.includes('vviewer-grammars-gpl')) {
+      problems.push('release.yml publish-npm 缺 vviewer-grammars-gpl 包发布');
+    }
+    if (!publishNpmJob.includes('dist-npm-gpl')) {
+      problems.push('release.yml publish-npm 缺 dist-npm-gpl（GPL 包输出/去重门）');
+    }
+    for (const key of ['VV_NPM_LICENSES_DIR', 'VV_GRAMMAR_SOURCES', 'VV_LANGUAGES_TOML']) {
+      if (!publishNpmJob.includes(key)) {
+        problems.push(`release.yml publish-npm 缺 ${key}（core 许可/GPL 源码输入）`);
+      }
+    }
+  }
+
+  // ...（publish-packages 许可全文）
+  const publishPackagesJob = findJobBlock(release, 'publish-packages');
+  if (!publishPackagesJob) {
+    problems.push('release.yml 缺 publish-packages job');
+  } else if (!publishPackagesJob.includes('license-bundle.mjs')) {
+    problems.push(
+      'release.yml publish-packages 缺 license-bundle.mjs（打包前生成仓库根 LICENSES/）'
+    );
+  }
+
+  // ...（grammar-assets：core 快照 + GPL 包/源码构建输入闭合 §5.5 B）
+  const grammarAssetsJob = findJobBlock(release, 'grammar-assets');
+  if (!grammarAssetsJob) {
+    problems.push('release.yml 缺 grammar-assets job（GPL 资产须不依赖 NPM_SCOPE 恒产出）');
+  } else {
+    for (const [needle, label] of [
+      ['grammar-wasm-core.tar.zst', 'core 快照 grammar-wasm-core.tar.zst'],
+      ['vviewer-grammars-gpl-source-', 'GPL 源码 tar'],
+      ['SOURCE-MANIFEST.json', 'GPL SOURCE-MANIFEST.json'],
+      ['dist-gpl/queries', 'GPL 查询源（SOURCE/queries）'],
+      ['cxx-runtime-shim.cc', '构建输入 shim（cxx-runtime-shim.cc，§5.5 B）'],
+      ['tools/grammar-builder', '构建脚本（tools/grammar-builder，§5.5 B）'],
+      ['MPL-2.0.txt', 'helix MPL-2.0 全文（GPL 查询源许可）']
+    ]) {
+      if (!grammarAssetsJob.includes(needle)) {
+        problems.push(`release.yml grammar-assets job 缺 ${label}`);
+      }
+    }
+  }
+
+  // ...（release 聚合资产）
+  const releaseJob = findJobBlock(release, 'release');
+  if (!releaseJob) {
+    problems.push('release.yml 缺 release 聚合 job');
+  } else {
+    const needs = findJobNeeds(release, 'release') ?? [];
+    for (const need of [
+      'grammar',
+      'web',
+      'server',
+      'grammar-lib',
+      'desktop',
+      'vscode',
+      'publish-npm',
+      'publish-packages'
+    ]) {
+      if (!needs.includes(need)) {
+        problems.push(`release.yml release job needs 缺 ${need}`);
+      }
+    }
+    for (const asset of [
+      'vviewer-linux-x86_64',
+      'vviewer-offline-linux-x86_64.tar.zst',
+      'libvviewer-grammars-linux-x86_64.so',
+      'vviewer-web-dist.zip',
+      'vviewer-web-dist-offline.zip',
+      'vviewer-vscode-',
+      'vviewer-vscode-offline-',
+      'grammar-wasm-core.tar.zst',
+      'vviewer-grammars-gpl-',
+      'vviewer-grammars-gpl-source-',
+      'artifacts/desktop-*'
+    ]) {
+      if (!releaseJob.includes(asset)) {
+        problems.push(`release.yml release job 资产清单缺 ${asset}`);
+      }
+    }
+    if (!releaseJob.includes('offline-stage/LICENSES')) {
+      problems.push('release.yml offline server 包缺 LICENSES/（§5.2/§5.5）');
+    }
+    if (!releaseJob.includes('offline-stage/README.md')) {
+      problems.push('release.yml offline server 包缺 README.md');
+    }
+    if (/grammar-wasm\.tar\.zst/.test(stripComments(releaseJob))) {
+      problems.push(
+        'release.yml 仍产出旧资产 grammar-wasm.tar.zst（§5.2 替代为 grammar-wasm-core.tar.zst，不再含 copyleft）'
+      );
+    }
+    if (!releaseJob.includes('--notes') || !/源码|GPL/.test(releaseJob)) {
+      problems.push('release.yml GPL 资产须在 release notes 说明源码获取（GPLv3 §6(d)）');
+    }
+    if (!releaseJob.includes('gh release upload') || !releaseJob.includes('--clobber')) {
+      problems.push('release.yml release job 缺重跑幂等 gh release upload --clobber');
+    }
+    if (!releaseJob.includes('gh workflow run pages-deploy.yml')) {
+      problems.push('release.yml release job 缺发布后触发 pages-deploy.yml');
+    }
+    if (!releaseJob.includes('plan-release-assets.mjs')) {
+      problems.push('release.yml release job 上传前须跑 plan-release-assets.mjs 校验资产矩阵');
+    }
+  }
+  return problems;
+}
+
+/** 汇总 Task 17 编排静态接线问题（纯函数） */
+export function collectOrchestrationProblems(files) {
+  const problems = [];
+  problems.push(...collectVscodeBuildProblems(files.vscodeBuild));
+  problems.push(...collectPagesProblems(files.pages));
+  problems.push(...collectGrammarArtifactProblems(files.grammar));
+  problems.push(...collectReleaseOrchestrationProblems(files.release, files.vscodeBuild));
+  return problems;
+}
+
 /**
  * 汇总门禁问题（纯函数：输入为文件文本，输出为问题清单——空清单 = 通过）。
- * @param {{release: string, pages: string, markdownDefault: string, webProfiles: string}} files
+ * @param {{release: string, pages: string, markdownDefault: string, webProfiles: string, vscodeBuild?: string, grammar?: string}} files
  * @returns {string[]} 问题描述
  */
 export function collectProblems(files) {
@@ -190,6 +683,12 @@ export function collectProblems(files) {
     problems.push(`scope 漂移：cdnProfiles.ts ${webScope} vs 包内 GRAMMAR_PACK_SCOPE=${pkgScope}`);
   }
 
+  // ⑥ Task 17 编排静态接线（vscode-build / Release 资产 / Pages / grammar artifact）
+  // 仅在传入新受检文件时执行（纯函数旧调用面保持兼容；checkRepo 读全量文件恒启用）。
+  if (files.vscodeBuild !== undefined || files.grammar !== undefined) {
+    problems.push(...collectOrchestrationProblems(files));
+  }
+
   return problems;
 }
 
@@ -214,6 +713,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
     for (const p of problems) console.error(`  - ${p}`);
     process.exitCode = 1;
   } else {
-    console.log('[release-wiring] 发布链接线门禁通过（子包数 / scope / 占位版本三处口径一致）');
+    console.log(
+      '[release-wiring] 发布链接线门禁通过（子包数 / scope / 占位版本三处口径一致；vsix reusable / Release 资产 / Pages 编排静态接线一致）'
+    );
   }
 }

@@ -1,0 +1,191 @@
+# VSCode 扩展构建（online / offline 双变体）reusable workflow（spec 2026-12-24 §5.7 / Task 17）。
+#
+# 调用方：release.yml 的 vscode job（matrix online/offline）。原 publish-vscode.yml 的独立
+# tag 触发已退役（消除与 publish-npm 的版本/包列表竞态）；MS Marketplace / Open VSX 上传
+# 也迁入 release.yml（`needs: vscode`、`vars.PUBLISH_GATE == 'on'` + PAT 脚本内判空守卫），
+# 只消费本 workflow 的 `vsix-online` artifact。
+#
+# 输入：
+#   variant                online | offline（必填）
+#   version                vsix 版本（tag 名；构建期去前导 v 后写入 dist/package.json）
+#   cdn_bases              online 显式 grammar CDN 多基（`|` 分隔；可选，优先生效）
+#   cdn_packages           online：publish-npm outputs.packages（子包名 JSON 数组）
+#   cdn_version            online：publish-npm outputs.version（已解析 npm 版本）
+#   publish_grammar_assets 是否在 artifact 随附 dist/licenses 与 THIRD_PARTY_NOTICES.md
+#
+# 变体准备：
+#   online ：gen-sources（清单/主题/扩展名/查询）+ 就位 tree-sitter runtime wasm；**不拉取
+#            也不编译 grammar wasm**（grammar 由 CDN 运行时按需取）；CDN 多基缺失即 fail-fast
+#            （vars.NPM_SCOPE 未配置导致 publish-npm 跳过时给出显式原因）。
+#   offline：setup-grammars(all) 全量 core wasm/queries + gen-licenses（core manifest/许可
+#            索引）+ Task 14 offline-assets（foreign 合并树 + 7 允许 CDN 引擎）；全 core
+#            grammar + 允许引擎 + foreign 合并树 + licenses 进 vsix。
+# 公共：wasm32 + svgbob wasm（完整能力）→ build.mjs（内含未解析 import 门 / dist 门 /
+# licenses ≤10MiB 门 / vsix 实包门 online 50MiB / offline 500MiB）→ check-size.mjs 复检 →
+# 上传 artifact `vsix-<variant>`（vsix + 可选 licenses/ 与 THIRD_PARTY_NOTICES.md）。
+name: VSCode Extension Build
+
+on:
+  workflow_call:
+    inputs:
+      variant:
+        description: '构建变体：online | offline'
+        required: true
+        type: string
+      version:
+        description: 'vsix 版本（tag 名，去前导 v）'
+        required: true
+        type: string
+      cdn_bases:
+        description: 'online grammar CDN 多基（| 分隔；可选）'
+        required: false
+        default: ''
+        type: string
+      cdn_packages:
+        description: 'online：publish-npm outputs.packages（子包名 JSON 数组）'
+        required: false
+        default: ''
+        type: string
+      cdn_version:
+        description: 'online：publish-npm outputs.version（已解析 npm 版本）'
+        required: false
+        default: ''
+        type: string
+      publish_grammar_assets:
+        description: '是否在 artifact 随附 dist/licenses 与 THIRD_PARTY_NOTICES.md'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: vsix（${{ inputs.variant }}）
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: 归一版本与变体（tag 去前导 v；非法变体 fail-fast）
+        env:
+          INPUT_VARIANT: ${{ inputs.variant }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          VARIANT="${INPUT_VARIANT}"
+          case "$VARIANT" in
+            online|offline) ;;
+            *)
+              echo "::error::inputs.variant 须为 online|offline（收到：${VARIANT}）"
+              exit 1
+              ;;
+          esac
+          VERSION="${INPUT_VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "::error::inputs.version 为空（需要 semver，如 0.1.5）"
+            exit 1
+          fi
+          echo "VV_VSCODE_VARIANT=${VARIANT}" >> "$GITHUB_ENV"
+          echo "VV_VSCODE_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "vsix 构建：variant=${VARIANT} version=${VERSION}"
+
+      - name: 组装 online grammar CDN 多基（fail-fast：NPM_SCOPE 未配置时 publish-npm 跳过）
+        if: inputs.variant == 'online'
+        env:
+          CDN_BASES_INPUT: ${{ inputs.cdn_bases }}
+          CDN_PACKAGES: ${{ inputs.cdn_packages }}
+          CDN_VERSION: ${{ inputs.cdn_version }}
+        run: |
+          set -euo pipefail
+          if [ -n "${CDN_BASES_INPUT}" ]; then
+            echo "VV_VSCODE_CDN_BASES=${CDN_BASES_INPUT}" >> "$GITHUB_ENV"
+            echo "使用显式 CDN 多基：${CDN_BASES_INPUT}"
+            exit 0
+          fi
+          if [ -z "${CDN_PACKAGES}" ] || [ -z "${CDN_VERSION}" ]; then
+            echo "::error::online vsix 构建缺少 grammar CDN 版本/包列表（vars.NPM_SCOPE 未配置导致 publish-npm 跳过，或 publish-npm 未产出 outputs）——配置 NPM_SCOPE 后重试，或仅构建 offline 变体"
+            exit 1
+          fi
+          BASES=$(node -p "JSON.parse(process.argv[1]).map((p) => 'https://cdn.jsdelivr.net/npm/' + p + '@' + process.env.CDN_VERSION + '/grammars/').join('|')" "$CDN_PACKAGES")
+          echo "VV_VSCODE_CDN_BASES=${BASES}" >> "$GITHUB_ENV"
+          echo "CDN 多基（${CDN_VERSION}）：${BASES}"
+
+      # —— online 准备：gen-sources + runtime wasm（不拉取/编译 grammar wasm）
+      - name: online 生成源清单/主题/扩展名（gen-sources）
+        if: inputs.variant == 'online'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/grammar-builder/gen-sources.mjs
+      - name: online 就位 tree-sitter 运行时 wasm
+        if: inputs.variant == 'online'
+        run: |
+          mkdir -p apps/web/static
+          node --input-type=module -e "import { ensureRuntimeWasm } from './tools/grammar-builder/build.mjs'; ensureRuntimeWasm();"
+
+      # —— offline 准备：全量 core grammar + 许可索引 + 离线资产
+      - uses: ./.github/actions/setup-grammars
+        if: inputs.variant == 'offline'
+        with:
+          languages: all
+      - name: offline 生成 grammar 许可索引与 core manifest（gen-licenses）
+        if: inputs.variant == 'offline'
+        run: node tools/grammar-builder/gen-licenses.mjs
+      - name: offline 下载 foreign 合并树与允许的 CDN 引擎（Task 14 工具）
+        if: inputs.variant == 'offline'
+        run: |
+          node tools/offline-assets/fetch-foreign-assets.mjs --out tools/offline-assets/out
+          node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
+
+      # —— 公共：svgbob wasm（完整能力；缺产物则扩展走条件桩降级，发布链必须跑）
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/vviewer-render-diagram/tools/svgbob-wasm
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/svgbob/wasm-bindgen-cli
+          key: wasm-bindgen-cli-${{ runner.os }}-${{ hashFiles('packages/vviewer-render-diagram/tools/svgbob-wasm/Cargo.toml') }}
+      - run: pnpm gen:svgbob-wasm
+
+      - name: 扩展构建（esbuild 四产物 + 资产采集 + vsix package + 体积/许可/`未解析 import` 门）
+        # VV_VSCODE_VARIANT / VV_VSCODE_VERSION / VV_VSCODE_CDN_BASES 均由前序步骤写入
+        # GITHUB_ENV（后者仅 online 守卫步设置），构建脚本按 env 读取
+        run: pnpm --filter @bhxch/vviewer-vscode build
+
+      - name: 体积门复检（online 50MiB / offline 500MiB；licenses ≤10MiB）
+        run: node apps/vscode/scripts/check-size.mjs
+        env:
+          VV_VSCODE_VARIANT: ${{ inputs.variant }}
+
+      - name: 归集 artifact 内容（vsix + 可选 licenses/THIRD_PARTY_NOTICES.md）
+        run: |
+          set -euo pipefail
+          rm -rf artifact-out
+          mkdir -p artifact-out
+          if [ "${{ inputs.variant }}" = "offline" ]; then
+            cp apps/vscode/out/vviewer-vscode-offline.vsix artifact-out/
+          else
+            cp apps/vscode/out/vviewer-vscode.vsix artifact-out/
+          fi
+          if [ "${{ inputs.publish_grammar_assets }}" = "true" ]; then
+            cp -r apps/vscode/dist/licenses artifact-out/licenses
+            cp apps/vscode/dist/THIRD_PARTY_NOTICES.md artifact-out/
+          fi
+          ls -la artifact-out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vsix-${{ inputs.variant }}
+          path: artifact-out/*
+          if-no-files-found: error
+          retention-days: 7

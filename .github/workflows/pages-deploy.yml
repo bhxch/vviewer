@@ -3,6 +3,10 @@
 # 另有 tag ref 触发路径——release 聚合 job 发布成功后 `gh workflow run --ref <tag>`
 # 重部署（grammar 资产内容变化后即时生效）。CDN 版本各次部署自行解析 npm latest
 # （方案 B：版本是资产内容的属性，与触发 ref 无关；内容零变化时 latest 不动、URL 稳定）。
+# 在线变体（spec 2026-12-24 §5.3/§5.7，Task 15/17）：`pnpm --filter web build:online`
+# 构建（无内置 grammar/queries/foreign/引擎；licenses/ 随变体静态进入 build → 站点可访问
+# /licenses/）。不再 setup-grammars lite wasm——online 只需 gen-sources（清单/主题/扩展名 +
+# 查询源）与 tree-sitter runtime wasm；grammar 由 CDN 第 3 层在运行时按需拉取。
 # 子路径适配：GitHub Pages 项目站点伺服在 /<repo>/ 下，构建注入 VV_BASE_PATH
 # （svelte paths.base、PWA manifest start_url/scope、highlight worker 的
 # grammars/queries/runtime 资产路径同源取用，见 apps/web/vite.config.ts 的
@@ -23,6 +27,8 @@ on:
       - 'packages/**'
       - 'tools/grammar-builder/**'
       - 'packages/vviewer-render-diagram/tools/svgbob-wasm/**'
+      - 'tools/license-bundle/**'
+      - 'THIRD_PARTY_NOTICES.md'
       - 'pnpm-lock.yaml'
       - '.github/actions/setup-grammars/**'
       - '.github/workflows/pages-deploy.yml'
@@ -55,11 +61,16 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # 产物不入库：web 包内置 lite 集 grammar（aliases.json 键，产出 34）构建期生成；
-      # 复用 setup-grammars composite action（工具链/源树/产物三层缓存，同 release.yml web job）
-      - uses: ./.github/actions/setup-grammars
-        with:
-          languages: lite
+      # 产物不入库：online 构建只需 gen-sources（languages/themes/扩展名/查询源），**不再**
+      # 拉取或编译 lite grammar wasm（页面静态资产不内置 grammar，CDN 第 3 层运行时拉取）
+      - name: gen-sources（清单/主题/扩展名/查询源；不编译 grammar wasm）
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/grammar-builder/gen-sources.mjs
+      - name: 就位 tree-sitter 运行时 wasm（构建产物依赖，不入库）
+        run: |
+          mkdir -p apps/web/static
+          node --input-type=module -e "import { ensureRuntimeWasm } from './tools/grammar-builder/build.mjs'; ensureRuntimeWasm();"
       # svgbob wasm 引擎产物不入库（spec §7）：web build 期 Rolldown 静态解析
       # diagramEngines 的动态 import，产物缺失即 UNRESOLVED_IMPORT 构建失败——
       # 接线形态与 ci.yml web job 逐字一致（dtolnay 装 wasm32 target + wasm-bindgen
@@ -128,10 +139,17 @@ jobs:
           # 实探子包数覆盖声明值（npm 侧真相）：unpkg/cn 两档按此层数展开
           echo "VV_GRAMMAR_PACK_COUNT=$((i-1))" >> "$GITHUB_ENV"
           echo "CDN 多基注入（p1..p$((i-1))）：${BASES}"
-      - name: 构建前端（注入子路径 base）
-        run: pnpm --filter web build
+      - name: 构建前端（online 变体 + 注入子路径 base；build:online 内含 web-release-gate）
+        run: pnpm --filter web build:online
         env:
           VV_BASE_PATH: ${{ steps.base.outputs.path }}
+      - name: 断言 licenses/ 随在线构建产出（§5.5：/licenses/ 可访问）
+        run: |
+          set -euo pipefail
+          test -s apps/web/build/licenses/LICENSE
+          test -s apps/web/build/licenses/THIRD_PARTY_NOTICES.md
+          test -d apps/web/build/licenses/helix
+          test -d apps/web/build/licenses/js
       - name: 推送 gh-pages 分支
         uses: peaceiris/actions-gh-pages@v4
         with:
