@@ -220,8 +220,7 @@ export function collectVscodeBuildProblems(text) {
     'version',
     'cdn_bases',
     'cdn_packages',
-    'cdn_version',
-    'publish_grammar_assets'
+    'cdn_version'
   ]) {
     if (!inputs.includes(name)) problems.push(`vscode-build.yml 缺 inputs.${name}`);
   }
@@ -237,13 +236,10 @@ export function collectVscodeBuildProblems(text) {
   if (!/name:\s*vsix-\$\{\{\s*inputs\.variant\s*\}\}/.test(text)) {
     problems.push('vscode-build.yml 未上传 artifact vsix-${{ inputs.variant }}');
   }
-  if (!/licenses/.test(text)) {
-    problems.push('vscode-build.yml artifact 未含 licenses/（许可履约审计）');
-  }
   if (!/gen-sources\.mjs|gen:sources/.test(text)) {
     problems.push('vscode-build.yml online 准备缺 gen-sources（不编译 lite wasm）');
   }
-  if (!text.includes('languages: all')) {
+  if (!/languages:\s*all/.test(text)) {
     problems.push('vscode-build.yml offline 须 setup-grammars languages: all（全 core grammar）');
   }
   if (!text.includes('fetch-foreign-assets.mjs')) {
@@ -293,15 +289,16 @@ export function collectPagesProblems(text) {
 export function collectGrammarArtifactProblems(text) {
   const problems = [];
   if (text === undefined || text === null) return ['缺 grammar.yml'];
-  for (const needle of [
-    'grammar-licenses',
-    'grammars-core-manifest.json',
-    'languages.toml',
-    'build-list.json',
-    'artifacts/grammar-wasm/sources'
+  for (const [needle, label] of [
+    ['cp -r server/grammar-licenses', 'grammar-licenses/'],
+    ['cp server/grammars-core-manifest.json', 'grammars-core-manifest.json'],
+    ['cp tools/grammar-builder/languages.toml', 'languages.toml'],
+    ['cp tools/grammar-builder/build-list.json', 'build-list.json'],
+    ['artifacts/grammar-wasm/sources', 'sources/（GPL 源树）'],
+    ['cp server/GRAMMAR_LICENSES.md', 'GRAMMAR_LICENSES.md']
   ]) {
     if (!text.includes(needle)) {
-      problems.push(`grammar.yml artifact 缺 ${needle}（publish-npm / Release GPL 资产输入）`);
+      problems.push(`grammar.yml artifact 缺 ${label}（publish-npm / Release GPL 资产输入）`);
     }
   }
   return problems;
@@ -345,9 +342,6 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
       problems.push(
         'release.yml vscode job 未传 cdn_version（needs.publish-npm.outputs.version，online CDN 版本）'
       );
-    }
-    if (!/publish_grammar_assets:\s*true/.test(vscodeJob)) {
-      problems.push('release.yml vscode job 须传 publish_grammar_assets: true（artifact 随附 licenses/）');
     }
   }
   // online fail-fast：reusable workflow 守卫（点明 NPM_SCOPE）由 collectVscodeBuildProblems 检查
@@ -520,7 +514,7 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
       problems.push('release.yml publish-npm 缺 dist-npm-gpl（GPL 包输出/去重门）');
     }
     for (const key of ['VV_NPM_LICENSES_DIR', 'VV_GRAMMAR_SOURCES', 'VV_LANGUAGES_TOML']) {
-      if (!publishNpmJob.includes(key)) {
+      if (!new RegExp(`(?:^|[\\s'"])${key}\\s*[:=]`).test(publishNpmJob)) {
         problems.push(`release.yml publish-npm 缺 ${key}（core 许可/GPL 源码输入）`);
       }
     }
@@ -553,26 +547,32 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
     if (!gaNeeds.includes('grammar')) {
       problems.push('release.yml grammar-assets job needs 须含 grammar');
     }
-    for (const forbidden of ['publish-npm', 'publish-packages']) {
+    for (const forbidden of ['publish-npm', 'publish-packages', 'vscode']) {
       if (gaNeeds.includes(forbidden)) {
         problems.push(`release.yml grammar-assets job 不得依赖 ${forbidden}（NPM_SCOPE 未配置时仍须产出 GPL/core 资产）`);
       }
     }
-    for (const [needle, label] of [
-      ['grammar-wasm-core.tar.zst', 'core 快照 grammar-wasm-core.tar.zst'],
-      ['vviewer-grammars-gpl-source-', 'GPL 源码 tar'],
-      ['SOURCE-MANIFEST.json', 'GPL SOURCE-MANIFEST.json'],
-      ['dist-gpl/queries', 'GPL 查询源（SOURCE/queries）'],
-      ['cxx-runtime-shim.cc', '构建输入 shim（cxx-runtime-shim.cc，§5.5 B）'],
-      ['tools/grammar-builder', '构建脚本（tools/grammar-builder，§5.5 B）'],
-      ['MPL-2.0.txt', 'helix MPL-2.0 全文（GPL 查询源许可）'],
-      ['helix-pin.json', 'helix-pin.json（gen-sources pin 锚）'],
-      ['canonical-licenses', 'canonical-licenses 整目录（gen-licenses 回退全文）'],
-      ['languages.toml', 'languages.toml（gen-sources 源清单）'],
-      ['build-list.json', 'build-list.json（gen-sources 构建清单）'],
-      ['check-release-gates.mjs', 'check-release-gates.mjs（GPL ≤50MiB / 许可目录硬门）']
+    if (/^\s*if:\s*.*NPM_SCOPE/m.test(grammarAssetsJob)) {
+      problems.push('release.yml grammar-assets job 不得以 NPM_SCOPE 为 if 条件（NPM_SCOPE 未配置时仍须产出）');
+    }
+    if (/@bhxch\/vviewer-grammars-gpl/.test(grammarAssetsJob)) {
+      problems.push('release.yml grammar-assets 包名不得硬编码 @bhxch scope（须用 vars.NPM_SCOPE 回落）');
+    }
+    for (const [pattern, label] of [
+      [/grammar-wasm-core\.tar\.zst/, 'core 快照 grammar-wasm-core.tar.zst'],
+      [/vviewer-grammars-gpl-source-/, 'GPL 源码 tar'],
+      [/cp .*SOURCE-MANIFEST\.json/, 'GPL SOURCE-MANIFEST.json'],
+      [/cp -r dist-gpl\/queries/, 'GPL 查询源（SOURCE/queries）'],
+      [/cp .*cxx-runtime-shim\.cc/, '构建输入 shim（cxx-runtime-shim.cc，§5.5 B）'],
+      [/cp .*tools\/grammar-builder\/build\.mjs/, '构建脚本（tools/grammar-builder，§5.5 B）'],
+      [/cp .*MPL-2\.0\.txt/, 'helix MPL-2.0 全文（GPL 查询源许可）'],
+      [/cp .*helix-pin\.json/, 'helix-pin.json（gen-sources pin 锚）'],
+      [/cp -r .*canonical-licenses/, 'canonical-licenses 整目录（gen-licenses 回退全文）'],
+      [/cp .*languages\.toml/, 'languages.toml（gen-sources 源清单）'],
+      [/cp .*build-list\.json/, 'build-list.json（gen-sources 构建清单）'],
+      [/check-release-gates\.mjs[^\n]*--gpl-dir/, 'check-release-gates.mjs（GPL ≤50MiB / 许可目录硬门）']
     ]) {
-      if (!grammarAssetsJob.includes(needle)) {
+      if (!pattern.test(grammarAssetsJob)) {
         problems.push(`release.yml grammar-assets job 缺 ${label}`);
       }
     }
@@ -610,10 +610,11 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
     const needs = findJobNeeds(release, 'release') ?? [];
     for (const need of [
       'grammar',
+      'grammar-assets',
+      'rust-licenses',
       'web',
       'server',
       'grammar-lib',
-      'rust-licenses',
       'desktop',
       'vscode',
       'publish-npm',
@@ -623,10 +624,17 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
         problems.push(`release.yml release job needs 缺 ${need}`);
       }
     }
-    if (!/if:\s*\$\{\{\s*!cancelled\(\)\s*\}\}/.test(releaseJob)) {
+    if (!/if:\s*\$\{\{[^\n]*!cancelled\(\)/.test(releaseJob)) {
       problems.push(
         'release.yml release job 缺 if: ${{ !cancelled() }}（publish-npm/publish-packages 跳过时仍须建 Release）'
       );
+    }
+    for (const guarded of ['publish-npm', 'publish-packages']) {
+      if (!new RegExp(`needs\\.${guarded}\\.result\\s*!=\\s*'failure'`).test(releaseJob)) {
+        problems.push(
+          `release.yml release job if 缺 needs.${guarded}.result != 'failure' 结果守卫（跳过可放行、失败不得建 Release）`
+        );
+      }
     }
     for (const asset of [
       'vviewer-linux-x86_64',
@@ -678,8 +686,10 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
     if (!releaseJob.includes('gh workflow run pages-deploy.yml')) {
       problems.push('release.yml release job 缺发布后触发 pages-deploy.yml');
     }
-    if (!releaseJob.includes('plan-release-assets.mjs')) {
-      problems.push('release.yml release job 上传前须跑 plan-release-assets.mjs 校验资产矩阵');
+    if (!/plan-release-assets\.mjs[^\n]*--release-dir\s+\S+/.test(releaseJob)) {
+      problems.push(
+        'release.yml release job 上传前须跑 plan-release-assets.mjs --release-dir 校验实际组装目录'
+      );
     }
   }
   return problems;

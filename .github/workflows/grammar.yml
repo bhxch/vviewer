@@ -1,7 +1,9 @@
 # Grammar self-build 门禁与产物（spec F：全语言覆盖路径，动态门禁）：
 # gen-sources（helix-pin 缓存未命中时再生源清单）→ --fetch（languages.toml@pin 浅取
 # pinned rev）→ tree-sitter-cli 全量 self-build（免 emcc，工具链自动下载并经 composite
-# action 缓存）→ artifact（wasm+manifest+queries+GRAMMAR_LICENSES.md 同根布局，spec F §8）。
+# action 缓存）→ gen-licenses（许可索引/全文 + core manifest）→ artifact（同根布局：
+# wasm+manifest+queries+GRAMMAR_LICENSES.md+grammar-licenses/+grammars-core-manifest.json
+# +languages.toml+build-list.json+GPL 源码 sources/，spec F §8 / 2026-12-24 §5.5）。
 # 门禁语义：workflow_dispatch 手动触发（PR 可选跑，默认不跑——约 290 次浅取 + 全量编译
 # 太重）；发布经 workflow_call 供 release.yml 复用为发布唯一入口（I2：删 push tags
 # 触发器，与 release.yml 双跑且各自缓存键竞争）。
@@ -40,9 +42,10 @@ jobs:
       - uses: ./.github/actions/setup-grammars
         with:
           languages: all
-      # GRAMMAR_LICENSES.md 再生（F2/spec F §3.2.4）：fetch 全量源树后生成（出库不入库），
-      # 随 grammar-wasm artifact 下发供 publish-npm 消费。不入 setup-grammars——lite/子集档
-      # 源树残缺会产出「(源未取)」残缺 license 并被缓存；本 job languages=all 全量在手。
+      # 许可索引/全文 + core manifest 再生（gen-licenses：fetch 全量源树后生成，出库不入库），
+      # 随 grammar-wasm artifact 下发供 publish-npm 与 Release GPL 资产消费。不入
+      # setup-grammars——lite/子集档源树残缺会回退 canonical 模板并被缓存，且 core manifest
+      # 需全量清单；本 job languages=all 全量在手。
       - name: GRAMMAR_LICENSES.md 再生（fetch 全量源树后；出库不入库）
         run: node tools/grammar-builder/gen-licenses.mjs
       - name: 门禁摘要与动态等式断言（spec F §5：wasm + build 失败 == manifest 条目数）
@@ -117,7 +120,7 @@ jobs:
   server-full:
     name: server 全量 manifest 对齐门禁
     runs-on: ubuntu-latest
-    timeout-minutes: 240  # 全量 301 编译+测试上限（ledger H7：默认 360 兜底不显式；self-build 为 120）
+    timeout-minutes: 240  # 全量 core（289）编译+测试上限（ledger H7：默认 360 兜底不显式；self-build 为 120）
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

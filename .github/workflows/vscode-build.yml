@@ -11,7 +11,6 @@
 #   cdn_bases              online 显式 grammar CDN 多基（`|` 分隔；可选，优先生效）
 #   cdn_packages           online：publish-npm outputs.packages（子包名 JSON 数组）
 #   cdn_version            online：publish-npm outputs.version（已解析 npm 版本）
-#   publish_grammar_assets 是否在 artifact 随附 dist/licenses 与 THIRD_PARTY_NOTICES.md
 #
 # 变体准备：
 #   online ：gen-sources（清单/主题/扩展名/查询）+ 就位 tree-sitter runtime wasm；**不拉取
@@ -22,7 +21,8 @@
 #            grammar + 允许引擎 + foreign 合并树 + licenses 进 vsix。
 # 公共：wasm32 + svgbob wasm（完整能力）→ build.mjs（内含未解析 import 门 / dist 门 /
 # licenses ≤10MiB 门 / vsix 实包门 online 50MiB / offline 500MiB）→ check-size.mjs 复检 →
-# 上传 artifact `vsix-<variant>`（vsix + 可选 licenses/ 与 THIRD_PARTY_NOTICES.md）。
+# 上传 artifact `vsix-<variant>`（仅 vsix 实包；许可全文随 vsix 内 dist/licenses 下发，不再另附
+# 未被消费的 artifact licenses 副本）。
 name: VSCode Extension Build
 
 on:
@@ -51,11 +51,6 @@ on:
         required: false
         default: ''
         type: string
-      publish_grammar_assets:
-        description: '是否在 artifact 随附 dist/licenses 与 THIRD_PARTY_NOTICES.md'
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -168,7 +163,7 @@ jobs:
         env:
           VV_VSCODE_VARIANT: ${{ inputs.variant }}
 
-      - name: 归集 artifact 内容（vsix + 可选 licenses/THIRD_PARTY_NOTICES.md）
+      - name: 归集 artifact 内容（vsix 实包）
         run: |
           set -euo pipefail
           rm -rf artifact-out
@@ -177,10 +172,6 @@ jobs:
             cp apps/vscode/out/vviewer-vscode-offline.vsix artifact-out/
           else
             cp apps/vscode/out/vviewer-vscode.vsix artifact-out/
-          fi
-          if [ "${{ inputs.publish_grammar_assets }}" = "true" ]; then
-            cp -r apps/vscode/dist/licenses artifact-out/licenses
-            cp apps/vscode/dist/THIRD_PARTY_NOTICES.md artifact-out/
           fi
           ls -la artifact-out
       - uses: actions/upload-artifact@v7

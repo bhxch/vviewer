@@ -4,7 +4,10 @@
 // 资产；桌面在线/离线安装包命名与 Task 16 package-variant.mjs 的 expectedInstallerNames
 // 逐项一致（防两处命名漂移）；体积门常量与 spec §8 对齐；校验函数捕获缺项/重名/旧名/
 // copyleft 泄漏/版本漂移。
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 import {
   RELEASE_SIZE_GATES_MIB,
   RELEASE_ASSET_CATEGORIES,
@@ -12,6 +15,7 @@ import {
   REQUIRED_CORE_ASSETS,
   planReleaseAssets,
   validateReleasePlan,
+  validateReleaseDir,
   isCopyleftReleaseAsset,
   parseReleaseAssetsArgs
 } from '../plan-release-assets.mjs';
@@ -165,5 +169,58 @@ describe('CLI 参数解析', () => {
     expect(parseReleaseAssetsArgs(['--version=1.2.3']).version).toBe('1.2.3');
     expect(() => parseReleaseAssetsArgs([])).toThrow(/version/);
     expect(() => parseReleaseAssetsArgs(['--version', 'v1.2.3'])).toThrow(/semver|version/);
+  });
+});
+
+
+describe('validateReleaseDir（校验实际组装目录）与 CLI 参数', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-plan-dir-'));
+  afterAll(() => {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  function makeDir(files: string[]): string {
+    const dir = fs.mkdtempSync(path.join(tmpRoot, 'rel-'));
+    for (const name of files) fs.writeFileSync(path.join(dir, name), 'x');
+    return dir;
+  }
+
+  it('计划资产齐全才通过；缺项/未登记资产/allowMissingOnlineVsix 分支', () => {
+    const plan = planReleaseAssets({ version: '1.2.3' });
+    const all = plan.assets.map((a) => a.name);
+    const full = makeDir(all);
+    expect(validateReleaseDir(full, { version: '1.2.3' })).toEqual([]);
+
+    const withoutOnlineVsix = makeDir(all.filter((n) => n !== 'vviewer-vscode-1.2.3.vsix'));
+    expect(validateReleaseDir(withoutOnlineVsix, { version: '1.2.3' }).join('\n')).toContain(
+      'vviewer-vscode-1.2.3.vsix'
+    );
+    expect(
+      validateReleaseDir(withoutOnlineVsix, { version: '1.2.3', allowMissingOnlineVsix: true })
+    ).toEqual([]);
+
+    const missing = makeDir(all.filter((n) => n !== 'vviewer-linux-x86_64'));
+    expect(validateReleaseDir(missing, { version: '1.2.3' }).join('\n')).toContain('vviewer-linux-x86_64');
+
+    const extra = makeDir([...all, 'unexpected.bin']);
+    expect(validateReleaseDir(extra, { version: '1.2.3' }).join('\n')).toContain('unexpected.bin');
+    expect(validateReleaseDir(path.join(tmpRoot, 'no-such-dir'), { version: '1.2.3' }).join('\n')).toContain('目录缺失');
+  });
+
+  it('parseReleaseAssetsArgs 支持 --release-dir 与 --allow-missing-online-vsix', () => {
+    expect(
+      parseReleaseAssetsArgs(['--version', '1.2.3', '--release-dir', 'release-assets', '--allow-missing-online-vsix'])
+    ).toMatchObject({
+      version: '1.2.3',
+      releaseDir: 'release-assets',
+      allowMissingOnlineVsix: true
+    });
+    expect(parseReleaseAssetsArgs(['--version=1.2.3', '--release-dir=dist'])).toMatchObject({
+      version: '1.2.3',
+      releaseDir: 'dist',
+      allowMissingOnlineVsix: false
+    });
+    expect(() => parseReleaseAssetsArgs(['--version', '1.2.3', '--release-dir'])).toThrow(/--release-dir/);
+    expect(() => parseReleaseAssetsArgs(['--version', '1.2.3', '--unknown'])).toThrow(/未知参数/);
   });
 });

@@ -13,10 +13,11 @@ pnpm gen:grammars       # = pnpm gen:sources && --fetch --lite && --self-build
 ```
 
 > **本地打包链**：上述四步跑完后 `node tools/grammar-builder/pack-npm.mjs` 仍会因缺
-> `server/GRAMMAR_LICENSES.md` / `server/grammar-licenses/` / `server/grammars-core-manifest.json`
-> 抛错（license/core 输入缺失即 fail-fast）——须先跑
+> `server/grammar-licenses/`（含 index.json 与逐语言 LICENSE/COPYRIGHT）/
+> `server/grammars-core-manifest.json` 抛错（许可索引/core 输入缺失即 fail-fast）——须先跑
 > `node tools/grammar-builder/gen-licenses.mjs`（需全量源树，即 `--fetch --all` 或全量
-> `gen:sources` 产物）。发布链（release.yml 的 publish-npm / grammar-assets job）由
+> `gen:sources` 产物；包内 `GRAMMAR_LICENSES.md` 由 pack-npm 重新生成）。发布链
+> （release.yml 的 publish-npm / grammar-assets job）由
 > grammar-wasm artifact 随包下发这些产物（含 `grammar-licenses/`、`grammars-core-manifest.json`、
 > `languages.toml`、`build-list.json` 与 GPL 源树 `sources/`），不经本地再生。
 

@@ -71,7 +71,12 @@ function mibLabel(bytes) {
 }
 
 function checkFileLimit(file, limitBytes, label, specMib, problems, measured) {
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return;
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    // fail-closed：待检文件缺失即报问题（显式 --server-binary/--grammar-lib 路径错误或
+    // Release 资产缺失不得静默跳过体积门）
+    problems.push(`体积硬门文件缺失：${label}（${file}；spec §8 ≤${specMib}MiB）`);
+    return;
+  }
   const bytes = fs.statSync(file).size;
   measured[label] = bytes;
   if (bytes > limitBytes) {
@@ -202,7 +207,9 @@ export function checkReleaseGates(options = {}) {
         measured
       );
       for (const f of fs.readdirSync(releaseDir)) {
-        if (/^vviewer-grammars-gpl-.*\.tar\.zst$/.test(f)) {
+        // 只匹配 GPL 可选包本体（vviewer-grammars-gpl-<ver>.tar.zst）；
+        // gpl-source 源码 tar 不套用 ≤50MiB 包门
+        if (/^vviewer-grammars-gpl-(?!source-).*\.tar\.zst$/.test(f)) {
           checkFileLimit(
             path.join(releaseDir, f),
             limits.gplPackage,

@@ -68,6 +68,8 @@ jobs:
           name: grammar-wasm
           path: artifacts/grammar-wasm
       - name: 打包 core 快照与 GPL 可选包（pack-npm；含 LICENSES/SOURCE）
+        env:
+          NPM_SCOPE: ${{ vars.NPM_SCOPE || '@bhxch' }}
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
@@ -89,7 +91,7 @@ jobs:
           tar --zstd -cf grammar-wasm-core.tar.zst -C stage-core .
           # GPL 单包（仅 class=gpl；同包附 SOURCE/ 源码；VV_NPM_SPLIT 拒绝）
           VV_NPM_PACKAGE_CLASS=gpl \
-          VV_NPM_PACKAGE_NAME="@bhxch/vviewer-grammars-gpl" \
+          VV_NPM_PACKAGE_NAME="${NPM_SCOPE}/vviewer-grammars-gpl" \
           VV_NPM_PACKAGE_VERSION="$VERSION" \
           VV_NPM_OUT="$GITHUB_WORKSPACE/dist-gpl" \
           VV_GRAMMARS_OUT="$ART" \
@@ -506,7 +508,6 @@ jobs:
       cdn_bases: ''
       cdn_packages: ${{ matrix.variant == 'online' && needs['publish-npm'].outputs.packages || '' }}
       cdn_version: ${{ matrix.variant == 'online' && needs['publish-npm'].outputs.version || '' }}
-      publish_grammar_assets: true
 
   publish-openvsx:
     name: publish（Open VSX）
@@ -803,10 +804,11 @@ jobs:
     name: 聚合发布 GitHub Release
     runs-on: ubuntu-latest
     # 全部产物 job 入 needs（vsix reusable + grammar-lib + grammar-assets + rust-licenses 含在内）。
-    # !cancelled()：publish-npm / publish-packages 在 vars.NPM_SCOPE 未配置时跳过、vscode online
-    # fail-fast 时，grammar-assets/GPL/offline 资产与 Release 仍须创建（online vsix 条件跳过）。
+    # !cancelled()：publish-npm / publish-packages 在 vars.NPM_SCOPE 未配置时**跳过**（skipped）、
+    # vscode online fail-fast 时，grammar-assets/GPL/offline 资产与 Release 仍须创建（online vsix
+    # 条件跳过）；但 publish-npm / publish-packages 真失败（result=failure）时不得建 Release。
     needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.publish-npm.result != 'failure' && needs.publish-packages.result != 'failure' }}
     permissions:
       contents: write
       actions: write
@@ -818,8 +820,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
-      - name: 校验 Release 资产矩阵（plan-release-assets）
-        run: node tools/release-assets/plan-release-assets.mjs --version "${GITHUB_REF_NAME#v}"
       - name: 组装 Release 资产（§5.2 矩阵 + offline server 包 + GPL 源码）
         run: |
           set -euo pipefail
@@ -868,18 +868,24 @@ jobs:
             '- `LICENSES/`：第三方许可全文（JS 运行时、Rust crate、core grammar、helix MPL、foreign/engines）' \
             > offline-stage/README.md
           tar --zstd -cf release-assets/vviewer-offline-linux-x86_64.tar.zst -C offline-stage .
-          # 桌面安装包（online 原名 + offline `_offline_`；4 平台 × 2 变体共 10 个文件）
+          # 桌面安装包（online 原名 + offline `_offline_`；数量/命名由下一步
+          # plan-release-assets --release-dir 按 §5.2 矩阵逐项校验，不再硬编码 10）
           shopt -s nullglob
           desktop_files=(artifacts/desktop-*/*)
-          if [ "${#desktop_files[@]}" -ne 10 ]; then
-            echo "::error::桌面安装包数量异常：期望 10（4 平台 online + offline），实际 ${#desktop_files[@]}"
-            printf '  %s\n' "${desktop_files[@]}"
-            exit 1
-          fi
           for f in "${desktop_files[@]}"; do
             cp "$f" release-assets/
           done
           ls -la release-assets
+      - name: 校验实际 Release 资产目录（plan-release-assets --release-dir）
+        env:
+          NPM_SCOPE: ${{ vars.NPM_SCOPE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NPM_SCOPE:-}" ]; then
+            node tools/release-assets/plan-release-assets.mjs --version "${GITHUB_REF_NAME#v}" --release-dir release-assets --allow-missing-online-vsix > /dev/null
+          else
+            node tools/release-assets/plan-release-assets.mjs --version "${GITHUB_REF_NAME#v}" --release-dir release-assets > /dev/null
+          fi
       - name: 发布硬门（spec §8 体积/许可/资产全量校验；上传前强制点）
         env:
           NPM_SCOPE: ${{ vars.NPM_SCOPE }}

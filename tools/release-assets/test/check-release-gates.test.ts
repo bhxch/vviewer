@@ -126,6 +126,41 @@ describe('checkReleaseGates', () => {
     expect(text).toContain('600MiB');
   });
 
+  it('GPL ≤50MiB 只匹配 GPL 可选包本体，不误伤 gpl-source 源码 tar', () => {
+    const releaseDir = makeReleaseFixture();
+    writeFileSize(path.join(releaseDir, 'vviewer-grammars-gpl-source-1.2.3.tar.zst'), 100);
+    const ok = checkReleaseGates({
+      version: VERSION,
+      releaseDir,
+      desktopDir: releaseDir,
+      limits: { ...RELEASE_HARD_LIMITS_BYTES, gplPackage: 50 }
+    });
+    expect(ok.problems.join('\n')).not.toContain('gpl-source');
+    writeFileSize(path.join(releaseDir, 'vviewer-grammars-gpl-1.2.3.tar.zst'), 100);
+    const bad = checkReleaseGates({
+      version: VERSION,
+      releaseDir,
+      desktopDir: releaseDir,
+      limits: { ...RELEASE_HARD_LIMITS_BYTES, gplPackage: 50 }
+    });
+    expect(bad.problems.join('\n')).toContain('vviewer-grammars-gpl-1.2.3.tar.zst');
+  });
+
+  it('显式体积门文件缺失 fail-closed（--server-binary/--grammar-lib / releaseDir 固定文件）', () => {
+    const missingServer = checkReleaseGates({
+      serverBinaryFile: path.join(tmpRoot, 'missing-server'),
+      grammarLibFile: path.join(tmpRoot, 'missing-lib')
+    }).problems.join('\n');
+    expect(missingServer).toContain('体积硬门文件缺失');
+    expect(missingServer).toContain('missing-server');
+    expect(missingServer).toContain('missing-lib');
+
+    const emptyDir = fs.mkdtempSync(path.join(tmpRoot, 'empty-release-'));
+    const releaseProblems = checkReleaseGates({ releaseDir: emptyDir }).problems.join('\n');
+    expect(releaseProblems).toContain('vviewer-linux-x86_64');
+    expect(releaseProblems).toContain('体积硬门文件缺失');
+  });
+
   it('licenses 目录 ≤10MiB（含缺失/空目录 fail-fast）与 gpl 目录 ≤50MiB + LICENSES ≤10MiB', () => {
     const dir = fs.mkdtempSync(path.join(tmpRoot, 'lic-'));
     const lic = path.join(dir, 'licenses');

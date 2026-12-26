@@ -149,10 +149,6 @@ on:
         required: false
         default: ''
         type: string
-      publish_grammar_assets:
-        required: false
-        default: false
-        type: boolean
 jobs:
   build:
     steps:
@@ -233,6 +229,7 @@ jobs:
     steps:
       - run: node tools/grammar-builder/gen-licenses.mjs
       - run: |
+          cp server/GRAMMAR_LICENSES.md artifacts/grammar-wasm/
           cp -r server/grammar-licenses artifacts/grammar-wasm/grammar-licenses
           cp server/grammars-core-manifest.json artifacts/grammar-wasm/
           cp tools/grammar-builder/languages.toml artifacts/grammar-wasm/
@@ -257,7 +254,6 @@ jobs:
       cdn_bases: ''
       cdn_packages: \${{ matrix.variant == 'online' && needs['publish-npm'].outputs.packages || '' }}
       cdn_version: \${{ matrix.variant == 'online' && needs['publish-npm'].outputs.version || '' }}
-      publish_grammar_assets: true
   publish-openvsx:
     needs: [vscode]
     if: \${{ vars.PUBLISH_GATE == 'on' }}
@@ -336,6 +332,10 @@ jobs:
   grammar-assets:
     needs: [grammar]
     steps:
+      - name: pack gpl
+        env:
+          NPM_SCOPE: \${{ vars.NPM_SCOPE || '@bhxch' }}
+        run: VV_NPM_PACKAGE_NAME="\${NPM_SCOPE}/vviewer-grammars-gpl" node tools/grammar-builder/pack-npm.mjs
       - uses: actions/download-artifact@v8
         with:
           name: grammar-wasm
@@ -418,10 +418,10 @@ jobs:
       - run: node tools/license-bundle/license-bundle.mjs --out LICENSES
       - run: node tools/release-assets/check-release-gates.mjs --license-dir packages/x/dist/LICENSES
   release:
-    if: \${{ !cancelled() }}
+    if: \${{ !cancelled() && needs.publish-npm.result != 'failure' && needs.publish-packages.result != 'failure' }}
     needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]
     steps:
-      - run: node tools/release-assets/plan-release-assets.mjs --version "\${GITHUB_REF_NAME#v}"
+      - run: node tools/release-assets/plan-release-assets.mjs --version "\${GITHUB_REF_NAME#v}" --release-dir release-assets
       - run: |
           files=(
             artifacts/vviewer-linux-x86_64/vviewer-linux-x86_64
@@ -483,8 +483,7 @@ describe('workflow 解析纯函数（Task 17）', () => {
         'version',
         'cdn_bases',
         'cdn_packages',
-        'cdn_version',
-        'publish_grammar_assets'
+        'cdn_version'
       ])
     );
     expect(readWorkflowCallInputs('on:\n  push:\n    tags: [v*]\n')).toEqual([]);
@@ -517,10 +516,6 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       else expect(joined).toMatch(needle);
     };
     expectProblem({ vscodeBuild: base.vscodeBuild.replace('cdn_bases:', 'cdn_other:') }, /inputs\.cdn_bases/);
-    expectProblem(
-      { vscodeBuild: base.vscodeBuild.replace('publish_grammar_assets:', 'other_input:') },
-      /publish_grammar_assets/
-    );
     expectProblem(
       { vscodeBuild: base.vscodeBuild.replace('node apps/vscode/scripts/check-size.mjs', 'true') },
       /check-size/
@@ -565,10 +560,6 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
     expectProblem(
       RELEASE_FIXTURE.replace(/cdn_version: \$\{\{[^\n]+\}\}/, 'cdn_version: x'),
       /cdn_version/
-    );
-    expectProblem(
-      RELEASE_FIXTURE.replace(/publish_grammar_assets: true/g, 'publish_grammar_assets: false'),
-      /publish_grammar_assets/
     );
   });
 
@@ -768,8 +759,31 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
     };
     expectProblem(
-      RELEASE_FIXTURE.replace("    if: ${{ !cancelled() }}\n    needs: [grammar, grammar-assets, rust-licenses", "    needs: [grammar, grammar-assets, rust-licenses"),
+      RELEASE_FIXTURE.replace(/    if: \$\{\{ !cancelled\(\) && needs\.publish-npm\.result != 'failure' && needs\.publish-packages\.result != 'failure' \}\}\n    needs: \[grammar, grammar-assets, rust-licenses/, '    needs: [grammar, grammar-assets, rust-licenses'),
       /!cancelled/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace("needs.publish-packages.result != 'failure'", "true"),
+      /publish-packages\.result/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace("needs.publish-npm.result != 'failure'", "true"),
+      /publish-npm\.result/
+    );
+    // release needs 缺 grammar-assets（单独移出）必须被捕获
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        'needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]',
+        'needs: [grammar, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]'
+      ),
+      /release job needs 缺 grammar-assets/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        'plan-release-assets.mjs --version "\${GITHUB_REF_NAME#v}" --release-dir release-assets',
+        'plan-release-assets.mjs --version "\${GITHUB_REF_NAME#v}"'
+      ),
+      /plan-release-assets.*--release-dir/
     );
     expectProblem(
       RELEASE_FIXTURE.replace('if [ -f artifacts/vsix-online/vviewer-vscode.vsix ]; then', 'if true; then'),
@@ -803,6 +817,14 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
     expectProblem(RELEASE_FIXTURE.replace(/canonical-licenses/g, 'x-licenses'), /canonical-licenses/);
     expectProblem(RELEASE_FIXTURE.replace(/build-list\.json/g, 'x-list.json'), /build-list/);
     expectProblem(RELEASE_FIXTURE.replace(/languages\.toml/g, 'x.toml'), /languages\.toml/);
+    expectProblem(
+      RELEASE_FIXTURE.replace('  grammar-assets:\n    needs: [grammar]', "  grammar-assets:\n    needs: [grammar]\n    if: vars.NPM_SCOPE != ''"),
+      /grammar-assets.*NPM_SCOPE/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('VV_NPM_PACKAGE_NAME="\${NPM_SCOPE}/vviewer-grammars-gpl"', 'VV_NPM_PACKAGE_NAME="@bhxch/vviewer-grammars-gpl"'),
+      /硬编码 @bhxch/
+    );
   });
 
   it('grammar.yml：artifact 携带许可索引 / core manifest / languages.toml / build-list.json / GPL 源码', () => {
@@ -817,5 +839,10 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       grammar: GRAMMAR_FIXTURE.replace(/languages\.toml/g, 'x')
     }).join('\n');
     expect(problems2).toMatch(/languages\.toml/);
+    const problems3 = collectOrchestrationProblems({
+      ...base,
+      grammar: GRAMMAR_FIXTURE.replace(/GRAMMAR_LICENSES\.md/g, 'x')
+    }).join('\n');
+    expect(problems3).toMatch(/GRAMMAR_LICENSES\.md/);
   });
 });

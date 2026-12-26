@@ -12,6 +12,7 @@
 // CLI（release job 上传前校验）：
 //   node tools/release-assets/plan-release-assets.mjs --version <semver>
 // 输出 JSON 计划；校验失败退出码 1。
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -84,20 +85,18 @@ export function desktopInstallerNames(version, variant, platform) {
   } else {
     throw new Error(`plan-release-assets: 未知桌面平台：${platform}`);
   }
-  if (variant === 'online') return base.map((n) => n);
+  if (variant === 'online') return base;
   return base.map((n) => `${prefix}offline_${n.slice(prefix.length)}`);
 }
 
 function desktopAssetNamesFor(version, variant, platform) {
-  const names = [];
+  // 命名单源 = desktopInstallerNames（不再重复拼 mac prefix/offline 名）；mac 每平台矩阵项
+  // 只产自己架构那一份 dmg，按 arch 过滤
+  const names = desktopInstallerNames(version, variant, platform.platform);
   if (platform.platform === 'macos') {
-    // 每平台矩阵项只产自己架构那一份 dmg
-    const prefix = `VViewer_${version}_`;
-    const one = `${prefix}${platform.arch}.dmg`;
-    names.push(variant === 'offline' ? `${prefix}offline_${platform.arch}.dmg` : one);
-    return names;
+    return names.filter((name) => name.includes(`_${platform.arch}.dmg`));
   }
-  return desktopInstallerNames(version, variant, platform.platform);
+  return names;
 }
 
 /**
@@ -250,9 +249,44 @@ export function validateReleasePlan(plan, { version }) {
   return problems;
 }
 
-/** 解析 CLI 参数（--version / --version=） */
+/**
+ * 校验实际组装出的 Release 资产目录与本版本计划完全一致：计划内资产逐项在场（可放行
+ * NPM_SCOPE 未配置时的 online vsix），目录内不得有未登记资产。
+ * @param {string} releaseDir
+ * @param {{ version: string, allowMissingOnlineVsix?: boolean }} options
+ * @returns {string[]} 问题清单（空 = 通过）
+ */
+export function validateReleaseDir(releaseDir, { version, allowMissingOnlineVsix = false }) {
+  const problems = [];
+  const v = assertVersion(version);
+  if (!releaseDir || !fs.existsSync(releaseDir) || !fs.statSync(releaseDir).isDirectory()) {
+    return [`Release 资产目录缺失：${releaseDir}`];
+  }
+  const expected = planReleaseAssets({ version: v });
+  const expectedNames = new Set(expected.assets.map((a) => a.name));
+  const actualNames = new Set(
+    fs
+      .readdirSync(releaseDir, { withFileTypes: true })
+      .filter((e) => e.isFile() || e.isSymbolicLink())
+      .map((e) => e.name)
+  );
+  const onlineVsix = `vviewer-vscode-${v}.vsix`;
+  for (const name of expectedNames) {
+    if (actualNames.has(name)) continue;
+    if (allowMissingOnlineVsix && name === onlineVsix) continue;
+    problems.push(`Release 资产目录缺计划资产：${name}`);
+  }
+  for (const name of actualNames) {
+    if (!expectedNames.has(name)) problems.push(`Release 资产目录含未登记资产：${name}`);
+  }
+  return problems;
+}
+
+/** 解析 CLI 参数（--version / --version= / --release-dir / --allow-missing-online-vsix） */
 export function parseReleaseAssetsArgs(argv = []) {
   let version = '';
+  let releaseDir = null;
+  let allowMissingOnlineVsix = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--version') {
@@ -266,8 +300,24 @@ export function parseReleaseAssetsArgs(argv = []) {
       version = arg.slice('--version='.length);
       continue;
     }
+    if (arg === '--release-dir' || arg.startsWith('--release-dir=')) {
+      if (arg.includes('=')) releaseDir = arg.slice(arg.indexOf('=') + 1);
+      else {
+        const value = argv[i + 1];
+        if (value === undefined || value.startsWith('--')) {
+          throw new Error('plan-release-assets: --release-dir 缺少参数值');
+        }
+        releaseDir = value;
+        i += 1;
+      }
+      continue;
+    }
+    if (arg === '--allow-missing-online-vsix') {
+      allowMissingOnlineVsix = true;
+      continue;
+    }
     if (arg === '--help' || arg === '-h') {
-      return { version: '0.0.0', help: true };
+      return { version: '0.0.0', help: true, releaseDir: null, allowMissingOnlineVsix: false };
     }
     throw new Error(`plan-release-assets: 未知参数：${arg}`);
   }
@@ -275,18 +325,27 @@ export function parseReleaseAssetsArgs(argv = []) {
     throw new Error('plan-release-assets: 缺少 --version <semver>');
   }
   assertVersion(version);
-  return { version };
+  return { version, releaseDir, allowMissingOnlineVsix };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   try {
-    const { version, help } = parseReleaseAssetsArgs(process.argv.slice(2));
+    const { version, help, releaseDir, allowMissingOnlineVsix } = parseReleaseAssetsArgs(
+      process.argv.slice(2)
+    );
     if (help) {
-      console.log('用法：node tools/release-assets/plan-release-assets.mjs --version <semver>');
+      console.log(
+        '用法：node tools/release-assets/plan-release-assets.mjs --version <semver> [--release-dir <dir>] [--allow-missing-online-vsix]'
+      );
     } else {
       const plan = planReleaseAssets({ version });
-      const problems = validateReleasePlan(plan, { version });
+      const problems = [
+        ...validateReleasePlan(plan, { version }),
+        ...(releaseDir
+          ? validateReleaseDir(releaseDir, { version, allowMissingOnlineVsix })
+          : [])
+      ];
       if (problems.length > 0) {
         console.error('[plan-release-assets] 资产矩阵校验不通过：');
         for (const p of problems) console.error(`  - ${p}`);
@@ -295,7 +354,8 @@ if (isMain) {
         console.log(
           `[plan-release-assets] ${version}：${plan.assets.length} 个资产（` +
             RELEASE_ASSET_CATEGORIES.map((c) => `${c}=${plan.byCategory[c].length}`).join(' ') +
-            '）'
+            `）` +
+            (releaseDir ? `；Release 目录 ${releaseDir} 与计划逐一吻合` : '（未提供 --release-dir：仅生成计划）')
         );
         console.log(JSON.stringify(plan, null, 2));
       }
