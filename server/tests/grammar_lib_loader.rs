@@ -5,10 +5,14 @@
 #![cfg(feature = "native")]
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use vviewer::assembly::ServeArgs;
 use vviewer::config::{load_file_config, resolve_config};
-use vviewer::grammar_lib::{candidate_paths, load_grammar_lib, lookup_paths};
+use vviewer::grammar_lib::{
+    candidate_paths, load_grammar_lib, lookup_paths, GrammarBackend, GrammarLibError,
+    HighlightResponse, LoadedGrammarLib, GRAMMAR_ABI_VERSION,
+};
 
 #[test]
 fn candidate_names_priority_and_source_precedence() {
@@ -53,47 +57,81 @@ fn candidate_names_priority_and_source_precedence() {
     // explicit（CLI/文件）> env > exe_dir 候选（环境变量空/空白不参与查找）
     let explicit = Path::new("/explicit/libgrammar.so");
     assert_eq!(
-        lookup_paths(Some(explicit), Some("/env/libgrammar.so"), dir),
+        lookup_paths(Some(explicit), Some("/env/libgrammar.so"), Some(dir)),
         vec![explicit.to_path_buf()]
     );
     assert_eq!(
-        lookup_paths(None, Some("/env/libgrammar.so"), dir),
+        lookup_paths(None, Some("/env/libgrammar.so"), Some(dir)),
         vec![PathBuf::from("/env/libgrammar.so")]
     );
-    assert_eq!(lookup_paths(None, None, dir), candidate_paths(dir));
-    assert!(lookup_paths(None, Some(""), dir).is_empty());
-    assert!(lookup_paths(None, Some("   "), dir).is_empty());
+    assert_eq!(lookup_paths(None, None::<&str>, Some(dir)), candidate_paths(dir));
+    assert!(lookup_paths(None, Some(""), Some(dir)).is_empty());
+    assert!(lookup_paths(None, Some("   "), Some(dir)).is_empty());
 }
 
 #[test]
 fn missing_explicit_path_returns_none() {
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("does-not-exist.so");
-    assert!(load_grammar_lib(Some(&missing), None, dir.path()).is_none());
+    assert!(load_grammar_lib(Some(&missing), None::<&str>, Some(dir.path())).is_none());
     // explicit 失败不回退 env/exe_dir
     assert!(
-        load_grammar_lib(Some(&missing), Some("/env/libgrammar.so"), dir.path()).is_none()
+        load_grammar_lib(Some(&missing), Some("/env/libgrammar.so"), Some(dir.path())).is_none()
     );
 }
 
 #[test]
 fn empty_env_value_returns_none() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(load_grammar_lib(None, Some(""), dir.path()).is_none());
-    assert!(load_grammar_lib(None, Some("  \t "), dir.path()).is_none());
+    assert!(load_grammar_lib(None, Some(""), Some(dir.path())).is_none());
+    assert!(load_grammar_lib(None, Some("  \t "), Some(dir.path())).is_none());
 }
 
 #[test]
 fn bad_env_path_returns_none() {
     let dir = tempfile::tempdir().unwrap();
     let bad = dir.path().join("wrong/libgrammar.so");
-    assert!(load_grammar_lib(None, Some(bad.to_string_lossy().as_ref()), dir.path()).is_none());
+    assert!(load_grammar_lib(None, Some(bad.to_string_lossy().as_ref()), Some(dir.path())).is_none());
 }
 
 #[test]
 fn no_candidates_in_exe_dir_returns_none() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(load_grammar_lib(None, None, dir.path()).is_none());
+    assert!(load_grammar_lib(None, None::<&str>, Some(dir.path())).is_none());
+}
+
+#[test]
+fn missing_exe_dir_skips_candidates_but_keeps_explicit_and_env() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("does-not-exist.so");
+    // exe_dir 缺失（current_exe 失败场景）：不回落 cwd，候选阶段直接跳过
+    assert!(lookup_paths(None, None::<&str>, None).is_empty());
+    assert!(load_grammar_lib(None, None::<&str>, None).is_none());
+    // 显式与环境变量路径仍按原优先级生效
+    assert_eq!(
+        lookup_paths(Some(&missing), Some("/env/libgrammar.so"), None),
+        vec![missing.clone()]
+    );
+    assert_eq!(
+        lookup_paths(None, Some("/env/libgrammar.so"), None),
+        vec![PathBuf::from("/env/libgrammar.so")]
+    );
+    assert!(load_grammar_lib(Some(&missing), None::<&str>, None).is_none());
+    assert!(load_grammar_lib(None, Some(missing.to_string_lossy().as_ref()), None).is_none());
+}
+
+/// VV_GRAMMAR_LIB 用 var_os 读取：非 UTF-8 路径按原样进入候选路径，不被静默
+/// 当作「未设置」而回落 exe_dir 候选。
+#[cfg(unix)]
+#[test]
+fn non_utf8_env_value_is_preserved_as_path() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let raw = OsString::from_vec(vec![b'/', b't', b'm', b'p', b'/', 0xff, b'.', b's', b'o']);
+    let paths = lookup_paths(None, Some(raw.as_os_str()), Some(Path::new("/opt/exe")));
+    assert_eq!(paths, vec![PathBuf::from(&raw)]);
+    // 非 UTF-8 路径加载失败返回 None，且没有回退 exe_dir 候选
+    assert!(load_grammar_lib(None, Some(raw.as_os_str()), Some(Path::new("/opt/exe"))).is_none());
 }
 
 #[test]
@@ -101,10 +139,11 @@ fn invalid_library_file_returns_none() {
     let dir = tempfile::tempdir().unwrap();
     // 按候选顺序放入非法文件：加载失败只告警返回 None，不 panic
     std::fs::write(dir.path().join("libvviewer-grammars.so"), b"not a shared library").unwrap();
-    assert!(load_grammar_lib(None, None, dir.path()).is_none());
+    assert!(load_grammar_lib(None, None::<&str>, Some(dir.path())).is_none());
 }
 
-// ---------- CLI/配置入口（--grammar-lib / TOML grammar_lib，CLI > 文件 > env） ----------
+// ---------- CLI/配置入口（--grammar-lib / TOML grammar_lib：CLI > 文件；
+// 合并产物作为显式路径优先于 env 与同目录候选） ----------
 
 fn serve_args(root: PathBuf, grammar_lib: Option<PathBuf>) -> ServeArgs {
     ServeArgs {
@@ -161,6 +200,259 @@ fn config_grammar_lib_parses_and_merges_cli_over_file() {
     // CLI/文件都缺省 → None（由加载器再查 VV_GRAMMAR_LIB 与 exe_dir）
     let resolved = resolve_config(serve_args(dir.path().to_path_buf(), None), None).unwrap();
     assert_eq!(resolved.grammar_lib, None);
+}
+
+// ---------- fixture cdylib：ABI/符号校验与响应解析（rustc 现场编译最小 C ABI） ----------
+
+fn fixture_dir() -> &'static tempfile::TempDir {
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    DIR.get_or_init(|| tempfile::tempdir().expect("fixture tempdir"))
+}
+
+/// 用当前工具链 rustc 把最小 C ABI 源码编译为 cdylib（不依赖嵌套 cargo/外部
+/// 编译器；产物落在进程级 tempdir，随测试进程退出回收）。
+fn compile_fixture(name: &str, source: &str) -> PathBuf {
+    let dir = fixture_dir();
+    let ext = if cfg!(target_os = "windows") {
+        "dll"
+    } else if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let src = dir.path().join(format!("{name}.rs"));
+    let out = dir.path().join(format!("{name}.{ext}"));
+    std::fs::write(&src, source).expect("write fixture source");
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let status = std::process::Command::new(rustc)
+        .args(["--edition=2021", "--crate-type=cdylib", "--crate-name", name, "-C", "opt-level=0", "-o"])
+        .arg(&out)
+        .arg(&src)
+        .status()
+        .expect("spawn rustc for grammar fixture");
+    assert!(status.success(), "rustc 编译 fixture {name} 失败");
+    out
+}
+
+fn full_fixture() -> &'static Path {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
+        compile_fixture(
+            "vv_fixture_full",
+            r##"
+use std::ffi::{c_char, CStr, CString};
+
+fn leak(s: &str) -> *mut c_char {
+    CString::new(s).unwrap().into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn vv_grammar_abi_version() -> u32 { 1 }
+
+#[no_mangle]
+pub extern "C" fn vv_grammar_supported_languages() -> *mut c_char {
+    leak(r#"["rust","python"]"#)
+}
+
+#[no_mangle]
+pub extern "C" fn vv_grammar_highlight(req: *const c_char) -> *mut c_char {
+    let text = if req.is_null() {
+        ""
+    } else {
+        unsafe { CStr::from_ptr(req) }.to_str().unwrap_or("")
+    };
+    if text.contains("\"null-ptr\"") {
+        return std::ptr::null_mut();
+    }
+    if text.contains("\"err-bad\"") {
+        return leak(r#"{"error":{"code":"bad_request","message":"bad input"}}"#);
+    }
+    if text.contains("\"err-large\"") {
+        return leak(r#"{"error":{"code":"payload_too_large","message":"too many intervals"}}"#);
+    }
+    if text.contains("\"err-internal\"") {
+        return leak(r#"{"error":{"code":"internal","message":"boom"}}"#);
+    }
+    if text.contains("\"err-other\"") {
+        return leak(r#"{"error":{"code":"weird","message":"odd"}}"#);
+    }
+    if text.contains("\"invalid-json\"") {
+        return leak("not json");
+    }
+    if text.contains("\"bad-shape\"") {
+        return leak(r#"{"intervals":"oops"}"#);
+    }
+    leak(r#"{"intervals":[[0,2,0]],"captures":["keyword"],"baseLine":3}"#)
+}
+
+#[no_mangle]
+pub extern "C" fn vv_grammar_free(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        unsafe { drop(CString::from_raw(ptr)); }
+    }
+}
+"##,
+        )
+    })
+}
+
+fn flaky_fixture() -> &'static Path {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
+        compile_fixture(
+            "vv_fixture_flaky",
+            r##"
+use std::ffi::{c_char, CString};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+fn leak(s: &str) -> *mut c_char {
+    CString::new(s).unwrap().into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn vv_grammar_abi_version() -> u32 { 1 }
+
+#[no_mangle]
+pub extern "C" fn vv_grammar_supported_languages() -> *mut c_char {
+    match CALLS.fetch_add(1, Ordering::SeqCst) {
+        0 => leak(r#"{"error":{"code":"internal","message":"transient failure"}}"#),
+        1 => leak(r#"["rust"]"#),
+        _ => leak(r#"["python","java"]"#),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn vv_grammar_highlight(_req: *const c_char) -> *mut c_char {
+    leak(r#"{"error":{"code":"internal","message":"unused"}}"#)
+}
+
+#[no_mangle]
+pub extern "C" fn vv_grammar_free(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        unsafe { drop(CString::from_raw(ptr)); }
+    }
+}
+"##,
+        )
+    })
+}
+
+#[test]
+fn fixture_abi_mismatch_is_load_error() {
+    let path = compile_fixture(
+        "vv_fixture_abi2",
+        r#"
+#[no_mangle]
+pub extern "C" fn vv_grammar_abi_version() -> u32 { 2 }
+"#,
+    );
+    let err = LoadedGrammarLib::load(&path).err().expect("ABI 版本不符应加载失败");
+    assert_eq!(err.code(), "load");
+    match err {
+        GrammarLibError::Load(msg) => {
+            assert!(msg.contains("ABI version mismatch"), "{msg}");
+            assert!(msg.contains("expected 1, got 2"), "{msg}");
+        }
+        other => panic!("应为 Load，实际: {other:?}"),
+    }
+}
+
+#[test]
+fn fixture_missing_symbol_is_load_error() {
+    let path = compile_fixture(
+        "vv_fixture_missing_highlight",
+        r#"
+use std::ffi::{c_char, CString};
+fn leak(s: &str) -> *mut c_char { CString::new(s).unwrap().into_raw() }
+#[no_mangle]
+pub extern "C" fn vv_grammar_abi_version() -> u32 { 1 }
+#[no_mangle]
+pub extern "C" fn vv_grammar_supported_languages() -> *mut c_char { leak("[]") }
+#[no_mangle]
+pub extern "C" fn vv_grammar_free(ptr: *mut c_char) {
+    if !ptr.is_null() { unsafe { drop(CString::from_raw(ptr)); } }
+}
+"#,
+    );
+    let err = LoadedGrammarLib::load(&path).err().expect("缺符号应加载失败");
+    assert_eq!(err.code(), "load");
+    match err {
+        GrammarLibError::Load(msg) => {
+            assert!(msg.contains("missing symbol vv_grammar_highlight"), "{msg}");
+        }
+        other => panic!("应为 Load，实际: {other:?}"),
+    }
+}
+
+#[test]
+fn fixture_languages_and_supports_parse_ffi() {
+    let lib = LoadedGrammarLib::load(full_fixture()).expect("full fixture 应加载成功");
+    assert_eq!(lib.abi_version(), GRAMMAR_ABI_VERSION);
+    assert_eq!(lib.supported_languages(), vec!["rust".to_string(), "python".to_string()]);
+    assert!(lib.supports("rust"));
+    assert!(lib.supports("python"));
+    assert!(!lib.supports("javascript"));
+}
+
+#[test]
+fn fixture_highlight_parses_success_and_error_envelopes() {
+    let lib = LoadedGrammarLib::load(full_fixture()).expect("full fixture 应加载成功");
+    let ok = lib.highlight("rust", "fn main").expect("成功响应应解析");
+    assert_eq!(
+        ok,
+        HighlightResponse {
+            intervals: vec![[0, 2, 0]],
+            captures: vec!["keyword".to_string()],
+            base_line: 3,
+        }
+    );
+
+    match lib.highlight("err-bad", "x").unwrap_err() {
+        GrammarLibError::BadRequest(m) => assert_eq!(m, "bad input"),
+        other => panic!("应为 BadRequest，实际: {other:?}"),
+    }
+    match lib.highlight("err-large", "x").unwrap_err() {
+        GrammarLibError::PayloadTooLarge(m) => assert_eq!(m, "too many intervals"),
+        other => panic!("应为 PayloadTooLarge，实际: {other:?}"),
+    }
+    match lib.highlight("err-internal", "x").unwrap_err() {
+        GrammarLibError::Internal(m) => assert_eq!(m, "boom"),
+        other => panic!("应为 Internal，实际: {other:?}"),
+    }
+    match lib.highlight("err-other", "x").unwrap_err() {
+        GrammarLibError::Internal(m) => assert_eq!(m, "weird: odd"),
+        other => panic!("应为 Internal(weird: odd)，实际: {other:?}"),
+    }
+    match lib.highlight("invalid-json", "x").unwrap_err() {
+        GrammarLibError::Internal(m) => assert!(m.contains("invalid response JSON"), "{m}"),
+        other => panic!("应为 Internal，实际: {other:?}"),
+    }
+    match lib.highlight("bad-shape", "x").unwrap_err() {
+        GrammarLibError::Internal(m) => assert!(m.contains("invalid highlight response"), "{m}"),
+        other => panic!("应为 Internal，实际: {other:?}"),
+    }
+    match lib.highlight("null-ptr", "x").unwrap_err() {
+        GrammarLibError::Internal(m) => assert!(m.contains("null pointer"), "{m}"),
+        other => panic!("应为 Internal，实际: {other:?}"),
+    }
+}
+
+#[test]
+fn fixture_languages_failure_is_not_cached_and_retries() {
+    let lib = LoadedGrammarLib::load(flaky_fixture()).expect("flaky fixture 应加载成功");
+    // 首次返回错误 envelope（valid JSON）：不得把空表写入缓存
+    assert!(lib.supported_languages().is_empty(), "错误 envelope 应返回空表");
+    // 第二次重试成功；第三次走缓存（不返回 fixture 的后续变化列表）
+    assert_eq!(lib.supported_languages(), vec!["rust".to_string()], "失败不毒化缓存，下次重试");
+    assert_eq!(
+        lib.supported_languages(),
+        vec!["rust".to_string()],
+        "成功结果应缓存（后续 FFI 返回变化不覆盖）"
+    );
+    assert!(lib.supports("rust"));
+    assert!(!lib.supports("python"));
 }
 
 // ---------- 坏库/无库：服务启动成功 + highlight 路由不存在（统一 JSON 404） ----------

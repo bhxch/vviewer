@@ -226,15 +226,22 @@ pub fn serve(args: ServeArgs, mounts: Vec<MountConfig>) -> Result<(), i32> {
     // > 可执行文件同目录候选。
     #[cfg(feature = "native")]
     let grammar_backend = {
+        // current_exe 失败时不回退 "."（cwd 候选可能误命中无关动态库）：跳过 exe_dir
+        // 候选阶段并告警，显式/环境变量路径仍按原优先级生效。
         let exe_dir = std::env::current_exe()
             .ok()
-            .and_then(|p| p.parent().map(|dir| dir.to_path_buf()))
-            .unwrap_or_else(|| PathBuf::from("."));
-        let env_grammar_lib = std::env::var("VV_GRAMMAR_LIB").ok();
+            .and_then(|p| p.parent().map(|dir| dir.to_path_buf()));
+        if exe_dir.is_none() {
+            tracing::warn!(
+                "failed to resolve current executable path; skipping executable-directory grammar library candidates"
+            );
+        }
+        // 用 var_os 读取：非 UTF-8 路径按原样传入加载器（不静默视为未设置而回落 exe_dir）。
+        let env_grammar_lib = std::env::var_os("VV_GRAMMAR_LIB");
         crate::grammar_lib::load_grammar_lib(
             args.grammar_lib.as_deref(),
             env_grammar_lib.as_deref(),
-            &exe_dir,
+            exe_dir.as_deref(),
         )
     };
 

@@ -17,7 +17,7 @@
 //! baseLine}`），独立于 vviewer-core——Task 7 已移除 core 的 tree-sitter
 //! 高亮实现，本模块与 `highlight_route` 承载全部高亮计算面。
 
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{c_char, CStr, CString, OsStr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -78,6 +78,12 @@ pub trait GrammarBackend: Send + Sync {
     /// 库宣告的支持语言表（排序；库实现已排序，加载器不重排）。
     fn supported_languages(&self) -> Vec<String>;
 
+    /// 语言是否受支持（默认委托 [`Self::supported_languages`]；真实库实现直接
+    /// 读缓存表判定，避免请求热路径每次克隆整份语言表）。
+    fn supports(&self, lang: &str) -> bool {
+        self.supported_languages().iter().any(|l| l == lang)
+    }
+
     /// 对 `text` 按 `lang` 高亮（UTF-16 偏移区间 + 捕获名表）。
     fn highlight(&self, lang: &str, text: &str) -> Result<HighlightResponse, GrammarLibError>;
 }
@@ -99,6 +105,25 @@ pub struct LoadedGrammarLib {
     free_fn: FreeFn,
     /// `supported_languages()` 结果缓存（spec §5.6：启用后缓存为宣告集）。
     languages_cache: OnceLock<Vec<String>>,
+}
+
+/// 解析 grammar 库错误 envelope `{"error":{"code","message"}}` → 分类错误；
+/// 无 `error` 字段返回 `None`。未知 code 归 [`GrammarLibError::Internal`] 并保留
+/// 原 code 前缀，避免丢失诊断信息。
+fn error_from_envelope(value: &serde_json::Value) -> Option<GrammarLibError> {
+    let err = value.get("error")?;
+    let code = err.get("code").and_then(|v| v.as_str()).unwrap_or("internal");
+    let message = err
+        .get("message")
+        .and_then(|v| v.as_str())
+        .unwrap_or("grammar library error")
+        .to_string();
+    Some(match code {
+        "bad_request" => GrammarLibError::BadRequest(message),
+        "payload_too_large" => GrammarLibError::PayloadTooLarge(message),
+        "internal" | "" => GrammarLibError::Internal(message),
+        other => GrammarLibError::Internal(format!("{other}: {message}")),
+    })
 }
 
 impl LoadedGrammarLib {
@@ -168,6 +193,48 @@ impl LoadedGrammarLib {
         unsafe { (self.abi_version_fn)() }
     }
 
+    /// 读取并缓存支持语言表。仅成功结果写入缓存：FFI 错误 envelope / 非 UTF-8 /
+    /// 非法 JSON 不解码为「永久空表」——告警后返回 `None`（下次调用重试）。
+    fn cached_languages(&self) -> Option<&Vec<String>> {
+        if let Some(langs) = self.languages_cache.get() {
+            return Some(langs);
+        }
+        // SAFETY: 符号签名匹配 C ABI，无参数调用。
+        let ptr = unsafe { (self.supported_languages_fn)() };
+        let json = match self.take_ffi_string(ptr) {
+            Ok(json) => json,
+            Err(e) => {
+                tracing::warn!("grammar library vv_grammar_supported_languages failed: {e}");
+                return None;
+            }
+        };
+        let value: serde_json::Value = match serde_json::from_str(&json) {
+            Ok(value) => value,
+            Err(e) => {
+                tracing::warn!(
+                    "grammar library vv_grammar_supported_languages returned invalid JSON: {e}"
+                );
+                return None;
+            }
+        };
+        if let Some(err) = error_from_envelope(&value) {
+            tracing::warn!("grammar library vv_grammar_supported_languages failed: {err}");
+            return None;
+        }
+        let langs: Vec<String> = match serde_json::from_value(value) {
+            Ok(langs) => langs,
+            Err(e) => {
+                tracing::warn!(
+                    "grammar library vv_grammar_supported_languages returned invalid language list: {e}"
+                );
+                return None;
+            }
+        };
+        // 并发首访竞争时 set 可能失败（另一线程已写入等价表）：取缓存值即可。
+        let _ = self.languages_cache.set(langs);
+        self.languages_cache.get()
+    }
+
     /// 读取 FFI 返回字符串并成对调用 `vv_grammar_free`（即使非 UTF-8 也释放）。
     fn take_ffi_string(&self, ptr: *mut c_char) -> Result<String, GrammarLibError> {
         if ptr.is_null() {
@@ -189,34 +256,18 @@ impl LoadedGrammarLib {
 
 impl GrammarBackend for LoadedGrammarLib {
     fn supported_languages(&self) -> Vec<String> {
-        self.languages_cache
-            .get_or_init(|| {
-                // SAFETY: 符号签名匹配 C ABI，无参数调用。
-                let ptr = unsafe { (self.supported_languages_fn)() };
-                let json = match self.take_ffi_string(ptr) {
-                    Ok(json) => json,
-                    Err(e) => {
-                        tracing::warn!(
-                            "grammar library vv_grammar_supported_languages failed: {e}"
-                        );
-                        return Vec::new();
-                    }
-                };
-                match serde_json::from_str::<Vec<String>>(&json) {
-                    Ok(langs) => langs,
-                    Err(e) => {
-                        tracing::warn!(
-                            "grammar library vv_grammar_supported_languages returned invalid JSON: {e}"
-                        );
-                        Vec::new()
-                    }
-                }
-            })
-            .clone()
+        self.cached_languages().cloned().unwrap_or_default()
+    }
+
+    fn supports(&self, lang: &str) -> bool {
+        self.cached_languages()
+            .is_some_and(|langs| langs.iter().any(|l| l == lang))
     }
 
     fn highlight(&self, lang: &str, text: &str) -> Result<HighlightResponse, GrammarLibError> {
         let req = serde_json::json!({ "lang": lang, "text": text }).to_string();
+        // serde_json 序列化将 NUL 转义为 `\u0000`，Err 分支实际不可达；保留为
+        // 防御性错误映射（避免未来序列化实现变化引入跨 FFI 截断）。
         let req_c = CString::new(req).map_err(|_| {
             GrammarLibError::BadRequest("highlight request contains NUL byte".into())
         })?;
@@ -227,19 +278,8 @@ impl GrammarBackend for LoadedGrammarLib {
         let value: serde_json::Value = serde_json::from_str(&json).map_err(|e| {
             GrammarLibError::Internal(format!("invalid response JSON from grammar library: {e}"))
         })?;
-        if let Some(err) = value.get("error") {
-            let code = err.get("code").and_then(|v| v.as_str()).unwrap_or("internal");
-            let message = err
-                .get("message")
-                .and_then(|v| v.as_str())
-                .unwrap_or("grammar library error")
-                .to_string();
-            return Err(match code {
-                "bad_request" => GrammarLibError::BadRequest(message),
-                "payload_too_large" => GrammarLibError::PayloadTooLarge(message),
-                "internal" | "" => GrammarLibError::Internal(message),
-                other => GrammarLibError::Internal(format!("{other}: {message}")),
-            });
+        if let Some(err) = error_from_envelope(&value) {
+            return Err(err);
         }
         serde_json::from_value::<HighlightResponse>(value).map_err(|e| {
             GrammarLibError::Internal(format!("invalid highlight response from grammar library: {e}"))
@@ -283,38 +323,43 @@ pub fn candidate_paths(exe_dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// 纯路径解析（查找优先级）：explicit（CLI/文件）> 环境变量 > exe_dir 候选。
+/// 纯路径解析（查找优先级）：explicit（CLI/文件）> 环境变量 > `exe_dir` 候选。
 ///
-/// 环境变量设为空串/纯空白视为显式配置错误——返回空表（不回落 exe_dir），
-/// 由 [`load_grammar_lib`] 告警并返回 `None`。
-pub fn lookup_paths(
+/// `env_value` 接受任意 [`OsStr`]（调用方用 `var_os` 读取，非 UTF-8 路径按原样
+/// 转为 [`PathBuf`]，不静默当作「未设置」回落 `exe_dir`）。环境变量设为空串/
+/// 纯空白视为显式配置错误——返回空表（不回落 `exe_dir`），由
+/// [`load_grammar_lib`] 告警并返回 `None`。`exe_dir` 为 `None`（无法解析可执行
+/// 路径）时跳过候选名阶段，返回空表。
+pub fn lookup_paths<S: AsRef<OsStr> + ?Sized>(
     explicit: Option<&Path>,
-    env_value: Option<&str>,
-    exe_dir: &Path,
+    env_value: Option<&S>,
+    exe_dir: Option<&Path>,
 ) -> Vec<PathBuf> {
     if let Some(path) = explicit {
         return vec![path.to_path_buf()];
     }
     if let Some(value) = env_value {
-        if value.trim().is_empty() {
+        let value: &OsStr = value.as_ref();
+        if value.is_empty() || value.to_str().is_some_and(|s| s.trim().is_empty()) {
             return Vec::new();
         }
         return vec![PathBuf::from(value)];
     }
-    candidate_paths(exe_dir)
+    exe_dir.map(candidate_paths).unwrap_or_default()
 }
 
 /// 按 spec §5.6 查找顺序加载 grammar 动态库（启动时调用一次）。
 ///
 /// - explicit（CLI/配置文件）→ 环境变量 `VV_GRAMMAR_LIB` → `exe_dir` 候选名；
 ///   显式/环境变量路径失败不回退低优先级来源（避免掩盖配置错误）；exe_dir
-///   候选逐个尝试（不存在跳过，存在但坏库告警后试下一候选）。
+///   候选逐个尝试（不存在跳过，存在但坏库告警后试下一候选）；`exe_dir` 为
+///   `None`（无法解析可执行路径）跳过候选阶段。
 /// - 缺失/加载失败/ABI 不匹配/缺符号：记录 info/warn（含路径与原因）并返回
 ///   `None`，不阻断启动。
-pub fn load_grammar_lib(
+pub fn load_grammar_lib<S: AsRef<OsStr> + ?Sized>(
     explicit: Option<&Path>,
-    env_value: Option<&str>,
-    exe_dir: &Path,
+    env_value: Option<&S>,
+    exe_dir: Option<&Path>,
 ) -> Option<Arc<dyn GrammarBackend>> {
     let paths = lookup_paths(explicit, env_value, exe_dir);
     if paths.is_empty() {
@@ -347,11 +392,49 @@ pub fn load_grammar_lib(
     }
 
     if from_candidate_dir && !tried_existing {
-        tracing::warn!(
-            "grammar library not found in {} (searched candidates: {}); highlight compute disabled",
-            exe_dir.display(),
-            candidate_library_names().join(", ")
-        );
+        match exe_dir {
+            Some(dir) => tracing::warn!(
+                "grammar library not found in {} (searched candidates: {}); highlight compute disabled",
+                dir.display(),
+                candidate_library_names().join(", ")
+            ),
+            None => tracing::warn!(
+                "grammar library not found (executable directory unavailable; searched candidates: {}); highlight compute disabled",
+                candidate_library_names().join(", ")
+            ),
+        }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_envelope_maps_codes_and_messages() {
+        let bad = serde_json::json!({"error":{"code":"bad_request","message":"bad input"}});
+        assert_eq!(error_from_envelope(&bad), Some(GrammarLibError::BadRequest("bad input".into())));
+        let large = serde_json::json!({"error":{"code":"payload_too_large","message":"too many"}});
+        assert_eq!(
+            error_from_envelope(&large),
+            Some(GrammarLibError::PayloadTooLarge("too many".into()))
+        );
+        let internal = serde_json::json!({"error":{"code":"internal","message":"boom"}});
+        assert_eq!(error_from_envelope(&internal), Some(GrammarLibError::Internal("boom".into())));
+        let empty_code = serde_json::json!({"error":{"code":"","message":"legacy"}});
+        assert_eq!(error_from_envelope(&empty_code), Some(GrammarLibError::Internal("legacy".into())));
+        let unknown = serde_json::json!({"error":{"code":"weird","message":"odd"}});
+        assert_eq!(
+            error_from_envelope(&unknown),
+            Some(GrammarLibError::Internal("weird: odd".into()))
+        );
+        let no_message = serde_json::json!({"error":{"code":"bad_request"}});
+        assert_eq!(
+            error_from_envelope(&no_message),
+            Some(GrammarLibError::BadRequest("grammar library error".into()))
+        );
+        assert_eq!(error_from_envelope(&serde_json::json!({"intervals":[]})), None);
+        assert_eq!(error_from_envelope(&serde_json::json!(["rust"])), None);
+    }
 }
