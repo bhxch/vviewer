@@ -36,8 +36,9 @@ fn serial_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// 确定性假后端：对 `fn` / `let` / `class` 关键字产出 UTF-16 区间（keyword*
-/// 捕获），覆盖 HTTP 层的归一化/range/cache 语义；以 `backend-*` 语言名注入
-/// 错误 envelope 验证 400/413/500 映射。
+/// 捕获；偏移由 `encode_utf16` 计数，与真实 grammar 库单位一致），覆盖 HTTP 层
+/// 的归一化/range/cache 语义；以 `backend-*` 语言名注入错误 envelope 验证
+/// 400/413/500 映射。
 struct FakeBackend {
     languages: Vec<String>,
 }
@@ -180,7 +181,8 @@ async fn highlight_rust_text_yields_intervals_with_keyword_capture() {
         captures.iter().any(|c| *c == "keyword" || c.starts_with("keyword.")),
         "应含 keyword 类捕获: {captures:?}"
     );
-    // UTF-16 偏移不越界（样本含 CJK/emoji，若按字节算必超 UTF-16 长度）
+    // UTF-16 偏移不越界：样本含 CJK/emoji（字节长 125 > UTF-16 长 93），
+    // FakeBackend 按 `encode_utf16` 计数产出；断言响应在字节/UTF-16 口径间不被错换算
     let utf16_len = RUST_SAMPLE.encode_utf16().count();
     for iv in intervals {
         let t = iv.as_array().unwrap();

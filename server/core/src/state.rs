@@ -184,13 +184,19 @@ impl CoreState {
         }
     }
 
-    /// builder：设置 grammar 动态库宣告语言表（排序后存入；None 清除高亮能力）。
-    /// health 据此宣告 `compute-highlight` + `computeLanguages`。
-    pub fn with_grammar_languages(mut self, langs: Option<Vec<String>>) -> Self {
+    /// 原地设置 grammar 动态库宣告语言表（排序后存入；None 清除高亮能力）。
+    /// health 据此宣告 `compute-highlight` + `computeLanguages`。适配层
+    /// `AppState::with_grammar_backend` 走本 setter，避免整体 clone CoreState。
+    pub fn set_grammar_languages(&mut self, langs: Option<Vec<String>>) {
         self.grammar_languages = langs.map(|mut l| {
             l.sort_unstable();
             Arc::new(l)
         });
+    }
+
+    /// builder：设置 grammar 动态库宣告语言表（委托 [`Self::set_grammar_languages`]）。
+    pub fn with_grammar_languages(mut self, langs: Option<Vec<String>>) -> Self {
+        self.set_grammar_languages(langs);
         self
     }
 

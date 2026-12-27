@@ -31,6 +31,10 @@ pub use vviewer_core::tickets::TicketStore;
 /// 剩余消费方全部在适配层内部，清点如下：
 /// - `auth.rs`：`state.token`（Bearer 中间件读核令牌）；
 /// - `routes/mod.rs`：`state.compute`（--compute 路由挂载门）；
+/// - 适配层自有字段不经 Deref：`state.grammar_backend`（`routes/mod.rs` 高亮
+///   路由挂载门、`routes/compute.rs` 处理器后端传递）；其宣告语言表经
+///   `CoreState::set_grammar_languages` 原地写入核 `grammar_languages` 供
+///   health 消费；
 /// - 本模块 builder 群与 `AsRef<Path>`：Deref(Mut) 直改核字段（迁移期即如此，
 ///   其中 `with_runtime_*` 因核 builder 为 `mut self` 形态无法经 Deref 调用，
 ///   是显式桥而非缝的产物——Task 2 台账）；
@@ -75,7 +79,7 @@ pub struct AppState {
     pub changes: Arc<crate::watch::ChangeHub>,
     /// grammar 动态库后端（spec 2026-12-24 §5.6）：加载成功才 Some——
     /// `/api/compute/highlight` 路由挂载的唯一门槛（与 `--compute` 解耦）；
-    /// 同时把语言表经 [`CoreState::with_grammar_languages`] 写入核供 health 宣告。
+    /// 同时把语言表经 [`CoreState::set_grammar_languages`] 原地写入核供 health 宣告。
     #[cfg(feature = "native")]
     pub grammar_backend: Option<Arc<dyn crate::grammar_lib::GrammarBackend>>,
 }
@@ -255,11 +259,11 @@ impl AppState {
             Some(backend) => {
                 let langs = backend.supported_languages();
                 self.grammar_backend = Some(backend);
-                self.core = self.core.clone().with_grammar_languages(Some(langs));
+                self.core.set_grammar_languages(Some(langs));
             }
             None => {
                 self.grammar_backend = None;
-                self.core = self.core.clone().with_grammar_languages(None);
+                self.core.set_grammar_languages(None);
             }
         }
         self

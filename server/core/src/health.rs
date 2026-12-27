@@ -87,7 +87,7 @@ pub fn handle(state: &CoreState) -> CoreResponse {
         capabilities.push("compute");
         diagrams = Some(vec!["graphviz", "svgbob"]);
     }
-    // grammar 动态库加载成功才宣告高亮能力与语言表（with_grammar_languages
+    // grammar 动态库加载成功才宣告高亮能力与语言表（with/set_grammar_languages
     // 存入时已排序，health 原样克隆）
     if let Some(langs) = &state.grammar_languages {
         capabilities.push("compute-highlight");

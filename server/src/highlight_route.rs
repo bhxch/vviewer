@@ -38,13 +38,8 @@ pub use crate::grammar_lib::HighlightResponse;
 pub const HIGHLIGHT_MAX_BYTES: usize = 20 * 1024 * 1024;
 
 /// range.lineCount 上限：懒高亮按可视区请求，5000 行远超最大视口预算；
-/// 超限 400（区间数上限 [`MAX_INTERVALS`] 之外的第一道闸，防单次请求解析量失控）。
+/// 超限 400（grammar 库内区间数上限之外的第一道闸，防单次请求解析量失控）。
 pub const MAX_RANGE_LINES: u64 = 5000;
-
-/// 区间数上限：超过即 413（防御病态输入——UTF-16 转换与 JSON 序列化都是
-/// O(intervals)，2M 区间远超正常源文件的必要精度，放行会拖垮内存与响应）。
-/// 实际执行在 grammar 库内，本常量保留文档与测试口径。
-pub const MAX_INTERVALS: usize = 2_000_000;
 
 /// 缓存准入上限：区间数超过它的响应不进缓存（单条数十 MB，会迅速挤掉
 /// 64 条 LRU 里的全部常规条目，命中率归零）。
@@ -100,7 +95,7 @@ fn map_backend_error(e: GrammarLibError) -> CoreError {
 /// 对文本执行主语法高亮（阻塞，调用方放 spawn_blocking）：委托 grammar 后端，
 /// 错误 envelope 映射回既有 HTTP 语义（bad_request→400 / payload_too_large→413
 /// / internal→500）。
-pub fn run_highlight(
+fn run_highlight(
     backend: &dyn GrammarBackend,
     lang: &str,
     text: &str,
@@ -327,8 +322,10 @@ pub async fn highlight(
     let Some(lang) = req.lang.as_deref().filter(|l| !l.is_empty()) else {
         return Err(CoreError::bad_request("missing lang"));
     };
-    let supported = backend.supported_languages();
-    if !supported.iter().any(|l| l == lang) {
+    // 热路径只做成员判定（真实库实现读缓存表、不克隆整份语言表）；仅错误路径
+    // 取完整语言表拼可读消息。
+    if !backend.supports(lang) {
+        let supported = backend.supported_languages();
         return Err(CoreError::bad_request(format!(
             "unsupported language: {lang} (supported: {supported:?})"
         )));
