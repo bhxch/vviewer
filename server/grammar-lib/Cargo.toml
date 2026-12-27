@@ -5,15 +5,17 @@ edition = "2021"
 description = "vviewer 语法高亮动态库：纯 tree-sitter 高亮引擎 + 版本化 C ABI（core grammar 集）"
 license = "Apache-2.0"
 
-# cdylib 供主程序经 libloading 加载（规范名 libvviewer_grammars.so /
-# libvviewer_grammars.dylib / vviewer_grammars.dll，见 spec §5.6）；
+# cdylib 供主程序经 libloading 加载（spec §5.6 规范名 libvviewer-grammars.so /
+# libvviewer-grammars.dylib / vviewer-grammars.dll；Cargo 默认产物为下划线形态
+# libvviewer_grammars.so 等，加载器候选顺序同时接受规范名与 Cargo 产物名）；
 # rlib 供 workspace 内 crate 与单测链接同一份纯函数入口。
 [lib]
 name = "vviewer_grammars"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# 版本与 server/core 既有 pin 一致（Cargo.lock 零漂移；tree-sitter 三件套同源）。
+# tree-sitter 三件套同源 pin（0.27 族：tree-sitter / tree-sitter-highlight /
+# tree-sitter-language，Cargo.lock 内版本对齐）。
 once_cell = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

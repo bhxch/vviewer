@@ -1,5 +1,5 @@
-//! 纯 tree-sitter 高亮引擎（自 server/core/src/compute/highlight.rs 迁入，
-//! 移除 HTTP/cache/path/range 适配——那些留主程序侧，见 spec §5.6）。
+//! 纯 tree-sitter 高亮引擎（独立于主程序 crate；HTTP/cache/path/range 适配留
+//! 主程序侧 `highlight_route`，见 spec §5.6）。
 //!
 //! 关键点：
 //! - tree-sitter 节点偏移是 UTF-8 字节偏移，前端区间是 UTF-16 代码单元偏移，
@@ -242,13 +242,14 @@ fn main() {
     }
 
     /// BUG-36 回归：多区间超长单行（区间数 O(n)、行长 O(n)）的区间换算不得
-    /// 随行长二次退化。ASCII 下 UTF-16 偏移 == 字节偏移：对高亮产出的每个区间
-    /// 断言 s<e 且 e ≤ 全长（前缀表逐点正确性由下方 step_by 恒等扫描锁定；
-    /// 旧行内累加实现在该形态下 50KB 即拖满 10s 预算）。
+    /// 随行长二次退化。以 minified 单行 JS 为输入（原 BUG-36 实测形态：
+    /// ASCII 下 UTF-16 偏移 == 字节偏移）：对高亮产出的每个区间断言 s<e 且
+    /// e ≤ 全长（前缀表逐点正确性由下方 step_by 恒等扫描锁定；旧行内累加实现
+    /// 在该形态下 50KB 即拖满 10s 预算）。
     #[test]
     fn utf16_single_line_many_intervals_stays_linear_and_correct() {
         let text = "const vv=1;let ab=2;ab+=3;console.log(vv,ab);".repeat(2_000); // ~90KB 单行
-        let resp = highlight_rust(&text);
+        let resp = run_highlight("javascript", &text).expect("javascript 高亮应成功");
         assert!(resp.intervals.len() > 10_000, "区间数应 O(n): {}", resp.intervals.len());
         let total = text.encode_utf16().count() as u64;
         for &[s, e, _] in &resp.intervals {

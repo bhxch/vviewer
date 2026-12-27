@@ -1,15 +1,14 @@
 //! grammar-lib/build.rs：按 core 许可策略子集编译原生 grammar + 生成
-//! grammar_entries.rs（发布双版本 spec §5.6，自 core/build.rs 移植，工程手法
-//! 逐语句沿用）。
+//! grammar_entries.rs（发布双版本 spec §5.6）。
 //!
 //! 语言清单来自 gen-licenses 按 grammar-policy.json 过滤后的
 //! grammars-core-manifest.json（仅 class=core；缺失显式 panic 指向 gen-licenses）。
 //! grammar 源树由 tools/grammar-builder fetch 管线产出（VV_GRAMMAR_SOURCES，
 //! 缺省 ../tools/grammar-builder/out/grammars——解析锚定本 crate 的父目录
-//! server/，与 core/build.rs 的「相对 server crate」语义逐字节一致）。源缺失的
-//! 语言跳过编译（partial 构建，本地开发友好）；CI 全量门禁以
-//! GENERATED_COUNT==manifest 条目数收口。工程手法移植自 Markpad build.rs
-//! （C++ scanner、-std=gnu11、vue 符号 -D 改名），见 spec §2.2。
+//! server/，相对路径语义以 server crate 为基准）。源缺失的语言跳过编译
+//! （partial 构建，本地开发友好）；CI 全量门禁以 GENERATED_COUNT==manifest
+//! 条目数收口。工程手法沿用 Markpad build.rs（C++ scanner、-std=gnu11、vue
+//! 符号 -D 改名），见 spec §2.2。
 //!
 //! 注意：本 crate 恒编译 grammar（无 native feature 门控——动态库的存在意义即
 //! 承载原生 grammar；主程序侧按是否加载动态库决定是否启用高亮）。
@@ -47,7 +46,9 @@ struct PolicyFile {
 /// 非 core 策略语言名集合（spec §5.1 单源 grammar-policy.json）：其查询资产不得
 /// 拷入/内嵌进 core 动态库（否则 generated_parents 会把 gpl/exclude 语言查询
 /// 一并 include_str! 进二进制）。查询父目录（ecma/_typescript 等）不在策略表内，
-/// 照常保留。
+/// 另由 [`reachable_query_dirs`] 的继承可达性过滤：只保留从 core 语言经
+/// `; inherits:` 可达的目录，不被任何 core 语言继承的孤立 helper（如 jinja/
+/// codeql/protobuf）同样不进入动态库。
 fn non_core_grammars() -> HashSet<String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/grammar-builder/grammar-policy.json");
@@ -82,7 +83,7 @@ fn main() {
     .expect("grammars-core-manifest.json")
     .grammars;
     // 源树解析锚定本 crate 的父目录 server/ 而非 build script cwd：
-    // VV_GRAMMAR_SOURCES 的相对路径语义与 core/build.rs 一致（README「相对
+    // VV_GRAMMAR_SOURCES 的相对路径语义以 server crate 为基准（README「相对
     // server crate 路径」契约）；绝对路径经 join 语义原样使用。
     let sources_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join(
         env::var("VV_GRAMMAR_SOURCES")
@@ -142,11 +143,52 @@ fn main() {
     }
 }
 
-/// 查询三件套拷入 OUT_DIR/queries/<dir>/（缺失文件物化为空串，使生成代码的
-/// include_str! 恒可解析）。追踪双层：目录级指令感知该目录内文件的新建/删除
-/// （此前不存在的 injections/locals.scm 落盘或移除时目录 mtime 变化，逐文件指令
-/// 对新出现/已消失的路径无从追踪）；逐文件指令感知深层内容修改（目录级指令
-/// 不感知）。双层并存，cargo 对重复路径去重。
+/// 解析查询文件头部的 `; inherits: a,b`（仅扫描首个非注释/非空行之前的头部
+/// 注释区）。口径与 grammar-lib/src/queries.rs 的 `parse_inherits` 一致——两者
+/// 分属构建脚本与库源码，规则需同步维护。
+fn parse_inherits(content: &str) -> Vec<&str> {
+    for line in content.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("; inherits:") {
+            return rest.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+        }
+        // 头部注释区结束即停（inherits 必须在首个指令/模式之前）
+        if !line.starts_with(';') && !line.is_empty() {
+            return Vec::new();
+        }
+    }
+    Vec::new()
+}
+
+/// 从 core manifest 语言经 `; inherits:` 链可达的查询目录集合（含 manifest
+/// 语言自身）。查询资产拷贝与 PARENT_ASSETS 生成只覆盖该集合：未被任何 core
+/// 语言继承的孤立 helper 目录（jinja/codeql/protobuf 等）不随动态库嵌入。
+fn reachable_query_dirs(root: &Path, manifest: &[GrammarEntry]) -> HashSet<String> {
+    let mut reachable: HashSet<String> = manifest.iter().map(|e| e.name.clone()).collect();
+    let mut pending: Vec<String> = reachable.iter().cloned().collect();
+    while let Some(name) = pending.pop() {
+        for kind in ["highlights.scm", "injections.scm", "locals.scm"] {
+            let Ok(content) = fs::read_to_string(root.join(&name).join(kind)) else {
+                continue;
+            };
+            for parent in parse_inherits(&content) {
+                if reachable.insert(parent.to_string()) {
+                    pending.push(parent.to_string());
+                }
+            }
+        }
+    }
+    reachable
+}
+
+/// 查询三件套拷入 OUT_DIR/queries/<name>/（缺失文件物化为空串，使生成代码的
+/// include_str! 恒可解析）。目录键用 manifest `name`（与 generate_entries /
+/// queries.rs 注册表键一致；`dir` 仅用于定位源树）。仅拷贝从 core 语言可达的
+/// 目录（见 [`reachable_query_dirs`]）并排除非 core 策略语言。
+/// 追踪双层：目录级指令感知该目录内文件的新建/删除（此前不存在的
+/// injections/locals.scm 落盘或移除时目录 mtime 变化，逐文件指令对新出现/已
+/// 消失的路径无从追踪）；逐文件指令感知深层内容修改（目录级指令不感知）。
+/// 双层并存，cargo 对重复路径去重。
 /// assets/queries 为 gen-sources 产物不入库（spec F）：目录缺失显式 panic 指向
 /// pnpm gen:sources。manifest 语言的缺失目录在此物化空串三件套（上游 helix
 /// 删除了查询目录的语言，如 requirements/robots-txt）——与上方「缺失文件物化
@@ -167,14 +209,15 @@ fn copy_queries(out_dir: &Path, manifest: &[GrammarEntry], excluded: &HashSet<St
     if queries_out.exists() {
         fs::remove_dir_all(&queries_out).expect("清理 OUT_DIR/queries");
     }
+    let reachable = reachable_query_dirs(&root, manifest);
     for dir in fs::read_dir(&root).expect("queries 资产目录") {
         let dir = dir.unwrap().path();
         if !dir.is_dir() {
             continue;
         }
         let name = dir.file_name().unwrap().to_str().unwrap();
-        // gpl/exclude 语言查询资产不进 core 动态库（含 generated_parents 嵌入）
-        if excluded.contains(name) {
+        // gpl/exclude 语言与他人未继承的孤立 helper 查询资产不进 core 动态库
+        if excluded.contains(name) || !reachable.contains(name) {
             continue;
         }
         println!("cargo:rerun-if-changed={}", dir.display());
@@ -192,7 +235,7 @@ fn copy_queries(out_dir: &Path, manifest: &[GrammarEntry], excluded: &HashSet<St
         }
     }
     for e in manifest {
-        let dest = out_dir.join("queries").join(&e.dir);
+        let dest = out_dir.join("queries").join(&e.name);
         if dest.is_dir() {
             continue;
         }

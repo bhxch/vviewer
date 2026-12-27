@@ -43,8 +43,8 @@ include!(concat!(env!("OUT_DIR"), "/grammar_entries.rs"));
 /// injections/locals 失败置空保底（用 tree_sitter::Query 预编译校验）。
 ///
 /// **缺查询资产即剔除**（评审 important ②）：上游 helix master 删了部分语言的
-/// runtime/queries 目录（commonlisp/drools/ql/proto/…，见 gen-sources 的
-/// annotateManifestQueries）——这些语言仍有 grammar 源，build.rs 为缺失目录物化
+/// runtime/queries 目录（commonlisp/proto/ql/requirements/robots-txt/…，见
+/// gen-sources 的 annotateManifestQueries）——这些语言仍有 grammar 源，build.rs 为缺失目录物化
 /// **空串**，而空 query 编译通过（空 query 合法）→ 语言被注册 → 服务端返回
 /// 200 + **空区间** → 客户端 `[]` 判成功 → 完全无高亮且**不降级 hljs**（本地 worker
 /// 侧同一语言无查询即降级 hljs → 两侧行为分叉）。
@@ -83,7 +83,8 @@ static ENTRIES: Lazy<Vec<LanguageEntry>> = Lazy::new(|| {
     entries
 });
 
-/// 非语言的查询目录（`; inherits` 展开目标；build.rs 扫描 assets 顶层生成）：
+/// 非语言的查询目录（`; inherits` 展开目标；build.rs 仅嵌入从 core manifest
+/// 语言经 `; inherits:` 可达的目录，非 core 与孤立 helper 资产不进入）：
 /// 三件套按 [Highlights, Injections, Locals]（`Kind::slot`）下标存放，三类别
 /// 各自回退；partial 构建下会含缺源语言目录（固有语义，全量时收敛为真父目录）。
 static PARENT_ASSETS: Lazy<HashMap<&'static str, [&'static str; 3]>> = Lazy::new(|| {
@@ -400,15 +401,20 @@ mod tests {
         assert!(config_ref("javascript").is_some(), "注入子语言配置应可解析");
     }
 
-    /// gpl/exclude 语言查询资产不进入 core 动态库（含 PARENT_ASSETS 嵌入面）：
-    /// build.rs 按 grammar-policy.json 过滤非 core 查询目录。
+    /// gpl/exclude 语言及未被任何 core 语言继承的孤立 helper 查询资产不进入
+    /// core 动态库（含 PARENT_ASSETS 嵌入面）：build.rs 按 grammar-policy.json
+    /// 过滤非 core，并只保留从 core manifest 经 `; inherits:` 可达的目录。
     #[test]
     fn non_core_query_assets_not_embedded_as_parents() {
         let parents = Lazy::force(&PARENT_ASSETS);
-        for banned in ["drools", "gas", "prolog", "slint", "groovy", "nginx", "blueprint", "vala"] {
+        for banned in [
+            "drools", "gas", "prolog", "slint", "groovy", "nginx", "blueprint", "vala",
+            // 策略表外但不可达的 helper 目录（jinja2 为 gpl，jinja 是其上游查询目录名）
+            "jinja", "codeql", "protobuf", "quarto",
+        ] {
             assert!(
                 !parents.contains_key(banned),
-                "非 core 语言查询资产不应进入 PARENT_ASSETS: {banned}"
+                "非 core/不可达查询资产不应进入 PARENT_ASSETS: {banned}"
             );
         }
     }
