@@ -47,8 +47,9 @@ import {
  *
  * M6：注入前经 compute router 路由——远程 store 文件（有服务端 path 语义）在
  * auto/remote 策略且服务器宣告高亮能力时（compute-highlight，或旧服务端兼容判据
- * compute + 非空 computeLanguages）走 POST /api/compute/highlight，
- * 其余走本地 tree-sitter worker；结果统一带执行位置回调（状态栏指示）。
+ * compute + 非空 computeLanguages；auto 还须语言在非空宣告集合内）走
+ * POST /api/compute/highlight，其余走本地 tree-sitter worker；结果统一带执行
+ * 位置回调（状态栏指示）。
  * 注入语言不再路由豁免：服务端已接线 injections（阶段 1），auto 下注入语言
  * 同样走远程；显式 remote 仍远程。
  *
@@ -331,15 +332,17 @@ function withDebug(client: HighlightClient): CodeHighlightClient {
       const policy = loadSettings().computePolicy;
       // 装配 remoteFn 即"本调用尝试过远程"（policy 非 local，且具备高亮远程能力
       // spec §5.6：compute-highlight 或旧服务端 compute + 非空语言表；auto 下还须
-      // 语言在服务端宣告集合内——集合未知（旧服务端）保持先试远程；显式 remote
-      // 是用户选择，不做集合门控，失败如实错误卡片不静默降级）。服务端已接线
-      // injections（阶段 1），auto 不再豁免注入语言。
-      // auto 回退本地时 where 为 local，据此在状态栏之外补一条 console.warn 留痕
+      // 语言在服务端宣告集合内——空表视为集合未知，remoteLanguageAdvertised 放行
+      // 先试远程；显式 remote 是用户选择，不做集合门控，失败如实错误卡片不静默
+      // 降级）。服务端已接线 injections（阶段 1），auto 不再豁免注入语言。
+      // auto 回退本地时 where 为 local，据此在状态栏之外补一条 console.warn 留痕。
+      // 能力与语言表各只读一次（避免同一调用内反复访问 sessionStorage）。
+      const computeLanguages = loadComputeLanguages();
       const remoteAttempted =
         !!src &&
         policy !== 'local' &&
-        hasHighlightCapability() &&
-        (policy === 'remote' || remoteLanguageAdvertised(lang, new Set(loadComputeLanguages())));
+        hasHighlightComputeCapability(loadCapabilities(), computeLanguages) &&
+        (policy === 'remote' || remoteLanguageAdvertised(lang, new Set(computeLanguages)));
       // runRouted 从不 reject（失败折叠为 ok:false），onFulfilled 内统一回调；
       // 结果身份收敛进 resolveHighlightResult：取消重建 HighlightCanceledError
       //（render-text 以该类型静默丢弃），显式 remote 失败抛 RemoteComputeError

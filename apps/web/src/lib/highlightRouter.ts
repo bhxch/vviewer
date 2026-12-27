@@ -3,7 +3,8 @@
 // settings 的 computePolicy 做硬护栏：local 恒 null；无服务端 path（用户添加的
 // 文件/文件夹）恒 null、零 POST；remote 恒走远程；auto 须过服务端可服务门
 //（高亮能力判据：compute-highlight 或旧服务端 compute + 非空 computeLanguages，
-// 且语言已宣告，见下）且有服务端 path 才走远程——auto
+// 且语言已宣告（集合非空时须包含该语言，空集按未知放行），见下）且有服务端
+// path 才走远程——auto
 // 失败 console.warn + null 回退本地 hljs 分块（可用性优先），显式 remote 失败
 // 抛错（渲染端错误卡片，不静默回退）。经 computeRouter 组装鉴权头直连
 // /api/compute/highlight。与 highlightClient 的常规远程高亮独立：该链路只在
@@ -94,7 +95,8 @@ export async function routeLargeFileHighlight(
   if (typeof src.path !== 'string' || src.path === '') return null;
   // auto 门（BUG-06c 同源，spec 2026-12-24 §5.6 能力判据拆分）：高亮远程能力 =
   // compute-highlight，或旧服务端兼容判据（compute + 非空 computeLanguages）；
-  // 无能力或语言未在服务端 computeLanguages 宣告集合内时零请求直落本地 hljs 分块。
+  // 无能力或语言不在非空的 computeLanguages 宣告集合内时零请求直落本地 hljs 分块
+  //（空表=集合未知，remoteLanguageAdvertised 放行先试远程）。
   // 显式 remote 是用户选择，不做此门控（失败走 catch 分流如实报错）。
   const computeLanguages = loadComputeLanguages();
   if (

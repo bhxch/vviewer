@@ -95,8 +95,10 @@ export function saveCapabilities(capabilities: unknown): void {
   }
 }
 
-/** 写会话高亮语言集合（compute 宣告则缓存；未宣告（旧服务端）清除旧缓存表示
- * 未知，路由保持既有先试远程行为）。 */
+/** 写会话高亮语言集合（health 宣告数组则缓存；未宣告清除旧缓存，读取为空表
+ * 表示集合未知：旧服务端需 `compute` + 非空表才构成高亮能力，新服务端
+ * `compute-highlight` 下空表由 `remoteLanguageAdvertised` 按未知放行先试远程，
+ * 失败由 auto 回退兜底）。 */
 export function saveComputeLanguages(v: unknown): void {
   try {
     if (Array.isArray(v)) {

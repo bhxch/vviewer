@@ -152,8 +152,9 @@ export async function connectServer(baseUrl: string, token: string | null): Prom
   saveServerHealth(caps);
   // 能力缓存（M6 compute 路由判定用）：compute 端点是否可用以连接时 health 为准
   saveCapabilities(caps.capabilities);
-  // 服务端高亮语言集合缓存（BUG-06c）：compute 宣告则缓存，未宣告（旧服务端）
-  // 清除旧缓存表示未知，路由保持既有先试远程行为
+  // 服务端高亮语言集合缓存（BUG-06c / spec §5.6）：health 宣告数组则缓存，未宣告
+  // 清除旧缓存表示集合未知（旧服务端需 compute+非空表才算高亮能力；新服务端
+  // compute-highlight 下空表由 remoteLanguageAdvertised 按未知放行先试远程）
   saveComputeLanguages(caps.computeLanguages);
   // 服务端图表子集缓存（spec §8.3）：health 宣告则缓存，未宣告（旧服务端/非
   // compute 部署）清除旧缓存表示未知，server 模式按降级链回退 local/kroki
