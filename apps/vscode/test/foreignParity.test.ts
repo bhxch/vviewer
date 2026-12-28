@@ -98,6 +98,7 @@ function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
     settings: DEFAULT_WEBVIEW_SETTINGS,
     assets: ASSETS,
     themeKind: 'light',
+    variant: 'online',
     resolveImage: async () => null,
     resolveLink: async () => ({ kind: 'missing' as const }),
     openLink: () => undefined,

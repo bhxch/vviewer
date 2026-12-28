@@ -37,6 +37,7 @@ function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
       foreignAssetsBase: 'https://webview/assets/foreign/'
     },
     themeKind: 'light',
+    variant: 'online',
     resolveImage: async () => null,
     resolveLink: async () => ({ kind: 'missing' as const }),
     openLink: () => undefined,

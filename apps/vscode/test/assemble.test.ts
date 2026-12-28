@@ -102,6 +102,8 @@ function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
     settings: DEFAULT_WEBVIEW_SETTINGS,
     assets: ASSETS,
     themeKind: 'light',
+    // 显式注入 online：测试确定性不依赖进程 VV_VSCODE_VARIANT（env 可翻转 diagramOptionsOf 缺省）
+    variant: 'online',
     resolveImage: async () => null,
     resolveLink: async () => ({ kind: 'missing' as const }),
     openLink: () => undefined,
