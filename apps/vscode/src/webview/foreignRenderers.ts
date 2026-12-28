@@ -264,16 +264,6 @@ function foreignGroupAssetPackage(groupId: string, ext: string): ForeignAssetPac
   return (FOREIGN_GROUP_ASSET_PACKAGE[groupId] ?? (() => null))(ext);
 }
 
-/** 由扩展名反查所需 foreign 资产包（null = 无外置资产包；供宿主/上层按需预取） */
-export function foreignAssetPackageForExtension(ext: string): ForeignAssetPackage | null {
-  const needle = ext.trim().toLowerCase().replace(/^\./, '');
-  if (needle === '') return null;
-  for (const group of FOREIGN_GROUPS) {
-    if (group.extensions.includes(needle)) return foreignGroupAssetPackage(group.id, needle);
-  }
-  return null;
-}
-
 interface ForeignGroupSpec {
   id: string;
   extensions: readonly string[];

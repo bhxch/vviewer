@@ -18,7 +18,6 @@ import { ARCHIVE_OPEN_EVENT, type ArchiveOpenDetail } from '@bhxch/vviewer-rende
 import {
   FOREIGN_GROUP_ASSET_PACKAGE,
   createForeignFileRenderers,
-  foreignAssetPackageForExtension,
   nestedDispatchName,
   nestedName
 } from '../src/webview/foreignRenderers';
@@ -154,6 +153,13 @@ const EXPECTED: readonly { id: string; extensions: readonly string[] }[] = [
 
 const ALL_EXTENSIONS = EXPECTED.flatMap((group) => group.extensions);
 
+/** 扩展名 → 所需资产包（测试侧由组表派生，同旧 prod helper 语义） */
+function packageForExtension(ext: string): string | null {
+  const needle = ext.trim().toLowerCase().replace(/^\./, '');
+  const group = EXPECTED.find((g) => g.extensions.includes(needle));
+  return group ? (FOREIGN_GROUP_ASSET_PACKAGE[group.id]?.(needle) ?? null) : null;
+}
+
 beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
@@ -240,7 +246,7 @@ describe('foreign · 20 组 / 122 扩展名与 web 表逐字一致', () => {
         ).toBe(webMap[group.id]?.(ext));
       }
       for (const ext of group.extensions) {
-        expect(foreignAssetPackageForExtension(ext), `扩展名包 ${ext}`).toBe(
+        expect(packageForExtension(ext), `扩展名包 ${ext}`).toBe(
           webMap[group.id]?.(ext)
         );
       }
@@ -392,10 +398,10 @@ describe('foreign · 资产基座解析（Task 12 ruling：绝不回落 CDN）',
   });
 
   it('扩展名 → 所需资产包映射', () => {
-    expect(foreignAssetPackageForExtension('chm')).toBe('assets-chm');
-    expect(foreignAssetPackageForExtension('.DOCX')).toBe('assets-standard');
-    expect(foreignAssetPackageForExtension('ppt')).toBe('assets-ppt');
-    expect(foreignAssetPackageForExtension('eml')).toBeNull();
+    expect(packageForExtension('chm')).toBe('assets-chm');
+    expect(packageForExtension('.DOCX')).toBe('assets-standard');
+    expect(packageForExtension('ppt')).toBe('assets-ppt');
+    expect(packageForExtension('eml')).toBeNull();
   });
 
   it('mount 时经 setDefaultFileViewerAssetBaseUrl 注入覆写基座；null 无 CDN 回落', async () => {
