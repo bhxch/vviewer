@@ -81,8 +81,6 @@ const FOREIGN_IDS = [
   'foreign-midi'
 ];
 
-
-
 /** 渲染一个 diagramFile 测试夹具，返回实例与挂载目标 */
 async function renderDiagram(
   registry: Registry,

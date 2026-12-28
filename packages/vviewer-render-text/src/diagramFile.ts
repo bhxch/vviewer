@@ -353,6 +353,10 @@ async function renderDiagramFileBuffer(
   // 外联闸（VSCode 装配经 diagramGate.allowRemoteOf 注入；缺省 undefined = web 既有
   // 行为）：与 md 管线 pipeline.ts:565 同语义——闸关时外联档（kroki/official/server）
   // 一律落源码块，local 引擎失败的降级链在 renderChain catch 直落源码回退（不经 kroki）。
+  // 防御边界：本闸只封「非 local 档」与 local 失败后的 kroki 降级；'local' 档内的 CDN
+  // 引擎族（excalidraw/bpmn/vega/wavedrom/dbml/d2 等）由调用方 modeOf 负责拦（VSCode
+  // diagramGate 闸关落 source、离线变体经 offlineEngines 全本地映射；web 按
+  // allowRemoteServices 档位）——diagramFile 不另判引擎 URL 形态（与 md 管线同契约）。
   const mode =
     dOpts?.allowRemote === false && resolvedMode !== 'source' && resolvedMode !== 'local'
       ? 'source'

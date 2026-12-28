@@ -126,7 +126,14 @@ describe('SHELL_CSS · 契约', () => {
       '.vv-shell__toc-toggle',
       '.vv-shell__toc-list',
       '.vv-shell__toc-item',
-      '.vv-shell__notice'
+      '.vv-shell__notice',
+      '.vv-tree',
+      '.vv-archive',
+      '.vv-archive-entry',
+      '.vv-html',
+      '.vv-docx',
+      '.vv-xlsx',
+      '.vv-pptx'
     ]) {
       expect(CSS).toContain(cls);
     }

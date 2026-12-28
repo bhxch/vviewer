@@ -1,7 +1,7 @@
 // assemble.test.ts — webview 装配层契约（spec H T3 Step 2）。
 //
 // 覆盖面（计划 T3 Step 2 明列）：注册表安装序（code → markdown → …；`md` 归 markdown）、
-// **十二处 setter 逐一断言**（含 `setPdfWorkerUrlProvider` / `setHexWorkerUrlProvider`
+// **各注入缝逐一断言**（含 `setPdfWorkerUrlProvider` / `setHexWorkerUrlProvider`
 // 两条**必须接线**的缝：断言注入后取到 worker URL，**不接即 pdf 渲染死 / hex 挂死**；
 // ⑫ setHexUiTexts 为 L1 族③ closure Task 9 新增、⑬ setPdfUiTexts 为 L1 族③
 // closure Task 10 新增、⑱ setMarkdownUiTexts 为 L1 族④ closure Task 12 新增）、
@@ -173,27 +173,13 @@ describe('装配层 · 注册表', () => {
     }
   );
 
-  it('archive/Office/diagramFile 与 foreign 20 组均已装配', () => {
-    const { registry } = assembleViewer(makeDeps());
-    const ids = registry.all().map((r) => r.id);
-    expect(ids).toContain('archive');
-    expect(ids).toContain('docx');
-    expect(ids).toContain('xlsx');
-    expect(ids).toContain('pptx');
-    expect(ids).toContain('diagram-mermaid');
-    for (const id of FOREIGN_IDS) expect(ids).toContain(id);
-    expect(registry.byExtension('eml')?.id).toBe('foreign-email');
-    expect(registry.byExtension('docx')?.id).toBe('foreign-word');
-    expect(registry.byExtension('xlsx')?.id).toBe('foreign-spreadsheet');
-    expect(registry.byExtension('pptx')?.id).toBe('foreign-presentation');
-  });
-
-  it('补齐扩展名归其主：archive / Office / diagramFile', () => {
+  it('扩展名归其主：archive / Office / diagramFile / foreign 20 组', () => {
     const { registry } = assembleViewer(makeDeps());
     expect(registry.byExtension('zip')?.id).toBe('archive');
     expect(registry.byExtension('7z')?.id).toBe('archive');
     expect(registry.byExtension('tar')?.id).toBe('archive');
     expect(registry.byExtension('gz')?.id).toBe('archive');
+    expect(registry.byExtension('eml')?.id).toBe('foreign-email');
     expect(registry.byExtension('docx')?.id).toBe('foreign-word');
     expect(registry.byExtension('xlsx')?.id).toBe('foreign-spreadsheet');
     expect(registry.byExtension('pptx')?.id).toBe('foreign-presentation');
@@ -207,7 +193,7 @@ describe('装配层 · 注册表', () => {
   });
 });
 
-describe('装配层 · 十一处 setter 逐一断言', () => {
+describe('装配层 · 注入缝逐一断言', () => {
   it('① setHighlightFence（markdown 组合包）', () => {
     const { seams } = assembleViewer(makeDeps());
     expect(getHighlightFence()).toBe(seams.highlightFence);

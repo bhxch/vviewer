@@ -6,8 +6,8 @@
 //
 // 注册表（与 web 端同序；Task 9 补齐 diagramFile/Office/archive，foreign 20 组由
 // Task 10 插在 diagramFile 之后、code 之前）：
-// diagramFile 29 型 → code → markdown → html → image → av → pdf → docx → xlsx →
-// pptx → hex → archive → jsonl → generated 兜底。
+// diagramFile 29 型 → foreign 20 组 → code → markdown → html → image → av → pdf →
+// docx → xlsx → pptx → hex → archive → jsonl → generated 兜底。
 //
 // **注入缝逐一接线**（计划 T3 缝表 + i18n 错误卡族增量；缝只注入一次，重复注入即语义漂移）：
 // ①~⑦ markdown 组合包（7）｜⑧ sanitize 包｜⑨ core 包（错误卡空文案 1 + 错误卡族文案 8）｜⑨⁺ core 有码错误译文缝 1（T2）｜⑨'' render-text 包（错误卡族文案 5）｜⑨''' markdown 包（错误卡族文案 2）｜⑨'''⁺ markdown 图内错误卡求值缝 1（L6 Task 5）｜⑨'''' render-media 包（错误卡族文案 4）｜⑩⑪ 两个渲染包的 worker URL 缝｜⑫ hex 面板 UI 文案（T9）｜⑬ pdf 面板 UI 文案（T10）｜⑭⑮ code 视图 + jsonl 卡 UI 文案与切钮稳定标识派生（T11）｜⑯⑰ 灯箱 aria / 外域拦截 title（T11）｜⑱ markdown 管线 UI 文案（T12）。
@@ -229,7 +229,7 @@ function extOf(name: string): string {
   return i < 0 ? '' : name.slice(i + 1).toLowerCase();
 }
 
-/** 装配 webview 渲染层（注册表 + 十二处 setter + dispatcher） */
+/** 装配 webview 渲染层（注册表 + 注入缝 + dispatcher） */
 export function assembleViewer(deps: AssembleDeps): Assembled {
   const assemblyId = ++latestAssemblyId;
   let dispatcherRef: Dispatcher | null = null;

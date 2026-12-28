@@ -30,6 +30,8 @@
  * - `.vv-shell__toc-head` / `__title` / `__badge` / `__toggle` 面板头部
  * - `.vv-shell__toc-list` / `__item`（`__item--depth-1..4` 缩进档）面板条目
  * - `.vv-shell__notice` 顶部提示条（宿主挂 `role="status"`；`--warn`/`--error` 变体）
+ * - `.vv-tree*` / `.vv-archive*` / `.vv-html*` / `.vv-docx*` / `.vv-xlsx*` / `.vv-pptx*`
+ *   渲染器工具类（web app.css 同表最小子集；foreign 渲染器自带样式）
  */
 export const SHELL_CSS = `/* Extension shell styles (spec H): layout skeleton + toc panel + notice bar. */
 html, body { height: 100%; }
@@ -126,6 +128,47 @@ body {
 .vv-shell__notice[hidden] { display: none; }
 .vv-shell__notice--warn { color: var(--ui-warning, #9a6700); border-color: var(--ui-warning, #9a6700); }
 .vv-shell__notice--error { color: var(--ui-danger, #cf222e); border-color: var(--ui-danger, #cf222e); }
+
+/* Renderer utility styles (minimal subset mirrored from apps/web/src/app.css for the
+   archive / Office / html renderers shipped in this webview). Foreign renderer widgets
+   ship their own styles; keep selectors aligned with the web copy. */
+.vv-tree { list-style: none; margin: 0; padding: 0; }
+.vv-tree .vv-tree { padding-left: var(--vv-sp-12, 12px); }
+.vv-tree-row { display: flex; align-items: center; gap: var(--vv-sp-4, 4px); width: 100%; text-align: left; }
+.vv-tree-caret { width: 1em; flex: none; }
+.vv-tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vv-archive { padding: var(--vv-sp-12, 12px) var(--vv-sp-16, 16px); overflow: auto; }
+.vv-archive .vv-tree-row { padding: var(--vv-sp-2, 2px) var(--vv-sp-4, 4px); border-radius: var(--vv-radius-sm, 4px); }
+.vv-archive summary.vv-tree-row { cursor: pointer; list-style: none; }
+.vv-archive summary.vv-tree-row::-webkit-details-marker { display: none; }
+.vv-archive details[open] > summary .vv-tree-caret { display: inline-block; transform: rotate(90deg); }
+.vv-archive-entry { margin-top: var(--vv-sp-12, 12px); padding-top: var(--vv-sp-12, 12px); border-top: 1px solid var(--ui-border, #d0d7de); }
+.vv-html { display: flex; flex-direction: column; height: 100%; }
+.vv-html-toolbar { display: flex; flex: none; gap: var(--vv-sp-6, 6px); padding: var(--vv-sp-6, 6px) var(--vv-sp-10, 10px); border-bottom: 1px solid var(--ui-border, #d0d7de); }
+.vv-html-toolbar button.active { color: var(--ui-accent, #0969da); border-color: var(--ui-accent, #0969da); }
+.vv-html-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.vv-html-frame { flex: 1; width: 100%; border: none; background: var(--ui-bg, #ffffff); }
+.vv-docx { height: 100%; overflow: auto; }
+.vv-docx-content { max-width: 46rem; margin: 0; padding: var(--vv-sp-16, 16px) var(--vv-sp-16, 16px); font-size: var(--vv-fs-md, 14px); line-height: 1.65; }
+.vv-docx-content table { border-collapse: collapse; }
+.vv-docx-content th, .vv-docx-content td { border: 1px solid var(--ui-border, #d0d7de); padding: var(--vv-sp-4, 4px) var(--vv-sp-8, 8px); }
+.vv-docx-content img { max-width: 100%; }
+.vv-xlsx { height: 100%; display: flex; flex-direction: column; }
+.vv-xlsx-tabbar { flex: none; display: flex; gap: var(--vv-sp-4, 4px); padding: var(--vv-sp-6, 6px) var(--vv-sp-10, 10px); overflow-x: auto; border-bottom: 1px solid var(--ui-border, #d0d7de); }
+.vv-xlsx-tab { padding: var(--vv-sp-2, 2px) var(--vv-sp-10, 10px); font-size: var(--vv-code-font-size, 13px); }
+.vv-xlsx-tab.active { color: var(--ui-accent, #0969da); border-color: var(--ui-accent, #0969da); }
+.vv-xlsx-sheet { flex: 1; min-height: 0; overflow: auto; padding: var(--vv-sp-8, 8px) var(--vv-sp-10, 10px); }
+.vv-xlsx-sheet table { border-collapse: collapse; font-size: var(--vv-code-font-size, 13px); }
+.vv-xlsx-sheet td { border: 1px solid var(--ui-border, #d0d7de); padding: var(--vv-sp-2, 2px) var(--vv-sp-6, 6px); }
+.vv-xlsx-sheet tr:first-child td { font-weight: 600; background: var(--ui-tab-bg, #f6f8fa); }
+.vv-xlsx-truncated { margin: var(--vv-sp-6, 6px) 0; padding: var(--vv-sp-4, 4px) var(--vv-sp-8, 8px); font-size: var(--vv-fs-xs, 12px); color: var(--ui-fg-muted, #656d76); border: 1px dashed var(--ui-border, #d0d7de); border-radius: var(--vv-radius-md, 6px); display: inline-block; }
+.vv-pptx { height: 100%; overflow: auto; padding: var(--vv-sp-10, 10px) var(--vv-sp-12, 12px); }
+.vv-pptx-notice { margin-bottom: var(--vv-sp-10, 10px); padding: var(--vv-sp-4, 4px) var(--vv-sp-8, 8px); font-size: var(--vv-fs-xs, 12px); color: var(--ui-fg-muted, #656d76); border: 1px dashed var(--ui-border, #d0d7de); border-radius: var(--vv-radius-md, 6px); display: inline-block; }
+.vv-pptx-slides { display: flex; flex-direction: column; gap: var(--vv-sp-12, 12px); }
+.vv-pptx-slide { position: relative; border: 1px solid var(--ui-border, #d0d7de); border-radius: var(--vv-radius-lg, 8px); padding: var(--vv-sp-12, 12px); background: var(--ui-tab-bg, #f6f8fa); max-width: 46rem; }
+.vv-pptx-slide-no { position: absolute; top: var(--vv-sp-6, 6px); right: var(--vv-sp-10, 10px); font-size: var(--vv-fs-2xs, 11px); color: var(--ui-fg-muted, #656d76); }
+.vv-pptx-slide p { margin: var(--vv-sp-4, 4px) 0; line-height: 1.55; overflow-wrap: anywhere; }
+.vv-pptx-empty { color: var(--ui-fg-muted, #656d76); }
 
 /* Focus ring (same shape as apps/web base layer: 2px accent + negative offset). */
 :where(button, [tabindex], a[href]):focus-visible { outline: 2px solid var(--ui-accent, #0969da); outline-offset: -1px; }`;
