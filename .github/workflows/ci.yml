@@ -70,10 +70,10 @@ jobs:
       # job「缺件即红」）；故本处只挂脚本本体，不动既有消费面清单与路径集合锁。
       - run: node tools/check-build-panic-msg.mjs
       - run: node tools/e2e-scenario-id-guard.mjs check
-      # highlight 单测用真实 wasm（bash/html/css/javascript/typescript）
+      # highlight 单测用真实 wasm（bash/html/css/javascript/typescript；lua 供 queries-remote 混层用例）
       - uses: ./.github/actions/setup-grammars
         with:
-          languages: javascript,typescript,bash,html,css,json,python,rust
+          languages: javascript,typescript,bash,html,css,json,python,rust,lua
       # GRAMMAR_LICENSES.md 出库不入库（spec F）：由 gen-licenses 从 setup-grammars
       # 已落地的源树再生。**必须在 vitest 之前**——pack-npm 的默认路径用例读仓库根
       # server/GRAMMAR_LICENSES.md，干净 clone 里缺失即抛错（与 grammar.yml
