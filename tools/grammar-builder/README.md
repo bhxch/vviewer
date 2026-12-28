@@ -9,9 +9,16 @@ pnpm gen:sources        # = node tools/grammar-builder/gen-sources.mjs（按 pin
 node tools/grammar-builder/build.mjs --fetch        # 源树浅取（--lite / --languages 收窄）
 node tools/grammar-builder/build.mjs --self-build   # wasm 自建（默认 lite）
 node tools/grammar-builder/gen-licenses.mjs          # 许可索引/全文 + core manifest 再生（pack-npm / grammar-lib 输入）
-pnpm gen:grammars       # = pnpm gen:sources && --fetch --lite && --self-build
+pnpm gen:grammars       # = pnpm gen:sources && --fetch --lite && --self-build（仅本地 dev lite 34 夹具）
 ```
 
+> **`pnpm gen:grammars` 仅用于本地 dev lite 34 夹具调试**（显式 `--fetch --lite` + 默认
+> `--self-build` lite 选择面），**不得用于 offline 构建 / VSCode offline vsix / 发布 / 缺件
+> 修复**——lite 34 集会静默缺 core 语言（VSCode offline `planOfflineGrammars` 完整性门会对
+> 此 fail-fast）。全量构建/修复统一用：
+> `pnpm gen:sources && node tools/grammar-builder/build.mjs --fetch && node tools/grammar-builder/build.mjs --self-build --all`。
+> 为兼容既有 CI/e2e/文档脚本，`gen:grammars` 脚本名保持不变（未改名）。
+>
 > **本地打包链**：上述四步跑完后 `node tools/grammar-builder/pack-npm.mjs` 仍会因缺
 > `server/grammar-licenses/`（含 index.json 与逐语言 LICENSE/COPYRIGHT）/
 > `server/grammars-core-manifest.json` 抛错（许可索引/core 输入缺失即 fail-fast）——须先跑

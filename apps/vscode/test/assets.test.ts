@@ -337,22 +337,45 @@ describe('webview 资产表 · Task 12 候选收集与 base 保留', () => {
 });
 
 describe('资产采集 · 离线查询目录过滤（Task 13）', () => {
-  it('排除 non-core 直接同名与 languages.json 映射（如 nunjucks→jinja2），保留 helper 目录', () => {
-    const dirs = ['bash', 'ecma', 'blueprint', 'groovy', 'nunjucks', 'wren'];
+  it('排除 non-core 直接同名与 languages.json 映射（如 nunjucks→jinja2），保留 helper/非 manifest 附属目录', () => {
+    // 保留项：ecma/helpers（inherits 父目录）、gemini/wren（helix use-grammars.except）、
+    // llvm-mir-yaml（无 manifest wasm 的映射名）——均不命中 core 加载面，按全树减 non-core 口径保留
+    const dirs = [
+      '_typescript',
+      'bash',
+      'ecma',
+      'blueprint',
+      'gemini',
+      'groovy',
+      'helpers',
+      'llvm-mir-yaml',
+      'nunjucks',
+      'wren'
+    ];
     const languages = {
       bash: { grammar: 'bash' },
       ecma: { grammar: 'ecma' },
       blueprint: { grammar: 'blueprint' },
       groovy: { grammar: 'groovy' },
       nunjucks: { grammar: 'jinja2' },
-      wren: { grammar: 'wren' }
+      wren: { grammar: 'wren' },
+      gemini: { grammar: 'gemini' },
+      'llvm-mir-yaml': { grammar: 'llvm-mir-yaml' }
     };
     expect(
       selectOfflineQueryDirs(dirs, {
         languagesTable: languages,
         nonCoreLanguages: ['blueprint', 'groovy', 'jinja2']
       })
-    ).toEqual(['bash', 'ecma', 'wren']);
+    ).toEqual([
+      '_typescript',
+      'bash',
+      'ecma',
+      'gemini',
+      'helpers',
+      'llvm-mir-yaml',
+      'wren'
+    ]);
   });
 
   it('无 languages.json 映射时按目录同名排除 non-core', () => {

@@ -215,8 +215,16 @@ export function selectQueryLanguages(languages, queriesDir) {
 /**
  * 离线 queries 目录过滤（Task 13）：排除 non-core 策略语言对应的查询目录——
  * 同时按目录同名（如 blueprint/groovy）与 `languages.json` 的 grammar 映射别名
- * （如 nunjucks/jinja→jinja2）排除；helper/inherits 父目录（ecma/_typescript 等）
- * 保留（与 server/grammar-lib/build.rs 的过滤口径一致，且补上映射别名）。
+ * （如 nunjucks/jinja→jinja2）排除。
+ *
+ * 保留项（刻意不过滤）：
+ * - helper/inherits 父目录（ecma/_typescript/_javascript/_jsx/helpers 等）：被 core 语言
+ *   查询 `; inherits:` 引用，必须随树保留；
+ * - helix 查询树中非 manifest 的附属目录（gemini/wren 被 helix use-grammars.except 排除、
+ *   不入 build-list；llvm-mir-yaml 经 languages.json 映射为独立 grammar 名但无 web manifest
+ *   wasm；以及其余别名/变体目录）：core 语言加载面由 manifest 语言集驱动，不会请求这些
+ *   目录，仅占少量磁盘体积。server/grammar-lib/build.rs 按 inherits 闭包嵌入，这里与 web
+ *   offline 同用「全树减 non-core」单一口径，避免维护第二份闭包黑名单产生漂移。
  */
 export function selectOfflineQueryDirs(availableDirs, options = {}) {
   const languagesTable =
