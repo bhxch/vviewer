@@ -79,7 +79,6 @@ export function hasLocalGrammar(table: GrammarTable, lang: string): boolean {
   return false;
 }
 
-
 /** 围栏语言扫描的文档字节上限（超过不扫围栏——避免大文档全量解码/扫描拖慢打开） */
 export const MAX_FENCE_SCAN_BYTES = 1024 * 1024;
 
@@ -98,8 +97,19 @@ export const VSCODE_LANGUAGE_ID_GRAMMAR: Readonly<Record<string, string>> = {
   'objective-cpp': 'objc',
   csharp: 'c-sharp',
   fsharp: 'fsharp',
-  coffeescript: 'coffee',
-  handlebars: 'handlebars'
+  // 显式保留 matlab/metamath 的 languageId 归属：两者扩展名 `.m`/`.mm` 与 Objective-C
+  // 族冲突，扩展名兜底会落到 objc（见 EXTENSION_GRAMMAR_OVERRIDE），languageId 优先不误伤
+  matlab: 'matlab',
+  metamath: 'metamath'
+};
+
+/**
+ * 扩展名级语法覆盖：大文件无 languageId 时 `.m`/`.mm` 按 Objective-C/C++ 兜底
+ * （冲突的 matlab/metamath 由上方 languageId 显式映射保住）。
+ */
+const EXTENSION_GRAMMAR_OVERRIDE: Readonly<Record<string, string>> = {
+  m: 'objc',
+  mm: 'objc'
 };
 
 /** 无扩展名/特殊文件名（大小写不敏感）→ grammar 语言 */
@@ -108,7 +118,7 @@ const FILE_NAME_GRAMMAR: Readonly<Record<string, string>> = {
   gnumakefile: 'make',
   dockerfile: 'dockerfile',
   containerfile: 'dockerfile',
-  cmakelists: 'cmake',
+  'cmakelists.txt': 'cmake',
   bashrc: 'bash',
   bash_profile: 'bash',
   profile: 'bash',
@@ -119,15 +129,23 @@ const FILE_NAME_GRAMMAR: Readonly<Record<string, string>> = {
 
 /** 文件名（含路径）→ 语法语言候选：完整文件名/多段后缀 + 末段扩展名交给 detectLanguage。 */
 export function grammarLanguageForFileName(
-  fileName: string | undefined,
+  fileName: string,
   bytes?: Uint8Array
 ): string | null {
-  if (!fileName) return null;
   const base = (fileName.split(/[\\/]/).pop() ?? fileName).trim().toLowerCase();
   if (base === '') return null;
   const strippedDot = base.startsWith('.') ? base.slice(1) : base;
   const special = FILE_NAME_GRAMMAR[base] ?? FILE_NAME_GRAMMAR[strippedDot];
   if (special) return special;
+  const extIndex = base.lastIndexOf('.');
+  if (extIndex > 0) {
+    const overridden = EXTENSION_GRAMMAR_OVERRIDE[base.slice(extIndex + 1)];
+    if (overridden) return overridden;
+  }
+  if (strippedDot !== base) {
+    const overridden = EXTENSION_GRAMMAR_OVERRIDE[strippedDot];
+    if (overridden) return overridden;
+  }
   const candidates: string[] = [base];
   if (strippedDot !== base) candidates.push(strippedDot);
   let dot = base.indexOf('.', 1);
@@ -171,7 +189,7 @@ export function grammarLanguageForDocument(
 
 /** 文档候选形态（main.ts 单文件源直传） */
 export interface GrammarCandidateDoc {
-  name?: string;
+  name: string;
   languageId?: string;
   bytes: Uint8Array;
 }

@@ -53,7 +53,10 @@ export interface FetchResponseLike {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
-export type FetchLike = (url: string) => Promise<FetchResponseLike>;
+export type FetchLike = (
+  url: string,
+  init?: { signal?: AbortSignal }
+) => Promise<FetchResponseLike>;
 
 export interface RemoteStat {
   isDirectory(): boolean;
@@ -118,13 +121,15 @@ function defaultRemoteFs(): RemoteFs {
 }
 
 function defaultFetchImpl(): FetchLike {
-  const fetchFn = (globalThis as { fetch?: (url: string) => Promise<unknown> }).fetch;
+  const fetchFn = (
+    globalThis as { fetch?: (url: string, init?: { signal?: AbortSignal }) => Promise<unknown> }
+  ).fetch;
   if (typeof fetchFn !== 'function') {
     return async () => {
       throw new Error('fetch is unavailable in this runtime');
     };
   }
-  return (url) => fetchFn(url) as Promise<FetchResponseLike>;
+  return (url, init) => fetchFn(url, init) as Promise<FetchResponseLike>;
 }
 
 async function defaultGunzip(data: Uint8Array): Promise<Uint8Array> {
@@ -153,9 +158,13 @@ export interface RemoteAssetProviderOptions {
   versionKey: string;
   foreignBaseUrls?: Record<string, string>;
   fetchImpl?: FetchLike;
+  /** 单次网络请求超时上限（毫秒；默认 30s，<=0/非有限值关闭超时） */
+  fetchTimeoutMs?: number;
   fs?: RemoteFs;
   gunzipImpl?: (data: Uint8Array) => Promise<Uint8Array>;
 }
+
+const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
 
 interface ManifestGrammarEntry {
   lang: string;
@@ -171,7 +180,7 @@ interface ManifestIndex {
 
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9._+-]+$/;
 const SAFE_WASM_FILE_RE = /^[A-Za-z0-9._+-]+\.wasm$/i;
-const QUERY_FILES = ['highlights.scm', 'injections.scm', 'tags.scm'] as const;
+const QUERY_FILES = ['highlights.scm', 'injections.scm', 'locals.scm', 'tags.scm'] as const;
 
 function isSafeSegment(value: string): boolean {
   return (
@@ -256,26 +265,38 @@ function readCString(bytes: Uint8Array, start: number, length: number): string {
   return new TextDecoder().decode(bytes.subarray(start, end));
 }
 
+/**
+ * 解析 PAX 扩展头记录（`<长度> <key>=<value>\n`）。长度与偏移均按 **UTF-8 字节**
+ * 计算（非字符索引），非 ASCII 路径不会错切。
+ */
 function parsePaxRecords(data: Uint8Array): Map<string, string> {
   const out = new Map<string, string>();
-  const text = decodeUtf8(data);
   let offset = 0;
-  while (offset < text.length) {
-    const space = text.indexOf(' ', offset);
+  while (offset < data.length) {
+    const space = data.indexOf(0x20, offset);
     if (space < 0) break;
-    const lenText = text.slice(offset, space);
-    const len = Number.parseInt(lenText, 10);
-    if (!Number.isFinite(len) || len <= 0) break;
-    const record = text.slice(offset, offset + len);
-    const newline = record.endsWith('\n') ? record.length - 1 : record.length;
-    const body = record.slice(space - offset + 1, newline);
-    const eq = body.indexOf('=');
+    const len = Number.parseInt(decodeUtf8(data.subarray(offset, space)), 10);
+    if (!Number.isFinite(len) || len <= 0 || offset + len > data.length) break;
+    let end = offset + len;
+    if (data[end - 1] === 0x0a) end -= 1;
+    const body = data.subarray(space + 1, end);
+    const eq = body.indexOf(0x3d);
     if (eq > 0) {
-      out.set(body.slice(0, eq), body.slice(eq + 1));
+      out.set(decodeUtf8(body.subarray(0, eq)), decodeUtf8(body.subarray(eq + 1)));
     }
     offset += len;
   }
   return out;
+}
+
+/** ustar 头校验和：checksum 字段按空格计入，与头部存储值对比（非法头拒绝解析）。 */
+function isValidTarChecksum(tar: Uint8Array, offset: number): boolean {
+  const stored = parseOctal(tar, offset + 148, 8);
+  let sum = 0;
+  for (let i = 0; i < 512; i++) {
+    sum += i >= 148 && i < 156 ? 0x20 : tar[offset + i]!;
+  }
+  return stored === sum;
 }
 
 /**
@@ -297,13 +318,14 @@ export function extractTarEntries(tar: Uint8Array): TarEntry[] {
       }
     }
     if (allZero) break;
+    if (!isValidTarChecksum(tar, offset)) {
+      throw new Error(`invalid tar header checksum at offset ${offset}`);
+    }
     const typeFlag = String.fromCharCode(tar[offset + 156] || 0x30);
     const rawName = readCString(tar, offset, 100);
     const prefix = readCString(tar, offset + 345, 155);
     const headerName = prefix !== '' ? `${prefix}/${rawName}` : rawName;
     const headerSize = parseOctal(tar, offset + 124, 12);
-    const headerCsum = readCString(tar, offset + 148, 8).trim();
-    void headerCsum;
     const size = paxSize ?? headerSize;
     const dataStart = offset + 512;
     const dataEnd = Math.min(tar.length, dataStart + Math.max(0, size));
@@ -325,11 +347,8 @@ export function extractTarEntries(tar: Uint8Array): TarEntry[] {
       longName = null;
       paxPath = null;
       paxSize = null;
-    } else if (typeFlag !== '5') {
-      longName = null;
-      paxPath = null;
-      paxSize = null;
     } else {
+      // 目录（5）/其它特殊类型：不进常规文件表，清空待应用的扩展头状态
       longName = null;
       paxPath = null;
       paxSize = null;
@@ -409,6 +428,7 @@ class RemoteAssetProviderImpl {
   private readonly version: string;
   private readonly foreignBaseUrls: Record<string, string>;
   private readonly fetchImpl: FetchLike;
+  private readonly fetchTimeoutMs: number;
   private readonly fs: RemoteFs;
   private readonly gunzipImpl: (data: Uint8Array) => Promise<Uint8Array>;
   private manifestPromise: Promise<ManifestIndex> | null = null;
@@ -421,8 +441,29 @@ class RemoteAssetProviderImpl {
     this.version = sanitizeVersionKey(options.versionKey);
     this.foreignBaseUrls = { ...(options.foreignBaseUrls ?? {}) };
     this.fetchImpl = options.fetchImpl ?? defaultFetchImpl();
+    this.fetchTimeoutMs = options.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     this.fs = options.fs ?? defaultRemoteFs();
     this.gunzipImpl = options.gunzipImpl ?? defaultGunzip;
+  }
+
+  /**
+   * 带超时/中止信号的请求执行器：计时覆盖整个请求（含响应体读取），超时触发
+   * AbortController，防止 manifest/资产/查询请求在连接或读体阶段悬挂。
+   */
+  private async withFetchTimeout<T>(
+    run: (init: { signal?: AbortSignal } | undefined) => Promise<T>
+  ): Promise<T> {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (controller && Number.isFinite(this.fetchTimeoutMs) && this.fetchTimeoutMs > 0) {
+      timer = setTimeout(() => controller.abort(), this.fetchTimeoutMs);
+      (timer as unknown as { unref?: () => void }).unref?.();
+    }
+    try {
+      return await run(controller ? { signal: controller.signal } : undefined);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   get grammarCacheRoot(): string {
@@ -499,15 +540,17 @@ class RemoteAssetProviderImpl {
     const results = await Promise.all(
       this.cdnBases.map(async (base) => {
         try {
-          const res = await this.fetchImpl(`${base}manifest.json`);
-          if (!res.ok) return null;
-          const contentType = res.headers?.get('content-type') ?? '';
-          if (contentType.toLowerCase().includes('text/html')) return null;
-          const json = await res.json();
-          if (!json || typeof json !== 'object') return null;
-          const grammars = (json as { grammars?: unknown }).grammars;
-          if (!grammars || typeof grammars !== 'object' || Array.isArray(grammars)) return null;
-          return grammars as Record<string, unknown>;
+          return await this.withFetchTimeout(async (init) => {
+            const res = await this.fetchImpl(`${base}manifest.json`, init);
+            if (!res.ok) return null;
+            const contentType = res.headers?.get('content-type') ?? '';
+            if (contentType.toLowerCase().includes('text/html')) return null;
+            const json = await res.json();
+            if (!json || typeof json !== 'object') return null;
+            const grammars = (json as { grammars?: unknown }).grammars;
+            if (!grammars || typeof grammars !== 'object' || Array.isArray(grammars)) return null;
+            return grammars as Record<string, unknown>;
+          });
         } catch {
           return null;
         }
@@ -635,19 +678,21 @@ class RemoteAssetProviderImpl {
   }
 
   private async fetchBytes(url: string, failureReason: RemoteAssetErrorReason): Promise<Uint8Array> {
-    let res: FetchResponseLike;
     try {
-      res = await this.fetchImpl(url);
+      return await this.withFetchTimeout(async (init) => {
+        const res = await this.fetchImpl(url, init);
+        if (!res.ok) {
+          throw new RemoteAssetError(failureReason, `HTTP ${res.status ?? 'error'} for ${url}`);
+        }
+        try {
+          return new Uint8Array(await res.arrayBuffer());
+        } catch (err: unknown) {
+          throw new RemoteAssetError(failureReason, `failed to read response body ${url}`, err);
+        }
+      });
     } catch (err: unknown) {
+      if (err instanceof RemoteAssetError) throw err;
       throw new RemoteAssetError(failureReason, `network error for ${url}`, err);
-    }
-    if (!res.ok) {
-      throw new RemoteAssetError(failureReason, `HTTP ${res.status ?? 'error'} for ${url}`);
-    }
-    try {
-      return new Uint8Array(await res.arrayBuffer());
-    } catch (err: unknown) {
-      throw new RemoteAssetError(failureReason, `failed to read response body ${url}`, err);
     }
   }
 
@@ -668,44 +713,56 @@ class RemoteAssetProviderImpl {
       let baseFailed = false;
       for (const file of QUERY_FILES) {
         const url = `${base}${dirName}/${file}`;
-        let res: FetchResponseLike;
+        type QueryFetchOutcome =
+          | { kind: 'missing' }
+          | { kind: 'http'; status: number }
+          | { kind: 'text'; text: string };
+        let outcome: QueryFetchOutcome;
         try {
-          res = await this.fetchImpl(url);
+          outcome = await this.withFetchTimeout(async (init): Promise<QueryFetchOutcome> => {
+            const res = await this.fetchImpl(url, init);
+            if (!res.ok) return { kind: 'http', status: res.status ?? 404 };
+            const contentType = res.headers?.get('content-type') ?? '';
+            if (contentType.toLowerCase().includes('text/html')) return { kind: 'missing' };
+            try {
+              return { kind: 'text', text: await res.text() };
+            } catch (err: unknown) {
+              throw new RemoteAssetError('download-failed', `failed to read query ${url}`, err);
+            }
+          });
         } catch (err: unknown) {
-          lastError = new RemoteAssetError('download-failed', `network error for ${url}`, err);
+          lastError =
+            err instanceof RemoteAssetError
+              ? err
+              : new RemoteAssetError('download-failed', `network error for ${url}`, err);
           baseFailed = true;
           break;
         }
-        if (!res.ok) {
-          const status = res.status ?? 404;
-          if (status === 404) {
+        if (outcome.kind === 'http') {
+          if (outcome.status === 404) {
             downloaded[file] = undefined;
             continue;
           }
-          lastError = new RemoteAssetError('download-failed', `HTTP ${status} for ${url}`);
+          lastError = new RemoteAssetError('download-failed', `HTTP ${outcome.status} for ${url}`);
           baseFailed = true;
           break;
         }
-        const contentType = res.headers?.get('content-type') ?? '';
-        if (contentType.toLowerCase().includes('text/html')) {
+        if (outcome.kind === 'missing') {
           downloaded[file] = undefined;
           continue;
         }
-        let text: string;
-        try {
-          text = await res.text();
-        } catch (err: unknown) {
-          lastError = new RemoteAssetError('download-failed', `failed to read query ${url}`, err);
-          baseFailed = true;
-          break;
-        }
-        downloaded[file] = text;
+        downloaded[file] = outcome.text;
         anyFile = true;
       }
       if (!baseFailed && anyFile) return downloaded;
     }
     if (lastError) throw lastError;
-    return { 'highlights.scm': undefined, 'injections.scm': undefined, 'tags.scm': undefined };
+    return {
+      'highlights.scm': undefined,
+      'injections.scm': undefined,
+      'locals.scm': undefined,
+      'tags.scm': undefined
+    };
   }
 
   private async downloadQueries(lang: string, queryBases: string[]): Promise<void> {
@@ -726,13 +783,13 @@ class RemoteAssetProviderImpl {
           throw new RemoteAssetError('download-failed', `failed to write query ${localPath}`, err);
         }
       }
-      const highlights = downloaded['highlights.scm'];
-      const injections = downloaded['injections.scm'];
-      const tags = downloaded['tags.scm'];
-      const primary = parseQueryInherits(highlights);
-      const parents = primary.length > 0 ? primary : parseQueryInherits(injections);
-      const tagParents = parseQueryInherits(tags);
-      for (const parent of [...parents, ...tagParents]) {
+      // inherits 闭包取全部查询文件声明并集（highlights/injections/locals/tags）：
+      // 任一文件声明的父目录都要随语言缓存，否则运行期该类别查询沿父链 404
+      const parents = new Set<string>();
+      for (const file of QUERY_FILES) {
+        for (const parent of parseQueryInherits(downloaded[file])) parents.add(parent);
+      }
+      for (const parent of parents) {
         if (!visited.has(parent)) queue.push(parent);
       }
     }
@@ -764,20 +821,29 @@ class RemoteAssetProviderImpl {
     if (!tarballUrl) {
       throw new RemoteAssetError('foreign-package-unsupported', pkg);
     }
-    let res: FetchResponseLike;
-    try {
-      res = await this.fetchImpl(tarballUrl);
-    } catch (err: unknown) {
-      throw new RemoteAssetError('foreign-download-failed', `network error for ${tarballUrl}`, err);
-    }
-    if (!res.ok) {
-      throw new RemoteAssetError('foreign-download-failed', `HTTP ${res.status ?? 'error'} for ${tarballUrl}`);
-    }
     let compressed: Uint8Array;
     try {
-      compressed = new Uint8Array(await res.arrayBuffer());
+      compressed = await this.withFetchTimeout(async (init) => {
+        const res = await this.fetchImpl(tarballUrl, init);
+        if (!res.ok) {
+          throw new RemoteAssetError(
+            'foreign-download-failed',
+            `HTTP ${res.status ?? 'error'} for ${tarballUrl}`
+          );
+        }
+        try {
+          return new Uint8Array(await res.arrayBuffer());
+        } catch (err: unknown) {
+          throw new RemoteAssetError(
+            'foreign-download-failed',
+            `failed to read tarball ${tarballUrl}`,
+            err
+          );
+        }
+      });
     } catch (err: unknown) {
-      throw new RemoteAssetError('foreign-download-failed', `failed to read tarball ${tarballUrl}`, err);
+      if (err instanceof RemoteAssetError) throw err;
+      throw new RemoteAssetError('foreign-download-failed', `network error for ${tarballUrl}`, err);
     }
     let tarBytes: Uint8Array;
     try {
@@ -850,7 +916,43 @@ class RemoteAssetProviderImpl {
     return out;
   }
 
-  /** 清理非当前版本目录（grammar 与 foreign 缓存）；返回被删除路径列表。 */
+  /** 递归删除目录内残留的 `.tmp-*` 临时项（`depth` 控制向下层数）。 */
+  private async removeStaleTempEntries(
+    dir: string,
+    depth: number,
+    removed: string[]
+  ): Promise<void> {
+    let names: string[];
+    try {
+      names = await this.fs.readdir(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const target = joinFsPath(dir, name);
+      if (name.includes('.tmp-')) {
+        try {
+          await this.fs.rm(target, { recursive: true, force: true });
+          removed.push(target);
+        } catch {
+          /* 单个临时项清理失败不阻断其余 */
+        }
+        continue;
+      }
+      if (depth <= 0) continue;
+      try {
+        const st = await this.fs.stat(target);
+        if (st.isDirectory()) await this.removeStaleTempEntries(target, depth - 1, removed);
+      } catch {
+        /* 探测失败跳过 */
+      }
+    }
+  }
+
+  /**
+   * 清理非当前版本目录与残留 `.tmp-*`（grammar 与 foreign 缓存）；返回被删除路径列表。
+   * 当前版本目录保留，但递归清理其中残留的原子写临时文件/解包 staging 目录。
+   */
   async cleanup(versionKey: string): Promise<string[]> {
     const keep = sanitizeVersionKey(versionKey);
     const removed: string[] = [];
@@ -863,13 +965,22 @@ class RemoteAssetProviderImpl {
         continue;
       }
       for (const name of names) {
-        if (name === keep) continue;
         const target = joinFsPath(root, name);
+        if (name === keep) {
+          // grammar: <version>/<lang>/+queries/<lang>/ 两级；foreign: <version>/<pkg>/ 无临时文件
+          await this.removeStaleTempEntries(
+            target,
+            rootName === 'grammars-cache' ? 2 : 0,
+            removed
+          );
+          continue;
+        }
         try {
           const st = await this.fs.stat(target);
-          if (!st.isDirectory()) continue;
-          await this.fs.rm(target, { recursive: true, force: true });
-          removed.push(target);
+          if (name.includes('.tmp-') || st.isDirectory()) {
+            await this.fs.rm(target, { recursive: true, force: true });
+            removed.push(target);
+          }
         } catch {
           /* 单个旧版本目录清理失败不阻断其余 */
         }

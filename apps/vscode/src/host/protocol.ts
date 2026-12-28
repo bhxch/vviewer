@@ -55,8 +55,9 @@ export const DEFAULT_WEBVIEW_SETTINGS: WebviewSettings = {
  * - `libarchiveWorkerUrl`：archive 渲染器 libarchive.js module worker（`assets/libarchive/
  *   worker-bundle.js`；worker 内以 `import.meta.url` 相对定位同目录 libarchive.wasm）
  * - `foreignAssetsBase`：foreign 渲染资产基座（**可空**）——offline 扩展内置合并树经
- *   `asWebviewUri` 给出（`assets/foreign/`，尾斜杠）；online 无本地资产时为 null，由
- *   Task 12 远端按需通道就绪后更新；webview 侧 null 回落缺省 CDN（null-safe）
+ *   `asWebviewUri` 给出（`assets/foreign/`，尾斜杠）；online 无本地资产时为 null，
+ *   缺失包经 ensure-foreign-assets 按需获取（逐包基座进 `foreignAssetBases`），
+ *   webview 侧 null/空表示无基座，**绝不回落 CDN**
  */
 export interface AssetUris {
   /** grammar wasm 目录基址（尾斜杠） */

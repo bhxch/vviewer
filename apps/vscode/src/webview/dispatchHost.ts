@@ -60,6 +60,9 @@ export type EnsureForeignAssetsResult =
   | { ok: true; package: string; base: string }
   | { ok: false; reason: string };
 
+/** foreign ensure 默认等待上限（毫秒；超时落失败回执，避免错误卡永久挂起） */
+export const DEFAULT_ENSURE_FOREIGN_TIMEOUT_MS = 30_000;
+
 /** host 往返桥（webview 侧） */
 export class HostBridge {
   private readonly api: WebviewApi;
@@ -143,11 +146,27 @@ export class HostBridge {
     return promise;
   }
 
-  /** 在线 foreign 资产按需 ensure（host 下载缓存后回 foreign-assets-ready/failed） */
-  ensureForeignAssets(pkg: string): Promise<EnsureForeignAssetsResult> {
+  /**
+   * 在线 foreign 资产按需 ensure（host 下载缓存后回 foreign-assets-ready/failed）。
+   * 默认 30s 超时：超时清理 pending 并回 { ok:false, reason:'timeout' }，迟到回执忽略。
+   */
+  ensureForeignAssets(
+    pkg: string,
+    timeoutMs: number = DEFAULT_ENSURE_FOREIGN_TIMEOUT_MS
+  ): Promise<EnsureForeignAssetsResult> {
     const id = this.nextId();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const promise = new Promise<EnsureForeignAssetsResult>((resolve) => {
-      this.pendingForeignAssets.set(id, resolve);
+      this.pendingForeignAssets.set(id, (result) => {
+        if (timer !== undefined) clearTimeout(timer);
+        resolve(result);
+      });
+      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+        timer = setTimeout(() => {
+          if (this.pendingForeignAssets.delete(id)) resolve({ ok: false, reason: 'timeout' });
+        }, timeoutMs);
+        (timer as unknown as { unref?: () => void }).unref?.();
+      }
     });
     const message: WebviewToHost = { kind: 'ensure-foreign-assets', id, package: pkg };
     this.api.postMessage(message);

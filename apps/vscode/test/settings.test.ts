@@ -18,6 +18,7 @@ import {
   normalizeDiagramMode,
   normalizeExternalImages,
   normalizeGplGrammarDir,
+  expandHomeDir,
   normalizeHighlightEngine,
   normalizeSettings,
   normalizeTocSide,
@@ -180,5 +181,15 @@ describe('设置 · 枚举面（与声明面一致）', () => {
     expect(readGplGrammarDir(workspace)).toBe('/opt/gpl');
     const empty = makeWorkspace({ scopes: [], window: {}, byLanguage: {} });
     expect(readGplGrammarDir(empty)).toBe('');
+  });
+
+  it('gplGrammarDir 展开开头的 ~（HOME 可注入；~user 不展开）', () => {
+    expect(expandHomeDir('~', '/home/u')).toBe('/home/u');
+    expect(expandHomeDir('~/gpl', '/home/u')).toBe('/home/u/gpl');
+    expect(expandHomeDir('~\\gpl', 'C:\\Users\\u')).toBe('C:\\Users\\u\\gpl');
+    expect(expandHomeDir('~other/gpl', '/home/u')).toBe('~other/gpl');
+    expect(expandHomeDir('/abs/gpl', '/home/u')).toBe('/abs/gpl');
+    expect(normalizeGplGrammarDir('  ~/gpl  ', '/home/u')).toBe('/home/u/gpl');
+    expect(normalizeGplGrammarDir(' ~ ', '/home/u')).toBe('/home/u');
   });
 });

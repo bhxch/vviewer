@@ -104,13 +104,28 @@ export function normalizeAllowlist(value: unknown): string[] {
   return out;
 }
 
+/** 用户主目录（HOME / USERPROFILE；缺省空串=不展开 `~`） */
+function defaultHomeDir(): string {
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  return proc?.env?.['HOME'] ?? proc?.env?.['USERPROFILE'] ?? '';
+}
+
+/** 展开路径开头的 `~` / `~/` / `~\`（`~user` 不展开——非本设置支持面） */
+export function expandHomeDir(value: string, home: string = defaultHomeDir()): string {
+  if (home === '') return value;
+  if (value === '~') return home;
+  if (value.startsWith('~/') || value.startsWith('~\\')) return `${home}${value.slice(1)}`;
+  return value;
+}
+
 /**
  * 本地 GPL grammar 解包目录归一（Task 12）：非字符串/空白 → ''（=不启用），
- * 字符串 trim 去首尾空白；目录不可读由 host 侧 warn 并跳过（不崩）。
+ * 字符串 trim 去首尾空白并展开开头 `~`；目录不可读由 host 侧 warn 并跳过（不崩）。
  */
-export function normalizeGplGrammarDir(value: unknown): string {
+export function normalizeGplGrammarDir(value: unknown, home?: string): string {
   if (typeof value !== 'string') return '';
-  return value.trim();
+  const trimmed = value.trim();
+  return trimmed === '' ? '' : expandHomeDir(trimmed, home);
 }
 
 /** 读 `vviewer.code.gplGrammarDir`（host 侧专用设置——不进 WebviewSettings，webview 只见已合并的 grammar 表） */

@@ -12,6 +12,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { makeTar, makeTarHeader, nodeRemoteFs } from './remoteFixtures';
 import {
   RemoteAssetError,
   createRemoteAssetProvider,
@@ -19,8 +20,7 @@ import {
   extractTarEntries,
   remoteAssetErrorReason,
   type FetchLike,
-  type FetchResponseLike,
-  type RemoteFs
+  type FetchResponseLike
 } from '../src/host/remoteAssets';
 import {
   parseCdnBases,
@@ -34,7 +34,7 @@ import {
 } from '../src/webview/remotePolicy';
 import { GrammarEnsurer, type GrammarEnsureResult } from '../src/webview/remoteAssetFlow';
 import { HostBridge } from '../src/webview/dispatchHost';
-import { collectGrammarCandidates } from '../src/webview/assets';
+import { VSCODE_LANGUAGE_ID_GRAMMAR, collectGrammarCandidates } from '../src/webview/assets';
 import {
   DEFAULT_WEBVIEW_SETTINGS,
   type AssetUris,
@@ -55,26 +55,6 @@ afterEach(async () => {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 });
-
-function nodeRemoteFs(): RemoteFs {
-  return {
-    readFile: async (p) => new Uint8Array(await fsp.readFile(p)),
-    writeFile: async (p, data) => {
-      await fsp.writeFile(p, data);
-    },
-    mkdir: async (p) => {
-      await fsp.mkdir(p, { recursive: true });
-    },
-    readdir: async (p) => fsp.readdir(p),
-    rename: async (from, to) => {
-      await fsp.rename(from, to);
-    },
-    rm: async (p, opts) => {
-      await fsp.rm(p, { recursive: opts?.recursive ?? true, force: opts?.force ?? true });
-    },
-    stat: async (p) => fsp.stat(p)
-  };
-}
 
 interface Route {
   status?: number;
@@ -105,45 +85,6 @@ function makeFetch(routes: Record<string, Route>): { fetchImpl: FetchLike; calls
     return makeResponse(route.body ?? '', route.status ?? 200, route.contentType);
   };
   return { fetchImpl, calls };
-}
-
-/** 构造最小 ustar tar（供 foreign tarball 解包测试；无需外部依赖） */
-function makeTar(files: Array<{ path: string; content: string | Uint8Array }>): Uint8Array {
-  const blocks: Uint8Array[] = [];
-  for (const file of files) {
-    const data = typeof file.content === 'string' ? new TextEncoder().encode(file.content) : file.content;
-    const header = new Uint8Array(512);
-    const put = (value: string, offset: number, length: number): void => {
-      const bytes = new TextEncoder().encode(value);
-      header.set(bytes.subarray(0, length), offset);
-    };
-    put(file.path, 0, 100);
-    put('0000644\0', 100, 8);
-    put('0000000\0', 108, 8);
-    put('0000000\0', 116, 8);
-    put(`${data.length.toString(8).padStart(11, '0')}\0`, 124, 12);
-    put(`${Math.floor(Date.now() / 1000).toString(8).padStart(11, '0')}\0`, 136, 12);
-    put('        ', 148, 8);
-    put('0', 156, 1);
-    put('ustar\0', 257, 6);
-    put('00', 263, 2);
-    let sum = 0;
-    for (const b of header) sum += b;
-    put(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8);
-    blocks.push(header);
-    blocks.push(data);
-    const rem = data.length % 512;
-    if (rem !== 0) blocks.push(new Uint8Array(512 - rem));
-  }
-  blocks.push(new Uint8Array(1024));
-  const total = blocks.reduce((n, b) => n + b.length, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const b of blocks) {
-    out.set(b, offset);
-    offset += b.length;
-  }
-  return out;
 }
 
 const GRAMMARS = {
@@ -209,6 +150,136 @@ describe('remote provider · grammar 按需下载与缓存', () => {
     // 只拉过一次每个资源（无重复）
     expect(calls.filter((u) => u.endsWith('manifest.json'))).toHaveLength(2);
     expect(calls.filter((u) => u.endsWith('python.wasm'))).toHaveLength(1);
+  });
+
+  it('inherits 闭包扫描 injections/locals/tags 并下载 locals.scm', async () => {
+    const storage = await mkTemp('inherits-all');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${base}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' },
+      [`${base}bash.wasm`]: { body: new Uint8Array([1]) },
+      [`https://cdn-a.test/p1/queries/bash/highlights.scm`]: { body: '(identifier) @variable\n', contentType: 'text/plain' },
+      [`https://cdn-a.test/p1/queries/bash/injections.scm`]: { body: '; inherits: injparent\n(x) @x\n', contentType: 'text/plain' },
+      [`https://cdn-a.test/p1/queries/bash/locals.scm`]: { body: '; inherits: locparent\n(y) @y\n', contentType: 'text/plain' },
+      [`https://cdn-a.test/p1/queries/bash/tags.scm`]: { body: '; inherits: tagparent\n(z) @z\n', contentType: 'text/plain' },
+      [`https://cdn-a.test/p1/queries/injparent/injections.scm`]: { body: '(a) @a\n', contentType: 'text/plain' },
+      [`https://cdn-a.test/p1/queries/locparent/locals.scm`]: { body: '(b) @b\n', contentType: 'text/plain' },
+      [`https://cdn-a.test/p1/queries/tagparent/tags.scm`]: { body: '(c) @c\n', contentType: 'text/plain' }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureGrammar('bash');
+    const root = `${storage}/grammars-cache/v1/queries`;
+    expect(fs.existsSync(`${root}/bash/locals.scm`)).toBe(true);
+    expect(fs.existsSync(`${root}/injparent/injections.scm`)).toBe(true);
+    expect(fs.existsSync(`${root}/locparent/locals.scm`)).toBe(true);
+    expect(fs.existsSync(`${root}/tagparent/tags.scm`)).toBe(true);
+    expect(calls).toContain('https://cdn-a.test/p1/queries/bash/locals.scm');
+  });
+
+  it('fetch 超时触发 AbortController：manifest/foreign 请求不悬挂', async () => {
+    const storage = await mkTemp('fetch-timeout');
+    const signals: Array<AbortSignal | undefined> = [];
+    const fetchImpl: FetchLike = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        signals.push(init?.signal);
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    const grammarProvider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: ['https://slow.test/grammars/'],
+      versionKey: 'v1',
+      fetchImpl,
+      fetchTimeoutMs: 10,
+      fs: nodeRemoteFs()
+    });
+    await expect(grammarProvider.ensureGrammar('bash')).rejects.toMatchObject({
+      reason: 'manifest-unavailable'
+    });
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[0]?.aborted).toBe(true);
+
+    const foreignProvider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v1',
+      foreignBaseUrls: {
+        'assets-data': 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-data@3.4.2/viewer/'
+      },
+      fetchImpl,
+      fetchTimeoutMs: 10,
+      fs: nodeRemoteFs()
+    });
+    await expect(foreignProvider.ensureForeignAssets('assets-data')).rejects.toMatchObject({
+      reason: 'foreign-download-failed'
+    });
+    expect(signals[1]?.aborted).toBe(true);
+
+    // 响应头已回但响应体悬挂：计时覆盖读体阶段，仍会被 abort
+    const bodySignals: Array<AbortSignal | undefined> = [];
+    const hangBodyFetch: FetchLike = (_url, init) => {
+      bodySignals.push(init?.signal);
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => ({}),
+        text: async () => '',
+        arrayBuffer: () =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          })
+      });
+    };
+    const bodyProvider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [],
+      versionKey: 'v1',
+      foreignBaseUrls: {
+        'assets-data': 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-data@3.4.2/viewer/'
+      },
+      fetchImpl: hangBodyFetch,
+      fetchTimeoutMs: 10,
+      fs: nodeRemoteFs()
+    });
+    await expect(bodyProvider.ensureForeignAssets('assets-data')).rejects.toMatchObject({
+      reason: 'foreign-download-failed'
+    });
+    expect(bodySignals[0]?.aborted).toBe(true);
+  });
+
+  it('cleanup 清理旧版本、残留 .tmp-*（当前版本内与根级）', async () => {
+    const storage = await mkTemp('cleanup-tmp');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const routes: Record<string, Route> = {
+      [`${base}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' },
+      [`${base}bash.wasm`]: { body: new Uint8Array([1]) },
+      [`https://cdn-a.test/p1/queries/bash/highlights.scm`]: { body: 'x', contentType: 'text/plain' }
+    };
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl: makeFetch(routes).fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureGrammar('bash');
+    fs.writeFileSync(`${storage}/grammars-cache/v1/queries/bash/highlights.scm.tmp-abc`, 'x');
+    fs.mkdirSync(`${storage}/grammars-cache/v1/queries/tmpdir.tmp-def`, { recursive: true });
+    fs.mkdirSync(`${storage}/foreign-assets-cache/v1/assets-data.tmp-xyz`, { recursive: true });
+    fs.writeFileSync(`${storage}/foreign-assets-cache/.tmp-root`, 'x');
+    const removed = await provider.cleanup('v1');
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/bash/highlights.scm.tmp-abc`)).toBe(false);
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/tmpdir.tmp-def`)).toBe(false);
+    expect(fs.existsSync(`${storage}/foreign-assets-cache/v1/assets-data.tmp-xyz`)).toBe(false);
+    expect(fs.existsSync(`${storage}/foreign-assets-cache/.tmp-root`)).toBe(false);
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/bash/highlights.scm`)).toBe(true);
+    expect(removed.length).toBeGreaterThanOrEqual(4);
   });
 
   it('缓存命中：二次调用与重建 provider 均不再发起网络请求', async () => {
@@ -572,30 +643,8 @@ describe('remote provider · 纯函数辅助', () => {
     expect(entries[0]!.path).toBe('package/viewer/x.txt');
     expect(new TextDecoder().decode(entries[0]!.data)).toBe('abc');
 
-    const header = (
-      name: string,
-      size: number,
-      type: string
-    ): Uint8Array => {
-      const h = new Uint8Array(512);
-      const put = (value: string, offset: number, length: number): void => {
-        h.set(new TextEncoder().encode(value).subarray(0, length), offset);
-      };
-      put(name, 0, 100);
-      put('0000644\0', 100, 8);
-      put('0000000\0', 108, 8);
-      put('0000000\0', 116, 8);
-      put(`${size.toString(8).padStart(11, '0')}\0`, 124, 12);
-      put(`${Math.floor(Date.now() / 1000).toString(8).padStart(11, '0')}\0`, 136, 12);
-      put('        ', 148, 8);
-      put(type, 156, 1);
-      put('ustar\0', 257, 6);
-      put('00', 263, 2);
-      let sum = 0;
-      for (const b of h) sum += b;
-      put(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8);
-      return h;
-    };
+    const header = (name: string, size: number, type: string): Uint8Array =>
+      makeTarHeader({ name, size, type });
     const pad = (data: Uint8Array): Uint8Array => {
       const rem = data.length % 512;
       return rem === 0 ? data : new Uint8Array([...data, ...new Uint8Array(512 - rem)]);
@@ -633,6 +682,40 @@ describe('remote provider · 纯函数辅助', () => {
       ...pad(paxData),
       ...header('package/viewer/ignored.txt', paxBody.length, '0'),
       ...pad(paxBody),
+      ...new Uint8Array(1024)
+    ]);
+    expect(extractTarEntries(paxTar).map((e) => e.path)).toEqual([paxPath]);
+  });
+
+  it('extractTarEntries 校验头校验和：篡改头字节拒绝解析', () => {
+    const tar = makeTar([{ path: 'package/viewer/a.txt', content: 'hi' }]);
+    const corrupted = tar.slice();
+    corrupted[0] = (corrupted[0] ?? 0) ^ 0xff;
+    expect(() => extractTarEntries(corrupted)).toThrow(/checksum/);
+  });
+
+  it('extractTarEntries PAX 记录按字节长度解析（非 ASCII 路径不错切）', () => {
+    const paxPath = 'package/viewer/目录/文件.txt';
+    const payloadBytes = new TextEncoder().encode(`path=${paxPath}\n`);
+    let recordLen = payloadBytes.length + 2;
+    for (let digits = 1; digits < 6; digits++) {
+      recordLen = digits + 1 + payloadBytes.length;
+      if (String(recordLen).length === digits) break;
+    }
+    const prefix = new TextEncoder().encode(`${recordLen} `);
+    const paxData = new Uint8Array(prefix.length + payloadBytes.length);
+    paxData.set(prefix, 0);
+    paxData.set(payloadBytes, prefix.length);
+    const body = new TextEncoder().encode('pax!');
+    const pad = (data: Uint8Array): Uint8Array => {
+      const rem = data.length % 512;
+      return rem === 0 ? data : new Uint8Array([...data, ...new Uint8Array(512 - rem)]);
+    };
+    const paxTar = new Uint8Array([
+      ...makeTarHeader({ name: 'PaxHeaders/x', size: paxData.length, type: 'x' }),
+      ...pad(paxData),
+      ...makeTarHeader({ name: 'package/viewer/ignored.txt', size: body.length }),
+      ...pad(body),
       ...new Uint8Array(1024)
     ]);
     expect(extractTarEntries(paxTar).map((e) => e.path)).toEqual([paxPath]);
@@ -926,6 +1009,23 @@ describe('HostBridge · 在线资产 ensure id 配对（Task 12）', () => {
     await expect(f2).resolves.toEqual({ ok: false, reason: 'foreign-download-failed' });
   });
 
+  it('foreign ensure 超时 → ok:false timeout 且清理 pending（迟到回执忽略）', async () => {
+    const posted: Record<string, unknown>[] = [];
+    const bridge = new HostBridge({
+      api: { postMessage: (m) => posted.push(m as Record<string, unknown>) }
+    });
+    const result = await bridge.ensureForeignAssets('assets-data', 10);
+    expect(result).toEqual({ ok: false, reason: 'timeout' });
+    const id = posted[0]!.id as number;
+    // 迟到回执不抛错（pending 已清理）
+    bridge.handleMessage({
+      kind: 'foreign-assets-ready',
+      id,
+      package: 'assets-data',
+      base: 'https://webview/cache/assets-data/'
+    });
+  });
+
   it('foreign 缓存可被 getCachedForeignBases 枚举（宿主 init 预填 per-package base）', async () => {
     const storage = await mkTemp('foreign-list');
     const tar = makeTar([{ path: 'package/viewer/a.txt', content: 'hello' }]);
@@ -965,6 +1065,13 @@ describe('assets · VSCode languageId / 扩展名归一（Task 12 fix）', () =>
     expect(cand('a.py', 'python')).toEqual(['python']);
     expect(cand('a.d.ts', 'typescript')).toEqual(['typescript']);
     expect(cand('a.txt', 'plaintext')).toEqual([]);
+    expect(cand('CMakeLists.txt', undefined)).toEqual(['cmake']);
+    // 扩展名与 Objective-C 冲突的 matlab/metamath 由 languageId 显式映射保住
+    expect(cand('a.m', 'matlab')).toEqual(['matlab']);
+    expect(cand('a.mm', 'metamath')).toEqual(['metamath']);
+    // 仅无效映射（无 coffee/handlebars grammar）已移除
+    expect(VSCODE_LANGUAGE_ID_GRAMMAR['coffeescript']).toBeUndefined();
+    expect(VSCODE_LANGUAGE_ID_GRAMMAR['handlebars']).toBeUndefined();
   });
 
   it('大文件 languageId 缺失时按文件名扩展名兜底；未知语言透传；本地已有语言过滤', () => {
@@ -972,6 +1079,13 @@ describe('assets · VSCode languageId / 扩展名归一（Task 12 fix）', () =>
     expect(
       collectGrammarCandidates({ name: 'big.py', languageId: undefined, bytes: big }, {})
     ).toEqual(['python']);
+    // 大文件 languageId 缺失：.m/.mm 按 Objective-C 兜底（而非 matlab/metamath）
+    expect(
+      collectGrammarCandidates({ name: 'big.m', languageId: undefined, bytes: big }, {})
+    ).toEqual(['objc']);
+    expect(
+      collectGrammarCandidates({ name: 'big.mm', languageId: undefined, bytes: big }, {})
+    ).toEqual(['objc']);
     expect(
       collectGrammarCandidates({ name: 'a.unknownext', languageId: 'unknown-lang', bytes }, {})
     ).toEqual(['unknown-lang']);
