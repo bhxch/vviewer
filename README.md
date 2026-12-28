@@ -80,7 +80,8 @@ core 11 / offline 8 / gpl 1 / gpl-source 1）。
   引擎（bytefield-svg 因 EPL-2.0 不内置，离线落源码块/kroki 回退）、10 个
   `@file-viewer/assets-*` 合并树（foreign 20 组）；**不内置网络字体预设**，也不改变
   kroki/PlantUML/open-vsx/外链图片等外部服务的默认门控；仍不含 GPL grammar（见下）。
-- 体积预期与硬门限（CI 强制，超限即红；实测值记入 release notes）：
+- 体积预期与硬门限（硬门限由 CI 强制，超限即红；下表「本地实测参考」为 2026-12 人工
+  记录，release notes 不自动写入实测值）：
 
   | 产物 | 硬门限 | 本地实测参考（2026-12） |
   | --- | --- | --- |
@@ -119,10 +120,12 @@ core 11 / offline 8 / gpl 1 / gpl-source 1）。
   `grammars/core/<lang>/`、`foreign/`、`engines/`）。Pages 部署在 `/licenses/`（如
   `/licenses/LICENSE`、`/licenses/THIRD_PARTY_NOTICES.md`），设置中心「关于」节链接指向本地
   许可副本。
-- 桌面安装包：Tauri 资源 `licenses/` 含 `js/`、`rust/`、grammar/helix/引擎/foreign 许可；
-  offline server 单包：`LICENSES/` 同（另含 `LICENSES/rust/`）；独立 server 主二进制 /
-  grammar 库：随 `vviewer-rust-licenses-<ver>.tar.zst`（`rust/` + `manifest.json`）。web /
-  vsix / Pages 无 Rust 运行时，不含 `rust/` 目录。
+- 桌面安装包：两版 Tauri 资源 `licenses/` 均含 `LICENSE`、`THIRD_PARTY_NOTICES.md`、
+  `helix/{MPL-2.0.txt,LICENSE-README.md}`、`js/`、`rust/`；offline 另含
+  `grammars/core/<lang>/`、`foreign/`、`engines/`（online web dist 无离线资产，故无这三族）。
+  offline server 单包：`LICENSES/` 含 JS/Rust/grammar/helix/foreign/engines 全文；
+  独立 server 主二进制 / grammar 库：随 `vviewer-rust-licenses-<ver>.tar.zst`
+  （`rust/` + `manifest.json`）。web / vsix / Pages 无 Rust 运行时，不含 `rust/` 目录。
 - npm grammar 包：`LICENSES/` + `GRAMMAR_LICENSES.md`（指向全文的索引）+
   `THIRD_PARTY_NOTICES.md` + `MPL-2.0.txt` + `LICENSE-README.md`；GPL 包另含 `SOURCE/`、
   `SOURCE-MANIFEST.json`；源码包 `@bhxch/vviewer-*` 随附 `THIRD_PARTY_NOTICES.md`、生成后的
@@ -292,6 +295,6 @@ E2E 双通道（Playwright/chromium）：默认通道 `apps/web/e2e/`（桌面�
 
 ## License
 
-本项目以 Apache-2.0 许可发布。运行时分发的第三方组件及其许可清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；允许的运行时许可清单、MPL-2.0 边界与完整许可全文位置见该文件与[发布产物](#发布产物github-release)节（web-dist / vsix / 桌面 / server 包 / npm 包随附 `licenses/` 或 `LICENSES/`，含 JS/Rust 运行时依赖、grammar 与离线资产全文）。
+本项目以 Apache-2.0 许可发布。运行时分发的第三方组件及其许可清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；允许的运行时许可清单、MPL-2.0 边界与完整许可全文位置见该文件与[发布产物](#发布产物github-release)节（各分发面按变体随附 `licenses/` 或 `LICENSES/`：JS 运行时依赖全文两版共有；Rust 依赖全文仅随 Rust 二进制分发面；grammar/离线资产许可仅 offline 与 GPL 分发面）。
 
 `class=gpl` 的 11 个 copyleft grammar 不进入主 Apache-2.0 资产与 server 动态库，单独通过 `@bhxch/vviewer-grammars-gpl` 与 Release 的 `vviewer-grammars-gpl-*`（含对应源码）显式选择使用。旧版本的补救步骤（npm deprecate、旧 Release 删除而保留 tag）见 [docs/release-license-runbook.md](docs/release-license-runbook.md)。

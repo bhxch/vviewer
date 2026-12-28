@@ -6,6 +6,11 @@
 ## 三步部署
 
 ```bash
+# 0. 干净克隆首次：生成源清单/查询/主题/扩展名清单（生成物不入库；需联网；缺它
+#    构建会报错并提示 pnpm gen:sources）
+pnpm install
+pnpm gen:sources
+
 # 1. 构建（仓库根执行）
 pnpm build:all        # = pnpm build（前端 → apps/web/build）+ cargo build --release（→ server/target/release/vviewer）
 

@@ -1,8 +1,10 @@
-# 桌面构建探针：在分支上真跑 release.yml 桌面矩阵的失败高发步（server sidecar
-# 全量 301 grammar 编译，含 build.rs 的 C++ scanner cc 路径），绿了再烧 tag——
-# 避免删 tag/重触发循环（v0.1.1 期间桌面双腿连败两轮的教训）。与桌面 job 的差异
-# 仅省略 web dist 解包与 tauri 打包（失败面不在其中，且由兄弟腿实测背书）。
-# 触发：push 到 main 且涉及 build.rs/guard.rs/本文件（tag 推送不跑）；或手动 dispatch。
+# 桌面构建探针：在分支上真跑 release.yml 桌面矩阵的失败高发步（per-target 编译
+# slim server sidecar，含 macOS arm64 经典链接器 RUSTFLAGS 与 Windows MSVC 目标面），
+# 绿了再烧 tag——避免删 tag/重触发循环。server sidecar 已不含 grammar 原生编译
+# （grammar 在独立 cdylib crate vviewer-grammar-lib），只需 gen-sources 产出
+# languages.json，不调用 setup-grammars。与桌面 job 的差异仅省略 web dist 解包与
+# tauri 打包（失败面不在其中，且由兄弟腿实测背书）。
+# 触发：push 到 main 且涉及 server 源码/清单或本文件（tag 推送不跑）；或手动 dispatch。
 name: Desktop Build Probe
 
 on:
@@ -10,9 +12,11 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/desktop-build-probe.yml'
-      - 'server/grammar-lib/build.rs'
-      - 'server/core/src/guard.rs'
       - 'server/Cargo.toml'
+      - 'server/Cargo.lock'
+      - 'server/src/**'
+      - 'server/core/src/**'
+      - 'server/storage/src/**'
   workflow_dispatch:
 
 permissions:
@@ -46,12 +50,13 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # build.rs 按 301 全集源码编译 grammar（fetch 管线产源树，缺源 partial 告警
-      # 不断链）——与 release 桌面 job 同构建面
-      - uses: ./.github/actions/setup-grammars
-        with:
-          languages: all
-          fetch-only: 'true'
+      # sidecar 为 slim 主二进制：仅需 gen-sources 产 languages.json
+      # （server/core/src/detect.rs include_str!）；不再需要 setup-grammars 拉取
+      # grammar 源树（grammar 编译已迁至独立 crate vviewer-grammar-lib）
+      - name: gen-sources（server/core/src/detect.rs include_str! languages.json）
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/grammar-builder/gen-sources.mjs
       # 被验证的失败步本体：RUSTFLAGS 与 release 桌面矩阵逐字一致（arm64 经典链接器）
       - name: 构建 server sidecar（per-target）
         env:

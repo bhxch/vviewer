@@ -285,12 +285,13 @@ jobs:
     # 本 job 补两条门：
     #   ① wasm32 构建（`cargo build -p vviewer-worker --target wasm32-unknown-unknown`）
     #      ——worker crate 以 default-features = false 进 core/storage，native 面
-    #      （compute/reqwest）整域裁剪，故**不需要 grammar 源**（core 的 build.rs
-    #      在非 native 形态直接 return）；
+    #      （compute/reqwest）整域裁剪；grammar 原生编译已迁至独立 cdylib crate
+    #      vviewer-grammar-lib（不在本 job `-p vviewer-worker` 构建面），故**不需要
+    #      grammar 源树**；
     #      但**仍需要 languages.json**——这是与 grammar 源**不同类**的依赖，不得
     #      与「不需要 grammar 源」混为一谈：
-    #        · grammar 源 = build.rs 的编译期输入，**受 native feature 门控**
-    #          （非 native 形态直接 return）→ worker 形态确实不需要；
+    #        · grammar 源 = vviewer-grammar-lib/build.rs 的编译期输入（该 crate 无
+    #          feature 门控，本 job 不构建它）→ worker 构建确实不需要；
     #        · languages.json = core 的 detect 模块（`pub mod detect`，**不受任何
     #          feature 门控**）以 `include_str!` 在**编译期**内嵌的语言清单
     #          （server/core/src/detect.rs:19）→ **编译期**依赖，与 feature 无关。

@@ -32,7 +32,8 @@ feature 矩阵（`native` 默认开启；worker 形态 `--no-default-features` �
 | health/tree/file/mounts/ticket/auth | 恒在 | 恒在 |
 
 双形态门禁：`cargo test --workspace` + `cargo check --workspace --all-targets
---no-default-features`（裁剪形态含测试面编译）。
+--no-default-features`（裁剪形态含测试面编译；workspace 含恒编 grammar 的
+`vviewer-grammar-lib`，需先生成 core manifest 与源树，见「构建前置」）。
 
 ## 快速开始
 
@@ -393,8 +394,12 @@ cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib
   `GENERATED_COUNT == core manifest 条目数` 门禁收口
   （`full_registry_count_matches_manifest`，spec F 构建源头化后期望数随 helix pin refresh
   自然增长）。
-- `--no-default-features`（worker 形态）不需要 grammar 源树，也不加载 grammar 动态库
-  （见 feature 矩阵）。
+- `--no-default-features`（worker 形态）不加载 grammar 动态库（`libloading` 不进构建图）；
+  `vviewer-worker` crate 自身不依赖 grammar 源树，但 `cargo check --workspace
+  --no-default-features` 仍会编译 workspace 成员 `vviewer-grammar-lib`（该 crate 无
+  feature 门控，恒需 `grammars-core-manifest.json` 与源树），故双形态门禁须在
+  gen-licenses/源树就位后执行，或按包裁剪（`-p vviewer-core` / `-p vviewer-worker`）
+  绕开 grammar-lib（见 feature 矩阵与「构建前置」）。
 
 ## 构建说明
 

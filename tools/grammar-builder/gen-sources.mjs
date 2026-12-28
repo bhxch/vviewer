@@ -450,7 +450,8 @@ export function deriveServerManifest(grammarDoc, exceptList = []) {
  *
  * 标注后：① 服务端注册表按「有查询资产」过滤（queries.rs：空 highlights 剔除）；
  * ② 动态门禁的期望数按「有查询资产的语言数」计（spec F §5 的动态化口径随本标注精确化——
- * 否则 301 ≠ 284 恒红）。
+ * 否则 `queries: true` 期望数 ≠ grammar-lib 实际注册数，全量门禁恒红；历史口径为
+ * manifest 301 全集 vs 有查询 core 集）。
  *
  * @param {object} manifest deriveServerManifest 产物
  * @param {string} queriesDir queries 根目录（assets/queries）

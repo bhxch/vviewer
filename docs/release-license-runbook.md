@@ -11,7 +11,8 @@
 ## 0. 前置变量与权限
 
 ```bash
-export NEW_VERSION=0.1.6   # ← 换成刚发布的新版本（与 tag v<NEW_VERSION> 一致，无 v 前缀）
+export NEW_VERSION=0.1.6   # ← 换成刚发布的新版本（与 tag v<NEW_VERSION> 一致，无 v 前缀；
+                           #   npm core/GPL 包内容零变化时复用线上 latest，实际版本见 §1.3 NPM_VER）
 export REPO=bhxch/vviewer
 ```
 
@@ -19,6 +20,11 @@ export REPO=bhxch/vviewer
 - npm 权限：`npm whoami` 为 `@bhxch` scope 下有发布/维护权限的账号；账号开启 2FA 时
   `npm deprecate` 可加 `--otp=<6位码>`，或直接走 §2.3 网页 UI 后备路径。
 - 工具：`gh`、`npm`、`node`、`unzip`、`tar`、`zstd`（解包核对用）。
+
+> **未实跑提示**：本批发布编排（release / vscode-build / grammar / pages 等 workflow）
+> 尚未在真实 GitHub Actions runner 上完成一次矩阵实跑；首次 tag 发布前请先做一次
+> dry-run 演练（至少核对 macOS arm64 与 Windows 桌面打包、offline 全量 setup-grammars
+> 的磁盘/时长、Release 资产矩阵与体积硬门），再执行 §2/§3 的不可逆补救动作。
 
 ## 1. 删除旧 Release 前的验证清单
 
@@ -60,9 +66,10 @@ gh release view "v${NEW_VERSION}" -R "$REPO" --json assets --jq '.assets[].name'
 
 核对项：
 
-- [ ] release workflow 全绿（含 `registry`/`vscode-build`/`grammar-assets`/`rust-licenses`/
-      `web` online+offline/`server`/`grammar-lib`/`desktop` 10 个安装包/`vscode`/`publish-npm`/
-      `publish-packages`）。
+- [ ] release workflow 全绿（含 `grammar`/`grammar-assets`/`rust-licenses`/`web` online+offline/
+      `server`/`grammar-lib`/`desktop` 10 个安装包/`vscode`（reusable `vscode-build`）/
+      `publish-npm`/`publish-packages`/`publish-openvsx`/`publish-marketplace`/`release`）。
+- [ ] （建议）首次发布前已完成一次真实 Actions dry-run 演练（见 §0 未实跑提示）。
 - [ ] 资产列表与期望逐一吻合，**无旧 `grammar-wasm.tar.zst`**（替代为
       `grammar-wasm-core.tar.zst`），无缺失、无重名、版本号与 tag 一致。
 - [ ] 发布硬门 `check-release-gates` 已在 CI 通过（体积与许可硬门：online vsix ≤50 MiB、
@@ -116,17 +123,23 @@ base="https://github.com/${REPO}/releases/download/v${NEW_VERSION}"
 
 ```bash
 VER="$NEW_VERSION"
-npm view "@bhxch/vviewer-grammars-full@${VER}" version
-for i in 1 2 3 4 5 6; do npm view "@bhxch/vviewer-grammars-full-p${i}@${VER}" version; done
-npm view "@bhxch/vviewer-grammars-gpl@${VER}" version
-npm view "@bhxch/vviewer-grammars-gpl@${VER}" dist.unpackedSize
-curl -fsI "https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p1@${VER}/grammars/manifest.json"
+# 内容零变化时 publish-npm 跳过发布并复用线上 latest 版本（三个口径一致：core 聚合 +
+# 全量 + GPL）；故 core 全量/拆分/GPL 的期望版本以实际解析版本 NPM_VER 为准：
+# 内容变化时 = $NEW_VERSION；内容未变时 = 线上 latest（= release outputs.version，
+# 与 online vsix 注入版本一致）。无权限读 run outputs 时用 npm latest 兜底。
+NPM_VER=$(npm view "@bhxch/vviewer-grammars-full" version)
+echo "NPM_VER=${NPM_VER}（期望 ${VER}，或内容未变换行 latest 版本；与 release outputs.version 对账）"
+npm view "@bhxch/vviewer-grammars-full@${NPM_VER}" version
+for i in 1 2 3 4 5 6; do npm view "@bhxch/vviewer-grammars-full-p${i}@${NPM_VER}" version; done
+npm view "@bhxch/vviewer-grammars-gpl@${NPM_VER}" version
+npm view "@bhxch/vviewer-grammars-gpl@${NPM_VER}" dist.unpackedSize
+curl -fsI "https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p1@${NPM_VER}/grammars/manifest.json"
 ```
 
-- [ ] core 全量包 + `p1..p6`（若包数因实际装箱变化，以 `VV_NPM_PACKAGE_COUNT` 与
-      `npm view @bhxch/vviewer-grammars-full version` 为准）+ GPL 可选包均为 `$NEW_VERSION`；
-      旧版本 `@bhxch/vviewer-grammars-full` 若内容零变化复用线上 latest 版本，则以 release
-      outputs 的 `version` 为准（与 online vsix 注入版本一致）。
+- [ ] core 全量包 + `p1..p6`（若包数因实际装箱变化，以 `VV_NPM_PACKAGE_COUNT` 为准）+ GPL
+      可选包在同一实际版本 `$NPM_VER` 存在且一致：内容变化时 `$NPM_VER == $NEW_VERSION`；
+      内容零变化时三者一起复用线上 latest（以 release outputs 的 `version` 为准，与 online
+      vsix 注入版本一致）。
 - [ ] GPL 可选包为单包、含 `SOURCE/` 与 `SOURCE-MANIFEST.json`，解包 ≤50 MiB。
 - [ ] core npm 包内含 `LICENSES/`、`GRAMMAR_LICENSES.md`、`THIRD_PARTY_NOTICES.md`、
       `MPL-2.0.txt`、`LICENSE-README.md`；不含 gpl/exclude。
@@ -181,18 +194,38 @@ done
 ### 2.2 验证
 
 ```bash
+NPM_VER=$(npm view "@bhxch/vviewer-grammars-full" version)
+# npm view <pkg>@<ver> deprecated 在字段缺失时输出为空且 exit 0——不能靠 `||` 判真，
+# 必须捕获输出非空才算已弃用（版本不存在时先跳过）。
+is_deprecated() {
+  local spec="$1" out
+  out=$(npm view "$spec" deprecated 2>/dev/null || true)
+  [ -n "${out//[[:space:]]/}" ] && [ "$out" != "undefined" ]
+}
 for pkg in "${PKGS[@]}"; do
-  printf '%s: ' "$pkg"
-  npm view "${pkg}@0.1.5" deprecated 2>/dev/null || echo "(0.1.5 未发布/无)"
+  for v in "${AFFECTED_VERSIONS[@]}"; do
+    npm view "${pkg}@${v}" version >/dev/null 2>&1 || continue
+    if is_deprecated "${pkg}@${v}"; then
+      echo "OK deprecated: ${pkg}@${v}"
+    else
+      echo "MISSING deprecated: ${pkg}@${v}"
+    fi
+  done
 done
-# 确认版本仍存在且新版本未被弃用：
+# 确认版本仍存在且新发布版本未被弃用（期望输出 not deprecated ✓）：
 npm view @bhxch/vviewer-grammars-full versions --json
-npm view "@bhxch/vviewer-grammars-full@${NEW_VERSION}" deprecated 2>/dev/null || echo "new version not deprecated ✓"
+if is_deprecated "@bhxch/vviewer-grammars-full@${NPM_VER}"; then
+  echo "ERROR: ${NPM_VER} 被弃用"
+else
+  echo "new version ${NPM_VER} not deprecated ✓"
+fi
 ```
 
-- [ ] `-full` 与所有实际存在的 `-p1..-p6` 的每个受影响版本均显示弃用消息。
-- [ ] 版本列表未减少（无 unpublish）；新版本 `$NEW_VERSION` 未被弃用。
-- [ ] `@bhxch/vviewer-grammars-gpl@$NEW_VERSION` 正常（新增包无旧版本需 deprecate）。
+- [ ] `-full` 与所有实际存在的 `-p1..-p6` 的每个受影响版本均输出 `OK deprecated`
+      （`MISSING` 项须重跑 §2.1；`npm view ... deprecated` 缺字段时 exit 0，按输出非空判定）。
+- [ ] 版本列表未减少（无 unpublish）；新发布版本 `$NPM_VER`（`$NEW_VERSION` 或复用的
+      latest 版本）未被弃用。
+- [ ] `@bhxch/vviewer-grammars-gpl@$NPM_VER` 正常（新增包无旧版本需 deprecate）。
 
 ### 2.3 网页 UI 后备路径（CLI 不可用时）
 
