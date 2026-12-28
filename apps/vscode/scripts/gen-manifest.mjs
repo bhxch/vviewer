@@ -138,15 +138,20 @@ export function assertActivationEvents(sourceManifest) {
   return [...events];
 }
 
-/** 变体 vsix 标识（Task 13）：offline 独立扩展 ID 防 Marketplace 按 online 自动更新覆盖 */
+/**
+ * 变体 vsix 标识（Task 13）：offline 独立扩展 ID 防 Marketplace 按 online 自动更新覆盖。
+ * online 的 displayName 不在此硬编码——保留源 manifest（apps/vscode/package.json）的
+ * displayName；仅 offline 强制覆写为独立显示名。
+ */
 export const VSIX_VARIANT_META = Object.freeze({
-  online: Object.freeze({ name: 'vviewer-vscode', displayName: 'VViewer' }),
+  online: Object.freeze({ name: 'vviewer-vscode' }),
   offline: Object.freeze({ name: 'vviewer-vscode-offline', displayName: 'VViewer Offline' })
 });
 
 /**
  * 由 workspace 源 manifest 生成 VSIX manifest（构建产物 dist/package.json）。
- * - name 去 scope（vsce nameRegex 拒 `@`/`/`）；offline 变体用独立 name/displayName
+ * - name 去 scope（vsce nameRegex 拒 `@`/`/`）；offline 变体用独立 name/displayName，
+ *   online displayName 沿用源 manifest（缺失时回落源 name）
  * - main 重写为 ./extension.js（打包根相对）
  * - type 固定 commonjs（host bundle 是 CJS）
  * - activationEvents 透传并校验（onWebviewPanel / onCustomEditor 触发链）
@@ -163,9 +168,13 @@ export function buildVsixManifest(sourceManifest, claimed, options = {}) {
   const typesVscode = sourceManifest.devDependencies?.['@types/vscode'];
   const variant = normalizeVariant(options?.variant);
   const meta = VSIX_VARIANT_META[variant];
+  const displayName =
+    variant === 'offline'
+      ? meta.displayName
+      : (sourceManifest.displayName ?? sourceManifest.name);
   return {
     name: meta.name,
-    displayName: meta.displayName,
+    displayName,
     description: sourceManifest.description,
     version: sourceManifest.version,
     publisher: sourceManifest.publisher,

@@ -27,7 +27,7 @@ export interface SourceManifest {
 export declare const REPO_ROOT: string;
 export declare const GENERATED_EXTENSIONS_PATH: string;
 export declare const VSIX_VARIANT_META: Readonly<
-  Record<'online' | 'offline', Readonly<{ name: string; displayName: string }>>
+  Record<'online' | 'offline', Readonly<{ name: string; displayName?: string }>>
 >;
 
 export declare function assertGeneratedExtensions(repoRoot?: string): string;

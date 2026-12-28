@@ -625,9 +625,10 @@ describe('构建变体 · 独立离线扩展 ID', () => {
   const source = readSourceManifest(REAL_REPO_ROOT);
   const claimed = { extensions: ['md'], owners: { md: 'markdown' } };
 
-  it('online 保持 vviewer-vscode / VViewer（ID bhxch.vviewer-vscode）', () => {
+  it('online 保持 vviewer-vscode / 源 displayName（ID bhxch.vviewer-vscode）', () => {
     const built = buildVsixManifest(source, claimed, { variant: 'online' });
     expect(built.name).toBe('vviewer-vscode');
+    expect(built.displayName).toBe(source.displayName);
     expect(built.displayName).toBe('VViewer');
     expect(`${String(built.publisher)}.${String(built.name)}`).toBe('bhxch.vviewer-vscode');
     expect(built.activationEvents).toEqual(source.activationEvents);

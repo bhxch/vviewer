@@ -101,12 +101,25 @@ describe('清单 · activationEvents（WebviewPanelSerializer / custom editor �
     expect(contributes.customEditors[0]!.selector).toEqual(['*.md']);
   });
 
-  it('变体隔离（Task 13）：offline 独立扩展 ID 与显示名，activationEvents 原样保留', () => {
+  it('变体隔离（Task 13）：offline 独立扩展 ID 与显示名，online 保留源 manifest displayName', () => {
     const source = readSourceManifest();
     const claimed = { extensions: ['md'], owners: { md: 'markdown' } };
     const online = buildVsixManifest(source, claimed, { variant: 'online' });
     expect(online.name).toBe('vviewer-vscode');
-    expect(online.displayName).toBe('VViewer');
+    expect(online.displayName).toBe(source.displayName);
+    // 源 displayName 改动应透传到 online，不被硬编码覆盖；offline 仍强制独立显示名
+    const renamed = buildVsixManifest(
+      { ...source, displayName: 'Custom Viewer' },
+      claimed,
+      { variant: 'online' }
+    );
+    expect(renamed.displayName).toBe('Custom Viewer');
+    const renamedOffline = buildVsixManifest(
+      { ...source, displayName: 'Custom Viewer' },
+      claimed,
+      { variant: 'offline' }
+    );
+    expect(renamedOffline.displayName).toBe('VViewer Offline');
     expect(`${String(online.publisher)}.${String(online.name)}`).toBe('bhxch.vviewer-vscode');
     expect(online.activationEvents).toEqual(source.activationEvents);
 
