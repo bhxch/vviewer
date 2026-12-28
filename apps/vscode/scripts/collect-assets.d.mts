@@ -2,8 +2,9 @@
 // 实现本体是 .mjs（构建脚本，Node 直跑）；声明文件让 apps/vscode/test/*.test.ts
 // 以类型安全方式直测其纯函数（vitest 直解析 .mjs 可跑；tsc 侧靠本声明）。
 import type { PathLike } from 'node:fs';
+import type { VscodeVariant } from './variant.mjs';
 
-export type VscodeVariant = 'online' | 'offline';
+export type { VscodeVariant };
 
 export interface PdfWorkerPlan {
   id: string;
