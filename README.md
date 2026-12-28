@@ -268,6 +268,13 @@ cargo build --manifest-path server/Cargo.toml -p vviewer -p vviewer-grammar-lib
 > grammar 源树，**不需要 `--self-build`**）；`--self-build --all` 仅 offline web/vsix 的高亮
 > wasm 需要。`pnpm gen:grammars` 仅构建 lite 34 语言子集（本地 dev fixture）；offline 构建与
 > 高亮 e2e 的 wasm 须用上列 `--fetch` + `--self-build --all` 全量命令。
+>
+> web 变体构建说明：`build:online`/`build:offline` 末尾内置 `tools/web-release-gate.mjs`
+> （缺 `--zip` 时用纯 Node deflateRaw + zip 头/EOCD 估算 web-dist 体积）；release workflow
+> 会在打包 `vviewer-web-dist*.zip` 后再跑一次 `--zip` 实包门禁做精确复核。未设
+> `VV_WEB_VARIANT` 的默认 `pnpm --filter web dev` / `build` 会在 `apps/web/static/licenses/`
+> 生成运行时许可全文（已 gitignore，不入库）；变体构建改用 `.svelte-kit-variant-static-<variant>/`
+> 目录且不触碰主 `static/`。
 
 ```bash
 pnpm test                     # vitest 全仓单元测试

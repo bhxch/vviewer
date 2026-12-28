@@ -5,16 +5,30 @@
 // queries+licenses+foreign-assets+engines、无 gpl/exclude wasm、无 bytefield、
 // 许可目录 ≤10MiB）；另跑 CLI 正反例。
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  OFFLINE_ENGINE_IDS as GATE_ENGINE_IDS,
+  OFFLINE_NO_WASM_CORE_GAPS as GATE_GAPS,
   WEB_RELEASE_LIMITS,
   checkWebRelease,
+  estimateZipBytes,
+  listFiles,
   parseWebReleaseArgs
 } from '../../web-release-gate.mjs';
+import {
+  OFFLINE_ENGINE_IDS as VITE_ENGINE_IDS,
+  OFFLINE_NO_WASM_CORE_GAPS as VITE_GAPS
+} from '../../../apps/web/vite.variantAssets.mjs';
+import {
+  OFFLINE_ENGINE_IDS as COLLECT_ENGINE_IDS,
+  OFFLINE_NO_WASM_CORE_GAPS as COLLECT_GAPS
+} from '../../../apps/vscode/scripts/collect-assets.mjs';
+import { OFFLINE_CDN_ENGINE_IDS } from '../../../packages/vviewer-render-diagram/src/markdown/offlineEngines';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
@@ -153,6 +167,36 @@ describe('limits / parseWebReleaseArgs', () => {
   });
 });
 
+describe('常量单源与 zip 估算', () => {
+  it('引擎 id / 5 缺口常量各消费面与单源一致（防四处漂移）', () => {
+    expect([...GATE_ENGINE_IDS]).toEqual([...OFFLINE_CDN_ENGINE_IDS]);
+    expect([...VITE_ENGINE_IDS]).toEqual([...OFFLINE_CDN_ENGINE_IDS]);
+    expect([...COLLECT_ENGINE_IDS]).toEqual([...OFFLINE_CDN_ENGINE_IDS]);
+    expect([...GATE_GAPS]).toEqual([...COLLECT_GAPS]);
+    expect([...VITE_GAPS]).toEqual([...COLLECT_GAPS]);
+    expect([...GATE_GAPS]).toEqual(['djot', 'gitcommit', 'ink', 'nim', 'wit']);
+  });
+
+  it('estimateZipBytes：不可压缩文件按 store 计并含 local/central 头与 EOCD 22B', () => {
+    const data = randomBytes(256);
+    const p = path.join(root, 'rand.bin');
+    fs.writeFileSync(p, data);
+    const rel = 'rand.bin';
+    const nameBytes = Buffer.byteLength(rel, 'utf8');
+    expect(estimateZipBytes([{ rel, abs: p, bytes: data.length }])).toBe(
+      30 + nameBytes + data.length + 46 + nameBytes + 22
+    );
+  });
+
+  it.skipIf(process.platform === 'win32')('listFiles 拒绝符号链接目录环路（不无界递归）', () => {
+    const dir = path.join(root, 'symlink-loop');
+    fs.mkdirSync(path.join(dir, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'sub/a.txt'), 'a');
+    fs.symlinkSync(path.join(dir, 'sub'), path.join(dir, 'sub/loop'), 'dir');
+    expect(() => listFiles(dir)).toThrow(/符号链接环路/);
+  });
+});
+
 describe('online 门禁', () => {
   it('正例：无 grammar/queries/foreign/engines，licenses 基础项齐全，测量字节', () => {
     const dir = makeOnline();
@@ -161,7 +205,8 @@ describe('online 门禁', () => {
     expect(result.errors).toEqual([]);
     expect(result.measured.totalBytes).toBeGreaterThan(0);
     expect(result.measured.zipBytes).toBeGreaterThan(0);
-    expect(result.measured.zipBytes).toBeLessThan(result.measured.totalBytes + 1024);
+    // 与 estimateZipBytes 逐字节一致（不再用固定 1024B 余量——每文件头开销随文件数增长）
+    expect(result.measured.zipBytes).toBe(estimateZipBytes(listFiles(dir)));
     expect(result.measured.sizeMeasuredBy).toBe('zip-estimate');
     expect(result.measured.licenseBytes).toBeGreaterThan(0);
     expect(result.variant).toBe('online');
@@ -219,6 +264,14 @@ describe('online 门禁', () => {
     });
     expect(res.ok).toBe(false);
     expect(res.errors.join('\n')).toMatch(/总体积超限|超限/);
+  });
+
+  it.skipIf(process.platform === 'win32')('反例：符号链接目录环路被收集为错误而非挂死', () => {
+    const dir = makeOnline();
+    fs.symlinkSync(path.join(dir, '_app'), path.join(dir, '_app/loop'), 'dir');
+    const res = check({ variant: 'online', dir, policyPath });
+    expect(res.ok).toBe(false);
+    expect(res.errors.join('\n')).toMatch(/符号链接环路/);
   });
 
   it('--zip 实测：传入实际 zip 文件字节作为体积口径', () => {

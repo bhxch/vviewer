@@ -241,18 +241,32 @@ describe('同源 grammar 层构建期开关（Task 15 fix：online 关闭避免 
   });
 
   it('源码锚：highlightClient 经 resolveSameOriginGrammarBase 传同源 base；vite.config 注入 online=0 开关', () => {
+    // 路径敏感说明：仓库根优先按测试文件位置（__dirname → apps/web/src/lib 上溯 4 级）
+    // 锚定，不依赖 vitest 启动 cwd；再以 cwd 相对候选兜底（apps/web 或仓库根运行）。
+    // 若移动本测试文件须同步调整相对层级；下方 package.json 存在性断言给出明确失败点。
     const repoRoot = resolve(__dirname, '../../../..');
-    const clientPath = ['apps/web/src/lib/highlightClient.ts', 'src/lib/highlightClient.ts']
-      .map((p) => resolve(process.cwd(), p))
-      .find((p) => existsSync(p));
-    expect(clientPath).toBeTruthy();
-    const clientSrc = readFileSync(clientPath!, 'utf8');
+    expect(existsSync(resolve(repoRoot, 'package.json')), `repoRoot 推导失效：${repoRoot}`).toBe(true);
+    const findRepoFile = (relFromRepo: string, cwdFallbacks: string[]): string => {
+      const candidates = [
+        resolve(repoRoot, relFromRepo),
+        ...cwdFallbacks.map((p) => resolve(process.cwd(), p))
+      ];
+      const found = candidates.find((p) => existsSync(p));
+      expect(found, `源码锚不可达：${relFromRepo}（已试 ${candidates.join('；')}）`).toBeTruthy();
+      return found!;
+    };
+    const clientPath = findRepoFile('apps/web/src/lib/highlightClient.ts', [
+      'apps/web/src/lib/highlightClient.ts',
+      'src/lib/highlightClient.ts'
+    ]);
+    const clientSrc = readFileSync(clientPath, 'utf8');
     expect(clientSrc).toContain('resolveSameOriginGrammarBase');
     expect(clientSrc).toMatch(/sameOriginBase:\s*resolveSameOriginGrammarBase\(baseUrl\)/);
-    const configPath = [resolve(repoRoot, 'apps/web/vite.config.ts'), 'vite.config.ts']
-      .find((p) => existsSync(p));
-    expect(configPath).toBeTruthy();
-    const configSrc = readFileSync(configPath!, 'utf8');
+    const configPath = findRepoFile('apps/web/vite.config.ts', [
+      'apps/web/vite.config.ts',
+      'vite.config.ts'
+    ]);
+    const configSrc = readFileSync(configPath, 'utf8');
     expect(configSrc).toContain("'import.meta.env.VV_GRAMMAR_SAME_ORIGIN'");
     expect(configSrc).toMatch(/WEB_VARIANT === 'online' \? '0' : '1'/);
   });

@@ -15,6 +15,7 @@ import {
   assembleVariantBuildAssets,
   copyBaseStaticEntries,
   copyOfflineRuntimeAssets,
+  listFilesRecursive,
   parseWebVariant,
   planCommonLicenses,
   planGrammarLicenses,
@@ -478,5 +479,51 @@ describe('prepareVariantStaticAssets / copyBaseStaticEntries / assembleVariantBu
     expect(() => copyOfflineRuntimeAssets({ repoRoot: root, env: {}, buildDir })).toThrow(
       FIX_COMMANDS.offlineEngines
     );
+  });
+
+  it('listFilesRecursive 拒绝符号链接目录环路（防无界递归）', () => {
+    if (process.platform === 'win32') return;
+    const loopRoot = path.join(root, 'list-loop');
+    fs.mkdirSync(path.join(loopRoot, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(loopRoot, 'sub/a.txt'), 'a');
+    fs.symlinkSync(path.join(loopRoot, 'sub'), path.join(loopRoot, 'sub/loop'), 'dir');
+    expect(() => listFilesRecursive(loopRoot)).toThrow(/符号链接环路/);
+  });
+
+  it('prepareVariantStaticAssets 复用同一组 offline 计划（static / licenses 不再各跑一遍）', () => {
+    const dest = path.join(root, 'out-static-offline-plans');
+    const summary = prepareVariantStaticAssets({
+      repoRoot: root,
+      env: {},
+      variant: 'offline',
+      staticDir: dest,
+      jsLicenseEntries: [jsEntry()]
+    });
+    expect(summary.offlinePlans?.grammarPlan.languages).toEqual(CORE_LANGS);
+    expect(summary.offlinePlans?.queryPlan.languages).toEqual(['_typescript', 'alpha', 'bravo']);
+    expect(summary.offlinePlans?.foreignPlan.files.length).toBe(2);
+    expect(summary.offlinePlans?.enginesPlan.files.length).toBe(OFFLINE_ENGINE_IDS.length);
+    // 复用计划调用 licenses/copy 仍产出一致产物
+    writeVariantLicenses({
+      repoRoot: root,
+      env: {},
+      variant: 'offline',
+      destDir: path.join(root, 'out-licenses-reuse'),
+      jsLicenseEntries: [jsEntry()],
+      offlinePlans: summary.offlinePlans
+    });
+    expect(fs.existsSync(path.join(root, 'out-licenses-reuse/engines/hpcc/LICENSE'))).toBe(true);
+    const buildDir = path.join(root, 'build-reuse');
+    fs.mkdirSync(buildDir, { recursive: true });
+    const reused = assembleVariantBuildAssets({
+      repoRoot: root,
+      env: {},
+      variant: 'offline',
+      buildDir,
+      foreignPlan: summary.offlinePlans?.foreignPlan,
+      enginesPlan: summary.offlinePlans?.enginesPlan
+    });
+    expect(reused.foreign?.files).toBe(2);
+    expect(reused.engines?.files).toBe(OFFLINE_ENGINE_IDS.length);
   });
 });

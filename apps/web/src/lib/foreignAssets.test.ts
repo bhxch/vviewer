@@ -196,13 +196,17 @@ describe('SW 注册面源码锚（vite.config runtimeCaching + BUG-60 清理 + c
 
   it('vite.config：offline 变体同源 foreign-assets 合并树 CacheFirst 路由 + 变体注入（Task 15）', () => {
     const src = readSource('vite.config.ts');
-    expect(src).toContain('/\\/foreign-assets\\//');
-    const foreignRuleAt = src.indexOf('/\\/foreign-assets\\//');
+    // 同源前缀常量单源（foreignAssets.ts）——vite.config 导入并派生注入 base 与 SW 路由
+    expect(src).toMatch(/import \{ FOREIGN_ASSETS_SAME_ORIGIN_PREFIX \} from '\.\/src\/lib\/foreignAssets\.ts'/);
+    expect(src).toContain('${kitBase}${FOREIGN_ASSETS_SAME_ORIGIN_PREFIX}');
+    const ruleAnchor = 'urlPattern: new RegExp(escapeRegExp(FOREIGN_ASSETS_SAME_ORIGIN_PREFIX))';
+    expect(src).toContain(ruleAnchor);
+    const foreignRuleAt = src.indexOf(ruleAnchor);
     const cdnEnginesAt = src.indexOf('urlPattern: CDN_ENGINES_PATTERN');
     expect(foreignRuleAt).toBeGreaterThan(-1);
     expect(foreignRuleAt, '同源 foreign-assets 规则须先于 vv-cdn-engines 通配').toBeLessThan(cdnEnginesAt);
     expect(src).toContain('VV_WEB_VARIANT');
-    expect(src).toContain('foreign-assets/');
+    expect(src).toContain('FOREIGN_ASSETS_SAME_ORIGIN_PREFIX');
   });
 });
 

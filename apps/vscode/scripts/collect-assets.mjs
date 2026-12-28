@@ -27,6 +27,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { loadPolicy, validatePolicy } from '../../../tools/grammar-builder/gen-licenses.mjs';
 import { OFFLINE_CDN_ENGINE_IDS } from '../../../packages/vviewer-render-diagram/src/markdown/offlineEngines.ts';
+import { OFFLINE_NO_WASM_CORE_GAPS } from '../../../tools/grammar-builder/offline-core-gaps.mjs';
 import {
   collectJsLicenseEntries,
   writeLicenseBundle
@@ -242,19 +243,9 @@ export function selectOfflineQueryDirs(availableDirs, options = {}) {
   });
 }
 
-/**
- * 文档化的 core 无 wasm 缺口（server/grammars-core-manifest.json 存在但 web
- * `apps/web/static/grammars/manifest.json` 永不产出 wasm 的 5 个语言）。除此之外的
- * 每个 policy class=core 语言都必须在 manifest∩core 在场且 wasm 文件在位——offline
- * 打包集合即是「policy core 减这 5 个缺口」，防 lite 34 / 缺语言静默入包。
- */
-export const OFFLINE_NO_WASM_CORE_GAPS = Object.freeze([
-  'djot',
-  'gitcommit',
-  'ink',
-  'nim',
-  'wit'
-]);
+/** 文档化的 core 无 wasm 缺口（单源 tools/grammar-builder/offline-core-gaps.mjs）：
+ * offline 打包集合 = policy core 减这 5 个缺口，防 lite 34 / 缺语言静默入包。 */
+export { OFFLINE_NO_WASM_CORE_GAPS };
 
 /**
  * offline core grammar 计划：按 grammar-policy class=core 过滤 `apps/web/static/grammars`

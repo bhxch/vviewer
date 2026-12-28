@@ -623,11 +623,21 @@ if (browser) {
   // 会把连接前的空集永久钉死）：serverDiagramOf 按 health diagrams 子集（类型 id
   // 归一后比对），krokiProxy 按 capabilities 'kroki-proxy' 恒宣告项；remoteCall
   // 透传 computeRouter 缝（remoteMarkdown 同款 {url, headers} 形态）。
+  // getDiagramOptions 每次 render 调用一次（markdown 正文 + diagramFile）；选项对象
+  // 按 key（影响标量/捕获 settings 的字段 + 生效亮暗 + 构建期 offlineEngines）缓存，
+  // 未变化时复用同一对象（免每 render 重建 7 键对象与闭包）；能力类闭包仍每次调用
+  // 现读 sessionStorage 缓存，settings 变更经 AppShell rev++ 触发重渲染时 key 变化重建。
+  let lastDiagramOptionsKey = '';
+  let lastDiagramOptions: ReturnType<NonNullable<Parameters<typeof setDiagramOptions>[0]>> | null =
+    null;
   setDiagramOptions(() => {
     const s = loadSettings();
     const mode = effectiveMode(s.themeMode);
     const offlineEngines = resolveWebOfflineEngines();
-    return {
+    const key = JSON.stringify([mode, s.diagrams, s.cdn.engines, s.cdn.enginesCustom, offlineEngines]);
+    if (lastDiagramOptions !== null && key === lastDiagramOptionsKey) return lastDiagramOptions;
+    lastDiagramOptionsKey = key;
+    lastDiagramOptions = {
       krokiHost: s.diagrams.krokiHost || DEFAULT_KROKI_HOST,
       // mermaid 主题（spec §9.2）：'auto' = 跟随外观亮暗（resolveMermaidTheme，外观
       // 切换经 vv:appearance-applied 即时重画）；显式五枚举原样——settings 保存路径
@@ -650,6 +660,7 @@ if (browser) {
       // = 注册表默认渲染器 viz-js。
       rendererOf: (lang) => s.diagrams.renderers[resolveDiagramType(lang)?.id ?? lang]
     };
+    return lastDiagramOptions;
   });
 }
 

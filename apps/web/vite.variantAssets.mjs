@@ -17,6 +17,8 @@ import {
   collectJsLicenseEntries,
   writeLicenseBundle
 } from '../../tools/license-bundle/license-bundle.mjs';
+import { OFFLINE_CDN_ENGINE_IDS } from '../../packages/vviewer-render-diagram/src/markdown/offlineEngines.ts';
+import { OFFLINE_NO_WASM_CORE_GAPS } from '../../tools/grammar-builder/offline-core-gaps.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const WEB_REPO_ROOT = path.resolve(HERE, '../..');
@@ -40,25 +42,12 @@ export const FIX_COMMANDS = Object.freeze({
   projectLicense: 'git checkout LICENSE'
 });
 
-/** 文档化的 core 无 wasm 缺口（与 Task 13 VSCode 同源；web manifest 永不产出这 5 个 wasm） */
-export const OFFLINE_NO_WASM_CORE_GAPS = Object.freeze([
-  'djot',
-  'gitcommit',
-  'ink',
-  'nim',
-  'wit'
-]);
+/** 文档化的 core 无 wasm 缺口（单源 tools/grammar-builder/offline-core-gaps.mjs） */
+export { OFFLINE_NO_WASM_CORE_GAPS };
 
-/** 离线允许本地化的 7 个 CDN 图表引擎（bytefield-svg EPL-2.0 固定排除） */
-export const OFFLINE_ENGINE_IDS = Object.freeze([
-  'excalidraw',
-  'd2',
-  'vega',
-  'hpcc',
-  'wavedrom',
-  'dbml',
-  'bpmn'
-]);
+/** 离线允许本地化的 7 个 CDN 图表引擎（单源 render-diagram OFFLINE_CDN_ENGINE_IDS；
+ * bytefield-svg EPL-2.0 固定排除） */
+export const OFFLINE_ENGINE_IDS = Object.freeze([...OFFLINE_CDN_ENGINE_IDS]);
 
 /** §8 单产物许可全文目录上限：≤ 10MiB */
 export const LICENSE_DIR_LIMIT_BYTES = 10 * 1024 * 1024;
@@ -167,30 +156,42 @@ function assertDir(dir, what, fix) {
 export function listFilesRecursive(rootDir) {
   /** @type {Array<{ rel: string, abs: string, bytes: number }>} */
   const out = [];
+  // 祖先 realpath 栈：跟随符号链接目录时拒绝环路（A→B→A 或自指），同级菱形共享不误报。
+  /** @type {Set<string>} */
+  const ancestors = new Set();
   const walk = (/** @type {string} */ dir, /** @type {string[]} */ relParts) => {
-    const entries = fs
-      .readdirSync(dir, { withFileTypes: true })
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    for (const entry of entries) {
-      const abs = path.join(dir, entry.name);
-      const rel = [...relParts, entry.name].join('/');
-      if (entry.isDirectory()) {
-        walk(abs, [...relParts, entry.name]);
-        continue;
-      }
-      let stat;
-      if (entry.isSymbolicLink()) {
-        stat = fs.statSync(abs);
-        if (stat.isDirectory()) {
+    const real = fs.realpathSync(dir);
+    if (ancestors.has(real)) {
+      throw new Error(`[web] 目录遍历检测到符号链接环路：${dir}（realpath ${real}）`);
+    }
+    ancestors.add(real);
+    try {
+      const entries = fs
+        .readdirSync(dir, { withFileTypes: true })
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      for (const entry of entries) {
+        const abs = path.join(dir, entry.name);
+        const rel = [...relParts, entry.name].join('/');
+        if (entry.isDirectory()) {
           walk(abs, [...relParts, entry.name]);
           continue;
         }
-      } else if (entry.isFile()) {
-        stat = fs.statSync(abs);
-      } else {
-        throw new Error(`[web] 不支持的目录项类型：${abs}`);
+        let stat;
+        if (entry.isSymbolicLink()) {
+          stat = fs.statSync(abs);
+          if (stat.isDirectory()) {
+            walk(abs, [...relParts, entry.name]);
+            continue;
+          }
+        } else if (entry.isFile()) {
+          stat = fs.statSync(abs);
+        } else {
+          throw new Error(`[web] 不支持的目录项类型：${abs}`);
+        }
+        out.push({ rel, abs, bytes: stat.size });
       }
-      out.push({ rel, abs, bytes: stat.size });
+    } finally {
+      ancestors.delete(real);
     }
   };
   walk(rootDir, []);
@@ -736,34 +737,38 @@ export function copyBaseStaticEntries({
  * offline 变体静态内容：过滤后的核心 grammars/（wasm + manifest）与 queries/。
  * @param {{ repoRoot?: string, staticDir: string }} options
  */
-export function prepareOfflineVariantStatic({ repoRoot = WEB_REPO_ROOT, staticDir }) {
-  const grammarPlan = planOfflineGrammars({ repoRoot });
-  const queryPlan = planOfflineQueries({
-    repoRoot,
-    coreLanguages: grammarPlan.languages,
-    nonCoreLanguages: grammarPlan.nonCoreLanguages
-  });
+export function prepareOfflineVariantStatic({ repoRoot = WEB_REPO_ROOT, staticDir, grammarPlan, queryPlan }) {
+  const gPlan = grammarPlan ?? planOfflineGrammars({ repoRoot });
+  const qPlan =
+    queryPlan ??
+    planOfflineQueries({
+      repoRoot,
+      coreLanguages: gPlan.languages,
+      nonCoreLanguages: gPlan.nonCoreLanguages
+    });
+  const grammarPlanResolved = gPlan;
+  const queryPlanResolved = qPlan;
   const grammarsDest = path.join(staticDir, 'grammars');
   const queriesDest = path.join(staticDir, 'queries');
   fs.rmSync(grammarsDest, { recursive: true, force: true });
   fs.rmSync(queriesDest, { recursive: true, force: true });
   fs.mkdirSync(grammarsDest, { recursive: true });
   fs.mkdirSync(queriesDest, { recursive: true });
-  for (const file of grammarPlan.files) {
+  for (const file of grammarPlanResolved.files) {
     linkOrCopyFile(file.src, path.join(grammarsDest, file.file));
   }
   fs.writeFileSync(
     path.join(grammarsDest, 'manifest.json'),
-    `${JSON.stringify(grammarPlan.manifest, null, 2)}\n`,
+    `${JSON.stringify(grammarPlanResolved.manifest, null, 2)}\n`,
     'utf8'
   );
-  for (const dir of queryPlan.dirs) {
+  for (const dir of queryPlanResolved.dirs) {
     copyTree(dir.src, path.join(queriesDest, dir.lang));
   }
   return {
-    languages: grammarPlan.languages.length,
-    grammarBytes: grammarPlan.bytes,
-    queries: queryPlan.languages.length
+    languages: grammarPlanResolved.languages.length,
+    grammarBytes: grammarPlanResolved.bytes,
+    queries: queryPlanResolved.languages.length
   };
 }
 
@@ -794,6 +799,8 @@ export function prepareVariantStaticAssets({
   const v = variant === 'offline' ? 'offline' : variant === 'online' ? 'online' : 'default';
   fs.mkdirSync(staticDir, { recursive: true });
   let staticSummary = null;
+  /** @type {{ grammarPlan: ReturnType<typeof planOfflineGrammars>, queryPlan: ReturnType<typeof planOfflineQueries>, foreignPlan: ReturnType<typeof planOfflineForeign>, enginesPlan: ReturnType<typeof planOfflineEngines> } | undefined} */
+  let offlinePlans;
   if (v === 'online' || v === 'offline') {
     copyBaseStaticEntries({
       staticDir: path.join(repoRoot, 'apps/web/static'),
@@ -801,7 +808,22 @@ export function prepareVariantStaticAssets({
     });
   }
   if (v === 'offline') {
-    staticSummary = prepareOfflineVariantStatic({ repoRoot, staticDir });
+    // 计划单次求值并在 static 组装 / licenses / post-build 运行资产拷贝间复用
+    const grammarPlan = planOfflineGrammars({ repoRoot });
+    const queryPlan = planOfflineQueries({
+      repoRoot,
+      coreLanguages: grammarPlan.languages,
+      nonCoreLanguages: grammarPlan.nonCoreLanguages
+    });
+    const foreignPlan = planOfflineForeign({ repoRoot, env });
+    const enginesPlan = planOfflineEngines({ repoRoot, env });
+    offlinePlans = { grammarPlan, queryPlan, foreignPlan, enginesPlan };
+    staticSummary = prepareOfflineVariantStatic({
+      repoRoot,
+      staticDir,
+      grammarPlan,
+      queryPlan
+    });
   }
   const licenses = writeVariantLicenses({
     repoRoot,
@@ -811,9 +833,10 @@ export function prepareVariantStaticAssets({
     jsLicenseEntries,
     lockPath,
     canonicalLicensesDir,
-    ...(maxBytes !== undefined ? { maxBytes } : {})
+    ...(maxBytes !== undefined ? { maxBytes } : {}),
+    ...(offlinePlans ? { offlinePlans } : {})
   });
-  return { variant: v, static: staticSummary, licenses };
+  return { variant: v, static: staticSummary, licenses, ...(offlinePlans ? { offlinePlans } : {}) };
 }
 
 /**
@@ -825,7 +848,9 @@ export function assembleVariantBuildAssets({
   repoRoot = WEB_REPO_ROOT,
   env = process.env,
   variant = 'online',
-  buildDir
+  buildDir,
+  foreignPlan,
+  enginesPlan
 }) {
   const v = variant === 'offline' ? 'offline' : variant === 'online' ? 'online' : 'default';
   const foreignDest = path.join(buildDir, 'foreign-assets');
@@ -835,7 +860,7 @@ export function assembleVariantBuildAssets({
     fs.rmSync(enginesDest, { recursive: true, force: true });
     return { variant: v, foreign: null, engines: null };
   }
-  const runtime = copyOfflineRuntimeAssets({ repoRoot, env, buildDir });
+  const runtime = copyOfflineRuntimeAssets({ repoRoot, env, buildDir, foreignPlan, enginesPlan });
   return { variant: v, ...runtime };
 }
 
@@ -843,9 +868,15 @@ export function assembleVariantBuildAssets({
  * offline 运行资产拷贝（build 根 foreign-assets/ + engines/）。
  * @param {{ repoRoot?: string, env?: Record<string, string | undefined>, buildDir: string }} options
  */
-export function copyOfflineRuntimeAssets({ repoRoot = WEB_REPO_ROOT, env = process.env, buildDir }) {
-  const foreign = planOfflineForeign({ repoRoot, env });
-  const engines = planOfflineEngines({ repoRoot, env });
+export function copyOfflineRuntimeAssets({
+  repoRoot = WEB_REPO_ROOT,
+  env = process.env,
+  buildDir,
+  foreignPlan,
+  enginesPlan
+}) {
+  const foreign = foreignPlan ?? planOfflineForeign({ repoRoot, env });
+  const engines = enginesPlan ?? planOfflineEngines({ repoRoot, env });
   const foreignDest = path.join(buildDir, 'foreign-assets');
   const enginesDest = path.join(buildDir, 'engines');
   fs.rmSync(foreignDest, { recursive: true, force: true });

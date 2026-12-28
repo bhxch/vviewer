@@ -39,10 +39,19 @@ describe('resolveWebOfflineEngines（构建期 VV_OFFLINE_ENGINES → OfflineCdn
     expect(resolveWebOfflineEngines('false')).toBeUndefined();
   });
 
-  it('缺省开关 1/true → true（本地 /engines/<id>.mjs）', () => {
-    expect(resolveWebOfflineEngines('1')).toBe(true);
-    expect(resolveWebOfflineEngines('true')).toBe(true);
-    expect(resolveOfflineEngineUrl('excalidraw', true)).toBe('/engines/excalidraw.mjs');
+  it('缺省开关 1/true → 按运行时 base 展开本地引擎 URL（子路径托管保留前缀）', () => {
+    const root = resolveWebOfflineEngines('1', '/') as Record<string, string>;
+    expect(root).toBeTypeOf('object');
+    expect(root.excalidraw).toBe('/engines/excalidraw.mjs');
+    expect(Object.keys(root).sort()).toEqual([...OFFLINE_CDN_ENGINE_IDS].sort());
+    expect(resolveOfflineEngineUrl('excalidraw', root)).toBe('/engines/excalidraw.mjs');
+    expect(resolveOfflineEngineUrl('vegalite', root)).toBe('/engines/vega.mjs');
+    const subpath = resolveWebOfflineEngines('true', '/vviewer') as Record<string, string>;
+    expect(subpath.excalidraw).toBe('/vviewer/engines/excalidraw.mjs');
+    expect(subpath.d2).toBe('/vviewer/engines/d2.mjs');
+    const trailing = resolveWebOfflineEngines('1', '/vviewer/') as Record<string, string>;
+    expect(trailing.bpmn).toBe('/vviewer/engines/bpmn.mjs');
+    expect(JSON.stringify(trailing)).not.toContain('//engines');
   });
 
   it('本地 base（含子路径托管前缀）→ 7 个允许引擎逐 URL 映射；无 bytefield、无任何 CDN 域', () => {
@@ -124,5 +133,12 @@ describe('viewer.ts 接线（源码锚）', () => {
     expect(src).toMatch(/from '\.\/offlineEngines'/);
     expect(src).toContain('resolveWebOfflineEngines');
     expect(src).toContain('offlineEngines');
+  });
+
+  it('getDiagramOptions 提供器按设置/亮暗/offlineEngines key 缓存对象（未变化复用）', () => {
+    const src = readViewerSource();
+    expect(src).toMatch(/lastDiagramOptionsKey/);
+    expect(src).toMatch(/if \(lastDiagramOptions !== null && key === lastDiagramOptionsKey\) return lastDiagramOptions/);
+    expect(src).toMatch(/JSON\.stringify\(\[mode, s\.diagrams, s\.cdn\.engines, s\.cdn\.enginesCustom, offlineEngines\]\)/);
   });
 });

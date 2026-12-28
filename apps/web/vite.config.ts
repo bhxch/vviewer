@@ -2,16 +2,20 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA, type VitePWAOptions } from 'vite-plugin-pwa';
-import { createReadStream, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { cssPresetFontPackExclusions } from './src/lib/fontPresets.ts';
+import { FOREIGN_ASSETS_SAME_ORIGIN_PREFIX } from './src/lib/foreignAssets.ts';
 import { resolveBuildIdentity } from './vite.gitInfo.ts';
 import {
+  VARIANT_STATIC_EXCLUDES,
   assembleVariantBuildAssets,
   parseWebVariant,
   prepareVariantStaticAssets,
+  resolveOfflineDirs,
   variantStaticDirName
 } from './vite.variantAssets.mjs';
 
@@ -96,7 +100,9 @@ const { commit: BUILD_COMMIT, tag: BUILD_TAG } = resolveBuildIdentity(
 const FOREIGN_ASSETS_ENV_BASE = (() => {
   const v = (process.env.VV_FOREIGN_ASSETS ?? '').trim();
   if (v !== '') return v.endsWith('/') ? v : `${v}/`;
-  return WEB_VARIANT === 'offline' ? `${kitBase}/foreign-assets/` : '';
+  // 同源层规范前缀单源 = foreignAssets.ts 的 FOREIGN_ASSETS_SAME_ORIGIN_PREFIX
+  // （子路径托管前置 kitBase；e2e 亦从该常量反查接线状态）
+  return WEB_VARIANT === 'offline' ? `${kitBase}${FOREIGN_ASSETS_SAME_ORIGIN_PREFIX}` : '';
 })();
 
 // 离线图表引擎本地 base（Task 15）：offline 变体缺省注入 `${kitBase}/engines/`；
@@ -402,20 +408,118 @@ self.addEventListener('activate', (event) => {
   };
 }
 
+/**
+ * 变体静态资产输入签名：仅涵盖 prepareVariantStaticAssets 的**输入**（不含它写出的
+ * licenses/ 输出），用于同进程内多次 vite.config.ts 求值（Vite 8 多环境构建 3 次求值 /
+ * dev 配置重载）的幂等去重与「输入变更则重组装」判据——纯单进程 globalThis 去重
+ * 不再对同进程配置重载失明。目录仅列顶层条目与 stat，代价远小于重新组装。
+ */
+function variantStaticInputSignature(variant: string): string {
+  const hash = createHash('sha256');
+  const addFile = (label: string, abs: string): void => {
+    try {
+      const st = statSync(abs);
+      hash.update(`F:${label}:${st.size}:${Math.trunc(st.mtimeMs)}\n`);
+    } catch {
+      hash.update(`F:${label}:missing\n`);
+    }
+  };
+  const addDirEntries = (label: string, abs: string): void => {
+    try {
+      const entries = readdirSync(abs, { withFileTypes: true }).sort((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+      );
+      hash.update(`D:${label}:${entries.map((e) => e.name).join(',')}\n`);
+      for (const e of entries) {
+        if (!e.isFile() && !e.isSymbolicLink()) continue;
+        try {
+          const st = statSync(join(abs, e.name));
+          hash.update(`E:${label}/${e.name}:${st.size}:${Math.trunc(st.mtimeMs)}\n`);
+        } catch {
+          hash.update(`E:${label}/${e.name}:missing\n`);
+        }
+      }
+    } catch {
+      hash.update(`D:${label}:missing\n`);
+    }
+  };
+  hash.update(`variant:${variant}\n`);
+  for (const rel of [
+    'tools/grammar-builder/grammar-policy.json',
+    'apps/web/static/grammars/manifest.json',
+    'pnpm-lock.yaml',
+    'LICENSE',
+    'THIRD_PARTY_NOTICES.md',
+    'packages/vviewer-highlight/assets/MPL-2.0.txt',
+    'packages/vviewer-highlight/assets/LICENSE-README.md',
+    'server/grammar-licenses/index.json'
+  ]) {
+    addFile(rel, join(REPO_ROOT_ABS, rel));
+  }
+  addDirEntries('grammars', join(REPO_ROOT_ABS, 'apps/web/static/grammars'));
+  addDirEntries('queries', join(REPO_ROOT_ABS, 'packages/vviewer-highlight/assets/queries'));
+  addDirEntries(
+    'canonical-licenses',
+    join(REPO_ROOT_ABS, 'tools/grammar-builder/canonical-licenses')
+  );
+  addDirEntries('grammar-licenses', join(REPO_ROOT_ABS, 'server/grammar-licenses'));
+  // 变体基础静态输入：apps/web/static 顶层（排除插件/变体归属目录，避免 licenses/ 等
+  // 输出反馈进签名导致每次求值都判定输入变更）
+  const staticDir = join(REPO_ROOT_ABS, 'apps/web/static');
+  try {
+    const excluded = new Set(VARIANT_STATIC_EXCLUDES);
+    const entries = readdirSync(staticDir, { withFileTypes: true })
+      .filter((e) => !excluded.has(e.name))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      const st = statSync(join(staticDir, e.name));
+      hash.update(`B:${e.name}:${st.isDirectory() ? 'd' : 'f'}:${st.size}:${Math.trunc(st.mtimeMs)}\n`);
+    }
+  } catch {
+    hash.update('B:missing\n');
+  }
+  // offline 外部资产目录（路径随 env；缺省目录同样纳入）
+  const offlineDirs = resolveOfflineDirs({ repoRoot: REPO_ROOT_ABS, env: process.env });
+  for (const [label, abs] of Object.entries(offlineDirs)) {
+    try {
+      const st = statSync(abs);
+      const names = readdirSync(abs).sort();
+      hash.update(`O:${label}:${Math.trunc(st.mtimeMs)}:${names.join(',')}\n`);
+    } catch {
+      hash.update(`O:${label}:missing\n`);
+    }
+  }
+  return hash.digest('hex');
+}
+
 // Task 15：变体静态资产装配（online/offline 变体专属 static 目录；default 变体仅写
 // static/licenses/）。config 钩子（order: 'pre'，声明在 sveltekit() 之前）先于 kit 的
 // create_manifest_data 遍历 files.assets，且早于 Vite publicDir 复制（renderStart）与
 // adapter 写 build；licenses 走 publicDir → output/client → adapter build，同时覆盖
 // vite preview 对 /licenses/ 的静态服务（e2e 关于节本地许可链可读）。
-// 单进程去重：Vite 8 多环境构建多次求值 vite.config.ts，插件函数每次新建闭包；用
-// globalThis Set 记录已组装目录，避免后续 config 求值重复清空/重复跑 license-bundle。
+// 去重与守卫：Vite 8 多环境构建会多次求值 vite.config.ts（插件函数每次新建闭包），
+// 同一构建内不能重复清空/重复跑 license-bundle。用 globalThis Map 按目录存「输入签名
+// + 已组装计划」：签名一致且目录仍在才跳过；输入变化（同进程 dev 配置重载/连续构建）
+// 或目录被清掉则重新组装，不再只依赖单进程首次 Set 或 config 钩子一次清空。
+interface PreparedVariantState {
+  signature: string;
+  offlinePlans?: Awaited<ReturnType<typeof prepareVariantStaticAssets>>['offlinePlans'];
+}
+function variantPrepareStateMap(): Map<string, PreparedVariantState> {
+  const globalStore = globalThis as unknown as {
+    __vvWebVariantStaticState?: Map<string, PreparedVariantState>;
+  };
+  return (globalStore.__vvWebVariantStaticState ??= new Map<string, PreparedVariantState>());
+}
+
 function webVariantStaticAssets(): Plugin {
-  const globalStore = globalThis as unknown as { __vvWebVariantStaticPrepared?: Set<string> };
-  const preparedDirs = (globalStore.__vvWebVariantStaticPrepared ??= new Set<string>());
+  const preparedState = variantPrepareStateMap();
   const prepare = (): void => {
-    if (preparedDirs.has(STATIC_OUT_ABS)) return;
+    const signature = variantStaticInputSignature(WEB_VARIANT || 'default');
+    const existing = preparedState.get(STATIC_OUT_ABS);
+    if (existing?.signature === signature && existsSync(STATIC_OUT_ABS)) return;
     if (WEB_VARIANT_ACTIVE) {
-      // 首次组装前清空变体静态目录（防上一次构建残留被 manifest_data/publicDir 收录）
+      // 组装前清空变体静态目录（防上一次构建/上次配置求值残留被 manifest_data/publicDir 收录）
       rmSync(STATIC_OUT_ABS, { recursive: true, force: true });
       mkdirSync(STATIC_OUT_ABS, { recursive: true });
     }
@@ -433,7 +537,10 @@ function webVariantStaticAssets(): Plugin {
         `[web] 变体静态资产组装（${WEB_VARIANT}）：licenses ${(summary.licenses.bytes / 1048576).toFixed(2)}MiB${extra}\n`
       );
     }
-    preparedDirs.add(STATIC_OUT_ABS);
+    preparedState.set(STATIC_OUT_ABS, {
+      signature,
+      offlinePlans: summary.offlinePlans
+    });
   };
   return {
     name: 'web-variant-static-assets',
@@ -465,11 +572,13 @@ function webVariantPostBuild(): Plugin {
     buildApp: {
       order: 'post',
       async handler() {
+        const plans = variantPrepareStateMap().get(STATIC_OUT_ABS)?.offlinePlans;
         const summary = assembleVariantBuildAssets({
           repoRoot: REPO_ROOT_ABS,
           env: process.env,
           variant: WEB_VARIANT || 'default',
-          buildDir: adapterPagesAbs
+          buildDir: adapterPagesAbs,
+          ...(plans ? { foreignPlan: plans.foreignPlan, enginesPlan: plans.enginesPlan } : {})
         });
         if (WEB_VARIANT === 'offline' && summary.foreign && summary.engines) {
           process.stdout.write(
@@ -1131,9 +1240,9 @@ export default defineConfig({
           },
           {
             // Task 15：offline 变体同源 foreign 合并树（VV_FOREIGN_ASSETS 缺省指向
-            // `${kitBase}/foreign-assets/`）；同源静态资产 CacheFirst，与既有
-            // vv-foreign-assets 计账同族（同缓存名/LRU），置于 vv-cdn-engines 通配前
-            urlPattern: /\/foreign-assets\//,
+            // `${kitBase}${FOREIGN_ASSETS_SAME_ORIGIN_PREFIX}`）；同源静态资产 CacheFirst，
+            // 与既有 vv-foreign-assets 计账同族（同缓存名/LRU），置于 vv-cdn-engines 通配前
+            urlPattern: new RegExp(escapeRegExp(FOREIGN_ASSETS_SAME_ORIGIN_PREFIX)),
             handler: 'CacheFirst',
             options: {
               cacheName: `vv-foreign-assets-${BUILD_REVISION}`,

@@ -2,8 +2,11 @@
 // web-release-gate.mjs — web 双变体构建产物发布门禁（Task 15 / spec §5.2/§5.4/§5.5/§8）。
 //
 // 用法：node tools/web-release-gate.mjs --variant <online|offline> --dir <build> [--policy <path>]
-// 断言（按目录内实际字节测量，非 zip 估算；§8 上限为 ≤/超限即红）：
-// - 总体积：online ≤ 40MiB / offline ≤ 500MiB
+//         [--languages <path>] [--zip <file>]
+// 体积口径（spec §8）：web-dist 按 Release 分发 zip 字节计（传 --zip 实测；未传用纯 Node
+// deflateRaw 估算并计 local/central 头 + EOCD 22B 开销），目录展开字节同时记录；
+// licenses/ 按目录字节计。上限 ≤/超限即红：
+// - web-dist：online zip ≤ 40MiB / offline zip ≤ 500MiB
 // - 许可目录 licenses/ ≤ 10MiB，且两版必含 LICENSE、THIRD_PARTY_NOTICES.md、helix MPL
 //   全文/README、JS 运行时依赖许可闭包（licenses/js/）
 // - online：不得含 grammars/ queries/ foreign-assets/ engines/；不得含非 core 许可
@@ -18,6 +21,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { OFFLINE_CDN_ENGINE_IDS } from '../packages/vviewer-render-diagram/src/markdown/offlineEngines.ts';
+import { OFFLINE_NO_WASM_CORE_GAPS } from './grammar-builder/offline-core-gaps.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..');
@@ -29,25 +34,12 @@ export const WEB_RELEASE_LIMITS = Object.freeze({
   licenseDir: 10 * 1024 * 1024
 });
 
-/** 离线允许本地化的 7 个 CDN 引擎（bytefield-svg EPL-2.0 排除；与 Task 13/14 同源） */
-export const OFFLINE_ENGINE_IDS = Object.freeze([
-  'excalidraw',
-  'd2',
-  'vega',
-  'hpcc',
-  'wavedrom',
-  'dbml',
-  'bpmn'
-]);
+/** 离线允许本地化的 7 个 CDN 引擎（单源 render-diagram OFFLINE_CDN_ENGINE_IDS；
+ * bytefield-svg EPL-2.0 排除；与 Task 13/14 同源） */
+export const OFFLINE_ENGINE_IDS = Object.freeze([...OFFLINE_CDN_ENGINE_IDS]);
 
-/** 文档化的 core 无 wasm 缺口（Task 13/15 同口径） */
-export const OFFLINE_NO_WASM_CORE_GAPS = Object.freeze([
-  'djot',
-  'gitcommit',
-  'ink',
-  'nim',
-  'wit'
-]);
+/** 文档化的 core 无 wasm 缺口（单源 tools/grammar-builder/offline-core-gaps.mjs） */
+export { OFFLINE_NO_WASM_CORE_GAPS };
 
 const DEFAULT_POLICY_PATH = path.join(REPO_ROOT, 'tools/grammar-builder/grammar-policy.json');
 const DEFAULT_LANGUAGES_PATH = path.join(REPO_ROOT, 'packages/vviewer-highlight/assets/languages.json');
@@ -66,7 +58,8 @@ function mib(bytes) {
  * @param {Array<{ rel: string, abs: string, bytes: number }>} files
  */
 export function estimateZipBytes(files) {
-  let total = 0;
+  // 末段 EOCD（End of Central Directory）固定 22 字节（无 archive comment）
+  let total = 22;
   for (const f of files) {
     const data = fs.readFileSync(f.abs);
     const deflated = zlib.deflateRawSync(data, { level: 6 }).length;
@@ -81,30 +74,41 @@ export function estimateZipBytes(files) {
 /** 递归列出目录内普通文件（相对路径 posix，字典序；符号链接按目标文件计） */
 export function listFiles(rootDir) {
   const out = [];
+  // 祖先 realpath 栈：跟随符号链接目录时拒绝环路（同名目录累加会无界递归/爆栈）
+  const ancestors = new Set();
   const walk = (dir, relParts) => {
-    const entries = fs
-      .readdirSync(dir, { withFileTypes: true })
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    for (const entry of entries) {
-      const abs = path.join(dir, entry.name);
-      const rel = [...relParts, entry.name].join('/');
-      if (entry.isDirectory()) {
-        walk(abs, [...relParts, entry.name]);
-        continue;
-      }
-      let stat;
-      if (entry.isSymbolicLink()) {
-        stat = fs.statSync(abs);
-        if (stat.isDirectory()) {
+    const real = fs.realpathSync(dir);
+    if (ancestors.has(real)) {
+      throw new Error(`[web-release-gate] 目录遍历检测到符号链接环路：${dir}（realpath ${real}）`);
+    }
+    ancestors.add(real);
+    try {
+      const entries = fs
+        .readdirSync(dir, { withFileTypes: true })
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      for (const entry of entries) {
+        const abs = path.join(dir, entry.name);
+        const rel = [...relParts, entry.name].join('/');
+        if (entry.isDirectory()) {
           walk(abs, [...relParts, entry.name]);
           continue;
         }
-      } else if (entry.isFile()) {
-        stat = fs.statSync(abs);
-      } else {
-        throw new Error(`不支持的目录项类型：${abs}`);
+        let stat;
+        if (entry.isSymbolicLink()) {
+          stat = fs.statSync(abs);
+          if (stat.isDirectory()) {
+            walk(abs, [...relParts, entry.name]);
+            continue;
+          }
+        } else if (entry.isFile()) {
+          stat = fs.statSync(abs);
+        } else {
+          throw new Error(`不支持的目录项类型：${abs}`);
+        }
+        out.push({ rel, abs, bytes: stat.size });
       }
-      out.push({ rel, abs, bytes: stat.size });
+    } finally {
+      ancestors.delete(real);
     }
   };
   walk(rootDir, []);
