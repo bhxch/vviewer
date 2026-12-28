@@ -220,6 +220,15 @@ describe('scanForeignBudget', () => {
     const { violations } = scanForeignBudget(dir, []);
     expect(violations).toEqual([expect.objectContaining({ kind: 'assets-dir' })]);
   });
+
+  it('边界：licenses/js/@file-viewer 许可全文目录不误报（许可履约面非运行时资产）', () => {
+    const dir = fixture('licenses-foreign');
+    mkdirSync(join(dir, 'licenses', 'js', '@file-viewer', 'core'), { recursive: true });
+    writeFileSync(join(dir, 'licenses', 'js', '@file-viewer', 'core', 'LICENSE'), 'MIT');
+    writeFileSync(join(dir, 'sw.js'), CLEAN_SW);
+    const { violations } = scanForeignBudget(dir, []);
+    expect(violations).toEqual([]);
+  });
 });
 
 describe('foreignDepsOf', () => {

@@ -89,8 +89,11 @@ function walk(d, base = d) {
 }
 
 // ③ 目录 segment 精确匹配（@file-viewer 包资产被复制进产物的目录形态），
-// 不做子串匹配——避免误伤文件名碰巧含 file-viewer 的正常产物
+// 不做子串匹配——避免误伤文件名碰巧含 file-viewer 的正常产物。
+// `licenses/js/@file-viewer/...` 是随包许可全文（Task 17 许可履约面），不是
+// file-viewer 运行时资产，须放行；licenses/ 之外的同名目录仍违规。
 function isForeignAssetDir(rel) {
+  if (rel === 'licenses' || rel.startsWith(`licenses${sep}`)) return false;
   return rel.split(sep).some((s) => s === 'file-viewer' || s === '@file-viewer');
 }
 
