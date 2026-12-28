@@ -26,6 +26,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { loadPolicy, validatePolicy } from '../../../tools/grammar-builder/gen-licenses.mjs';
+import { OFFLINE_CDN_ENGINE_IDS } from '../../../packages/vviewer-render-diagram/src/markdown/offlineEngines.ts';
 import {
   collectJsLicenseEntries,
   writeLicenseBundle
@@ -87,16 +88,8 @@ export const FIX_COMMANDS = {
   notices: 'git checkout THIRD_PARTY_NOTICES.md'
 };
 
-/** 离线允许本地化的 CDN 图表引擎 id（7 个；bytefield-svg EPL-2.0 排除） */
-export const OFFLINE_ENGINE_IDS = Object.freeze([
-  'excalidraw',
-  'd2',
-  'vega',
-  'hpcc',
-  'wavedrom',
-  'dbml',
-  'bpmn'
-]);
+/** 离线允许本地化的 CDN 图表引擎 id（7 个；单源派生自 render-diagram OFFLINE_CDN_ENGINE_IDS；bytefield-svg EPL-2.0 排除） */
+export const OFFLINE_ENGINE_IDS = OFFLINE_CDN_ENGINE_IDS;
 
 /** offline-assets 产物缺省目录（相对仓库根） */
 export const OFFLINE_ASSET_DEFAULTS = Object.freeze({

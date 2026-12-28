@@ -28,6 +28,7 @@ export {
   type MermaidTheme
 } from './markdown/diagramEngines';
 export {
+  OFFLINE_CDN_ENGINE_ALIASES,
   OFFLINE_CDN_ENGINE_IDS,
   resolveOfflineEngineUrl,
   type OfflineCdnEngineId,

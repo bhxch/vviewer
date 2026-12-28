@@ -21,6 +21,15 @@ export const OFFLINE_CDN_ENGINE_IDS = [
 export type OfflineCdnEngineId = (typeof OFFLINE_CDN_ENGINE_IDS)[number];
 
 /**
+ * 注册表 engine id → 本地模块 id 别名（单一来源）：`vegalite` 与 `vega` 共用
+ * `vega` 本地模块。消费者（如 VSCode diagramGate）据此把允许集派生为
+ * 「模块 id 集 ∪ 别名键」，不各自硬编码 vegalite。
+ */
+export const OFFLINE_CDN_ENGINE_ALIASES = Object.freeze({
+  vegalite: 'vega'
+} as const);
+
+/**
  * 离线引擎来源配置（DiagramRenderOptions.offlineEngines）：
  * - undefined / false：在线 CDN 直链（既有行为逐字节不变）
  * - true：本地缺省布局 `/engines/<id>.mjs`（web 离线构建）
@@ -30,9 +39,6 @@ export type OfflineCdnEngineId = (typeof OFFLINE_CDN_ENGINE_IDS)[number];
 export type OfflineCdnEngines = boolean | Partial<Record<OfflineCdnEngineId, string>>;
 
 const OFFLINE_CDN_ENGINE_SET: ReadonlySet<string> = new Set(OFFLINE_CDN_ENGINE_IDS);
-const OFFLINE_ENGINE_ALIASES: Readonly<Record<string, OfflineCdnEngineId>> = {
-  vegalite: 'vega'
-};
 
 /** 离线配置是否在场（undefined/false = 在线 CDN 路径）。 */
 export function isOfflineEnginesEnabled(offlineEngines?: OfflineCdnEngines): boolean {
@@ -48,8 +54,9 @@ export function resolveOfflineEngineUrl(
   offlineEngines?: OfflineCdnEngines
 ): string | null {
   if (!isOfflineEnginesEnabled(offlineEngines)) return null;
+  const alias = (OFFLINE_CDN_ENGINE_ALIASES as Readonly<Record<string, OfflineCdnEngineId | undefined>>)[engine];
   const key =
-    OFFLINE_ENGINE_ALIASES[engine] ??
+    alias ??
     (OFFLINE_CDN_ENGINE_SET.has(engine) ? (engine as OfflineCdnEngineId) : null);
   if (key === null) return null;
   if (offlineEngines === true) return `/engines/${key}.mjs`;

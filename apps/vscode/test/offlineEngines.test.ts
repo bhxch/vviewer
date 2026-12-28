@@ -6,9 +6,10 @@
 //   kroki-only 仍 source；online 仍走既有 CDN 门控（offlineEngines 缺省）
 // - resolveOfflineEngineUrl（render-diagram 包根纯函数）逐引擎 URL 指向本地资产、
 //   vegalite 复用 vega、bytefield null、缺 URL 不回落 CDN
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DIAGRAM_TYPES,
+  OFFLINE_CDN_ENGINE_ALIASES,
   OFFLINE_CDN_ENGINE_IDS,
   resolveOfflineEngineUrl
 } from '@bhxch/vviewer-render-diagram';
@@ -52,6 +53,7 @@ function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
     settings: DEFAULT_WEBVIEW_SETTINGS,
     assets: ASSETS,
     themeKind: 'light',
+    variant: 'online',
     resolveImage: async () => null,
     resolveLink: async () => ({ kind: 'missing' as const }),
     openLink: () => undefined,
@@ -60,15 +62,33 @@ function makeDeps(overrides: Partial<AssembleDeps> = {}): AssembleDeps {
   };
 }
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('离线引擎映射 · 引擎集合单源', () => {
-  it('VSCode 7 引擎 / render-diagram 允许集 / collect-assets 采集集三者一致，bytefield 不在列', () => {
+  it('四消费面由 render-diagram OFFLINE_CDN_ENGINE_IDS 单源派生（+ vegalite 别名），bytefield 不在列', () => {
+    // 跨文件/漂移：render-diagram 单源 ↔ VSCode src ↔ collect-assets 采集集
     expect([...OFFLINE_ENGINE_IDS].sort()).toEqual([...OFFLINE_CDN_ENGINE_IDS].sort());
     expect([...OFFLINE_ENGINE_IDS].sort()).toEqual([...COLLECT_OFFLINE_ENGINE_IDS].sort());
     expect(OFFLINE_ENGINE_IDS).toHaveLength(7);
     expect(OFFLINE_ENGINE_IDS).not.toContain('bytefield');
+
+    // diagramGate 允许集 = 单源模块 id ∪ 别名键（含 hpcc 与 vegalite）
     expect([...OFFLINE_CDN_ENGINES].sort()).toEqual(
-      [...OFFLINE_CDN_TYPES].sort()
+      [...new Set([...OFFLINE_CDN_ENGINE_IDS, ...Object.keys(OFFLINE_CDN_ENGINE_ALIASES)])].sort()
     );
+    expect(OFFLINE_CDN_ENGINES.has('hpcc')).toBe(true);
+    expect(OFFLINE_CDN_ENGINES.has('vegalite')).toBe(true);
+    expect(OFFLINE_CDN_ENGINES.has('bytefield')).toBe(false);
+
+    // 与注册表类型表交叉：命中允许集的注册表 engine 恰好是 7 个 CDN 引擎族
+    // （hpcc 仅作为 graphviz 渲染器模块 id 存在，不是任何类型的 engine 字段）
+    const registryOfflineCdnTypes = DIAGRAM_TYPES.filter(
+      (type) => type.engine !== undefined && OFFLINE_CDN_ENGINES.has(type.engine)
+    ).map((type) => type.id);
+    expect(registryOfflineCdnTypes.sort()).toEqual([...OFFLINE_CDN_TYPES].sort());
+    expect(DIAGRAM_TYPES.some((type) => (type.engine as string | undefined) === 'hpcc')).toBe(false);
   });
 
   it('resolveOfflineEngines：online → undefined；offline → 7 引擎 URL 映射（缺 URL 不回落 CDN）', () => {
@@ -146,5 +166,19 @@ describe('offline 变体 · diagramOptionsOf 接缝', () => {
     expect(onlineOn.modeOf('excalidraw')).toBe('local');
     expect(onlineOn.modeOf('bytefield')).toBe('local');
     expect(resolveOfflineEngineUrl('excalidraw', onlineOn.offlineEngines)).toBeNull();
+  });
+
+  it('显式 variant 注入压过进程环境（VV_VSCODE_VARIANT=offline 不翻转旧在线测试语义）', () => {
+    vi.stubEnv('VV_VSCODE_VARIANT', 'offline');
+    // 旧装配测试的确定性依赖显式注入：variant='online' 时即使环境为 offline 仍走在线语义
+    const explicitOnline = diagramOptionsOf(makeDeps({ variant: 'online' }));
+    expect(explicitOnline.offlineEngines).toBeUndefined();
+    expect(explicitOnline.modeOf('excalidraw')).toBe('source');
+
+    // 未注入 variant 的旧 deps 形态默认读取构建变体（此处环境 offline → 离线语义）
+    const { variant: _dropped, ...noVariant } = makeDeps();
+    const envDriven = diagramOptionsOf(noVariant);
+    expect(envDriven.offlineEngines).toEqual(LOCAL_URLS);
+    expect(envDriven.modeOf('excalidraw')).toBe('local');
   });
 });

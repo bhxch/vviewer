@@ -22,6 +22,7 @@ import {
   parsePackageSpec
 } from '../fetch-foreign-assets.mjs';
 import { ENGINE_SPECS, fetchCdnEngines, parseEngineCliArgs } from '../fetch-cdn-engines.mjs';
+import { OFFLINE_ENGINE_IDS as COLLECT_OFFLINE_ENGINE_IDS } from '../../../apps/vscode/scripts/collect-assets.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
@@ -335,17 +336,15 @@ describe('ENGINE_SPECS 与允许引擎清单同源（7 个，无 bytefield）', 
     expect(new Set(ids).size).toBe(7);
     expect(JSON.stringify(ENGINE_SPECS)).not.toMatch(/bytefield/i);
 
+    // 单源：render-diagram OFFLINE_CDN_ENGINE_IDS（源字面量）↔ VSCode collect-assets 派生集
     const diagramSrc = readRepoFile('packages/vviewer-render-diagram/src/markdown/offlineEngines.ts');
-    const collectSrc = readRepoFile('apps/vscode/scripts/collect-assets.mjs');
-    for (const [label, src] of [
-      ['packages offlineEngines.ts', diagramSrc],
-      ['apps/vscode collect-assets.mjs', collectSrc]
-    ] as const) {
-      const block = /OFFLINE_(?:CDN_)?ENGINE_IDS\s*=\s*(?:Object\.freeze\()?\[([\s\S]*?)\]/.exec(src);
-      expect(block, label).not.toBeNull();
-      const listed = [...(block?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
-      expect([...listed].sort(), label).toEqual([...ids].sort());
-    }
+    const block = /OFFLINE_CDN_ENGINE_IDS\s*=\s*\[([\s\S]*?)\]/.exec(diagramSrc);
+    expect(block, 'packages offlineEngines.ts').not.toBeNull();
+    const listed = [...(block?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
+    expect([...listed].sort(), 'packages offlineEngines.ts').toEqual([...ids].sort());
+    expect([...COLLECT_OFFLINE_ENGINE_IDS].sort(), 'apps/vscode collect-assets.mjs').toEqual([
+      ...ids
+    ].sort());
 
     for (const spec of ENGINE_SPECS) {
       expect(spec.url).toMatch(/^https:\/\/cdn\.jsdelivr\.net\/npm\/.+@\d+\.\d+\.\d+/);

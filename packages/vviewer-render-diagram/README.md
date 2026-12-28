@@ -49,7 +49,7 @@ npm install @bhxch/vviewer-render-diagram
 | `renderMermaidInto(container, source, theme)` | 就地重渲染 mermaid 容器（外观主题联动）；成功 true，失败 false 保留旧图 |
 | `MERMAID_THEMES` / `MermaidTheme` | mermaid 原生五值主题枚举（'auto' 由 app 侧解析后注入具体值） |
 | `DiagramEngineId` | 引擎 id 联合：mermaid/graphviz/nomnoml/math/svgbob + CDN 八类 |
-| `OFFLINE_CDN_ENGINE_IDS` / `OfflineCdnEngines` / `resolveOfflineEngineUrl` | 离线本地化 CDN 引擎接缝（7 引擎：excalidraw/bpmn/vega/hpcc/wavedrom/dbml/d2；bytefield 无本地映射）：`offlineEngines: true` → `/engines/<id>.mjs`，对象 → 逐引擎 URL（缺键/bytefield 抛 `diagram.offline-engine-unavailable`，不回落 CDN） |
+| `OFFLINE_CDN_ENGINE_IDS` / `OFFLINE_CDN_ENGINE_ALIASES` / `OfflineCdnEngines` / `resolveOfflineEngineUrl` | 离线本地化 CDN 引擎接缝（7 模块引擎：excalidraw/bpmn/vega/hpcc/wavedrom/dbml/d2；别名 `vegalite`→`vega` 共用本地模块；bytefield 无本地映射）：`offlineEngines: true` → `/engines/<id>.mjs`，对象 → 逐引擎 URL（缺键/bytefield 抛 `diagram.offline-engine-unavailable`，不回落 CDN） |
 
 `cdnEngines.ts` 的渲染函数（renderExcalidrawCdn / renderBpmnCdn / renderVegaCdn /
 renderGraphvizHpcc / renderWavedromCdn / renderBytefieldCdn / renderDbmlCdn /

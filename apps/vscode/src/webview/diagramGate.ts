@@ -19,7 +19,12 @@
 //    `DiagramRenderOptions.allowRemote` 封（false 时直接落源码块，不经 kroki）。
 //
 // 闸开时的语义与 web 端同（允许升格）；闸关时**永不**返回 'kroki'/'official'/'server'。
-import { resolveDiagramType, type DiagramMode } from '@bhxch/vviewer-render-diagram';
+import {
+  OFFLINE_CDN_ENGINE_ALIASES,
+  OFFLINE_CDN_ENGINE_IDS,
+  resolveDiagramType,
+  type DiagramMode
+} from '@bhxch/vviewer-render-diagram';
 
 /**
  * 真离线引擎集（本地渲染不产生任何外联请求）。
@@ -39,22 +44,15 @@ export const OFFLINE_ENGINES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * 离线变体本地化的 CDN 引擎族（Task 13）：7 个允许引擎（excalidraw/bpmn/vega/
- * vegalite/wavedrom/dbml/d2）——offline 构建已把本地模块打进 `webview/assets/
- * engines/`，闸关时按本地引擎解析。bytefield-svg（EPL-2.0）**不在列**：离线仍
- * 落源码块/既有错误回退（无本地映射）。
- *
- * 注意：这里用注册表 engine id（vegalite 与 vega 分列——二者共用 vega 本地模块，
- * URL 别名映射在 cdnEngines.resolveOfflineEngineUrl 收口）。
+ * 离线变体本地化的 CDN 引擎族（Task 13）：由单源 `OFFLINE_CDN_ENGINE_IDS`（7 个本地
+ * 模块 id：excalidraw/bpmn/vega/hpcc/wavedrom/dbml/d2）派生，并并入别名映射键
+ * `vegalite`（与 vega 共用 vega 本地模块；映射表同源 `OFFLINE_CDN_ENGINE_ALIASES`）。
+ * 其中 `hpcc` 是 graphviz 的渲染器模块 id（不匹配任何 diagram type 的 `engine` 字段，
+ * 保留在集内使模块清单与允许集一致）；bytefield-svg（EPL-2.0）不在单源内。
  */
 export const OFFLINE_CDN_ENGINES: ReadonlySet<string> = new Set([
-  'excalidraw',
-  'bpmn',
-  'vega',
-  'vegalite',
-  'wavedrom',
-  'dbml',
-  'd2'
+  ...OFFLINE_CDN_ENGINE_IDS,
+  ...Object.keys(OFFLINE_CDN_ENGINE_ALIASES)
 ]);
 
 /** 图表闸的设置面（扩展设置的两项） */
