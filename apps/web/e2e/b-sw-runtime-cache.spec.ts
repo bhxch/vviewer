@@ -1466,13 +1466,18 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
 
     // ② 正向（防空断言）：jsdelivr 通配路由在产物路由表里在场且唯一（族前缀 +
     //    恰好一个持有者——本域断言纪律），其源锚 jsdelivr 域且能匹配任一 jsdelivr
-    //    npm 直链（证明它确为「通配」而非某窄匹配）。
+    //    npm 直链（证明它确为「通配」而非某窄匹配）。vv-cdn-engines-* 族另含
+    //    Task 15 offline 同源 /engines/<id>.mjs 路由（非跨域通配），按源是否锚
+    //    绝对 URL 区分。
     const wildcardRows = indexed.filter(
-      ({ row }) => row.kind === 'cache' && (row.cacheName ?? '').startsWith('vv-cdn-engines-')
+      ({ row }) =>
+        row.kind === 'cache' &&
+        (row.cacheName ?? '').startsWith('vv-cdn-engines-') &&
+        (literalPrefix(row.source) ?? '').startsWith('https://')
     );
     expect(
       wildcardRows.length,
-      '产物路由表应恰含一条 jsdelivr 通配路由（vv-cdn-engines-* 族的唯一持有者）'
+      '产物路由表应恰含一条 jsdelivr 通配路由（vv-cdn-engines-* 族的唯一跨域持有者）'
     ).toBe(1);
     const wildcard = wildcardRows[0] as { row: RouteRow; index: number };
     // 源判别走 literalPrefix（转义感知扫描：产物里 `\.` 仍是转义形态，直接做

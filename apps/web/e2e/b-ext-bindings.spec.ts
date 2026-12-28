@@ -231,26 +231,24 @@ const GENERATED_EXT_READY = (() => {
   }
 })();
 
-// ---------- foreign 资产三层链常量（源常量直读，期望基座随接线状态自适应） ----------
+// ---------- foreign 资产三层链常量（构建注入值直读，期望基座随接线状态自适应） ----------
 
 const FOREIGN_ASSETS_SRC = readFileSync(`${repoRoot}/apps/web/src/lib/foreignAssets.ts`, 'utf8');
-/** 同源预留槽（plan 4 接线用；当前为空串 = 该层未启用） */
-const SAME_ORIGIN_PREFIX = /FOREIGN_ASSETS_SAME_ORIGIN_PREFIX\s*=\s*'([^']*)'/.exec(FOREIGN_ASSETS_SRC)?.[1] ?? '';
 /** 缺省 CDN 层基座 */
 const CDN_DEFAULT = /FOREIGN_ASSETS_CDN_DEFAULT\s*=\s*'([^']*)'/.exec(FOREIGN_ASSETS_SRC)?.[1] ?? '';
 /** foreign-data 组的资产相对路径（core 的 DEFAULT_FILE_VIEWER_DATA_SQL_WASM_URL 尾段） */
 const DATA_SQL_WASM_REL_PATH = 'wasm/data/sql-wasm.wasm';
 
 /**
- * 构建期 env 层（VV_FOREIGN_ASSETS 镜像域）的实际注入值：vite define 以字符串字面量
- * 注入（apps/web/vite.config.ts:819），e2e 跑的是构建产物 → 从产物反查。
- * 构建目录缺失 / 候选不唯一 → 按「未注入」处理（CI 的 e2e 构建只注入
- * VV_GRAMMAR_CDN——e2e-prep job 的 build 步，ci.yml:167-169 → 链首层 = 同源槽或
- * 缺省 CDN 层；产物随 e2e-web-static artifact 下发到分片 runner）。
+ * 构建期 `import.meta.env.VV_FOREIGN_ASSETS` 的实际注入值：vite 把 define 合并进
+ * 运行时 env 对象（`VV_FOREIGN_ASSETS:"..."` 字面量随产物下发），e2e 跑的是构建
+ * 产物 → 从产物反查。空串 = 未注入（default/online 构建链首走缺省 CDN；offline
+ * 构建缺省注入 `${kitBase}/foreign-assets/`，或 env 显式跨域镜像域）。
+ * 构建目录缺失 / 未找到注入面 → 按「未注入」处理（空串）。
  */
-function buildEnvMirrorBase(): string | null {
+function buildInjectedForeignBase(): string {
   const buildDir = `${repoRoot}/apps/web/build`;
-  if (!existsSync(buildDir)) return null;
+  if (!existsSync(buildDir)) return '';
   const stack: string[] = [buildDir];
   while (stack.length > 0) {
     const dir = stack.pop()!;
@@ -267,7 +265,7 @@ function buildEnvMirrorBase(): string | null {
         continue;
       }
       if (!entry.name.endsWith('.js')) continue;
-      // SW 与 workbox 产物含 runtimeCaching 的正则串，非 define 注入面 → 排除
+      // SW 与 workbox 产物含 runtimeCaching 的正则串，非 env 注入面 → 排除
       if (entry.name === 'sw.js' || entry.name.startsWith('workbox-')) continue;
       let src: string;
       try {
@@ -275,24 +273,22 @@ function buildEnvMirrorBase(): string | null {
       } catch {
         continue;
       }
-      // 锚：foreignAssets 模块所在 chunk（其内含 CDN 默认基座字面量）
-      if (!src.includes(CDN_DEFAULT)) continue;
-      const urls = [...src.matchAll(/["'`](https?:\/\/[^"'`\s]+)["'`]/g)].map((m) => m[1]!);
-      const candidates = [...new Set(urls.filter((u) => u !== CDN_DEFAULT && u.endsWith('/')))];
-      // 唯一候选 = env 镜像域；零/多候选 → 保守按「未注入」处理
-      return candidates.length === 1 ? candidates[0]! : null;
+      const m = /VV_FOREIGN_ASSETS\s*:\s*(["'`])([^"'`]*)\1/.exec(src);
+      if (m) return m[2]!.trim();
     }
   }
-  return null;
+  return '';
 }
 
 /**
- * 三层链链首非空层基座（env → 同源预留槽 → 缺省 CDN），镜像 foreignAssets.ts
- * resolveForeignAssetBase 的解析序（:86）；尾斜杠归一同款（normalizeBaseDir）。
+ * 三层链链首非空层基座（构建期 env/同源注入值 → 缺省 CDN），镜像 foreignAssets.ts
+ * resolveForeignAssetBase/foreignAssetBaseChain 的解析序；尾斜杠归一同款。
+ * 注意：FOREIGN_ASSETS_SAME_ORIGIN_PREFIX 常量只是 offline 注入的规范前缀，
+ * 不等于「同源层已启用」——是否启用以构建注入的 VV_FOREIGN_ASSETS 为准。
  */
 function chainHeadBase(): string {
-  const env = buildEnvMirrorBase();
-  const raw = env ?? (SAME_ORIGIN_PREFIX.trim() !== '' ? SAME_ORIGIN_PREFIX.trim() : CDN_DEFAULT.trim());
+  const injected = buildInjectedForeignBase();
+  const raw = injected !== '' ? injected : CDN_DEFAULT.trim();
   return raw.endsWith('/') ? raw : `${raw}/`;
 }
 
@@ -502,14 +498,17 @@ test.describe('b-ext-bindings 扩展名绑定与抢占秩序（BND 域）', () =
       for (const url of assetHits) {
         expect(hitsBase(url, expectedBase), `资产请求未落期望链首层基座 ${expectedBase}：${url}`).toBe(true);
       }
-      // 同源预留槽：仅当源常量接线时才入判据（当前为空串 → 该层不参与判定，
-      // 不用「零请求」恒真断言；接线后拦截面按同一前缀派生并断言请求落该层）
-      if (SAME_ORIGIN_PREFIX.trim() === '') {
-        console.info('[BND-07] 同源预留槽未接线（源常量为空串）→ 该层不在本次判据内');
+      // 同源层：仅当构建期注入值落在同源路径形态（非 http(s) 绝对 URL）时才额外
+      // 断言资产请求落同源前缀；default/online e2e 构建未注入同源层（VV_FOREIGN_ASSETS
+      // 为空串 → 链首缺省 CDN），不要求同源请求（不用「零请求」恒真断言）。
+      if (expectedBase.startsWith('http')) {
+        console.info(
+          `[BND-07] 当前构建链首为跨域基座（${expectedBase}）→ 同源层不在本次判据内`
+        );
       } else {
         expect(
-          assetHits.some((u) => hitsBase(u, SAME_ORIGIN_PREFIX.trim())),
-          `同源层已接线，资产请求应落同源前缀 ${SAME_ORIGIN_PREFIX}`
+          assetHits.some((u) => hitsBase(u, expectedBase)),
+          `同源层已接线，资产请求应落同源前缀 ${expectedBase}`
         ).toBe(true);
       }
     });

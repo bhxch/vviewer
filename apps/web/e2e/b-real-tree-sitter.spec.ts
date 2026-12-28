@@ -76,10 +76,11 @@ function readRuntimeWasm(): { path: string; bytes: Buffer } {
 /** 离线探测 URL（只判网络可达；任何 HTTP 响应即 true）。 */
 const RAW_PROBE_URL = 'https://raw.githubusercontent.com/rust-lang/rust/1.80.0/library/core/src/option.rs';
 
-/** 真实 p3 语法包 CDN 基座（已发布 npm 包；manifest 含 java） */
-const P3_PREFIX = 'https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p3/grammars/';
-const P3_MANIFEST_URL = `${P3_PREFIX}manifest.json`;
-const P3_JAVA_WASM_URL = `${P3_PREFIX}java.wasm`;
+/** 真实语法子包 CDN 基座（已发布 npm 包；p1..p6 中 java 所在包随拆包重分区变化，
+ *  由用例运行时探测含 java.wasm 的子包，避免写死 p3 在上游重分区后失效） */
+const GRAMMAR_PACKAGE_PREFIXES = [1, 2, 3, 4, 5, 6].map(
+  (n) => `https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p${n}/grammars/`
+);
 
 /** wasm 文件魔数（\0asm 的十六进制） */
 const WASM_MAGIC_HEX = '0061736d';
@@ -449,22 +450,34 @@ test.describe('b-real-tree-sitter 真实源码冒烟与真实 CDN 语法包（TS
     }
   });
 
-  test('TSS-04 真实 CDN 语法包端到端：同源删 java + custom CDN 指 p3 → 真实 p3 manifest 与 java.wasm 命中、tree-sitter 生效', async ({
+  test('TSS-04 真实 CDN 语法包端到端：同源删 java + custom CDN 指真实含 java 子包 → 真实子包 manifest 与 java.wasm 命中、tree-sitter 生效', async ({
     page
   }, testInfo) => {
     skipNonChromium(testInfo);
     test.setTimeout(180_000);
     await expectOnline(RAW_PROBE_URL, 'raw.githubusercontent.com');
 
-    // 真实 p3 语法包预检入缓存（不可达/限流 skip；404/缺 java 条目由断言红灯）
-    const p3ManifestRes = await fetchRealOrSkip(P3_MANIFEST_URL, 'p3 CDN 语法包 manifest');
-    const p3Manifest = JSON.parse(p3ManifestRes.body.toString('utf8')) as {
-      grammars?: Record<string, { file?: string }>;
-    };
-    expect(p3Manifest.grammars?.java?.file, 'p3 发布包 manifest 应含 java 条目').toBe('java.wasm');
-    const p3JavaWasm = await fetchRealOrSkip(P3_JAVA_WASM_URL, 'p3 CDN java.wasm');
-    expect(p3JavaWasm.body.length, 'p3 java.wasm 不得为空').toBeGreaterThan(0);
-    expect(p3JavaWasm.body.subarray(0, 4).toString('hex'), 'p3 java.wasm 应为 wasm 字节').toBe(
+    // 真实语法子包探测（不可达/限流 skip；404/全包均无 java 条目由断言红灯）：
+    // p1..p6 拆包重分区后 java 所在包会漂移（0.1.5 起在 p2），运行时找含 java.wasm 的包
+    let pkgPrefix = '';
+    let pkgManifestUrl = '';
+    for (const prefix of GRAMMAR_PACKAGE_PREFIXES) {
+      const manifestUrl = `${prefix}manifest.json`;
+      const res = await fetchRealOrSkip(manifestUrl, `CDN 语法子包 manifest（${prefix}）`);
+      const manifest = JSON.parse(res.body.toString('utf8')) as {
+        grammars?: Record<string, { file?: string }>;
+      };
+      if (manifest.grammars?.java?.file === 'java.wasm') {
+        pkgPrefix = prefix;
+        pkgManifestUrl = manifestUrl;
+        break;
+      }
+    }
+    expect(pkgPrefix, 'p1..p6 真实语法子包中应有恰含 java.wasm 的发布包').not.toBe('');
+    const pkgJavaWasmUrl = `${pkgPrefix}java.wasm`;
+    const pkgJavaWasm = await fetchRealOrSkip(pkgJavaWasmUrl, `CDN java.wasm（${pkgPrefix}）`);
+    expect(pkgJavaWasm.body.length, '子包 java.wasm 不得为空').toBeGreaterThan(0);
+    expect(pkgJavaWasm.body.subarray(0, 4).toString('hex'), '子包 java.wasm 应为 wasm 字节').toBe(
       WASM_MAGIC_HEX
     );
     const [javaSource] = await fetchSources([CASE.java]);
@@ -481,9 +494,9 @@ test.describe('b-real-tree-sitter 真实源码冒烟与真实 CDN 语法包（TS
     delete localManifest.grammars.java;
     expect(localManifest.grammars.java, '同源 manifest 的 java 条目应已删除').toBeUndefined();
 
-    // 路由注册须先于 page.goto：p3 CDN 走 helper 真实字节；同源 manifest 按谓词只拦
+    // 路由注册须先于 page.goto：真实子包 CDN 走 helper 真实字节；同源 manifest 按谓词只拦
     // 本机 4173 端口的 /grammars/manifest.json（不误伤 CDN manifest）
-    const hits = await routeRealPrefix(page, P3_PREFIX);
+    const hits = await routeRealPrefix(page, pkgPrefix);
     await page.route(
       (url) => url.pathname === '/grammars/manifest.json' && url.port === '4173',
       (route) =>
@@ -495,14 +508,14 @@ test.describe('b-real-tree-sitter 真实源码冒烟与真实 CDN 语法包（TS
     );
 
     await gotoApp(page);
-    await setGrammarCdnCustom(page, P3_PREFIX);
+    await setGrammarCdnCustom(page, pkgPrefix);
     await injectDir(page, [{ name: javaSource.name, content: javaSource.text }]);
     await openSource(page, javaSource);
     await expectTreeSitter(page, javaSource);
 
-    // 因果确证：真实 p3 CDN 的 manifest 与 java.wasm 均被浏览器实际请求
-    expect(hits.hits, '浏览器应经真实 p3 CDN 拉取 manifest.json').toContain(P3_MANIFEST_URL);
-    expect(hits.hits, 'java.wasm 应命中真实 p3 CDN').toContain(P3_JAVA_WASM_URL);
+    // 因果确证：真实子包 CDN 的 manifest 与 java.wasm 均被浏览器实际请求
+    expect(hits.hits, '浏览器应经真实子包 CDN 拉取 manifest.json').toContain(pkgManifestUrl);
+    expect(hits.hits, 'java.wasm 应命中真实子包 CDN').toContain(pkgJavaWasmUrl);
   });
 
   test('TSS-05 运行时 wasm 与上游一致：默认直链 200+魔数，锁文件实装精确版本字节 sha256 与仓内 runtime 相同', async ({}, testInfo) => {
