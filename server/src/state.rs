@@ -78,8 +78,9 @@ pub struct AppState {
     #[cfg(feature = "native")]
     pub changes: Arc<crate::watch::ChangeHub>,
     /// grammar 动态库后端（spec 2026-12-24 §5.6）：加载成功才 Some——
-    /// `/api/compute/highlight` 路由挂载的唯一门槛（与 `--compute` 解耦）；
-    /// 同时把语言表经 [`CoreState::set_grammar_languages`] 原地写入核供 health 宣告。
+    /// `/api/compute/highlight` 路由挂载的唯一门槛（与 `--compute` 解耦）。
+    /// 宣告语言表不在启动装配期同步求值：由 health 路由首次请求惰性解析并写回
+    /// 请求态核 [`CoreState::grammar_languages`]（避免阻塞就绪行；见 routes/health.rs）。
     #[cfg(feature = "native")]
     pub grammar_backend: Option<Arc<dyn crate::grammar_lib::GrammarBackend>>,
 }
@@ -247,25 +248,18 @@ impl AppState {
         self
     }
 
-    /// builder：注入 grammar 动态库后端（spec 2026-12-24 §5.6）。Some 时同时把
-    /// 后端宣告的语言表排序写入核 `grammar_languages`（health 宣告
+    /// builder：注入 grammar 动态库后端（spec 2026-12-24 §5.6）。Some 时只保存
+    /// 后端并清空核 `grammar_languages`——语言表由 health 路由首次请求惰性解析
+    /// （`backend.supported_languages()` 会触发 grammar Lazy 注册表初始化，release
+    /// 全量实测 ~12s，不在启动/就绪关键路径同步等待；health 宣告
     /// `compute-highlight` + `computeLanguages`）；None 清除（无高亮能力）。
     #[cfg(feature = "native")]
     pub fn with_grammar_backend(
         mut self,
         backend: Option<Arc<dyn crate::grammar_lib::GrammarBackend>>,
     ) -> Self {
-        match backend {
-            Some(backend) => {
-                let langs = backend.supported_languages();
-                self.grammar_backend = Some(backend);
-                self.core.set_grammar_languages(Some(langs));
-            }
-            None => {
-                self.grammar_backend = None;
-                self.core.set_grammar_languages(None);
-            }
-        }
+        self.grammar_backend = backend;
+        self.core.set_grammar_languages(None);
         self
     }
 

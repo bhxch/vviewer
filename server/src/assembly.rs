@@ -244,6 +244,20 @@ pub fn serve(args: ServeArgs, mounts: Vec<MountConfig>) -> Result<(), i32> {
             exe_dir.as_deref(),
         )
     };
+    // 后台预热 grammar Lazy 注册表（release 全量初始化实测 ~12s）：不阻塞 bind 与
+    // VV_READY 行（桌面壳 15s 就绪窗口）；health 首次请求经 blocking 线程等待同一
+    // Lazy 完成并宣告语言表（routes/health.rs）。加载失败/无库时无预热线程。
+    #[cfg(feature = "native")]
+    if let Some(backend) = &grammar_backend {
+        let warm = Arc::clone(backend);
+        match std::thread::Builder::new().name("grammar-warm".into()).spawn(move || {
+            let count = warm.supported_languages().len();
+            tracing::info!("grammar language table initialized ({count} languages)");
+        }) {
+            Ok(_) => {}
+            Err(e) => tracing::warn!("failed to spawn grammar warm-up thread: {e}"),
+        }
+    }
 
     // 挂载后端构造（spec §2：per-kind 必填校验在此，配置错误 exit 2；reqwest
     // transport 实例全挂载共享一个 Arc）

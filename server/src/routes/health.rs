@@ -11,8 +11,32 @@ use axum::response::Response;
 use crate::adapt;
 use crate::state::AppState;
 
+/// 延迟解析 grammar 语言表（spec 2026-12-24 §5.6 启动时序缓解）：装配期
+/// [`crate::state::AppState::with_grammar_backend`] 不再同步求值语言表（会触发
+/// grammar Lazy 注册表初始化，release 全量实测 ~12s，逼近桌面 15s 就绪窗口）。
+/// 后端存在且核语言表为空时，在 blocking 线程池等待/读取语言表并写回本次请求的
+/// state 副本，供 core health 宣告 `compute-highlight` + `computeLanguages`；
+/// 装配链后台预热线程与本次等待共享同一 Lazy 初始化。
+#[cfg(feature = "native")]
+async fn resolve_lazy_grammar_languages(mut state: AppState) -> AppState {
+    if state.core.grammar_languages.is_none() {
+        if let Some(backend) = state.grammar_backend.clone() {
+            let langs = tokio::task::spawn_blocking(move || backend.supported_languages())
+                .await
+                .unwrap_or_else(|e| {
+                    tracing::warn!("grammar language table initialization task failed: {e}");
+                    Vec::new()
+                });
+            state.core.set_grammar_languages(Some(langs));
+        }
+    }
+    state
+}
+
 /// axum 适配：`GET /api/health` 无请求参数，直接以业务核状态调用 core handler。
 pub async fn health(State(state): State<AppState>) -> Response {
+    #[cfg(feature = "native")]
+    let state = resolve_lazy_grammar_languages(state).await;
     adapt::to_axum(vviewer_core::health::handle(&state.core))
 }
 
@@ -76,6 +100,10 @@ mod tests {
         let backend = FakeBackend(vec!["rust".into(), "python".into(), "java".into()]);
         let state = base_state()
             .with_grammar_backend(Some(std::sync::Arc::new(backend)));
+        assert!(
+            state.core.grammar_languages.is_none(),
+            "装配期不得同步求值语言表（health 首次请求惰性解析）"
+        );
         let v = health_json(state).await;
         let caps = v["capabilities"].as_array().unwrap();
         assert!(caps.contains(&serde_json::json!("compute-highlight")), "{v}");
