@@ -6,11 +6,11 @@
 // 本模块 vscode 只做 type-only import（运行时零 vscode 依赖）→ 可直测。
 import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { OFFLINE_ENGINE_IDS } from '../src/offlineEngines';
 import { OFFLINE_FOREIGN_DEST_REL } from '../scripts/collect-assets.mjs';
+import { makeTar, nodeRemoteFs } from './remoteFixtures';
 import {
   FOREIGN_ASSETS_SUBDIR,
   attachmentBytes,
@@ -535,69 +535,6 @@ describe('宿主消息入口 · save-attachment 回执（PanelHost 端到端）'
 // Task 12：host 侧 GPL 本地 grammar 合并 / 在线 ensure 通道 / CSP 透传
 // ---------------------------------------------------------------------------
 
-function nodeRemoteFs(): {
-  readFile(p: string): Promise<Uint8Array>;
-  writeFile(p: string, d: Uint8Array): Promise<void>;
-  mkdir(p: string): Promise<void>;
-  readdir(p: string): Promise<string[]>;
-  rename(a: string, b: string): Promise<void>;
-  rm(p: string, o?: { recursive?: boolean; force?: boolean }): Promise<void>;
-  stat(p: string): Promise<{ isDirectory(): boolean; isFile(): boolean; size: number }>;
-} {
-  return {
-    readFile: async (p) => new Uint8Array(await fsp.readFile(p)),
-    writeFile: async (p, d) => {
-      await fsp.writeFile(p, d);
-    },
-    mkdir: async (p) => {
-      await fsp.mkdir(p, { recursive: true });
-    },
-    readdir: async (p) => fsp.readdir(p),
-    rename: async (a, b) => {
-      await fsp.rename(a, b);
-    },
-    rm: async (p, o) => {
-      await fsp.rm(p, { recursive: o?.recursive ?? true, force: o?.force ?? true });
-    },
-    stat: async (p) => fsp.stat(p)
-  };
-}
-
-function makeTar(files: Array<{ path: string; content: string }>): Uint8Array {
-  const blocks: Uint8Array[] = [];
-  for (const file of files) {
-    const data = new TextEncoder().encode(file.content);
-    const header = new Uint8Array(512);
-    const put = (value: string, offset: number, length: number): void => {
-      header.set(new TextEncoder().encode(value).subarray(0, length), offset);
-    };
-    put(file.path, 0, 100);
-    put('0000644\0', 100, 8);
-    put('0000000\0', 108, 8);
-    put('0000000\0', 116, 8);
-    put(`${data.length.toString(8).padStart(11, '0')}\0`, 124, 12);
-    put(`${Math.floor(Date.now() / 1000).toString(8).padStart(11, '0')}\0`, 136, 12);
-    put('        ', 148, 8);
-    put('0', 156, 1);
-    put('ustar\0', 257, 6);
-    put('00', 263, 2);
-    let sum = 0;
-    for (const b of header) sum += b;
-    put(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8);
-    blocks.push(header, data);
-    const rem = data.length % 512;
-    if (rem !== 0) blocks.push(new Uint8Array(512 - rem));
-  }
-  blocks.push(new Uint8Array(1024));
-  const out = new Uint8Array(blocks.reduce((n, b) => n + b.length, 0));
-  let off = 0;
-  for (const b of blocks) {
-    out.set(b, off);
-    off += b.length;
-  }
-  return out;
-}
-
 function makeHostFixture(options: {
   files: Map<string, string | Uint8Array>;
   config?: Record<string, unknown>;
@@ -889,6 +826,70 @@ describe('宿主 · 在线 ensure 通道端到端（Task 12）', () => {
       ).toMatchObject({ id: 22, package: 'assets-data', reason: 'remote-disabled' });
       expect(offlineCalls).toEqual([]);
     } finally {
+      fs.rmSync(storage, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('宿主 · 激活期缓存维护与构建变体 fail-safe（Task 12 minor）', () => {
+  it('startRemoteMaintenance 激活即清理旧版本目录与残留 .tmp-*', async () => {
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-panel-maint-'));
+    try {
+      fs.mkdirSync(`${storage}/grammars-cache/v0/old`, { recursive: true });
+      fs.mkdirSync(`${storage}/foreign-assets-cache/v1/assets-data.tmp-stale`, { recursive: true });
+      const { runtime, context } = makeHostFixture({
+        files: new Map<string, string | Uint8Array>([['/workspace/doc.py', 'print(1)']]),
+        globalStorageUri: fakeUri(storage)
+      });
+      const host = new PanelHost(runtime, context, {
+        resolveConfig: async () => ({
+          variant: 'online' as const,
+          cdnBases: [],
+          versionKey: 'v1',
+          foreignBaseUrls: {}
+        }),
+        fs: nodeRemoteFs()
+      });
+      host.startRemoteMaintenance();
+      await vi.waitFor(() => {
+        expect(fs.existsSync(`${storage}/grammars-cache/v0`)).toBe(false);
+        expect(
+          fs.existsSync(`${storage}/foreign-assets-cache/v1/assets-data.tmp-stale`)
+        ).toBe(false);
+      });
+    } finally {
+      fs.rmSync(storage, { recursive: true, force: true });
+    }
+  });
+
+  it('remote-assets.json 缺失时仍以构建期 define 为 offline（fail-safe 零网络）', async () => {
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-panel-variant-'));
+    const calls: string[] = [];
+    vi.stubGlobal('__VV_VSCODE_VARIANT__', 'offline');
+    try {
+      const { runtime, context } = makeHostFixture({
+        files: new Map<string, string | Uint8Array>([['/workspace/doc.py', 'print(1)']]),
+        globalStorageUri: fakeUri(storage)
+      });
+      const host = new PanelHost(runtime, context, {
+        fetchImpl: async (url) => {
+          calls.push(url);
+          throw new Error('should not fetch');
+        },
+        fs: nodeRemoteFs()
+      });
+      const fake = makeFakePanelHostPanel();
+      await host.attach({ uri: fakeUri('/workspace/doc.py') } as never, fake.panel);
+      fake.fire({ kind: 'ensure-grammar', id: 31, lang: 'python' });
+      await vi.waitFor(() => {
+        expect(fake.posted.some((m) => (m as { kind?: string }).kind === 'grammar-failed')).toBe(true);
+      });
+      expect(
+        fake.posted.find((m) => (m as { kind?: string }).kind === 'grammar-failed')
+      ).toMatchObject({ id: 31, lang: 'python', reason: 'remote-disabled' });
+      expect(calls).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
       fs.rmSync(storage, { recursive: true, force: true });
     }
   });

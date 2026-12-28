@@ -40,7 +40,7 @@ import {
   kindCssVars,
   loadCaptureCss
 } from './theme';
-import { resolveThemeCaptureCss } from './themeJson';
+import { reportThemeJsonFailure, resolveThemeCaptureCss } from './themeJson';
 import { createSingleFileSource } from './store';
 import {
   CANCELLED_ERROR,
@@ -281,6 +281,7 @@ function liveUpdateDeps(): LiveUpdateDeps {
     },
     engineTier: resolveHighlightEngine,
     restartHighlight: startHighlight,
+    ensureMissingGrammars: scheduleMissingGrammarEnsures,
     reRender: rerender,
     notice: (text, level) => shell.setNotice(text, level),
     text: (key, params) => t(key, params)
@@ -365,9 +366,11 @@ async function applyTheme(): Promise<void> {
     loadCaptureCss(currentAssets.themesUrl, currentTheme.kind)
   );
   if (resolved.failure) {
-    const reason = t(resolved.failure.reasonKey, resolved.failure.params);
-    console.warn(`[vviewer] active theme JSON rejected: ${reason}`);
-    bridge.report('warn', t('notice.theme.fallback', { reason }));
+    reportThemeJsonFailure(resolved.failure, {
+      warn: (message) => console.warn(message),
+      report: (level, message) => bridge.report(level, message),
+      text: (key, params) => t(key, params)
+    });
   }
   const captureCss = resolved.captureCss;
   Object.assign(themeVars, captureCssToVars(captureCss));

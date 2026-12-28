@@ -34,6 +34,8 @@ export interface LiveUpdateDeps {
   engineTier: (settings: WebviewSettings) => HighlightEngineTier;
   /** 重启高亮运行时（引擎档位变化时） */
   restartHighlight: (settings: WebviewSettings) => Promise<void>;
+  /** 切到 tree-sitter 时补齐缺失 grammar 的按需 ensure（可选） */
+  ensureMissingGrammars?: () => void;
   /** 全量重渲当前文档 */
   reRender: () => Promise<void>;
   /** 顶部提示条（可见反馈） */
@@ -59,7 +61,12 @@ export async function applySettingsChange(
   const previousTier = previous ? deps.engineTier(previous) : null;
   if (deps.assets && deps.theme) {
     // 引擎档位变了才重启 worker（否则每次设置变更都重拉 worker 源，浪费）
-    if (deps.engineTier(next) !== previousTier) await deps.restartHighlight(next);
+    const nextTier = deps.engineTier(next);
+    if (nextTier !== previousTier) {
+      await deps.restartHighlight(next);
+      // 从 hljs/plain 热切到 tree-sitter：补发缺失 grammar 的 ensure（否则无高亮）
+      if (nextTier === 'tree-sitter') deps.ensureMissingGrammars?.();
+    }
     deps.reAssemble(next);
   }
   await deps.reRender();

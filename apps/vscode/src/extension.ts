@@ -25,6 +25,8 @@ export function activate(context: vscode.ExtensionContext): void {
   setLocale(pickLocale(vscode.env.language));
 
   const host = new PanelHost(vscode, context);
+  // 激活即预热远程缓存维护（清理旧版本缓存与残留 .tmp-*，不等待首个面板 init）
+  host.startRemoteMaintenance();
 
   context.subscriptions.push(
     // custom editor 注册（spec §4.1）：「打开文件时直接渲染」

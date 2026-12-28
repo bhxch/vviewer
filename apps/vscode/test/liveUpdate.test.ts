@@ -37,6 +37,7 @@ function makeDeps(overrides: Partial<LiveUpdateDeps> = {}): LiveUpdateDeps & {
   applyMermaidTheme: ReturnType<typeof vi.fn>;
   reAssemble: ReturnType<typeof vi.fn>;
   restartHighlight: ReturnType<typeof vi.fn>;
+  ensureMissingGrammars: ReturnType<typeof vi.fn>;
   reRender: ReturnType<typeof vi.fn>;
   notice: ReturnType<typeof vi.fn>;
 } {
@@ -50,6 +51,7 @@ function makeDeps(overrides: Partial<LiveUpdateDeps> = {}): LiveUpdateDeps & {
     reAssemble: vi.fn(),
     engineTier: (settings: WebviewSettings) => settings.highlightEngine,
     restartHighlight: vi.fn(async () => undefined),
+    ensureMissingGrammars: vi.fn(),
     reRender: vi.fn(async () => undefined),
     notice: vi.fn(),
     text: (key: string, params?: Record<string, string | number>) =>
@@ -60,6 +62,7 @@ function makeDeps(overrides: Partial<LiveUpdateDeps> = {}): LiveUpdateDeps & {
     applyMermaidTheme: ReturnType<typeof vi.fn>;
     reAssemble: ReturnType<typeof vi.fn>;
     restartHighlight: ReturnType<typeof vi.fn>;
+    ensureMissingGrammars: ReturnType<typeof vi.fn>;
     reRender: ReturnType<typeof vi.fn>;
     notice: ReturnType<typeof vi.fn>;
   };
@@ -96,6 +99,29 @@ describe('实时生效 · webview 消费面（设置变更）', () => {
     });
     expect(deps.restartHighlight).not.toHaveBeenCalled();
     expect(deps.reAssemble).toHaveBeenCalled();
+  });
+
+  it('hljs/plain 热切到 tree-sitter → 补发缺失 grammar 的按需 ensure；切离不补', async () => {
+    const deps = makeDeps();
+    await applySettingsChange(
+      deps,
+      { ...DEFAULT_WEBVIEW_SETTINGS, highlightEngine: 'hljs' },
+      {
+        kind: 'settings',
+        settings: { ...DEFAULT_WEBVIEW_SETTINGS, highlightEngine: 'tree-sitter' }
+      }
+    );
+    expect(deps.restartHighlight).toHaveBeenCalledTimes(1);
+    expect(deps.ensureMissingGrammars).toHaveBeenCalledTimes(1);
+
+    const offDeps = makeDeps();
+    await applySettingsChange(
+      offDeps,
+      DEFAULT_WEBVIEW_SETTINGS,
+      { kind: 'settings', settings: { ...DEFAULT_WEBVIEW_SETTINGS, highlightEngine: 'hljs' } }
+    );
+    expect(offDeps.restartHighlight).toHaveBeenCalledTimes(1);
+    expect(offDeps.ensureMissingGrammars).not.toHaveBeenCalled();
   });
 
   it('语言级覆盖在生效 → 提示条给出语言专属提示（RF 9 的可见面）', async () => {
