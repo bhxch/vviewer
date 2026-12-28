@@ -513,6 +513,20 @@ describe('prepareVariantStaticAssets / copyBaseStaticEntries / assembleVariantBu
       offlinePlans: summary.offlinePlans
     });
     expect(fs.existsSync(path.join(root, 'out-licenses-reuse/engines/hpcc/LICENSE'))).toBe(true);
+    // 传入的离线计划被实际消费（不再各自重算）：只给 alpha 的 grammarPlan → 只复制 alpha 许可
+    writeVariantLicenses({
+      repoRoot: root,
+      env: {},
+      variant: 'offline',
+      destDir: path.join(root, 'out-licenses-alpha-only'),
+      jsLicenseEntries: [jsEntry()],
+      offlinePlans: {
+        ...summary.offlinePlans,
+        grammarPlan: { ...summary.offlinePlans!.grammarPlan, languages: ['alpha'] }
+      }
+    });
+    expect(fs.existsSync(path.join(root, 'out-licenses-alpha-only/grammars/core/alpha/LICENSE'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'out-licenses-alpha-only/grammars/core/bravo'))).toBe(false);
     const buildDir = path.join(root, 'build-reuse');
     fs.mkdirSync(buildDir, { recursive: true });
     const reused = assembleVariantBuildAssets({

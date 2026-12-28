@@ -658,7 +658,12 @@ export function planCommonLicenses({ repoRoot = WEB_REPO_ROOT } = {}) {
  *   jsLicenseEntries?: any[],
  *   lockPath?: string,
  *   canonicalLicensesDir?: string,
- *   maxBytes?: number
+ *   maxBytes?: number,
+ *   offlinePlans?: {
+ *     grammarPlan?: ReturnType<typeof planOfflineGrammars>,
+ *     foreignPlan?: ReturnType<typeof planOfflineForeign>,
+ *     enginesPlan?: ReturnType<typeof planOfflineEngines>
+ *   }
  * }} options
  */
 export function writeVariantLicenses({
@@ -669,17 +674,18 @@ export function writeVariantLicenses({
   jsLicenseEntries,
   lockPath,
   canonicalLicensesDir,
-  maxBytes = LICENSE_DIR_LIMIT_BYTES
+  maxBytes = LICENSE_DIR_LIMIT_BYTES,
+  offlinePlans
 }) {
   const v = variant === 'offline' ? 'offline' : variant === 'online' ? 'online' : 'default';
   const common = planCommonLicenses({ repoRoot });
   /** @type {Array<{ src: string, destRel: string, bytes?: number }>} */
   let extra = [];
   if (v === 'offline') {
-    const grammarPlan = planOfflineGrammars({ repoRoot });
+    const grammarPlan = offlinePlans?.grammarPlan ?? planOfflineGrammars({ repoRoot });
     const grammarLicenses = planGrammarLicenses({ repoRoot, languages: grammarPlan.languages });
-    const foreign = planOfflineForeign({ repoRoot, env });
-    const engines = planOfflineEngines({ repoRoot, env });
+    const foreign = offlinePlans?.foreignPlan ?? planOfflineForeign({ repoRoot, env });
+    const engines = offlinePlans?.enginesPlan ?? planOfflineEngines({ repoRoot, env });
     extra = [...grammarLicenses, ...foreign.licenseFiles, ...engines.licenseFiles];
   }
   const entries =
@@ -735,7 +741,12 @@ export function copyBaseStaticEntries({
 
 /**
  * offline 变体静态内容：过滤后的核心 grammars/（wasm + manifest）与 queries/。
- * @param {{ repoRoot?: string, staticDir: string }} options
+ * @param {{
+ *   repoRoot?: string,
+ *   staticDir: string,
+ *   grammarPlan?: ReturnType<typeof planOfflineGrammars>,
+ *   queryPlan?: ReturnType<typeof planOfflineQueries>
+ * }} options
  */
 export function prepareOfflineVariantStatic({ repoRoot = WEB_REPO_ROOT, staticDir, grammarPlan, queryPlan }) {
   const gPlan = grammarPlan ?? planOfflineGrammars({ repoRoot });
@@ -842,7 +853,14 @@ export function prepareVariantStaticAssets({
 /**
  * post-build（adapter 写出 build 后）：offline 将 foreign-assets/ 与 engines/ 直接
  * 拷贝进 build 根；online/default 清理同名残留（防御重跑）。
- * @param {{ repoRoot?: string, env?: Record<string, string | undefined>, variant?: string, buildDir: string }} options
+ * @param {{
+ *   repoRoot?: string,
+ *   env?: Record<string, string | undefined>,
+ *   variant?: string,
+ *   buildDir: string,
+ *   foreignPlan?: ReturnType<typeof planOfflineForeign>,
+ *   enginesPlan?: ReturnType<typeof planOfflineEngines>
+ * }} options
  */
 export function assembleVariantBuildAssets({
   repoRoot = WEB_REPO_ROOT,
@@ -866,7 +884,13 @@ export function assembleVariantBuildAssets({
 
 /**
  * offline 运行资产拷贝（build 根 foreign-assets/ + engines/）。
- * @param {{ repoRoot?: string, env?: Record<string, string | undefined>, buildDir: string }} options
+ * @param {{
+ *   repoRoot?: string,
+ *   env?: Record<string, string | undefined>,
+ *   buildDir: string,
+ *   foreignPlan?: ReturnType<typeof planOfflineForeign>,
+ *   enginesPlan?: ReturnType<typeof planOfflineEngines>
+ * }} options
  */
 export function copyOfflineRuntimeAssets({
   repoRoot = WEB_REPO_ROOT,
