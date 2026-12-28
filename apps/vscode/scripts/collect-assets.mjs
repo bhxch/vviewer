@@ -386,19 +386,30 @@ export function planOfflineQueries({
   return { sourceDir: queriesDir, languages, dirs, missing };
 }
 
-/** 递归列出目录下全部文件（跟随符号链接目标；按相对路径排序）。 */
-function listFilesRecursive(root, relBase = '') {
+/**
+ * 递归列出目录下全部文件（跟随符号链接目标；按相对路径排序）。
+ * `visited` 以 realpath 去重——符号链接指向自身/祖先（环路）时跳过，防无限递归。
+ */
+function listFilesRecursive(root, relBase = '', visited = new Set()) {
+  let real;
+  try {
+    real = fs.realpathSync(root);
+  } catch {
+    return [];
+  }
+  if (visited.has(real)) return [];
+  visited.add(real);
   const out = [];
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
     const full = path.join(root, entry.name);
     const rel = relBase === '' ? entry.name : `${relBase}/${entry.name}`;
     if (entry.isDirectory()) {
-      out.push(...listFilesRecursive(full, rel));
+      out.push(...listFilesRecursive(full, rel, visited));
       continue;
     }
     if (entry.isFile() || entry.isSymbolicLink()) {
       const stat = fs.statSync(full);
-      if (stat.isDirectory()) out.push(...listFilesRecursive(full, rel));
+      if (stat.isDirectory()) out.push(...listFilesRecursive(full, rel, visited));
       else out.push({ rel, src: full, bytes: stat.size });
     }
   }

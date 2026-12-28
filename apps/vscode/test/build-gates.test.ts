@@ -67,10 +67,21 @@ describe('构建门 · 体积门', () => {
     expect(dirSize(dir)).toBe(150);
   });
 
-  it('小于上限即通过；达到上限即失败（严格小于）', () => {
+  it('symlink 环路/重复目录按 realpath 去重（终止且不重复计数）', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-vscode-size-loop-'));
+    fs.writeFileSync(path.join(dir, 'a.bin'), Buffer.alloc(100));
+    fs.symlinkSync(dir, path.join(dir, 'loop'), 'dir');
+    fs.symlinkSync(path.join(dir, 'a.bin'), path.join(dir, 'alias.bin'));
+    // loop 不再进入；alias.bin 为文件链接按目标计（旧语义保留）
+    expect(dirSize(dir)).toBe(200);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('不超过上限即通过（≤ 语义：等号通过）；超过上限即失败', () => {
     expect(assertUnderLimit(SIZE_LIMIT_BYTES - 1, SIZE_LIMIT_BYTES, 'x')).toBe(SIZE_LIMIT_BYTES - 1);
-    expect(() => assertUnderLimit(SIZE_LIMIT_BYTES, SIZE_LIMIT_BYTES, 'x')).toThrow(/超限/);
+    expect(assertUnderLimit(SIZE_LIMIT_BYTES, SIZE_LIMIT_BYTES, 'x')).toBe(SIZE_LIMIT_BYTES);
     expect(() => assertUnderLimit(SIZE_LIMIT_BYTES + 1, SIZE_LIMIT_BYTES, 'x')).toThrow(/超限/);
+    expect(() => assertUnderLimit(SIZE_LIMIT_BYTES + 1, SIZE_LIMIT_BYTES, 'x')).toThrow(/>/);
   });
 
   it('上限常量按变体：online 50 MiB / offline 500 MiB', () => {

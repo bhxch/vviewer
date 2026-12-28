@@ -21,11 +21,11 @@
 // 参数优先）。`VV_VSCODE_CDN_BASES`/`VV_VSCODE_VERSION` 写入 dist/remote-assets.json，
 // 经 esbuild define `__VV_VSCODE_VARIANT__` 注入 host/webview bundle。
 //
-// 门禁（构建内 fail-fast）：
+// 门禁（构建内 fail-fast；统一 ≤ 语义——等号通过，超过即红）：
 // - 无未解析 import（metafile 扫描，唯一豁免 = host bundle 的 vscode）
-// - dist/ 递归字节预检（online <100MiB / offline <1GiB；可 env/arg 覆写）
+// - dist/ 递归字节预检（online ≤ 100MiB / offline ≤ 1GiB；可 env/arg 覆写）
 // - 单产物 licenses/ 目录 ≤ 10MiB
-// - vsce package 实包 .vsix 字节 <50MiB（online）/ <500MiB（offline）（vsce 三条硬校验随之实跑）
+// - vsce package 实包 .vsix 字节 ≤ 50MiB（online）/ ≤ 500MiB（offline）（vsce 三条硬校验随之实跑）
 
 import esbuild from 'esbuild';
 import fs from 'node:fs';
@@ -289,14 +289,14 @@ async function main() {
   copyPackagingFiles();
   writeVscodeIgnore();
 
-  // 门禁 ②：dist/ 递归字节（online <100MiB / offline <1GiB；可 env/arg 覆写）
+  // 门禁 ②：dist/ 递归字节（online ≤ 100MiB / offline ≤ 1GiB；可 env/arg 覆写）
   const distBytes = dirSize(DIST_DIR);
   assertUnderLimit(distBytes, distLimit, `dist/ 递归字节（${variant}）`);
 
   // 门禁 ③：licenses/ 单产物许可目录 ≤ 10MiB（collectAssets 已断言一次；产物级复检）
   const licenseBytes = assertLicenseDirSize(path.join(DIST_DIR, 'licenses'));
 
-  // 门禁 ④：vsce package 实包字节（online <50MiB / offline <500MiB；vsce 硬校验随之实跑）
+  // 门禁 ④：vsce package 实包字节（online ≤ 50MiB / offline ≤ 500MiB；vsce 硬校验随之实跑）
   const vsix = packageVsix(variant);
   const vsixBytes = fs.statSync(vsix).size;
   assertUnderLimit(vsixBytes, vsixLimit, `.vsix 实包字节（${variant}）`);

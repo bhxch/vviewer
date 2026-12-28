@@ -10,6 +10,7 @@ export declare const LICENSE_DIR_LIMIT_BYTES: number;
 export declare function sizeLimitForVariant(variant: unknown): number;
 export declare function distLimitForVariant(variant: unknown): number;
 export declare function dirSize(dir: PathLike): number;
+/** ≤ 语义：字节数等于上限通过，超过上限抛错 */
 export declare function assertUnderLimit(bytes: number, limit?: number, label?: string): number;
 export declare function assertLicenseDirSize(licensesDir: PathLike, limit?: number): number;
 export declare function parseByteLimit(

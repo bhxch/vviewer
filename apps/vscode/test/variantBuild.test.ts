@@ -431,6 +431,18 @@ describe('构建变体 · planAssets', () => {
     expect(plan.grammars?.languages).toEqual(['bash', 'vim']);
   });
 
+  it('offline 目录遍历遇 symlink 环路终止且不重复计入文件', () => {
+    const root = makeFixtureRepo('symlink-cycle');
+    const foreignDir = path.join(root, 'tools/offline-assets/out/foreign-assets');
+    fs.symlinkSync(foreignDir, path.join(foreignDir, 'loop'), 'dir');
+    const plan = planAssets({ variant: 'offline', repoRoot: root });
+    expect(plan.foreign?.files.map((f) => f.destRel)).toEqual([
+      'webview/assets/foreign/data/table.bin',
+      'webview/assets/foreign/standard/viewer.js'
+    ]);
+    expect(plan.foreign?.files.some((f) => f.destRel.includes('loop'))).toBe(false);
+  });
+
   it('缺 policy 即 fail-fast（附修复命令）', () => {
     const root = makeFixtureRepo('missing-policy');
     fs.rmSync(path.join(root, 'tools/grammar-builder/grammar-policy.json'));
@@ -646,7 +658,7 @@ describe('构建变体 · 独立离线扩展 ID', () => {
 });
 
 describe('构建变体 · 体积门', () => {
-  it('variant 上限：online 50 MiB / offline 500 MiB；许可目录 10 MiB', () => {
+  it('variant 上限：online ≤50 MiB / offline ≤500 MiB；许可目录 ≤10 MiB', () => {
     expect(SIZE_LIMIT_BYTES).toBe(50 * 1024 * 1024);
     expect(VARIANT_SIZE_LIMITS).toEqual({
       online: 50 * 1024 * 1024,
@@ -705,7 +717,12 @@ describe('构建变体 · 体积门', () => {
     expect(ok.vsixBytes).toBe(20);
     expect(ok.licenseBytes).toBe(5);
 
-    expect(() => checkSize({ distDir, vsixPath, variant: 'online', limit: 20 })).toThrow(/超限/);
+    // ≤ 语义：恰等于上限通过，超过才超限（vsix 实包 20 / dist 实测字节）
+    expect(checkSize({ distDir, vsixPath, variant: 'online', limit: 20 }).vsixBytes).toBe(20);
+    expect(
+      checkSize({ distDir, vsixPath, variant: 'online', distLimit: ok.distBytes }).distBytes
+    ).toBe(ok.distBytes);
+    expect(() => checkSize({ distDir, vsixPath, variant: 'online', limit: 19 })).toThrow(/超限/);
     expect(() =>
       checkSize({ distDir, vsixPath, variant: 'online', distLimit: ok.distBytes - 1 })
     ).toThrow(/超限/);

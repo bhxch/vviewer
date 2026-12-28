@@ -1,8 +1,8 @@
 // check-size.mjs — 打包体积门（spec 2026-12-24 §5.2 / §5.5 / §8，Task 13 双变体）。
 //
-// 三条同门：
-// - `dist/` 递归字节预检 —— online <100MiB（spec 口径只限 .vsix，dist 展开态另设宽松预检，
-//   可用 `VV_VSCODE_DIST_LIMIT_BYTES` 或 `--dist-limit-bytes` 覆写；offline 默认 1GiB）
+// 三条同门（统一 ≤ 语义：字节数恰等于上限通过，超过才超限——spec §8 硬门限均为「≤」）：
+// - `dist/` 递归字节预检 —— online ≤ 100MiB / offline ≤ 1GiB（spec 口径只限 .vsix，dist 展开态
+//   另设宽松预检，可用 `VV_VSCODE_DIST_LIMIT_BYTES` 或 `--dist-limit-bytes` 覆写）
 // - `.vsix` 实包字节 —— **准**：online ≤ 50MiB / offline ≤ 500MiB（spec §8 硬门限）
 // - `licenses/` 递归字节 —— 单产物许可全文目录 ≤ 10MiB（§8）
 //
@@ -45,19 +45,31 @@ export function distLimitForVariant(variant) {
     : VARIANT_DIST_LIMITS.online;
 }
 
-/** 递归求目录内全部文件字节和（符号链接按其目标文件计） */
-export function dirSize(dir) {
+/**
+ * 递归求目录内全部文件字节和（符号链接按其目标文件计）。
+ * `visited` 以 realpath 记录已访问目录——symlink 指向祖先/自身（环路）时跳过，防无限递归
+ * 与同一物理目录被重复计数。
+ */
+export function dirSize(dir, visited = new Set()) {
   if (!fs.existsSync(dir)) return 0;
+  let real;
+  try {
+    real = fs.realpathSync(dir);
+  } catch {
+    return 0;
+  }
+  if (visited.has(real)) return 0;
+  visited.add(real);
   let total = 0;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) total += dirSize(full);
+    if (entry.isDirectory()) total += dirSize(full, visited);
     else if (entry.isFile()) total += fs.statSync(full).size;
     else if (entry.isSymbolicLink()) {
       try {
         const target = fs.statSync(full);
         if (target.isFile()) total += target.size;
-        else if (target.isDirectory()) total += dirSize(full);
+        else if (target.isDirectory()) total += dirSize(full, visited);
       } catch {
         /* 断链不计 */
       }
@@ -66,11 +78,14 @@ export function dirSize(dir) {
   return total;
 }
 
-/** 断言字节数严格小于上限（超限即抛错，附实际值与上限） */
+/**
+ * 断言字节数不超过上限（≤ 语义：等号通过，`> limit` 才超限并抛错——与 spec §8
+ * 「≤ 50MiB / ≤ 500MiB / 许可目录 ≤ 10MiB」及 assertLicenseDirSize 同口径）。
+ */
 export function assertUnderLimit(bytes, limit = SIZE_LIMIT_BYTES, label = '体积') {
-  if (bytes >= limit) {
+  if (bytes > limit) {
     throw new Error(
-      `[vscode] ${label}超限：${(bytes / 1048576).toFixed(2)}MiB ≥ ${(limit / 1048576).toFixed(0)}MiB`
+      `[vscode] ${label}超限：${(bytes / 1048576).toFixed(2)}MiB > ${(limit / 1048576).toFixed(0)}MiB`
     );
   }
   return bytes;
