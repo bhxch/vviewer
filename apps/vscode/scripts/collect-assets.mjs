@@ -266,7 +266,11 @@ export function planOfflineGrammars({ repoRoot = REPO_ROOT } = {}) {
   const { manifest } = readGrammarManifest(grammarsDir);
   assertFile(policyPath, 'grammar-policy 许可策略', FIX_COMMANDS.policy);
   const policy = loadPolicy(policyPath);
-  validatePolicy(policy, Object.keys(manifest.grammars));
+  const manifestNames = Object.keys(manifest.grammars);
+  // web manifest 是 server manifest 子集（缺 5 个无 wasm 缺口；dev lite 夹具更小）：
+  // 先只验重复/未知 class/manifest 语言缺条目，stale 交给下方完整性断言给出专门错误，
+  // 完整性通过后再把 5 个缺口并入允许集做严格 stale 收口（防未知非 core 条目漏检）。
+  validatePolicy(policy, manifestNames, { ignoreStale: true });
   const coreSet = new Set(
     policy.policies.filter((p) => p.class === 'core').map((p) => p.grammar)
   );
@@ -275,7 +279,7 @@ export function planOfflineGrammars({ repoRoot = REPO_ROOT } = {}) {
     .map((p) => p.grammar);
   const gapSet = new Set(OFFLINE_NO_WASM_CORE_GAPS);
   const expectedCore = new Set([...coreSet].filter((lang) => !gapSet.has(lang)));
-  const languages = Object.keys(manifest.grammars).filter((lang) => coreSet.has(lang));
+  const languages = manifestNames.filter((lang) => coreSet.has(lang));
   const actualCore = new Set(languages);
   const missingFromManifest = [...expectedCore].filter((lang) => !actualCore.has(lang)).sort();
   const unexpectedInManifest = [...actualCore].filter((lang) => !expectedCore.has(lang)).sort();
@@ -298,6 +302,7 @@ export function planOfflineGrammars({ repoRoot = REPO_ROOT } = {}) {
       FIX_COMMANDS.grammars
     );
   }
+  validatePolicy(policy, [...manifestNames, ...OFFLINE_NO_WASM_CORE_GAPS]);
   const filteredGrammars = {};
   const files = [];
   for (const lang of languages) {

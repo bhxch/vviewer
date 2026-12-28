@@ -115,11 +115,12 @@ function makeFixtureRepo(prefix = 'repo'): string {
         bash: { file: 'bash.wasm', aliases: [] },
         vim: { file: 'vim.wasm', aliases: ['vi'] },
         blueprint: { file: 'blueprint.wasm', aliases: [] },
-        groovy: { file: 'groovy.wasm', aliases: [] }
+        groovy: { file: 'groovy.wasm', aliases: [] },
+        jinja2: { file: 'jinja2.wasm', aliases: [] }
       }
     })
   );
-  for (const file of ['bash.wasm', 'vim.wasm', 'blueprint.wasm', 'groovy.wasm']) {
+  for (const file of ['bash.wasm', 'vim.wasm', 'blueprint.wasm', 'groovy.wasm', 'jinja2.wasm']) {
     writeFile(path.join(root, 'apps/web/static/grammars', file), `wasm-${file}`);
   }
 
@@ -507,6 +508,18 @@ describe('构建变体 · planAssets', () => {
     expect(err.message).toMatch(/manifest∩core 含预期外 core（nim/);
     expect(err.message).toContain(FULL_GRAMMAR_BUILD_COMMAND);
     expect(err.message).not.toContain('--lite');
+  });
+
+  it('offline 策略含缺口/非 core 之外的 stale 条目 → 完整性后仍严格拒绝', () => {
+    const root = makeFixtureRepo('stale-non-gap');
+    const policyPath = path.join(root, 'tools/grammar-builder/grammar-policy.json');
+    const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8')) as {
+      policies: Array<Record<string, unknown>>;
+    };
+    policy.policies.push({ grammar: 'phantom-lang', class: 'gpl', license: 'GPL-3.0-only' });
+    fs.writeFileSync(policyPath, JSON.stringify(policy));
+    const err = captureError(() => planAssets({ variant: 'offline', repoRoot: root }));
+    expect(err.message).toMatch(/stale policy entry.*phantom-lang/);
   });
 });
 

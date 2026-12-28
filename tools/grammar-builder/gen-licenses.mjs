@@ -87,12 +87,18 @@ export function loadPolicy(policyPath) {
 }
 
 /**
- * 校验策略：策略条目重复 / 未知 class / manifest 语言缺条目均抛错（fail-fast）。
+ * 校验策略：策略条目重复 / 未知 class / manifest 语言缺条目 / stale 多余条目均抛错（fail-fast）。
+ *
+ * `options.ignoreStale`（默认 false）：跳过 stale 检查——仅供「manifest 是子集、调用方
+ * 另有完整性断言」的构建规划场景（如 VSCode offline 的 web manifest：5 个文档化无 wasm
+ * 缺口与 dev lite 缺语言应由规划器给出专门错误）；调用方须在完整性断言后再做一次严格
+ * `validatePolicy`（传入允许的额外条目清单）收口非缺口 stale，避免漏检。
  * @param {GrammarPolicy} policy
  * @param {string[]} manifestNames
+ * @param {{ ignoreStale?: boolean }} [options]
  * @returns {GrammarPolicy}
  */
-export function validatePolicy(policy, manifestNames) {
+export function validatePolicy(policy, manifestNames, options = {}) {
   assertPolicyShape(policy, 'grammar-policy');
   const seen = new Set();
   for (const entry of policy.policies) {
@@ -111,6 +117,7 @@ export function validatePolicy(policy, manifestNames) {
   if (missing.length > 0) {
     throw new Error(`grammar-policy: missing policy entry for manifest grammar(s): ${missing.join(', ')}`);
   }
+  if (options.ignoreStale === true) return policy;
   const stale = [...seen].filter((name) => !manifestSet.has(name)).sort();
   if (stale.length > 0) {
     throw new Error(`grammar-policy: stale policy entry not in manifest: ${stale.join(', ')}`);
