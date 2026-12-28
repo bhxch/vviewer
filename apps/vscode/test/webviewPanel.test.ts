@@ -10,7 +10,10 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { OFFLINE_ENGINE_IDS } from '../src/offlineEngines';
+import { OFFLINE_FOREIGN_DEST_REL } from '../scripts/collect-assets.mjs';
 import {
+  FOREIGN_ASSETS_SUBDIR,
+  attachmentBytes,
   buildAssetUris,
   buildProviderWebviewOptions,
   buildWebviewOptions,
@@ -152,6 +155,13 @@ describe('资产 URI 映射（RF 5）', () => {
   it('foreignAssetsBase 缺省映射本地 foreign 资产目录（尾斜杠）', () => {
     expect(assets.foreignAssetsBase).toBe(
       'https://webview.internal/ext/dist/webview/assets/foreign/'
+    );
+  });
+
+  it('离线 foreign 落盘目录常量与 collect-assets 采集目标同源（Task 13 布局）', () => {
+    expect(OFFLINE_FOREIGN_DEST_REL).toBe(`webview/${FOREIGN_ASSETS_SUBDIR.join('/')}`);
+    expect(assets.foreignAssetsBase).toBe(
+      `https://webview.internal/ext/dist/webview/${FOREIGN_ASSETS_SUBDIR.join('/')}/`
     );
   });
 
@@ -308,7 +318,6 @@ describe('辅助面', () => {
   });
 });
 
-
 describe('宿主 save-attachment 通道（嵌套附件另存）', () => {
   function makeRuntime(options: {
     target?: FakeUri | undefined;
@@ -363,6 +372,97 @@ describe('宿主 save-attachment 通道（嵌套附件另存）', () => {
     expect(safeAttachmentName('..')).toBe('attachment');
     expect(safeAttachmentName('.')).toBe('attachment');
     expect(safeAttachmentName('x/..')).toBe('attachment');
+  });
+
+  it('附件字节归一：ArrayBuffer / 带偏移视图正确转换；非法输入返回 null', () => {
+    const source = new Uint8Array([9, 1, 2, 3, 8]);
+    expect(Array.from(attachmentBytes(source.slice()) as Uint8Array)).toEqual([9, 1, 2, 3, 8]);
+    expect(Array.from(attachmentBytes(source.buffer) as Uint8Array)).toEqual([9, 1, 2, 3, 8]);
+    const view = new Uint8Array(source.buffer, 1, 3);
+    expect(Array.from(attachmentBytes(view) as Uint8Array)).toEqual([1, 2, 3]);
+    const dataView = new DataView(source.buffer, 2, 2);
+    expect(Array.from(attachmentBytes(dataView) as Uint8Array)).toEqual([2, 3]);
+    expect(attachmentBytes(undefined)).toBeNull();
+    expect(attachmentBytes(null)).toBeNull();
+    expect(attachmentBytes({})).toBeNull();
+    expect(attachmentBytes('abc')).toBeNull();
+  });
+
+  it('非法字节拒绝写盘（防静默写空文件）：不弹保存框不触 writeFile', async () => {
+    const target = fakeUri('/workspace/a.bin');
+    const { runtime, writeFile, showSaveDialog } = makeRuntime({ target });
+    const result = await saveAttachmentFile(
+      runtime,
+      fakeUri('/workspace/doc.eml') as never,
+      'a.bin',
+      undefined as unknown as Uint8Array
+    );
+    expect(result).toEqual({ ok: false, error: 'invalid-attachment-bytes' });
+    expect(showSaveDialog).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('ArrayBuffer 与带偏移视图按正确字节落盘', async () => {
+    const target = fakeUri('/workspace/a.bin');
+    const { runtime, writeFile } = makeRuntime({ target });
+    const source = new Uint8Array([9, 1, 2, 3, 8]);
+    await saveAttachmentFile(
+      runtime,
+      fakeUri('/workspace/doc.eml') as never,
+      'a.bin',
+      source.buffer as unknown as Uint8Array
+    );
+    expect(Array.from(writeFile.mock.calls[0]![1])).toEqual([9, 1, 2, 3, 8]);
+    const view = new Uint8Array(source.buffer, 1, 3);
+    await saveAttachmentFile(runtime, fakeUri('/workspace/doc.eml') as never, 'b.bin', view);
+    expect(Array.from(writeFile.mock.calls[1]![1])).toEqual([1, 2, 3]);
+  });
+});
+
+describe('宿主 · foreign 本地资产目录探测（Task 10/13 布局）', () => {
+  async function initAssetsFor(files: Map<string, string | Uint8Array>) {
+    const { runtime, context } = makeHostFixture({ files });
+    const host = new PanelHost(runtime, context);
+    const fake = makeFakePanelHostPanel();
+    await host.attach({ uri: fakeUri('/workspace/doc.py') } as never, fake.panel);
+    fake.fire({ kind: 'ready' });
+    await vi.waitFor(() => {
+      expect(fake.posted.some((m) => (m as { kind?: string }).kind === 'init')).toBe(true);
+    });
+    return (
+      fake.posted.find((m) => (m as { kind?: string }).kind === 'init') as {
+        assets: { foreignAssetsBase: string | null };
+      }
+    ).assets;
+  }
+
+  it('规范目录 webview/assets/foreign 存在 → asWebviewUri 基座（尾斜杠）', async () => {
+    const assets = await initAssetsFor(
+      new Map<string, string | Uint8Array>([
+        ['/workspace/doc.py', 'print(1)'],
+        ['/ext/webview/assets/foreign', ''],
+        ['/ext/webview/assets/foreign/package.json', '{}']
+      ])
+    );
+    expect(assets.foreignAssetsBase).toBe('https://webview/ext/webview/assets/foreign/');
+  });
+
+  it('旧命名 webview/assets/foreign-assets 兼容探测', async () => {
+    const assets = await initAssetsFor(
+      new Map<string, string | Uint8Array>([
+        ['/workspace/doc.py', 'print(1)'],
+        ['/ext/webview/assets/foreign-assets', ''],
+        ['/ext/webview/assets/foreign-assets/package.json', '{}']
+      ])
+    );
+    expect(assets.foreignAssetsBase).toBe('https://webview/ext/webview/assets/foreign-assets/');
+  });
+
+  it('两目录均不存在（online）→ foreignAssetsBase 显式 null', async () => {
+    const assets = await initAssetsFor(
+      new Map<string, string | Uint8Array>([['/workspace/doc.py', 'print(1)']])
+    );
+    expect(assets.foreignAssetsBase).toBeNull();
   });
 });
 
@@ -430,7 +530,6 @@ describe('宿主消息入口 · save-attachment 回执（PanelHost 端到端）'
     );
   });
 });
-
 
 // ---------------------------------------------------------------------------
 // Task 12：host 侧 GPL 本地 grammar 合并 / 在线 ensure 通道 / CSP 透传

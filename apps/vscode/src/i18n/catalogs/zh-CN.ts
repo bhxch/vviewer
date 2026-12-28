@@ -59,7 +59,6 @@ export const zhCN = {
   'viewer.renderer.foreign-drawing': 'Draw.io 图表',
   'viewer.renderer.foreign-midi': 'MIDI 音乐',
 
-
   // notice —— 一次性反馈（顶部提示条）
   'notice.export.saved': '已导出到 {path}',
   'notice.export.failed': '导出失败：{reason}',
@@ -85,7 +84,6 @@ export const zhCN = {
   'viewer.placeholder.restoreTitle': '无法恢复文档面板',
   'viewer.placeholder.restoreDetail': '文档 {path} 不存在或无法读取，请从资源管理器重新打开。',
   'viewer.placeholder.restoreUnknown': '无法确定要恢复的文档路径，请从资源管理器重新打开文件。',
-
 
   // errors —— 错误面
   'errors.theme.json-parse': '主题 JSON 解析失败：{message}',

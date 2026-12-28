@@ -31,7 +31,9 @@ import {
 import { resolveForeignAssetBase, resolveForeignAssetPackageBase, type ForeignAssetPackage } from './foreignAssets';
 import { wireForeignZoom } from './foreignZoom';
 import { translate as defaultTranslate, type MessageKey, type MessageParams } from '../i18n/core';
-import type { WebviewSettings } from '../host/protocol';
+import { fileNameOnly } from '../fileName';
+
+export { fileNameOnly };
 // 跨源 worker blob 引导桥（模块级副作用安装；同源 URL 直通）
 import './foreignWorkerBridge';
 // type-only：编译期擦除，零运行时 chunk 影响
@@ -91,16 +93,6 @@ export function nestedName(type: string): string {
   if (raw.includes('.')) return raw;
   const ext = raw.toLowerCase();
   return ext ? `attachment.${ext}` : 'attachment';
-}
-
-/** 文件名化：取 basename（'/'、'\' 分隔符之后的部分），拒空/纯空白/'.'/'..'。 */
-export function fileNameOnly(raw: string | undefined): string {
-  if (raw === undefined) return '';
-  const trimmed = raw.trim();
-  if (trimmed === '') return '';
-  const base = trimmed.split(/[\\/]/).pop() ?? '';
-  if (base === '' || base === '.' || base === '..') return '';
-  return base;
 }
 
 /** 嵌套派发名（= 路由依据 + 下载兜底落盘名）：原名优先，否则扩展名派生。 */
@@ -492,14 +484,12 @@ export interface VscodeForeignFileRendererOptions {
   saveAttachment?: ForeignSaveAttachment;
   /** 文案取值（缺省扩展 i18n core translate；可注入） */
   text?: ForeignTextFn;
-  /** 当前 WebviewSettings（装配期注入面；VSCode 暂无 foreign 专属档位，保留扩展槽） */
-  settings?: WebviewSettings;
 }
 
 /**
  * 构造 20 组桥接渲染器（VSCode 版；安装点：diagramFile 之后、code 之前）。
  *
- * @param opts 注入面（nestedDispatch / assetBase / saveAttachment / text）
+ * @param opts 注入面（nestedDispatch / assetBase / assetBases / ensureAssets / saveAttachment / text）
  */
 export function createForeignFileRenderers(opts: VscodeForeignFileRendererOptions): Renderer[] {
   const text: ForeignTextFn = opts.text ?? defaultTranslate;

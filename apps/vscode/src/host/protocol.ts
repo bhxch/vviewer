@@ -144,6 +144,9 @@ export interface ThemePayload {
   themeJson?: string;
 }
 
+/** 保存/导出对话框取消的统一 error 码（host 回执 error 字段；webview 比对走取消提示） */
+export const CANCELLED_ERROR = 'cancelled';
+
 /**
  * 大文件上限（200MB）——对齐 web 端 `PLAIN_MAX_BYTES`
  * （packages/vviewer-render-text/src/code/strategy.ts:92）。

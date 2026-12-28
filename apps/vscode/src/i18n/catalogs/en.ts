@@ -55,7 +55,6 @@ export const en: EnMessages = {
   'viewer.renderer.foreign-drawing': 'Draw.io diagrams',
   'viewer.renderer.foreign-midi': 'MIDI music',
 
-
   // notice
   'notice.export.saved': 'Exported to {path}',
   'notice.export.failed': 'Export failed: {reason}',
@@ -82,7 +81,6 @@ export const en: EnMessages = {
   'viewer.placeholder.restoreDetail': 'Document {path} does not exist or cannot be read. Reopen it from the Explorer.',
   'viewer.placeholder.restoreUnknown':
     'The document path to restore could not be determined. Reopen the file from the Explorer.',
-
 
   // errors
   'errors.theme.json-parse': 'Failed to parse theme JSON: {message}',

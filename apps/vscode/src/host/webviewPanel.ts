@@ -24,6 +24,7 @@ import {
   readWebviewSettings
 } from './settings';
 import {
+  CANCELLED_ERROR,
   isWebviewToHost,
   type AssetUris,
   type GrammarAssetEntry,
@@ -42,12 +43,22 @@ import { t } from '../i18n/core';
 import { kindCssVars } from '../webview/theme';
 import { toGrammarTable } from '../webview/assets';
 import { OFFLINE_ENGINE_IDS } from '../offlineEngines';
+import { fileNameOnly } from '../fileName';
 
 /** vscode 运行时（注入面——整命名空间注入，测试可换假实现） */
 export type VscodeRuntime = typeof vscode;
 
 /** custom editor 的 viewType（与 contributes.customEditors 的 viewType 同值） */
 export const VIEW_TYPE = 'vviewer.viewer';
+
+/**
+ * 离线 foreign 合并树在 `webview/` 下的规范子目录（Task 13 collect-assets 采集布局；
+ * scripts/collect-assets.mjs 的 OFFLINE_FOREIGN_DEST_REL 同源，测试断言两者一致）。
+ */
+export const FOREIGN_ASSETS_SUBDIR = ['assets', 'foreign'] as const;
+
+/** 兼容旧猜测命名（Task 10 双命名兼容；规范布局优先，仅作存在性回落探测）。 */
+export const LEGACY_FOREIGN_ASSETS_SUBDIR = ['assets', 'foreign-assets'] as const;
 
 /**
  * 语言探测的文件大小上限：超过则**不**程序化打开文本文档取 languageId（避免大文件
@@ -426,7 +437,7 @@ export function buildAssetUris(params: AssetUrisParams): AssetUris {
     ),
     foreignAssetsBase:
       params.foreignAssetsBase === undefined
-        ? base('assets', 'foreign')
+        ? base(...FOREIGN_ASSETS_SUBDIR)
         : params.foreignAssetsBase,
     ...(params.queriesBases && Object.keys(params.queriesBases).length > 0
       ? { queriesBases: params.queriesBases }
@@ -998,12 +1009,11 @@ export class PanelHost implements vscode.Disposable {
     const assetRoot = await this.resolveAssetRootCached();
     const joinPath = (base: vscode.Uri, ...segments: string[]): vscode.Uri =>
       this.vscode.Uri.joinPath(base, ...segments);
-    // 本地 foreign 合并树（offline 构建采集）：兼容 `assets/foreign` 与 Task 14
-    // offline-assets 命名 `assets/foreign-assets`；均不存在（online）→ null。
-    const foreignCandidates = [
-      joinPath(assetRoot, 'webview', 'assets', 'foreign'),
-      joinPath(assetRoot, 'webview', 'assets', 'foreign-assets')
-    ];
+    // 本地 foreign 合并树（offline 构建采集）：规范布局 `webview/assets/foreign`（Task 13
+    // collect-assets 同源），并兼容探测旧命名 `foreign-assets`；均不存在（online）→ null。
+    const foreignCandidates = [FOREIGN_ASSETS_SUBDIR, LEGACY_FOREIGN_ASSETS_SUBDIR].map((segments) =>
+      joinPath(assetRoot, 'webview', ...segments)
+    );
     let foreignAssetsBase: string | null = null;
     for (const dir of foreignCandidates) {
       if (await this.documentExists(dir)) {
@@ -1314,7 +1324,7 @@ export class PanelHost implements vscode.Disposable {
         defaultUri: this.suggestedExportUri(documentUri, suggestedName)
       });
       if (!target) {
-        await panel.webview.postMessage({ kind: 'export-result', id, ok: false, error: 'cancelled' });
+        await panel.webview.postMessage({ kind: 'export-result', id, ok: false, error: CANCELLED_ERROR });
         return;
       }
       await this.vscode.workspace.fs.writeFile(target, new TextEncoder().encode(html));
@@ -1408,14 +1418,23 @@ export class PanelHost implements vscode.Disposable {
 }
 
 /**
- * 附件名消毒（嵌套附件另存）：取 basename（/ 与 \ 分隔符后段），拒空/'.'/'..' → 'attachment'。
+ * 附件名消毒（嵌套附件另存）：复用共享文件名化（`fileNameOnly`），空/点段回落 'attachment'。
  */
 export function safeAttachmentName(name: string): string {
-  const trimmed = name.trim();
-  if (trimmed === '') return 'attachment';
-  const base = trimmed.split(/[\\/]/).pop() ?? '';
-  if (base === '' || base === '.' || base === '..') return 'attachment';
-  return base;
+  return fileNameOnly(name) || 'attachment';
+}
+
+/**
+ * 附件字节归一（save-attachment 入参）：接受 Uint8Array / ArrayBufferView / ArrayBuffer，
+ * 其他输入返回 null——拒绝非法输入（防 `new Uint8Array(undefined)` 静默写出空文件）。
+ */
+export function attachmentBytes(bytes: unknown): Uint8Array | null {
+  if (bytes instanceof Uint8Array) return bytes;
+  if (ArrayBuffer.isView(bytes)) {
+    return new Uint8Array(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength);
+  }
+  if (bytes instanceof ArrayBuffer) return new Uint8Array(bytes);
+  return null;
 }
 
 /** 附件另存结果（host 侧 showSaveDialog + writeFile） */
@@ -1427,8 +1446,9 @@ export interface SaveAttachmentOutcome {
 
 /**
  * 嵌套附件另存内核（纯函数，vscode 运行时注入）：
- * showSaveDialog（工作区首目录优先，回落文档所在目录）→ 取消返回 error='cancelled'
- * → workspace.fs.writeFile 落盘 → 成功返回落盘 fsPath；异常折叠为 error 消息。
+ * 字节归一校验（非法输入拒写 error='invalid-attachment-bytes'）→ showSaveDialog
+ * （工作区首目录优先，回落文档所在目录）→ 取消返回 error=CANCELLED_ERROR →
+ * workspace.fs.writeFile 落盘 → 成功返回落盘 fsPath；异常折叠为 error 消息。
  */
 export async function saveAttachmentFile(
   runtime: Pick<VscodeRuntime, 'window' | 'workspace' | 'Uri'>,
@@ -1436,14 +1456,15 @@ export async function saveAttachmentFile(
   name: string,
   bytes: Uint8Array
 ): Promise<SaveAttachmentOutcome> {
+  const payload = attachmentBytes(bytes);
+  if (!payload) return { ok: false, error: 'invalid-attachment-bytes' };
   try {
     const folder =
       runtime.workspace.workspaceFolders?.[0]?.uri ?? runtime.Uri.joinPath(documentUri, '..');
     const target = await runtime.window.showSaveDialog({
       defaultUri: runtime.Uri.joinPath(folder, safeAttachmentName(name))
     });
-    if (!target) return { ok: false, error: 'cancelled' };
-    const payload = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (!target) return { ok: false, error: CANCELLED_ERROR };
     await runtime.workspace.fs.writeFile(target, payload);
     return { ok: true, path: target.fsPath };
   } catch (e: unknown) {

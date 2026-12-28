@@ -104,6 +104,12 @@ export const OFFLINE_ASSET_DEFAULTS = Object.freeze({
   enginesDir: 'tools/offline-assets/out/engines'
 });
 
+/**
+ * offline foreign 合并树在 dist 内的相对落盘目录（规范布局，Task 13）：
+ * host `webviewPanel.ts` 的 FOREIGN_ASSETS_SUBDIR / buildAssetUris 缺省基座同源。
+ */
+export const OFFLINE_FOREIGN_DEST_REL = 'webview/assets/foreign';
+
 /** helix 许可文本（两版都随包） */
 export const HELIX_LICENSE_FILES = Object.freeze([
   {
@@ -437,7 +443,7 @@ function planOfflineForeign({ repoRoot, env }) {
   );
   const assets = planDirectoryFiles(
     sourceDir,
-    'webview/assets/foreign',
+    OFFLINE_FOREIGN_DEST_REL,
     'offline foreign 资产目录',
     FIX_COMMANDS.offlineForeign
   );

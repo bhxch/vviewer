@@ -148,6 +148,7 @@ export declare const OFFLINE_ASSET_DEFAULTS: Readonly<{
   foreignDir: string;
   enginesDir: string;
 }>;
+export declare const OFFLINE_FOREIGN_DEST_REL: string;
 export declare const HELIX_LICENSE_FILES: ReadonlyArray<{
   srcRel: string;
   destRel: string;
