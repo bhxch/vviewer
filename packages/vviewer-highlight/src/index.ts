@@ -5,6 +5,7 @@ export {
   type ExpandedQuery,
   type QueryAssets,
   type QueryFile,
+  type QueryResolveContext,
 } from './queries';
 export { detectLanguage, detectableLanguageNames } from './langdetect';
 export {

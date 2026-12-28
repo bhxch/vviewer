@@ -225,7 +225,7 @@ function runtimeWasmDetail(): string | undefined {
 }
 
 /** 从条目 base 推导 sibling queries/ 基址（grammars/ 前缀替换；缓存 <<root>/<lang>/ 推导 <root>/queries/） */
-function deriveQueriesBaseFromEntryBase(entryBase: string): string | null {
+export function deriveQueriesBaseFromEntryBase(entryBase: string): string | null {
   const trimmed = entryBase.trim().replace(/\/+$/, '');
   if (trimmed === '') return null;
   if (/\/grammars$/i.test(trimmed)) {
@@ -241,7 +241,7 @@ function deriveQueriesBaseFromEntryBase(entryBase: string): string | null {
  * 不得把 map 的某个值当全局 fallback——父查询目录解析由调用方按根语言上下文传入 `lang`
  * （根请求语言），确保混层（远程缓存 + GPL 本地目录）时父目录绑定到根语言所在 base。
  */
-function resolveQueriesBaseFromMap(
+export function resolveQueriesBaseFromMap(
   lang: string,
   entry: { file: string; base?: string },
   map: Record<string, string>,

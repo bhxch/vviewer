@@ -1,5 +1,10 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { expandQuery, expandQueryAsync, type QueryAssets } from '../src/queries';
+import {
+  deriveQueriesBaseFromEntryBase,
+  resolveQueriesBaseFromMap
+} from '../src/core-parse';
+import type { QueryResolveContext } from '../src';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -117,5 +122,62 @@ describe('expandQueryAsync（fetch 版查询来源）', () => {
     expect(out?.highlights).toBe('CHILD');
     expect(warn).toHaveBeenCalledTimes(1);
     expect(await expandQueryAsync(asyncSource(assets), 'nope')).toBeNull();
+  });
+});
+
+describe('queriesBases 解析（core-parse 纯函数单测）', () => {
+  it('deriveQueriesBaseFromEntryBase：grammars 尾缀替换、缓存目录推导 sibling queries、空串 null', () => {
+    expect(deriveQueriesBaseFromEntryBase('https://cdn/grammars')).toBe('https://cdn/queries/');
+    expect(deriveQueriesBaseFromEntryBase('https://cdn/grammars/')).toBe('https://cdn/queries/');
+    expect(deriveQueriesBaseFromEntryBase('https://cdn/grammars-cache/v1/lang/')).toBe(
+      'https://cdn/grammars-cache/v1/queries/'
+    );
+    expect(deriveQueriesBaseFromEntryBase('')).toBeNull();
+    expect(deriveQueriesBaseFromEntryBase('relative')).toBeNull();
+  });
+
+  it('resolveQueriesBaseFromMap：map 命中（大小写归一）> entry.base 推导 > fallback', () => {
+    const map = { typescript: 'https://remote/queries/' };
+    expect(
+      resolveQueriesBaseFromMap(
+        'TypeScript',
+        { file: 'typescript.wasm', base: 'https://gpl/grammars/' },
+        map,
+        'https://local/queries/'
+      )
+    ).toBe('https://remote/queries/');
+    expect(
+      resolveQueriesBaseFromMap(
+        'lua',
+        { file: 'lua.wasm', base: 'https://gpl/grammars/' },
+        map,
+        'https://local/queries/'
+      )
+    ).toBe('https://gpl/queries/');
+    expect(
+      resolveQueriesBaseFromMap('lua', { file: 'lua.wasm' }, map, 'https://local/queries/')
+    ).toBe('https://local/queries/');
+    expect(resolveQueriesBaseFromMap('lua', { file: 'lua.wasm' }, map, '')).toBe('');
+  });
+});
+
+describe('expandQueryAsync 上下文传递（queriesBases 根语言绑定）', () => {
+  it('根请求与父查询请求都携带 rootLang；父请求附带 requester', async () => {
+    const seen: Array<{ lang: string; context?: QueryResolveContext }> = [];
+    const assets: QueryAssets = new Map([
+      ['parent', { highlights: 'P' }],
+      ['child', { highlights: '; inherits: parent\nC' }]
+    ]);
+    const source = async (lang: string, context?: QueryResolveContext) => {
+      seen.push({ lang, ...(context !== undefined ? { context } : {}) });
+      return assets.get(lang) ?? null;
+    };
+    const out = await expandQueryAsync(source, 'child');
+    expect(out?.highlights).toBe('P\nC');
+    expect(seen.find((s) => s.lang === 'child')?.context).toEqual({ rootLang: 'child' });
+    expect(seen.find((s) => s.lang === 'parent')?.context).toEqual({
+      rootLang: 'child',
+      requester: 'child'
+    });
   });
 });
