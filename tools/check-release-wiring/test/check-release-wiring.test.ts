@@ -387,7 +387,7 @@ jobs:
           path: rust-licenses
       - run: node tools/release-assets/merge-rust-licenses.mjs --rust-dir rust-licenses --target-licenses apps/web/build/licenses
       - run: node tools/release-assets/check-release-gates.mjs --license-dir apps/web/build/licenses
-      - run: VV_DESKTOP_VARIANT=\${{ matrix.variant }} node apps/desktop/scripts/package-variant.mjs stage --grammar-lib grammar-lib/lib
+      - run: VV_DESKTOP_VARIANT=\${{ matrix.variant }} node apps/desktop/scripts/package-variant.mjs stage --grammar-lib grammar-lib/lib --config-out "\${RUNNER_TEMP:-$(pwd -W 2>/dev/null || pwd)}/desktop-tauri-config.json"
       - run: VV_DESKTOP_VARIANT=\${{ matrix.variant }} node apps/desktop/scripts/package-variant.mjs collect
       - run: node tools/release-assets/check-release-gates.mjs --desktop-dir dist
       - uses: actions/upload-artifact@v7
@@ -608,6 +608,13 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
     );
     expectProblem(RELEASE_FIXTURE.replace(/-p vviewer-grammar-lib/g, '-p other'), /vviewer-grammar-lib/);
     expectProblem(RELEASE_FIXTURE.replace(/wd_classic|ld_classic/g, 'other'), /ld_classic|rustflags/);
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        /--config-out "\$\{RUNNER_TEMP:-\$\(pwd -W 2>\/dev\/null \|\| pwd\)\}\/desktop-tauri-config\.json"/,
+        '--config-out "$PWD/desktop-tauri-config.json"'
+      ),
+      /RUNNER_TEMP|PWD/
+    );
     expectProblem(
       RELEASE_FIXTURE.replace(/VV_DESKTOP_VARIANT=/g, 'OTHER='),
       /VV_DESKTOP_VARIANT|package-variant/

@@ -494,6 +494,17 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
     if (!desktopJob.includes('check-release-gates.mjs --desktop-dir dist')) {
       problems.push('release.yml desktop job 缺 desktop 安装包体积硬门（check-release-gates.mjs --desktop-dir）');
     }
+    if (!desktopJob.includes('ld_classic')) {
+      problems.push('release.yml desktop job 缺 macOS arm64 经典链接器 RUSTFLAGS（-ld_classic）');
+    }
+    if (!desktopJob.includes('RUNNER_TEMP/desktop-tauri-config.json') && !desktopJob.includes('${RUNNER_TEMP:-$(pwd -W')) {
+      problems.push(
+        'release.yml desktop job 的 Tauri 配置覆盖须落 $RUNNER_TEMP（避免 Windows Git Bash $PWD MSYS 路径并保持工作区干净）'
+      );
+    }
+    if (/desktop-tauri-config\.json/.test(desktopJob) && desktopJob.includes('"$PWD/desktop-tauri-config.json"')) {
+      problems.push('release.yml desktop job 不得用 $PWD/desktop-tauri-config.json（Windows Git Bash 为 MSYS 路径）');
+    }
   }
 
   // ...（publish-npm core split + GPL optional）

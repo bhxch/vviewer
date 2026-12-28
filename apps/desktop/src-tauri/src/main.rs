@@ -613,31 +613,38 @@ fn web_dist_resource_candidates() -> [&'static str; 2] {
     ["web-dist", "_up_/_up_/web/build"]
 }
 
+/// 从按优先级排序的候选目录中取第一个存在目录（纯函数，供单测覆盖候选序/回落语义）。
+fn select_existing_dir(candidates: &[PathBuf]) -> Option<PathBuf> {
+    candidates.iter().find(|p| p.is_dir()).cloned()
+}
+
 /// 前端构建产物路径解析（兼容 dev/release 两形态，候选序即优先级）。
 fn resolve_web_dist(app: &AppHandle) -> Result<PathBuf, String> {
-    // 1) 显式覆盖：VV_WEB_DIST（本地手动形态）
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    // 1) 显式覆盖：VV_WEB_DIST（本地手动形态；非目录时继续回落后续候选）
     if let Some(p) = std::env::var_os("VV_WEB_DIST") {
-        let p = PathBuf::from(p);
-        if p.is_dir() {
-            return Ok(p);
-        }
+        candidates.push(PathBuf::from(p));
     }
     // 2) release：见 [`web_dist_resource_candidates`]
     for rel in web_dist_resource_candidates() {
         if let Ok(p) = app.path().resolve(rel, BaseDirectory::Resource) {
-            if p.is_dir() {
-                return Ok(p);
-            }
+            candidates.push(p);
         }
     }
     // 3) dev / 源码树直跑：编译期锚定仓库内 apps/web/build
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/build");
-    if dev.is_dir() {
-        return Ok(dev);
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/build"));
+    if let Some(found) = select_existing_dir(&candidates) {
+        return Ok(found);
     }
-    Err("前端构建产物 apps/web/build 不存在（先 `pnpm --filter web build`；\
-         或以 VV_WEB_DIST 环境变量指定）"
-        .into())
+    Err(format!(
+        "前端构建产物 apps/web/build 不存在（先 `pnpm --filter web build`；\
+         或以 VV_WEB_DIST 环境变量指定）；已尝试：{}",
+        candidates
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join("；")
+    ))
 }
 
 /// 浏览根：家目录（HOME / USERPROFILE）。
@@ -657,6 +664,7 @@ mod tests {
     use super::collect_stderr;
     use super::dialog_plugin;
     use super::kill_server;
+    use super::select_existing_dir;
     use super::web_dist_resource_candidates;
     use super::orchestrate_sticky;
     use super::reap_after_restart_window;
@@ -676,13 +684,54 @@ mod tests {
         assert_eq!(web_dist_resource_candidates(), ["web-dist", "_up_/_up_/web/build"]);
     }
 
+    /// 候选序选择语义：首存在目录胜出；缺项跳过回落；全缺返回 None。
+    #[test]
+    fn select_existing_dir_picks_first_existing_candidate_in_order() {
+        let root = std::env::temp_dir().join(format!(
+            "vviewer-desktop-webdist-test-{}",
+            std::process::id()
+        ));
+        let missing = root.join("missing");
+        let legacy = root.join("legacy");
+        let web_dist = root.join("web-dist");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&legacy).expect("创建 legacy fixture 目录");
+        assert_eq!(
+            select_existing_dir(&[missing.clone(), legacy.clone(), web_dist.clone()]),
+            Some(legacy.clone()),
+            "缺项跳过，首个存在目录胜出（legacy 回落）"
+        );
+        std::fs::create_dir_all(&web_dist).expect("创建 web-dist fixture 目录");
+        assert_eq!(
+            select_existing_dir(&[missing.clone(), web_dist.clone(), legacy.clone()]),
+            Some(web_dist.clone()),
+            "offline Windows 显式 web-dist/ 优先于 legacy"
+        );
+        assert_eq!(
+            select_existing_dir(&[missing.clone(), root.join("nope")]),
+            None,
+            "全缺返回 None（交由调用方报错）"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// sidecar 启动参数保持现状（spec §5.3/§5.4）：offline 由同目录库自动启用高亮，
     /// 不新增 `--grammar-lib` / `--compute` 参数（online 无库时 server 自行降级）。
+    /// 同时锁 spawn 参数序：serve → --port → --emit-ready-line → --web-dist → --root。
     #[test]
     fn sidecar_args_unchanged_keep_no_grammar_lib_or_compute_flags() {
         const SRC: &str = include_str!("main.rs");
-        assert!(SRC.contains(concat!(".arg(\"--web-", "dist\")")));
-        assert!(SRC.contains(concat!(".arg(\"--ro", "ot\")")));
+        let serve = SRC.find(concat!(".arg(\"ser", "ve\")")).expect("缺 serve 子命令");
+        let port = SRC.find(concat!(".arg(\"--po", "rt\")")).expect("缺 --port");
+        let ready = SRC
+            .find(concat!(".arg(\"--emit-ready", "-line\")"))
+            .expect("缺 --emit-ready-line（显式粘性端口下就绪行必需）");
+        let web_dist = SRC.find(concat!(".arg(\"--web-", "dist\")")).expect("缺 --web-dist");
+        let root = SRC.find(concat!(".arg(\"--ro", "ot\")")).expect("缺 --root");
+        assert!(
+            serve < port && port < ready && ready < web_dist && web_dist < root,
+            "spawn 参数序须为 serve → --port → --emit-ready-line → --web-dist → --root"
+        );
         assert!(!SRC.contains(concat!("\"--grammar-", "lib\"")));
         assert!(!SRC.contains(concat!("\"--com", "pute\"")));
     }

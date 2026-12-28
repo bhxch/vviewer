@@ -20,6 +20,7 @@ import {
   collectInstallers,
   expectedInstallerNames,
   offlineInstallerName,
+  parseCli,
   parseVariant,
   planVariant,
   platformFromTriple,
@@ -149,6 +150,24 @@ describe('variant / platform primitives', () => {
         targetTriple: 'aarch64-apple-darwin'
       })
     ).toEqual(['VViewer_1.2.3_offline_aarch64.dmg']);
+    // Linux arm64：deb 用 Debian 架构 token arm64；AppImage 用 aarch64 token
+    expect(
+      expectedInstallerNames({
+        variant: 'online',
+        version: '1.2.3',
+        targetTriple: 'aarch64-unknown-linux-gnu'
+      })
+    ).toEqual(['VViewer_1.2.3_arm64.deb', 'VViewer_1.2.3_aarch64.AppImage']);
+    expect(
+      expectedInstallerNames({
+        variant: 'offline',
+        version: '1.2.3',
+        targetTriple: 'aarch64-unknown-linux-gnu'
+      })
+    ).toEqual([
+      'VViewer_1.2.3_offline_arm64.deb',
+      'VViewer_1.2.3_offline_aarch64.AppImage'
+    ]);
     expect(
       expectedInstallerNames({
         variant: 'offline',
@@ -355,6 +374,20 @@ describe('planVariant (dry-run target resource manifest)', () => {
     const bytefield = makeFixture('offline');
     writeFileSync(path.join(bytefield.webBuild, 'engines', 'bytefield-svg.mjs'), 'x');
     expect(() => validateWebDist('offline', bytefield.webBuild)).toThrow(/bytefield/);
+
+    // 与 gate 同口径 /bytefield/i：大小写变体与子目录也拒绝
+    const bytefieldCase = makeFixture('offline');
+    mkdirSync(path.join(bytefieldCase.webBuild, 'engines', 'nested'), { recursive: true });
+    writeFileSync(path.join(bytefieldCase.webBuild, 'engines', 'nested', 'ByteField-lib.mjs'), 'x');
+    expect(() => validateWebDist('offline', bytefieldCase.webBuild)).toThrow(/bytefield/i);
+
+    // 缺 licenses / 空 licenses 目录 fail-fast
+    const missingLicenses = makeFixture('online');
+    rmSync(path.join(missingLicenses.webBuild, 'licenses'), { recursive: true, force: true });
+    expect(() => validateWebDist('online', missingLicenses.webBuild)).toThrow(/licenses/);
+    const emptyLicenses = makeFixture('online');
+    rmSync(path.join(emptyLicenses.webBuild, 'licenses', 'LICENSES.txt'));
+    expect(() => validateWebDist('online', emptyLicenses.webBuild)).toThrow(/为空|licenses/);
   });
 
   it('keeps canonical grammar lib names aligned with the server loader candidate table', () => {
@@ -414,7 +447,11 @@ describe('stageVariant / collectInstallers (CLI + fixture files)', () => {
       'libvviewer-grammars.so'
     );
     expect(existsSync(stagedLib)).toBe(true);
-    expect(path.dirname(sidecarTarget)).not.toBe(path.dirname(stagedLib));
+    expect(path.basename(stagedLib)).toBe(GRAMMAR_LIB_NAMES.linux);
+    expect(readFileSync(stagedLib, 'utf8')).toBe('grammar-lib-fixture');
+    const publishedPlan = JSON.parse(readFileSync(planPath, 'utf8'));
+    expect(publishedPlan.grammarLib.stagedPath).toBe(stagedLib);
+    expect(publishedPlan.sidecar.target).toBe(sidecarTarget);
     const config = JSON.parse(readFileSync(configPath, 'utf8'));
     expect(config.version).toBe('1.2.3');
     expect(config.bundle.linux.deb.files['/usr/bin/libvviewer-grammars.so']).toBe(stagedLib);
@@ -548,6 +585,53 @@ describe('stageVariant / collectInstallers (CLI + fixture files)', () => {
       ].sort()
     );
     expect(onlineNames.every((name: string) => !name.includes('_offline_'))).toBe(true);
+  });
+
+  it('collect 错误分支：前缀不符 / 重名冲突 / online 混入 offline 标记 / 空 bundle 均 fail-fast', () => {
+    const fx = makeFixture('online');
+    const makeBundle = (name: string, rels: string[]) => {
+      const dir = path.join(fx.root, name);
+      mkdirSync(dir, { recursive: true });
+      for (const rel of rels) {
+        const dst = path.join(dir, rel);
+        mkdirSync(path.dirname(dst), { recursive: true });
+        writeFileSync(dst, `x:${rel}`);
+      }
+      return dir;
+    };
+    const prefixBudget = makeBundle('bundle-prefix', ['deb/Wrong_1.2.3_amd64.deb']);
+    expect(() =>
+      collectInstallers({ variant: 'offline', version: '1.2.3', bundleDir: prefixBudget, distDir: path.join(fx.root, 'd1') })
+    ).toThrow(/VViewer_1\.2\.3_/);
+
+    const dupBudget = makeBundle('bundle-dup', [
+      'a/VViewer_1.2.3_amd64.deb',
+      'b/VViewer_1.2.3_amd64.deb'
+    ]);
+    expect(() =>
+      collectInstallers({ variant: 'online', version: '1.2.3', bundleDir: dupBudget, distDir: path.join(fx.root, 'd2') })
+    ).toThrow(/文件名冲突/);
+
+    const onlineWithOfflineMarker = makeBundle('bundle-marker', [
+      'deb/VViewer_1.2.3_offline_amd64.deb'
+    ]);
+    expect(() =>
+      collectInstallers({ variant: 'online', version: '1.2.3', bundleDir: onlineWithOfflineMarker, distDir: path.join(fx.root, 'd3') })
+    ).toThrow(/_offline_/);
+
+    const emptyBundle = makeBundle('bundle-empty', []);
+    expect(() =>
+      collectInstallers({ variant: 'offline', version: '1.2.3', bundleDir: emptyBundle, distDir: path.join(fx.root, 'd4') })
+    ).toThrow(/未找到安装包/);
+  });
+
+  it('CLI 解析：--flag 缺值不可吞下一项 flag；--plan 与子命令冲突即报错', () => {
+    expect(() => parseCli(['plan', '--sidecar', '--web-dist', 'apps/web/build'])).toThrow(/缺少取值/);
+    expect(() => parseCli(['--plan', 'stage'])).toThrow(/子命令冲突/);
+    expect(() => parseCli(['stage', '--plan'])).toThrow(/子命令冲突/);
+    expect(() => parseCli(['plan', 'stage'])).toThrow(/子命令冲突/);
+    expect(parseCli(['plan', '--sidecar=--odd']).options.sidecar).toBe('--odd');
+    expect(parseCli(['--plan', '--version', '1.2.3']).command).toBe('plan');
   });
 
   it('resolve-path fixture: sidecar + canonical lib sit in the same exe dir for all platforms', () => {

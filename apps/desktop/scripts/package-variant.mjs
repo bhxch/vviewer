@@ -111,11 +111,17 @@ export function sidecarInstalledName(triple) {
   return `vviewer-server${platform === 'windows' ? '.exe' : ''}`;
 }
 
-function archTokenFromTriple(triple, platform) {
+/**
+ * 安装包命名架构 token（按格式分开：Tauri Linux 产物 deb 用 Debian 架构名
+ * （x86_64→amd64 / aarch64→arm64），AppImage 用 linuxdeploy/AppImage 架构 token
+ * （x86_64→amd64 / aarch64→aarch64）；macOS dmg 用 Apple 命名（arm64→aarch64 /
+ * x64）；Windows NSIS 用 x64/arm64）。
+ */
+function archTokenFromTriple(triple, platform, format = '') {
   const arch = triple.split('-')[0];
   if (platform === 'linux') {
     if (arch === 'x86_64') return 'amd64';
-    if (arch === 'aarch64') return 'arm64';
+    if (arch === 'aarch64') return format === 'deb' ? 'arm64' : 'aarch64';
   } else if (platform === 'macos') {
     if (arch === 'x86_64') return 'x64';
     if (arch === 'aarch64') return 'aarch64';
@@ -142,13 +148,16 @@ export function expectedInstallerNames({ variant, version, targetTriple }) {
   const v = parseVariant(variant);
   const ver = requireNonEmpty(version, '--version');
   const platform = platformFromTriple(targetTriple);
-  const arch = archTokenFromTriple(targetTriple, platform);
   let names;
   if (platform === 'linux') {
-    names = [`VViewer_${ver}_${arch}.deb`, `VViewer_${ver}_${arch}.AppImage`];
+    const debArch = archTokenFromTriple(targetTriple, platform, 'deb');
+    const appimageArch = archTokenFromTriple(targetTriple, platform, 'appimage');
+    names = [`VViewer_${ver}_${debArch}.deb`, `VViewer_${ver}_${appimageArch}.AppImage`];
   } else if (platform === 'macos') {
+    const arch = archTokenFromTriple(targetTriple, platform, 'dmg');
     names = [`VViewer_${ver}_${arch}.dmg`];
   } else {
+    const arch = archTokenFromTriple(targetTriple, platform, 'exe');
     names = [`VViewer_${ver}_${arch}-setup.exe`];
   }
   return v === 'offline' ? names.map((n) => offlineInstallerName(n, ver)) : names;
@@ -174,6 +183,19 @@ function assertDirNonEmpty(dirPath, label) {
   }
 }
 
+/** 递归列出目录内文件相对路径（/ 分隔；缺失返回 []） */
+function listFilesRelative(dir, relBase = '') {
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) return [];
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = relBase === '' ? entry.name : `${relBase}/${entry.name}`;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listFilesRelative(full, rel));
+    else if (entry.isFile()) out.push(rel);
+  }
+  return out.sort();
+}
+
 export function validateWebDist(variant, dir) {
   const v = parseVariant(variant);
   const webDir = path.resolve(requireNonEmpty(dir, '--web-dist'));
@@ -189,13 +211,15 @@ export function validateWebDist(variant, dir) {
     for (const sub of WEB_DIST_REQUIRED_OFFLINE) {
       assertDirNonEmpty(path.join(webDir, sub), `offline web dist ${sub}`);
     }
-    if (existsSync(path.join(webDir, 'engines', 'bytefield-svg.mjs'))) {
+    // 与 web-release-gate 同口径：engines/ 下任意相对路径命中 /bytefield/i 即拒
+    // （不限于 bytefield-svg.mjs 精确文件名/顶层）
+    const bytefieldHits = listFilesRelative(path.join(webDir, 'engines')).filter((rel) =>
+      /bytefield/i.test(rel)
+    );
+    if (bytefieldHits.length > 0) {
       throw new Error(
-        `offline web dist 不得包含 bytefield-svg（EPL-2.0 排除）：${path.join(
-          webDir,
-          'engines',
-          'bytefield-svg.mjs'
-        )}`
+        `offline web dist 不得包含 bytefield-svg（EPL-2.0 排除，/bytefield/i）：` +
+          `${bytefieldHits.map((rel) => path.join(webDir, 'engines', rel)).join(', ')}`
       );
     }
   } else {
@@ -524,17 +548,21 @@ function usage() {
   ].join('\n');
 }
 
-function parseCli(argv) {
+export function parseCli(argv) {
   let command = null;
+  let help = false;
   const options = {};
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--plan') {
-      command = 'plan';
+    if (arg === '--help' || arg === '-h') {
+      help = true;
       continue;
     }
-    if (arg === '--help' || arg === '-h') {
-      command = 'help';
+    if (arg === '--plan') {
+      if (command !== null) {
+        throw new Error(`子命令冲突：--plan 与 ${command}（只能指定一个）\n${usage()}`);
+      }
+      command = 'plan';
       continue;
     }
     if (arg.startsWith('--')) {
@@ -545,7 +573,15 @@ function parseCli(argv) {
         value = key.slice(eq + 1);
         key = key.slice(0, eq);
       } else {
-        value = argv[i + 1];
+        const next = argv[i + 1];
+        // 下一项形似新参数（--foo）视为缺值，避免把 --web-dist 吃掉当 --sidecar 的值；
+        // 确需以 -- 开头的值用 --flag=<value> 形态。
+        if (next === undefined || next.startsWith('--')) {
+          throw new Error(
+            `参数 --${key} 缺少取值（下一项 ${next === undefined ? '<EOF>' : next}；如确为以 -- 开头的值请用 --${key}=<value>）`
+          );
+        }
+        value = next;
         i += 1;
       }
       const option = FLAG_TO_OPTION[key];
@@ -558,8 +594,9 @@ function parseCli(argv) {
       command = arg;
       continue;
     }
-    throw new Error(`多余的位置参数：${arg}\n${usage()}`);
+    throw new Error(`子命令冲突/多余的位置参数：${arg}（已指定 ${command}）\n${usage()}`);
   }
+  if (help) return { command: 'help', options };
   return { command, options };
 }
 

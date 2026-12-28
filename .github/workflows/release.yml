@@ -417,6 +417,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # 先清空目标目录：Expand-Archive -Force/unzip 覆盖同名文件但不删旧变体残留
+          # （如上次 offline 留下 grammars/queries 而本次解 online → validateWebDist 误杀）
+          rm -rf apps/web/build
           mkdir -p apps/web/build
           if [ "${{ matrix.variant }}" = "online" ]; then
             ZIP="vviewer-web-dist.zip"
@@ -460,7 +463,10 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then
             SIDECAR="$SIDECAR.exe"
           fi
-          ARGS=(--target-triple "${{ matrix.triple }}" --sidecar "$SIDECAR" --web-dist apps/web/build --version "$VERSION" --config-out "$PWD/desktop-tauri-config.json")
+          # 配置覆盖写到 RUNNER_TEMP（避免 Windows Git Bash 的 $PWD 为 MSYS /d/... 路径，
+          # 也不污染工作区；本地无 RUNNER_TEMP 时回退 Windows 原生 pwd -W）
+          CONFIG_OUT="${RUNNER_TEMP:-$(pwd -W 2>/dev/null || pwd)}/desktop-tauri-config.json"
+          ARGS=(--target-triple "${{ matrix.triple }}" --sidecar "$SIDECAR" --web-dist apps/web/build --version "$VERSION" --config-out "$CONFIG_OUT")
           if [ "${{ matrix.variant }}" = "offline" ]; then
             ARGS+=(--grammar-lib "grammar-lib/${{ matrix.grammarLib }}")
           fi
@@ -469,7 +475,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          CONFIG_PATH="$(pwd -W 2>/dev/null || pwd)/desktop-tauri-config.json"
+          CONFIG_PATH="${RUNNER_TEMP:-$(pwd -W 2>/dev/null || pwd)}/desktop-tauri-config.json"
           pnpm --filter desktop exec tauri build --target "${{ matrix.triple }}" --config "$CONFIG_PATH"
       - name: 归集安装包（online 原名 / offline `_offline_` 命名）
         shell: bash

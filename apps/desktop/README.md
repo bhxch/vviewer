@@ -130,6 +130,10 @@ cargo build --release --manifest-path server/Cargo.toml --target "$TRIPLE"
 SIDECAR="server/target/$TRIPLE/release/vviewer"
 [ "$RUNNER_OS" = "Windows" ] && SIDECAR="$SIDECAR.exe"
 
+# 1b) macOS arm64：sidecar 与 grammar-lib 均需经典链接器 RUSTFLAGS（ld 对 cc scanner
+#     目标对齐检查）
+#   export RUSTFLAGS='-C link-arg=-Wl,-ld_classic'
+
 # 2) offline 额外构建 core grammar 动态库（cdylib）
 #    Linux:  server/target/$TRIPLE/release/libvviewer_grammars.so
 #    macOS:  server/target/$TRIPLE/release/libvviewer_grammars.dylib
@@ -137,20 +141,28 @@ SIDECAR="server/target/$TRIPLE/release/vviewer"
 #    （需先生成 server/grammars-core-manifest.json 且有 grammar 源树，见 Task 5）
 cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib --target "$TRIPLE"
 
+# 0b) 解包 web dist 到 apps/web/build 前先清空旧目录（unzip/Expand-Archive -Force
+#     不删除旧变体残留文件；Windows PowerShell Expand-Archive -Force 同样只覆盖同名项）
+rm -rf apps/web/build && mkdir -p apps/web/build
+#    unzip -q vviewer-web-dist*.zip -d apps/web/build（或 Windows Expand-Archive -Force）
+
 # 3) stage：落位 sidecar(+库) 并写 Tauri 配置覆盖（含 version 烙印）
+#    临时配置写 RUNNER_TEMP（CI）或 Windows 原生路径（本地 Git Bash 的 $PWD 为
+#    /d/... MSYS 路径，直接传给 native node/tauri 会错位；$(pwd -W) 给 Windows 路径）
+CONFIG_OUT="${RUNNER_TEMP:-$(pwd -W 2>/dev/null || pwd)}/desktop-tauri-config.json"
 VV_DESKTOP_VARIANT=online node apps/desktop/scripts/package-variant.mjs stage \
   --target-triple "$TRIPLE" \
   --sidecar "$SIDECAR" \
   --web-dist apps/web/build \
   --version "$VERSION" \
-  --config-out "$PWD/desktop-tauri-config.json"
+  --config-out "$CONFIG_OUT"
 # offline：同一命令改用 VV_DESKTOP_VARIANT=offline 并追加：
 #   --grammar-lib "server/target/$TRIPLE/release/<platform-cdylib-name>"
 
 # 4) Tauri 打包（deb+AppImage / dmg / NSIS 按宿主；配置覆盖已含 version）
 pnpm --filter desktop exec tauri build \
   --target "$TRIPLE" \
-  --config "$PWD/desktop-tauri-config.json"
+  --config "$CONFIG_OUT"
 
 # 5) 归集安装包（offline 文件名自动插入 _offline；online 保持原名）
 VV_DESKTOP_VARIANT=online node apps/desktop/scripts/package-variant.mjs collect \
