@@ -182,7 +182,7 @@ export interface Assembled {
   seams: InjectedSeams;
   /** 嵌套附件分派（foreign 桥接/装配共用；可测） */
   nestedDispatch: NestedDispatch;
-  /** 销毁 archive 条目预览并释放其（及外层已接管）归档 store；保留事件监听（重渲前用） */
+  /** 销毁 archive 条目预览与嵌套附件实例并释放已接管归档 store；保留事件监听（重渲前用） */
   resetArchiveEntry(): void;
   /** 移除 archive 事件监听并释放全部嵌套资源（装配重装/卸载用；幂等） */
   dispose(): void;
@@ -220,19 +220,20 @@ export function diagramOptionsOf(deps: AssembleDeps): DiagramRenderOptions {
   };
 }
 
-/** 最近一次装配的 id：旧装配残留监听器（未 dispose）不再处理新事件（防测试/热更串扰）。 */
-let latestAssemblyId = 0;
-
 /** 由文件名取小写扩展名（嵌套附件分派用）。 */
 function extOf(name: string): string {
   const i = name.lastIndexOf('.');
   return i < 0 ? '' : name.slice(i + 1).toLowerCase();
 }
 
-/** 装配 webview 渲染层（注册表 + 注入缝 + dispatcher） */
+/**
+ * 装配 webview 渲染层（注册表 + 注入缝 + dispatcher）。
+ *
+ * 每个实例独立注册 archive 事件监听、dispose 时摘除（不设模块级 latest id——避免多实例
+ * 场景下旧实例被静默禁用；main.ts 重装前显式 dispose 旧装配）。
+ */
 export function assembleViewer(deps: AssembleDeps): Assembled {
-  const assemblyId = ++latestAssemblyId;
-  let dispatcherRef: Dispatcher | null = null;
+  let disposed = false;
   // 嵌套附件另存：注入 host 通道；失败不向上抛（不打断 foreign 渲染）
   const saveAttachment = async (name: string, data: Uint8Array): Promise<void> => {
     if (!deps.saveAttachment) return;
@@ -556,7 +557,14 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   }));
 
   const dispatcher = createDispatcher(registry);
-  dispatcherRef = dispatcher;
+
+  // 嵌套附件渲染实例登记（key=nested target）：同 target 重渲染先销毁旧实例，重渲前
+  // reset / dispose 统一销毁（此前 dispatch 返回值被丢弃 → 实例与 worker 永不释放）。
+  const nestedInstances = new Map<HTMLElement, RenderedInstance>();
+  const releaseNestedInstances = (): void => {
+    for (const instance of nestedInstances.values()) instance.destroy();
+    nestedInstances.clear();
+  };
 
   // 嵌套附件分派（foreign 20 组）：有渲染器 → dispatcher 渲染到 nested target；无渲染器 /
   // 超深度 → host save-attachment（替代浏览器 a[download]）。深度登记与 web viewer.ts 同源。
@@ -566,7 +574,7 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
       return;
     }
     const ext = extOf(name);
-    if (!dispatcherRef || !registry.byExtension(ext)) {
+    if (!registry.byExtension(ext)) {
       await saveAttachment(name, data);
       return;
     }
@@ -578,17 +586,27 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
       store: NESTED_ATTACHMENT_STORE
     };
     markForeignNestedDepth(target, depth);
-    await dispatcherRef.dispatch(source, data as Uint8Array<ArrayBuffer>, target, { signal });
+    const result = await dispatcher.dispatch(source, data as Uint8Array<ArrayBuffer>, target, {
+      signal
+    });
+    if (disposed || signal.aborted) {
+      result.instance.destroy();
+      return;
+    }
+    const previous = nestedInstances.get(target);
+    if (previous && previous !== result.instance) previous.destroy();
+    nestedInstances.set(target, result.instance);
   };
 
   // archive 条目点击监听（Task 10 接 Task 9 裁决）：claim 事件 → 用包内 store 嵌套分派
-  // 渲染到预览容器（保留外层树可见）；dispose 释放已接管 store（worker 不泄漏）。
+  // 渲染到预览容器（保留外层树可见）；单槽预览——在嵌套 archive 预览内再点条目时，
+  // 新预览替换当前预览元素并保留外层 main 树（reset/dispose 统一清理）。dispose 释放
+  // 已接管 store（worker 不泄漏）。
   const claimedArchiveStores = new Set<TreeStore>();
   let archivePreviewEl: HTMLElement | null = null;
   let archivePreviewInstance: RenderedInstance | null = null;
   let archiveAbort: AbortController | null = null;
   let archiveOpenSeq = 0;
-  let disposed = false;
 
   const resolveArchiveTarget = (): HTMLElement | null => {
     const spec = deps.archiveEntryTarget;
@@ -606,6 +624,7 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
     archivePreviewInstance = null;
     archivePreviewEl?.remove();
     archivePreviewEl = null;
+    releaseNestedInstances();
     for (const store of claimedArchiveStores) releaseArchiveStore(store);
     claimedArchiveStores.clear();
   };
@@ -626,6 +645,7 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
     const preview = document.createElement('div');
     preview.className = 'vv-archive-entry';
     preview.dataset['path'] = detail.path;
+    preview.title = detail.path || detail.name;
     targetHost.append(preview);
     archivePreviewEl = preview;
 
@@ -637,24 +657,28 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
       store: detail.store,
       ...(detail.size != null ? { size: detail.size } : {})
     };
-    const activeDispatcher = dispatcherRef;
-    if (!activeDispatcher) return;
     try {
-      const result = await activeDispatcher.dispatch(source, null, preview, {
+      const result = await dispatcher.dispatch(source, null, preview, {
         signal: controller.signal,
         read: async (range, signal) => {
           const bytes = await detail.store.read(detail.path, { range, signal });
           return bytes as Uint8Array<ArrayBuffer>;
         }
       });
+      // 迟到落定守卫：装配已 dispose / 新条目已取代（seq 变化）/ 请求被 abort 时销毁
+      // 实例并丢弃（不覆盖新预览、不挂孤儿 DOM）。
       if (disposed || seq !== archiveOpenSeq || controller.signal.aborted) {
         result.instance.destroy();
         return;
       }
       archivePreviewInstance = result.instance;
     } catch (err: unknown) {
+      // 迟到/已取消失败同样丢弃（不向新预览/已销毁装配挂错误卡）。
       if (disposed || seq !== archiveOpenSeq || controller.signal.aborted) return;
       const code = (err as { code?: unknown } | null)?.code;
+      // 有码错误经 errorMessageOf 求值目录译文；但 `dispatch.read-failed` 是结构身份码
+      // （不上键，message 构造时刻已承载底层错误译文）——直取 err.message 保留 detail，
+      // 否则 errorMessageOf 会以泛化串擦除底层原因（core errors.ts M21 域面裁决）。
       const message =
         typeof code === 'string' && code !== '' && code !== 'dispatch.read-failed'
           ? errorMessageOf(err)
@@ -666,11 +690,11 @@ export function assembleViewer(deps: AssembleDeps): Assembled {
   };
 
   const onArchiveOpen = (ev: Event): void => {
-    if (disposed || assemblyId !== latestAssemblyId) return;
+    if (disposed) return;
     const detail = (ev as CustomEvent<ArchiveOpenDetail>).detail;
     if (!detail || typeof detail.path !== 'string' || !detail.store) return;
     const targetHost = resolveArchiveTarget();
-    if (!targetHost || !dispatcherRef) return;
+    if (!targetHost) return;
     // 接管 store 所有权（archiveRenderer 事件取消契约）
     ev.preventDefault();
     claimedArchiveStores.add(detail.store);

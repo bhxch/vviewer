@@ -5,14 +5,18 @@
 // - 安装序与 owner：foreign 组居 diagramFile 之后、code 之前；Office/xlsx/pptx/csv 归 foreign
 //   默认所有，core 简化视图降为候选
 // - selector 同源（collectClaimedExtensions）
-// - 资产基座解析（AssetUris.foreignAssetsBase 覆盖 / null 回落缺省 CDN；per-package 派生）
-// - 嵌套附件分派：有渲染器走 dispatcher；无渲染器/超深度走 save-attachment
+// - 资产基座解析（AssetUris.foreignAssetsBase 覆盖 / null 绝不回落 CDN；per-package 派生）
+// - 20 组 / 122 扩展名 / 资产包映射与 web 源表交叉一致（不依赖测试内硬编码自证）
+// - 嵌套附件分派：有渲染器走 dispatcher；无渲染器/超深度走 save-attachment；实例登记销毁
 // - archive 条目点击监听：claim 事件、嵌套渲染预览、dispose 释放 store
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Detection, FileSource, TreeStore } from '@bhxch/vviewer-core';
 import { FOREIGN_NESTED_DEPTH_LIMIT } from '@bhxch/vviewer-render-foreign';
 import { ARCHIVE_OPEN_EVENT, type ArchiveOpenDetail } from '@bhxch/vviewer-render-archive';
 import {
+  FOREIGN_GROUP_ASSET_PACKAGE,
   createForeignFileRenderers,
   foreignAssetPackageForExtension,
   nestedDispatchName,
@@ -219,7 +223,110 @@ describe('foreign · 20 组 / 122 扩展名与 web 表逐字一致', () => {
       'assets-drawing'
     ]);
   });
+
+  it('web 源表交叉对照：FOREIGN_GROUPS / 资产包清单 / 组包映射逐项一致', () => {
+    const webGroups = parseWebForeignGroups();
+    expect(webGroups).toEqual(
+      EXPECTED.map((group) => ({ id: group.id, extensions: [...group.extensions] }))
+    );
+    expect(parseWebAssetPackages()).toEqual([...FOREIGN_ASSET_PACKAGES]);
+    const webMap = parseWebGroupAssetPackage();
+    expect(Object.keys(FOREIGN_GROUP_ASSET_PACKAGE).sort()).toEqual(Object.keys(webMap).sort());
+    for (const group of webGroups) {
+      for (const ext of [...group.extensions, 'ppt', 'pot', 'zzz']) {
+        expect(
+          FOREIGN_GROUP_ASSET_PACKAGE[group.id]?.(ext),
+          `组包映射 ${group.id}:${ext}`
+        ).toBe(webMap[group.id]?.(ext));
+      }
+      for (const ext of group.extensions) {
+        expect(foreignAssetPackageForExtension(ext), `扩展名包 ${ext}`).toBe(
+          webMap[group.id]?.(ext)
+        );
+      }
+    }
+  });
 });
+
+function readWebSource(rel: string): string {
+  for (const base of ['apps/web', '../../apps/web', '.']) {
+    try {
+      return readFileSync(resolve(process.cwd(), base, rel), 'utf8');
+    } catch {
+      /* 下一候选 */
+    }
+  }
+  throw new Error(`${rel} 不可达（web 源表对照锚须在 monorepo 内运行）`);
+}
+
+/** 从 web `foreignRenderers.ts` 解析 FOREIGN_GROUPS 的 id/extensions 表（源表对照，不硬编码自证）。 */
+function parseWebForeignGroups(): Array<{ id: string; extensions: string[] }> {
+  const src = readWebSource('src/lib/foreignRenderers.ts');
+  const start = src.indexOf('const FOREIGN_GROUPS: readonly ForeignGroupSpec[] = [');
+  expect(start, 'web FOREIGN_GROUPS 定义缺失').toBeGreaterThan(-1);
+  const end = src.indexOf('\n];', start);
+  expect(end).toBeGreaterThan(start);
+  const block = src.slice(start, end);
+  const groups: Array<{ id: string; extensions: string[] }> = [];
+  const idRe = /id:\s*'([^']+)'/g;
+  let match: RegExpExecArray | null;
+  while ((match = idRe.exec(block)) !== null) {
+    const extStart = block.indexOf('extensions: [', match.index);
+    if (extStart < 0) continue;
+    const extEnd = block.indexOf(']', extStart);
+    const extensions = [...block.slice(extStart, extEnd).matchAll(/'([a-z0-9-]+)'/g)].map(
+      (m) => m[1]!
+    );
+    groups.push({ id: match[1]!, extensions });
+  }
+  return groups;
+}
+
+/** 从 web `foreignAssets.ts` 解析 FOREIGN_ASSET_PACKAGES 清单。 */
+function parseWebAssetPackages(): string[] {
+  const src = readWebSource('src/lib/foreignAssets.ts');
+  const start = src.indexOf('export const FOREIGN_ASSET_PACKAGES = [');
+  expect(start, 'web FOREIGN_ASSET_PACKAGES 定义缺失').toBeGreaterThan(-1);
+  const end = src.indexOf('] as const;', start);
+  expect(end).toBeGreaterThan(start);
+  return [...src.slice(start, end).matchAll(/'([^']+)'/g)].map((m) => m[1]!);
+}
+
+/** 从 web `foreignRenderers.ts` 解析 FOREIGN_GROUP_ASSET_PACKAGE 映射并还原为函数。 */
+function parseWebGroupAssetPackage(): Record<string, (ext: string) => string | null> {
+  const src = readWebSource('src/lib/foreignRenderers.ts');
+  const start = src.indexOf('export const FOREIGN_GROUP_ASSET_PACKAGE');
+  expect(start, 'web FOREIGN_GROUP_ASSET_PACKAGE 定义缺失').toBeGreaterThan(-1);
+  const end = src.indexOf('\n};', start);
+  expect(end).toBeGreaterThan(start);
+  const block = src.slice(start, end);
+  const map: Record<string, (ext: string) => string | null> = {};
+  for (const line of block.split('\n')) {
+    const entry = line.match(/^\s*'([^']+)':\s*(.+?),?\s*$/);
+    if (!entry) continue;
+    const id = entry[1]!;
+    const body = entry[2]!.replace(/,$/, '').trim();
+    if (body === '() => null') {
+      map[id] = () => null;
+      continue;
+    }
+    const constant = body.match(/^\(\) => '([^']+)'$/);
+    if (constant) {
+      const pkg = constant[1]!;
+      map[id] = () => pkg;
+      continue;
+    }
+    const conditional = body.match(
+      /^\(ext\) => \(ext === 'ppt' \|\| ext === 'pot' \? '([^']+)' : '([^']+)'\)$/
+    );
+    if (conditional) {
+      const pptPkg = conditional[1]!;
+      const stdPkg = conditional[2]!;
+      map[id] = (ext) => (ext === 'ppt' || ext === 'pot' ? pptPkg : stdPkg);
+    }
+  }
+  return map;
+}
 
 describe('foreign · 注册表 owner 与 selector 同源', () => {
   it('122 扩展名逐项归属对应 foreign 组（含 Office/csv/wasm/midi）', () => {
@@ -511,6 +618,37 @@ describe('foreign · 嵌套附件分派（dispatcher / save-attachment）', () =
       assembled.dispose();
     }
   });
+
+  it('嵌套渲染实例登记：同 target 重渲销毁旧实例；reset/dispose 销毁全部', async () => {
+    const assembled = assembleViewer(makeDeps());
+    const destroy1 = vi.fn();
+    const destroy2 = vi.fn();
+    const destroy3 = vi.fn();
+    const dispatchSpy = vi
+      .spyOn(assembled.dispatcher, 'dispatch')
+      .mockResolvedValueOnce({ rendererId: 'markdown', instance: { destroy: destroy1 } } as never)
+      .mockResolvedValueOnce({ rendererId: 'markdown', instance: { destroy: destroy2 } } as never)
+      .mockResolvedValueOnce({ rendererId: 'markdown', instance: { destroy: destroy3 } } as never);
+    const target = document.createElement('div');
+    document.body.append(target);
+    const signal = new AbortController().signal;
+    try {
+      await assembled.nestedDispatch(new Uint8Array([1]), 'a.md', target, signal, 1);
+      expect(destroy1).not.toHaveBeenCalled();
+      await assembled.nestedDispatch(new Uint8Array([2]), 'b.md', target, signal, 1);
+      expect(destroy1).toHaveBeenCalledTimes(1);
+      expect(destroy2).not.toHaveBeenCalled();
+      assembled.resetArchiveEntry();
+      expect(destroy2).toHaveBeenCalledTimes(1);
+      await assembled.nestedDispatch(new Uint8Array([3]), 'c.md', target, signal, 1);
+      expect(destroy3).not.toHaveBeenCalled();
+      assembled.dispose();
+      expect(destroy3).toHaveBeenCalledTimes(1);
+    } finally {
+      dispatchSpy.mockRestore();
+      assembled.dispose();
+    }
+  });
 });
 
 describe('archive · 条目点击监听与 store 释放', () => {
@@ -552,6 +690,7 @@ describe('archive · 条目点击监听与 store 释放', () => {
         const preview = host.querySelector('.vv-archive-entry');
         if (!preview) throw new Error('archive entry preview missing');
         expect(preview.textContent).toContain('entry content');
+        expect((preview as HTMLElement).title).toBe('hello.txt');
       });
       expect(saveAttachment).not.toHaveBeenCalled();
     } finally {
@@ -559,6 +698,60 @@ describe('archive · 条目点击监听与 store 释放', () => {
     }
     expect(close).toHaveBeenCalledTimes(1);
     expect(host.querySelector('.vv-archive-entry')).toBeNull();
+  });
+
+  it('单槽预览：再次打开替换当前预览并保留外层 main 树；迟到落定守卫销毁实例', async () => {
+    const host = document.createElement('div');
+    const outer = document.createElement('div');
+    outer.className = 'outer-tree';
+    host.append(outer);
+    document.body.append(host);
+    const close = vi.fn();
+    const base = makeFakeStore(close);
+    const store: TreeStore = {
+      ...base,
+      read: async (path: string) => new TextEncoder().encode(`content:${path}`) as Uint8Array<ArrayBuffer>
+    };
+    const assembled = assembleViewer(makeDeps({ archiveEntryTarget: host }));
+    try {
+      const fire = (path: string): void => {
+        window.dispatchEvent(
+          new CustomEvent<ArchiveOpenDetail>(ARCHIVE_OPEN_EVENT, {
+            detail: { store, path, name: path },
+            cancelable: true
+          })
+        );
+      };
+      fire('a.txt');
+      await vi.waitFor(() => {
+        expect(host.querySelector('.vv-archive-entry')?.textContent ?? '').toContain('content:a.txt');
+      });
+      fire('b.txt');
+      await vi.waitFor(() => {
+        expect(host.querySelector('.vv-archive-entry')?.textContent ?? '').toContain('content:b.txt');
+      });
+      expect(host.querySelectorAll('.vv-archive-entry')).toHaveLength(1);
+      expect(host.querySelector('.outer-tree')).not.toBeNull();
+
+      // 迟到落定：abort/reset 后 resolve → 实例销毁且不挂预览
+      let release: ((value: unknown) => void) | undefined;
+      const destroy = vi.fn();
+      const spy = vi.spyOn(assembled.dispatcher, 'dispatch').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }) as never
+      );
+      fire('late.txt');
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+      assembled.resetArchiveEntry();
+      release!({ rendererId: 'markdown', instance: { destroy } });
+      await vi.waitFor(() => expect(destroy).toHaveBeenCalledTimes(1));
+      expect(host.querySelector('.vv-archive-entry')).toBeNull();
+      spy.mockRestore();
+    } finally {
+      assembled.dispose();
+    }
   });
 
   it('dispose 后不再监听事件（未 claim）', () => {
@@ -572,6 +765,29 @@ describe('archive · 条目点击监听与 store 释放', () => {
     });
     window.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it('多实例：新建装配不永久禁用旧实例监听（无模块级 latest 全局态）', async () => {
+    const hostA = document.createElement('div');
+    document.body.append(hostA);
+    const assembledA = assembleViewer(makeDeps({ archiveEntryTarget: hostA }));
+    const assembledB = assembleViewer(makeDeps({ archiveEntryTarget: document.body }));
+    try {
+      assembledB.dispose();
+      const store = makeFakeStore(vi.fn());
+      const ev = new CustomEvent<ArchiveOpenDetail>(ARCHIVE_OPEN_EVENT, {
+        detail: { store, path: 'hello.txt', name: 'hello.txt' },
+        cancelable: true
+      });
+      window.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true);
+      await vi.waitFor(() => {
+        expect(hostA.querySelector('.vv-archive-entry')?.textContent ?? '').toContain('entry content');
+      });
+    } finally {
+      assembledA.dispose();
+      assembledB.dispose();
+    }
   });
 });
 
