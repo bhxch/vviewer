@@ -32,6 +32,7 @@ import {
   type ThemePayload
 } from './protocol';
 import { resolveRemoteAssetConfig, type RemoteAssetConfig } from './remoteConfig';
+import { currentBuildVariant } from '../buildVariant';
 import {
   createRemoteAssetProvider,
   remoteAssetErrorReason,
@@ -477,12 +478,12 @@ export class PanelHost implements vscode.Disposable {
   /** 资产根（安装态 = 扩展根；开发态 = `<ext>/dist`）——首次 attach 时探测并缓存 */
   private assetRoot: vscode.Uri | null = null;
   private activeKey: string | null = null;
-  /** 面板序列化状态缓存（懒读 workspaceState；写入即刷新） */
-  private persistedPanelStates: PanelStateEntry[] | null = null;
   /** serializer 恢复已认领的文档 URI（多面板恢复按列/顺序不重复认领） */
   private readonly restoredPanelUris = new Set<string>();
   /** serializer 恢复时已预读的文档结果（避免 attach→ready→sendInit 二次读大文件） */
   private readonly preloadedReads = new Map<vscode.WebviewPanel, ReadOutcome>();
+  /** 处于恢复占位态的面板（配置变更重装 HTML 时跳过，避免覆盖占位与重新启用脚本） */
+  private readonly placeholderPanels = new WeakSet<vscode.WebviewPanel>();
   /** 在线资产 provider（懒构造；offline 变体 / 无 globalStorage 时 null） */
   private remoteContextPromise: Promise<{
     config: RemoteAssetConfig;
@@ -499,6 +500,16 @@ export class PanelHost implements vscode.Disposable {
   /** 扩展根 URI（dist/ 在其下） */
   get extensionUri(): vscode.Uri {
     return this.context.extensionUri;
+  }
+
+  /**
+   * 激活期预热远程资产缓存维护（清理旧版本目录与残留 `.tmp-*`）：不等待首个面板 init。
+   * 失败仅告警不阻断激活。
+   */
+  startRemoteMaintenance(): void {
+    void this.remoteContext().catch((err: unknown) => {
+      console.warn(`[vviewer] remote asset maintenance failed: ${errorMessage(err)}`);
+    });
   }
 
   /**
@@ -597,19 +608,16 @@ export class PanelHost implements vscode.Disposable {
     await this.context.workspaceState.update(PanelHost.TOC_COLLAPSED_KEY, undefined);
   }
 
-  /** 读持久化面板序列化状态（懒加载 + 脏值归一） */
+  /**
+   * 读持久化面板序列化状态（每次从 workspaceState 现读 + 脏值归一）。
+   * 不缓存：workspaceState 可被其他面板宿主/窗口重载改写，缓存会产生陈旧覆盖。
+   */
   private loadPanelStates(): PanelStateEntry[] {
-    if (this.persistedPanelStates === null) {
-      this.persistedPanelStates = normalizePanelStates(
-        this.context.workspaceState.get<unknown>(PANEL_STATE_KEY)
-      );
-    }
-    return this.persistedPanelStates;
+    return normalizePanelStates(this.context.workspaceState.get<unknown>(PANEL_STATE_KEY));
   }
 
-  /** 写持久化面板序列化状态（缓存同步） */
+  /** 写持久化面板序列化状态 */
   private async writePanelStates(next: PanelStateEntry[]): Promise<void> {
-    this.persistedPanelStates = next;
     await this.context.workspaceState.update(PANEL_STATE_KEY, next);
   }
 
@@ -620,17 +628,26 @@ export class PanelHost implements vscode.Disposable {
   ): Promise<void> {
     const key = uri.toString();
     const entry: PanelStateEntry = column !== undefined ? { documentUri: key, column } : { documentUri: key };
-    const current = this.loadPanelStates();
-    const existing = current.find((state) => state.documentUri === key);
-    if (existing && existing.column === entry.column) return;
-    await this.writePanelStates(upsertPanelState(current, entry));
+    try {
+      const current = this.loadPanelStates();
+      const existing = current.find((state) => state.documentUri === key);
+      if (existing && existing.column === entry.column) return;
+      await this.writePanelStates(upsertPanelState(current, entry));
+    } catch (err: unknown) {
+      // 持久化失败仅告警不阻断 attach/恢复主路径（面板仍可正常打开）
+      console.warn(`[vviewer] failed to persist panel state: ${errorMessage(err)}`);
+    }
   }
 
-  /** 移除某文档面板状态（面板 dispose 清理） */
+  /** 移除某文档面板状态（面板 dispose 清理；失败仅告警） */
   private async removePanelStateFor(key: string): Promise<void> {
-    const current = this.loadPanelStates();
-    if (!current.some((state) => state.documentUri === key)) return;
-    await this.writePanelStates(removePanelState(current, key));
+    try {
+      const current = this.loadPanelStates();
+      if (!current.some((state) => state.documentUri === key)) return;
+      await this.writePanelStates(removePanelState(current, key));
+    } catch (err: unknown) {
+      console.warn(`[vviewer] failed to remove panel state: ${errorMessage(err)}`);
+    }
   }
 
   /**
@@ -653,6 +670,7 @@ export class PanelHost implements vscode.Disposable {
       uri = this.vscode.Uri.parse(entry.documentUri);
     } catch {
       this.restoredPanelUris.delete(entry.documentUri);
+      await this.removePanelStateFor(entry.documentUri);
       await this.showRestorePlaceholder(panel, undefined);
       return;
     }
@@ -682,6 +700,7 @@ export class PanelHost implements vscode.Disposable {
       ? t('viewer.placeholder.restoreDetail', { path: uri.fsPath || uri.path })
       : t('viewer.placeholder.restoreUnknown');
     panel.title = title;
+    this.placeholderPanels.add(panel);
     const webview = panel.webview;
     webview.options = { enableScripts: false };
     webview.html = renderPlaceholderHtml({
@@ -706,6 +725,7 @@ export class PanelHost implements vscode.Disposable {
     }
     this.panelMeta.delete(panel);
     this.preloadedReads.delete(panel);
+    this.placeholderPanels.delete(panel);
     if (this.activeKey !== null && !this.panels.has(this.activeKey)) this.activeKey = null;
   }
 
@@ -817,6 +837,8 @@ export class PanelHost implements vscode.Disposable {
   private async refreshPanelsHtml(): Promise<void> {
     const assetRoot = await this.resolveAssetRootCached();
     for (const [panel, meta] of this.panelMeta) {
+      // 占位面板跳过：保持无脚本 http 占位与禁用脚本状态，不被重装成正常 viewer
+      if (this.placeholderPanels.has(panel)) continue;
       this.configureWebviewHtml(panel, meta.uri, assetRoot);
     }
   }
@@ -827,6 +849,7 @@ export class PanelHost implements vscode.Disposable {
     uri: vscode.Uri,
     assetRoot: vscode.Uri
   ): void {
+    this.placeholderPanels.delete(panel);
     const webview = panel.webview;
     webview.options = buildWebviewOptions(assetRoot, this.extraResourceRoots(assetRoot));
     const nonce = createNonce();
@@ -934,6 +957,9 @@ export class PanelHost implements vscode.Disposable {
     if (this.remoteOptions.resolveConfig) return this.remoteOptions.resolveConfig();
     const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
     const env: Record<string, string | undefined> = { ...(proc?.env ?? {}) };
+    // 构建期 define 优先于进程 env：即使 dist/remote-assets.json 缺失/不可读，
+    // offline 构建也 fail-safe 保持离线（绝不因元数据缺件误走在线通道）
+    env['VV_VSCODE_VARIANT'] = currentBuildVariant();
     try {
       const assetRoot = await this.resolveAssetRootCached();
       const metaUri = this.vscode.Uri.joinPath(assetRoot, 'remote-assets.json');

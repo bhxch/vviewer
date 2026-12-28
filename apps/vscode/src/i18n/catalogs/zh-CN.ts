@@ -87,6 +87,7 @@ export const zhCN = {
 
   // errors —— 错误面
   'errors.theme.json-parse': '主题 JSON 解析失败：{message}',
+  'errors.theme.no-token-colors': '主题 JSON 没有可用的 tokenColors 规则',
   'errors.render.failed': '渲染失败',
   // 错误卡族（core dispatch 错误卡的标题 / meta 行片段 / 动作钮文案与选路失败 detail；
   // 包内英文缺省 + 注入缝，扩展侧恒注入本目录值）

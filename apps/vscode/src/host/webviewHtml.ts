@@ -164,7 +164,8 @@ export function buildPlaceholderCsp(nonce: string): string {
 
 /**
  * 渲染 serializer 恢复失败占位 HTML：无脚本、无外部资源；文案由调用方经 i18n 目录
- * 传入并转义；`role="alert"` 供读屏即时播报（不崩、不空白）。
+ * 传入并转义；`role="alert"` 挂在内层容器上（`<main>` 保持地标语义不被 alert 覆盖）供
+ * 读屏即时播报（不崩、不空白）。
  */
 export function renderPlaceholderHtml(options: PlaceholderHtmlOptions): string {
   const title = escapeHtml(options.title);
@@ -187,9 +188,11 @@ export function renderPlaceholderHtml(options: PlaceholderHtmlOptions): string {
     </style>
   </head>
   <body>
-    <main class="vv-restore-placeholder" role="alert">
-      <h1>${title}</h1>
-      <p>${message}</p>
+    <main class="vv-restore-placeholder">
+      <div role="alert">
+        <h1>${title}</h1>
+        <p>${message}</p>
+      </div>
     </main>
   </body>
 </html>

@@ -12,10 +12,21 @@ import {
   CODE_CAPTURES,
   themeToCssVars,
   tokenColorsToThemeTable,
-  validateVscodeTheme
+  validateVscodeTheme,
+  type ThemeValidateErrorCode
 } from '@bhxch/vviewer-highlight';
 import type { ThemePayload } from '../host/protocol';
 import type { MessageKey, MessageParams } from '../i18n/core';
+
+/** 校验失败码 → 目录键静态映射（避免 `errors.${reason}` 字符串强转绕过键校验） */
+const THEME_VALIDATION_MESSAGE_KEYS: Record<ThemeValidateErrorCode, MessageKey> = {
+  'highlight.theme-not-object': 'errors.highlight.theme-not-object',
+  'highlight.theme-name-required': 'errors.highlight.theme-name-required',
+  'highlight.theme-type-invalid': 'errors.highlight.theme-type-invalid',
+  'highlight.theme-empty': 'errors.highlight.theme-empty',
+  'highlight.icon-theme-not-object': 'errors.highlight.icon-theme-not-object',
+  'highlight.icon-theme-definitions-empty': 'errors.highlight.icon-theme-definitions-empty'
+};
 
 /** 主题 JSON 注入失败原因（目录键 + 插值参数） */
 export interface ThemeJsonFailure {
@@ -49,12 +60,17 @@ export function captureCssFromThemeJson(raw: string): ThemeJsonConversion {
   if (!validated.ok) {
     return {
       ok: false,
-      reasonKey: `errors.${validated.reason}` as MessageKey,
+      reasonKey: THEME_VALIDATION_MESSAGE_KEYS[validated.reason],
       ...(validated.params !== undefined ? { params: validated.params } : {})
     };
   }
   const table = tokenColorsToThemeTable(validated.theme.tokenColors, [...CODE_CAPTURES]);
-  return { ok: true, captureCss: themeToCssVars(table, [...CODE_CAPTURES]) };
+  const captureCss = themeToCssVars(table, [...CODE_CAPTURES]);
+  if (captureCss.trim() === '') {
+    // 仅 colors 无 tokenColors（或无可映射规则）→ 捕获色为空：回落打包主题表
+    return { ok: false, reasonKey: 'errors.theme.no-token-colors' };
+  }
+  return { ok: true, captureCss };
 }
 
 /** 捕获色解析结果（themeJson 失败时回落打包主题表并携带 failure） */
@@ -85,4 +101,25 @@ export async function resolveThemeCaptureCss(
     ...(converted.params !== undefined ? { params: converted.params } : {})
   };
   return { captureCss: await loadPackaged(), failure };
+}
+
+/** 主题 JSON 回落上报入口（英文诊断日志 + 本地化用户提示） */
+export interface ThemeJsonReportDeps {
+  warn: (message: string) => void;
+  report: (level: 'warn', message: string) => void;
+  text: (key: MessageKey, params?: MessageParams) => string;
+}
+
+/**
+ * 上报主题 JSON 注入失败：诊断日志只用稳定码 + 参数（英文，不混排本地化文案），
+ * 用户可见提示经目录求值后走 `notice.theme.fallback`。
+ */
+export function reportThemeJsonFailure(
+  failure: ThemeJsonFailure,
+  deps: ThemeJsonReportDeps
+): void {
+  const params = failure.params ? ` ${JSON.stringify(failure.params)}` : '';
+  deps.warn(`[vviewer] active theme JSON rejected: ${failure.reasonKey}${params}`);
+  const reason = deps.text(failure.reasonKey, failure.params);
+  deps.report('warn', deps.text('notice.theme.fallback', { reason }));
 }

@@ -84,6 +84,7 @@ export const en: EnMessages = {
 
   // errors
   'errors.theme.json-parse': 'Failed to parse theme JSON: {message}',
+  'errors.theme.no-token-colors': 'Theme JSON has no usable tokenColors rules',
   'errors.render.failed': 'Rendering failed',
   // 错误卡族（core dispatch 错误卡的标题 / meta 行片段 / 动作钮文案与选路失败 detail；
   // 包内英文缺省 + 注入缝，扩展侧恒注入本目录值）
