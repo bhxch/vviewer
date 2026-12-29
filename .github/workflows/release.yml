@@ -6,6 +6,12 @@
 #           grammar-wasm-core.tar.zst（core wasm+queries+LICENSES，不再含 copyleft）、
 #           vviewer-grammars-gpl-<ver>.tar.zst（grammars/queries/LICENSES/SOURCE-MANIFEST）、
 #           vviewer-grammars-gpl-source-<ver>.tar.zst（SOURCE+构建输入/查询源/MPL-2.0）
+#   gpl-renderers：GPL 可选 CAD/3D 渲染器包构建（build.mjs，不依赖 NPM_SCOPE，Release 恒产出）：
+#           vviewer-gpl-renderers-<ver>.tar.zst（manifest+dist+assets+LICENSES+通知+SOURCE-MANIFEST）、
+#           vviewer-gpl-renderers-source-<ver>.tar.zst（SOURCE+LICENSES+SOURCE-MANIFEST）；
+#           artifact gpl-renderers-assets 同时携带 dist-gpl-renderers npm 包目录供发布 job
+#   publish-gpl-renderers：GPL 渲染器 npm 包独立 OIDC 发布（scope 未配置则跳过；tag 版本幂等：
+#           线上同版本 contentHash 一致跳过、漂移 fail；新版本 --provenance 发布）
 #   web：matrix online/offline（online 不拉 grammar wasm；offline 全量 core + foreign/engines），
 #           经 build:online/offline 与 web-release-gate --zip 实包门禁，artifact web-dist-<variant>
 #   server：slim 主二进制（无 tree-sitter/grammar 编译；仅 gen-sources 产 languages.json）
@@ -22,8 +28,8 @@
 #   release：聚合各 artifact 按 §5.2 资产矩阵建 Release 并上传（含 offline server 包 /
 #           offline web dist / vsix online+offline / desktop online+offline / grammar-wasm-core /
 #           GPL 包与 GPL 源码），并触发 Pages 重部署。
-# 权限：仅聚合 release job 持 contents: write + actions: write；publish-npm / publish-packages
-# 持 id-token: write（provenance）；其余 job contents: read；顶层 read 兜底。
+# 权限：仅聚合 release job 持 contents: write + actions: write；publish-npm / publish-packages /
+# publish-gpl-renderers 持 id-token: write（provenance）；其余 job contents: read；顶层 read 兜底。
 name: Release
 
 on:
@@ -48,6 +54,45 @@ jobs:
   grammar:
     name: grammar wasm（复用 Grammar self-build）
     uses: ./.github/workflows/grammar.yml
+
+  gpl-renderers:
+    name: GPL 可选 CAD / 3D 渲染器包（Release 资产；不依赖 NPM_SCOPE）
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # 构建器只用仓库既有 Vite（copyleft 渲染器依赖不进入 workspace 安装面）；
+      # pins 下载/解包缓存落 $RUNNER_TEMP，避免污染工作区。
+      - name: 构建 GPL 可选 CAD / 3D 渲染器包（build.mjs；含 LICENSES/SOURCE）
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          node tools/gpl-renderers-builder/build.mjs --version "$VERSION" --out dist-gpl-renderers --work-dir "$RUNNER_TEMP/gpl-renderers-work"
+          # 运行态资产：manifest.json + dist/ + assets/ + LICENSES/ + 通知 + SOURCE-MANIFEST
+          tar --zstd -cf "vviewer-gpl-renderers-${VERSION}.tar.zst" -C dist-gpl-renderers manifest.json dist assets LICENSES THIRD_PARTY_NOTICES.md SOURCE-MANIFEST.json
+          # 对应源码与构建输入（GPLv3 §6(d) 同渠道履约）：SOURCE/ + LICENSES/ + SOURCE-MANIFEST
+          rm -rf stage-gpl-renderers-source
+          mkdir -p stage-gpl-renderers-source
+          cp -r dist-gpl-renderers/SOURCE stage-gpl-renderers-source/SOURCE
+          cp -r dist-gpl-renderers/LICENSES stage-gpl-renderers-source/LICENSES
+          cp dist-gpl-renderers/SOURCE-MANIFEST.json stage-gpl-renderers-source/
+          tar --zstd -cf "vviewer-gpl-renderers-source-${VERSION}.tar.zst" -C stage-gpl-renderers-source .
+      - name: 发布硬门（GPL 渲染器 npm 包 ≤200MiB / 源码包 ≤150MiB；运行态 tar ≤60MiB 由 release 聚合门复核）
+        run: node tools/release-assets/check-release-gates.mjs --gpl-renderers-dir dist-gpl-renderers --gpl-renderers-source-dir stage-gpl-renderers-source
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gpl-renderers-assets
+          path: |
+            vviewer-gpl-renderers-*.tar.zst
+            dist-gpl-renderers
+          if-no-files-found: error
 
   grammar-assets:
     name: GPL 可选包 / core 快照（Release 资产；不依赖 NPM_SCOPE）
@@ -723,6 +768,67 @@ jobs:
           publish_or_skip "./dist-npm" || exit 1
           publish_or_skip "./dist-npm-gpl" || exit 1
 
+  publish-gpl-renderers:
+    name: npm 发布 GPL 可选 CAD / 3D 渲染器包（tag 版本幂等）
+    runs-on: ubuntu-latest
+    # 独立于 publish-npm（避免被 core/GPL grammar 的内容去重门连坐）；scope 未配置则跳过。
+    # 首次发布前置（不在仓库内保存凭据）：npm 侧先以占位版本认领包名并配置 Trusted Publisher
+    # 绑定 bhxch/vviewer + release.yml（允许 npm publish），并在验证窗内完成首次真实发布，
+    # 见 docs/release-license-runbook.md §1.5；未完成时本 job 显式失败而非静默跳过。
+    if: vars.NPM_SCOPE != ''
+    needs: [gpl-renderers]
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      # 不配 registry-url：无 NODE_AUTH_TOKEN 时 .npmrc 空 authToken 会干扰 OIDC 换凭据
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v8
+        with:
+          name: gpl-renderers-assets
+          path: .
+      # 幂等判定（tag 重跑）：同版本已存在且线上 contentHash == 本地 → 跳过；
+      # 已存在但 contentHash 不同 → fail（同 tag 内容漂移必须发新 tag，不得静默覆盖）；
+      # 版本不存在 → OIDC trusted publishing（--provenance）。
+      - name: 发布门 + npm publish（tag 版本幂等：contentHash 相同跳过，漂移 fail）
+        env:
+          NPM_SCOPE: ${{ vars.NPM_SCOPE }}
+        run: |
+          set -euo pipefail
+          npm install -g npm@^11.5.1
+          npm --version
+          PKG="${NPM_SCOPE}/vviewer-gpl-renderers"
+          VERSION="${GITHUB_REF_NAME#v}"
+          LOCAL_NAME=$(node -p "JSON.parse(require('fs').readFileSync('./dist-gpl-renderers/package.json','utf8')).name")
+          LOCAL_VERSION=$(node -p "JSON.parse(require('fs').readFileSync('./dist-gpl-renderers/package.json','utf8')).version")
+          LOCAL_HASH=$(node -p "JSON.parse(require('fs').readFileSync('./dist-gpl-renderers/package.json','utf8')).contentHash")
+          if [ "$LOCAL_NAME" != "$PKG" ]; then
+            echo "::error::GPL 渲染器包名漂移：package.json=${LOCAL_NAME} ≠ 期望 ${PKG}（builder 包名须与 vars.NPM_SCOPE 匹配）"
+            exit 1
+          fi
+          if [ "$LOCAL_VERSION" != "$VERSION" ]; then
+            echo "::error::GPL 渲染器包版本漂移：package.json=${LOCAL_VERSION} ≠ tag=${VERSION}"
+            exit 1
+          fi
+          if npm view "${PKG}@${VERSION}" version >/dev/null 2>&1; then
+            REMOTE_HASH=$(npm view "${PKG}@${VERSION}" contentHash 2>/dev/null || true)
+            if [ "$REMOTE_HASH" = "$LOCAL_HASH" ]; then
+              echo "${PKG}@${VERSION} 已存在且 contentHash 一致（${LOCAL_HASH}；tag 重跑幂等），跳过发布"
+            else
+              echo "::error::${PKG}@${VERSION} 已存在但 contentHash 不一致（线上 ${REMOTE_HASH:-缺失} ≠ 本地 ${LOCAL_HASH}）：同 tag 内容漂移必须发新 tag，不得静默覆盖"
+              exit 1
+            fi
+          else
+            if ! npm publish ./dist-gpl-renderers --access public --provenance; then
+              echo "::error::${PKG}@${VERSION} 发布失败：首次发布须先完成 staged 占位认领包名与 Trusted Publisher 绑定（bhxch/vviewer + release.yml + 验证窗），见 docs/release-license-runbook.md §1.5"
+              exit 1
+            fi
+            echo "发布成功：${PKG}@${VERSION}"
+          fi
+
   publish-packages:
     name: npm 源码包发布（清单动态 + 许可全文随包）
     runs-on: ubuntu-latest
@@ -809,12 +915,14 @@ jobs:
   release:
     name: 聚合发布 GitHub Release
     runs-on: ubuntu-latest
-    # 全部产物 job 入 needs（vsix reusable + grammar-lib + grammar-assets + rust-licenses 含在内）。
-    # !cancelled()：publish-npm / publish-packages 在 vars.NPM_SCOPE 未配置时**跳过**（skipped）、
-    # vscode online fail-fast 时，grammar-assets/GPL/offline 资产与 Release 仍须创建（online vsix
-    # 条件跳过）；但 publish-npm / publish-packages 真失败（result=failure）时不得建 Release。
-    needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]
-    if: ${{ !cancelled() && needs.publish-npm.result != 'failure' && needs.publish-packages.result != 'failure' }}
+    # 全部产物 job 入 needs（vsix reusable + grammar-lib + grammar-assets + gpl-renderers +
+    # rust-licenses 含在内）。
+    # !cancelled()：publish-npm / publish-packages / publish-gpl-renderers 在 vars.NPM_SCOPE
+    # 未配置时**跳过**（skipped）、vscode online fail-fast 时，grammar-assets/GPL/offline 资产
+    # 与 Release 仍须创建（online vsix 条件跳过）；但任一发布 job 真失败（result=failure）时
+    # 不得建 Release。
+    needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages, gpl-renderers, publish-gpl-renderers]
+    if: ${{ !cancelled() && needs.publish-npm.result != 'failure' && needs.publish-packages.result != 'failure' && needs['publish-gpl-renderers'].result != 'failure' }}
     permissions:
       contents: write
       actions: write
@@ -845,6 +953,8 @@ jobs:
           cp artifacts/grammar-assets/grammar-wasm-core.tar.zst release-assets/grammar-wasm-core.tar.zst
           cp "artifacts/grammar-assets/vviewer-grammars-gpl-${VERSION}.tar.zst" release-assets/
           cp "artifacts/grammar-assets/vviewer-grammars-gpl-source-${VERSION}.tar.zst" release-assets/
+          cp "artifacts/gpl-renderers-assets/vviewer-gpl-renderers-${VERSION}.tar.zst" release-assets/
+          cp "artifacts/gpl-renderers-assets/vviewer-gpl-renderers-source-${VERSION}.tar.zst" release-assets/
           # offline server 单一离线包：vviewer + 规范名库同目录 + web-dist/ + LICENSES/ + README
           mkdir -p offline-stage/web-dist
           cp artifacts/vviewer-linux-x86_64/vviewer-linux-x86_64 offline-stage/vviewer
@@ -917,6 +1027,7 @@ jobs:
             '## 发布资产说明' \
             '- online 默认资产保持既有名；offline 变体资产以 `-offline` 命名（offline web dist / vsix / 桌面安装包 `_offline`）。' \
             '- **GPL 可选 grammar 包与对应源码随本 Release 同附**：`vviewer-grammars-gpl-<ver>.tar.zst`（wasm+queries+LICENSES+SOURCE-MANIFEST）与 `vviewer-grammars-gpl-source-<ver>.tar.zst`（完整构建输入与 GPL 源码；GPLv3 §6(d) 同一分发渠道提供源码）。' \
+            '- **GPL 可选 CAD / 3D 渲染器包与对应源码随本 Release 同附**：`vviewer-gpl-renderers-<ver>.tar.zst`（manifest.json+dist+assets+LICENSES+THIRD_PARTY_NOTICES.md+SOURCE-MANIFEST.json）与 `vviewer-gpl-renderers-source-<ver>.tar.zst`（SOURCE+LICENSES+SOURCE-MANIFEST.json；GPLv3 §6(d) 同一分发渠道提供源码）。' \
             '- Rust crate 许可全文随 `vviewer-rust-licenses-<ver>.tar.zst` 附上（覆盖 server 主二进制 / grammar-lib / desktop 壳）；offline server 包与 desktop 安装包内亦含 `licenses/rust/`。')"
           gh release create "$tag" --title "vviewer ${tag}" --generate-notes --notes "$NOTES" release-assets/* \
             || gh release upload "$tag" release-assets/* --clobber

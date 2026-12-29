@@ -53,8 +53,8 @@
 
 每个版本 tag 的 GitHub Release 同时提供**联网版（online，默认名）**与**离线版（offline，
 名称含 `-offline` / `_offline`）**资产；离线版仅在 Release 提供。资产矩阵由
-`node tools/release-assets/plan-release-assets.mjs --version <ver>` 校验（当前 21 个资产：
-core 11 / offline 8 / gpl 1 / gpl-source 1）。
+`node tools/release-assets/plan-release-assets.mjs --version <ver>` 校验（当前 23 个资产：
+core 11 / offline 8 / gpl 2 / gpl-source 2）。
 
 | 资产 | 变体 | 说明 |
 | --- | --- | --- |
@@ -70,6 +70,8 @@ core 11 / offline 8 / gpl 1 / gpl-source 1）。
 | `grammar-wasm-core.tar.zst` | core | core grammar wasm+queries 快照（含 `LICENSES/` 与索引、不含 copyleft；替代旧 `grammar-wasm.tar.zst`，旧名不再产出） |
 | `vviewer-grammars-gpl-<ver>.tar.zst` | GPL 可选 | GPL 可选 grammar 包（`grammars/` + `queries/` + `LICENSES/` + `SOURCE-MANIFEST.json`；仅 `class=gpl` 11 语言，显式获取） |
 | `vviewer-grammars-gpl-source-<ver>.tar.zst` | GPL 源码 | 对应源码与完整构建输入（`SOURCE/` + `LICENSES/` + 查询源/构建脚本/`MPL-2.0.txt`，GPLv3 §6(d) 同渠道履约） |
+| `vviewer-gpl-renderers-<ver>.tar.zst` | GPL 可选 | GPL 可选 CAD / 3D 渲染器包（`manifest.json` + `dist/` + `assets/` + `LICENSES/` + `THIRD_PARTY_NOTICES.md` + `SOURCE-MANIFEST.json`；默认关闭、显式获取） |
+| `vviewer-gpl-renderers-source-<ver>.tar.zst` | GPL 源码 | CAD / 3D 渲染器对应源码与构建输入（`SOURCE/` + `LICENSES/` + `SOURCE-MANIFEST.json`，GPLv3 §6(d) 同渠道履约） |
 | `vviewer-rust-licenses-<ver>.tar.zst` | core | Rust 运行时依赖许可全文与 `manifest.json`（覆盖独立 server 主二进制 / grammar 库与 desktop 壳；离线 server 包与 desktop 安装包内亦含 `licenses/rust/`） |
 
 **online 与 offline 取舍**：
@@ -91,6 +93,9 @@ core 11 / offline 8 / gpl 1 / gpl-source 1）。
   | offline server 单包 | ≤600 MiB | — |
   | 桌面安装包 online / offline | ≤150 MiB/个 / ≤600 MiB/个 | — |
   | GPL 可选 npm 包（含源码） / 单产物许可目录 | ≤50 MiB / ≤10 MiB | GPL 包 ~16.8 MiB（11 语言含 `SOURCE/`） |
+  | GPL 渲染器运行态 tar（`vviewer-gpl-renderers-<ver>.tar.zst`） | ≤60 MiB | 本地构建实测 ~4.97 MiB（2026-12；`manifest.json` + `dist/` + `assets/` + `LICENSES/`） |
+  | GPL 渲染器源码 tar（`vviewer-gpl-renderers-source-<ver>.tar.zst`） | ≤150 MiB | 本地构建实测 ~88.23 MiB（`SOURCE/` + `LICENSES/` + `SOURCE-MANIFEST.json`） |
+  | GPL 渲染器 npm 包（含 `SOURCE/`） | ≤200 MiB | 本地构建实测 110.95 MiB（含 `SOURCE/` 91.77 MiB、`LICENSES/` 0.27 MiB） |
 
 **GPL 可选 grammar 包（默认关闭，显式 opt-in）**：
 
@@ -112,6 +117,45 @@ core 11 / offline 8 / gpl 1 / gpl-source 1）。
 - VSCode：设置 **`vviewer.code.gplGrammarDir`** 指向解包后的 GPL 包目录（含
   `grammars/manifest.json` 与 `queries/`）；默认空 = 不启用；目录缺失/不可读仅告警并回退
   hljs。online/offline 两版均支持，不自动下载/启用。
+
+**GPL 可选 CAD / 3D 渲染器包（默认关闭，显式 opt-in）**：
+
+- 获取：Release 的 `vviewer-gpl-renderers-<ver>.tar.zst`（运行态：`manifest.json` + `dist/` +
+  `assets/` + `LICENSES/` + `THIRD_PARTY_NOTICES.md` + `SOURCE-MANIFEST.json`，解包目录即可
+  作为自托管目录）与同 tag 的 `vviewer-gpl-renderers-source-<ver>.tar.zst`（`SOURCE/` +
+  `LICENSES/` + `SOURCE-MANIFEST.json`），或 npm `@bhxch/vviewer-gpl-renderers@<ver>`
+  （完整包布局，含 `SOURCE/`、`README.md`、`package.json`）。包含 CAD（`foreign-cad`：
+  `.dxf/.dwg/.dwf/.dwfx/.xps`）与 3D 模型（`foreign-model`：`.glb/.gltf/.obj/.stl/.ply/.fbx/
+  .dae/.3ds/.3mf/.amf/.usd/.usda/.usdc/.usdz/.kmz/.step/.stp/.iges/.igs/.ifc/.3dm/.brep/.pcd/
+  .wrl/.vrml/.xyz/.vtk/.vtp`）两个渲染器及运行所需 wasm/js 资产切片。**不随任何主资产分发、
+  不自动下载/加载**；未启用时体积、首屏请求与现有扩展名归属零变化（`.gltf` 维持 code 文本兜底）。
+- 自托管目录布局（npm 完整包布局；Release 运行态 tar 为其运行子集，缺失的 `SOURCE/` 见
+  `-source-` 资产；须经 HTTPS 或同源绝对路径提供，URL 以 `/` 结尾）：`manifest.json`（宿主
+  加载契约，`coreVersion` 须与宿主 `@file-viewer/core` 精确匹配）、`dist/`（ESM 渲染器
+  bundle + host-core shim）、`assets/viewer/`（wasm/js 资产切片）、`LICENSES/`（许可全文与
+  索引）、`THIRD_PARTY_NOTICES.md`（组件/版本/许可/用途/源码引用表）、`SOURCE-MANIFEST.json`
+  （运行态产物 sha256 ↔ 源码/许可）、`SOURCE/`（对应源码压缩归档、集成快照与构建器源，含
+  `BUILDING.md`）、`README.md`、`package.json`。
+- web / desktop GPL opt-in：**设置中心 → 网络资源 → GPL 可选渲染器**填入自托管目录 base URL
+  （如 `https://example.com/gpl-renderers/`；留空 = 禁用，仅接受以 `/` 结尾的 https 地址或
+  同源绝对路径）；**保存后刷新页面生效**（装配期读取一次，不做运行时热切换）。启用后上述
+  扩展名命中对应渲染器，`.gltf` 的 code 视图保留为「打开方式」候选；manifest 缺失/不合法/
+  `coreVersion` 不符或 entry/chunk 加载失败走既有错误卡（其它文件不受影响；manifest 可重拉，
+  entry 重试追加 `?retry=n`，chunk 级失败按错误文案提示刷新页面），**整包契约 fail-closed**
+  （`cad`/`model` 任一不符整包拒绝，不提供部分启用）。跨源 https 托管的引擎 worker 走既有
+  跨源 worker blob 桥，同源自托管直通。
+- 许可与对应源码：包内含 AGPL-3.0-only（`@flyfish-dev/cad-viewer`、`dwf-viewer`）、
+  GPL-3.0（`@mlightcad/libredwg-web`）、LGPL-2.1（`occt-import-js`）等 copyleft 组件，以及
+  Apache-2.0 / MIT 等宽松许可组件；许可全文与上游通知见 `LICENSES/`，组件与源码引用表见
+  `THIRD_PARTY_NOTICES.md`，对应源码（压缩归档 + 构建输入）见 `SOURCE/`，逐运行态产物
+  sha256 映射见 `SOURCE-MANIFEST.json`；同 tag Release 另附
+  `vviewer-gpl-renderers-source-<ver>.tar.zst`（GPLv3 §6(d) 同渠道履约）。
+- 边界：**不进入** online/offline web dist、vsix（online/offline）、桌面安装包、offline
+  server 包、GitHub Pages、server grammar 库、PWA 预缓存与主仓库依赖面（web release gate 与
+  依赖隔离门在 CI 强制）；第一版仅 web/desktop（不接 VSCode 扩展；不启用 renderer-3d 的
+  geo3d / 完整 IFC 入口，`.ifc`/`.3dm` 仅走上游模型插件说明态）。构建器与手动冒烟脚本见
+  `tools/gpl-renderers-builder/`，发布履约与首次发布手工前置见
+  [docs/release-license-runbook.md](docs/release-license-runbook.md)。
 
 **许可全文位置**：
 
@@ -297,4 +341,4 @@ E2E 双通道（Playwright/chromium）：默认通道 `apps/web/e2e/`（桌面�
 
 本项目以 Apache-2.0 许可发布。运行时分发的第三方组件及其许可清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；允许的运行时许可清单、MPL-2.0 边界与完整许可全文位置见该文件与[发布产物](#发布产物github-release)节（各分发面按变体随附 `licenses/` 或 `LICENSES/`：JS 运行时依赖全文两版共有；Rust 依赖全文仅随 Rust 二进制分发面；grammar/离线资产许可仅 offline 与 GPL 分发面）。
 
-`class=gpl` 的 11 个 copyleft grammar 不进入主 Apache-2.0 资产与 server 动态库，单独通过 `@bhxch/vviewer-grammars-gpl` 与 Release 的 `vviewer-grammars-gpl-*`（含对应源码）显式选择使用。旧版本的补救步骤（npm deprecate、旧 Release 删除而保留 tag）见 [docs/release-license-runbook.md](docs/release-license-runbook.md)。
+`class=gpl` 的 11 个 copyleft grammar 不进入主 Apache-2.0 资产与 server 动态库，单独通过 `@bhxch/vviewer-grammars-gpl` 与 Release 的 `vviewer-grammars-gpl-*`（含对应源码）显式选择使用。GPL 可选 CAD / 3D 渲染器包（含 AGPL-3.0-only / GPL-3.0 / LGPL-2.1 组件）同样不进入任一主分发面，单独通过 `@bhxch/vviewer-gpl-renderers` 与 Release 的 `vviewer-gpl-renderers-*`（含对应源码）显式选择使用，许可全文与对应源码见包内 `LICENSES/` 与 `SOURCE/`。旧版本的补救步骤（npm deprecate、旧 Release 删除而保留 tag）见 [docs/release-license-runbook.md](docs/release-license-runbook.md)。

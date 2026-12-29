@@ -1,9 +1,9 @@
 # 旧版本许可补救 Runbook（新版本发布后由用户执行）
 
-适用范围：发布双版本（online/offline）、GPL 可选 grammar 包与许可履约链的
-**新版本（如 `v0.1.6`）已完成 Release 且验证通过后**，由仓库所有者手工执行的旧版本
+适用范围：发布双版本（online/offline）、GPL 可选 grammar 包、GPL 可选 CAD / 3D 渲染器包与许可
+履约链的**新版本（如 `v0.1.6`）已完成 Release 且验证通过后**，由仓库所有者手工执行的旧版本
 补救动作（设计见 `docs/superpowers/specs/2026-12-24-release-variants-grammar-licensing-design.md`
-§5.5 D / §8）。
+§5.5 D / §8 与 `docs/superpowers/specs/2026-12-29-gpl-optional-cad-3d-renderers-design.md` §5.5）。
 
 > 本文命令**不自动执行**，请逐节确认后手工运行。所有下载/删除动作均不可逆或影响旧客户端，
 > 先完成 §1 验证再执行 §2/§3。
@@ -30,14 +30,14 @@ export REPO=bhxch/vviewer
 
 **未全部通过前不要执行 §2/§3 的删除/弃用命令。**
 
-### 1.1 新 Release 资产矩阵齐全（21 个）
+### 1.1 新 Release 资产矩阵齐全（23 个）
 
 ```bash
 node tools/release-assets/plan-release-assets.mjs --version "$NEW_VERSION"
 gh release view "v${NEW_VERSION}" -R "$REPO" --json assets --jq '.assets[].name' | sort
 ```
 
-期望资产（`<ver>` = `$NEW_VERSION`；分类 core 11 / offline 8 / gpl 1 / gpl-source 1）：
+期望资产（`<ver>` = `$NEW_VERSION`；分类 core 11 / offline 8 / gpl 2 / gpl-source 2）：
 
 - core：
   - `vviewer-linux-x86_64`
@@ -63,19 +63,23 @@ gh release view "v${NEW_VERSION}" -R "$REPO" --json assets --jq '.assets[].name'
 - gpl / gpl-source：
   - `vviewer-grammars-gpl-<ver>.tar.zst`
   - `vviewer-grammars-gpl-source-<ver>.tar.zst`
+  - `vviewer-gpl-renderers-<ver>.tar.zst`
+  - `vviewer-gpl-renderers-source-<ver>.tar.zst`
 
 核对项：
 
-- [ ] release workflow 全绿（含 `grammar`/`grammar-assets`/`rust-licenses`/`web` online+offline/
-      `server`/`grammar-lib`/`desktop` 10 个安装包/`vscode`（reusable `vscode-build`）/
-      `publish-npm`/`publish-packages`/`publish-openvsx`/`publish-marketplace`/`release`）。
+- [ ] release workflow 全绿（含 `grammar`/`grammar-assets`/`gpl-renderers`/`rust-licenses`/
+      `web` online+offline/`server`/`grammar-lib`/`desktop` 10 个安装包/`vscode`（reusable
+      `vscode-build`）/`publish-npm`/`publish-gpl-renderers`/`publish-packages`/
+      `publish-openvsx`/`publish-marketplace`/`release`）。
 - [ ] （建议）首次发布前已完成一次真实 Actions dry-run 演练（见 §0 未实跑提示）。
 - [ ] 资产列表与期望逐一吻合，**无旧 `grammar-wasm.tar.zst`**（替代为
       `grammar-wasm-core.tar.zst`），无缺失、无重名、版本号与 tag 一致。
 - [ ] 发布硬门 `check-release-gates` 已在 CI 通过（体积与许可硬门：online vsix ≤50 MiB、
       offline vsix ≤500 MiB、web-dist online ≤40 MiB / offline ≤500 MiB（zip 字节）、
       server 主二进制 ≤80 MiB、grammar 库 ≤300 MiB、offline server 单包 ≤600 MiB、
-      桌面 online ≤150 MiB/个、offline ≤600 MiB/个、GPL 包 ≤50 MiB、单产物许可目录 ≤10 MiB）。
+      桌面 online ≤150 MiB/个、offline ≤600 MiB/个、GPL grammar 包 ≤50 MiB、GPL 渲染器
+      npm 包 ≤200 MiB / 运行态 tar ≤60 MiB / 源码包 ≤150 MiB、单产物许可目录 ≤10 MiB）。
 - [ ] `vviewer-vscode-<ver>.vsix` 与 `vviewer-vscode-offline-<ver>.vsix` 均在 Release；
       offline vsix 仅 Release 提供（不进 Marketplace / Open VSX）；商店上传 job 仅消费
       online artifact。
@@ -109,6 +113,11 @@ base="https://github.com/${REPO}/releases/download/v${NEW_VERSION}"
       `queries/` + `tools/grammar-builder/{build,gen-sources,gen-licenses,grammar-policy,aliases,
       helix-pin,languages.toml,build-list.json}` + `canonical-licenses/` + `shim/cxx-runtime-shim.cc`）、
       `LICENSES/`、`SOURCE-MANIFEST.json`、`SOURCE/MPL-2.0.txt`、`SOURCE/LICENSE-README.md`。
+- [ ] `vviewer-gpl-renderers-<ver>.tar.zst`：含 `manifest.json`、`dist/`、`assets/`、`LICENSES/`、
+      `THIRD_PARTY_NOTICES.md`、`SOURCE-MANIFEST.json`（不含 `SOURCE/`；对应源码见独立
+      `-source-` 资产与 npm 包内 `SOURCE/`）。
+- [ ] `vviewer-gpl-renderers-source-<ver>.tar.zst`：含 `SOURCE/`（源码归档/集成快照/构建器源 +
+      `SOURCE/BUILDING.md`）、`LICENSES/`、`SOURCE-MANIFEST.json`。
 - [ ] `grammar-wasm-core.tar.zst`：含 `grammars/`、`queries/`、`LICENSES/`、`GRAMMAR_LICENSES.md`、
       `THIRD_PARTY_NOTICES.md`；不含 copyleft。
 - [ ] 桌面安装包（10 个）：online 无 `_offline_` 名（不带 grammar 库），offline 含 `_offline_`
@@ -133,6 +142,10 @@ npm view "@bhxch/vviewer-grammars-full@${NPM_VER}" version
 for i in 1 2 3 4 5 6; do npm view "@bhxch/vviewer-grammars-full-p${i}@${NPM_VER}" version; done
 npm view "@bhxch/vviewer-grammars-gpl@${NPM_VER}" version
 npm view "@bhxch/vviewer-grammars-gpl@${NPM_VER}" dist.unpackedSize
+# GPL 可选 CAD / 3D 渲染器包独立于 core 内容去重门：版本恒等于 tag 版本 $VER（非 NPM_VER）
+npm view "@bhxch/vviewer-gpl-renderers@${VER}" version
+npm view "@bhxch/vviewer-gpl-renderers@${VER}" dist.unpackedSize
+npm view "@bhxch/vviewer-gpl-renderers@${VER}" contentHash
 curl -fsI "https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p1@${NPM_VER}/grammars/manifest.json"
 ```
 
@@ -141,6 +154,9 @@ curl -fsI "https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p1@${NPM_VE
       内容零变化时三者一起复用线上 latest（以 release outputs 的 `version` 为准，与 online
       vsix 注入版本一致）。
 - [ ] GPL 可选包为单包、含 `SOURCE/` 与 `SOURCE-MANIFEST.json`，解包 ≤50 MiB。
+- [ ] `@bhxch/vviewer-gpl-renderers@$NEW_VERSION` 存在（`publish-gpl-renderers` 独立发布，
+      版本恒等于 tag 版本，不随 core 复用 latest）：单包含 `SOURCE/` 与 `SOURCE-MANIFEST.json`，
+      `contentHash` 在场，解包 ≤200 MiB。
 - [ ] core npm 包内含 `LICENSES/`、`GRAMMAR_LICENSES.md`、`THIRD_PARTY_NOTICES.md`、
       `MPL-2.0.txt`、`LICENSE-README.md`；不含 gpl/exclude。
 - [ ] 源码包 `@bhxch/vviewer-*` 新版本随附 `THIRD_PARTY_NOTICES.md`、生成后的 `LICENSES/`
@@ -154,6 +170,45 @@ curl -fsI "https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p1@${NPM_VE
       本 runbook 的删除命令与历史说明除外）。
 - [ ] 设置中心「关于」节构建信息链（commit / tag / 源码 tree）按当前构建自动派生；旧 tag
       tree 页在本轮删除 Release 后仍可访问（§3 保留 tag）。
+
+### 1.5 GPL 可选 CAD / 3D 渲染器包（首次发布前置与履约核对）
+
+**首次发布前手工前置（一次性；不在仓库内保存任何 npm 凭据）**：
+
+1. **staged 占位认领包名**：按 npm staged publishing 流程，以占位版本（如 `0.0.0-stage`）
+   认领 `@bhxch/vviewer-gpl-renderers`（新包 stage 即上线）；**不要**用真实 tag 版本从本地
+   发布，否则 OIDC 首次真实发布会撞同版本 `contentHash` 漂移门。
+   - [ ] npm 包页可见 `@bhxch/vviewer-gpl-renderers`，唯一版本为占位 `0.0.0-stage`。
+2. **配置 Trusted Publisher**：在 npm 包设置配置 Trusted Publisher，绑定仓库 `bhxch/vviewer`、
+   workflow 文件 `release.yml`、允许 `npm publish`；注意 Trusted Publisher 存在有效验证窗
+   （约 2 天），须在窗内完成首次真实发布，过期需按 npm 侧流程重新建立绑定/重试。
+   - [ ] Trusted Publisher 绑定 `bhxch/vviewer` + `release.yml`（允许 `npm publish`）且仍在验证窗内。
+3. **首次真实发布**：推 tag 后 `publish-gpl-renderers` job 以 OIDC `--provenance` 发布
+   `@bhxch/vviewer-gpl-renderers@<ver>`；未完成上述前置时该 job 显式失败（不静默跳过）。
+
+**许可履约文件（发布后抽查）**：
+
+- [ ] `vviewer-gpl-renderers-<ver>.tar.zst`：`manifest.json`、`dist/`、`assets/viewer/`、
+      `LICENSES/`（含 AGPL-3.0-only / GPL-3.0-only / LGPL-2.1-only 规范全文、上游
+      LICENSE/NOTICE/CORRESPONDING_SOURCE_NOTICE 与 `LICENSES/README.md`）、
+      `THIRD_PARTY_NOTICES.md`、`SOURCE-MANIFEST.json`。
+- [ ] `vviewer-gpl-renderers-source-<ver>.tar.zst`：`SOURCE/`（cad-viewer / dwf-viewer /
+      libredwg-web / occt-import-js / OCCT 源码归档、`cad-source-snapshots/3.4.2/` 集成快照、
+      `build/gpl-renderers-builder/` 构建器源与 `SOURCE/BUILDING.md`）、`LICENSES/`、
+      `SOURCE-MANIFEST.json`。
+- [ ] npm 包 `@bhxch/vviewer-gpl-renderers@<ver>`：`package.json` 含
+      `license: "SEE LICENSE IN LICENSES/README.md"` 与 `contentHash`，`files` 白名单含
+      `SOURCE/`，解包 ≤200 MiB。
+- [ ] 主分发面隔离：`vviewer-web-dist*.zip` / vsix / 桌面安装包 / offline server 包 /
+      Pages / grammar 包不得含 `gpl-renderers`、`assets/viewer/wasm/cad/` 或
+      `occt-import-js.wasm`（`web-release-gate` 与 `check-gpl-isolation` 门禁通过）。
+
+**tag 重跑幂等与内容漂移语义**：
+
+- 同 tag 重跑且线上 `contentHash` 与本地 `package.json.contentHash` 一致 →
+  `publish-gpl-renderers` 跳过发布（幂等，不重复发布）。
+- 同 tag 版本已存在但 `contentHash` 不同 → job 失败（exit 1）：**不得静默覆盖**，必须发新
+  tag 重新构建发布；发布前须确保构建确定性（同输入产出同 `contentHash`）。
 
 ## 2. npm：deprecate 旧 grammar 包版本（不 unpublish）
 
@@ -293,7 +348,7 @@ curl -fsI https://github.com/bhxch/vviewer/tree/v0.1.0 | head -1   # 200/302 可
 - [ ] `v0.1.0`/`v0.1.3`/`v0.1.4`（及被取代的 `v0.1.5`）Release 已不存在（旧 Release 页 404
       属预期）。
 - [ ] 所有旧 tag 仍在远端；`https://github.com/bhxch/vviewer/tree/<tag>` 可访问。
-- [ ] 新版本 `v$NEW_VERSION` Release 页与 21 个资产可下载（未被误删）。
+- [ ] 新版本 `v$NEW_VERSION` Release 页与 23 个资产可下载（未被误删）。
 
 ## 4. 旧 GitHub Pages 说明（无需手工删除）
 
@@ -316,14 +371,15 @@ curl -fsS "$PAGES/licenses/THIRD_PARTY_NOTICES.md" | head -5
 
 | # | 项目 | 完成 |
 | --- | --- | --- |
-| 1 | §1 新 Release 21 个资产齐全、无旧 `grammar-wasm.tar.zst`、CI 体积/许可硬门通过 | [ ] |
+| 1 | §1 新 Release 23 个资产齐全、无旧 `grammar-wasm.tar.zst`、CI 体积/许可硬门通过 | [ ] |
 | 2 | §1.2 web-dist / offline tar / vsix / GPL / rust-licenses 许可全文抽查通过（web/vsix/Pages 无 `rust/`；Rust 二进制分发面有 `licenses/rust`） | [ ] |
-| 3 | §1.3 npm 新版本（core 全量 + p1..p6 + GPL）与 CDN URL 可达；source 包随附许可文本 | [ ] |
+| 3 | §1.3 npm 新版本（core 全量 + p1..p6 + GPL grammar + GPL 渲染器）与 CDN URL 可达；source 包随附许可文本 | [ ] |
 | 4 | §1.4 README/文档链接指向新版本（无旧 Release 链接） | [ ] |
 | 5 | §2 旧 grammar 包（full + p1..p6）受影响版本逐版本 `npm deprecate` 完成并验证；未 unpublish；旧源码包未 deprecate | [ ] |
 | 6 | §3 旧 Release（v0.1.0/v0.1.3/v0.1.4 + 被取代的 v0.1.5）删除完成；**未加 `--cleanup-tag`**；旧 tag 保留且 tree 页可访问 | [ ] |
 | 7 | §4 Pages 已切 online + `/licenses/` 且可访问；旧 Pages 无需手工删除 | [ ] |
 | 8 | 已知悉「已下载副本无法召回、旧副本许可义务不因删除消失」 | [ ] |
+| 9 | §1.5 GPL 渲染器包首次发布前置（staged 占位 + Trusted Publisher 验证窗）、履约文件与 tag 重跑/内容漂移语义核对完成 | [ ] |
 
 执行记录（手工填写）：
 

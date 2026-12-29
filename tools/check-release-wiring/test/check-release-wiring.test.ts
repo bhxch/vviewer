@@ -417,9 +417,76 @@ jobs:
     steps:
       - run: node tools/license-bundle/license-bundle.mjs --out LICENSES
       - run: node tools/release-assets/check-release-gates.mjs --license-dir packages/x/dist/LICENSES
+  gpl-renderers:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 构建 GPL 可选 CAD / 3D 渲染器包（含 LICENSES/SOURCE）
+        run: |
+          set -euo pipefail
+          VERSION="\${GITHUB_REF_NAME#v}"
+          node tools/gpl-renderers-builder/build.mjs --version "$VERSION" --out dist-gpl-renderers --work-dir "$RUNNER_TEMP/gpl-renderers-work"
+          tar --zstd -cf "vviewer-gpl-renderers-\${VERSION}.tar.zst" -C dist-gpl-renderers manifest.json dist assets LICENSES THIRD_PARTY_NOTICES.md SOURCE-MANIFEST.json
+          mkdir -p stage-gpl-renderers-source
+          cp -r dist-gpl-renderers/SOURCE stage-gpl-renderers-source/SOURCE
+          cp -r dist-gpl-renderers/LICENSES stage-gpl-renderers-source/LICENSES
+          cp dist-gpl-renderers/SOURCE-MANIFEST.json stage-gpl-renderers-source/
+          tar --zstd -cf "vviewer-gpl-renderers-source-\${VERSION}.tar.zst" -C stage-gpl-renderers-source .
+      - name: 发布硬门（GPL 渲染器 npm 包 ≤200MiB / 源码包 ≤150MiB；运行态 tar ≤60MiB 由 release 聚合门复核）
+        run: node tools/release-assets/check-release-gates.mjs --gpl-renderers-dir dist-gpl-renderers --gpl-renderers-source-dir stage-gpl-renderers-source
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gpl-renderers-assets
+          path: |
+            vviewer-gpl-renderers-*.tar.zst
+            dist-gpl-renderers
+          if-no-files-found: error
+  publish-gpl-renderers:
+    needs: [gpl-renderers]
+    if: vars.NPM_SCOPE != ''
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v8
+        with:
+          name: gpl-renderers-assets
+          path: .
+      - name: 发布门 + npm publish（tag 版本幂等：contentHash 相同跳过，漂移 fail）
+        env:
+          NPM_SCOPE: \${{ vars.NPM_SCOPE }}
+        run: |
+          set -euo pipefail
+          npm install -g npm@^11.5.1
+          PKG="\${NPM_SCOPE}/vviewer-gpl-renderers"
+          VERSION="\${GITHUB_REF_NAME#v}"
+          LOCAL_HASH=$(node -p "JSON.parse(require('fs').readFileSync('./dist-gpl-renderers/package.json','utf8')).contentHash")
+          if npm view "\${PKG}@\${VERSION}" version >/dev/null 2>&1; then
+            REMOTE_HASH=$(npm view "\${PKG}@\${VERSION}" contentHash 2>/dev/null || true)
+            if [ "$REMOTE_HASH" = "$LOCAL_HASH" ]; then
+              echo "skip"
+            else
+              echo "::error::contentHash 漂移"
+              exit 1
+            fi
+          else
+            npm publish ./dist-gpl-renderers --access public --provenance
+          fi
   release:
-    if: \${{ !cancelled() && needs.publish-npm.result != 'failure' && needs.publish-packages.result != 'failure' }}
-    needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]
+    if: \${{ !cancelled() && needs.publish-npm.result != 'failure' && needs.publish-packages.result != 'failure' && needs['publish-gpl-renderers'].result != 'failure' }}
+    needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages, gpl-renderers, publish-gpl-renderers]
     steps:
       - run: node tools/release-assets/plan-release-assets.mjs --version "\${GITHUB_REF_NAME#v}" --release-dir release-assets
       - run: |
@@ -445,6 +512,8 @@ jobs:
           cp artifacts/grammar-assets/grammar-wasm-core.tar.zst release-assets/grammar-wasm-core.tar.zst
           cp artifacts/grammar-assets/vviewer-grammars-gpl-\${VERSION}.tar.zst release-assets/
           cp artifacts/grammar-assets/vviewer-grammars-gpl-source-\${VERSION}.tar.zst release-assets/
+          cp artifacts/gpl-renderers-assets/vviewer-gpl-renderers-\${VERSION}.tar.zst release-assets/
+          cp artifacts/gpl-renderers-assets/vviewer-gpl-renderers-source-\${VERSION}.tar.zst release-assets/
           mkdir -p offline-stage/web-dist
           cp -r offline-stage/web-dist/licenses offline-stage/LICENSES
           node tools/release-assets/merge-rust-licenses.mjs --rust-dir artifacts/rust-licenses --target-licenses offline-stage/LICENSES
@@ -458,7 +527,7 @@ jobs:
           if [ -z "\${NPM_SCOPE:-}" ]; then ARGS+=(--allow-missing-online-vsix); fi
           node tools/release-assets/check-release-gates.mjs "\${ARGS[@]}"
       - run: |
-          gh release create "$tag" --generate-notes --notes "GPL 源码：vviewer-grammars-gpl-source-<ver>.tar.zst" release-assets/* \
+          gh release create "$tag" --generate-notes --notes "GPL 源码：vviewer-grammars-gpl-source-<ver>.tar.zst；GPL 可选 CAD / 3D 渲染器包与对应源码：vviewer-gpl-renderers-source-<ver>.tar.zst" release-assets/* \
             || gh release upload "$tag" release-assets/* --clobber
           gh workflow run pages-deploy.yml --ref "$GITHUB_REF_NAME"
 `;
@@ -645,7 +714,7 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       else expect(joined).toMatch(needle);
     };
     expectProblem(
-      RELEASE_FIXTURE.replace(/needs: \[grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages\]/, 'needs: [grammar, web]'),
+      RELEASE_FIXTURE.replace(/needs: \[grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages, gpl-renderers, publish-gpl-renderers\]/, 'needs: [grammar, web]'),
       /needs/
     );
     expectProblem(
@@ -673,7 +742,7 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       /vviewer-grammars-gpl-source/
     );
     expectProblem(
-      RELEASE_FIXTURE.replace(' --notes "GPL 源码：vviewer-grammars-gpl-source-<ver>.tar.zst"', ''),
+      RELEASE_FIXTURE.replace(/ --notes "[^"]*"/, ''),
       /源码|GPL/
     );
     // 旧名 grammar-wasm.tar.zst 禁止再产出（核心快照为 -core）
@@ -766,7 +835,7 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
     };
     expectProblem(
-      RELEASE_FIXTURE.replace(/\s{4}if: \$\{\{ !cancelled\(\) && needs\.publish-npm\.result != 'failure' && needs\.publish-packages\.result != 'failure' \}\}\n\s{4}needs: \[grammar, grammar-assets, rust-licenses/, '    needs: [grammar, grammar-assets, rust-licenses'),
+      RELEASE_FIXTURE.replace(/\s{4}if: \$\{\{ !cancelled\(\)[^\n]*\n/, '\n'),
       /!cancelled/
     );
     expectProblem(
@@ -780,8 +849,8 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
     // release needs 缺 grammar-assets（单独移出）必须被捕获
     expectProblem(
       RELEASE_FIXTURE.replace(
-        'needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]',
-        'needs: [grammar, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages]'
+        'needs: [grammar, grammar-assets, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages, gpl-renderers, publish-gpl-renderers]',
+        'needs: [grammar, rust-licenses, web, server, grammar-lib, desktop, vscode, publish-npm, publish-packages, gpl-renderers, publish-gpl-renderers]'
       ),
       /release job needs 缺 grammar-assets/
     );
@@ -851,5 +920,188 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       grammar: GRAMMAR_FIXTURE.replace(/GRAMMAR_LICENSES\.md/g, 'x')
     }).join('\n');
     expect(problems3).toMatch(/GRAMMAR_LICENSES\.md/);
+  });
+
+  it('release.yml：gpl-renderers job 构建/打包/硬门/artifact 接线完整（不依赖 NPM_SCOPE）', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp) => {
+      expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
+    };
+    expectProblem(
+      RELEASE_FIXTURE.replace(/ {2}gpl-renderers:[\s\S]*?\n {2}publish-gpl-renderers:/, '  publish-gpl-renderers:'),
+      /gpl-renderers job/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('tools/gpl-renderers-builder/build.mjs', 'other.mjs'),
+      /build\.mjs/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('build.mjs --version "$VERSION" --out dist-gpl-renderers', 'build.mjs'),
+      /build\.mjs 构建调用|--version|dist-gpl-renderers/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(' --work-dir "$RUNNER_TEMP/gpl-renderers-work"', ''),
+      /work-dir/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(' manifest.json dist assets LICENSES THIRD_PARTY_NOTICES.md SOURCE-MANIFEST.json', ''),
+      /运行态 tar/
+    );
+    expectProblem(RELEASE_FIXTURE.replace('manifest.json dist assets', 'dist assets'), /运行态 tar/);
+    expectProblem(
+      RELEASE_FIXTURE.replace('assets LICENSES THIRD_PARTY_NOTICES.md', 'LICENSES THIRD_PARTY_NOTICES.md'),
+      /运行态 tar/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/vviewer-gpl-renderers-source-\$\{VERSION\}\.tar\.zst/g, 'x.tar.zst'),
+      /vviewer-gpl-renderers-source-/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('cp -r dist-gpl-renderers/SOURCE', 'cp -r other/SOURCE'),
+      /源码 tar 含 SOURCE/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(' --gpl-renderers-dir dist-gpl-renderers', ''),
+      /gpl-renderers-dir/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(' --gpl-renderers-source-dir stage-gpl-renderers-source', ''),
+      /gpl-renderers-source-dir/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('name: gpl-renderers-assets', 'name: other-assets'),
+      /gpl-renderers-assets/
+    );
+    expectProblem(RELEASE_FIXTURE.replace(/vviewer-gpl-renderers-\*\.tar\.zst/g, 'x'), /tar\.zst/);
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        '  gpl-renderers:\n    runs-on: ubuntu-latest',
+        "  gpl-renderers:\n    runs-on: ubuntu-latest\n    if: vars.NPM_SCOPE != ''"
+      ),
+      /gpl-renderers.*NPM_SCOPE/
+    );
+  });
+
+  it('release.yml：publish-gpl-renderers job OIDC / contentHash 幂等门接线完整', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp) => {
+      expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
+    };
+    expectProblem(
+      RELEASE_FIXTURE.replace(/ {2}publish-gpl-renderers:[\s\S]*?\n {2}release:/, '  release:'),
+      /publish-gpl-renderers job/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        "  publish-gpl-renderers:\n    needs: [gpl-renderers]\n    if: vars.NPM_SCOPE != ''",
+        '  publish-gpl-renderers:\n    needs: [gpl-renderers]'
+      ),
+      /publish-gpl-renderers.*NPM_SCOPE/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('  publish-gpl-renderers:\n    needs: [gpl-renderers]', '  publish-gpl-renderers:\n    needs: []'),
+      /publish-gpl-renderers.*needs.*gpl-renderers/
+    );
+    expectProblem(RELEASE_FIXTURE.replace('      id-token: write\n', ''), /id-token/);
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        '          node-version: 26\n      - uses: actions/download-artifact@v8',
+        '          node-version: 26\n          registry-url: https://registry.npmjs.org\n      - uses: actions/download-artifact@v8'
+      ),
+      /registry-url/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        '      - uses: actions/download-artifact@v8\n        with:\n          name: gpl-renderers-assets',
+        '      - uses: actions/download-artifact@v8\n        with:\n          name: other-assets'
+      ),
+      /gpl-renderers-assets/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('PKG="${NPM_SCOPE}/vviewer-gpl-renderers"', 'PKG="@bhxch/vviewer-gpl-renderers"'),
+      /硬编码 @bhxch/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('PKG="${NPM_SCOPE}/vviewer-gpl-renderers"', 'PKG="vviewer-other"'),
+      /vviewer-gpl-renderers/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('npm install -g npm@^11.5.1', 'true'),
+      /11\.5\.1|npm CLI/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('npm view "${PKG}@${VERSION}" version >/dev/null 2>&1', 'false'),
+      /同版本存在性|npm view/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('npm view "${PKG}@${VERSION}" contentHash 2>/dev/null || true', 'echo x'),
+      /contentHash/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('[ "$REMOTE_HASH" = "$LOCAL_HASH" ]', '[ true ]'),
+      /REMOTE_HASH|contentHash/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('echo "::error::contentHash 漂移"\n              exit 1', 'echo "::error::contentHash 漂移"'),
+      /漂移|exit 1/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('./dist-gpl-renderers/package.json', './other/package.json'),
+      /本地 package\.json|dist-gpl-renderers\/package\.json/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace('npm publish ./dist-gpl-renderers --access public --provenance', 'npm publish ./dist-gpl-renderers'),
+      /provenance/
+    );
+  });
+
+  it('release.yml：release 聚合接入 gpl-renderers / publish-gpl-renderers、双 tar 与 notes', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (release: string, needle: RegExp) => {
+      expect(collectOrchestrationProblems({ ...base, release }).join('\n')).toMatch(needle);
+    };
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        'publish-packages, gpl-renderers, publish-gpl-renderers]',
+        'publish-packages, publish-gpl-renderers]'
+      ),
+      /release job needs 缺 gpl-renderers/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        'publish-packages, gpl-renderers, publish-gpl-renderers]',
+        'publish-packages, gpl-renderers]'
+      ),
+      /release job needs 缺 publish-gpl-renderers/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(" && needs['publish-gpl-renderers'].result != 'failure'", ''),
+      /publish-gpl-renderers.*result/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        /cp artifacts\/gpl-renderers-assets\/vviewer-gpl-renderers-\$\{VERSION\}\.tar\.zst release-assets\/\n/,
+        ''
+      ),
+      /运行态 tar 拷贝/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        /cp artifacts\/gpl-renderers-assets\/vviewer-gpl-renderers-source-\$\{VERSION\}\.tar\.zst release-assets\/\n/,
+        ''
+      ),
+      /源码 tar 拷贝/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(/artifacts\/gpl-renderers-assets\//g, 'artifacts/other/'),
+      /artifacts\/gpl-renderers-assets/
+    );
+    expectProblem(
+      RELEASE_FIXTURE.replace(
+        '；GPL 可选 CAD / 3D 渲染器包与对应源码：vviewer-gpl-renderers-source-<ver>.tar.zst',
+        ''
+      ),
+      /GPL 可选 CAD|release notes/
+    );
   });
 });

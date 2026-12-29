@@ -613,6 +613,107 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
     }
   }
 
+  // ...（gpl-renderers：GPL 可选 CAD/3D 渲染器包构建 + 运行态/源码 tar + 硬门 + artifact）
+  const gplRenderersJob = findJobBlock(release, 'gpl-renderers');
+  if (!gplRenderersJob) {
+    problems.push(
+      'release.yml 缺 gpl-renderers job（GPL 可选 CAD / 3D 渲染器包须不依赖 NPM_SCOPE 恒产出）'
+    );
+  } else {
+    if (/^\s*if:\s*.*NPM_SCOPE/m.test(gplRenderersJob)) {
+      problems.push('release.yml gpl-renderers job 不得以 NPM_SCOPE 为 if 条件（NPM_SCOPE 未配置时仍须产出）');
+    }
+    for (const [pattern, label] of [
+      [
+        /tools\/gpl-renderers-builder\/build\.mjs[^\n]*--version[^\n]*--out\s+dist-gpl-renderers/,
+        'build.mjs 构建调用（--version "$VERSION" --out dist-gpl-renderers）'
+      ],
+      [/--work-dir\s+\S+/, 'build.mjs --work-dir（工作目录隔离）'],
+      [
+        /tar --zstd -cf "vviewer-gpl-renderers-\$\{VERSION\}\.tar\.zst"[^\n]*manifest\.json[^\n]*dist[^\n]*assets[^\n]*LICENSES[^\n]*THIRD_PARTY_NOTICES\.md[^\n]*SOURCE-MANIFEST\.json/,
+        '运行态 tar（manifest.json dist assets LICENSES THIRD_PARTY_NOTICES.md SOURCE-MANIFEST.json）'
+      ],
+      [
+        /tar --zstd -cf "vviewer-gpl-renderers-source-\$\{VERSION\}\.tar\.zst"/,
+        '源码 tar 命名 vviewer-gpl-renderers-source-${VERSION}.tar.zst'
+      ],
+      [/cp -r dist-gpl-renderers\/SOURCE\b/, '源码 tar 含 SOURCE/'],
+      [/cp -r dist-gpl-renderers\/LICENSES\b/, '源码 tar 含 LICENSES/'],
+      [/cp .*dist-gpl-renderers\/SOURCE-MANIFEST\.json/, '源码 tar 含 SOURCE-MANIFEST.json'],
+      [
+        /check-release-gates\.mjs[^\n]*--gpl-renderers-dir\s+dist-gpl-renderers/,
+        'check-release-gates.mjs --gpl-renderers-dir dist-gpl-renderers（npm 包 ≤200MiB）'
+      ],
+      [
+        /check-release-gates\.mjs[^\n]*--gpl-renderers-source-dir\s+\S+/,
+        'check-release-gates.mjs --gpl-renderers-source-dir（源码包 ≤150MiB）'
+      ],
+      [/name:\s*gpl-renderers-assets/, 'artifact 上传 gpl-renderers-assets'],
+      [/vviewer-gpl-renderers-\*\.tar\.zst/, 'artifact 含 vviewer-gpl-renderers-*.tar.zst'],
+      [/^ {12}dist-gpl-renderers\s*$/m, 'artifact 含 dist-gpl-renderers（供 publish-gpl-renderers 直接发布）']
+    ]) {
+      if (!pattern.test(gplRenderersJob)) {
+        problems.push(`release.yml gpl-renderers job 缺 ${label}`);
+      }
+    }
+  }
+
+  // ...（publish-gpl-renderers：GPL 可选 CAD/3D 渲染器包独立 OIDC 发布 + contentHash 幂等门）
+  const publishGplRenderersJob = findJobBlock(release, 'publish-gpl-renderers');
+  if (!publishGplRenderersJob) {
+    problems.push('release.yml 缺 publish-gpl-renderers job（GPL 可选 CAD / 3D 渲染器 npm 包发布）');
+  } else {
+    if (!/if:\s*vars\.NPM_SCOPE\s*!=\s*''/.test(publishGplRenderersJob)) {
+      problems.push("release.yml publish-gpl-renderers job 缺 if: vars.NPM_SCOPE != '' 门控");
+    }
+    const pgrNeeds = findJobNeeds(release, 'publish-gpl-renderers') ?? [];
+    if (!pgrNeeds.includes('gpl-renderers')) {
+      problems.push('release.yml publish-gpl-renderers job 缺 needs: gpl-renderers');
+    }
+    if (
+      !/permissions:\s*\n\s*contents:\s*read\s*\n\s*id-token:\s*write/.test(publishGplRenderersJob)
+    ) {
+      problems.push(
+        'release.yml publish-gpl-renderers 缺 permissions contents: read + id-token: write（OIDC provenance 必需）'
+      );
+    }
+    if (/^\s*registry-url:/m.test(publishGplRenderersJob)) {
+      problems.push('release.yml publish-gpl-renderers 的 setup-node 不得设 registry-url（干扰 OIDC 换凭据）');
+    }
+    if (/@bhxch\/vviewer-gpl-renderers/.test(publishGplRenderersJob)) {
+      problems.push(
+        'release.yml publish-gpl-renderers 包名不得硬编码 @bhxch scope（须用 vars.NPM_SCOPE）'
+      );
+    }
+    for (const [pattern, label] of [
+      [
+        /actions\/download-artifact[\s\S]{0,120}?name:\s*gpl-renderers-assets/,
+        '下载 artifact gpl-renderers-assets'
+      ],
+      [/\$\{NPM_SCOPE\}\/vviewer-gpl-renderers/, '包名 ${NPM_SCOPE}/vviewer-gpl-renderers'],
+      [/npm install -g npm@\^11\.5\.1/, 'npm CLI ≥11.5.1 升级（OIDC trusted publishing）'],
+      [
+        /npm view\s+"\$\{PKG\}@\$\{VERSION\}"\s+version/,
+        '同版本存在性判定（npm view "${PKG}@${VERSION}" version）'
+      ],
+      [
+        /npm view\s+"\$\{PKG\}@\$\{VERSION\}"\s+contentHash/,
+        '线上 contentHash 读取（npm view "${PKG}@${VERSION}" contentHash）'
+      ],
+      [/dist-gpl-renderers\/package\.json/, '本地 package.json contentHash 读取'],
+      [/\[\s*"\$REMOTE_HASH"\s*=\s*"\$LOCAL_HASH"\s*\]/, '线上/本地 contentHash 相等跳过'],
+      [/exit 1/, 'contentHash 漂移 fail（exit 1）'],
+      [
+        /npm publish\s+\.\/dist-gpl-renderers\s+--access public\s+--provenance/,
+        'npm publish ./dist-gpl-renderers --access public --provenance'
+      ]
+    ]) {
+      if (!pattern.test(publishGplRenderersJob)) {
+        problems.push(`release.yml publish-gpl-renderers job 缺 ${label}`);
+      }
+    }
+  }
+
   // ...（release 聚合资产）
   const releaseJob = findJobBlock(release, 'release');
   if (!releaseJob) {
@@ -629,7 +730,9 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
       'desktop',
       'vscode',
       'publish-npm',
-      'publish-packages'
+      'publish-packages',
+      'gpl-renderers',
+      'publish-gpl-renderers'
     ]) {
       if (!needs.includes(need)) {
         problems.push(`release.yml release job needs 缺 ${need}`);
@@ -640,8 +743,12 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
         'release.yml release job 缺 if: ${{ !cancelled() }}（publish-npm/publish-packages 跳过时仍须建 Release）'
       );
     }
-    for (const guarded of ['publish-npm', 'publish-packages']) {
-      if (!new RegExp(`needs\\.${guarded}\\.result\\s*!=\\s*'failure'`).test(releaseJob)) {
+    for (const guarded of ['publish-npm', 'publish-packages', 'publish-gpl-renderers']) {
+      const escaped = guarded.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const guardRe = new RegExp(
+        `(?:needs\\.${escaped}|needs\\[['"]${escaped}['"]\\])\\.result\\s*!=\\s*'failure'`
+      );
+      if (!guardRe.test(releaseJob)) {
         problems.push(
           `release.yml release job if 缺 needs.${guarded}.result != 'failure' 结果守卫（跳过可放行、失败不得建 Release）`
         );
@@ -663,6 +770,22 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
     ]) {
       if (!releaseJob.includes(asset)) {
         problems.push(`release.yml release job 资产清单缺 ${asset}`);
+      }
+    }
+    for (const [pattern, label] of [
+      [
+        /cp\s+"?artifacts\/gpl-renderers-assets\/vviewer-gpl-renderers-\$\{VERSION\}\.tar\.zst"?\s+release-assets\//,
+        'GPL 渲染器运行态 tar 拷贝（vviewer-gpl-renderers-${VERSION}.tar.zst）'
+      ],
+      [
+        /cp\s+"?artifacts\/gpl-renderers-assets\/vviewer-gpl-renderers-source-\$\{VERSION\}\.tar\.zst"?\s+release-assets\//,
+        'GPL 渲染器源码 tar 拷贝（vviewer-gpl-renderers-source-${VERSION}.tar.zst）'
+      ],
+      [/artifacts\/gpl-renderers-assets\//, 'artifacts/gpl-renderers-assets/ artifact 输入路径'],
+      [/GPL 可选 CAD \/ 3D 渲染器/, 'release notes 的 GPL 可选 CAD / 3D 渲染器说明（GPLv3 §6(d)）']
+    ]) {
+      if (!pattern.test(releaseJob)) {
+        problems.push(`release.yml release job 缺 ${label}`);
       }
     }
     if (!releaseJob.includes('merge-rust-licenses.mjs') || !releaseJob.includes('artifacts/rust-licenses')) {
