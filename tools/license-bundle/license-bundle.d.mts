@@ -36,6 +36,17 @@ export interface LicenseBundleSummary {
   fallbacks: Array<{ kind: 'js' | 'rust'; name: string; declaredLicense: string }>;
 }
 
+export interface JsRuntimeClosureItem {
+  name: string;
+  baseVersion: string;
+  lockVersion: string;
+}
+
+export interface CheckLicenseBundleResult {
+  problems: string[];
+  checked: number;
+}
+
 export declare const ALLOWED_RUNTIME_LICENSES: readonly string[];
 
 export declare function isAllowedRuntimeLicense(license: string | null | undefined): boolean;
@@ -43,6 +54,20 @@ export declare function isAllowedRuntimeLicense(license: string | null | undefin
 export declare function hasRealCopyrightLine(text: string): boolean;
 
 export declare function collectRuntimeDepNames(lockText: string): string[];
+
+export declare function collectJsRuntimeClosure(options: {
+  lockPath: string;
+  repoRoot?: string;
+}): JsRuntimeClosureItem[];
+
+export declare function checkLicenseBundle(options?: {
+  bundleDir?: string;
+  expect?: Array<'js' | 'rust'>;
+  lockPath?: string;
+  repoRoot?: string;
+  rustMetadataPaths?: string[];
+  canonicalLicensesDir?: string;
+}): CheckLicenseBundleResult;
 
 export declare function collectJsLicenseEntries(options: {
   lockPath: string;

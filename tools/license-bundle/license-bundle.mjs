@@ -57,6 +57,19 @@ export const ALLOWED_RUNTIME_LICENSES = Object.freeze([
 
 const ALLOWED_LICENSE_SET = new Set(ALLOWED_RUNTIME_LICENSES);
 
+/**
+ * package.json 缺 author/repository 的 npm 包归属人工补齐（仅在字段缺失时兜底，不覆盖已有声明，
+ * 不影响许可政策允许清单）。@paged-media/introspect-wasm@0.73.4 的发布包 package.json 只有
+ * name/version/license；同仓 npm 包 @paged-media/paged 的 repository 字段为
+ * git+https://github.com/paged-media/paged.git（其 README 注明 introspect-wasm 由该仓库发布、
+ * 已被 paged 取代），据此补 Upstream repository 供 COPYRIGHT 归属，避免 check-bundle 缺版权行。
+ */
+const PACKAGE_METADATA_OVERRIDES = Object.freeze({
+  '@paged-media/introspect-wasm': Object.freeze({
+    repository: 'https://github.com/paged-media/paged'
+  })
+});
+
 /** 行首 Markdown 标题/列表/引用前缀（如 `# Copyright ...`）；判定版权行前先剥去 */
 const MARKDOWN_PREFIX_RE = /^\s*(?:#{1,6}\s+|[*+-]\s+|>\s+)*/;
 /** 版权行线索：行首（剥 Markdown 前缀后）为 copyright / (c) / © */
@@ -557,6 +570,47 @@ function declaredAuthorOf(pkg) {
 }
 
 /**
+ * 闭包项归一：按 name@baseVersion 去重（保留首次出现的 lockVersion），baseVersion 去 peer 后缀，
+ * 按 name/baseVersion 排序。
+ * @param {Array<{ name: string, version: string }>} closure
+ * @returns {Array<{ name: string, baseVersion: string, lockVersion: string }>}
+ */
+function uniqueClosureItems(closure) {
+  /** @type {Map<string, { name: string, baseVersion: string, lockVersion: string }>} */
+  const byKey = new Map();
+  for (const item of closure) {
+    const baseVersion = item.version.split('(')[0];
+    const key = `${item.name}@${baseVersion}`;
+    if (!byKey.has(key)) byKey.set(key, { name: item.name, baseVersion, lockVersion: item.version });
+  }
+  return [...byKey.values()].sort(
+    (a, b) => compareText(a.name, b.name) || compareText(a.baseVersion, b.baseVersion)
+  );
+}
+
+/**
+ * pnpm-lock 文本 → 运行时 JS 闭包唯一项 { name, baseVersion, lockVersion }（排序去重）。
+ * @param {string} lockText
+ * @returns {Array<{ name: string, baseVersion: string, lockVersion: string }>}
+ */
+function jsRuntimeClosureFromLock(lockText) {
+  const normalized = String(lockText ?? '').replace(/\r\n/g, '\n');
+  const { direct } = parseImportersSection(extractSection(normalized, 'importers'));
+  const snapshots = parseSnapshotsSection(extractSection(normalized, 'snapshots'));
+  return uniqueClosureItems(collectClosure(direct, snapshots));
+}
+
+/**
+ * 运行时 JS 依赖闭包（供 check-notices --check-bundle 覆盖比对）：
+ * 返回闭包内全部唯一 { name, baseVersion, lockVersion }（排序去重）。
+ * @param {{ lockPath: string, repoRoot?: string }} options
+ * @returns {Array<{ name: string, baseVersion: string, lockVersion: string }>}
+ */
+export function collectJsRuntimeClosure({ lockPath }) {
+  return jsRuntimeClosureFromLock(fs.readFileSync(lockPath, 'utf8'));
+}
+
+/**
  * 采集运行时 JS 依赖闭包的许可条目（缺文件但声明许可可解析时回退 canonical）。
  * @param {{ lockPath: string, repoRoot: string, canonicalLicensesDir?: string }} options
  * @returns {LicenseEntry[]}
@@ -565,21 +619,15 @@ export function collectJsLicenseEntries({ lockPath, repoRoot: root, canonicalLic
   const lockText = fs.readFileSync(lockPath, 'utf8').replace(/\r\n/g, '\n');
   const { importerDirs, direct } = parseImportersSection(extractSection(lockText, 'importers'));
   const snapshots = parseSnapshotsSection(extractSection(lockText, 'snapshots'));
-  const closure = collectClosure(direct, snapshots);
   const repoRootAbs = path.resolve(root);
   const canonicalDir = resolveCanonicalDir(canonicalLicensesDir, repoRootAbs);
 
   // 闭包按 (name, baseVersion) 逐版本产出：同名同版本闭包重复只产一条（保留首次出现的 lockVersion），
   // 同 name 不同版本全部保留，由 writeLicenseBundle 做同名多版本合并/分目录
-  const byKey = new Map();
-  for (const item of closure) {
-    const baseVersion = item.version.split('(')[0];
-    const key = `${item.name}@${baseVersion}`;
-    if (!byKey.has(key)) byKey.set(key, { name: item.name, baseVersion, lockVersion: item.version });
-  }
+  const closure = uniqueClosureItems(collectClosure(direct, snapshots));
 
   const entries = [];
-  for (const info of byKey.values()) {
+  for (const info of closure) {
     const name = info.name;
     const dir = findPackageDir({
       name,
@@ -591,8 +639,9 @@ export function collectJsLicenseEntries({ lockPath, repoRoot: root, canonicalLic
     const pkg = dir ? readPackageJson(dir) : null;
     const declaredLicense = pkg ? packageLicenseField(pkg) : 'UNKNOWN';
     const files = dir ? findLicenseFiles(dir) : [];
-    const repository = repositoryUrlOf(pkg);
-    const author = declaredAuthorOf(pkg);
+    const override = PACKAGE_METADATA_OVERRIDES[name] ?? null;
+    const repository = repositoryUrlOf(pkg) ?? override?.repository ?? null;
+    const author = declaredAuthorOf(pkg) ?? override?.author ?? null;
     const version = typeof pkg?.version === 'string' && pkg.version ? pkg.version : info.baseVersion;
     const sourceMeta = {
       version,
@@ -1176,6 +1225,256 @@ function mergeRustEntries(entries) {
   return [...byKey.values()].sort(
     (a, b) => compareText(a.name, b.name) || compareText(String(a.version ?? ''), String(b.version ?? ''))
   );
+}
+
+function isExistingDirectory(dir) {
+  try {
+    return fs.statSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** 相对路径是否越出基准目录（`..`/绝对路径/跨盘符） */
+function isOutsideRoot(rel) {
+  return rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+}
+
+/** COPYRIGHT 元数据归属行：非空 `Author:` 或 `Upstream repository:` 行 */
+function hasCopyrightMetaLine(text) {
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const m = raw.match(/^\s*(?:Author|Upstream repository):(.*)$/);
+    if (m && m[1].trim() !== '') return true;
+  }
+  return false;
+}
+
+/** manifest 条目版本展开：有 versions 数组用 versions，否则 [version]（缺失记空串以便覆盖比对报多余） */
+function expandManifestVersions(entry) {
+  if (Array.isArray(entry?.versions) && entry.versions.length > 0) {
+    return entry.versions.map((v) => String(v));
+  }
+  if (entry?.version !== undefined) return [String(entry.version)];
+  return [''];
+}
+
+/**
+ * 产物内许可硬检查（check-notices --check-bundle）：
+ * 1. manifest.json 存在/可解析、schemaVersion === 1、js/rust 为数组；
+ * 2. 条目完整性（js+rust 全部条目）：条目根存在、files 非空、逐文件存在且非空文本、路径不得越界；
+ * 3. 版权行：条目文本文件命中真实版权行，或 COPYRIGHT 含非空 Author:/Upstream repository: 行或真实版权行；
+ * 4. JS 覆盖（expect 含 js）：collectJsRuntimeClosure vs manifest.js 展开（versions 展开），
+ *    按 name + versionMatches 语义双向匹配（兼容 xlsx 非 semver URL 锁版本）；
+ * 5. Rust 覆盖（expect 含 rust）：各 metadata 合并后的 name@version vs manifest.rust 展开双向精确匹配。
+ * @param {{
+ *   bundleDir?: string,
+ *   expect?: Array<'js' | 'rust'>,
+ *   lockPath?: string,
+ *   repoRoot?: string,
+ *   rustMetadataPaths?: string[],
+ *   canonicalLicensesDir?: string
+ * }} [options]
+ * @returns {{ problems: string[], checked: number }}
+ */
+export function checkLicenseBundle({
+  bundleDir,
+  expect = ['js'],
+  lockPath,
+  repoRoot: root,
+  rustMetadataPaths = [],
+  canonicalLicensesDir
+} = {}) {
+  const bundleRoot = path.resolve(bundleDir ?? '');
+  const rootAbs = path.resolve(root ?? repoRoot);
+  const manifestPath = path.join(bundleRoot, 'manifest.json');
+  const expectKinds = new Set((Array.isArray(expect) ? expect : [expect]).filter(Boolean));
+
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  } catch {
+    return { problems: [`manifest 缺失或非法：${manifestPath}`], checked: 0 };
+  }
+  if (
+    !manifest ||
+    typeof manifest !== 'object' ||
+    manifest.schemaVersion !== 1 ||
+    !Array.isArray(manifest.js) ||
+    !Array.isArray(manifest.rust)
+  ) {
+    return { problems: [`manifest 缺失或非法：${manifestPath}`], checked: 0 };
+  }
+
+  const problems = [];
+  let checked = 0;
+
+  // 条目完整性 + 版权行（js+rust 全部条目，无论 expect）
+  for (const kind of ['js', 'rust']) {
+    const kindRoot = path.join(bundleRoot, kind);
+    for (const entry of manifest[kind]) {
+      if (
+        !entry ||
+        typeof entry !== 'object' ||
+        typeof entry.name !== 'string' ||
+        entry.name === '' ||
+        !Array.isArray(entry.files)
+      ) {
+        problems.push(`manifest 缺失或非法：${manifestPath}（${kind} 条目缺少 name/files）`);
+        continue;
+      }
+      checked += 1;
+      const name = entry.name;
+      const label = `${kind}/${name}`;
+      const entryRoot = path.resolve(kindRoot, name);
+      const relEntry = path.relative(kindRoot, entryRoot);
+      if (path.isAbsolute(name) || relEntry === '' || isOutsideRoot(relEntry)) {
+        problems.push(`许可文件路径越界：${label}`);
+        continue;
+      }
+      if (!isExistingDirectory(entryRoot)) problems.push(`缺条目目录：${label}`);
+      if (entry.files.length === 0) {
+        problems.push(`缺许可文本文件：${label}（manifest files 为空）`);
+      }
+
+      /** @type {Array<{ rel: string, text: string }>} */
+      const texts = [];
+      const copyrightDirs = new Set([entryRoot]);
+      for (const file of entry.files) {
+        if (typeof file !== 'string' || file === '') {
+          problems.push(`缺许可文本文件：${label}/${String(file)}`);
+          continue;
+        }
+        const rel = file.split('\\').join('/');
+        const abs = path.resolve(entryRoot, file);
+        const relToRoot = path.relative(entryRoot, abs);
+        if (path.isAbsolute(file) || relToRoot === '' || isOutsideRoot(relToRoot)) {
+          problems.push(`许可文件路径越界：${label}/${rel}`);
+          continue;
+        }
+        let text;
+        try {
+          if (!fs.statSync(abs).isFile()) throw new Error('not a file');
+          text = fs.readFileSync(abs, 'utf8');
+        } catch {
+          problems.push(`缺许可文本文件：${label}/${rel}`);
+          continue;
+        }
+        if (text.trim() === '') {
+          problems.push(`许可文本为空：${label}/${rel}`);
+          continue;
+        }
+        texts.push({ rel, text });
+        copyrightDirs.add(path.dirname(abs));
+      }
+
+      let hasCopyright = texts.some((item) => hasRealCopyrightLine(item.text));
+      if (!hasCopyright) {
+        const copyrightTexts = texts
+          .filter((item) => path.posix.basename(item.rel) === 'COPYRIGHT')
+          .map((item) => item.text);
+        const seenCopyrightPaths = new Set();
+        for (const dir of copyrightDirs) {
+          const copyrightPath = path.join(dir, 'COPYRIGHT');
+          if (seenCopyrightPaths.has(copyrightPath)) continue;
+          seenCopyrightPaths.add(copyrightPath);
+          if (!isExistingFile(copyrightPath)) continue;
+          try {
+            copyrightTexts.push(fs.readFileSync(copyrightPath, 'utf8'));
+          } catch {
+            // 不可读视为无版权行
+          }
+        }
+        hasCopyright = copyrightTexts.some((text) => hasRealCopyrightLine(text) || hasCopyrightMetaLine(text));
+      }
+      if (!hasCopyright) problems.push(`缺版权行：${label}`);
+    }
+  }
+
+  // JS 覆盖
+  if (expectKinds.has('js')) {
+    const lockFile = path.resolve(lockPath ?? path.join(rootAbs, 'pnpm-lock.yaml'));
+    let expected = [];
+    try {
+      expected = collectJsRuntimeClosure({ lockPath: lockFile, repoRoot: rootAbs });
+    } catch (err) {
+      problems.push(`JS 闭包读取失败：${lockFile}（${err?.message ?? err}）`);
+    }
+    const expectedByName = new Map();
+    for (const item of expected) {
+      const list = expectedByName.get(item.name) ?? [];
+      list.push(item);
+      expectedByName.set(item.name, list);
+    }
+    const manifestPairs = [];
+    const seenManifest = new Set();
+    for (const entry of manifest.js) {
+      if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string') continue;
+      for (const version of expandManifestVersions(entry)) {
+        const key = `${entry.name}@${version}`;
+        if (seenManifest.has(key)) continue;
+        seenManifest.add(key);
+        manifestPairs.push({ name: entry.name, version });
+      }
+    }
+    const manifestByName = new Map();
+    for (const item of manifestPairs) {
+      const list = manifestByName.get(item.name) ?? [];
+      list.push(item);
+      manifestByName.set(item.name, list);
+    }
+    for (const item of expected) {
+      const candidates = manifestByName.get(item.name) ?? [];
+      if (!candidates.some((m) => versionMatches(m.version, item.baseVersion, item.lockVersion))) {
+        problems.push(`JS 闭包缺失许可条目：${item.name}@${item.baseVersion}`);
+      }
+    }
+    for (const item of manifestPairs) {
+      const candidates = expectedByName.get(item.name) ?? [];
+      if (!candidates.some((e) => versionMatches(item.version, e.baseVersion, e.lockVersion))) {
+        problems.push(`JS 许可条目多余：${item.name}@${item.version}`);
+      }
+    }
+  }
+
+  // Rust 覆盖
+  if (expectKinds.has('rust')) {
+    const metadataPaths = (Array.isArray(rustMetadataPaths) ? rustMetadataPaths : []).filter(
+      (p) => typeof p === 'string' && p !== ''
+    );
+    if (metadataPaths.length === 0) {
+      problems.push('--expect rust 需要 --rust-metadata');
+    } else {
+      const rustEntries = [];
+      for (const metadataPath of metadataPaths) {
+        try {
+          rustEntries.push(
+            ...collectRustLicenseEntries({
+              metadataPath: path.resolve(metadataPath),
+              canonicalLicensesDir
+            })
+          );
+        } catch (err) {
+          problems.push(`Rust 闭包读取失败：${metadataPath}（${err?.message ?? err}）`);
+        }
+      }
+      const expectedSet = new Set(
+        mergeRustEntries(rustEntries).map((e) => `${e.name}@${String(e.version ?? '')}`)
+      );
+      const manifestSet = new Set();
+      for (const entry of manifest.rust) {
+        if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string') continue;
+        for (const version of expandManifestVersions(entry)) manifestSet.add(`${entry.name}@${version}`);
+      }
+      for (const key of [...expectedSet].sort(compareText)) {
+        if (!manifestSet.has(key)) problems.push(`Rust 闭包缺失许可条目：${key}`);
+      }
+      for (const key of [...manifestSet].sort(compareText)) {
+        if (!expectedSet.has(key)) problems.push(`Rust 许可条目多余：${key}`);
+      }
+    }
+  }
+
+  return { problems, checked };
 }
 
 /**

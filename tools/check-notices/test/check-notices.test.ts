@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { collectRuntimeDeps, findLicense, isRegistered, main, parseNoticesNames, readLicense } from '../check-notices.mjs';
+import { collectRuntimeDeps, findLicense, isRegistered, main, parseCliArgs, parseNoticesNames, readLicense } from '../check-notices.mjs';
 import { collectRuntimeDepNames } from '../../license-bundle/license-bundle.mjs';
 
 // vitest 根配置 cwd = 仓库根（与既有 readLicense/findLicense 用例一致）
@@ -310,5 +310,112 @@ describe('MPL-2.0 文本与许可政策', () => {
     expect(bsd3).toContain('<copyright holders>');
     expect(bsd3).not.toContain('Sagalaev');
     expect(bsd3).not.toContain('Sagelaev');
+  });
+});
+
+describe('--check-bundle CLI（②b）', () => {
+  const script = path.join(REPO_ROOT, 'tools/check-notices/check-notices.mjs');
+  let tmpRoot: string;
+  let lockPath: string;
+  let passDir: string;
+  let failDir: string;
+
+  beforeAll(() => {
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-check-bundle-cli-'));
+    lockPath = path.join(tmpRoot, 'pnpm-lock.yaml');
+    writeFile(
+      lockPath,
+      `lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      cli-a:
+        specifier: ^1.0.0
+        version: 1.0.0
+      cli-b:
+        specifier: ^1.0.0
+        version: 1.0.0
+
+packages: {}
+
+snapshots:
+  cli-a@1.0.0: {}
+  cli-b@1.0.0: {}
+`
+    );
+    const manifest = {
+      schemaVersion: 1,
+      js: [
+        { name: 'cli-a', version: '1.0.0', files: ['LICENSE'] },
+        { name: 'cli-b', version: '1.0.0', files: ['LICENSE'] }
+      ],
+      rust: []
+    };
+    passDir = path.join(tmpRoot, 'pass');
+    writeFile(path.join(passDir, 'manifest.json'), JSON.stringify(manifest));
+    writeFile(path.join(passDir, 'js/cli-a/LICENSE'), 'Copyright (c) 2024 CLI A\nMIT\n');
+    writeFile(path.join(passDir, 'js/cli-b/LICENSE'), 'Copyright (c) 2024 CLI B\nMIT\n');
+
+    failDir = path.join(tmpRoot, 'fail');
+    writeFile(path.join(failDir, 'manifest.json'), JSON.stringify(manifest));
+    writeFile(path.join(failDir, 'js/cli-a/LICENSE'), 'Copyright (c) 2024 CLI A\nMIT\n');
+    writeFile(path.join(failDir, 'js/cli-b/LICENSE'), 'MIT without copyright\n');
+  });
+
+  afterAll(() => {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  it('CLI --check-bundle 通过 exit 0、失败 exit 1', () => {
+    const ok = spawnSync(process.execPath, [script, '--check-bundle', passDir, '--lock', lockPath], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8'
+    });
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain(`[check-notices] 产物内许可检查通过：${passDir}（2 条目）`);
+
+    const bad = spawnSync(process.execPath, [script, '--check-bundle', failDir, '--lock', lockPath], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8'
+    });
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain('[check-notices] 缺版权行：js/cli-b');
+  });
+
+  it('parseCliArgs 解析 --check-bundle/--expect/--lock/--rust-metadata', () => {
+    const opts = parseCliArgs([
+      '--check-bundle',
+      'out/licenses',
+      '--expect',
+      'js,rust',
+      '--lock',
+      'pnpm-lock.yaml',
+      '--rust-metadata',
+      'a.json',
+      '--rust-metadata=b.json',
+      '--canonical-licenses',
+      'canon'
+    ]);
+    expect(opts).toMatchObject({
+      checkBundle: 'out/licenses',
+      expect: ['js', 'rust'],
+      lock: 'pnpm-lock.yaml',
+      rustMetadata: ['a.json', 'b.json'],
+      canonicalLicensesDir: 'canon'
+    });
+    expect(opts.strict).toBe(false);
+    expect(opts.emitBundle).toBeNull();
+
+    const defaults = parseCliArgs(['--check-bundle=dir']);
+    expect(defaults.checkBundle).toBe('dir');
+    expect(defaults.expect).toEqual(['js']);
+    expect(defaults.rustMetadata).toEqual([]);
+
+    const legacy = parseCliArgs(['--strict', '--emit-bundle', 'out']);
+    expect(legacy).toMatchObject({ strict: true, emitBundle: 'out', checkBundle: null });
+
+    expect(() => parseCliArgs(['--check-bundle'])).toThrow(/--check-bundle/);
+    expect(() => parseCliArgs(['--expect', 'bogus'])).toThrow(/--expect/);
   });
 });
