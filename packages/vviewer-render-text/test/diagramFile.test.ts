@@ -914,10 +914,12 @@ describe('装配序锚（Task 5：viewer.ts 语句序）', () => {
     throw new Error('apps/web/src/lib/viewer.ts 不可达（装配序锚须在 monorepo 内运行）');
   }
 
-  it('viewer.ts 源序：diagram 29 型 install 语句先于 registry.install(codeRenderer)（Review Focus 2）', () => {
+  it('viewer.ts 源序：diagram 29 型 install 语句先于 codeRenderer install（启用 GPL 时带 withGltfCodeCandidate 候选包装，Review Focus 2）', () => {
     const src = readViewerSource();
     const diagramAt = src.indexOf('createDiagramFileRenderers({ remoteCall');
-    const codeAt = src.indexOf('registry.install(codeRenderer)');
+    const codeAt = src.indexOf(
+      "registry.install(gplBase !== '' ? withGltfCodeCandidate(codeRenderer) : codeRenderer)"
+    );
     expect(diagramAt, 'viewer.ts 未装配图表文件渲染器（createDiagramFileRenderers({ remoteCall }) 逐个 install）').toBeGreaterThan(-1);
     expect(codeAt, 'viewer.ts 未装配 codeRenderer').toBeGreaterThan(-1);
     expect(diagramAt, 'diagram install 必须先于 code install：顺序颠倒则 generated 占位反转（dot/mermaid/mmd/bpmn/dbml 在 GENERATED_EXTENSIONS 内被 code 抢注，diagram install 抛 RegistryError）').toBeLessThan(codeAt);

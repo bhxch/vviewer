@@ -99,8 +99,8 @@ export { hasNonDiagramFence };
  *
  * 装配面包装：内置渲染器的 label 经目录键化（rendererLabels.ts——包内中文字面量
  * → `get label()` getter 派生，zh 值逐字节等价、en 值给英文）。包装点定在 install
- * 一处：装配语句序（diagram → foreign 桥接 → code → … → generated fallback）与
- * 其源序锚零改动。label 消费点同源生效——错误卡 open-as 动作钮（「以 X 打开」
+ * 一处：装配语句序（diagram → foreign 桥接 → GPL 可选（启用时）→ code → … →
+ * generated fallback）与其源序锚零改动。label 消费点同源生效——错误卡 open-as 动作钮（「以 X 打开」
  * 此前在 en 下渲染成「Open as HTML 预览」中英混排）、「打开方式」下拉、状态栏
  * 渲染器指示器。未列入键表者（图表渲染器 / markdown / pdf / jsonl——label 已是
  * 通行专名或英文）原样沿用包内 label。 */
