@@ -1,0 +1,381 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { test, expect, type Page } from '@playwright/test';
+import { injectDir, openTreeFile, type TextFileSpec } from './b-markdown-html-docs-helpers';
+import { tabNamed, waitAppMounted } from './helpers';
+import { applySettings, closeSettings, openCdnGroup, setGplRenderersBase } from './settings-center';
+
+/**
+ * GPL 可选 CAD / 3D 渲染器域 e2e（GPLR 域，spec 2026-12-29 §5.6）：
+ * 夹具可选包经 serviceWorkers:'block' + page.route('https://gpl-fixture.test/**') 伺服
+ * ——成对 manifest（cad/model 恰两键，coreVersion 取 apps/web/package.json 的
+ * @file-viewer/core，extensions 取 gplRenderersSpecs.json 单源）与两个入口 ESM
+ * （导出 schemaVersion/rendererId/插件；handler 在 target 写入 data-gpl-fixture 标记）。
+ *
+ * 场景：
+ * - GPLR-01 设置中心非法 base inline 错误；合法保存刷新后 .dxf/.glb 走夹具并显示标签；
+ * - GPLR-02 启用后 .gltf 归 foreign-model，状态栏 open-as 候选含 code 并可切回 code；
+ * - GPLR-03 清空设置刷新后回退现状：.gltf→code 兜底、.dxf 不命中 GPL 且零可选包请求；
+ * - GPLR-04 manifest 404 → 错误卡（GPL 可选渲染器文案）不拖垮其它文件，重试再次请求
+ *   manifest 并恢复渲染；
+ * - GPLR-05 manifest 缺 model 键 → 整包拒绝错误卡（清单不合法），任一 entry 均不加载
+ *   （无部分启用）；
+ * - GPLR-06 未配置时页面与文件打开零 gpl-fixture.test 请求。
+ *
+ * 构建期前提：build:e2e 产物（VV_FILE_VIEWER_CORE_VERSION 取自 apps/web/package.json）。
+ */
+
+const FIXTURE_BASE = 'https://gpl-fixture.test/';
+const FIXTURE_HOST = 'gpl-fixture.test';
+
+interface RendererSpec {
+  id: string;
+  entry: string;
+  export: string;
+  extensions: string[];
+}
+
+const SPECS = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../src/lib/gplRenderersSpecs.json', import.meta.url)), 'utf8')
+) as Record<'cad' | 'model', RendererSpec>;
+
+const WEB_PKG = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')
+) as { dependencies: Record<string, string> };
+
+const CORE_VERSION = WEB_PKG.dependencies['@file-viewer/core'];
+
+const DXF_TEXT = ['0', 'SECTION', '2', 'HEADER', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+const GLTF_TEXT = JSON.stringify({
+  asset: { version: '2.0' },
+  scene: 0,
+  scenes: [{ nodes: [] }],
+  nodes: []
+});
+const TS_TEXT = 'export const answer: number = 42;\n';
+/** 最小 GLB 头（glTF magic + version 2 + 长度 12）：二进制载荷，禁用时落 hex 路径 */
+const GLB_B64 = Buffer.from([0x67, 0x6c, 0x54, 0x46, 0x02, 0x00, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x00]).toString(
+  'base64'
+);
+
+const FIXTURE_FILES: TextFileSpec[] = [
+  { name: 'sample.dxf', content: DXF_TEXT, type: 'text/plain' },
+  { name: 'sample.glb', content: '', type: 'model/gltf-binary', b64: GLB_B64 },
+  { name: 'sample.gltf', content: GLTF_TEXT, type: 'model/gltf+json' },
+  { name: 'sample.ts', content: TS_TEXT, type: 'text/plain' }
+];
+
+type ManifestMode = 'ok' | '404' | 'missing-model';
+
+interface FixtureState {
+  mode: ManifestMode;
+  requests: string[];
+}
+
+function manifestRequests(state: FixtureState): string[] {
+  return state.requests.filter((url) => url === '/manifest.json');
+}
+
+function entryRequests(state: FixtureState): string[] {
+  return state.requests.filter((url) => url.startsWith('/dist/'));
+}
+
+/** 合法成对 manifest（mode='missing-model' 时删除 model 键：失败闭合契约反例） */
+function buildManifest(mode: ManifestMode): Record<string, unknown> {
+  const renderers: Record<string, unknown> = {
+    cad: {
+      id: SPECS.cad.id,
+      entry: 'dist/cad/index.js',
+      export: 'cadRenderer',
+      extensions: SPECS.cad.extensions
+    },
+    model: {
+      id: SPECS.model.id,
+      entry: 'dist/model/index.js',
+      export: 'modelRenderer',
+      extensions: SPECS.model.extensions
+    }
+  };
+  if (mode === 'missing-model') delete renderers.model;
+  return {
+    schemaVersion: 1,
+    coreVersion: CORE_VERSION,
+    assetsBase: 'assets/viewer/',
+    renderers
+  };
+}
+
+/** 夹具入口 ESM：导出 schemaVersion=1 / rendererId / 插件（definitions+handlers 最小契约） */
+function fixtureEntry(kind: 'cad' | 'model'): string {
+  const spec = SPECS[kind];
+  const category = kind === 'cad' ? 'cad' : 'model';
+  const label = kind === 'cad' ? 'CAD 图纸' : '3D 模型';
+  return [
+    'export const schemaVersion = 1;',
+    `export const rendererId = ${JSON.stringify(spec.id)};`,
+    'const handler = async (buffer, target, type) => {',
+    '  const marker = document.createElement("div");',
+    `  marker.dataset.gplFixture = ${JSON.stringify(kind)};`,
+    `  marker.textContent = "GPL fixture " + ${JSON.stringify(kind)} + " / " + type + " / " + buffer.byteLength + "B";`,
+    '  target.replaceChildren(marker);',
+    '  return { unmount() { marker.remove(); } };',
+    '};',
+    `export const ${spec.export} = {`,
+    `  id: ${JSON.stringify(spec.id)},`,
+    `  label: ${JSON.stringify(label)},`,
+    `  definitions: [{ id: ${JSON.stringify(spec.id)}, label: ${JSON.stringify(label)}, category: ${JSON.stringify(category)}, extensions: ${JSON.stringify(spec.extensions)} }],`,
+    `  handlers: [{ rendererId: ${JSON.stringify(spec.id)}, handler }]`,
+    '};',
+    ''
+  ].join('\n');
+}
+
+/** 安装 gpl-fixture.test 全域路由（manifest + 两个 entry；其余 404；全响应 ACAO:*） */
+async function installGplFixture(page: Page, state: FixtureState): Promise<void> {
+  await page.route(`https://${FIXTURE_HOST}/**`, (route) => {
+    const url = new URL(route.request().url());
+    state.requests.push(`${url.pathname}${url.search}`);
+    const cors = { 'access-control-allow-origin': '*' };
+    if (url.pathname === '/manifest.json') {
+      if (state.mode === '404') {
+        return route.fulfill({
+          status: 404,
+          headers: { ...cors, 'content-type': 'application/json' },
+          body: '{}'
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        headers: { ...cors, 'content-type': 'application/json' },
+        body: JSON.stringify(buildManifest(state.mode))
+      });
+    }
+    if (url.pathname === '/dist/cad/index.js') {
+      return route.fulfill({
+        status: 200,
+        headers: { ...cors, 'content-type': 'text/javascript' },
+        body: fixtureEntry('cad')
+      });
+    }
+    if (url.pathname === '/dist/model/index.js') {
+      return route.fulfill({
+        status: 200,
+        headers: { ...cors, 'content-type': 'text/javascript' },
+        body: fixtureEntry('model')
+      });
+    }
+    return route.fulfill({ status: 404, headers: cors, body: '' });
+  });
+}
+
+/** 设置中心启用 GPL base → injectDir 内 page.goto('/') 即刷新重载（设置已持久化） */
+async function enableWithUi(page: Page): Promise<void> {
+  await waitAppMounted(page);
+  await setGplRenderersBase(page, FIXTURE_BASE);
+  await injectDir(page, FIXTURE_FILES);
+}
+
+/** 断言当前 tab 渲染为夹具标记 + 状态栏显示预期渲染器 label */
+async function expectFixture(page: Page, kind: 'cad' | 'model', label: string): Promise<void> {
+  await expect(page.locator(`.vv-viewer-host [data-gpl-fixture="${kind}"]`)).toBeVisible({
+    timeout: 20_000
+  });
+  await expect(page.locator('.vv-status-openwith')).toContainText(label);
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+}
+
+test.use({ serviceWorkers: 'block' });
+
+test.describe('GPL 可选 CAD / 3D 渲染器（GPLR 域）', () => {
+  test('GPLR-01 设置校验与启用：非法地址 inline 错误，合法保存刷新后 .dxf/.glb 走夹具并显示标签', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    const state: FixtureState = { mode: 'ok', requests: [] };
+    await installGplFixture(page, state);
+    await waitAppMounted(page);
+    await openCdnGroup(page);
+    const input = page.getByLabel('GPL 可选渲染器包地址');
+    await input.fill('http://x/');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(
+      page.locator('.vv-settings-note[role="status"]', { hasText: '地址不合法' })
+    ).toBeVisible();
+    // 合法地址即时消错
+    await input.fill(FIXTURE_BASE);
+    await expect(page.locator('.vv-settings-note[role="status"]', { hasText: '地址不合法' })).toHaveCount(0);
+    await applySettings(page);
+    await closeSettings(page);
+
+    // 刷新重载（injectDir 内 page.goto('/')）：装配期读取 gplRenderers.base 快照生效
+    await injectDir(page, FIXTURE_FILES);
+    await openTreeFile(page, 'sample.dxf');
+    await expectFixture(page, 'cad', 'CAD 图纸');
+    await expect(page.locator('.vv-viewer-host [data-gpl-fixture="cad"]')).toContainText('dxf');
+
+    await openTreeFile(page, 'sample.glb');
+    await expectFixture(page, 'model', '3D 模型');
+    await expect(page.locator('.vv-viewer-host [data-gpl-fixture="model"]')).toContainText('glb');
+
+    // manifest 按 base 成功缓存：cad/model 两 kind 共用一次 manifest 拉取，entry 各一次
+    expect(manifestRequests(state)).toHaveLength(1);
+    expect(entryRequests(state).sort()).toEqual(['/dist/cad/index.js', '/dist/model/index.js']);
+  });
+
+  test('GPLR-02 启用后 .gltf 归 foreign-model，状态栏 open-as 候选含 code 并可切回 code 视图', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    const state: FixtureState = { mode: 'ok', requests: [] };
+    await installGplFixture(page, state);
+    await enableWithUi(page);
+
+    await openTreeFile(page, 'sample.gltf');
+    await expectFixture(page, 'model', '3D 模型');
+
+    // 状态栏打开方式浮层受限候选含「代码/文本」（withGltfCodeCandidate 追加的 altExtensions 候选）
+    const btn = page.locator('.vv-status-openwith');
+    await btn.click();
+    const picker = page.locator('.vv-status-picker');
+    await expect(picker).toBeVisible();
+    const codeItem = picker.getByRole('menuitem', { name: '代码/文本' });
+    await expect(codeItem).toBeVisible();
+    await codeItem.click();
+
+    // 切回 code 文本视图：code 渲染面出现、夹具标记退场、状态栏标签跟随
+    await expect(picker).toHaveCount(0);
+    await expect(page.locator('.vv-viewer-host .vv-code-pre')).toContainText('"version"', {
+      timeout: 20_000
+    });
+    await expect(page.locator('[data-gpl-fixture]')).toHaveCount(0);
+    await expect(page.locator('.vv-status-openwith')).toContainText('代码/文本');
+  });
+
+  test('GPLR-03 清空设置刷新后回退现状：.gltf→code 兜底、.dxf 不命中 GPL 且零可选包请求', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    const state: FixtureState = { mode: 'ok', requests: [] };
+    await installGplFixture(page, state);
+    await enableWithUi(page);
+
+    // 启用态基线：.gltf 归 foreign-model 夹具
+    await openTreeFile(page, 'sample.gltf');
+    await expectFixture(page, 'model', '3D 模型');
+
+    // 设置中心清空 base 并应用，再刷新（injectDir 内 page.goto('/')）
+    await setGplRenderersBase(page, '');
+    const clearedAt = state.requests.length;
+    await injectDir(page, FIXTURE_FILES);
+
+    // .gltf 回 code 文本兜底（无夹具标记）
+    await openTreeFile(page, 'sample.gltf');
+    await expect(page.locator('.vv-viewer-host .vv-code-pre')).toContainText('"asset"', {
+      timeout: 20_000
+    });
+    await expect(page.locator('[data-gpl-fixture]')).toHaveCount(0);
+    await expect(page.locator('.vv-status-openwith')).toContainText('代码/文本');
+
+    // .dxf 无 GPL 渲染器认领 → 既有文本探测路径（code）承接，无 cad 夹具
+    await openTreeFile(page, 'sample.dxf');
+    await expect(page.locator('.vv-viewer-host .vv-code-pre')).toContainText('SECTION', {
+      timeout: 20_000
+    });
+    await expect(page.locator('.vv-viewer-host [data-gpl-fixture="cad"]')).toHaveCount(0);
+    expect(state.requests.length).toBe(clearedAt);
+  });
+
+  test('GPLR-04 manifest 404：错误卡不拖垮其它文件，重试再次请求 manifest 并恢复渲染', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    const state: FixtureState = { mode: '404', requests: [] };
+    await installGplFixture(page, state);
+    await enableWithUi(page);
+
+    await openTreeFile(page, 'sample.dxf');
+    const card = page.locator('.vv-viewer-host .vv-error-card');
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(card.locator('.vv-error-detail')).toContainText('GPL 可选渲染器');
+    await expect(card.locator('.vv-error-meta')).toContainText('sample.dxf');
+    expect(manifestRequests(state)).toHaveLength(1);
+
+    // 其它文件不受影响：.ts 正常走 code 渲染，无错误卡
+    await openTreeFile(page, 'sample.ts');
+    await expect(page.locator('.vv-viewer-host .vv-code-pre')).toContainText('answer', {
+      timeout: 20_000
+    });
+    await expect(page.locator('.vv-viewer-host .vv-error-card')).toHaveCount(0);
+
+    // 切回 .dxf tab：manifest 仍 404 → 错误卡再现；恢复 manifest 后点「重试」重拉并渲染
+    await tabNamed(page, 'sample.dxf').click();
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    state.mode = 'ok';
+    const beforeRetry = manifestRequests(state).length;
+    await card.locator('.vv-error-action', { hasText: '重试' }).click();
+    // 重试重走 load：manifest 重拉 → entry 加载 → 夹具渲染接管 host（错误卡退场）
+    await expect(page.locator('.vv-viewer-host [data-gpl-fixture="cad"]')).toContainText('dxf', {
+      timeout: 20_000
+    });
+    await expect(page.locator('.vv-viewer-host .vv-error-card')).toHaveCount(0);
+    await expect
+      .poll(() => manifestRequests(state).length, {
+        timeout: 20_000,
+        message: '重试应再次请求 manifest'
+      })
+      .toBeGreaterThan(beforeRetry);
+  });
+
+  test('GPLR-05 manifest 缺 model 键：整包拒绝错误卡，任一 entry 不加载（无部分启用）', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    const state: FixtureState = { mode: 'missing-model', requests: [] };
+    await installGplFixture(page, state);
+    await enableWithUi(page);
+
+    await openTreeFile(page, 'sample.dxf');
+    const card = page.locator('.vv-viewer-host .vv-error-card');
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(card.locator('.vv-error-detail')).toContainText('GPL 可选渲染器');
+    await expect(card.locator('.vv-error-detail')).toContainText('清单不合法');
+    await expect(page.locator('[data-gpl-fixture]')).toHaveCount(0);
+
+    // 整包成对契约 fail-closed：manifest 校验失败后 cad/model 两个 entry 均不发请求
+    expect(manifestRequests(state)).toHaveLength(1);
+    expect(entryRequests(state)).toEqual([]);
+
+    // 其它文件仍正常渲染
+    await openTreeFile(page, 'sample.ts');
+    await expect(page.locator('.vv-viewer-host .vv-code-pre')).toContainText('answer', {
+      timeout: 20_000
+    });
+    await expect(page.locator('.vv-viewer-host .vv-error-card')).toHaveCount(0);
+  });
+
+  test('GPLR-06 未配置时页面加载与文件打开零 gpl-fixture.test 请求', async ({ page }) => {
+    test.setTimeout(60_000);
+    const gplRequests: string[] = [];
+    page.on('request', (req) => {
+      if (req.url().startsWith(`https://${FIXTURE_HOST}/`)) gplRequests.push(req.url());
+    });
+
+    await waitAppMounted(page);
+    await injectDir(page, FIXTURE_FILES);
+    // .gltf 默认落 code 兜底（现状零变化）
+    await openTreeFile(page, 'sample.gltf');
+    await expect(page.locator('.vv-viewer-host .vv-code-pre')).toContainText('"asset"', {
+      timeout: 20_000
+    });
+    await expect(page.locator('.vv-status-openwith')).toContainText('代码/文本');
+    // .dxf 走既有文本探测路径；.glb 二进制落 hex
+    await openTreeFile(page, 'sample.dxf');
+    await expect(page.locator('.vv-viewer-host .vv-code-pre')).toContainText('SECTION', {
+      timeout: 20_000
+    });
+    await openTreeFile(page, 'sample.glb');
+    await expect(page.locator('.vv-viewer-host .vv-hex-dump')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-gpl-fixture]')).toHaveCount(0);
+    expect(gplRequests).toEqual([]);
+  });
+});

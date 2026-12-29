@@ -97,3 +97,11 @@ export async function setForeignCdnCustom(page: Page, base: string): Promise<voi
   await applySettings(page);
   await closeSettings(page);
 }
+
+/** GPL 可选渲染器包 base（应用——保存后刷新页面重新装配生效，同 foreign 档语义；空串 = 禁用） */
+export async function setGplRenderersBase(page: Page, base: string): Promise<void> {
+  await openCdnGroup(page);
+  await page.getByLabel('GPL 可选渲染器包地址').fill(base);
+  await applySettings(page);
+  await closeSettings(page);
+}
