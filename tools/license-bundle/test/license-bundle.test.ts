@@ -373,6 +373,7 @@ beforeAll(() => {
           version: '1.0.0',
           id: serdeId,
           license: 'MIT OR Apache-2.0',
+          authors: ['Serde Author <serde@example.com>'],
           manifest_path: path.join(serdeDir, 'Cargo.toml')
         },
         {
@@ -1403,9 +1404,16 @@ describe('COPYRIGHT 兜底与真实版权行判定（②a）', () => {
           'copyright license to reproduce, prepare Derivative Works of,\n' +
           '(c) You must retain, in the Source form of any Derivative Works\n' +
           'copyright notice and this permission notice appear in all copies.\n' +
-          'retain the above copyright notice'
+          'retain the above copyright notice\n' +
+          '(c) retain the above copyright notice in all copies.'
       )
     ).toBe(false);
+    // 真实 canonical MPL-2.0 全文的 `(c) under Patent Claims ...` 是许可条款散文，不算版权行
+    const realMpl = fs.readFileSync(
+      path.join(constRoot(), 'tools/grammar-builder/canonical-licenses/MPL-2.0.txt'),
+      'utf8'
+    );
+    expect(hasRealCopyrightLine(realMpl)).toBe(false);
     expect(hasRealCopyrightLine('MIT License\n\nPermission is hereby granted...')).toBe(false);
   });
 
@@ -1465,6 +1473,21 @@ describe('COPYRIGHT 兜底与真实版权行判定（②a）', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
     const entry = manifest.rust.find((e: { name: string }) => e.name === 'nocp-crate');
     expect(entry).toMatchObject({ name: 'nocp-crate', files: ['LICENSE', 'COPYRIGHT'] });
+  });
+
+  it('Rust 条目有 authors 时 COPYRIGHT 写 Author 行', () => {
+    const rust = collectRustLicenseEntries({ metadataPath, canonicalLicensesDir: canonicalDir }).filter(
+      (e) => e.name === 'serde'
+    );
+    expect(rust).toHaveLength(1);
+    expect((rust[0] as unknown as { authors?: string }).authors).toBe('Serde Author <serde@example.com>');
+    const outDir = path.join(tmpRoot, 'out-rust-authors');
+    writeLicenseBundle({ outDir, js: [], rust, extras: [] });
+    const copyright = fs.readFileSync(path.join(outDir, 'rust/serde/COPYRIGHT'), 'utf8');
+    expect(copyright).toContain('Author: Serde Author <serde@example.com>\n');
+    expect(copyright).not.toContain('Upstream repository:');
+    expect(copyright).toContain('Version: 1.0.0\n');
+    expect(copyright).toContain('License: MIT OR Apache-2.0 (file)\n');
   });
 
   it('collectJsLicenseEntries author：contributors 字符串/对象拼接回退', () => {

@@ -77,7 +77,8 @@ const COPYRIGHT_PROSE = [
   'you must retain',
   'permission notice appear',
   'retain the above copyright',
-  'copyright notice and this permission notice appear'
+  'copyright notice and this permission notice appear',
+  '(c) under patent claims'
 ];
 
 /**
