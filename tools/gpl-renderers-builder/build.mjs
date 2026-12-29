@@ -260,6 +260,24 @@ export async function runBuild(options = {}) {
   if (outAbs === path.parse(outAbs).root) failBuild('--out 不能是文件系统根目录');
 
   const rootDir = options.rootDir ?? repoRoot;
+  const rootAbs = path.resolve(rootDir);
+  const repoAbs = path.resolve(repoRoot);
+  const cwdAbs = path.resolve(process.cwd());
+  const isAncestorOf = (parent, child) => child.startsWith(`${parent}${path.sep}`);
+  if (
+    outAbs === repoAbs ||
+    outAbs === rootAbs ||
+    outAbs === cwdAbs ||
+    isAncestorOf(outAbs, repoAbs) ||
+    isAncestorOf(outAbs, rootAbs) ||
+    isAncestorOf(outAbs, cwdAbs) ||
+    fs.existsSync(path.join(outAbs, '.git'))
+  ) {
+    failBuild(
+      `拒绝清空危险输出目录 --out=${outAbs}（不得为仓库根 / 当前工作目录 / 其祖先，也不得是含 .git 的目录）`,
+    );
+  }
+
   const builderDir = options.builderDir ?? here;
   const pinsPath = options.pinsPath ?? options.pins ?? path.join(builderDir, 'pins.json');
   const specsPath =
@@ -387,7 +405,11 @@ export async function runBuild(options = {}) {
     failBuild(`相对引用缺失:\n${missingRefs.join('\n')}`);
   }
 
-  await writePackageJson({ outDir: outAbs, version });
+  await writePackageJson({
+    outDir: outAbs,
+    version,
+    repoPkgJson: path.join(rootDir, 'package.json'),
+  });
   const packageJson = JSON.parse(fs.readFileSync(path.join(outAbs, 'package.json'), 'utf8'));
   const allFiles = walkFiles(outAbs);
   let bytes = 0;

@@ -130,7 +130,7 @@ core 11 / offline 8 / gpl 2 / gpl-source 2）。
   .wrl/.vrml/.xyz/.vtk/.vtp`）两个渲染器及运行所需 wasm/js 资产切片。**不随任何主资产分发、
   不自动下载/加载**；未启用时体积、首屏请求与现有扩展名归属零变化（`.gltf` 维持 code 文本兜底）。
 - 自托管目录布局（npm 完整包布局；Release 运行态 tar 为其运行子集，缺失的 `SOURCE/` 见
-  `-source-` 资产；须经 HTTPS 或同源绝对路径提供，URL 以 `/` 结尾）：`manifest.json`（宿主
+  `-source-` 资产与 npm 包内副本，`README.md`/`package.json` 见 npm 包；须经 HTTPS 或同源绝对路径提供，URL 以 `/` 结尾）：`manifest.json`（宿主
   加载契约，`coreVersion` 须与宿主 `@file-viewer/core` 精确匹配）、`dist/`（ESM 渲染器
   bundle + host-core shim）、`assets/viewer/`（wasm/js 资产切片）、`LICENSES/`（许可全文与
   索引）、`THIRD_PARTY_NOTICES.md`（组件/版本/许可/用途/源码引用表）、`SOURCE-MANIFEST.json`

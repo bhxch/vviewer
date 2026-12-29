@@ -687,6 +687,24 @@ describe('assembleLegalTree', () => {
         }),
       ).rejects.toThrow(/tree: .*three/);
     }
+
+    for (const name of ['pins.json', 'pins.mjs', 'tree.mjs', 'bundle.mjs', 'build.mjs']) {
+      const fixture = base();
+      rmSync(path.join(fixture.builderDir, name));
+      await expect(
+        assembleLegalTree({
+          outDir: fixture.outDir,
+          version: '1.2.3',
+          pins: fixture.pins,
+          specsJson,
+          packageDirs: fixture.packageDirs,
+          sourceFiles: fixture.sourceFiles,
+          builderDir: fixture.builderDir,
+          canonicalLicensesDir,
+        }),
+        `missing ${name}`,
+      ).rejects.toThrow(new RegExp(`tree: .*${name.replace('.', '\\.')}`));
+    }
   });
 });
 
@@ -711,6 +729,7 @@ describe('writePackageJson', () => {
       name: string;
       version: string;
       type: string;
+      repository: string;
       license: string;
       files: string[];
       contentHash: string;
@@ -718,6 +737,7 @@ describe('writePackageJson', () => {
     expect(pkg.name).toBe('@bhxch/vviewer-gpl-renderers');
     expect(pkg.version).toBe('1.2.3');
     expect(pkg.type).toBe('module');
+    expect(pkg.repository).toBe('git+https://github.com/bhxch/vviewer.git');
     expect(pkg.license).toBe('SEE LICENSE IN LICENSES/README.md');
     expect(pkg.files).toEqual([
       'dist',
@@ -766,5 +786,34 @@ describe('writePackageJson', () => {
       (JSON.parse(readFileSync(pkgPath, 'utf8')) as { contentHash: string })
         .contentHash,
     ).not.toBe(pkg.contentHash);
+  });
+
+  it('repository 从仓库 package.json 归一为 string（string 或 {url} 两形态）', async () => {
+    const fixture = makeTreeFixture();
+    const stringPkg = path.join(fixture.root, 'repo-string.json');
+    writeFile(stringPkg, JSON.stringify({ repository: 'https://example.com/repo.git' }));
+    await writePackageJson({
+      outDir: fixture.outDir,
+      version: '1.2.3',
+      repoPkgJson: stringPkg,
+    });
+    const pkgPath = path.join(fixture.outDir, 'package.json');
+    expect(
+      (JSON.parse(readFileSync(pkgPath, 'utf8')) as { repository: string }).repository,
+    ).toBe('https://example.com/repo.git');
+
+    const objPkg = path.join(fixture.root, 'repo-obj.json');
+    writeFile(
+      objPkg,
+      JSON.stringify({ repository: { type: 'git', url: 'git+https://example.com/obj.git' } }),
+    );
+    await writePackageJson({
+      outDir: fixture.outDir,
+      version: '1.2.3',
+      repoPkgJson: objPkg,
+    });
+    expect(
+      (JSON.parse(readFileSync(pkgPath, 'utf8')) as { repository: string }).repository,
+    ).toBe('git+https://example.com/obj.git');
   });
 });

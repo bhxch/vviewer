@@ -333,12 +333,14 @@ describe('runBuild', () => {
     const packageJson = JSON.parse(readFileSync(path.join(outA, 'package.json'), 'utf8')) as {
       name: string;
       version: string;
+      repository: string;
       license: string;
       files: string[];
       contentHash: string;
     };
     expect(packageJson.name).toBe('@bhxch/vviewer-gpl-renderers');
     expect(packageJson.version).toBe('0.0.0-dev');
+    expect(packageJson.repository).toBe('git+https://github.com/bhxch/vviewer.git');
     expect(packageJson.contentHash).toBe(summaryA.contentHash);
     expect(packageJson.files).toEqual(
       expect.arrayContaining([
@@ -444,6 +446,28 @@ describe('runBuild', () => {
         fetchImpl: fixture.fetchImpl,
       }),
     ).rejects.toThrow(/coreVersion/);
+  });
+
+  it('rejects dangerous --out dirs (repo root / cwd / ancestor / contains .git)', async () => {
+    const expectRejected = async (out: string): Promise<void> => {
+      await expect(
+        runBuild({
+          version: '0.0.0-dev',
+          out,
+          workDir: path.join(tmpdir(), 'vviewer-gpl-build-work-unused'),
+        }),
+      ).rejects.toThrow(/build: .*危险输出目录/);
+    };
+
+    await expectRejected(repoRoot);
+    await expectRejected(process.cwd());
+    await expectRejected(path.resolve(repoRoot, '..'));
+
+    const gitDir = makeTemp('git-out');
+    mkdirSync(path.join(gitDir, '.git'), { recursive: true });
+    await expectRejected(gitDir);
+    expect(existsSync(path.join(gitDir, '.git'))).toBe(true);
+    expect(existsSync(path.join(repoRoot, 'package.json'))).toBe(true);
   });
 
   it('CLI exits non-zero when required flags are missing', () => {

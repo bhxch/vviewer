@@ -18,6 +18,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+/** npm 发布 provenance 需要 repository.url 与仓库一致；缺失时返回 null。 */
+function readRepository(pkgJsonPath) {
+  let pkg;
+  try {
+    pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+  } catch {
+    return null;
+  }
+  const r = pkg.repository;
+  if (typeof r === 'string') return r;
+  if (r && typeof r.url === 'string') return r.url;
+  return null;
+}
 
 export const PACKAGE_NAME = '@bhxch/vviewer-gpl-renderers';
 export const PACKAGE_LICENSE = 'SEE LICENSE IN LICENSES/README.md';
@@ -749,7 +766,8 @@ export async function assembleLegalTree({
   fs.mkdirSync(builderOut, { recursive: true });
   for (const name of ['pins.json', 'pins.mjs', 'tree.mjs', 'bundle.mjs', 'build.mjs']) {
     const src = path.join(builderDir, name);
-    if (isFile(src)) fs.copyFileSync(src, path.join(builderOut, name));
+    if (!isFile(src)) failTree(`缺少构建器源文件: ${name} (${src})`);
+    fs.copyFileSync(src, path.join(builderOut, name));
   }
   fs.writeFileSync(
     path.join(builderOut, 'gplRenderersSpecs.json'),
@@ -786,9 +804,9 @@ export async function assembleLegalTree({
  * 写入包元数据与稳定 contentHash（覆盖除 package.json 外全部文件）。
  * contentHash = sha256(按相对路径排序拼接的「相对路径\0sha256(file)\n」)。
  *
- * @param {{ outDir: string; version: string }} options
+ * @param {{ outDir: string; version: string; repoPkgJson?: string }} options
  */
-export async function writePackageJson({ outDir, version }) {
+export async function writePackageJson({ outDir, version, repoPkgJson }) {
   if (typeof outDir !== 'string' || outDir === '') {
     failTree('writePackageJson 缺少 outDir');
   }
@@ -801,10 +819,16 @@ export async function writePackageJson({ outDir, version }) {
   for (const file of files) {
     hash.update(`${file.rel}\0${sha256Hex(fs.readFileSync(file.abs))}\n`);
   }
+  const repository = readRepository(
+    typeof repoPkgJson === 'string' && repoPkgJson !== ''
+      ? repoPkgJson
+      : path.join(repoRoot, 'package.json'),
+  );
   const packageJson = {
     name: PACKAGE_NAME,
     version,
     type: 'module',
+    ...(repository ? { repository } : {}),
     license: PACKAGE_LICENSE,
     files: [...PACKAGE_FILES],
     contentHash: hash.digest('hex'),

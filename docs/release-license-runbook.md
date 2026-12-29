@@ -114,8 +114,9 @@ base="https://github.com/${REPO}/releases/download/v${NEW_VERSION}"
       helix-pin,languages.toml,build-list.json}` + `canonical-licenses/` + `shim/cxx-runtime-shim.cc`）、
       `LICENSES/`、`SOURCE-MANIFEST.json`、`SOURCE/MPL-2.0.txt`、`SOURCE/LICENSE-README.md`。
 - [ ] `vviewer-gpl-renderers-<ver>.tar.zst`：含 `manifest.json`、`dist/`、`assets/`、`LICENSES/`、
-      `THIRD_PARTY_NOTICES.md`、`SOURCE-MANIFEST.json`（不含 `SOURCE/`；对应源码见独立
-      `-source-` 资产与 npm 包内 `SOURCE/`）。
+      `THIRD_PARTY_NOTICES.md`、`SOURCE-MANIFEST.json`（不含 `SOURCE/`、`README.md`、
+      `package.json`；对应源码见独立 `-source-` 资产与 npm 包内 `SOURCE/`，`README.md`/
+      `package.json` 见 npm 包；包内通知指向的 `SOURCE/` 由该源码资产提供）。
 - [ ] `vviewer-gpl-renderers-source-<ver>.tar.zst`：含 `SOURCE/`（源码归档/集成快照/构建器源 +
       `SOURCE/BUILDING.md`）、`LICENSES/`、`SOURCE-MANIFEST.json`。
 - [ ] `grammar-wasm-core.tar.zst`：含 `grammars/`、`queries/`、`LICENSES/`、`GRAMMAR_LICENSES.md`、
@@ -197,8 +198,8 @@ curl -fsI "https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p1@${NPM_VE
       `build/gpl-renderers-builder/` 构建器源与 `SOURCE/BUILDING.md`）、`LICENSES/`、
       `SOURCE-MANIFEST.json`。
 - [ ] npm 包 `@bhxch/vviewer-gpl-renderers@<ver>`：`package.json` 含
-      `license: "SEE LICENSE IN LICENSES/README.md"` 与 `contentHash`，`files` 白名单含
-      `SOURCE/`，解包 ≤200 MiB。
+      `repository`、`license: "SEE LICENSE IN LICENSES/README.md"` 与 `contentHash`，
+      `files` 白名单含 `SOURCE/`，解包 ≤200 MiB。
 - [ ] 主分发面隔离：`vviewer-web-dist*.zip` / vsix / 桌面安装包 / offline server 包 /
       Pages / grammar 包不得含 `gpl-renderers`、`assets/viewer/wasm/cad/` 或
       `occt-import-js.wasm`（`web-release-gate` 与 `check-gpl-isolation` 门禁通过）。
