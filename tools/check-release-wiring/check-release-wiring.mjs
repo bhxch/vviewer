@@ -27,6 +27,7 @@ export const REPO_ROOT = path.resolve(HERE, '..', '..');
 
 /** 受检文件（相对仓库根）——单一清单，改动即改这里。 */
 export const CHECKED_FILES = {
+  ci: '.github/workflows/ci.yml',
   release: '.github/workflows/release.yml',
   pages: '.github/workflows/pages-deploy.yml',
   vscodeBuild: '.github/workflows/vscode-build.yml',
@@ -207,6 +208,84 @@ export function readWorkflowCallInputs(text) {
   return [];
 }
 
+/**
+ * 产物内许可检查步接线断言：`--check-bundle <dir> --expect <expect>`，可附带
+ * `--rust-metadata <path>`（须在同一调用之后出现）。纯文本匹配（含 `\` 续行与换行）。
+ * @param {string} text 待检文本（job 块或 workflow 全文）
+ * @param {string} dir bundle 目录
+ * @param {'js'|'rust'} expectKind --expect 取值
+ * @param {string[]} [metadataPaths] 须随该调用传入的 --rust-metadata 路径
+ * @returns {boolean} 是否满足
+ */
+export function hasBundleCheck(text, dir, expectKind, metadataPaths = []) {
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const marker = new RegExp(
+    `--check-bundle\\s+${esc(dir)}\\s+--expect\\s+${esc(expectKind)}(?=[\\s\\\\]|$)`
+  ).exec(text);
+  if (!marker) return false;
+  const tail = text.slice(marker.index);
+  return metadataPaths.every((p) =>
+    new RegExp(`--rust-metadata\\s+${esc(p)}(?=[\\s\\\\]|$)`).test(tail)
+  );
+}
+
+/** ci.yml 的静态接线检查（纯函数：web job --check-bundle + PR rust-licenses job） */
+export function collectCiProblems(text) {
+  const problems = [];
+  if (text === undefined || text === null) return ['缺 ci.yml（PR 阶段产物内许可检查）'];
+  const webJob = findJobBlock(text, 'web');
+  if (!webJob) {
+    problems.push('ci.yml 缺 web job');
+  } else if (!hasBundleCheck(webJob, 'apps/web/build/licenses', 'js')) {
+    problems.push(
+      'ci.yml web job 缺 check-notices.mjs --check-bundle apps/web/build/licenses --expect js（产物内许可覆盖/版权行硬检查）'
+    );
+  }
+  const rustLicensesJob = findJobBlock(text, 'rust-licenses');
+  if (!rustLicensesJob) {
+    problems.push('ci.yml 缺 rust-licenses job（PR 阶段 Rust 闭包许可覆盖）');
+  } else {
+    for (const [needle, label] of [
+      [
+        'name: rust-licenses（Rust 闭包许可覆盖）',
+        '名称 name: rust-licenses（Rust 闭包许可覆盖）'
+      ],
+      [
+        'cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked',
+        'server workspace cargo metadata --locked'
+      ],
+      [
+        'cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked',
+        'desktop 壳 cargo metadata --locked'
+      ],
+      ['license-bundle.mjs', 'license-bundle.mjs 调用'],
+      ['--rust-only', '--rust-only 标记'],
+      ['server/Cargo.lock', 'cargo registry 缓存键含 server/Cargo.lock'],
+      ['apps/desktop/src-tauri/Cargo.lock', 'cargo registry 缓存键含 apps/desktop/src-tauri/Cargo.lock']
+    ]) {
+      if (!rustLicensesJob.includes(needle)) {
+        problems.push(`ci.yml rust-licenses job 缺 ${label}`);
+      }
+    }
+    if (
+      !hasBundleCheck(rustLicensesJob, 'rust-licenses', 'rust', [
+        'rust-license-work/server-metadata.json',
+        'rust-license-work/desktop-metadata.json'
+      ])
+    ) {
+      problems.push(
+        'ci.yml rust-licenses job 缺 check-notices.mjs --check-bundle rust-licenses --expect rust（--rust-metadata 须覆盖 server+desktop metadata）'
+      );
+    }
+    const bundleIdx = rustLicensesJob.indexOf('license-bundle.mjs');
+    const checkIdx = rustLicensesJob.indexOf('--check-bundle');
+    if (bundleIdx >= 0 && checkIdx >= 0 && checkIdx < bundleIdx) {
+      problems.push('ci.yml rust-licenses job 的 --check-bundle 须在 license-bundle.mjs 之后');
+    }
+  }
+  return problems;
+}
+
 /** vscode-build.yml 的静态接线检查（纯函数） */
 export function collectVscodeBuildProblems(text) {
   const problems = [];
@@ -262,6 +341,20 @@ export function collectVscodeBuildProblems(text) {
   }
   if (!text.includes('vars.NPM_SCOPE')) {
     problems.push('vscode-build.yml online fail-fast 文案须点明 vars.NPM_SCOPE 未配置原因');
+  }
+  const buildJob = findJobBlock(text, 'build');
+  if (!buildJob) {
+    problems.push('vscode-build.yml 缺 build job');
+  } else if (!hasBundleCheck(buildJob, 'apps/vscode/dist/licenses', 'js')) {
+    problems.push(
+      'vscode-build.yml build job 缺 check-notices.mjs --check-bundle apps/vscode/dist/licenses --expect js（vsix licenses 产物内许可检查）'
+    );
+  } else {
+    const buildIdx = buildJob.indexOf('pnpm --filter @bhxch/vviewer-vscode build');
+    const checkIdx = buildJob.indexOf('--check-bundle apps/vscode/dist/licenses');
+    if (buildIdx >= 0 && checkIdx >= 0 && checkIdx < buildIdx) {
+      problems.push('vscode-build.yml build job 的 --check-bundle 须在扩展构建之后');
+    }
   }
   return problems;
 }
@@ -488,6 +581,19 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
     if (!desktopJob.includes('merge-rust-licenses.mjs') || !desktopJob.includes('apps/web/build/licenses')) {
       problems.push('release.yml desktop job 缺 merge-rust-licenses.mjs 并入 resources licenses/rust');
     }
+    if (!hasBundleCheck(desktopJob, 'apps/web/build/licenses', 'js')) {
+      problems.push(
+        'release.yml desktop job 缺 check-notices.mjs --check-bundle apps/web/build/licenses --expect js（产物内许可覆盖/版权行硬检查）'
+      );
+    } else {
+      const mergeIdx = desktopJob.indexOf('merge-rust-licenses.mjs');
+      const checkIdx = desktopJob.indexOf('--check-bundle apps/web/build/licenses');
+      if (mergeIdx >= 0 && checkIdx >= 0 && checkIdx < mergeIdx) {
+        problems.push(
+          'release.yml desktop job 的 --check-bundle 须在 merge-rust-licenses.mjs 之后'
+        );
+      }
+    }
     if (!desktopJob.includes('check-release-gates.mjs --license-dir apps/web/build/licenses')) {
       problems.push('release.yml desktop job 缺 licenses/ ≤10MiB 硬门（check-release-gates.mjs）');
     }
@@ -615,6 +721,23 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
         problems.push(`release.yml rust-licenses job 缺 ${label}`);
       }
     }
+    if (
+      !hasBundleCheck(rustLicensesJob, 'rust-licenses', 'rust', [
+        'rust-license-work/server-metadata.json',
+        'rust-license-work/desktop-metadata.json'
+      ])
+    ) {
+      problems.push(
+        'release.yml rust-licenses job 缺 check-notices.mjs --check-bundle rust-licenses --expect rust（--rust-metadata 须覆盖 server+desktop metadata）'
+      );
+    }
+    const bundleIdx = rustLicensesJob.indexOf('license-bundle.mjs');
+    const checkIdx = rustLicensesJob.indexOf('--check-bundle');
+    if (bundleIdx >= 0 && checkIdx >= 0 && checkIdx < bundleIdx) {
+      problems.push(
+        'release.yml rust-licenses job 的 --check-bundle 须在 license-bundle.mjs 之后'
+      );
+    }
   }
 
   // ...（release 聚合资产）
@@ -684,6 +807,19 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
     if (!releaseJob.includes('offline-stage/LICENSES')) {
       problems.push('release.yml offline server 包缺 LICENSES/（§5.2/§5.5）');
     }
+    if (!hasBundleCheck(releaseJob, 'offline-stage/LICENSES', 'js')) {
+      problems.push(
+        'release.yml release 聚合 job 缺 check-notices.mjs --check-bundle offline-stage/LICENSES --expect js（产物内许可覆盖/版权行硬检查）'
+      );
+    } else {
+      const gatesIdx = releaseJob.indexOf('check-release-gates.mjs');
+      const checkIdx = releaseJob.indexOf('--check-bundle offline-stage/LICENSES');
+      if (gatesIdx >= 0 && checkIdx >= 0 && checkIdx < gatesIdx) {
+        problems.push(
+          'release.yml release 聚合 job 的 --check-bundle 须在 check-release-gates.mjs 之后'
+        );
+      }
+    }
     if (!releaseJob.includes('offline-stage/README.md')) {
       problems.push('release.yml offline server 包缺 README.md');
     }
@@ -713,6 +849,7 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
 /** 汇总 Task 17 编排静态接线问题（纯函数） */
 export function collectOrchestrationProblems(files) {
   const problems = [];
+  problems.push(...collectCiProblems(files.ci));
   problems.push(...collectVscodeBuildProblems(files.vscodeBuild));
   problems.push(...collectPagesProblems(files.pages));
   problems.push(...collectGrammarArtifactProblems(files.grammar));
@@ -722,7 +859,7 @@ export function collectOrchestrationProblems(files) {
 
 /**
  * 汇总门禁问题（纯函数：输入为文件文本，输出为问题清单——空清单 = 通过）。
- * @param {{release: string, pages: string, markdownDefault: string, webProfiles: string, vscodeBuild?: string, grammar?: string}} files
+ * @param {{ci?: string, release: string, pages: string, markdownDefault: string, webProfiles: string, vscodeBuild?: string, grammar?: string}} files
  * @returns {string[]} 问题描述
  */
 export function collectProblems(files) {
@@ -793,7 +930,7 @@ export function collectProblems(files) {
 
   // ⑥ Task 17 编排静态接线（vscode-build / Release 资产 / Pages / grammar artifact）
   // 仅在传入新受检文件时执行（纯函数旧调用面保持兼容；checkRepo 读全量文件恒启用）。
-  if (files.vscodeBuild !== undefined || files.grammar !== undefined) {
+  if (files.vscodeBuild !== undefined || files.grammar !== undefined || files.ci !== undefined) {
     problems.push(...collectOrchestrationProblems(files));
   }
 

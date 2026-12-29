@@ -185,6 +185,11 @@ jobs:
             --rust-metadata rust-license-work/server-metadata.json \
             --rust-metadata rust-license-work/desktop-metadata.json
           ls -la rust-licenses/rust | head
+      - name: 产物内许可覆盖/版权行硬检查（Rust 闭包）
+        run: |
+          node tools/check-notices/check-notices.mjs --check-bundle rust-licenses --expect rust \
+            --rust-metadata rust-license-work/server-metadata.json \
+            --rust-metadata rust-license-work/desktop-metadata.json
       - uses: actions/upload-artifact@v7
         with:
           name: rust-licenses
@@ -468,6 +473,8 @@ jobs:
       - name: 合并 rust 许可全文到 web dist resources 的 licenses/rust
         shell: bash
         run: node tools/release-assets/merge-rust-licenses.mjs --rust-dir rust-licenses --target-licenses apps/web/build/licenses
+      - name: 产物内许可覆盖/版权行硬检查（desktop resources）
+        run: node tools/check-notices/check-notices.mjs --check-bundle apps/web/build/licenses --expect js
       - name: 发布硬门（desktop 资源 licenses/ ≤10MiB）
         run: node tools/release-assets/check-release-gates.mjs --license-dir apps/web/build/licenses
       - name: 下载 grammar 动态库 artifact（offline 同平台）
@@ -935,6 +942,8 @@ jobs:
             ARGS+=(--allow-missing-online-vsix)
           fi
           node tools/release-assets/check-release-gates.mjs "${ARGS[@]}"
+      - name: 产物内许可覆盖/版权行硬检查（offline LICENSES）
+        run: node tools/check-notices/check-notices.mjs --check-bundle offline-stage/LICENSES --expect js
       - name: 创建/重跑 Release 并上传资产（GPL 源码同 tag 同渠道；--clobber 幂等）
         env:
           GH_TOKEN: ${{ github.token }}

@@ -141,6 +141,9 @@ jobs:
         run: node tools/foreign-budget.mjs --check
       # 第三方声明完整性硬门禁（--strict：运行时直接依赖缺登记即 exit 1）
       - run: node tools/check-notices/check-notices.mjs --strict
+      # 产物内许可硬检查（②c）：构建产物 licenses/ 的 manifest 完整性 / 许可文本 /
+      # 版权行 + JS 闭包覆盖逐条比对，捕获「产物组装丢件」
+      - run: node tools/check-notices/check-notices.mjs --check-bundle apps/web/build/licenses --expect js
 
   vscode:
     name: vscode（扩展构建 + 打包门）
@@ -273,6 +276,38 @@ jobs:
             tail -n 120 /tmp/cargo-test.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Rust 运行时闭包许可全文的 PR 覆盖门（②c）：与 release.yml rust-licenses job 同构，
+  # 但只做产物检查、不发布 artifact。license-bundle --rust-only 生成全文后，由
+  # check-notices --check-bundle 逐 crate 校验覆盖/许可文本/版权行（防 cargo 依赖升级
+  # 后闭包许可静默漏收）。
+  rust-licenses:
+    name: rust-licenses（Rust 闭包许可覆盖）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cargo/registry
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('server/Cargo.lock', 'apps/desktop/src-tauri/Cargo.lock') }}
+      - name: 生成 Rust 运行时闭包许可全文（server + desktop 壳）
+        run: |
+          set -euo pipefail
+          mkdir -p rust-license-work
+          cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked > rust-license-work/server-metadata.json
+          cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked > rust-license-work/desktop-metadata.json
+          node tools/license-bundle/license-bundle.mjs --rust-only --out rust-licenses \
+            --rust-metadata rust-license-work/server-metadata.json \
+            --rust-metadata rust-license-work/desktop-metadata.json
+      - name: 产物内许可覆盖/版权行硬检查（Rust 闭包）
+        run: |
+          node tools/check-notices/check-notices.mjs --check-bundle rust-licenses --expect rust \
+            --rust-metadata rust-license-work/server-metadata.json \
+            --rust-metadata rust-license-work/desktop-metadata.json
 
   worker-wasm:
     name: worker（wasm32 构建 + 体积门禁）

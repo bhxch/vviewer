@@ -198,6 +198,8 @@ jobs:
           node tools/offline-assets/fetch-cdn-engines.mjs --out tools/offline-assets/out
       - name: 构建
         run: pnpm --filter @bhxch/vviewer-vscode build
+      - name: 产物内许可覆盖/版权行硬检查（vsix licenses）
+        run: node tools/check-notices/check-notices.mjs --check-bundle apps/vscode/dist/licenses --expect js
       - run: node apps/vscode/scripts/check-size.mjs
       - uses: actions/upload-artifact@v7
         with:
@@ -237,6 +239,42 @@ jobs:
           cp tools/grammar-builder/languages.toml artifacts/grammar-wasm/
           cp tools/grammar-builder/build-list.json artifacts/grammar-wasm/
           mkdir -p artifacts/grammar-wasm/sources
+`;
+
+const CI_FIXTURE = `
+jobs:
+  web:
+    steps:
+      - run: pnpm --filter web build
+      - run: node tools/check-notices/check-notices.mjs --strict
+      - run: node tools/check-notices/check-notices.mjs --check-bundle apps/web/build/licenses --expect js
+  rust-licenses:
+    name: rust-licenses（Rust 闭包许可覆盖）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cargo/registry
+          key: \${{ runner.os }}-cargo-registry-\${{ hashFiles('server/Cargo.lock', 'apps/desktop/src-tauri/Cargo.lock') }}
+      - name: 生成 Rust 运行时闭包许可全文（server + desktop 壳）
+        run: |
+          set -euo pipefail
+          mkdir -p rust-license-work
+          cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked > rust-license-work/server-metadata.json
+          cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked > rust-license-work/desktop-metadata.json
+          node tools/license-bundle/license-bundle.mjs --rust-only --out rust-licenses \\
+            --rust-metadata rust-license-work/server-metadata.json \\
+            --rust-metadata rust-license-work/desktop-metadata.json
+      - name: 产物内许可覆盖/版权行硬检查（Rust 闭包）
+        run: |
+          node tools/check-notices/check-notices.mjs --check-bundle rust-licenses --expect rust \\
+            --rust-metadata rust-license-work/server-metadata.json \\
+            --rust-metadata rust-license-work/desktop-metadata.json
 `;
 
 const RELEASE_FIXTURE = `
@@ -362,9 +400,16 @@ jobs:
   rust-licenses:
     steps:
       - run: |
-          cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked > server.json
-          cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked > desktop.json
-          node tools/license-bundle/license-bundle.mjs --rust-only --out rust-licenses --rust-metadata server.json
+          cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked > rust-license-work/server-metadata.json
+          cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked > rust-license-work/desktop-metadata.json
+          node tools/license-bundle/license-bundle.mjs --rust-only --out rust-licenses \\
+            --rust-metadata rust-license-work/server-metadata.json \\
+            --rust-metadata rust-license-work/desktop-metadata.json
+      - name: 产物内许可覆盖/版权行硬检查（Rust 闭包）
+        run: |
+          node tools/check-notices/check-notices.mjs --check-bundle rust-licenses --expect rust \\
+            --rust-metadata rust-license-work/server-metadata.json \\
+            --rust-metadata rust-license-work/desktop-metadata.json
       - uses: actions/upload-artifact@v7
         with:
           name: rust-licenses
@@ -391,6 +436,8 @@ jobs:
           name: rust-licenses
           path: rust-licenses
       - run: node tools/release-assets/merge-rust-licenses.mjs --rust-dir rust-licenses --target-licenses apps/web/build/licenses
+      - name: 产物内许可覆盖/版权行硬检查（desktop resources）
+        run: node tools/check-notices/check-notices.mjs --check-bundle apps/web/build/licenses --expect js
       - run: node tools/release-assets/check-release-gates.mjs --license-dir apps/web/build/licenses
       - run: VV_DESKTOP_VARIANT=\${{ matrix.variant }} node apps/desktop/scripts/package-variant.mjs stage --grammar-lib grammar-lib/lib --config-out "\${RUNNER_TEMP:-$(pwd -W 2>/dev/null || pwd)}/desktop-tauri-config.json"
       - run: VV_DESKTOP_VARIANT=\${{ matrix.variant }} node apps/desktop/scripts/package-variant.mjs collect
@@ -462,6 +509,8 @@ jobs:
           ARGS=(--version "\${GITHUB_REF_NAME#v}" --release-dir release-assets --desktop-dir release-assets --offline-stage offline-stage --license-dir offline-stage/LICENSES --license-dir artifacts/rust-licenses)
           if [ -z "\${NPM_SCOPE:-}" ]; then ARGS+=(--allow-missing-online-vsix); fi
           node tools/release-assets/check-release-gates.mjs "\${ARGS[@]}"
+      - name: 产物内许可覆盖/版权行硬检查（offline LICENSES）
+        run: node tools/check-notices/check-notices.mjs --check-bundle offline-stage/LICENSES --expect js
       - run: |
           gh release create "$tag" --generate-notes --notes "GPL 源码：vviewer-grammars-gpl-source-<ver>.tar.zst" release-assets/* \
             || gh release upload "$tag" release-assets/* --clobber
@@ -470,6 +519,7 @@ jobs:
 
 function makeFixtureFiles() {
   return {
+    ci: CI_FIXTURE,
     release: RELEASE_FIXTURE,
     pages: PAGES_FIXTURE,
     vscodeBuild: VSCODE_BUILD_FIXTURE,
@@ -856,5 +906,117 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       grammar: GRAMMAR_FIXTURE.replace(/GRAMMAR_LICENSES\.md/g, 'x')
     }).join('\n');
     expect(problems3).toMatch(/GRAMMAR_LICENSES\.md/);
+  });
+
+  it('ci.yml：web job --check-bundle、rust-licenses job 覆盖 server+desktop metadata 与 --expect rust', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (ci: string, needle: RegExp) => {
+      const joined = collectOrchestrationProblems({ ...base, ci }).join('\n');
+      expect(joined).toMatch(needle);
+    };
+    expect(collectOrchestrationProblems({ ...base, ci: CI_FIXTURE })).toEqual([]);
+    // web job 删掉 --check-bundle 步
+    expectProblem(
+      CI_FIXTURE.replace(
+        '      - run: node tools/check-notices/check-notices.mjs --check-bundle apps/web/build/licenses --expect js\n',
+        ''
+      ),
+      /ci\.yml web job.*--check-bundle/
+    );
+    // 缺 rust-licenses job
+    expectProblem(CI_FIXTURE.replace(/\n {2}rust-licenses:[\s\S]*$/, ''), /缺 rust-licenses job/);
+    // rust-licenses job 删掉产物检查步
+    expectProblem(
+      CI_FIXTURE.replace(/\n {6}- name: 产物内许可覆盖\/版权行硬检查（Rust 闭包）\n[\s\S]*$/, ''),
+      /ci\.yml rust-licenses job.*--check-bundle/
+    );
+    // 检查步缺 desktop metadata 参数
+    expectProblem(
+      CI_FIXTURE.replace(
+        /(--check-bundle rust-licenses --expect rust[\s\S]*?)--rust-metadata rust-license-work\/desktop-metadata\.json/,
+        '$1'
+      ),
+      /ci\.yml rust-licenses job.*--rust-metadata/
+    );
+    // 缺 --rust-only
+    expectProblem(CI_FIXTURE.replace('--rust-only', '--other'), /ci\.yml rust-licenses job 缺 --rust-only/);
+    // 缺 server metadata 生成
+    expectProblem(
+      CI_FIXTURE.replace(
+        'cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked',
+        'cargo metadata'
+      ),
+      /server workspace cargo metadata/
+    );
+  });
+
+  it('release.yml：rust-licenses/desktop/release job 含 --check-bundle；vscode-build.yml build job 含 --check-bundle', () => {
+    const base = makeFixtureFiles();
+    const expectProblem = (patch: Partial<typeof base>, needle: RegExp) => {
+      const joined = collectOrchestrationProblems({ ...base, ...patch }).join('\n');
+      expect(joined).toMatch(needle);
+    };
+    // 合规 fixture 无问题（makeFixtureFiles 已含各检查步）
+    expect(collectOrchestrationProblems(base)).toEqual([]);
+    // release.yml rust-licenses job 删掉检查步
+    expectProblem(
+      {
+        release: RELEASE_FIXTURE.replace(
+          /\n {6}- name: 产物内许可覆盖\/版权行硬检查（Rust 闭包）\n[\s\S]*?(?=\n {6}- uses: actions\/upload-artifact@v7\n {8}with:\n {10}name: rust-licenses)/,
+          ''
+        )
+      },
+      /rust-licenses job.*--check-bundle/
+    );
+    // release.yml rust-licenses 检查步缺 desktop metadata
+    expectProblem(
+      {
+        release: RELEASE_FIXTURE.replace(
+          /(--check-bundle rust-licenses --expect rust[\s\S]*?)--rust-metadata rust-license-work\/desktop-metadata\.json/,
+          '$1'
+        )
+      },
+      /rust-licenses job.*--rust-metadata/
+    );
+    // release.yml rust-licenses 检查步 --expect rust 被改
+    expectProblem(
+      {
+        release: RELEASE_FIXTURE.replace(
+          '--check-bundle rust-licenses --expect rust',
+          '--check-bundle rust-licenses --expect js'
+        )
+      },
+      /rust-licenses job.*--expect rust/
+    );
+    // release.yml desktop job 删掉检查步
+    expectProblem(
+      {
+        release: RELEASE_FIXTURE.replace(
+          '      - name: 产物内许可覆盖/版权行硬检查（desktop resources）\n        run: node tools/check-notices/check-notices.mjs --check-bundle apps/web/build/licenses --expect js\n',
+          ''
+        )
+      },
+      /desktop job.*--check-bundle/
+    );
+    // release.yml release 聚合 job 删掉检查步
+    expectProblem(
+      {
+        release: RELEASE_FIXTURE.replace(
+          '      - name: 产物内许可覆盖/版权行硬检查（offline LICENSES）\n        run: node tools/check-notices/check-notices.mjs --check-bundle offline-stage/LICENSES --expect js\n',
+          ''
+        )
+      },
+      /release 聚合 job.*--check-bundle/
+    );
+    // vscode-build.yml build job 删掉检查步
+    expectProblem(
+      {
+        vscodeBuild: VSCODE_BUILD_FIXTURE.replace(
+          '      - name: 产物内许可覆盖/版权行硬检查（vsix licenses）\n        run: node tools/check-notices/check-notices.mjs --check-bundle apps/vscode/dist/licenses --expect js\n',
+          ''
+        )
+      },
+      /vscode-build\.yml build job.*--check-bundle/
+    );
   });
 });

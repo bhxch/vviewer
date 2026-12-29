@@ -165,6 +165,9 @@ jobs:
         # 均由前序步骤写入 GITHUB_ENV（CDN 多基仅 online 守卫步设置），构建脚本按 env 读取
         run: pnpm --filter @bhxch/vviewer-vscode build
 
+      - name: 产物内许可覆盖/版权行硬检查（vsix licenses）
+        run: node tools/check-notices/check-notices.mjs --check-bundle apps/vscode/dist/licenses --expect js
+
       - name: 体积门复检（online 50MiB / offline 500MiB；licenses ≤10MiB）
         run: node apps/vscode/scripts/check-size.mjs
         env:
