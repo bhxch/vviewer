@@ -8,6 +8,7 @@ import {
   collectJsLicenseEntries,
   collectRuntimeDepNames,
   collectRustLicenseEntries,
+  hasRealCopyrightLine,
   isAllowedRuntimeLicense,
   main,
   writeLicenseBundle
@@ -37,6 +38,18 @@ importers:
       combo-and:
         specifier: ^1.4.0
         version: 1.4.0
+      copy-author:
+        specifier: ^1.0.0
+        version: 1.0.0
+      copy-contrib:
+        specifier: ^1.0.0
+        version: 1.0.0
+      copy-real:
+        specifier: ^1.0.0
+        version: 1.0.0
+      copy-repo:
+        specifier: ^1.0.0
+        version: 1.0.0
       mystery-lic:
         specifier: ^1.5.0
         version: 1.5.0
@@ -124,6 +137,10 @@ snapshots:
   mpl-pmel@1.2.0: {}
   apache-clean@1.3.0: {}
   combo-and@1.4.0: {}
+  copy-author@1.0.0: {}
+  copy-contrib@1.0.0: {}
+  copy-real@1.0.0: {}
+  copy-repo@1.0.0: {}
   mystery-lic@1.5.0: {}
   no-license@1.6.0: {}
   gpl-no-file@1.7.0: {}
@@ -225,6 +242,29 @@ beforeAll(() => {
   writePackage(path.join(repoRoot, 'node_modules/apache-clean'), 'apache-clean', '1.3.0', 'Apache-2.0');
   writePackage(path.join(repoRoot, 'node_modules/combo-and'), 'combo-and', '1.4.0', 'MIT AND Apache-2.0');
 
+  // COPYRIGHT 兜底 fixture：无版权行（有 author+repository / 仅 repository / contributors）、有真实版权行
+  for (const [name, pkgExtra, licenseText] of [
+    [
+      'copy-author',
+      { author: 'Alice <a@example.com>', repository: 'https://example.com/a.git' },
+      'Permission is hereby granted, free of charge, to any person obtaining a copy\nof this software.\n'
+    ],
+    [
+      'copy-contrib',
+      { contributors: ['Bob <b@example.com>', { name: 'Carol', url: 'https://carol.example' }] },
+      'Permission is hereby granted, free of charge.\n'
+    ],
+    ['copy-real', {}, '# Copyright (c) 2024 Real Author\n\nPermission is hereby granted, free of charge.\n'],
+    ['copy-repo', { repository: 'https://example.com/b.git' }, 'MIT body without copyright line\n']
+  ] as Array<[string, Record<string, unknown>, string]>) {
+    const dir = path.join(repoRoot, `node_modules/.pnpm/${name}@1.0.0/node_modules/${name}`);
+    writeFile(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name, version: '1.0.0', license: 'MIT', ...pkgExtra })
+    );
+    writeFile(path.join(dir, 'LICENSE'), licenseText);
+  }
+
   // 缺许可文件且声明许可无法解析/缺失：必须 fail-fast
   writePackage(path.join(repoRoot, 'node_modules/mystery-lic'), 'mystery-lic', '1.5.0', 'LicenseRef-Custom');
   writePackage(path.join(repoRoot, 'node_modules/no-license'), 'no-license', '1.6.0');
@@ -280,6 +320,7 @@ beforeAll(() => {
   const apacheId = 'registry+https://github.com/rust-lang/crates.io-index#apache-crate@0.2.1';
   const unknownId = 'registry+https://github.com/rust-lang/crates.io-index#unknown-crate@0.2.2';
   const nolcId = 'registry+https://github.com/rust-lang/crates.io-index#nolc-crate@0.2.3';
+  const nocpId = 'registry+https://github.com/rust-lang/crates.io-index#nocp-crate@0.2.9';
   const gplId = 'registry+https://github.com/rust-lang/crates.io-index#gpl-crate@0.2.4';
   const slashDualId = 'registry+https://github.com/rust-lang/crates.io-index#slash-dual@0.2.5';
   const slashApacheId = 'registry+https://github.com/rust-lang/crates.io-index#slash-apache@0.2.6';
@@ -291,6 +332,7 @@ beforeAll(() => {
   const apacheDir = path.join(tmpRoot, 'registry/apache-crate-0.2.1');
   const unknownDir = path.join(tmpRoot, 'registry/unknown-crate-0.2.2');
   const nolcDir = path.join(tmpRoot, 'registry/nolc-crate-0.2.3');
+  const nocpDir = path.join(tmpRoot, 'registry/nocp-crate-0.2.9');
   const gplDir = path.join(tmpRoot, 'registry/gpl-crate-0.2.4');
   const slashDualDir = path.join(tmpRoot, 'registry/slash-dual-0.2.5');
   const slashApacheDir = path.join(tmpRoot, 'registry/slash-apache-0.2.6');
@@ -304,6 +346,8 @@ beforeAll(() => {
   writeFile(path.join(apacheDir, 'Cargo.toml'), '[package]\nname = "apache-crate"\n');
   writeFile(path.join(unknownDir, 'Cargo.toml'), '[package]\nname = "unknown-crate"\n');
   writeFile(path.join(nolcDir, 'Cargo.toml'), '[package]\nname = "nolc-crate"\n');
+  writeFile(path.join(nocpDir, 'Cargo.toml'), '[package]\nname = "nocp-crate"\n');
+  writeFile(path.join(nocpDir, 'LICENSE'), 'MIT body without copyright line\n');
   writeFile(path.join(gplDir, 'Cargo.toml'), '[package]\nname = "gpl-crate"\n');
   writeFile(path.join(slashDualDir, 'Cargo.toml'), '[package]\nname = "slash-dual"\n');
   writeFile(path.join(slashApacheDir, 'Cargo.toml'), '[package]\nname = "slash-apache"\n');
@@ -359,6 +403,15 @@ beforeAll(() => {
           manifest_path: path.join(nolcDir, 'Cargo.toml')
         },
         {
+          name: 'nocp-crate',
+          version: '0.2.9',
+          id: nocpId,
+          license: 'MIT',
+          authors: [],
+          repository: 'https://example.com/nocp.git',
+          manifest_path: path.join(nocpDir, 'Cargo.toml')
+        },
+        {
           name: 'gpl-crate',
           version: '0.2.4',
           id: gplId,
@@ -412,6 +465,7 @@ beforeAll(() => {
               { name: 'apache-crate', pkg: apacheId, dep_kinds: [{ kind: null }] },
               { name: 'unknown-crate', pkg: unknownId, dep_kinds: [{ kind: null }] },
               { name: 'nolc-crate', pkg: nolcId, dep_kinds: [{ kind: null }] },
+              { name: 'nocp-crate', pkg: nocpId, dep_kinds: [{ kind: null }] },
               { name: 'gpl-crate', pkg: gplId, dep_kinds: [{ kind: null }] },
               { name: 'slash-dual', pkg: slashDualId, dep_kinds: [{ kind: null }] },
               { name: 'slash-apache', pkg: slashApacheId, dep_kinds: [{ kind: null }] },
@@ -425,6 +479,7 @@ beforeAll(() => {
           { id: apacheId, deps: [] },
           { id: unknownId, deps: [] },
           { id: nolcId, deps: [] },
+          { id: nocpId, deps: [] },
           { id: gplId, deps: [] },
           { id: slashDualId, deps: [] },
           { id: slashApacheId, deps: [] },
@@ -570,6 +625,10 @@ describe('collectJsLicenseEntries', () => {
       'bsd3-pkg',
       'bsl-pkg',
       'combo-and',
+      'copy-author',
+      'copy-contrib',
+      'copy-real',
+      'copy-repo',
       'dual-or',
       'duck-bsd',
       'gamma',
@@ -705,6 +764,7 @@ describe('collectRustLicenseEntries', () => {
       'apache-crate',
       'gpl-crate',
       'missing-crate',
+      'nocp-crate',
       'nolc-crate',
       'serde',
       'slash-apache',
@@ -847,22 +907,27 @@ describe('writeLicenseBundle', () => {
       licenseSource: 'canonical',
       declaredLicense: 'ISC',
       fallbackReason: 'license-file-missing',
-      files: ['LICENSE-canonical.txt']
+      files: ['LICENSE-canonical.txt', 'COPYRIGHT']
     });
     const mMpl = manifest.js.find((e: { name: string }) => e.name === 'mpl-pmel');
     expect(mMpl).toMatchObject({
       version: '1.2.0',
       sourceNotice: 'SOURCE-NOTICE',
-      files: ['LICENSE-canonical.txt', 'SOURCE-NOTICE']
+      files: ['LICENSE-canonical.txt', 'SOURCE-NOTICE', 'COPYRIGHT']
     });
     const mAlpha = manifest.js.find((e: { name: string }) => e.name === 'alpha');
-    expect(mAlpha).toMatchObject({ licenseSource: 'file', declaredLicense: 'MIT', fallbackReason: null });
+    expect(mAlpha).toMatchObject({
+      licenseSource: 'file',
+      declaredLicense: 'MIT',
+      fallbackReason: null,
+      files: ['LICENSE', 'NOTICE', 'COPYRIGHT']
+    });
     const mRust = manifest.rust.find((e: { name: string }) => e.name === 'missing-crate');
     expect(mRust).toMatchObject({
       licenseSource: 'canonical',
       declaredLicense: 'MIT',
       fallbackReason: 'license-file-missing',
-      files: ['LICENSE-canonical.txt']
+      files: ['LICENSE-canonical.txt', 'COPYRIGHT']
     });
 
     // 返回值标明 canonical 回退项（js 计数为写出的 manifest 条目数，多版本合并时小于输入条目数）
@@ -977,7 +1042,10 @@ describe('JS 同名多版本分组', () => {
     expect(fs.readFileSync(path.join(outDir, 'js/multi-same/LICENSE'), 'utf8')).toBe('same license\n');
     const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
     const entry = manifest.js.find((e: { name: string }) => e.name === 'multi-same');
-    expect(entry).toMatchObject({ versions: ['1.0.0', '2.0.0'], files: ['LICENSE'] });
+    expect(entry).toMatchObject({ versions: ['1.0.0', '2.0.0'], files: ['LICENSE', 'COPYRIGHT'] });
+    expect(fs.readFileSync(path.join(outDir, 'js/multi-same/COPYRIGHT'), 'utf8')).toContain(
+      'Version: 1.0.0, 2.0.0\n'
+    );
     expect(entry.version).toBeUndefined();
     expect(fs.existsSync(path.join(outDir, 'js/multi-same/1.0.0'))).toBe(false);
     expect(fs.existsSync(path.join(outDir, 'js/multi-same/2.0.0'))).toBe(false);
@@ -990,9 +1058,11 @@ describe('JS 同名多版本分组', () => {
     expect(fs.readFileSync(path.join(outDir, 'js/multi-diff/2.0.0/LICENSE'), 'utf8')).toBe('diff two\n');
     const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
     expect(manifest.js.filter((e: { name: string }) => e.name === 'multi-diff')).toEqual([
-      expect.objectContaining({ name: 'multi-diff', version: '1.0.0', files: ['1.0.0/LICENSE'] }),
-      expect.objectContaining({ name: 'multi-diff', version: '2.0.0', files: ['2.0.0/LICENSE'] })
+      expect.objectContaining({ name: 'multi-diff', version: '1.0.0', files: ['1.0.0/LICENSE', '1.0.0/COPYRIGHT'] }),
+      expect.objectContaining({ name: 'multi-diff', version: '2.0.0', files: ['2.0.0/LICENSE', '2.0.0/COPYRIGHT'] })
     ]);
+    expect(fs.readFileSync(path.join(outDir, 'js/multi-diff/1.0.0/COPYRIGHT'), 'utf8')).toContain('Version: 1.0.0\n');
+    expect(fs.readFileSync(path.join(outDir, 'js/multi-diff/2.0.0/COPYRIGHT'), 'utf8')).toContain('Version: 2.0.0\n');
   });
 
   it('MPL 多版本分目录：SOURCE-NOTICE 带版本前缀', () => {
@@ -1001,8 +1071,16 @@ describe('JS 同名多版本分组', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
     const entries = manifest.js.filter((e: { name: string }) => e.name === 'mpl-multi');
     expect(entries).toEqual([
-      expect.objectContaining({ name: 'mpl-multi', version: '1.0.0', files: ['1.0.0/LICENSE', '1.0.0/SOURCE-NOTICE'] }),
-      expect.objectContaining({ name: 'mpl-multi', version: '2.0.0', files: ['2.0.0/LICENSE', '2.0.0/SOURCE-NOTICE'] })
+      expect.objectContaining({
+        name: 'mpl-multi',
+        version: '1.0.0',
+        files: ['1.0.0/LICENSE', '1.0.0/SOURCE-NOTICE', '1.0.0/COPYRIGHT']
+      }),
+      expect.objectContaining({
+        name: 'mpl-multi',
+        version: '2.0.0',
+        files: ['2.0.0/LICENSE', '2.0.0/SOURCE-NOTICE', '2.0.0/COPYRIGHT']
+      })
     ]);
     expect(entries[0].files).toContain('1.0.0/SOURCE-NOTICE');
     expect(fs.existsSync(path.join(outDir, 'js/mpl-multi/1.0.0/SOURCE-NOTICE'))).toBe(true);
@@ -1235,8 +1313,8 @@ packages: {}
     const diffManifest = JSON.parse(fs.readFileSync(path.join(diffOut, 'manifest.json'), 'utf8'));
     expect(diffManifest.rust).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ name: 'dup2', version: '1.0.0', files: ['1.0.0/LICENSE.A'] }),
-        expect.objectContaining({ name: 'dup2', version: '2.0.0', files: ['2.0.0/LICENSE.B'] })
+        expect.objectContaining({ name: 'dup2', version: '1.0.0', files: ['1.0.0/LICENSE.A', '1.0.0/COPYRIGHT'] }),
+        expect.objectContaining({ name: 'dup2', version: '2.0.0', files: ['2.0.0/LICENSE.B', '2.0.0/COPYRIGHT'] })
       ])
     );
   });
@@ -1308,5 +1386,105 @@ describe('MPL-2.0 SOURCE-NOTICE（Rust crate / 版本分目录）', () => {
     expect(notice).toContain('https://crates.io/api/v1/crates/selectors/0.25.0/download');
     expect(notice).toContain('https://github.com/servo/servo');
     expect(notice).toContain('a'.repeat(64));
+  });
+});
+
+describe('COPYRIGHT 兜底与真实版权行判定（②a）', () => {
+  it('hasRealCopyrightLine：Markdown 前缀算数、占位与条款散文化不算', () => {
+    expect(hasRealCopyrightLine('# Copyright (c) 2024 Foo')).toBe(true);
+    expect(hasRealCopyrightLine('* Copyright (c) 2024 Foo')).toBe(true);
+    expect(hasRealCopyrightLine('> © 2024 Foo')).toBe(true);
+    expect(hasRealCopyrightLine('Copyright (c) Feross Aboukhadijeh, and other contributors.')).toBe(true);
+    expect(hasRealCopyrightLine('Copyright (c) <year> <copyright holders>')).toBe(false);
+    expect(hasRealCopyrightLine('Copyright [yyyy] [name of copyright owner]')).toBe(false);
+    expect(
+      hasRealCopyrightLine(
+        'copyright notice that is included in or attached to the work\n' +
+          'copyright license to reproduce, prepare Derivative Works of,\n' +
+          '(c) You must retain, in the Source form of any Derivative Works\n' +
+          'copyright notice and this permission notice appear in all copies.\n' +
+          'retain the above copyright notice'
+      )
+    ).toBe(false);
+    expect(hasRealCopyrightLine('MIT License\n\nPermission is hereby granted...')).toBe(false);
+  });
+
+  it('无真实版权行的条目生成 COPYRIGHT（Author 或 Upstream repository）并进 manifest files', () => {
+    const js = collectJsLicenseEntries({ lockPath, repoRoot }).filter((e) => e.name === 'copy-author');
+    expect(js).toHaveLength(1);
+    expect((js[0] as unknown as { author?: string }).author).toBe('Alice <a@example.com>');
+    const outDir = path.join(tmpRoot, 'out-copyright-author');
+    writeLicenseBundle({ outDir, js, rust: [], extras: [] });
+    const copyright = fs.readFileSync(path.join(outDir, 'js/copy-author/COPYRIGHT'), 'utf8');
+    expect(copyright).toContain('Author: Alice <a@example.com>\n');
+    expect(copyright).toContain('Upstream repository: https://example.com/a.git\n');
+    expect(copyright).toContain('Version: 1.0.0\n');
+    expect(copyright).toContain('License: MIT (file)\n');
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    const entry = manifest.js.find((e: { name: string }) => e.name === 'copy-author');
+    expect(entry).toMatchObject({ name: 'copy-author', version: '1.0.0', files: ['LICENSE', 'COPYRIGHT'] });
+  });
+
+  it('只有 repository 无 author 的条目 COPYRIGHT 写 Upstream repository 行', () => {
+    const js = collectJsLicenseEntries({ lockPath, repoRoot }).filter((e) => e.name === 'copy-repo');
+    expect(js).toHaveLength(1);
+    expect((js[0] as unknown as { author?: string }).author).toBeUndefined();
+    const outDir = path.join(tmpRoot, 'out-copyright-repo');
+    writeLicenseBundle({ outDir, js, rust: [], extras: [] });
+    const copyright = fs.readFileSync(path.join(outDir, 'js/copy-repo/COPYRIGHT'), 'utf8');
+    expect(copyright).toContain('Upstream repository: https://example.com/b.git\n');
+    expect(copyright).not.toContain('Author:');
+    expect(copyright).toContain('Version: 1.0.0\n');
+    expect(copyright).toContain('License: MIT (file)\n');
+  });
+
+  it('已有真实版权行的条目不生成 COPYRIGHT', () => {
+    const js = collectJsLicenseEntries({ lockPath, repoRoot }).filter((e) => e.name === 'copy-real');
+    expect(js).toHaveLength(1);
+    const outDir = path.join(tmpRoot, 'out-copyright-real');
+    writeLicenseBundle({ outDir, js, rust: [], extras: [] });
+    expect(fs.existsSync(path.join(outDir, 'js/copy-real/COPYRIGHT'))).toBe(false);
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    const entry = manifest.js.find((e: { name: string }) => e.name === 'copy-real');
+    expect(entry).toMatchObject({ name: 'copy-real', version: '1.0.0', files: ['LICENSE'] });
+  });
+
+  it('Rust 条目缺版权行生成 COPYRIGHT 含 Upstream repository', () => {
+    const rust = collectRustLicenseEntries({ metadataPath, canonicalLicensesDir: canonicalDir }).filter(
+      (e) => e.name === 'nocp-crate'
+    );
+    expect(rust).toHaveLength(1);
+    expect((rust[0] as unknown as { authors?: string }).authors).toBeUndefined();
+    const outDir = path.join(tmpRoot, 'out-rust-copyright');
+    writeLicenseBundle({ outDir, js: [], rust, extras: [] });
+    const copyright = fs.readFileSync(path.join(outDir, 'rust/nocp-crate/COPYRIGHT'), 'utf8');
+    expect(copyright).toContain('Upstream repository: https://example.com/nocp.git\n');
+    expect(copyright).not.toContain('Author:');
+    expect(copyright).toContain('Version: 0.2.9\n');
+    expect(copyright).toContain('License: MIT (file)\n');
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    const entry = manifest.rust.find((e: { name: string }) => e.name === 'nocp-crate');
+    expect(entry).toMatchObject({ name: 'nocp-crate', files: ['LICENSE', 'COPYRIGHT'] });
+  });
+
+  it('collectJsLicenseEntries author：contributors 字符串/对象拼接回退', () => {
+    const js = collectJsLicenseEntries({ lockPath, repoRoot }).filter((e) => e.name === 'copy-contrib');
+    expect(js).toHaveLength(1);
+    const author = 'Bob <b@example.com>, Carol (https://carol.example)';
+    expect((js[0] as unknown as { author?: string }).author).toBe(author);
+    const outDir = path.join(tmpRoot, 'out-copyright-contrib');
+    writeLicenseBundle({ outDir, js, rust: [], extras: [] });
+    const copyright = fs.readFileSync(path.join(outDir, 'js/copy-contrib/COPYRIGHT'), 'utf8');
+    expect(copyright).toContain(`Author: ${author}\n`);
+    expect(copyright).not.toContain('Upstream repository:');
+  });
+
+  it('canonical 回退条目缺版权行也写 COPYRIGHT：仅 Version/License 有值行，License 记 canonical 来源', () => {
+    const js = collectJsLicenseEntries({ lockPath, repoRoot }).filter((e) => e.name === 'beta');
+    expect(js).toHaveLength(1);
+    const outDir = path.join(tmpRoot, 'out-copyright-canonical');
+    writeLicenseBundle({ outDir, js, rust: [], extras: [] });
+    const copyright = fs.readFileSync(path.join(outDir, 'js/beta/COPYRIGHT'), 'utf8');
+    expect(copyright).toBe('Version: 2.0.0\nLicense: ISC (canonical)\n');
   });
 });

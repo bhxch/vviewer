@@ -57,6 +57,47 @@ export const ALLOWED_RUNTIME_LICENSES = Object.freeze([
 
 const ALLOWED_LICENSE_SET = new Set(ALLOWED_RUNTIME_LICENSES);
 
+/** 行首 Markdown 标题/列表/引用前缀（如 `# Copyright ...`）；判定版权行前先剥去 */
+const MARKDOWN_PREFIX_RE = /^\s*(?:#{1,6}\s+|[*+-]\s+|>\s+)*/;
+/** 版权行线索：行首（剥 Markdown 前缀后）为 copyright / (c) / © */
+const COPYRIGHT_LINE_RE = /^\s*(?:copyright\b|\(c\)\s|©)/i;
+/** 模板占位 token（非真实版权行） */
+const COPYRIGHT_PLACEHOLDERS = [
+  '<copyright holders>',
+  '<year>',
+  '<name of author>',
+  '[yyyy]',
+  '[name of copyright owner]',
+  '[name]'
+];
+/** 许可条款散文片段（小写包含即不算版权行） */
+const COPYRIGHT_PROSE = [
+  'notice that is included',
+  'license to reproduce',
+  'you must retain',
+  'permission notice appear',
+  'retain the above copyright',
+  'copyright notice and this permission notice appear'
+];
+
+/**
+ * 文本是否含真实版权行：逐行剥去 Markdown 前缀后行首为 copyright/(c)/©，
+ * 排除模板占位（`<year>`/`<copyright holders>`/`[yyyy]` 等）与许可条款散文。
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function hasRealCopyrightLine(text) {
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const line = raw.replace(MARKDOWN_PREFIX_RE, '');
+    if (!COPYRIGHT_LINE_RE.test(line)) continue;
+    const lower = line.toLowerCase();
+    if (COPYRIGHT_PLACEHOLDERS.some((token) => lower.includes(token))) continue;
+    if (COPYRIGHT_PROSE.some((phrase) => lower.includes(phrase))) continue;
+    return true;
+  }
+  return false;
+}
+
 const USAGE =
   '用法：node tools/license-bundle/license-bundle.mjs --out <dir> [--rust-metadata <json>]... [--rust-only] [--extra <dir>]... [--canonical-licenses <dir>]';
 
@@ -69,7 +110,10 @@ const USAGE =
  *   licenseSource: 'file' | 'canonical' | 'missing',
  *   fallbackReason: 'license-file-missing' | null,
  *   files: string[],
- *   canonicalFiles: string[]
+ *   canonicalFiles: string[],
+ *   author?: string,
+ *   repository?: string,
+ *   gitHead?: string
  * }} LicenseEntry
  */
 
@@ -82,7 +126,10 @@ const USAGE =
  *   licenseSource: 'file' | 'canonical' | 'missing',
  *   fallbackReason: 'license-file-missing' | null,
  *   files: string[],
- *   canonicalFiles: string[]
+ *   canonicalFiles: string[],
+ *   authors?: string,
+ *   repository?: string,
+ *   checksum?: string
  * }} RustLicenseEntry
  */
 
@@ -481,6 +528,33 @@ function repositoryUrlOf(pkg) {
   return null;
 }
 
+/** author/contributors 值 → 文本（沿用 gen-licenses.readDeclaredAuthor 的 toText 语义） */
+function personText(value) {
+  if (typeof value === 'string') return value.trim();
+  if (value && typeof value === 'object') {
+    const v = /** @type {{ name?: unknown, email?: unknown, url?: unknown }} */ (value);
+    const name = typeof v.name === 'string' ? v.name.trim() : '';
+    const email = typeof v.email === 'string' && v.email.trim() !== '' ? `<${v.email.trim()}>` : '';
+    const url = typeof v.url === 'string' && v.url.trim() !== '' ? `(${v.url.trim()})` : '';
+    return [name, email, url].filter(Boolean).join(' ');
+  }
+  return '';
+}
+
+/** 包声明的归属人：author 优先，contributors 回退（去重，最多前 10 项） */
+function declaredAuthorOf(pkg) {
+  const names = [];
+  const author = personText(pkg?.author);
+  if (author !== '') names.push(author);
+  if (Array.isArray(pkg?.contributors)) {
+    for (const contributor of pkg.contributors) {
+      const text = personText(contributor);
+      if (text !== '') names.push(text);
+    }
+  }
+  return names.length > 0 ? [...new Set(names)].slice(0, 10).join(', ') : null;
+}
+
 /**
  * 采集运行时 JS 依赖闭包的许可条目（缺文件但声明许可可解析时回退 canonical）。
  * @param {{ lockPath: string, repoRoot: string, canonicalLicensesDir?: string }} options
@@ -517,9 +591,11 @@ export function collectJsLicenseEntries({ lockPath, repoRoot: root, canonicalLic
     const declaredLicense = pkg ? packageLicenseField(pkg) : 'UNKNOWN';
     const files = dir ? findLicenseFiles(dir) : [];
     const repository = repositoryUrlOf(pkg);
+    const author = declaredAuthorOf(pkg);
     const version = typeof pkg?.version === 'string' && pkg.version ? pkg.version : info.baseVersion;
     const sourceMeta = {
       version,
+      ...(author ? { author } : {}),
       ...(repository ? { repository } : {}),
       ...(typeof pkg?.gitHead === 'string' && pkg.gitHead ? { gitHead: pkg.gitHead } : {})
     };
@@ -614,7 +690,12 @@ export function collectRustLicenseEntries({ metadataPath, canonicalLicensesDir }
     const declaredLicense =
       typeof pkg.license === 'string' && pkg.license.trim() ? pkg.license : 'UNKNOWN';
 
+    const authored = Array.isArray(pkg.authors)
+      ? pkg.authors.filter((a) => typeof a === 'string' && a.trim() !== '').map((a) => a.trim())
+      : [];
+    const authors = authored.length > 0 ? [...new Set(authored)].join(', ') : null;
     const sourceMeta = {
+      ...(authors ? { authors } : {}),
       ...(typeof pkg.repository === 'string' && pkg.repository ? { repository: pkg.repository } : {}),
       ...(typeof pkg.checksum === 'string' && pkg.checksum ? { checksum: pkg.checksum } : {})
     };
@@ -791,6 +872,38 @@ function sourceNoticeContent(prepared) {
 }
 
 /**
+ * 缺真实版权行条目的 COPYRIGHT 元数据兜底：只写有值行（Author/Upstream repository 有才写），
+ * Version/License 恒写；合并多版本共享条目 Version 用 versions 逗号分隔。
+ * @param {any} prepared
+ * @returns {string}
+ */
+function copyrightContent(prepared) {
+  const entry = prepared.entry;
+  const authors = Array.isArray(entry.authors)
+    ? entry.authors
+        .filter((a) => typeof a === 'string' && a.trim() !== '')
+        .map((a) => a.trim())
+        .join(', ')
+    : typeof entry.authors === 'string'
+      ? entry.authors.trim()
+      : '';
+  const author =
+    typeof entry.author === 'string' && entry.author.trim() !== '' ? entry.author.trim() : authors;
+  const repository = typeof entry.repository === 'string' ? entry.repository.trim() : '';
+  const versions = (Array.isArray(prepared.versions) && prepared.versions.length > 0
+    ? prepared.versions
+    : [prepared.entry.version]
+  ).filter((v) => typeof v === 'string' && v !== '');
+  const versionLabel = versions.length > 0 ? versions.join(', ') : 'unknown';
+  const lines = [];
+  if (author) lines.push(`Author: ${author}`);
+  if (repository) lines.push(`Upstream repository: ${repository}`);
+  lines.push(`Version: ${versionLabel}`);
+  lines.push(`License: ${prepared.declaredLicense} (${prepared.licenseSource})`);
+  return lines.join('\n') + '\n';
+}
+
+/**
  * @param {any} prepared
  * @returns {Record<string, unknown>}
  */
@@ -949,15 +1062,28 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
   const outputTasks = [...jsGrouped.outputTasks, ...rustGrouped.outputTasks];
   for (const { prepared, destDir } of outputTasks) {
     fs.mkdirSync(destDir, { recursive: true });
+    const licenseTexts = [];
     if (prepared.licenseSource === 'file') {
-      for (const src of prepared.files) fs.copyFileSync(src, path.join(destDir, path.basename(src)));
+      for (const src of prepared.files) {
+        fs.copyFileSync(src, path.join(destDir, path.basename(src)));
+        licenseTexts.push(fs.readFileSync(src, 'utf8'));
+      }
     } else if (prepared.licenseSource === 'canonical') {
-      fs.writeFileSync(path.join(destDir, 'LICENSE-canonical.txt'), canonicalTextFor(prepared.canonicalFiles));
+      const text = canonicalTextFor(prepared.canonicalFiles);
+      fs.writeFileSync(path.join(destDir, 'LICENSE-canonical.txt'), text);
+      licenseTexts.push(text);
     }
     if (isMplDeclaration(prepared.declaredLicense)) {
       fs.writeFileSync(path.join(destDir, 'SOURCE-NOTICE'), sourceNoticeContent(prepared));
       prepared.outputFiles.push(prepared.noticeRel ?? 'SOURCE-NOTICE');
       prepared.sourceNotice = 'SOURCE-NOTICE';
+    }
+    if (!licenseTexts.some((text) => hasRealCopyrightLine(text))) {
+      fs.writeFileSync(path.join(destDir, 'COPYRIGHT'), copyrightContent(prepared));
+      // 条目根为 <kind>/<name>（含 scoped 名）；分版本目录时相对路径自动带 <version>/ 前缀
+      const entryRoot = path.join(outDir, prepared.kind, String(prepared.entry.name));
+      const copyRel = path.relative(entryRoot, path.join(destDir, 'COPYRIGHT')).split(path.sep).join('/');
+      prepared.outputFiles.push(copyRel);
     }
   }
   for (const extra of extraDirs) copyDirContents(extra, outDir);
