@@ -334,6 +334,10 @@ export function checkReleaseGates(options = {}) {
       for (const rel of ['manifest.json', 'SOURCE-MANIFEST.json', 'THIRD_PARTY_NOTICES.md']) {
         checkNonEmptyEntry(gplRenderersDir, rel, 'GPL 渲染器包', false, problems);
       }
+      // GPLv3 §6(d) 同包履行：npm 包内必须同时带运行态 dist/ 与 assets/viewer/、以及对应源码 SOURCE/
+      for (const rel of ['dist', 'assets/viewer', 'SOURCE']) {
+        checkNonEmptyEntry(gplRenderersDir, rel, 'GPL 渲染器包', true, problems);
+      }
       checkLicenseDir(path.join(gplRenderersDir, 'LICENSES'), limits, problems, measured);
     }
   }

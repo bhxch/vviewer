@@ -178,6 +178,8 @@ describe('checkReleaseGates', () => {
       writeFileSize(path.join(dir, 'THIRD_PARTY_NOTICES.md'), 8);
       writeFileSize(path.join(dir, 'LICENSES/MIT.txt'), 8);
       writeFileSize(path.join(dir, 'dist/index.js'), 8);
+      writeFileSize(path.join(dir, 'assets/viewer/wasm/model/occt-import-js.wasm'), 8);
+      writeFileSize(path.join(dir, 'SOURCE/README.md'), 8);
       return dir;
     };
     const good = makePkg();
@@ -194,6 +196,22 @@ describe('checkReleaseGates', () => {
       const empty = makePkg();
       fs.writeFileSync(path.join(empty, rel), '');
       expect(checkReleaseGates({ gplRenderersDir: empty }).problems.join('\n'), `${rel} empty`).toContain(rel);
+    }
+
+    for (const rel of ['dist', 'assets/viewer', 'SOURCE']) {
+      const missing = makePkg();
+      fs.rmSync(path.join(missing, rel), { recursive: true, force: true });
+      expect(
+        checkReleaseGates({ gplRenderersDir: missing }).problems.join('\n'),
+        `${rel} missing`
+      ).toContain(rel);
+      const empty = makePkg();
+      fs.rmSync(path.join(empty, rel), { recursive: true, force: true });
+      fs.mkdirSync(path.join(empty, rel), { recursive: true });
+      expect(
+        checkReleaseGates({ gplRenderersDir: empty }).problems.join('\n'),
+        `${rel} empty`
+      ).toContain(rel);
     }
 
     const noLic = makePkg();
