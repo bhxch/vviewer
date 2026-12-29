@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "coreVersion": "3.4.2",
+  "packages": {
+    "@file-viewer/renderer-cad": {
+      "version": "3.4.2",
+      "integrity": "sha512-cYHIc97110mYSLSxZt2BXrMQkPFSLSSKSD7CP0rEf5gAkkesOmfr+4WTfM3o6OauWjVT0XlEDX8HxkSD6xVxfw==",
+      "license": "Apache-2.0"
+    },
+    "@file-viewer/renderer-3d": {
+      "version": "3.4.2",
+      "integrity": "sha512-WDdGCTjlChte4MWS0JEW9QVJBix+CNKs79OEE7s6LoSeroUIEsl1zMO9mMI6g1zHXgaPJ+xyDQyjs7jRtpVBCA==",
+      "license": "Apache-2.0"
+    },
+    "@file-viewer/geometry-engine": {
+      "version": "3.4.2",
+      "integrity": "sha512-HyX5Aa/37HFN4LFK4kJlO5Sroe7dzXOu5hCftuqpji1BulNKf03rfxOXamQzYjJCk0cTc902z++feJUTf9zUvA==",
+      "license": "Apache-2.0"
+    },
+    "@flyfish-dev/cad-viewer": {
+      "version": "0.8.5",
+      "integrity": "sha512-NmO+EEq2399z2uaHK2d6H9wZ/p0uzBkXo2inwf9wdCU9dPqD0xCOAmtNAWBgE69mJ5JJPXFngx0EU8XyheLR0Q==",
+      "license": "AGPL-3.0-only"
+    },
+    "dwf-viewer": {
+      "version": "0.6.8",
+      "integrity": "sha512-0t7uEq1U08bhJr79elRzX4UU0EuMHeHb+Q+P/O/6Q6qNL+97mN5DICopPYW7b7hbV+K2XAC29tWWR9/MRosqCA==",
+      "license": "AGPL-3.0-only"
+    },
+    "@mlightcad/libredwg-web": {
+      "version": "0.7.9",
+      "integrity": "sha512-tqjx0eCiR0CNI3TyO3LVYzl4ptuzSFm7asGn/C1YiJaEk7Vneto+lRrVUco85qw+PZDihaFLwWqdYIEse1swbA==",
+      "license": "GPL-3.0"
+    },
+    "occt-import-js": {
+      "version": "0.0.23",
+      "integrity": "sha512-RFfYQXYFX5C1mB1Aywm0ShcUKzXOr/VzTnlzhBSDJOR6YCAPt1HYCzeXWg1vwwjn/cUxwqRNhhtf1dlewoZYCQ==",
+      "license": "LGPL-2.1"
+    },
+    "three": {
+      "version": "0.187.0",
+      "integrity": "sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA==",
+      "license": "MIT"
+    },
+    "dxf-parser": {
+      "version": "1.1.2",
+      "integrity": "sha512-GPTumUvRkounlIazLIyJMmTWt+nlg+ksS0Hdm8jWvejmZKBTz6gvHTam76wRm4PQMma5sgKLThblQyeIJcH79Q==",
+      "license": "MIT"
+    },
+    "@mlightcad/shx-parser": {
+      "version": "1.4.5",
+      "integrity": "sha512-wFY0X7vnuq1IYdP6JRggb7LHcKho1P8zmcWGtXa6XYthwyKZCUoZCswTXr7J26pbzyhBB7KsiCcCL48iwIevdQ==",
+      "license": "MIT"
+    },
+    "loglevel": {
+      "version": "1.9.2",
+      "integrity": "sha512-HgMmCqIJSAKqo68l0rS2AanEWfkxaZ5wNiEFb5ggm08lDs9Xl2KxBlX3PTcaD2chBM1gXAYf491/M2Rv8Jwayg==",
+      "license": "MIT"
+    }
+  },
+  "assets": {
+    "cad": {
+      "package": "@file-viewer/assets-cad",
+      "version": "3.4.2",
+      "integrity": "sha512-b9Rfvx3oMKE10NZo4wpMYfcFdR9h2fQgLyAkLSU2mGuKuhja1n1CwOSDFAHemAa/VbJK+1ccEfI96sNGaVFmgg==",
+      "slice": [
+        "viewer/wasm/cad/0.8.5/"
+      ]
+    },
+    "model": {
+      "package": "@file-viewer/assets-model",
+      "version": "3.4.2",
+      "integrity": "sha512-n1jqghUSmg4we0oXUwnCupB+ZbI+AMoh+JnME0CYbNVOX+R660aZ4xbbmdSvRIMv2Hhis/WRAkv27d9o3qsRZw==",
+      "slice": [
+        "viewer/wasm/model/"
+      ]
+    }
+  },
+  "sourceArchives": {
+    "file-viewer-cad": {
+      "component": "@file-viewer/renderer-cad",
+      "url": "https://codeload.github.com/flyfish-dev/file-viewer/tar.gz/0220e12d8891d146c3649cb9592317d3238e5602",
+      "sha256": "f4673fa00c42ad51ab5531906368707f5b925cae116cc214cb373a18435ab421",
+      "store": "extract-subdir",
+      "extractPath": "*/packages/build-support/cad-source-snapshots/3.4.2",
+      "extractDest": "cad-source-snapshots/3.4.2"
+    },
+    "cad-viewer": {
+      "component": "@flyfish-dev/cad-viewer",
+      "url": "https://codeload.github.com/flyfish-dev/cad-viewer/tar.gz/af311b5597651fa408694836bb256cff970d401c",
+      "sha256": "6cc0a7d236c1a0458066bb48077d1fe2721b7265536c1d6dc91d175a417e5204",
+      "store": "archive"
+    },
+    "dwf-viewer": {
+      "component": "dwf-viewer",
+      "url": "https://codeload.github.com/flyfish-dev/dwf-viewer/tar.gz/274e7c86af0c97c569176c43ff317e92b0e30584",
+      "sha256": "e98577a7f4b5434d975d2e00c8560e3ba53e3890c89bb6f85c357709d630df7c",
+      "store": "archive"
+    },
+    "libredwg-web": {
+      "component": "@mlightcad/libredwg-web",
+      "url": "https://codeload.github.com/mlightcad/libredwg-web/tar.gz/b70b5573a6bf2345e5fb10f2adff7fb74a8123c5",
+      "sha256": "af350d628535a2842262af5b49d50568b6dae62854667e13bb9f161b26c00431",
+      "store": "archive"
+    },
+    "occt-import-js": {
+      "component": "occt-import-js",
+      "url": "https://codeload.github.com/kovacsv/occt-import-js/tar.gz/c2148e54b456b571238d35cac037d304053d64b2",
+      "sha256": "2bd3799b2ac56cbf3f0df6300a51c8890e137bd001462702b356f621e33ff192",
+      "store": "archive"
+    },
+    "occt": {
+      "component": "occt-import-js",
+      "url": "https://codeload.github.com/Open-Cascade-SAS/OCCT/tar.gz/d2abb6d844231cb8f29be6894440874a4700e4a5",
+      "sha256": "2715d89a1bc44dfd34dab88f729c445ea93f6b57d6539b0c89614a80ae144a6c",
+      "store": "archive"
+    }
+  }
+}
