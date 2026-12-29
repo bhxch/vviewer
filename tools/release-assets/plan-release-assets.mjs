@@ -30,6 +30,9 @@ export const RELEASE_SIZE_GATES_MIB = Object.freeze({
   desktopOnline: 150,
   desktopOffline: 600,
   gplPackage: 50,
+  gplRenderersPackage: 60,
+  gplRenderersSource: 150,
+  gplRenderersNpm: 200,
   licenseDir: 10
 });
 
@@ -46,7 +49,8 @@ export const COPRESENT_GROUPS = Object.freeze([
   { name: 'server 主体', categories: ['core', 'offline'] },
   { name: 'web dist', categories: ['core', 'offline'] },
   { name: 'vsix', categories: ['core', 'offline'] },
-  { name: 'grammar-wasm', categories: ['core', 'gpl', 'gpl-source'] }
+  { name: 'grammar-wasm', categories: ['core', 'gpl', 'gpl-source'] },
+  { name: 'gpl-renderers', categories: ['gpl', 'gpl-source'] }
 ]);
 
 /** 桌面平台矩阵（与 release.yml desktop job 的 triple / artifact 对齐） */
@@ -167,6 +171,18 @@ export function planReleaseAssets({ version }) {
     'gpl-source',
     `artifacts/grammar-assets/vviewer-grammars-gpl-source-${v}.tar.zst`,
     'GPL 对应源码与构建输入（GPLv3 §6(d) 同渠道履约）'
+  );
+  add(
+    `vviewer-gpl-renderers-${v}.tar.zst`,
+    'gpl',
+    `artifacts/gpl-renderers-assets/vviewer-gpl-renderers-${v}.tar.zst`,
+    'GPL 可选 CAD/3D 渲染器包（dist/assets/LICENSES/manifest）'
+  );
+  add(
+    `vviewer-gpl-renderers-source-${v}.tar.zst`,
+    'gpl-source',
+    `artifacts/gpl-renderers-assets/vviewer-gpl-renderers-source-${v}.tar.zst`,
+    'GPL 可选 CAD/3D 渲染器对应源码（GPLv3 §6(d) 同渠道履约）'
   );
 
   return {

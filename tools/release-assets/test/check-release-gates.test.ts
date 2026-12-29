@@ -55,6 +55,9 @@ describe('RELEASE_HARD_LIMITS_MIB', () => {
       desktopOnline: 150,
       desktopOffline: 600,
       gplPackage: 50,
+      gplRenderersPackage: 60,
+      gplRenderersSource: 150,
+      gplRenderersNpm: 200,
       licenseDir: 10
     });
     expect(RELEASE_HARD_LIMITS_BYTES.serverBinary).toBe(80 * 1024 * 1024);
@@ -146,6 +149,120 @@ describe('checkReleaseGates', () => {
     expect(bad.problems.join('\n')).toContain('vviewer-grammars-gpl-1.2.3.tar.zst');
   });
 
+  it('GPL 渲染器运行态 tar ≤60MiB，源码 tar 不投包门', () => {
+    const releaseDir = makeReleaseFixture();
+    writeFileSize(path.join(releaseDir, 'vviewer-gpl-renderers-source-1.2.3.tar.zst'), 100);
+    const ok = checkReleaseGates({
+      version: VERSION,
+      releaseDir,
+      desktopDir: releaseDir,
+      limits: { ...RELEASE_HARD_LIMITS_BYTES, gplRenderersPackage: 50 }
+    });
+    expect(ok.problems.join('\n')).not.toContain('vviewer-gpl-renderers-source-1.2.3.tar.zst');
+    writeFileSize(path.join(releaseDir, 'vviewer-gpl-renderers-1.2.3.tar.zst'), 100);
+    const bad = checkReleaseGates({
+      version: VERSION,
+      releaseDir,
+      desktopDir: releaseDir,
+      limits: { ...RELEASE_HARD_LIMITS_BYTES, gplRenderersPackage: 50 }
+    });
+    expect(bad.problems.join('\n')).toContain('vviewer-gpl-renderers-1.2.3.tar.zst');
+    expect(bad.problems.join('\n')).toContain('60MiB');
+  });
+
+  it('gplRenderersDir：必备文件非空、npm ≤200MiB、LICENSES ≤10MiB（缺失/空/超限 fail）', () => {
+    const makePkg = (): string => {
+      const dir = fs.mkdtempSync(path.join(tmpRoot, 'gpl-renderers-'));
+      writeFileSize(path.join(dir, 'manifest.json'), 8);
+      writeFileSize(path.join(dir, 'SOURCE-MANIFEST.json'), 8);
+      writeFileSize(path.join(dir, 'THIRD_PARTY_NOTICES.md'), 8);
+      writeFileSize(path.join(dir, 'LICENSES/MIT.txt'), 8);
+      writeFileSize(path.join(dir, 'dist/index.js'), 8);
+      return dir;
+    };
+    const good = makePkg();
+    expect(checkReleaseGates({ gplRenderersDir: good }).problems).toEqual([]);
+
+    expect(
+      checkReleaseGates({ gplRenderersDir: path.join(tmpRoot, 'no-such-gpl-renderers') }).problems.join('\n')
+    ).toContain('目录缺失');
+
+    for (const rel of ['manifest.json', 'SOURCE-MANIFEST.json', 'THIRD_PARTY_NOTICES.md']) {
+      const dir = makePkg();
+      fs.rmSync(path.join(dir, rel));
+      expect(checkReleaseGates({ gplRenderersDir: dir }).problems.join('\n'), rel).toContain(rel);
+      const empty = makePkg();
+      fs.writeFileSync(path.join(empty, rel), '');
+      expect(checkReleaseGates({ gplRenderersDir: empty }).problems.join('\n'), `${rel} empty`).toContain(rel);
+    }
+
+    const noLic = makePkg();
+    fs.rmSync(path.join(noLic, 'LICENSES'), { recursive: true, force: true });
+    expect(checkReleaseGates({ gplRenderersDir: noLic }).problems.join('\n')).toMatch(/LICENSES/);
+    const emptyLic = makePkg();
+    fs.rmSync(path.join(emptyLic, 'LICENSES'), { recursive: true, force: true });
+    fs.mkdirSync(path.join(emptyLic, 'LICENSES'), { recursive: true });
+    expect(checkReleaseGates({ gplRenderersDir: emptyLic }).problems.join('\n')).toMatch(/LICENSES.*空|空.*LICENSES/);
+
+    const overNpm = checkReleaseGates({
+      gplRenderersDir: good,
+      limits: { ...RELEASE_HARD_LIMITS_BYTES, gplRenderersNpm: 8 }
+    }).problems.join('\n');
+    expect(overNpm).toContain('200MiB');
+    const overLic = checkReleaseGates({
+      gplRenderersDir: good,
+      limits: { ...RELEASE_HARD_LIMITS_BYTES, licenseDir: 1 }
+    }).problems.join('\n');
+    expect(overLic).toContain('LICENSES');
+    expect(overLic).toContain('10MiB');
+  });
+
+  it('gplRenderersSourceDir：SOURCE/ + LICENSES/ + SOURCE-MANIFEST.json 非空、≤150MiB、LICENSES ≤10MiB', () => {
+    const makeSrc = (): string => {
+      const dir = fs.mkdtempSync(path.join(tmpRoot, 'gpl-renderers-src-'));
+      writeFileSize(path.join(dir, 'SOURCE/README.md'), 8);
+      writeFileSize(path.join(dir, 'LICENSES/MIT.txt'), 8);
+      writeFileSize(path.join(dir, 'SOURCE-MANIFEST.json'), 8);
+      return dir;
+    };
+    const good = makeSrc();
+    expect(checkReleaseGates({ gplRenderersSourceDir: good }).problems).toEqual([]);
+
+    expect(
+      checkReleaseGates({ gplRenderersSourceDir: path.join(tmpRoot, 'no-such-gpl-renderers-src') }).problems.join('\n')
+    ).toContain('目录缺失');
+
+    const noSource = makeSrc();
+    fs.rmSync(path.join(noSource, 'SOURCE'), { recursive: true, force: true });
+    expect(checkReleaseGates({ gplRenderersSourceDir: noSource }).problems.join('\n')).toContain('SOURCE');
+    const emptySource = makeSrc();
+    fs.rmSync(path.join(emptySource, 'SOURCE'), { recursive: true, force: true });
+    fs.mkdirSync(path.join(emptySource, 'SOURCE'), { recursive: true });
+    expect(checkReleaseGates({ gplRenderersSourceDir: emptySource }).problems.join('\n')).toContain('SOURCE');
+
+    const noManifest = makeSrc();
+    fs.rmSync(path.join(noManifest, 'SOURCE-MANIFEST.json'));
+    expect(checkReleaseGates({ gplRenderersSourceDir: noManifest }).problems.join('\n')).toContain(
+      'SOURCE-MANIFEST.json'
+    );
+
+    const noLic = makeSrc();
+    fs.rmSync(path.join(noLic, 'LICENSES'), { recursive: true, force: true });
+    expect(checkReleaseGates({ gplRenderersSourceDir: noLic }).problems.join('\n')).toMatch(/LICENSES/);
+
+    const overSrc = checkReleaseGates({
+      gplRenderersSourceDir: good,
+      limits: { ...RELEASE_HARD_LIMITS_BYTES, gplRenderersSource: 8 }
+    }).problems.join('\n');
+    expect(overSrc).toContain('150MiB');
+    const overLic = checkReleaseGates({
+      gplRenderersSourceDir: good,
+      limits: { ...RELEASE_HARD_LIMITS_BYTES, licenseDir: 1 }
+    }).problems.join('\n');
+    expect(overLic).toContain('LICENSES');
+    expect(overLic).toContain('10MiB');
+  });
+
   it('显式体积门文件缺失 fail-closed（--server-binary/--grammar-lib / releaseDir 固定文件）', () => {
     const missingServer = checkReleaseGates({
       serverBinaryFile: path.join(tmpRoot, 'missing-server'),
@@ -216,6 +333,10 @@ describe('parseCheckReleaseGatesArgs', () => {
       '--license-dir=b',
       '--gpl-dir',
       'gpl',
+      '--gpl-renderers-dir',
+      'gpl-renderers',
+      '--gpl-renderers-source-dir',
+      'gpl-renderers-source',
       '--offline-stage',
       'stage',
       '--allow-missing-online-vsix'
@@ -226,6 +347,8 @@ describe('parseCheckReleaseGatesArgs', () => {
       desktopDir: 'desk',
       licenseDirs: ['a', 'b'],
       gplDir: 'gpl',
+      gplRenderersDir: 'gpl-renderers',
+      gplRenderersSourceDir: 'gpl-renderers-source',
       offlineStageDir: 'stage',
       allowMissingOnlineVsix: true
     });

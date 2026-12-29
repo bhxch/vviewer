@@ -106,6 +106,29 @@ function checkLicenseDir(dir, limits, problems, measured, { optional = false } =
   }
 }
 
+/** 必备文件/目录存在且非空（缺失 / 类型不符 / 空均 fail-closed） */
+function checkNonEmptyEntry(baseDir, rel, label, expectDir, problems) {
+  const p = path.join(baseDir, rel);
+  if (!fs.existsSync(p)) {
+    problems.push(`${label}缺 ${rel}：${p}`);
+    return;
+  }
+  const st = fs.statSync(p);
+  if (expectDir) {
+    if (!st.isDirectory()) {
+      problems.push(`${label}的 ${rel} 非目录：${p}`);
+      return;
+    }
+    if (listFiles(p).length === 0) problems.push(`${label}的 ${rel} 为空：${p}`);
+  } else {
+    if (!st.isFile()) {
+      problems.push(`${label}的 ${rel} 非文件：${p}`);
+      return;
+    }
+    if (st.size === 0) problems.push(`${label}的 ${rel} 为空：${p}`);
+  }
+}
+
 /**
  * 发布硬门总检（纯函数；文件系统读取 + 可注入 limits）。
  * @param {{
@@ -115,6 +138,8 @@ function checkLicenseDir(dir, limits, problems, measured, { optional = false } =
  *   offlineStageDir?: string,
  *   licenseDirs?: string[],
  *   gplDir?: string,
+ *   gplRenderersDir?: string,
+ *   gplRenderersSourceDir?: string,
  *   serverBinaryFile?: string,
  *   grammarLibFile?: string,
  *   allowMissingOnlineVsix?: boolean,
@@ -135,6 +160,8 @@ export function checkReleaseGates(options = {}) {
     offlineStageDir,
     licenseDirs = [],
     gplDir,
+    gplRenderersDir,
+    gplRenderersSourceDir,
     serverBinaryFile,
     grammarLibFile,
     allowMissingOnlineVsix = false
@@ -219,6 +246,17 @@ export function checkReleaseGates(options = {}) {
             measured
           );
         }
+        // GPL 可选 CAD/3D 渲染器运行态 tar ≤60MiB；source tar 同样不套包门
+        if (/^vviewer-gpl-renderers-(?!source-).*\.tar\.zst$/.test(f)) {
+          checkFileLimit(
+            path.join(releaseDir, f),
+            limits.gplRenderersPackage,
+            f,
+            RELEASE_HARD_LIMITS_MIB.gplRenderersPackage,
+            problems,
+            measured
+          );
+        }
       }
     }
   }
@@ -282,6 +320,41 @@ export function checkReleaseGates(options = {}) {
     }
   }
 
+  if (gplRenderersDir !== undefined) {
+    if (!fs.existsSync(gplRenderersDir) || !fs.statSync(gplRenderersDir).isDirectory()) {
+      problems.push(`GPL 渲染器包目录缺失：${gplRenderersDir}`);
+    } else {
+      const bytes = dirSize(gplRenderersDir);
+      measured['gplRenderersDir'] = bytes;
+      if (bytes > limits.gplRenderersNpm) {
+        problems.push(
+          `GPL 渲染器 npm 包体积硬门超限（spec §8 ≤${RELEASE_HARD_LIMITS_MIB.gplRenderersNpm}MiB，含源码）：${gplRenderersDir} ${mibLabel(bytes)} > ${mibLabel(limits.gplRenderersNpm)}`
+        );
+      }
+      for (const rel of ['manifest.json', 'SOURCE-MANIFEST.json', 'THIRD_PARTY_NOTICES.md']) {
+        checkNonEmptyEntry(gplRenderersDir, rel, 'GPL 渲染器包', false, problems);
+      }
+      checkLicenseDir(path.join(gplRenderersDir, 'LICENSES'), limits, problems, measured);
+    }
+  }
+
+  if (gplRenderersSourceDir !== undefined) {
+    if (!fs.existsSync(gplRenderersSourceDir) || !fs.statSync(gplRenderersSourceDir).isDirectory()) {
+      problems.push(`GPL 渲染器源码包目录缺失：${gplRenderersSourceDir}`);
+    } else {
+      const bytes = dirSize(gplRenderersSourceDir);
+      measured['gplRenderersSourceDir'] = bytes;
+      if (bytes > limits.gplRenderersSource) {
+        problems.push(
+          `GPL 渲染器源码包体积硬门超限（spec §8 ≤${RELEASE_HARD_LIMITS_MIB.gplRenderersSource}MiB）：${gplRenderersSourceDir} ${mibLabel(bytes)} > ${mibLabel(limits.gplRenderersSource)}`
+        );
+      }
+      checkNonEmptyEntry(gplRenderersSourceDir, 'SOURCE', 'GPL 渲染器源码包', true, problems);
+      checkNonEmptyEntry(gplRenderersSourceDir, 'SOURCE-MANIFEST.json', 'GPL 渲染器源码包', false, problems);
+      checkLicenseDir(path.join(gplRenderersSourceDir, 'LICENSES'), limits, problems, measured);
+    }
+  }
+
   return { problems, warnings, measured };
 }
 
@@ -294,6 +367,8 @@ export function parseCheckReleaseGatesArgs(argv = []) {
     offlineStageDir: null,
     licenseDirs: [],
     gplDir: null,
+    gplRenderersDir: null,
+    gplRenderersSourceDir: null,
     serverBinaryFile: null,
     grammarLibFile: null,
     allowMissingOnlineVsix: false,
@@ -305,6 +380,8 @@ export function parseCheckReleaseGatesArgs(argv = []) {
     '--desktop-dir': 'desktopDir',
     '--offline-stage': 'offlineStageDir',
     '--gpl-dir': 'gplDir',
+    '--gpl-renderers-dir': 'gplRenderersDir',
+    '--gpl-renderers-source-dir': 'gplRenderersSourceDir',
     '--server-binary': 'serverBinaryFile',
     '--grammar-lib': 'grammarLibFile'
   };
@@ -346,6 +423,7 @@ export function main(argv = process.argv.slice(2)) {
     console.log(
       '用法：node tools/release-assets/check-release-gates.mjs [--version <ver>] [--release-dir <dir>] ' +
         '[--desktop-dir <dir>] [--offline-stage <dir>] [--license-dir <dir>]... [--gpl-dir <dir>] ' +
+        '[--gpl-renderers-dir <dir>] [--gpl-renderers-source-dir <dir>] ' +
         '[--server-binary <file>] [--grammar-lib <file>] [--allow-missing-online-vsix]'
     );
     return null;
@@ -356,6 +434,8 @@ export function main(argv = process.argv.slice(2)) {
     ...(opts.desktopDir ? { desktopDir: opts.desktopDir } : {}),
     ...(opts.offlineStageDir ? { offlineStageDir: opts.offlineStageDir } : {}),
     ...(opts.gplDir ? { gplDir: opts.gplDir } : {}),
+    ...(opts.gplRenderersDir ? { gplRenderersDir: opts.gplRenderersDir } : {}),
+    ...(opts.gplRenderersSourceDir ? { gplRenderersSourceDir: opts.gplRenderersSourceDir } : {}),
     ...(opts.serverBinaryFile ? { serverBinaryFile: opts.serverBinaryFile } : {}),
     ...(opts.grammarLibFile ? { grammarLibFile: opts.grammarLibFile } : {}),
     licenseDirs: opts.licenseDirs,

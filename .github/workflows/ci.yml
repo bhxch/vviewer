@@ -141,6 +141,8 @@ jobs:
         run: node tools/foreign-budget.mjs --check
       # 第三方声明完整性硬门禁（--strict：运行时直接依赖缺登记即 exit 1）
       - run: node tools/check-notices/check-notices.mjs --strict
+      # 主安装面 GPL 可选渲染器依赖隔离门（pnpm-lock / package.json 禁词）
+      - run: node tools/check-notices/check-gpl-isolation.mjs
 
   vscode:
     name: vscode（扩展构建 + 打包门）

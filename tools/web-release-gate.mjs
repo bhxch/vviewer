@@ -359,6 +359,19 @@ export function checkWebRelease({
     }
   }
 
+  // ── GPL 可选渲染器产物隔离（两版）：主构建不得含可选包路径/资产/许可 ──
+  for (const f of files) {
+    const base = path.posix.basename(f.rel);
+    if (
+      /gpl-renderers/i.test(f.rel) ||
+      f.rel.includes('assets/viewer/wasm/cad/') ||
+      base === 'occt-import-js.wasm' ||
+      /^licenses\/gpl-renderers\//.test(f.rel)
+    ) {
+      errors.push(`[web-release-gate] 主构建不得包含 GPL 可选渲染器产物：${f.rel}`);
+    }
+  }
+
   // ── 许可目录基础项（两版） ──
   if (!fs.existsSync(path.join(dir, 'licenses')) || !fs.statSync(path.join(dir, 'licenses')).isDirectory()) {
     errors.push('[web-release-gate] 缺少 licenses/ 目录');

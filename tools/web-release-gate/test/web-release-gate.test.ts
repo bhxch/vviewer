@@ -458,6 +458,37 @@ describe('offline 门禁', () => {
   });
 });
 
+describe('GPL 可选渲染器产物隔离（online / offline 双变体）', () => {
+  const FORBIDDEN_CASES: Array<[string, string]> = [
+    ['_app/immutable/gpl-renderers/x.js', 'gpl-renderers'],
+    ['assets/viewer/wasm/cad/0.8.5/libredwg-web.wasm', 'assets/viewer/wasm/cad/'],
+    ['assets/viewer/wasm/model/occt-import-js.wasm', 'occt-import-js.wasm'],
+    ['licenses/gpl-renderers/LICENSE', 'licenses/gpl-renderers/LICENSE']
+  ];
+
+  for (const variant of ['online', 'offline'] as const) {
+    it(`${variant} 反例：出现 gpl-renderers 路径 / cad wasm / occt-import-js.wasm / gpl-renderers 许可均红`, () => {
+      for (const [rel] of FORBIDDEN_CASES) {
+        fs.rmSync(path.join(root, variant), { recursive: true, force: true });
+        const dir = variant === 'online' ? makeOnline({ [rel]: 'gpl' }) : makeOffline({ [rel]: 'gpl' });
+        const res = check({ variant, dir, policyPath });
+        expect(res.ok, `${variant}:${rel}`).toBe(false);
+        const errs = res.errors.filter((e) => e.includes('主构建不得包含 GPL 可选渲染器产物'));
+        expect(errs.join('\n'), `${variant}:${rel}`).toContain(rel);
+      }
+    });
+  }
+
+  it('不误伤近似路径（occt-import-js.js 非 wasm / cad 目录名不完整）', () => {
+    const dir = makeOnline({
+      'assets/viewer/wasm/model/occt-import-js.js': 'js',
+      'assets/viewer/wasm/cad-other/x.js': 'x'
+    });
+    const res = check({ variant: 'online', dir, policyPath });
+    expect(res.ok, res.errors.join('\n')).toBe(true);
+  });
+});
+
 describe('CLI', () => {
   it('正例 exit 0 并打印测得体积；反例 exit 1 并列出错误', () => {
     const okDir = makeOffline();

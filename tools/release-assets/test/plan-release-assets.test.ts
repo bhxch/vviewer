@@ -41,6 +41,9 @@ describe('RELEASE_SIZE_GATES_MIB', () => {
       desktopOnline: 150,
       desktopOffline: 600,
       gplPackage: 50,
+      gplRenderersPackage: 60,
+      gplRenderersSource: 150,
+      gplRenderersNpm: 200,
       licenseDir: 10
     });
   });
@@ -76,11 +79,50 @@ describe('planReleaseAssets', () => {
     for (const n of [
       'vviewer-rust-licenses-1.2.3.tar.zst',
       'vviewer-grammars-gpl-1.2.3.tar.zst',
-      'vviewer-grammars-gpl-source-1.2.3.tar.zst'
+      'vviewer-grammars-gpl-source-1.2.3.tar.zst',
+      'vviewer-gpl-renderers-1.2.3.tar.zst',
+      'vviewer-gpl-renderers-source-1.2.3.tar.zst'
     ]) {
       expect(names.has(n), `缺 GPL 资产 ${n}`).toBe(true);
     }
     expect(names.has('grammar-wasm.tar.zst')).toBe(false);
+  });
+
+  it('GPL 可选 CAD/3D 渲染器包与源码资产条目（分类/source/note）与 23 件矩阵计数', () => {
+    expect(plan.assets).toHaveLength(23);
+    expect(plan.byCategory.core).toHaveLength(11);
+    expect(plan.byCategory.offline).toHaveLength(8);
+    expect(plan.byCategory.gpl).toHaveLength(2);
+    expect(plan.byCategory['gpl-source']).toHaveLength(2);
+    expect(plan.byCategory.gpl).toEqual(
+      expect.arrayContaining(['vviewer-grammars-gpl-1.2.3.tar.zst', 'vviewer-gpl-renderers-1.2.3.tar.zst'])
+    );
+    expect(plan.byCategory['gpl-source']).toEqual(
+      expect.arrayContaining([
+        'vviewer-grammars-gpl-source-1.2.3.tar.zst',
+        'vviewer-gpl-renderers-source-1.2.3.tar.zst'
+      ])
+    );
+
+    const pkg = plan.assets.find((a) => a.name === 'vviewer-gpl-renderers-1.2.3.tar.zst');
+    expect(pkg).toEqual({
+      name: 'vviewer-gpl-renderers-1.2.3.tar.zst',
+      category: 'gpl',
+      copyleft: true,
+      source: 'artifacts/gpl-renderers-assets/vviewer-gpl-renderers-1.2.3.tar.zst',
+      note: 'GPL 可选 CAD/3D 渲染器包（dist/assets/LICENSES/manifest）'
+    });
+    const src = plan.assets.find((a) => a.name === 'vviewer-gpl-renderers-source-1.2.3.tar.zst');
+    expect(src).toEqual({
+      name: 'vviewer-gpl-renderers-source-1.2.3.tar.zst',
+      category: 'gpl-source',
+      copyleft: true,
+      source: 'artifacts/gpl-renderers-assets/vviewer-gpl-renderers-source-1.2.3.tar.zst',
+      note: 'GPL 可选 CAD/3D 渲染器对应源码（GPLv3 §6(d) 同渠道履约）'
+    });
+    expect(COPRESENT_GROUPS).toEqual(
+      expect.arrayContaining([{ name: 'gpl-renderers', categories: ['gpl', 'gpl-source'] }])
+    );
   });
 
   it('桌面安装包命名与 Task 16 expectedInstallerNames 逐项一致（online + offline）', () => {
