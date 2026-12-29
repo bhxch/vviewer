@@ -1,0 +1,47 @@
+{
+  "cad": {
+    "kind": "cad",
+    "id": "foreign-cad",
+    "entry": "dist/cad/index.js",
+    "export": "cadRenderer",
+    "labelKey": "viewer.renderer.foreign-cad",
+    "extensions": ["dxf", "dwg", "dwf", "dwfx", "xps"]
+  },
+  "model": {
+    "kind": "model",
+    "id": "foreign-model",
+    "entry": "dist/model/index.js",
+    "export": "modelRenderer",
+    "labelKey": "viewer.renderer.foreign-model",
+    "extensions": [
+      "glb",
+      "gltf",
+      "obj",
+      "stl",
+      "ply",
+      "fbx",
+      "dae",
+      "3ds",
+      "3mf",
+      "amf",
+      "usd",
+      "usda",
+      "usdc",
+      "usdz",
+      "kmz",
+      "step",
+      "stp",
+      "iges",
+      "igs",
+      "ifc",
+      "3dm",
+      "brep",
+      "pcd",
+      "wrl",
+      "vrml",
+      "xyz",
+      "vtk",
+      "vtp"
+    ]
+  }
+}
