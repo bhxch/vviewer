@@ -291,7 +291,9 @@ describe('装配序锚（viewer.ts 语句序：diagram → foreign 桥接块 →
     const src = readViewerSource();
     const diagramAt = src.indexOf('createDiagramFileRenderers({ remoteCall');
     const foreignAt = src.indexOf('createForeignFileRenderers({ nestedDispatch');
-    const codeAt = src.indexOf('registry.install(codeRenderer)');
+    const codeAt = src.indexOf(
+      "registry.install(gplBase !== '' ? withGltfCodeCandidate(codeRenderer) : codeRenderer)"
+    );
     const fallbackAt = src.indexOf("registry.installFallbackExtensions('code', GENERATED_EXTENSIONS)");
     expect(diagramAt).toBeGreaterThan(-1);
     expect(foreignAt, 'viewer.ts 未装配 file-viewer 桥接渲染器').toBeGreaterThan(-1);

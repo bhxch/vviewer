@@ -124,9 +124,9 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '295', token: /errorCardOpenAsHexText/ },
   { file: 'packages/vviewer-core/src/dispatch/dispatcher.ts', spec: '627', token: /showErrorCard/ },
   // 错误卡 i18n 注入
-  { file: 'apps/web/src/lib/viewer.ts', spec: '128-135', token: /setErrorCardTitleText/ },
-  { file: 'apps/web/src/lib/viewer.ts', spec: '117', token: /setRenderFailedText/ },
-  { file: 'apps/web/src/lib/viewer.ts', spec: '163-164', token: /setMarkdownDegradedCardTitleText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '130-137', token: /setErrorCardTitleText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '119', token: /setRenderFailedText/ },
+  { file: 'apps/web/src/lib/viewer.ts', spec: '165-166', token: /setMarkdownDegradedCardTitleText/ },
   {
     file: 'packages/vviewer-core/src/dispatch/errorRenderer.ts',
     spec: '28-134',

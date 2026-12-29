@@ -8,6 +8,8 @@ import {
   setDiagramViewToggleLabel
 } from '@bhxch/vviewer-render-text/diagramFile';
 import { createForeignFileRenderers, NESTED_ATTACHMENT_STORE } from './foreignRenderers';
+import { createGplForeignRenderers, withGltfCodeCandidate } from './gplRenderers';
+import { resolveGplRenderersBase } from './gplRenderersConfig';
 import { withLocalizedLabel } from './rendererLabels';
 import { degradedViewLabel } from './degradedViewLabels';
 // markdown 渲染组合包（@bhxch/vviewer-markdown）：渲染器与注入缝的实现单源。装配语义
@@ -443,7 +445,16 @@ const foreignNestedDispatch: NestedDispatch = async (data, name, target, signal,
 // @file-viewer/* 全动态 import（foreignRenderers.ts 内），主 chunk 零混入
 // （Review Focus 4，T4 门禁锚）。
 for (const r of createForeignFileRenderers({ nestedDispatch: foreignNestedDispatch })) registry.install(r);
-registry.install(codeRenderer);
+// GPL 可选渲染器（spec 2026-12-29-gpl-optional-cad-3d-renderers §5.3）：设置
+// gplRenderers.base 装配期读一次快照（保存后刷新页面生效）；未配置（空串）零影响，
+// 不注册 foreign-cad/model、零请求。SSR 阶段（browser === false）恒禁用。gltf 为 33
+// 扩展名与 GENERATED_EXTENSIONS 唯一交集：启用后归 foreign-model，code 保留为
+// open-as 候选（withGltfCodeCandidate 附加 altExtensions）；禁用时原样安装 codeRenderer。
+const gplBase = browser ? resolveGplRenderersBase(loadSettings()) : '';
+if (gplBase !== '') {
+  for (const r of createGplForeignRenderers({ baseUrl: gplBase, nestedDispatch: foreignNestedDispatch })) registry.install(r);
+}
+registry.install(gplBase !== '' ? withGltfCodeCandidate(codeRenderer) : codeRenderer);
 registry.install(markdownRenderer);
 registry.install(htmlRenderer);
 registry.install(imageRenderer);
