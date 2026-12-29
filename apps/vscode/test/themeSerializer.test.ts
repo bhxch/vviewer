@@ -561,9 +561,10 @@ describe('webview · 主题 JSON → --vv-ts-* 转换与回落', () => {
     setLocale('zh-CN');
     const warn = vi.fn();
     const report = vi.fn();
+    const notice = vi.fn();
     reportThemeJsonFailure(
       { reasonKey: 'errors.highlight.theme-type-invalid', params: { type: 'bogus' } },
-      { warn, report, text: t }
+      { warn, report, text: t, notice }
     );
     expect(warn).toHaveBeenCalledTimes(1);
     const log = warn.mock.calls[0]![0] as string;
@@ -571,11 +572,16 @@ describe('webview · 主题 JSON → --vv-ts-* 转换与回落', () => {
       '[vviewer] active theme JSON rejected: errors.highlight.theme-type-invalid {"type":"bogus"}'
     );
     expect(/[\u4e00-\u9fff]/.test(log)).toBe(false);
+    // host 报告只用英文诊断（不许本地化文案进 host console）
     expect(report).toHaveBeenCalledTimes(1);
     const [level, message] = report.mock.calls[0] as [string, string];
     expect(level).toBe('warn');
-    expect(message).toContain('活动主题 JSON 注入失败');
-    expect(message).toContain('type 须为');
+    expect(message).toBe('active theme JSON rejected: errors.highlight.theme-type-invalid {"type":"bogus"}');
+    // 用户可见提示经 webview 提示条本地化下发
+    expect(notice).toHaveBeenCalledTimes(1);
+    const noticeText = notice.mock.calls[0]![0] as string;
+    expect(noticeText).toContain('活动主题 JSON 注入失败');
+    expect(noticeText).toContain('type 须为');
   });
 });
 

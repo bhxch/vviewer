@@ -77,11 +77,12 @@ export class GrammarEnsurer {
    * 确保语言 grammar 可用。返回 true 表示本地已有或远端 ensure 成功；false 表示
    * 离线/引擎不适用/失败（调用方保持 hljs 回退）。
    */
-  ensure(rawLang: string): Promise<boolean> {
+  ensure(rawLang: string, settingsOverride?: WebviewSettings): Promise<boolean> {
     const requested = typeof rawLang === 'string' ? rawLang.trim() : '';
     if (requested === '') return Promise.resolve(false);
     if (!this.remoteEnabled) return Promise.resolve(false);
-    if (this.getSettings().highlightEngine !== 'tree-sitter') return Promise.resolve(false);
+    const currentSettings = settingsOverride ?? this.getSettings();
+    if (currentSettings.highlightEngine !== 'tree-sitter') return Promise.resolve(false);
     if (hasLocalGrammar(this.assets.grammars, requested)) return Promise.resolve(true);
     const key = normalizeKey(requested);
     if (this.failed.has(key)) return Promise.resolve(false);

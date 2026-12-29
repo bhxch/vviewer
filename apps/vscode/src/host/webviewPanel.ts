@@ -482,6 +482,8 @@ export class PanelHost implements vscode.Disposable {
   private readonly restoredPanelUris = new Set<string>();
   /** serializer 恢复时已预读的文档结果（避免 attach→ready→sendInit 二次读大文件） */
   private readonly preloadedReads = new Map<vscode.WebviewPanel, ReadOutcome>();
+  /** 每面板在途 sendInit 单飞（webview 每 200ms 重发 ready，防止并发 init 重入） */
+  private readonly initInFlight = new Map<vscode.WebviewPanel, Promise<void>>();
   /** 处于恢复占位态的面板（配置变更重装 HTML 时跳过，避免覆盖占位与重新启用脚本） */
   private readonly placeholderPanels = new WeakSet<vscode.WebviewPanel>();
   /** 在线资产 provider（懒构造；offline 变体 / 无 globalStorage 时 null） */
@@ -946,6 +948,8 @@ export class PanelHost implements vscode.Disposable {
       this.remoteCleanupStarted = true;
       try {
         await provider.cleanup(config.versionKey);
+        // 预热合并 manifest（spec §5.3(2)：初始化即拉各 base manifest 建远端语言表）
+        await provider.prefetchManifest();
       } catch (err: unknown) {
         console.warn(`[vviewer] remote asset cache cleanup failed: ${errorMessage(err)}`);
       }
@@ -1169,13 +1173,24 @@ export class PanelHost implements vscode.Disposable {
   ): Promise<void> {
     if (!isWebviewToHost(message)) return;
     switch (message.kind) {
-      case 'ready':
+      case 'ready': {
         // 就绪握手（评审 important ⑨）：webview 脚本加载即上报 ready，宿主据此投递
         // init——「设完 html 立刻 postMessage」在 webview 监听器注册前投递即丢 →
         // 面板内容区空白且无任何提示。webview 侧在收到 init 前定时重发 ready，
         // 故本路径幂等（重复 ready → 重推 init，webview 侧按 init 重装配）。
-        await this.sendInit(this.panelMeta.get(panel)?.uri ?? documentUri, panel);
+        // 单飞：sendInit 含异步读盘/主题/资产（含首次缓存清理，可 >200ms），在途期间
+        // 到达的重复 ready 直接跳过，避免并发 sendInit 触发 webview 多 init 重入。
+        if (this.initInFlight.has(panel)) return;
+        const task: Promise<void> = this.sendInit(
+          this.panelMeta.get(panel)?.uri ?? documentUri,
+          panel
+        ).finally(() => {
+          if (this.initInFlight.get(panel) === task) this.initInFlight.delete(panel);
+        });
+        this.initInFlight.set(panel, task);
+        await task;
         return;
+      }
       case 'read-file':
         await this.handleReadFile(documentUri, panel, message.id, message.path);
         return;

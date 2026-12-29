@@ -113,6 +113,9 @@ describe('实时生效 · webview 消费面（设置变更）', () => {
     );
     expect(deps.restartHighlight).toHaveBeenCalledTimes(1);
     expect(deps.ensureMissingGrammars).toHaveBeenCalledTimes(1);
+    expect(deps.ensureMissingGrammars).toHaveBeenCalledWith(
+      expect.objectContaining({ highlightEngine: 'tree-sitter' })
+    );
 
     const offDeps = makeDeps();
     await applySettingsChange(

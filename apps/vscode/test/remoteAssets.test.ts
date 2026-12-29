@@ -379,6 +379,65 @@ describe('remote provider · grammar 按需下载与缓存', () => {
     await expect(noBases.ensureGrammar('bash')).rejects.toMatchObject({ reason: 'no-cdn-bases' });
   });
 
+  it('多基 manifest 部分失败：残缺索引不永久判死，未命中语言重拉 manifest 后可恢复', async () => {
+    const storage = await mkTemp('manifest-retry');
+    const baseA = 'https://cdn-a.test/p1/grammars/';
+    const baseB = 'https://cdn-b.test/p2/grammars/';
+    let manifestARequests = 0;
+    const fetchImpl: FetchLike = async (url) => {
+      if (url === `${baseA}manifest.json`) {
+        manifestARequests += 1;
+        if (manifestARequests <= 2) return makeResponse('', 503, 'text/plain');
+        return makeResponse(manifestBody({ python: GRAMMARS.python }), 200, 'application/json');
+      }
+      if (url === `${baseB}manifest.json`) {
+        return makeResponse(manifestBody({ bash: GRAMMARS.bash }), 200, 'application/json');
+      }
+      if (url === `${baseA}python.wasm`) {
+        return makeResponse(new Uint8Array([1]), 200, 'application/wasm');
+      }
+      if (url === 'https://cdn-a.test/p1/queries/python/highlights.scm') {
+        return makeResponse('(identifier) @variable\n', 200, 'text/plain');
+      }
+      return makeResponse('', 404, 'text/plain');
+    };
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [baseA, baseB],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    // 首次 ensure：初始拉取 + 残缺索引触发的一次强制重拉均拿不到 A 包 → grammar-not-found
+    await expect(provider.ensureGrammar('python')).rejects.toMatchObject({
+      reason: 'grammar-not-found'
+    });
+    expect(manifestARequests).toBe(2);
+    // 再次 ensure（模拟下次打开）：残缺缓存触发重拉，A 包恢复 → 成功
+    await expect(provider.ensureGrammar('python')).resolves.toMatchObject({ lang: 'python' });
+    expect(manifestARequests).toBe(3);
+  });
+
+  it('全部 base manifest 成功（complete）时未命中语言不重拉 manifest（无多余请求）', async () => {
+    const storage = await mkTemp('manifest-complete');
+    const baseA = 'https://cdn-a.test/p1/grammars/';
+    const baseB = 'https://cdn-b.test/p2/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${baseA}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' },
+      [`${baseB}manifest.json`]: { body: manifestBody({ python: GRAMMARS.python }), contentType: 'application/json' }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [baseA, baseB],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(provider.ensureGrammar('nim')).rejects.toMatchObject({ reason: 'grammar-not-found' });
+    await expect(provider.ensureGrammar('nim')).rejects.toMatchObject({ reason: 'grammar-not-found' });
+    expect(calls.filter((u) => u.endsWith('manifest.json'))).toHaveLength(2);
+  });
+
   it('wasm 下载失败 → download-failed 且不留半成品；修复后可重试', async () => {
     const storage = await mkTemp('wasm-fail');
     const base = 'https://cdn-a.test/p1/grammars/';
@@ -888,6 +947,34 @@ describe('GrammarEnsurer · 缺失语言按需 ensure 与去重', () => {
     expect(bridge.ensureGrammar).not.toHaveBeenCalled();
   });
 
+  it('设置覆盖优先：热切到 tree-sitter 时传入 next settings 立即发 ensure（不被旧 settings 拦下）', async () => {
+    const assets = makeAssets({});
+    const entry: GrammarAssetEntry = {
+      file: 'python.wasm',
+      base: 'https://webview/storage/grammars-cache/v1/python/'
+    };
+    const bridge = {
+      ensureGrammar: vi.fn(async () => ({
+        ok: true as const,
+        lang: 'python',
+        entry,
+        grammarsBase: 'https://webview/storage/grammars-cache/v1/',
+        queriesBase: 'https://webview/storage/grammars-cache/v1/queries/'
+      }))
+    };
+    const ensurer = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS, highlightEngine: 'hljs' }),
+      bridge,
+      remoteEnabled: true,
+      onGrammarReady: vi.fn()
+    });
+    await expect(
+      ensurer.ensure('python', { ...DEFAULT_WEBVIEW_SETTINGS, highlightEngine: 'tree-sitter' })
+    ).resolves.toBe(true);
+    expect(bridge.ensureGrammar).toHaveBeenCalledWith('python');
+  });
+
   it('本地已有 grammar（别名命中）不发 ensure', async () => {
     const assets = makeAssets({ bash: { file: 'bash.wasm', aliases: ['sh'] } });
     const bridge = {
@@ -1052,7 +1139,7 @@ describe('assets · VSCode languageId / 扩展名归一（Task 12 fix）', () =>
   const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
   const bytes = enc('hello');
 
-  it('常见异构 languageId 与扩展名映射（shellscript/typescriptreact/javascriptreact/bat/makefile/objective-cpp）', () => {
+  it('常见异构 languageId 与扩展名映射（shellscript/typescriptreact/javascriptreact/bat/makefile/objective-c*）', () => {
     const cand = (name: string, languageId?: string): string[] =>
       collectGrammarCandidates({ name, languageId, bytes }, {});
     expect(cand('a.sh', 'shellscript')).toEqual(['bash']);
@@ -1060,8 +1147,8 @@ describe('assets · VSCode languageId / 扩展名归一（Task 12 fix）', () =>
     expect(cand('a.jsx', 'javascriptreact')).toEqual(['javascript']);
     expect(cand('a.bat', 'bat')).toEqual(['batch']);
     expect(cand('Makefile', 'makefile')).toEqual(['make']);
-    expect(cand('a.mm', 'objective-cpp')).toEqual(['objc']);
-    expect(cand('a.m', 'objective-c')).toEqual(['objc']);
+    expect(cand('a.mm', 'objective-cpp')).toEqual(['cpp']);
+    expect(cand('a.m', 'objective-c')).toEqual(['c']);
     expect(cand('a.py', 'python')).toEqual(['python']);
     expect(cand('a.d.ts', 'typescript')).toEqual(['typescript']);
     expect(cand('a.txt', 'plaintext')).toEqual([]);
@@ -1079,13 +1166,13 @@ describe('assets · VSCode languageId / 扩展名归一（Task 12 fix）', () =>
     expect(
       collectGrammarCandidates({ name: 'big.py', languageId: undefined, bytes: big }, {})
     ).toEqual(['python']);
-    // 大文件 languageId 缺失：.m/.mm 按 Objective-C 兜底（而非 matlab/metamath）
+    // 大文件 languageId 缺失：.m/.mm 经 detectLanguage 归属 matlab/metamath（清单真实 grammar）
     expect(
       collectGrammarCandidates({ name: 'big.m', languageId: undefined, bytes: big }, {})
-    ).toEqual(['objc']);
+    ).toEqual(['matlab']);
     expect(
       collectGrammarCandidates({ name: 'big.mm', languageId: undefined, bytes: big }, {})
-    ).toEqual(['objc']);
+    ).toEqual(['metamath']);
     expect(
       collectGrammarCandidates({ name: 'a.unknownext', languageId: 'unknown-lang', bytes }, {})
     ).toEqual(['unknown-lang']);

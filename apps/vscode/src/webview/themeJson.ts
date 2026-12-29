@@ -108,18 +108,22 @@ export interface ThemeJsonReportDeps {
   warn: (message: string) => void;
   report: (level: 'warn', message: string) => void;
   text: (key: MessageKey, params?: MessageParams) => string;
+  /** 用户可见提示通道（webview 提示条；缺省仅诊断日志） */
+  notice?: (message: string) => void;
 }
 
 /**
- * 上报主题 JSON 注入失败：诊断日志只用稳定码 + 参数（英文，不混排本地化文案），
- * 用户可见提示经目录求值后走 `notice.theme.fallback`。
+ * 上报主题 JSON 注入失败：诊断日志/host 报告只用稳定码 + 参数（英文，不混排本地化
+ * 文案）；用户可见提示经目录求值 `notice.theme.fallback` 走 webview 提示条。
  */
 export function reportThemeJsonFailure(
   failure: ThemeJsonFailure,
   deps: ThemeJsonReportDeps
 ): void {
   const params = failure.params ? ` ${JSON.stringify(failure.params)}` : '';
-  deps.warn(`[vviewer] active theme JSON rejected: ${failure.reasonKey}${params}`);
+  const diagnostic = `active theme JSON rejected: ${failure.reasonKey}${params}`;
+  deps.warn(`[vviewer] ${diagnostic}`);
+  deps.report('warn', diagnostic);
   const reason = deps.text(failure.reasonKey, failure.params);
-  deps.report('warn', deps.text('notice.theme.fallback', { reason }));
+  deps.notice?.(deps.text('notice.theme.fallback', { reason }));
 }

@@ -164,7 +164,7 @@ export interface RemoteAssetProviderOptions {
   gunzipImpl?: (data: Uint8Array) => Promise<Uint8Array>;
 }
 
-const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
+const DEFAULT_FETCH_TIMEOUT_MS = 120_000;
 
 interface ManifestGrammarEntry {
   lang: string;
@@ -176,6 +176,8 @@ interface ManifestGrammarEntry {
 interface ManifestIndex {
   byLang: Map<string, ManifestGrammarEntry>;
   byAlias: Map<string, string>;
+  /** 所有 CDN base 的 manifest 是否全部成功（部分失败时索引残缺，未命中需重拉重试） */
+  complete: boolean;
 }
 
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9._+-]+$/;
@@ -432,6 +434,8 @@ class RemoteAssetProviderImpl {
   private readonly fs: RemoteFs;
   private readonly gunzipImpl: (data: Uint8Array) => Promise<Uint8Array>;
   private manifestPromise: Promise<ManifestIndex> | null = null;
+  /** 残缺 manifest 的强制重拉单飞（部分 base 失败后再次 ensure 用） */
+  private manifestRefreshPromise: Promise<ManifestIndex> | null = null;
   private readonly grammarInFlight = new Map<string, Promise<GrammarReadyResult>>();
   private readonly foreignInFlight = new Map<string, Promise<ForeignEnsureResult>>();
 
@@ -591,10 +595,30 @@ class RemoteAssetProviderImpl {
         }
       }
     }
-    return { byLang, byAlias };
+    return { byLang, byAlias, complete: results.every((r) => r !== null) };
   }
 
-  private loadManifest(): Promise<ManifestIndex> {
+  /**
+   * 取 manifest 索引。`forceRefresh`：丢弃残缺缓存并强制重拉（单飞，并发调用共享
+   * 同一次重拉）——多基下部分 base 瞬时失败时，未命中语言下次 ensure 可重试恢复
+   * （spec §5.3(5)「下次打开可重试」，不得被残缺索引永久判死）。
+   */
+  private loadManifest(forceRefresh = false): Promise<ManifestIndex> {
+    if (forceRefresh) {
+      if (!this.manifestRefreshPromise) {
+        const pending = this.fetchManifestIndex();
+        this.manifestRefreshPromise = pending;
+        this.manifestPromise = pending;
+        const clear = (): void => {
+          if (this.manifestRefreshPromise === pending) this.manifestRefreshPromise = null;
+        };
+        pending.then(clear, clear);
+        pending.catch(() => {
+          if (this.manifestPromise === pending) this.manifestPromise = null;
+        });
+      }
+      return this.manifestRefreshPromise;
+    }
     if (!this.manifestPromise) {
       const pending = this.fetchManifestIndex();
       this.manifestPromise = pending;
@@ -603,6 +627,15 @@ class RemoteAssetProviderImpl {
       });
     }
     return this.manifestPromise;
+  }
+
+  /** 预热合并 manifest（扩展激活/maintenance 时调用；失败静默，下次 ensure 重试） */
+  async prefetchManifest(): Promise<void> {
+    try {
+      await this.loadManifest();
+    } catch {
+      /* 预取失败不影响 ensure 路径 */
+    }
   }
 
   ensureGrammar(rawLang: string): Promise<GrammarReadyResult> {
@@ -626,10 +659,19 @@ class RemoteAssetProviderImpl {
     if (this.cdnBases.length === 0) {
       throw new RemoteAssetError('no-cdn-bases');
     }
-    const manifest = await this.loadManifest();
-    const direct = manifest.byLang.get(key);
-    const canonicalKey = direct ? key : manifest.byAlias.get(key);
-    const found = direct ?? (canonicalKey ? manifest.byLang.get(canonicalKey) : undefined);
+    const lookup = (manifest: ManifestIndex): ManifestGrammarEntry | undefined => {
+      const direct = manifest.byLang.get(key);
+      const canonicalKey = direct ? key : manifest.byAlias.get(key);
+      return direct ?? (canonicalKey ? manifest.byLang.get(canonicalKey) : undefined);
+    };
+    let manifest = await this.loadManifest();
+    let found = lookup(manifest);
+    if (!found && !manifest.complete) {
+      // 残缺索引（部分 base 瞬时失败）：强制重拉一次再判 grammar-not-found，
+      // 否则该 base 的语言在本会话永久不可用（违背「下次打开可重试」）。
+      manifest = await this.loadManifest(true);
+      found = lookup(manifest);
+    }
     if (!found) {
       throw new RemoteAssetError('grammar-not-found', requested);
     }
@@ -662,17 +704,22 @@ class RemoteAssetProviderImpl {
       if (openIdx > 0) queryBases.splice(openIdx, 1);
       if (openIdx !== 0) queryBases.unshift(primaryQueriesBase);
     }
-    await this.downloadQueries(canonical, queryBases);
+    const rootQueryFiles = await this.downloadQueries(canonical, queryBases);
 
-    const markerPath = joinFsPath(this.grammarCacheRoot, 'queries', canonical, '.complete');
-    const markerBody = JSON.stringify({
-      file: found.file,
-      ...(found.aliases && found.aliases.length > 0 ? { aliases: found.aliases } : {})
-    });
-    try {
-      await writeAtomic(this.fs, markerPath, encodeUtf8(markerBody));
-    } catch (err: unknown) {
-      throw new RemoteAssetError('download-failed', `failed to write cache marker ${markerPath}`, err);
+    // 仅当根语言目录确实下到至少一份查询文件才写 `.complete` 标记：查询路径瞬时
+    // 全 404/布局偏差时若照写标记，会永久缓存「无查询」且不再重试（下次开文件直接
+    // 命中缓存落 hljs）。无查询语言每次打开会重新探测（代价 3*B 次 404），换可恢复性。
+    if (rootQueryFiles > 0) {
+      const markerPath = joinFsPath(this.grammarCacheRoot, 'queries', canonical, '.complete');
+      const markerBody = JSON.stringify({
+        file: found.file,
+        ...(found.aliases && found.aliases.length > 0 ? { aliases: found.aliases } : {})
+      });
+      try {
+        await writeAtomic(this.fs, markerPath, encodeUtf8(markerBody));
+      } catch (err: unknown) {
+        throw new RemoteAssetError('download-failed', `failed to write cache marker ${markerPath}`, err);
+      }
     }
     return this.grammarReady(canonical, found.file, found.aliases, false);
   }
@@ -765,9 +812,11 @@ class RemoteAssetProviderImpl {
     };
   }
 
-  private async downloadQueries(lang: string, queryBases: string[]): Promise<void> {
+  /** 下载语言查询与 inherits 父闭包；返回根语言目录实际下到的文件数（0 = 无查询）。 */
+  private async downloadQueries(lang: string, queryBases: string[]): Promise<number> {
     const visited = new Set<string>();
     const queue: string[] = [lang];
+    let rootQueryFiles = 0;
     while (queue.length > 0) {
       const dirName = queue.shift()!;
       if (visited.has(dirName) || !isSafeSegment(dirName)) continue;
@@ -776,6 +825,7 @@ class RemoteAssetProviderImpl {
       for (const file of QUERY_FILES) {
         const text = downloaded[file];
         if (text === undefined) continue;
+        if (dirName === lang) rootQueryFiles += 1;
         const localPath = joinFsPath(this.grammarCacheRoot, 'queries', dirName, file);
         try {
           await writeAtomic(this.fs, localPath, encodeUtf8(text));
@@ -793,6 +843,7 @@ class RemoteAssetProviderImpl {
         if (!visited.has(parent)) queue.push(parent);
       }
     }
+    return rootQueryFiles;
   }
 
   ensureForeignAssets(rawPackage: string): Promise<ForeignEnsureResult> {
@@ -1007,6 +1058,7 @@ export interface RemoteAssetProvider {
   ensureForeignAssets(pkg: string): Promise<ForeignEnsureResult>;
   getCachedForeignBases(): Promise<Record<string, string>>;
   cleanup(versionKey: string): Promise<string[]>;
+  prefetchManifest(): Promise<void>;
 }
 
 /** 构造远程资产 provider（host 侧按 globalStorage + 构建期 CDN 配置创建）。 */

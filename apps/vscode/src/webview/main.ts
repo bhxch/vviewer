@@ -214,21 +214,28 @@ function createGrammarEnsurer(): GrammarEnsurer | null {
       scheduleGrammarRefresh();
     },
     onFailure: (lang, reason) => {
+      if (reason === 'grammar-not-found') {
+        // 清单外语言（jsonc/svg/图表围栏等）：静默回落 hljs，不弹可见告警噪音
+        console.warn(`[vviewer] grammar unavailable for ${lang}: ${reason}`);
+        return;
+      }
       shell.setNotice(t('notice.grammar.unavailable', { lang, reason }), 'warn');
       bridge.report('warn', t('notice.grammar.unavailable', { lang, reason }));
     }
   });
 }
 
-/** 按当前文档收集候选语言并触发 ensure（本地已有/离线/非 tree-sitter 自动跳过） */
-function scheduleMissingGrammarEnsures(): void {
+/** 按当前文档收集候选语言并触发 ensure（本地已有/离线/非 tree-sitter 自动跳过）。
+ *  settingsOverride：设置热切路径传入变更后的设置（模块级 settings 回填发生在
+ *  applySettingsChange 返回后，不覆盖则 GrammarEnsurer 读到旧 highlightEngine 被拦下）。 */
+function scheduleMissingGrammarEnsures(settingsOverride?: WebviewSettings): void {
   if (!doc || !assets || !grammarEnsurer) return;
   const candidates = collectGrammarCandidates(
     { name: doc.name, languageId: currentLanguageId, bytes: doc.bytes },
     assets.grammars
   );
   for (const lang of candidates) {
-    void grammarEnsurer.ensure(lang);
+    void grammarEnsurer.ensure(lang, settingsOverride);
   }
 }
 
@@ -281,7 +288,7 @@ function liveUpdateDeps(): LiveUpdateDeps {
     },
     engineTier: resolveHighlightEngine,
     restartHighlight: startHighlight,
-    ensureMissingGrammars: scheduleMissingGrammarEnsures,
+    ensureMissingGrammars: (next) => scheduleMissingGrammarEnsures(next),
     reRender: rerender,
     notice: (text, level) => shell.setNotice(text, level),
     text: (key, params) => t(key, params)
@@ -369,7 +376,8 @@ async function applyTheme(): Promise<void> {
     reportThemeJsonFailure(resolved.failure, {
       warn: (message) => console.warn(message),
       report: (level, message) => bridge.report(level, message),
-      text: (key, params) => t(key, params)
+      text: (key, params) => t(key, params),
+      notice: (message) => shell.setNotice(message, 'warn')
     });
   }
   const captureCss = resolved.captureCss;
