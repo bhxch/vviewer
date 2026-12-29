@@ -125,7 +125,8 @@
 | SettingsCenter.svelte:371 / :447 | 脏态提示 / JSON 视图校验警示 |
 | AppearanceSection.svelte:440 / :454 / :480 | 亮槽警示 / 暗槽警示 / 导入错误摘要 |
 | FontsSection.svelte:479 / :501 / :543 | 字体操作提示（note）/ css 字体载入状态徽标（异步回写 loadState → 徽标文案翻转）/ 网络字体错误行 |
-| CdnSection.svelte:100 / :144 / :169 | 网络资源节 custom 地址实时校验错误行（grammars / engines / foreign 三处同文案双用） |
+| CdnSection.svelte:108 / :152 / :177 | 网络资源节 custom 地址实时校验错误行（grammars / engines / foreign 三处同文案双用） |
+| CdnSection.svelte:196 | GPL 可选渲染器 URL 校验提示 |
 | StorageSection.svelte:285 / :295 | 清除操作提示 / 用量统计中 |
 | AboutSection.svelte:105 / :183 / :199 | 版本不一致警示 / 持久化状态行 / 持久化结果 |
 | LayoutSection.svelte:117 | 布局 zen 说明（note） |

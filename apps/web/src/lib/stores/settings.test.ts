@@ -26,6 +26,7 @@ const BASE: Settings = {
   layout: { ...DEFAULT_LAYOUT },
   storage: { remoteDownloadConfirmMb: 512 },
   cdn: { grammars: 'default', grammarsCustom: '', engines: 'default', enginesCustom: '', foreign: 'default', foreignCustom: '' },
+  gplRenderers: { base: '' },
   rendererDefaults: {},
   locale: 'zh-CN',
   reduceMotion: 'system',
@@ -477,6 +478,17 @@ describe('cdn 设置节白名单（网络资源 spec C §3.2，Task 3）', () =>
     const s = loadSettings();
     expect(s.cdn).toEqual({ grammars: 'default', grammarsCustom: '', engines: 'default', enginesCustom: '', foreign: 'default', foreignCustom: '' });
     expect(s.computePolicy).toBe('local');
+  });
+});
+
+describe('gplRenderers 设置节白名单（GPL 可选 CAD / 3D 渲染器）', () => {
+  it('gplRenderers.base 归一：合法 https/同源路径保留，非法/脏类型归空', () => {
+    expect(normalizeSettings({ gplRenderers: { base: 'https://x/gpl/' } }).gplRenderers).toEqual({ base: 'https://x/gpl/' });
+    expect(normalizeSettings({ gplRenderers: { base: '/local/' } }).gplRenderers).toEqual({ base: '/local/' });
+    for (const bad of ['http://x/', 'https://x/no-slash', 'javascript:x/', 123, null]) {
+      expect(normalizeSettings({ gplRenderers: { base: bad } }).gplRenderers).toEqual({ base: '' });
+    }
+    expect(normalizeSettings({}).gplRenderers).toEqual({ base: '' });
   });
 });
 

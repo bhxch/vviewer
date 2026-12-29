@@ -780,6 +780,17 @@ describe('markdown 设置节白名单镜像（spec D §3.1）', () => {
 });
 
 
+describe('gplRenderers 设置节白名单镜像（GPL 可选 CAD / 3D 渲染器）', () => {
+  it('gplRenderers 校验镜像：非法 base 标红阻断；合法/空通过；未知键报错', () => {
+    expect(validateSettings({ gplRenderers: { base: 'https://x/gpl/' } })).toEqual([]);
+    expect(validateSettings({ gplRenderers: { base: '' } })).toEqual([]);
+    const bad = validateSettings({ gplRenderers: { base: 'http://x/' } });
+    expect(bad.some((i) => i.field === 'gplRenderers.base')).toBe(true);
+    const extra = validateSettings({ gplRenderers: { base: '', foo: 1 } });
+    expect(extra.some((i) => i.field === 'gplRenderers.foo')).toBe(true);
+  });
+});
+
 describe('cdn 设置节白名单镜像（网络资源 spec C §3.2，Task 3）', () => {
   it('合法档位与 custom 值应用落位（normalizeSettings 同口径归一）', () => {
     const draft = openDraft(aSettings({}));

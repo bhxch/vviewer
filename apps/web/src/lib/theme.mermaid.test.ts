@@ -30,6 +30,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     layout: { ...DEFAULT_LAYOUT },
     storage: { remoteDownloadConfirmMb: 512 },
     cdn: { grammars: 'default', grammarsCustom: '', engines: 'default', enginesCustom: '', foreign: 'default', foreignCustom: '' },
+    gplRenderers: { base: '' },
     rendererDefaults: {},
     locale: 'zh-CN',
     reduceMotion: 'system',

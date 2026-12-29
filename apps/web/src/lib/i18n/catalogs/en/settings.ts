@@ -92,6 +92,7 @@ export const messages = {
   'settings.issue.rendererId': "Values must be renderer ids ('' = built-in default)",
   'settings.issue.cdnGrammarsBase': 'Each segment must end with /grammars/, multiple segments separated by |',
   'settings.issue.cdnHost': 'Must be an https URL ending with /',
+  'settings.issue.gplRenderersBase': 'Must be empty or an https URL / same-origin path ending with /',
   'settings.issue.externalImages': 'External image policy must be one of: {values}',
   'settings.issue.allowlistEntry': 'Allowlist entries must be domain names (no paths, whitespace or ports)',
 
@@ -551,5 +552,12 @@ export const messages = {
   'settings.cdn.versionLabel': 'Pack versions',
   'settings.cdn.versionUnknown': 'Resolving…',
   'settings.cdn.versionFailed': 'Resolution failed (default redirect URLs are used at runtime)',
-  'settings.cdn.versionRefresh': 'Re-resolve'
+  'settings.cdn.versionRefresh': 'Re-resolve',
+  // —— GPL optional CAD / 3D renderers (spec 2026-12-29 §5.4): single URL input inside Network resources ——
+  'settings.cdn.gplLabel': 'GPL optional renderers (CAD / 3D)',
+  'settings.cdn.gplInputLabel': 'GPL optional renderers package URL',
+  'settings.cdn.gplPlaceholder': 'https://example.com/gpl-renderers/',
+  'settings.cdn.gplError': 'Invalid URL: must be an https URL or same-origin path ending with /',
+  'settings.cdn.gplHint': 'Empty = disabled. Unpack the optional package as a static directory and enter its URL; takes effect after saving and reloading',
+  'settings.cdn.gplLicenseHint': 'The optional package contains AGPL-3.0 / GPL-3.0 / LGPL-2.1 components; license texts and corresponding sources ship with it (LICENSES/, SOURCE/)'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

@@ -9,6 +9,7 @@
   // 本节无新浮层（.vv-settings-center 面板内，不触发 OVERLAY 入册）。
   import { t } from '../i18n/index.svelte';
   import { enginesHostOk, grammarsMultiBaseOk, grammarPackCount, resolveCdnPackVersions } from '../cdnProfiles';
+  import { gplRenderersBaseOk } from '../gplRenderersConfig';
   import type { EngineCdnProfile, GrammarCdnProfile, Settings } from '../stores/settings';
 
   let { draft, touch }: { draft: Settings; touch(): void } = $props();
@@ -22,6 +23,9 @@
   );
   const foreignInvalid = $derived(
     draft.cdn.foreign === 'custom' && draft.cdn.foreignCustom !== '' && !enginesHostOk(draft.cdn.foreignCustom)
+  );
+  const gplRenderersInvalid = $derived(
+    draft.gplRenderers.base !== '' && !gplRenderersBaseOk(draft.gplRenderers.base)
   );
 
   function onGrammarsProfileChange(e: Event): void {
@@ -46,6 +50,10 @@
   }
   function onForeignCustomInput(e: Event): void {
     draft.cdn.foreignCustom = (e.currentTarget as HTMLInputElement).value.trim();
+    touch();
+  }
+  function onGplRenderersInput(e: Event): void {
+    draft.gplRenderers.base = (e.currentTarget as HTMLInputElement).value.trim();
     touch();
   }
 
@@ -171,4 +179,22 @@
   {/if}
   <div class="vv-settings-hint">{t('settings.cdn.foreignHint')}</div>
   <div class="vv-settings-hint">{t('settings.cdn.swHint')}</div>
+
+  <!-- gplRenderers：GPL 可选 CAD / 3D 渲染器包 base 输入（空 = 禁用；保存后刷新生效） -->
+  <label class="vv-settings-theme-row">
+    <span>{t('settings.cdn.gplLabel')}</span>
+    <input
+      type="text"
+      value={draft.gplRenderers.base}
+      placeholder={t('settings.cdn.gplPlaceholder')}
+      oninput={onGplRenderersInput}
+      aria-label={t('settings.cdn.gplInputLabel')}
+      aria-invalid={gplRenderersInvalid}
+    />
+  </label>
+  {#if gplRenderersInvalid}
+    <div class="vv-settings-note" role="status">{t('settings.cdn.gplError')}</div>
+  {/if}
+  <div class="vv-settings-hint">{t('settings.cdn.gplHint')}</div>
+  <div class="vv-settings-hint">{t('settings.cdn.gplLicenseHint')}</div>
 </section>

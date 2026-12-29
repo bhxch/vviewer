@@ -14,6 +14,7 @@ import type { MermaidTheme } from '@bhxch/vviewer-render-diagram';
 import { LOCALES, translate as t, type Locale } from './i18n/core';
 import { sanitizeLayout } from './layout';
 import { enginesHostOk, grammarsMultiBaseOk } from './cdnProfiles';
+import { gplRenderersBaseOk } from './gplRenderersConfig';
 
 /** 校验问题（field 为顶层字段名或 `节.字段` 点径；'' = JSON 整体语法/形态错误） */
 export interface SettingsIssue {
@@ -309,6 +310,24 @@ export function validateSettings(raw: unknown): SettingsIssue[] {
       }
     }
   }
+  // gplRenderers 白名单镜像（spec 2026-12-29 §5.4）：非对象报 mustBeObject；未知键报
+  // unknownField；base 非字符串或非空且不合法报 gplRenderersBase（空串合法=禁用），
+  // 与 normalizeSettings 归位闸同源单函数（gplRenderersConfig.gplRenderersBaseOk）裁决
+  if (raw.gplRenderers !== undefined) {
+    if (!isObj(raw.gplRenderers)) {
+      issues.push({ field: 'gplRenderers', message: t('settings.issue.mustBeObject') });
+    } else {
+      const gp = raw.gplRenderers;
+      for (const k of Object.keys(gp)) {
+        if (k !== 'base') {
+          issues.push({ field: `gplRenderers.${k}`, message: t('settings.issue.unknownField') });
+        }
+      }
+      if (gp.base !== undefined && !(typeof gp.base === 'string' && gplRenderersBaseOk(gp.base))) {
+        issues.push({ field: 'gplRenderers.base', message: t('settings.issue.gplRenderersBase') });
+      }
+    }
+  }
   // rendererDefaults 白名单镜像（与 normalizeSettings 同源形态正则）：键小写扩展名、
   // 值渲染器 id 或 ''（内置默认）；候选合法性由注册表消费时裁决，此处不查注册表
   if (raw.rendererDefaults !== undefined) {
@@ -582,6 +601,7 @@ function collectUnknownPaths(raw: Record<string, unknown>): string[] {
     layout: Object.keys(sanitizeLayout({})),
     storage: ['remoteDownloadConfirmMb'],
     cdn: ['grammars', 'grammarsCustom', 'engines', 'enginesCustom', 'foreign', 'foreignCustom'],
+    gplRenderers: ['base'],
     markdown: ['externalImages', 'externalImagesAllowlist']
   };
   for (const [sec, keys] of Object.entries(allowed)) {

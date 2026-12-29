@@ -271,6 +271,7 @@ describe('applyAppearanceFromSettings（订阅触发入口，spec 2026-10-12 §2
     layout: { ...DEFAULT_LAYOUT },
     storage: { remoteDownloadConfirmMb: 512 },
     cdn: { grammars: 'default', grammarsCustom: '', engines: 'default', enginesCustom: '', foreign: 'default', foreignCustom: '' },
+    gplRenderers: { base: '' },
     rendererDefaults: {},
     locale: 'zh-CN',
     reduceMotion: 'system',

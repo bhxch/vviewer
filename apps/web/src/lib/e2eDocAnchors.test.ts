@@ -173,17 +173,17 @@ const EXPECTED: Array<{ file: string; spec: string; token?: RegExp }> = [
   // en 目录里的中文专名
   {
     file: 'apps/web/src/lib/i18n/catalogs/en/settings.ts',
-    spec: '192',
+    spec: '193',
     token: /settings\.language\.zhCN/
   },
   {
     file: 'apps/web/src/lib/i18n/catalogs/en/settings.ts',
-    spec: '248',
+    spec: '249',
     token: /settings\.fonts\.preset\.microsoftYaHei/
   },
   {
     file: 'apps/web/src/lib/i18n/catalogs/en/settings.ts',
-    spec: '251',
+    spec: '252',
     token: /settings\.fonts\.preset\.sourceHanSans/
   },
   { file: 'apps/web/src/lib/fontPresets.ts', spec: '77', token: /LXGW WenKai/ },

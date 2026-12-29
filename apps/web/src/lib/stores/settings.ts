@@ -4,6 +4,7 @@ import { MERMAID_THEMES, type MermaidTheme } from '@bhxch/vviewer-render-diagram
 import { DEFAULT_LAYOUT, sanitizeLayout, type LayoutSettings } from '../layout';
 import { LOCALES, type Locale } from '../i18n/core';
 import { enginesHostOk, grammarsMultiBaseOk } from '../cdnProfiles';
+import { gplRenderersBaseOk } from '../gplRenderersConfig';
 
 /** mermaid 主题设置白名单（spec 2026-10-23 §9.2）：'auto' 跟随外观亮暗（现状语义，
  * 消费侧 viewer.ts 注入器/AppShell 派发经 resolveMermaidTheme 解析），其余为 mermaid
@@ -92,6 +93,12 @@ export interface CdnSettings {
   foreignCustom: string;
 }
 
+/** GPL 可选 CAD / 3D 渲染器节（spec 2026-12-29 §5.4）：base 空串 = 禁用；非空须为
+ * 以 / 结尾的 https 地址或同源绝对路径 /…/（非 //），校验单源 gplRenderersConfig。 */
+export interface GplRenderersSettings {
+  base: string;
+}
+
 /** Markdown 渲染节（spec D §3.1）：externalImages 外链图片三档（白名单任意档按
  * auto，判定在 sanitize 包 T2 落地）；externalImagesAllowlist 域名白名单（条目
  * 归一纯函数 normalizeMarkdownAllowlist 单源——trim/lowercase/拒空、空白、`/`、
@@ -132,6 +139,9 @@ export interface Settings {
    * UI 在 SettingsCenter「网络资源」节（存储与数据之后）；消费面 highlightClient
    * 重建 / cdnEngines host / foreignAssets 覆写（cdnProfiles.ts 解析）。 */
   cdn: CdnSettings;
+  /** GPL 可选 CAD / 3D 渲染器节（spec 2026-12-29 §5.4）：可选包自托管目录 base URL
+   * （空 = 禁用）。UI 在「网络资源」节；装配期 viewer.ts 经 resolveGplRenderersBase 消费。 */
+  gplRenderers: GplRenderersSettings;
   /** 默认渲染器偏好（同一扩展名有多个可用渲染器时）：小写扩展名 → 渲染器 id，
    * '' 或缺省 = 内置默认（注册表扩展名所有者）。改回默认写 ''（mergeDraftOnto 删键
    * 不传播）。UI 在 SettingsCenter「打开方式」节；viewer.ts 注入
@@ -172,6 +182,7 @@ export const DEFAULTS: Settings = {
   layout: DEFAULT_LAYOUT,
   storage: { remoteDownloadConfirmMb: 512 },
   cdn: { grammars: 'default', grammarsCustom: '', engines: 'default', enginesCustom: '', foreign: 'default', foreignCustom: '' },
+  gplRenderers: { base: '' },
   rendererDefaults: {},
   locale: 'zh-CN',
   reduceMotion: 'system',
@@ -205,6 +216,7 @@ function defaults(): Settings {
     layout: { ...DEFAULTS.layout },
     storage: { ...DEFAULTS.storage },
     cdn: { ...DEFAULTS.cdn },
+    gplRenderers: { ...DEFAULTS.gplRenderers },
     rendererDefaults: { ...DEFAULTS.rendererDefaults },
     markdown: {
       externalImages: DEFAULTS.markdown.externalImages,
@@ -345,6 +357,13 @@ export function normalizeSettings(partial: Record<string, unknown>): Settings {
     foreign: ENGINE_CDN_PROFILES.includes(cd.foreign) ? cd.foreign : DEFAULTS.cdn.foreign,
     foreignCustom: typeof cd.foreignCustom === 'string' && enginesHostOk(cd.foreignCustom) ? cd.foreignCustom : ''
   };
+  // gplRenderers 节白名单（spec 2026-12-29 §5.4）：base 须为字符串且经 gplRenderersBaseOk
+  //（空串=禁用；非空须以 / 结尾的 https 地址或同源绝对路径 /…/，非 //），非法/脏类型
+  // 归空串（=禁用，防手改 localStorage 注入畸形 URL）；校验单源 gplRenderersConfig。
+  const gp = typeof s.gplRenderers === 'object' && s.gplRenderers !== null ? s.gplRenderers : DEFAULTS.gplRenderers;
+  s.gplRenderers = {
+    base: typeof gp.base === 'string' && gplRenderersBaseOk(gp.base) ? gp.base : ''
+  };
   // rendererDefaults 白名单：只挡形态（键小写扩展名、值渲染器 id 或 ''），不查注册表——
   // 该 id 能否渲染该扩展名由 registry.byExtension 消费时裁决（非候选回落所有者），
   // settings 不依赖渲染器装配；节脏值回落空表，不拖垮其余字段
@@ -412,6 +431,7 @@ function notify(s: Settings): void {
       layout: { ...s.layout },
       storage: { ...s.storage },
       cdn: { ...s.cdn },
+      gplRenderers: { ...s.gplRenderers },
       rendererDefaults: { ...s.rendererDefaults },
       markdown: { ...s.markdown, externalImagesAllowlist: [...s.markdown.externalImagesAllowlist] }
     });

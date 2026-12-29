@@ -91,6 +91,7 @@ export const messages = {
   'settings.issue.rendererId': "值须为渲染器 id（'' = 内置默认）",
   'settings.issue.cdnGrammarsBase': '须为以 /grammars/ 结尾的地址，多段以 | 分隔',
   'settings.issue.cdnHost': '须为以 / 结尾的 https 地址',
+  'settings.issue.gplRenderersBase': '须为空或以 / 结尾的 https 地址 / 同源路径',
   'settings.issue.externalImages': '外链图片档位必须是：{values}',
   'settings.issue.allowlistEntry': '白名单条目必须是域名（不含路径、空白或端口）',
 
@@ -515,5 +516,12 @@ export const messages = {
   'settings.cdn.versionLabel': '子包版本',
   'settings.cdn.versionUnknown': '解析中…',
   'settings.cdn.versionFailed': '解析失败（运行中使用缺省重定向地址）',
-  'settings.cdn.versionRefresh': '重新解析'
+  'settings.cdn.versionRefresh': '重新解析',
+  // —— GPL 可选 CAD / 3D 渲染器（spec 2026-12-29 §5.4）：网络资源节内单 URL 输入 ——
+  'settings.cdn.gplLabel': 'GPL 可选渲染器（CAD / 3D）',
+  'settings.cdn.gplInputLabel': 'GPL 可选渲染器包地址',
+  'settings.cdn.gplPlaceholder': 'https://example.com/gpl-renderers/',
+  'settings.cdn.gplError': '地址不合法：需为以 / 结尾的 https 地址或同源路径',
+  'settings.cdn.gplHint': '留空 = 不启用。解包可选包为静态目录后填入其地址；保存后刷新页面生效',
+  'settings.cdn.gplLicenseHint': '可选包含 AGPL-3.0 / GPL-3.0 / LGPL-2.1 组件，许可全文与对应源码随包提供（LICENSES/、SOURCE/）'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;
