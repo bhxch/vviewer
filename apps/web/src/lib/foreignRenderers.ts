@@ -24,114 +24,20 @@
 import type { FileSource, Renderer, TreeStore } from '@bhxch/vviewer-core';
 import {
   wrapFileViewerRenderer,
-  disposeForeignRendered,
   type ForeignMount,
-  type ForeignMountArgs,
-  type ForeignMountResult,
   type NestedDispatch
 } from '@bhxch/vviewer-render-foreign';
 import { resolveForeignAssetPackageBase, type ForeignAssetPackage } from './foreignAssets';
 import { resolveForeignBase } from './cdnProfiles';
 import { loadSettings } from './stores/settings';
-import { wireForeignZoom } from './foreignZoom';
+import { createForeignGroupMount, extOf, type ForeignPlugin } from './foreignMountCore';
 // 纯层 i18n（Task 7 域 D）：registry label 消费点读取时现 t()（getter 派生显示，
 // 见 FOREIGN_LABEL_KEYS 注）；调用时刻取当下 locale，非响应式。
 import { translate as t, type MessageKey } from './i18n/core';
-// type-only：编译期擦除，零运行时 chunk 影响
-import type {
-  FileRenderContext,
-  FileRenderHandler,
-  FileViewerRenderedInstance,
-  FileViewerRendererDispatcher,
-  FileViewerRendererPlugin,
-  RendererDefinition
-} from '@file-viewer/core';
 
-type ForeignPlugin = FileViewerRendererPlugin<FileRenderHandler<FileViewerRenderedInstance, HTMLDivElement>>;
-type ForeignHandler = ForeignPlugin['handlers'] extends readonly (infer E)[] | undefined ? (E extends { handler: infer F } ? F : never) : never;
-type ForeignDispatcher = FileViewerRendererDispatcher<ForeignHandler>;
-
-/** 由文件名取小写扩展名（registry 归一语义同款：小写无点）。 */
-function extOf(name: string): string {
-  const i = name.lastIndexOf('.');
-  return i < 0 ? '' : name.slice(i + 1).toLowerCase();
-}
-
-/**
- * Uint8Array → ArrayBuffer：恒拷贝。foreign handler 侧可能滞留/转交该 buffer
- * （解析器闭包持有、wasm 侧转移），绝不与 dispatcher 持有的全量 buffer 共享底层
- * ArrayBuffer——重渲染/open-as 重入的字节面不受 mount 侧破坏。收窄标注运行时
- * 不变量：vviewer 管线字节恒为 ArrayBuffer backed（store.read/物化泵产出）。
- */
-function toArrayBuffer(data: Uint8Array): ArrayBuffer {
-  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-}
-
-/** renderNestedBuffer 的 type 实参为裸扩展名（探针：email 传 getAttachmentExtension、
- * openDocument 传 odt/odp/rtf）——合成文件名供分派/下载兜底使用。空/空白 type
- * （T2 评审 M2：'attachment.' 尾点非法文件名）回落裸 'attachment'。导出仅测试锚用，
- * 装配面不另消费。 */
-export function nestedName(type: string): string {
-  const raw = type.trim();
-  if (raw.includes('.')) return raw;
-  const ext = raw.toLowerCase();
-  return ext ? `attachment.${ext}` : 'attachment';
-}
-
-/**
- * 文件名化：取 basename（'/'、'\' 分隔符之后的部分），拒空/纯空白/'.'/'..'。
- * 派发名与下载落盘名共用此口径——落盘名含路径成分会让浏览器按目录语义落盘，
- * 派发名含路径成分会把 'z/evil' 这类后缀派成扩展名（registry 无此扩展名 →
- * 白白绕一圈路由）。导出仅测试锚用，装配面经 nestedDispatchName 消费。
- */
-export function fileNameOnly(raw: string | undefined): string {
-  if (raw === undefined) return '';
-  const trimmed = raw.trim();
-  if (trimmed === '') return '';
-  const base = trimmed.split(/[\\/]/).pop() ?? '';
-  if (base === '' || base === '.' || base === '..') return '';
-  return base;
-}
-
-/**
- * 嵌套派发名（= 路由依据 + 下载兜底落盘名）：
- * - 优先取上游 renderNestedBuffer 第 4 参 context.filename 里的附件**原名**
- *   （上游 email 渲染器把原名放在该参：`{ ...context, filename: attachment.name }`
- *   —— dist email.js:526-533；此前适配器只取三参、原名被丢弃，落盘名退化为
- *   扩展名派生的 'attachment.<ext>'，FOM-EX-08）；
- * - 原名须文件名化（fileNameOnly）： basename + 拒 '.'/'..'/空——防合成名携带
- *   路径成分（PAT-EX-01：恶意附件名 'x.z/evil' 不得派成扩展名 'z/evil'、
- *   不得落成 'attachment.z/evil'）；
- * - 原名不可用（缺失/纯空白/仅路径成分）时回落扩展名派生名 nestedName(type)，
- *   该派生名同样经文件名化（type 形如 'z/evil' 的恶意后缀不带出路径成分）。
- *
- * 派发名同时是嵌套派发的 source.name（viewer.ts:104-107）——错误卡的
- * '.vv-error-meta' 亦随之显示原名。
- */
-export function nestedDispatchName(type: string, rawName?: string): string {
-  const fromRaw = fileNameOnly(rawName);
-  if (fromRaw !== '') return fromRaw;
-  return fileNameOnly(nestedName(type)) || 'attachment';
-}
-
-/**
- * 组内 mount 装配：懒加载 core + 渲染器插件（各一次），按 definitions×handlers 建
- * 组内 dispatcher；mount 时扩展名取 handler 直调。context 形态依探针（contracts/
- * types.d.ts FileRenderContext）：filename/sourceFile/signal + renderNestedBuffer——
- * 嵌套回调适配为 ForeignMountArgs.renderNested（计划 2 契约面），返回 undefined
- * 安全（core disposeFileViewerRendered(undefined) no-op，宿主随外层实例统一销毁）。
- *
- * 资产基座（计划 3 Task 3，T2 探针裁决）：权威机制 = core 全局
- * setDefaultFileViewerAssetBaseUrl，per-mount options 形态作废。装配级一次（幂等
- * 护栏）：首个组 dispatcher 建成时把解析链首层基座设为全局缺省；此后 mount 期按
- * 组的资产包归属切换（终审修复 I1：基座切换+handler 调用整体入全局队列按序执行，
- * 见下「mount 串行队列」注——「setter+handler 同步块 run-to-completion 原子」仅
- * 对 9/10 组的同步前奏成立，spreadsheet 组强制串行）。
- * ForeignMountArgs.assetBaseUrl 透传契约保留（bridge 测试锚）但装配不填——
- * setter 已权威，透传留作外部注入缝。
- */
-let coreModule: typeof import('@file-viewer/core') | null = null;
-let appliedAssetBase: string | null = null;
+// 嵌套文件名/派发名工具（实现迁至 foreignMountCore.ts，挂载核心共用）；此处重导出
+// 保持既有测试锚与 import 面。
+export { fileNameOnly, nestedDispatchName, nestedName } from './foreignMountCore';
 
 /**
  * 装配级 foreign 基座**快照**（spec C §3.2「绑旧值」拍板：切档保存后刷新页面生效）。
@@ -148,110 +54,22 @@ function assemblyForeignBase(): string {
   return foreignBaseSnapshot;
 }
 
-function applyForeignAssetBase(base: string): void {
-  if (!coreModule || appliedAssetBase === base) return;
-  coreModule.setDefaultFileViewerAssetBaseUrl(base);
-  appliedAssetBase = base;
-}
-
-// ---- mount 串行队列（终审修复 I1：spreadsheet 组基座切换交叉窗口）----
-//
-// renderer-spreadsheet dist 的 handler 首语句 `await loadEVirtTable(documentRef)`
-// 先于 xlsx worker URL 解析——窗口内另一组 mount 切走全局基座 → xlsx worker URL
-// 挂错包 → 404 降级主线程。其余 9 组 handler 在同步前奏内即完成 worker/wasm URL
-// 解析（JS run-to-completion 使「基座切换+前奏」天然原子，本就安全）；spreadsheet
-// 组窗口跨 await，必须串行。修法：顶层 mount 的「基座切换+handler 调用（含等待）」
-// 整体入全局队列按序执行——任何组的切换-解析窗互不交叉。
-//
-// 嵌套豁免（死锁防线）：foreign handler 会 await context.renderNestedBuffer（email
-// 附件预览 dist 实测 await）→ nestedDispatch → 可再入 foreign mount（eml 内嵌
-// eml/odt 等，spec §6.4 深度限 3 的设计面）。嵌套调用发生时队列必被祖先 mount
-// 任务占据，再入队即死锁——renderNestedBuffer（嵌套分派唯一入口）登记 target，
-// mount 入口识别嵌套 target 即内联执行（祖先任务占队期间无其他顶层任务可交叉，
-// 内联任务结束在 finally 恢复祖先基座）。并发兄弟嵌套同时跨组的基座交叉为已知
-// 残余边界（email 附件预览 UI 单激活槽实测互斥，不叠加）。
-const nestedForeignTargets = new WeakSet<HTMLElement>();
-let mountQueueTail: Promise<unknown> = Promise.resolve();
-
+/**
+ * 组挂载委托共享核（foreignMountCore.ts）：core 懒加载/全局资产基座状态/顶层
+ * 串行队列/嵌套 target 豁免/zoom 接线/dispose 统一由核心承载（20 组与 GPL 可选
+ * 渲染器共用）。assetBaseFor 把组 id + 扩展名映射到组资产包基座（无资产组 null），
+ * assemblyBase 为装配级快照。
+ */
 function pluginMount(load: () => Promise<ForeignPlugin>, groupId: string): ForeignMount {
-  let dispatcher: Promise<ForeignDispatcher> | null = null;
-  const loadDispatcher = (): Promise<ForeignDispatcher> =>
-    (dispatcher ??= (async () => {
-      const [core, plugin] = await Promise.all([import('@file-viewer/core'), load()]);
-      coreModule = core;
-      if (appliedAssetBase === null) {
-        // 装配级一次（幂等护栏）：链首层基座（env 显式 → 同源预留槽 → 运行时覆写 →
-        // 缺省 CDN）——装配时读当下 settings（spec C §3.2 foreign 切档拍板：保存后
-        // 刷新页面生效，重新装配即读到新档）
-        appliedAssetBase = assemblyForeignBase();
-        core.setDefaultFileViewerAssetBaseUrl(appliedAssetBase);
-      }
-      const registry = core.createRendererRegistry((plugin.definitions ?? []) as readonly RendererDefinition[]);
-      return core.createFileViewerRendererDispatcher<ForeignHandler>({ registry, handlers: plugin.handlers ?? [] });
-    })());
-  const mountBody = async (args: ForeignMountArgs): Promise<ForeignMountResult> => {
-    const d = await loadDispatcher();
-    const ext = extOf(args.name);
-    const handler = d.get(ext);
-    if (!handler) throw new Error(t('viewer.foreign.noHandler', { ext, name: args.name }));
-    // 组资产包基座切换（无资产组为 null——保持当前基座不动）；与 handler 直调
-    // 同步块执行（顶层任务由队列保证无交叉，见「mount 串行队列」注）
-    const pkg = foreignGroupAssetPackage(groupId, ext);
-    const savedBase = appliedAssetBase;
-    if (pkg) applyForeignAssetBase(resolveForeignAssetPackageBase(pkg, assemblyForeignBase()));
-    const context: FileRenderContext = {
-      filename: args.name,
-      sourceFile: args.file,
-      signal: args.signal,
-      renderNestedBuffer: async (nestedBuffer, nestedType, nestedTarget, nestedCtx) => {
-        // 嵌套 target 登记（见「mount 串行队列」注）：嵌套 foreign mount 据此豁免
-        // 队列内联执行，防祖先任务占队死锁
-        nestedForeignTargets.add(nestedTarget);
-        // 嵌套字节恒拷贝（toArrayBuffer 同款不变量，:54-62）：上游 email 的附件
-        // buffer 与 vviewer 渲染器的字节面不得共享底层 ArrayBuffer——渲染器可能
-        // transfer/detach 它（pdfjs getDocument({data}) 零拷贝 transfer），打穿
-        // 上游附件字节面（其 sizeLabel/后续读取拿到零长 buffer）。
-        const nestedBytes = new Uint8Array(nestedBuffer).slice();
-        // 派发名取附件原名（第 4 参 context.filename，经文件名化消毒）——原名此前
-        // 被丢弃、落盘名为扩展名派生的 attachment.<ext>（FOM-EX-08）。
-        await args.renderNested(nestedBytes, nestedDispatchName(nestedType, nestedCtx?.filename), nestedTarget);
-        return undefined;
-      }
-    };
-    try {
-      const rendered = await handler(toArrayBuffer(args.data), args.target as HTMLDivElement, ext, context);
-      // ctrl+wheel 缩放接线（zoom provider 宿主消费缝，2026-11-10）：上游渲染器把
-      // 缩放能力注册为 zoom provider（core registerFileViewerZoomProvider）但不接
-      // 任何事件——事件面由宿主驱动。此前零消费 ⇒ ctrl+滚轮落浏览器默认整页缩放
-      // （缩放整个 vviewer UI 而非文档内容）。mount resolve 时渲染器 root 已 append
-      // （同步段 replaceChildren 后才 resolve），provider 可发现；无 provider 的组
-      // （email/epub 等）短路零干预。接线/摘除的幂等与生命周期语义见 foreignZoom.ts。
-      const zoomProvider = coreModule?.findFileViewerZoomProvider(args.target);
-      const detachZoom = zoomProvider ? wireForeignZoom(args.target, zoomProvider) : null;
-      return {
-        destroy: () => {
-          detachZoom?.();
-          disposeForeignRendered(rendered);
-        }
-      };
-    } finally {
-      // 基座恢复：嵌套内联任务交还祖先基座；顶层任务恢复进入前值（下一 mount
-      // 自带切换，resting 值无消费面）
-      if (pkg) applyForeignAssetBase(savedBase ?? assemblyForeignBase());
-    }
-  };
-  return (args: ForeignMountArgs): Promise<ForeignMountResult> => {
-    // 嵌套重入：内联执行（见「mount 串行队列」注死锁防线）
-    if (nestedForeignTargets.has(args.target)) return mountBody(args);
-    // 顶层 mount：基座切换+handler 调用整体入队（见「mount 串行队列」注）；前序
-    // 任务失败不阻断后续（防毒队列），本任务结果原样透传调用方
-    const task = mountQueueTail.then(() => mountBody(args));
-    mountQueueTail = task.then(
-      () => undefined,
-      () => undefined
-    );
-    return task;
-  };
+  return createForeignGroupMount({
+    id: groupId,
+    load,
+    assetBaseFor: (ext) => {
+      const pkg = foreignGroupAssetPackage(groupId, ext);
+      return pkg ? resolveForeignAssetPackageBase(pkg, assemblyForeignBase()) : null;
+    },
+    assemblyBase: assemblyForeignBase
+  });
 }
 
 /**
@@ -603,8 +421,8 @@ export function withSingleFileShpGuard(renderer: Renderer): Renderer {
  * codeRenderer 前）。
  * nestedDispatch 必传（装配层单源：registry.byExtension → dispatcher.dispatch），
  * 深度限 3 由桥接层以显式 depth 形参强制。资产基座不经此处透传——权威机制为
- * core 全局 setDefaultFileViewerAssetBaseUrl（pluginMount 内装配级一次 + 组包
- * 切换，见 pluginMount 注）；ForeignMountArgs.assetBaseUrl 透传缝保留不填。
+ * core 全局 setDefaultFileViewerAssetBaseUrl（foreignMountCore 内装配级一次 + 组包
+ * 切换，见 foreignMountCore.ts 注）；ForeignMountArgs.assetBaseUrl 透传缝保留不填。
  * foreign-geo 组附加裸单文件 .shp 前置拦截（withSingleFileShpGuard，spec §6.4）。
  */
 export function createForeignFileRenderers(opts: { nestedDispatch: NestedDispatch }): Renderer[] {
