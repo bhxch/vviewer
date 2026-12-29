@@ -54,7 +54,14 @@ const QUERIES_DEST = join(STATIC_OUT_ABS, 'queries');
 // 新版本部署后 sw.js 携带新 cacheName，旧 CacheFirst 缓存（旧名）不再命中、随
 // expiration 清理，修复语法 wasm/查询跨版本陈旧。同时经 define 注入
 // __BUILD_REVISION__ 供运行时（调试/诊断）读取。
-const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8')) as { version: string };
+const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8')) as {
+  version: string;
+  dependencies: Record<string, string>;
+};
+// GPL 可选渲染器（spec 2026-12-29 §5.3）：宿主 @file-viewer/core 精确版本（package.json
+// dependencies 单源）→ 注入 import.meta.env.VV_FILE_VIEWER_CORE_VERSION，gplRenderers.ts
+// 加载期与可选包 manifest.coreVersion 精确比对。
+const hostCoreVersion = pkg.dependencies['@file-viewer/core'];
 // spec §7 落定（评审修复）：css 型预置字体切片不入 SW 运行时缓存——vv-cdn-engines
 // 通配 CacheFirst 会把预置字体 jsdelivr 源的 index.css/style.css 与相对路径切片 woff2
 // 全部收进 vv-cdn-engines-*（拍板「断网回退缺省」仅对 unpkg/npmmirror 源成立；中文字体
@@ -1330,6 +1337,9 @@ export default defineConfig({
     // cdnProfiles 此前把 scope 写死 @bhxch，与发布变量不连通）。缺省 @bhxch 与
     // packages/vviewer-markdown 的 GRAMMAR_PACK_SCOPE 同值（tools/check-release-wiring
     // 门禁跨仓比对）。
-    'import.meta.env.VV_NPM_SCOPE': JSON.stringify(process.env.VV_NPM_SCOPE ?? '@bhxch')
+    'import.meta.env.VV_NPM_SCOPE': JSON.stringify(process.env.VV_NPM_SCOPE ?? '@bhxch'),
+    // GPL 可选渲染器（spec 2026-12-29 §5.3）：宿主 @file-viewer/core 精确版本（取自
+    // apps/web/package.json dependencies）；loader 校验可选包 manifest.coreVersion。
+    'import.meta.env.VV_FILE_VIEWER_CORE_VERSION': JSON.stringify(hostCoreVersion)
   }
 });

@@ -31,6 +31,9 @@ export const messages = {
   'viewer.renderer.foreign-eda': 'EDA 电路',
   'viewer.renderer.foreign-drawing': 'Draw.io 图表',
   'viewer.renderer.foreign-midi': 'MIDI 音乐',
+  // GPL 可选渲染器 2 组（spec 2026-12-29 §5.4：gplRenderers.ts label getter 现 t()）
+  'viewer.renderer.foreign-cad': 'CAD 图纸',
+  'viewer.renderer.foreign-model': '3D 模型',
 
   // —— registry label · 内置渲染器（viewer.renderer.*，id 即键尾；包内中文字面量
   //    经目录键化——rendererLabels.ts 的 get label() getter 派生，zh 值与包内字面量

@@ -310,5 +310,13 @@ export const messages = {
   // Task 12 extension A. Resolved via the errorMessageOf coded seam (mountsSync
   // assembly injection); {id} slot = diagram.id) —
   'errors.text.kroki-failed': 'kroki rendering failed (image load error): {id}',
-  'errors.text.kroki-official-failed': 'kroki and official server rendering failed (image load error): {id}'
+  'errors.text.kroki-official-failed': 'kroki and official server rendering failed (image load error): {id}',
+
+  // —— GPL optional CAD / 3D renderers loading (errors.gplRenderers.*) ——
+  'errors.gplRenderers.manifestFailed': 'Failed to load the GPL optional renderers manifest: {base}',
+  'errors.gplRenderers.invalidManifest': 'Invalid GPL optional renderers package manifest: {reason}',
+  'errors.gplRenderers.coreMismatch':
+    'The GPL optional renderers package is incompatible with this version (expected {expected}, got {actual})',
+  'errors.gplRenderers.loadFailed':
+    'Failed to load the GPL optional renderer: {reason}. If it keeps failing, reload the page and try again'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;

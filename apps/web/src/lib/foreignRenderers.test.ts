@@ -125,12 +125,13 @@ describe('createForeignFileRenderers（20 组桥接渲染器）', () => {
       }
     }
     expect(seen.size).toBe(122); // 41（第一波）+ docx/pptx/xlsx/xlsm/xls（内置默认改版式/幻灯片/表格还原）+ csv（2026-11-10 自 code 转移）+ 75（第二波，jxl 不绑定）
-    // 双锁完整性：目录 label 键恰 20（id ↔ 键一一对应，FOREIGN_LABEL_KEYS 全量覆盖）
-    // ——键族按前缀分列：foreign 组 20 条 + 内置渲染器组 10 条（rendererLabels.ts 的
+    // 双锁完整性：目录 label 键恰 22（id ↔ 键一一对应：FOREIGN_LABEL_KEYS 20 组 +
+    // GPL 可选渲染器 2 组 foreign-cad/foreign-model，gplRenderers.ts label getter 派生）
+    // ——键族按前缀分列：foreign 组 22 条 + 内置渲染器组 10 条（rendererLabels.ts 的
     // BUILTIN_LABEL_KEYS，键化包内中文字面量；第 10 键 = L1 族①扩展 B 的
     // viewer.renderer.error——errorRenderer 注册 label 键化）；两族各自全覆盖、互不混算
     const rendererLabelKeys = Object.keys(zhViewer).filter((k) => k.startsWith('viewer.renderer.'));
-    expect(rendererLabelKeys.filter((k) => k.startsWith('viewer.renderer.foreign-'))).toHaveLength(20);
+    expect(rendererLabelKeys.filter((k) => k.startsWith('viewer.renderer.foreign-'))).toHaveLength(22);
     expect(
       rendererLabelKeys.filter((k) => !k.startsWith('viewer.renderer.foreign-'))
     ).toHaveLength(10);

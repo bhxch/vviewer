@@ -351,5 +351,14 @@ export const messages = {
   // face 直达 .vv-error-detail，经 errorMessageOf 有码缝求值（mountsSync 装配注入）；
   // zh 值与被替换的字面量**逐字节等价**，{id} 槽 = diagram.id）——
   'errors.text.kroki-failed': 'kroki 渲染失败（图片加载错误）：{id}',
-  'errors.text.kroki-official-failed': 'kroki 与官方服务器渲染失败（图片加载错误）：{id}'
+  'errors.text.kroki-official-failed': 'kroki 与官方服务器渲染失败（图片加载错误）：{id}',
+
+  // —— GPL 可选 CAD / 3D 渲染器加载（errors.gplRenderers.*：gplRenderers.ts loader
+  //    错误——manifest 拉取失败 / 整包清单非法 / core 版本不匹配 / 入口加载或导出
+  //    校验失败；loadFailed 末尾含刷新提示：chunk 级失败受浏览器 module map 缓存
+  //    约束，同页重试不保证恢复，刷新后全部模块重新解析）——
+  'errors.gplRenderers.manifestFailed': '无法加载 GPL 可选渲染器清单：{base}',
+  'errors.gplRenderers.invalidManifest': 'GPL 可选渲染器包清单不合法：{reason}',
+  'errors.gplRenderers.coreMismatch': 'GPL 可选渲染器包与当前版本不兼容（期望 {expected}，实际 {actual}）',
+  'errors.gplRenderers.loadFailed': 'GPL 可选渲染器加载失败：{reason}。若持续失败请刷新页面重试'
 } as const satisfies Record<`${typeof domain}.${string}`, string>;
