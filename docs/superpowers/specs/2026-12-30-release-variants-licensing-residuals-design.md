@@ -193,10 +193,11 @@
     且不含许可条款散文（含 `notice that is included`、`license to reproduce`、`you must retain`、
     `permission notice appear`、`retain the above copyright` 等，小写比较）。
   - 无真实版权行的条目：在条目输出目录写 `COPYRIGHT`（加入 `outputFiles`，进入 manifest
-    `files`）：
+    `files`）；只写有值的归属行（`Author`/`Upstream repository` 有值才写，不写空行），
+    `Version`/`License` 恒写：
     ```
-    Author: <author/authors 或空>
-    Upstream repository: <repository 或空>
+    Author: <author/authors>
+    Upstream repository: <repository>
     Version: <version 或 versions 逗号分隔>
     License: <declaredLicense>（<licenseSource>）
     ```
