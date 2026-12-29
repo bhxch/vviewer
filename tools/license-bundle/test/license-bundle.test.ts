@@ -82,6 +82,15 @@ importers:
       slash-js:
         specifier: ^1.18.0
         version: 1.18.0
+      multi-same:
+        specifier: ^1.0.0
+        version: 1.0.0
+      multi-diff:
+        specifier: ^1.0.0
+        version: 1.0.0
+      mpl-multi:
+        specifier: ^1.0.0
+        version: 1.0.0
     devDependencies:
       dev-only:
         specifier: ^1.0.0
@@ -94,6 +103,15 @@ importers:
       '@scope/child':
         specifier: ^3.0.0
         version: 3.0.0
+      multi-same:
+        specifier: ^2.0.0
+        version: 2.0.0
+      multi-diff:
+        specifier: ^2.0.0
+        version: 2.0.0
+      mpl-multi:
+        specifier: ^2.0.0
+        version: 2.0.0
 
 packages: {}
 
@@ -121,6 +139,12 @@ snapshots:
   unicode-dfs-pkg@1.16.0: {}
   bsl-pkg@1.17.0: {}
   slash-js@1.18.0: {}
+  multi-same@1.0.0: {}
+  multi-same@2.0.0: {}
+  multi-diff@1.0.0: {}
+  multi-diff@2.0.0: {}
+  mpl-multi@1.0.0: {}
+  mpl-multi@2.0.0: {}
   '@scope/child@3.0.0': {}
   dev-only@1.0.0: {}
   gamma@4.0.0: {}
@@ -230,6 +254,20 @@ beforeAll(() => {
   // alpha 的传递依赖 gamma：只存在于 pnpm store（.pnpm）
   writePackage(path.join(repoRoot, 'node_modules/.pnpm/gamma@4.0.0/node_modules/gamma'), 'gamma', '4.0.0', 'MIT');
   writeFile(path.join(repoRoot, 'node_modules/.pnpm/gamma@4.0.0/node_modules/gamma/LICENSE'), 'gamma license\n');
+
+  // JS 同名多版本：正文一致（multi-same）、正文不同（multi-diff）、MPL 多版本（mpl-multi）
+  for (const [name, version, license, text] of [
+    ['multi-same', '1.0.0', 'MIT', 'same license\n'],
+    ['multi-same', '2.0.0', 'MIT', 'same license\n'],
+    ['multi-diff', '1.0.0', 'MIT', 'diff one\n'],
+    ['multi-diff', '2.0.0', 'MIT', 'diff two\n'],
+    ['mpl-multi', '1.0.0', 'MPL-2.0', 'mpl one\n'],
+    ['mpl-multi', '2.0.0', 'MPL-2.0', 'mpl two\n']
+  ] as Array<[string, string, string, string]>) {
+    const dir = path.join(repoRoot, `node_modules/.pnpm/${name}@${version}/node_modules/${name}`);
+    writePackage(dir, name, version, license);
+    writeFile(path.join(dir, 'LICENSE'), text);
+  }
 
   // extras：模拟 grammar/helix 许可等已生成目录，合并进 bundle 根
   extrasDir = path.join(tmpRoot, 'extras');
@@ -540,7 +578,13 @@ describe('collectJsLicenseEntries', () => {
       'gpl-or-mit',
       'gpl-real-file',
       'mit0-pkg',
+      'mpl-multi',
+      'mpl-multi',
       'mpl-pmel',
+      'multi-diff',
+      'multi-diff',
+      'multi-same',
+      'multi-same',
       'mystery-lic',
       'no-license',
       'psf-pkg',
@@ -821,8 +865,8 @@ describe('writeLicenseBundle', () => {
       files: ['LICENSE-canonical.txt']
     });
 
-    // 返回值标明 canonical 回退项
-    expect(summary.js).toBe(js.length);
+    // 返回值标明 canonical 回退项（js 计数为写出的 manifest 条目数，多版本合并时小于输入条目数）
+    expect(summary.js).toBe(manifest.js.length);
     expect(summary.rust).toBe(rust.length);
     expect(summary.fallbacks.map((f) => `${f.kind}/${f.name}`)).toEqual(
       expect.arrayContaining(['js/beta', 'js/dual-or', 'js/gpl-or-mit', 'js/mpl-pmel', 'rust/missing-crate'])
@@ -917,6 +961,71 @@ describe('writeLicenseBundle', () => {
       canonicalLicensesDir: altCanonicalDir
     });
     expect(fs.readFileSync(path.join(outDir, 'js/raw-isc/LICENSE-canonical.txt'), 'utf8')).toBe('ALT ISC\n');
+  });
+});
+
+describe('JS 同名多版本分组', () => {
+  function multiJs(): ReturnType<typeof collectJsLicenseEntries> {
+    return collectJsLicenseEntries({ lockPath, repoRoot }).filter((e) =>
+      ['multi-same', 'multi-diff', 'mpl-multi'].includes(e.name)
+    );
+  }
+
+  it('JS 同名多版本许可正文一致：合并 js/<pkg>/ 并记 versions', () => {
+    const outDir = path.join(tmpRoot, 'out-js-multi-same');
+    writeLicenseBundle({ outDir, js: multiJs(), rust: [], extras: [] });
+    expect(fs.readFileSync(path.join(outDir, 'js/multi-same/LICENSE'), 'utf8')).toBe('same license\n');
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    const entry = manifest.js.find((e: { name: string }) => e.name === 'multi-same');
+    expect(entry).toMatchObject({ versions: ['1.0.0', '2.0.0'], files: ['LICENSE'] });
+    expect(entry.version).toBeUndefined();
+    expect(fs.existsSync(path.join(outDir, 'js/multi-same/1.0.0'))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, 'js/multi-same/2.0.0'))).toBe(false);
+  });
+
+  it('JS 同名多版本正文不同：按版本分目录且 manifest 逐版本', () => {
+    const outDir = path.join(tmpRoot, 'out-js-multi-diff');
+    writeLicenseBundle({ outDir, js: multiJs(), rust: [], extras: [] });
+    expect(fs.readFileSync(path.join(outDir, 'js/multi-diff/1.0.0/LICENSE'), 'utf8')).toBe('diff one\n');
+    expect(fs.readFileSync(path.join(outDir, 'js/multi-diff/2.0.0/LICENSE'), 'utf8')).toBe('diff two\n');
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    expect(manifest.js.filter((e: { name: string }) => e.name === 'multi-diff')).toEqual([
+      expect.objectContaining({ name: 'multi-diff', version: '1.0.0', files: ['1.0.0/LICENSE'] }),
+      expect.objectContaining({ name: 'multi-diff', version: '2.0.0', files: ['2.0.0/LICENSE'] })
+    ]);
+  });
+
+  it('MPL 多版本分目录：SOURCE-NOTICE 带版本前缀', () => {
+    const outDir = path.join(tmpRoot, 'out-js-mpl-multi');
+    writeLicenseBundle({ outDir, js: multiJs(), rust: [], extras: [] });
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    const entries = manifest.js.filter((e: { name: string }) => e.name === 'mpl-multi');
+    expect(entries).toEqual([
+      expect.objectContaining({ name: 'mpl-multi', version: '1.0.0', files: ['1.0.0/LICENSE', '1.0.0/SOURCE-NOTICE'] }),
+      expect.objectContaining({ name: 'mpl-multi', version: '2.0.0', files: ['2.0.0/LICENSE', '2.0.0/SOURCE-NOTICE'] })
+    ]);
+    expect(entries[0].files).toContain('1.0.0/SOURCE-NOTICE');
+    expect(fs.existsSync(path.join(outDir, 'js/mpl-multi/1.0.0/SOURCE-NOTICE'))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, 'js/mpl-multi/2.0.0/SOURCE-NOTICE'))).toBe(true);
+  });
+
+  it('JS 同名同版本内容冲突 fail-fast', () => {
+    const base = path.join(tmpRoot, 'js-same-version-conflict');
+    const fileA = path.join(base, 'a/LICENSE');
+    const fileB = path.join(base, 'b/LICENSE');
+    writeFile(fileA, 'license A\n');
+    writeFile(fileB, 'license B\n');
+    expect(() =>
+      writeLicenseBundle({
+        outDir: path.join(base, 'out'),
+        js: [
+          { name: 'dup-js', version: '1.0.0', license: 'MIT', declaredLicense: 'MIT', files: [fileA] },
+          { name: 'dup-js', version: '1.0.0', license: 'MIT', declaredLicense: 'MIT', files: [fileB] }
+        ],
+        rust: [],
+        extras: []
+      })
+    ).toThrow(/同名同版本/);
   });
 });
 

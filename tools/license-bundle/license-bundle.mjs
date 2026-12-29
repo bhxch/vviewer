@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // license-bundle.mjs — 运行时依赖许可全文采集与落盘（JS 闭包自 pnpm-lock；Rust 闭包自 cargo metadata）。
 // 产出布局：<outDir>/js/<pkg>/<LICENSE|NOTICE|LICENSE-canonical.txt>、
-// <outDir>/rust/<crate>/<LICENSE|LICENSE-canonical.txt>（同名多版本内容不同时为
-// <outDir>/rust/<crate>/<version>/<...>，manifest 逐版本记录），并把 --extra 目录（grammar/helix 等既有
+// <outDir>/rust/<crate>/<LICENSE|LICENSE-canonical.txt>（js/rust 同名多版本同为：许可正文一致时合并
+// 写 <outDir>/<kind>/<name>/ 并记 versions；内容不同时为 <outDir>/<kind>/<name>/<version>/<...>，
+// manifest 逐版本记录），并把 --extra 目录（grammar/helix 等既有
 // 许可目录）合并进 outDir；另写 <outDir>/manifest.json 记录每个条目的 licenseSource/declaredLicense/
 // fallbackReason。
 // 缺许可文件的依赖按声明许可回退 canonical 标准全文（LICENSE-canonical.txt，licenseSource='canonical'）；
@@ -62,6 +63,7 @@ const USAGE =
 /**
  * @typedef {{
  *   name: string,
+ *   version: string,
  *   license: string,
  *   declaredLicense: string,
  *   licenseSource: 'file' | 'canonical' | 'missing',
@@ -492,16 +494,18 @@ export function collectJsLicenseEntries({ lockPath, repoRoot: root, canonicalLic
   const repoRootAbs = path.resolve(root);
   const canonicalDir = resolveCanonicalDir(canonicalLicensesDir, repoRootAbs);
 
-  // 同一包名多版本时按 name/version 排序后取首条（输出路径按包名索引）
-  const byName = new Map();
+  // 闭包按 (name, baseVersion) 逐版本产出：同名同版本闭包重复只产一条（保留首次出现的 lockVersion），
+  // 同 name 不同版本全部保留，由 writeLicenseBundle 做同名多版本合并/分目录
+  const byKey = new Map();
   for (const item of closure) {
     const baseVersion = item.version.split('(')[0];
-    if (!byName.has(item.name)) byName.set(item.name, { baseVersion, lockVersion: item.version });
+    const key = `${item.name}@${baseVersion}`;
+    if (!byKey.has(key)) byKey.set(key, { name: item.name, baseVersion, lockVersion: item.version });
   }
 
   const entries = [];
-  for (const name of [...byName.keys()].sort(compareText)) {
-    const info = byName.get(name);
+  for (const info of byKey.values()) {
+    const name = info.name;
     const dir = findPackageDir({
       name,
       baseVersion: info.baseVersion,
@@ -548,6 +552,9 @@ export function collectJsLicenseEntries({ lockPath, repoRoot: root, canonicalLic
       ...sourceMeta
     });
   }
+  entries.sort(
+    (a, b) => compareText(a.name, b.name) || compareText(String(a.version ?? ''), String(b.version ?? ''))
+  );
   return entries;
 }
 
@@ -790,13 +797,9 @@ function sourceNoticeContent(prepared) {
 function manifestEntryFor(prepared) {
   const out = {
     name: prepared.entry.name,
-    ...(prepared.kind === 'rust'
-      ? Array.isArray(prepared.versions) && prepared.versions.length > 1
-        ? { versions: prepared.versions }
-        : { version: prepared.entry.version ?? '' }
-      : prepared.entry.version
-        ? { version: prepared.entry.version }
-        : {}),
+    ...(Array.isArray(prepared.versions) && prepared.versions.length > 1
+      ? { versions: prepared.versions }
+      : { version: prepared.entry.version ?? '' }),
     ...(prepared.sourceNotice ? { sourceNotice: prepared.sourceNotice } : {}),
     license: typeof prepared.entry.license === 'string' ? prepared.entry.license : prepared.declaredLicense,
     declaredLicense: prepared.declaredLicense,
@@ -845,7 +848,7 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
 
   const canonicalDir = resolveCanonicalDir(canonicalLicensesDir);
   const jsPrepared = [...(js ?? [])]
-    .sort((a, b) => compareText(a.name, b.name))
+    .sort((a, b) => compareText(a.name, b.name) || compareText(String(a.version ?? ''), String(b.version ?? '')))
     .map((entry) => prepareEntry(entry, 'js', canonicalDir));
   const rustPrepared = [...(rust ?? [])]
     .sort((a, b) => compareText(a.name, b.name) || compareText(String(a.version ?? ''), String(b.version ?? '')))
@@ -884,65 +887,66 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
     return '';
   };
 
-  // rust 输出目录按 crate 名索引：同名多版本许可内容一致时合并写 rust/<crate>/ 一份并在
-  // manifest 记 versions；内容不一致时按版本分目录 rust/<crate>/<version>/ 保留各版本全文
-  // （manifest 逐版本记录，防静默覆盖丢失任一版本许可文本）
-  const rustGroups = new Map();
-  for (const prepared of rustPrepared) {
-    const name = String(prepared.entry.name);
-    const list = rustGroups.get(name) ?? [];
-    list.push(prepared);
-    rustGroups.set(name, list);
-  }
-  const rustManifestInput = [];
-  const rustOutputTasks = [];
-  let rustOutputCount = 0;
-  for (const name of [...rustGroups.keys()].sort(compareText)) {
-    const group = rustGroups.get(name);
-    if (!group || group.length === 0) continue;
-    const byVersion = new Map();
-    for (const prepared of group) {
-      const version = String(prepared.entry.version ?? '');
-      const prev = byVersion.get(version);
-      if (!prev) {
-        byVersion.set(version, prepared);
+  // 同名多版本分组（js/rust 同语义）：组内各版本许可正文签名一致时合并写 <kind>/<name>/ 并在
+  // manifest 记 versions；内容不一致时按版本分目录 <kind>/<name>/<version>/ 保留各版本全文
+  // （manifest 逐版本记录，防静默覆盖丢失任一版本许可文本）；同名同版本内容冲突 fail-fast
+  const groupByName = (prepareds, kind) => {
+    const groups = new Map();
+    for (const prepared of prepareds) {
+      const name = String(prepared.entry.name);
+      const list = groups.get(name) ?? [];
+      list.push(prepared);
+      groups.set(name, list);
+    }
+    const manifestInput = [];
+    const outputTasks = [];
+    let outputCount = 0;
+    for (const name of [...groups.keys()].sort(compareText)) {
+      const group = groups.get(name);
+      if (!group || group.length === 0) continue;
+      const byVersion = new Map();
+      for (const prepared of group) {
+        const version = String(prepared.entry.version ?? '');
+        const prev = byVersion.get(version);
+        if (!prev) {
+          byVersion.set(version, prepared);
+          continue;
+        }
+        if (outputSignature(prev) !== outputSignature(prepared)) {
+          const label = kind === 'rust' ? 'crate' : 'npm 包';
+          throw new Error(
+            `license-bundle: 同名同版本 ${label} 许可内容不一致（${kind}/${name}@${version}）——metadata 重复且文件不同，须人工确认`
+          );
+        }
+      }
+      const versions = [...byVersion.keys()].sort(compareText);
+      const signatures = new Set([...byVersion.values()].map(outputSignature));
+      if (signatures.size === 1) {
+        const first = /** @type {any} */ (byVersion.values().next().value);
+        const shared = versions.length > 1 ? { ...first, versions } : first;
+        outputTasks.push({ prepared: shared, destDir: path.join(outDir, kind, name) });
+        manifestInput.push(shared);
+        outputCount += 1;
         continue;
       }
-      if (outputSignature(prev) !== outputSignature(prepared)) {
-        throw new Error(
-          `license-bundle: 同名同版本 crate 许可内容不一致（rust/${name}@${version}）——metadata 重复且文件不同，须人工确认`,
-        );
+      for (const version of versions) {
+        const prepared = /** @type {any} */ (byVersion.get(version));
+        const prefixed = {
+          ...prepared,
+          outputFiles: prepared.outputFiles.map((f) => `${version}/${f}`),
+          noticeRel: `${version}/SOURCE-NOTICE`
+        };
+        outputTasks.push({ prepared: prefixed, destDir: path.join(outDir, kind, name, version) });
+        manifestInput.push(prefixed);
+        outputCount += 1;
       }
     }
-    const versions = [...byVersion.keys()].sort(compareText);
-    const signatures = new Set([...byVersion.values()].map(outputSignature));
-    if (signatures.size === 1) {
-      const first = /** @type {any} */ (byVersion.values().next().value);
-      const shared = versions.length > 1 ? { ...first, versions } : first;
-      rustOutputTasks.push({ prepared: shared, destDir: path.join(outDir, 'rust', name) });
-      rustManifestInput.push(shared);
-      rustOutputCount += 1;
-      continue;
-    }
-    for (const version of versions) {
-      const prepared = /** @type {any} */ (byVersion.get(version));
-      const prefixed = {
-        ...prepared,
-        outputFiles: prepared.outputFiles.map((f) => `${version}/${f}`),
-        noticeRel: `${version}/SOURCE-NOTICE`,
-      };
-      rustOutputTasks.push({ prepared: prefixed, destDir: path.join(outDir, 'rust', name, version) });
-      rustManifestInput.push(prefixed);
-      rustOutputCount += 1;
-    }
-  }
-  const outputTasks = [
-    ...jsPrepared.map((prepared) => ({
-      prepared,
-      destDir: path.join(outDir, 'js', prepared.entry.name),
-    })),
-    ...rustOutputTasks,
-  ];
+    return { manifestInput, outputTasks, outputCount };
+  };
+
+  const jsGrouped = groupByName(jsPrepared, 'js');
+  const rustGrouped = groupByName(rustPrepared, 'rust');
+  const outputTasks = [...jsGrouped.outputTasks, ...rustGrouped.outputTasks];
   for (const { prepared, destDir } of outputTasks) {
     fs.mkdirSync(destDir, { recursive: true });
     if (prepared.licenseSource === 'file') {
@@ -960,8 +964,8 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
 
   const manifest = {
     schemaVersion: 1,
-    js: jsPrepared.map(manifestEntryFor),
-    rust: rustManifestInput.map(manifestEntryFor)
+    js: jsGrouped.manifestInput.map(manifestEntryFor),
+    rust: rustGrouped.manifestInput.map(manifestEntryFor)
   };
   fs.writeFileSync(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
@@ -976,8 +980,8 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
     });
   }
   return {
-    js: jsPrepared.length,
-    rust: rustOutputCount,
+    js: jsGrouped.outputCount,
+    rust: rustGrouped.outputCount,
     fallbacks
   };
 }
