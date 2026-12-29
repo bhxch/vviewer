@@ -23,6 +23,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { loadPolicy, validatePolicy } from '../../../tools/grammar-builder/gen-licenses.mjs';
@@ -545,15 +546,30 @@ function planGrammarLicenses({ repoRoot, languages }) {
 /**
  * host 运行期读取的 dist 元数据（Task 12 契约）：`{variant, cdnBases, versionKey}`。
  * offline 不发起远程资产请求 → cdnBases 恒为空数组。
+ *
+ * versionKey 语义（spec 2026-12-24 §5.3(4)）：grammar CDN **解析后版本**（publish-npm
+ * outputs.version，经 VV_VSCODE_CDN_VERSION 注入，不得假定等于 tag）+ CDN 包清单摘要
+ * （cdnBases 含包名/版本，sha256 前 8 hex）——内容零变化复用线上 latest 时升级扩展不会
+ * 误清缓存，包清单/版本变化则自然换 key 失效旧缓存。仅 offline/未注入时回落 tag 版本。
  */
 export function buildRemoteAssetsMeta({ variant, env = process.env } = {}) {
   const resolved = normalizeVariant(variant ?? env?.VV_VSCODE_VARIANT);
+  const cdnBases = resolved === 'offline' ? [] : parseCdnBases(env?.VV_VSCODE_CDN_BASES);
+  const rawCdnVersion = env?.VV_VSCODE_CDN_VERSION;
   const rawVersion = env?.VV_VSCODE_VERSION;
+  const baseKey =
+    typeof rawCdnVersion === 'string' && rawCdnVersion.trim() !== ''
+      ? rawCdnVersion.trim()
+      : typeof rawVersion === 'string' && rawVersion.trim() !== ''
+        ? rawVersion.trim()
+        : 'dev';
   const versionKey =
-    typeof rawVersion === 'string' && rawVersion.trim() !== '' ? rawVersion.trim() : 'dev';
+    resolved !== 'offline' && cdnBases.length > 0 && baseKey !== 'dev'
+      ? `${baseKey}-${createHash('sha256').update(cdnBases.join('\n')).digest('hex').slice(0, 8)}`
+      : baseKey;
   return {
     variant: resolved,
-    cdnBases: resolved === 'offline' ? [] : parseCdnBases(env?.VV_VSCODE_CDN_BASES),
+    cdnBases,
     versionKey
   };
 }

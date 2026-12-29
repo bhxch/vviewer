@@ -751,6 +751,13 @@ describe('writeLicenseBundle', () => {
     expect(fs.readFileSync(path.join(outDir, 'js/beta/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL ISC\n');
     expect(fs.readFileSync(path.join(outDir, 'js/dual-or/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL MIT\n');
     expect(fs.readFileSync(path.join(outDir, 'js/mpl-pmel/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL MPL\n');
+    // MPL-2.0 §3.2 源码获取说明（spec §5.5 B：LICENSES/<comp>/SOURCE-NOTICE）
+    const mplNotice = fs.readFileSync(path.join(outDir, 'js/mpl-pmel/SOURCE-NOTICE'), 'utf8');
+    expect(mplNotice).toContain('MPL-2.0 Source Notice');
+    expect(mplNotice).toContain('mpl-pmel@1.2.0');
+    expect(mplNotice).toContain('MPL-2.0 OR LicenseRef-PMEL');
+    expect(mplNotice).toContain('https://registry.npmjs.org/mpl-pmel/-/mpl-pmel-1.2.0.tgz');
+    expect(fs.existsSync(path.join(outDir, 'js/beta/SOURCE-NOTICE'))).toBe(false);
     expect(fs.readFileSync(path.join(outDir, 'js/apache-clean/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL APACHE\n');
     // OR 优先允许清单内分支：GPL-3.0-only OR MIT 选 MIT 并通过
     expect(fs.readFileSync(path.join(outDir, 'js/gpl-or-mit/LICENSE-canonical.txt'), 'utf8')).toBe('CANONICAL MIT\n');
@@ -797,6 +804,12 @@ describe('writeLicenseBundle', () => {
       declaredLicense: 'ISC',
       fallbackReason: 'license-file-missing',
       files: ['LICENSE-canonical.txt']
+    });
+    const mMpl = manifest.js.find((e: { name: string }) => e.name === 'mpl-pmel');
+    expect(mMpl).toMatchObject({
+      version: '1.2.0',
+      sourceNotice: 'SOURCE-NOTICE',
+      files: ['LICENSE-canonical.txt', 'SOURCE-NOTICE']
     });
     const mAlpha = manifest.js.find((e: { name: string }) => e.name === 'alpha');
     expect(mAlpha).toMatchObject({ licenseSource: 'file', declaredLicense: 'MIT', fallbackReason: null });
@@ -1161,3 +1174,30 @@ packages: {}
 function constRoot(): string {
   return process.cwd();
 }
+
+
+describe('MPL-2.0 SOURCE-NOTICE（Rust crate / 版本分目录）', () => {
+  it('rust MPL crate 写 SOURCE-NOTICE（版本/checksum/crates.io 归档）；多版本分目录各自落位', () => {
+    const outDir = path.join(tmpRoot, 'out-rust-mpl-notice');
+    const rust = [
+      {
+        name: 'selectors',
+        version: '0.25.0',
+        declaredLicense: 'MPL-2.0',
+        license: 'MPL-2.0',
+        licenseSource: 'canonical',
+        files: [],
+        canonicalFiles: [],
+        repository: 'https://github.com/servo/servo',
+        checksum: 'a'.repeat(64)
+      }
+    ];
+    writeLicenseBundle({ outDir, rust, extras: [], canonicalLicensesDir: canonicalDir });
+    const notice = fs.readFileSync(path.join(outDir, 'rust/selectors/SOURCE-NOTICE'), 'utf8');
+    expect(notice).toContain('Rust crate');
+    expect(notice).toContain('selectors@0.25.0');
+    expect(notice).toContain('https://crates.io/api/v1/crates/selectors/0.25.0/download');
+    expect(notice).toContain('https://github.com/servo/servo');
+    expect(notice).toContain('a'.repeat(64));
+  });
+});

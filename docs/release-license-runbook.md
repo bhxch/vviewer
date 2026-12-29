@@ -76,6 +76,9 @@ gh release view "v${NEW_VERSION}" -R "$REPO" --json assets --jq '.assets[].name'
       offline vsix ≤500 MiB、web-dist online ≤40 MiB / offline ≤500 MiB（zip 字节）、
       server 主二进制 ≤80 MiB、grammar 库 ≤300 MiB、offline server 单包 ≤600 MiB、
       桌面 online ≤150 MiB/个、offline ≤600 MiB/个、GPL 包 ≤50 MiB、单产物许可目录 ≤10 MiB）。
+      注意 offline server 包 / desktop 安装包的 `LICENSES/` 是「offline web licenses（约 3 MiB）
+      + rust licenses（约 4.3 MiB）」合并目录，实测余量约 2–3 MiB；dry-run 时务必对合并目录
+      实测一次字节（`check-release-gates --license-dir` 会校验）。
 - [ ] `vviewer-vscode-<ver>.vsix` 与 `vviewer-vscode-offline-<ver>.vsix` 均在 Release；
       offline vsix 仅 Release 提供（不进 Marketplace / Open VSX）；商店上传 job 仅消费
       online artifact。
@@ -92,25 +95,29 @@ base="https://github.com/${REPO}/releases/download/v${NEW_VERSION}"
 ```
 
 - [ ] `vviewer-web-dist.zip`（online）：含 `licenses/LICENSE`、`licenses/THIRD_PARTY_NOTICES.md`、
-      `licenses/helix/MPL-2.0.txt` + `LICENSE-README.md`、`licenses/js/<pkg>/`；**不含**
+      `licenses/helix/MPL-2.0.txt` + `LICENSE-README.md`、`licenses/js/<pkg>/`（MPL 组件如
+      `@paged-media/introspect-wasm` 另含 `SOURCE-NOTICE`）；**不含**
       `grammars/`、`queries/`、`foreign-assets/`、`engines/`；按裁决**不含** `licenses/rust/`
       （web 无 Rust 运行时）。
 - [ ] `vviewer-web-dist-offline.zip`（offline）：含 `grammars/manifest.json`（284 core 语言，
       无 gpl/exclude）、`queries/`、`foreign-assets/`、恰好 7 个 `engines/*.mjs`（无
-      bytefield）、`licenses/{LICENSE,THIRD_PARTY_NOTICES.md,helix,js,grammars/core/<lang>,foreign,engines}`；
+      bytefield）、`licenses/{LICENSE,THIRD_PARTY_NOTICES.md,helix,js,grammars/core/<lang>,foreign,engines}`
+      （MPL 组件如 `d2` 引擎 / MPL foreign 包另含 `SOURCE-NOTICE`）；
       **不含** `licenses/rust/`；无 `class=gpl`/`groovy` wasm。
 - [ ] `vviewer-offline-linux-x86_64.tar.zst`：解包含 `vviewer`、`libvviewer-grammars.so`（同目录）、
       `web-dist/`、`LICENSES/rust/`（含 js/rust/grammar/helix/foreign/engines 全量）、`README.md`；
       可执行与库同目录启动即宣告 `compute-highlight`。
 - [ ] `vviewer-rust-licenses-<ver>.tar.zst`：含 `rust/<crate>/`、`manifest.json`、`README.md`。
 - [ ] `vviewer-grammars-gpl-<ver>.tar.zst`：含 `grammars/`、`queries/`、`LICENSES/`、
-      `SOURCE-MANIFEST.json`、`THIRD_PARTY_NOTICES.md`；仅 11 个 gpl 语言。
+      `MPL-2.0.txt`、`LICENSE-README.md`、`SOURCE-MANIFEST.json`、`THIRD_PARTY_NOTICES.md`；
+      仅 11 个 gpl 语言。
 - [ ] `vviewer-grammars-gpl-source-<ver>.tar.zst`：含 `SOURCE/`（11 语言源树 + `BUILDING.md` +
-      `queries/` + `tools/grammar-builder/{build,gen-sources,gen-licenses,grammar-policy,aliases,
+      `queries/` + `package.json`（独立重建依赖声明）+ `packages/vviewer-highlight/package.json` +
+      `tools/grammar-builder/{build,gen-sources,gen-licenses,grammar-policy,aliases,canonical-license-map,
       helix-pin,languages.toml,build-list.json}` + `canonical-licenses/` + `shim/cxx-runtime-shim.cc`）、
       `LICENSES/`、`SOURCE-MANIFEST.json`、`SOURCE/MPL-2.0.txt`、`SOURCE/LICENSE-README.md`。
 - [ ] `grammar-wasm-core.tar.zst`：含 `grammars/`、`queries/`、`LICENSES/`、`GRAMMAR_LICENSES.md`、
-      `THIRD_PARTY_NOTICES.md`；不含 copyleft。
+      `THIRD_PARTY_NOTICES.md`、`MPL-2.0.txt`、`LICENSE-README.md`；不含 copyleft。
 - [ ] 桌面安装包（10 个）：online 无 `_offline_` 名（不带 grammar 库），offline 含 `_offline_`
       名（附 grammar 库同 sidecar 目录）；安装包资源内含 `licenses/` 与 `licenses/rust/`。
 - [ ] vsix 抽查（`unzip -p <file>.vsix extension/package.json` 或 `package.json`）：

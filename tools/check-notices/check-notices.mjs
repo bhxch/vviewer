@@ -70,13 +70,15 @@ export function readLicense(dir, name) {
 
 /** 依次在根与各 workspace 包的 node_modules 找依赖的 license（pnpm 符号链接按 importer 就近） */
 export function findLicense(repoRoot, name) {
-  const candidates = [repoRoot, path.join(repoRoot, 'apps/web')];
-  try {
-    for (const p of fs.readdirSync(path.join(repoRoot, 'packages'))) {
-      candidates.push(path.join(repoRoot, 'packages', p));
+  const candidates = [repoRoot];
+  for (const group of ['apps', 'packages']) {
+    try {
+      for (const p of fs.readdirSync(path.join(repoRoot, group))) {
+        candidates.push(path.join(repoRoot, group, p));
+      }
+    } catch {
+      // fixture repo 可能没有 apps/ 或 packages/ 目录
     }
-  } catch {
-    // fixture repo 可能没有 packages/ 目录
   }
   for (const dir of candidates) {
     const lic = readLicense(dir, name);

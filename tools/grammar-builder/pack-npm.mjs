@@ -54,6 +54,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { parse as parseToml } from 'smol-toml';
+import { OFFLINE_NO_WASM_CORE_GAPS } from './offline-core-gaps.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../..');
@@ -155,7 +156,9 @@ function contentHashOf(outDir) {
     .map((f) => ({ file: f.file, rel: path.relative(outDir, f.file).split(path.sep).join('/') }))
     .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
   for (const f of files) {
-    if (f.rel === 'package.json' || f.rel === 'grammars/manifest.json') continue;
+    // 顶层 p<N>/ 树是拆分产物（同 outDir 先 split 再全量）：不属本包，跳过（否则子包
+    // package.json 版本变化污染全量 contentHash，内容去重门恒不成立）。
+    if (f.rel === 'package.json' || f.rel === 'grammars/manifest.json' || /^p\d+\//.test(f.rel)) continue;
     h.update(f.rel);
     h.update('\0');
     h.update(fs.readFileSync(f.file));
@@ -279,6 +282,34 @@ function selectClassEntries({ manifestEntries, packageClass, indexByGrammar, cor
     throw new Error(
       `${label}: ${packageClass} 类无可用 manifest 语言（manifest 共 ${Object.keys(manifestEntries).length} 条）`,
     );
+  }
+  if (packageClass === 'core' && !langs) {
+    // core 快照须覆盖 policy 全量 core 集（减文档化无 wasm 缺口）：某个 core wasm 构建
+    // 失败从 manifest 缺席时不得静默少发（验收 1「core 集与生成物一致」）。
+    const gapSet = new Set(OFFLINE_NO_WASM_CORE_GAPS);
+    const missing = [...indexByGrammar.values()]
+      .filter((idx) => idx.class === 'core' && !gapSet.has(idx.grammar) && !selected[idx.grammar])
+      .map((idx) => idx.grammar)
+      .sort();
+    if (missing.length) {
+      throw new Error(
+        `${label}: core 快照缺 policy class=core 语言 wasm（构建失败漏发；文档化缺口=${OFFLINE_NO_WASM_CORE_GAPS.join('/')}）: ${missing.join(', ')}`,
+      );
+    }
+  }
+  if (packageClass === 'gpl' && !langs) {
+    // GPL 可选包须覆盖 policy 全量 class=gpl 集：某个 gpl wasm 构建失败从 manifest
+    // 缺席时不得静默少发（验收 1「gpl 集与生成物一致」），点名缺件 fail-fast。
+    const missing = [...indexByGrammar.values()]
+      .filter((idx) => idx.class === 'gpl')
+      .map((idx) => idx.grammar)
+      .filter((grammar) => !selected[grammar])
+      .sort();
+    if (missing.length) {
+      throw new Error(
+        `${label}: GPL 包缺 policy class=gpl 语言 wasm（构建失败漏发，不得静默缺包）: ${missing.join(', ')}`,
+      );
+    }
   }
   return selected;
 }
@@ -580,11 +611,13 @@ function renderBuildingMd({ licenseEntries, upstreamByLang }) {
     '  wasm-opt -Os <out>.tmp.wasm -o <out>.tmp.wasm && mv <out>.tmp.wasm <out>.wasm',
     '  ```',
     '',
-    '## 重建步骤',
+    '## 重建步骤（在解包后的 SOURCE/ 目录执行）',
+    '',
+    '`SOURCE/package.json` 声明构建脚本依赖（`smol-toml`、`tree-sitter-cli`、`web-tree-sitter`，版本与 vviewer 发版仓库一致），`SOURCE/packages/vviewer-highlight/package.json` 供 `build.mjs` 定位运行时 wasm。',
     '',
     '```bash',
     'pnpm install',
-    'pnpm gen:sources',
+    'node tools/grammar-builder/gen-sources.mjs',
     'node tools/grammar-builder/build.mjs --fetch --languages ' + langList.replace(/, /g, ','),
     'node tools/grammar-builder/build.mjs --self-build --languages ' + langList.replace(/, /g, ','),
     '```',
@@ -667,6 +700,39 @@ function readQueryInheritsOf(lang, queriesDir) {
   const tags = parseQueryInheritsText(read('tags.scm'));
   const primary = highlights.length > 0 ? highlights : injections;
   return [...new Set([...primary, ...tags])];
+}
+
+/**
+ * grammar → 查询目录名候选（`languages.toml` 的 `[[language]]` 映射：helix 查询树按
+ * language 名存放，grammar 名常与之不同，如 jinja2←jinja/nunjucks、proto←protobuf、
+ * markdown_inline←markdown.inline）。文件缺失/无 [[language]] 时返回空表，调用方回落
+ * 同名目录（测试/精简夹具兼容）。
+ */
+export function loadQueryDirAliases(languagesToml) {
+  const map = new Map();
+  if (!languagesToml || !fs.existsSync(languagesToml)) return map;
+  let doc;
+  try {
+    doc = parseToml(fs.readFileSync(languagesToml, 'utf8'));
+  } catch {
+    return map;
+  }
+  for (const lang of doc.language ?? []) {
+    if (!lang || typeof lang.name !== 'string' || lang.name === '') continue;
+    const grammar = typeof lang.grammar === 'string' && lang.grammar !== '' ? lang.grammar : lang.name;
+    const list = map.get(grammar) ?? [];
+    if (!list.includes(lang.name)) list.push(lang.name);
+    map.set(grammar, list);
+  }
+  return map;
+}
+
+/** 语言 grammar 的查询目录种子：[grammar, ...languages.toml 别名语言名]（去重）。 */
+export function queryDirSeedsFor(lang, aliases) {
+  const mapped = aliases?.get(lang) ?? [];
+  const out = new Set([lang]);
+  for (const dir of mapped) out.add(dir);
+  return [...out];
 }
 
 /**
@@ -766,6 +832,7 @@ function packNpmCore({
   });
   const licenseEntries = licenseEntriesFor({ selectedEntries, licensesDir, indexByGrammar, packageClass });
   const notices = resolveNoticeInputs({ thirdPartyNotices, licenseReadme, mplFile });
+  const queryAliases = loadQueryDirAliases(languagesToml);
   let upstreamByLang = null;
   if (packageClass === 'gpl') {
     upstreamByLang = resolveGplUpstreams({ languagesToml, licenseEntries });
@@ -803,9 +870,12 @@ function packNpmCore({
   if (langs || packageClass === 'gpl') {
     const langList = langs ? [...langs].sort() : licenseEntries.map((l) => l.lang).sort();
     const queryDirs = new Set();
+    const closureCache = new Map();
     for (const lang of langList) {
       if (!selectedEntries[lang]) continue;
-      for (const dirName of queryClosureForLang(lang, queriesDir)) queryDirs.add(dirName);
+      for (const seed of queryDirSeedsFor(lang, queryAliases)) {
+        for (const dirName of queryClosureForLang(seed, queriesDir, closureCache)) queryDirs.add(dirName);
+      }
     }
     for (const dirName of [...queryDirs].sort()) {
       const srcDir = path.join(queriesDir, dirName);
@@ -815,7 +885,13 @@ function packNpmCore({
     }
   } else {
     const excludedQueryDirs = new Set();
-    for (const [grammar, idx] of indexByGrammar) if (idx.class !== 'core') excludedQueryDirs.add(grammar);
+    for (const [grammar, idx] of indexByGrammar) {
+      if (idx.class === 'core') continue;
+      // gpl/exclude 语法名本身 + 其别名语言查询目录（jinja2 的 jinja/nunjucks 等）
+      // 一并排除：core 包不得泄漏 copyleft 语言的查询资产。
+      excludedQueryDirs.add(grammar);
+      for (const dirName of queryDirSeedsFor(grammar, queryAliases)) excludedQueryDirs.add(dirName);
+    }
     const qRoot = path.resolve(queriesDir);
     const filter = (src) => {
       const rel = path.relative(qRoot, path.resolve(src));
@@ -894,9 +970,12 @@ function packNpmCore({
   };
   fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 
-  const files = walkFiles(outDir);
-  const bytes = files.reduce((s, f) => s + f.bytes, 0);
-  return { files: files.length, bytes, contentHash };
+  // 统计面同样排除同 outDir 下其它包的拆分产物 p<N>/（files/bytes 只计本包文件）
+  const packageFiles = walkFiles(outDir).filter(
+    (f) => !/^p\d+\//.test(path.relative(outDir, f.file).split(path.sep).join('/')),
+  );
+  const bytes = packageFiles.reduce((s, f) => s + f.bytes, 0);
+  return { files: packageFiles.length, bytes, contentHash };
 }
 
 /**
@@ -972,8 +1051,20 @@ export function packNpmSplit({
   }
   // 语言载荷 = wasm 字节 + 语言 inherits 闭包（自身 + 父查询目录）全部 .scm 字节
   // （闭包随语言装入同一子包，预算按闭包计；同包内多语言共享父目录只计一次）
+  const queryAliases = loadQueryDirAliases(languagesToml);
+  const seedClosureCache = new Map();
   const closureCache = new Map();
-  const closureOf = (lang) => queryClosureForLang(lang, queriesDir, closureCache);
+  const closureOf = (lang) => {
+    let closure = closureCache.get(lang);
+    if (!closure) {
+      closure = new Set();
+      for (const seed of queryDirSeedsFor(lang, queryAliases)) {
+        for (const dirName of queryClosureForLang(seed, queriesDir, seedClosureCache)) closure.add(dirName);
+      }
+      closureCache.set(lang, closure);
+    }
+    return closure;
+  };
   const wasmBytesCache = new Map();
   const queryDirBytesCache = new Map();
   const wasmBytesOf = (lang) => {
@@ -1039,6 +1130,7 @@ export function packNpmSplit({
       if (!lic) continue;
       total += fs.statSync(lic.licenseSrc).size;
       if (lic.canonicalSrc) total += fs.statSync(lic.canonicalSrc).size;
+      if (lic.copyrightSrc) total += fs.statSync(lic.copyrightSrc).size;
     }
     return total;
   };

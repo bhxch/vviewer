@@ -38,6 +38,37 @@ export const FOREIGN_PACKAGE_SPECS = Object.freeze([
 /** 包根许可/声明文件名匹配（与 tools/license-bundle 的 LICENSE_FILE_RE 同口径）。 */
 const LICENSE_FILE_RE = /(?:licen[cs]e|copying|notice)/i;
 
+function npmArchiveUrl(name, version) {
+  const base = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name;
+  return `https://registry.npmjs.org/${name}/-/${base}-${version}.tgz`;
+}
+
+/** 许可声明/全文是否含 MPL-2.0（spec §5.5 B：MPL 组件须附 SOURCE-NOTICE） */
+function isMplLicense(...sources) {
+  return sources.some(
+    (source) =>
+      typeof source === 'string' &&
+      (/\bMPL-2\.0\b/i.test(source) || /Mozilla Public License/i.test(source))
+  );
+}
+
+function mplSourceNotice({ component, version, declaredLicense, repository, archiveUrl }) {
+  const lines = [
+    'MPL-2.0 Source Notice',
+    '',
+    `Component (npm package): ${component}@${version}`,
+    `Declared license: ${declaredLicense || 'MPL-2.0'}`,
+    'License text: see the LICENSE*/NOTICE files in this directory (Mozilla Public License 2.0).'
+  ];
+  if (repository) lines.push(`Upstream repository: ${repository}`);
+  if (archiveUrl) lines.push(`Immutable source archive (npm): ${archiveUrl}`);
+  lines.push(
+    '',
+    'Source availability (MPL-2.0 §3.2): the pinned npm archive above corresponds to this exact version; any modifications by the distributor are documented alongside this notice.'
+  );
+  return lines.join('\n') + '\n';
+}
+
 const USAGE =
   '用法：node tools/offline-assets/fetch-foreign-assets.mjs --out <dir> [--work-dir <dir>]';
 
@@ -320,6 +351,38 @@ export async function fetchForeignAssets({
       for (const file of licenseFiles) {
         fs.copyFileSync(path.join(packageDir, file), path.join(licenseDir, file));
       }
+      const pkgMetaPath = path.join(packageDir, 'package.json');
+      let pkgMeta = {};
+      try {
+        pkgMeta = JSON.parse(fs.readFileSync(pkgMetaPath, 'utf8')) ?? {};
+      } catch {
+        pkgMeta = {};
+      }
+      const declaredLicense = typeof pkgMeta.license === 'string' ? pkgMeta.license : '';
+      const licenseTexts = licenseFiles.map((file) =>
+        fs.readFileSync(path.join(packageDir, file), 'utf8')
+      );
+      const repository =
+        typeof pkgMeta.repository === 'string'
+          ? pkgMeta.repository
+          : typeof pkgMeta.repository?.url === 'string'
+            ? pkgMeta.repository.url
+            : '';
+      let sourceNotice = false;
+      if (isMplLicense(declaredLicense, ...licenseTexts)) {
+        fs.writeFileSync(
+          path.join(licenseDir, 'SOURCE-NOTICE'),
+          mplSourceNotice({
+            component: spec.name,
+            version: spec.version,
+            declaredLicense,
+            repository,
+            archiveUrl: spec.tarballUrl ?? npmArchiveUrl(spec.name, spec.version)
+          })
+        );
+        licenseFiles.push('SOURCE-NOTICE');
+        sourceNotice = true;
+      }
 
       const packageFiles = [];
       let packageBytes = 0;
@@ -360,6 +423,7 @@ export async function fetchForeignAssets({
         tarballSha256,
         licenseDir: `licenses/foreign/${spec.shortName}`,
         licenseFiles,
+        ...(sourceNotice ? { sourceNotice: 'SOURCE-NOTICE' } : {}),
         viewerDirs,
         files: packageFiles.length,
         bytes: packageBytes,

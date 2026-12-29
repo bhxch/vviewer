@@ -158,6 +158,7 @@ jobs:
           case "$VARIANT" in online|offline) ;; *) exit 1 ;; esac
           echo "VV_VSCODE_VARIANT=$VARIANT" >> "$GITHUB_ENV"
           echo "VV_VSCODE_VERSION=$V" >> "$GITHUB_ENV"
+          echo "VV_VSCODE_CDN_VERSION=$V" >> "$GITHUB_ENV"
       - name: 组装 online grammar CDN 多基（fail-fast：NPM_SCOPE 未配置时 publish-npm 跳过）
         if: inputs.variant == 'online'
         env:
@@ -176,6 +177,7 @@ jobs:
           fi
           BASES=$(node -p "1" "$CDN_PACKAGES")
           echo "VV_VSCODE_CDN_BASES=\${BASES}" >> "$GITHUB_ENV"
+          echo "VV_VSCODE_CDN_VERSION=\${CDN_VERSION}" >> "$GITHUB_ENV"
       - name: online gen-sources
         if: inputs.variant == 'online'
         run: node tools/grammar-builder/gen-sources.mjs
@@ -313,7 +315,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: ubuntu-latest, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64, lib: libvviewer-grammars.so, built: libvviewer_grammars.so, rustflags: '' }
+          - { os: ubuntu-22.04, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64, lib: libvviewer-grammars.so, built: libvviewer_grammars.so, rustflags: '' }
           - { os: macos-15, triple: aarch64-apple-darwin, artifact: macos-aarch64, lib: libvviewer-grammars.dylib, built: libvviewer_grammars.dylib, rustflags: '-C link-arg=-Wl,-ld_classic' }
           - { os: macos-15-intel, triple: x86_64-apple-darwin, artifact: macos-x86_64, lib: libvviewer-grammars.dylib, built: libvviewer_grammars.dylib, rustflags: '' }
           - { os: windows-latest, triple: x86_64-pc-windows-msvc, artifact: windows-x64, lib: vviewer-grammars.dll, built: vviewer_grammars.dll, rustflags: '' }
@@ -341,12 +343,15 @@ jobs:
           name: grammar-wasm
           path: artifacts/grammar-wasm
       - run: VV_NPM_PACKAGE_CLASS=core node tools/grammar-builder/pack-npm.mjs
+      - run: cp dist-core/MPL-2.0.txt dist-core/LICENSE-README.md stage-core/
       - run: tar --zstd -cf grammar-wasm-core.tar.zst -C stage-core .
       - run: VV_NPM_PACKAGE_CLASS=gpl node tools/grammar-builder/pack-npm.mjs
+      - run: cp dist-gpl/MPL-2.0.txt dist-gpl/LICENSE-README.md stage-gpl/
       - run: |
           cp -r dist-gpl/SOURCE stage-gpl-source/SOURCE
           cp -r dist-gpl/queries stage-gpl-source/SOURCE/queries
-          cp tools/grammar-builder/build.mjs tools/grammar-builder/shim/cxx-runtime-shim.cc stage-gpl-source/SOURCE/tools/grammar-builder/
+          cp tools/grammar-builder/build.mjs tools/grammar-builder/shim/cxx-runtime-shim.cc tools/grammar-builder/canonical-license-map.mjs stage-gpl-source/SOURCE/tools/grammar-builder/
+          node -e "require('fs').writeFileSync('stage-gpl-source/SOURCE/package.json', '{}')"
           cp packages/vviewer-highlight/assets/MPL-2.0.txt stage-gpl-source/SOURCE/MPL-2.0.txt
           cp tools/grammar-builder/helix-pin.json stage-gpl-source/SOURCE/tools/grammar-builder/
           cp -r tools/grammar-builder/canonical-licenses stage-gpl-source/SOURCE/tools/grammar-builder/canonical-licenses

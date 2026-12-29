@@ -206,6 +206,22 @@ export function checkReleaseGates(options = {}) {
         problems,
         measured
       );
+      // web-dist / vsix 体积门上传前复核（§8：online web 40 / offline 500 /
+      // online vsix 50 / offline vsix 500；缺失由上方资产矩阵报，不重复报）
+      const webVscodeLimits = [
+        ['vviewer-web-dist.zip', limits.webOnline, RELEASE_HARD_LIMITS_MIB.webOnline],
+        ['vviewer-web-dist-offline.zip', limits.webOffline, RELEASE_HARD_LIMITS_MIB.webOffline],
+        ...(version
+          ? [
+              [`vviewer-vscode-${version}.vsix`, limits.vscodeOnline, RELEASE_HARD_LIMITS_MIB.vscodeOnline],
+              [`vviewer-vscode-offline-${version}.vsix`, limits.vscodeOffline, RELEASE_HARD_LIMITS_MIB.vscodeOffline]
+            ]
+          : [])
+      ];
+      for (const [name, limit, specMib] of webVscodeLimits) {
+        const file = path.join(releaseDir, name);
+        if (fs.existsSync(file)) checkFileLimit(file, limit, name, specMib, problems, measured);
+      }
       for (const f of fs.readdirSync(releaseDir)) {
         // 只匹配 GPL 可选包本体（vviewer-grammars-gpl-<ver>.tar.zst）；
         // gpl-source 源码 tar 不套用 ≤50MiB 包门

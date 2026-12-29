@@ -224,7 +224,7 @@ export function collectVscodeBuildProblems(text) {
   ]) {
     if (!inputs.includes(name)) problems.push(`vscode-build.yml 缺 inputs.${name}`);
   }
-  for (const envKey of ['VV_VSCODE_VARIANT', 'VV_VSCODE_VERSION', 'VV_VSCODE_CDN_BASES']) {
+  for (const envKey of ['VV_VSCODE_VARIANT', 'VV_VSCODE_VERSION', 'VV_VSCODE_CDN_VERSION', 'VV_VSCODE_CDN_BASES']) {
     if (!text.includes(envKey)) problems.push(`vscode-build.yml 未注入 ${envKey}`);
   }
   if (!text.includes('pnpm --filter @bhxch/vviewer-vscode build')) {
@@ -577,6 +577,10 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
       [/cp .*cxx-runtime-shim\.cc/, '构建输入 shim（cxx-runtime-shim.cc，§5.5 B）'],
       [/cp .*tools\/grammar-builder\/build\.mjs/, '构建脚本（tools/grammar-builder，§5.5 B）'],
       [/cp .*MPL-2\.0\.txt/, 'helix MPL-2.0 全文（GPL 查询源许可）'],
+      [/cp .*dist-core\/MPL-2\.0\.txt.*dist-core\/LICENSE-README\.md/, 'core 快照 helix MPL 全文与修改声明（stage-core）'],
+      [/cp .*dist-gpl\/MPL-2\.0\.txt.*dist-gpl\/LICENSE-README\.md/, 'GPL 包 helix MPL 全文与修改声明（stage-gpl）'],
+      [/tools\/grammar-builder\/canonical-license-map\.mjs/, 'canonical-license-map.mjs（gen-licenses 相对 import 依赖）'],
+      [/stage-gpl-source\/SOURCE\/package\.json/, 'GPL 源码包 SOURCE/package.json（独立重建依赖声明）'],
       [/cp .*helix-pin\.json/, 'helix-pin.json（gen-sources pin 锚）'],
       [/cp -r .*canonical-licenses/, 'canonical-licenses 整目录（gen-licenses 回退全文）'],
       [/cp .*languages\.toml/, 'languages.toml（gen-sources 源清单）'],

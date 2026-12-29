@@ -38,7 +38,13 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_PACK_LIMIT_BYTES, main, queryClosureForLang } from '../pack-npm.mjs';
+import {
+  DEFAULT_PACK_LIMIT_BYTES,
+  loadQueryDirAliases,
+  main,
+  queryClosureForLang,
+  queryDirSeedsFor
+} from '../pack-npm.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
@@ -46,6 +52,16 @@ const grammarsDir = path.join(repoRoot, 'apps/web/static/grammars');
 const manifestPath = path.join(grammarsDir, 'manifest.json');
 const queriesDir = path.join(repoRoot, 'packages/vviewer-highlight/assets/queries');
 const licenseIndexPath = path.join(repoRoot, 'server/grammar-licenses/index.json');
+const languagesTomlPath = path.join(repoRoot, 'tools/grammar-builder/languages.toml');
+const queryAliases = loadQueryDirAliases(languagesTomlPath);
+/** 语言查询闭包（含 languages.toml 别名语言目录 + inherits 闭包，与 pack-npm 打包口径一致） */
+function closureForLang(lang: string): Set<string> {
+  const out = new Set<string>();
+  for (const seed of queryDirSeedsFor(lang, queryAliases)) {
+    for (const dirName of queryClosureForLang(seed, queriesDir)) out.add(dirName);
+  }
+  return out;
+}
 
 /** 实跑门槛：manifest.grammars 条目数 ≥ 该值才实跑真实资产（本地 lite 集 34 / 全量集 301） */
 const REAL_MIN_ENTRIES = 100;
@@ -301,7 +317,7 @@ describe.skipIf(skipReason !== null)('PKG-01 真实资产实测（全量集：�
     // inherits 闭包父目录随语言入包（共享父目录可跨包重复）：拆分 queries 总量 == 各包闭包并集字节
     const expectedSplitQueries = packs.reduce((sum, p) => {
       const dirs = new Set<string>();
-      for (const lang of p.langs) for (const dirName of queryClosureForLang(lang, queriesDir)) dirs.add(dirName);
+      for (const lang of p.langs) for (const dirName of closureForLang(lang)) dirs.add(dirName);
       let bytes = 0;
       for (const dirName of dirs) bytes += sourceQueryBytes(dirName);
       return sum + bytes;
@@ -326,7 +342,7 @@ describe.skipIf(skipReason !== null)('PKG-01 真实资产实测（全量集：�
       // queries 自包含：包内 queries 目录 == 本包语言 inherits 闭包（自身+父查询目录）∩ 源侧存在目录
       const expectedDirs = new Set<string>();
       for (const lang of p.langs) {
-        for (const dirName of queryClosureForLang(lang, queriesDir)) expectedDirs.add(dirName);
+        for (const dirName of closureForLang(lang)) expectedDirs.add(dirName);
       }
       expect(p.queryLangs, `${p.name} queries 语言/闭包目录`).toEqual([...expectedDirs].sort());
       for (const lang of p.langs) {

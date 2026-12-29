@@ -303,22 +303,28 @@ describe('构建变体 · planAssets', () => {
     expect(plan.remoteAssets).toEqual({ variant: 'online', cdnBases: [], versionKey: 'dev' });
   });
 
-  it('online 远端元数据注入 CDN 多基与解析版本', () => {
+  it('online 远端元数据注入 CDN 多基与解析版本（CDN 解析版本优先于 tag + 包清单摘要）', () => {
     const root = makeFixtureRepo('plan-online-meta');
-    const plan = planAssets({
-      variant: 'online',
-      repoRoot: root,
-      env: {
-        VV_VSCODE_CDN_BASES:
-          'https://a/x/grammars,https://b/y|https://a/x/grammars/',
-        VV_VSCODE_VERSION: ' 2.3.4 '
-      }
-    });
+    const env = {
+      VV_VSCODE_CDN_BASES: 'https://a/x/grammars,https://b/y|https://a/x/grammars/',
+      VV_VSCODE_VERSION: '0.1.6',
+      VV_VSCODE_CDN_VERSION: ' 0.1.5 '
+    };
+    const plan = planAssets({ variant: 'online', repoRoot: root, env });
     expect(plan.remoteAssets).toEqual({
       variant: 'online',
       cdnBases: ['https://a/x/grammars/', 'https://b/y/'],
-      versionKey: '2.3.4'
+      versionKey: expect.stringMatching(/^0\.1\.5-[0-9a-f]{8}$/)
     });
+    // 同输入稳定；bases（包清单）变化 → key 变化（缓存失效）
+    const again = planAssets({ variant: 'online', repoRoot: root, env });
+    expect(again.remoteAssets.versionKey).toBe(plan.remoteAssets.versionKey);
+    const changed = planAssets({
+      variant: 'online',
+      repoRoot: root,
+      env: { ...env, VV_VSCODE_CDN_BASES: 'https://a/x/grammars/' }
+    });
+    expect(changed.remoteAssets.versionKey).not.toBe(plan.remoteAssets.versionKey);
   });
 
   it('offline 按 policy core 过滤 wasm、排除 gpl/exclude 查询，规划 foreign/engines/许可', () => {
@@ -617,7 +623,7 @@ describe('构建变体 · collectAssets', () => {
     expect(meta).toEqual({
       variant: 'online',
       cdnBases: ['https://cdn.example/grammars/'],
-      versionKey: '1.2.3'
+      versionKey: expect.stringMatching(/^1\.2\.3-[0-9a-f]{8}$/)
     });
   });
 

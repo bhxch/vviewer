@@ -197,6 +197,14 @@ const LICENSE_FAMILY = {
   Unlicense: 'Unlicense',
   'Artistic-2.0': 'Artistic-2.0',
   'EUPL-1.2': 'EUPL-1.2',
+  'BSD-2-Clause': 'BSD-2-Clause',
+  'BSD-3-Clause': 'BSD-3-Clause',
+  Zlib: 'Zlib',
+  'MIT-0': 'MIT-0',
+  'PSF-2.0': 'PSF-2.0',
+  'Unicode-3.0': 'Unicode-3.0',
+  'Unicode-DFS-2016': 'Unicode-DFS-2016',
+  'BSL-1.0': 'BSL-1.0',
   'LGPL-2.1-only': 'LGPL-2.1',
   'GPL-3.0-only': 'GPL-3.0',
   'GPL-3.0-or-later': 'GPL-3.0',
@@ -422,6 +430,9 @@ function extractCopyrightLines(text) {
     const line = raw.trim();
     if (line.length === 0 || line.length > 240) continue;
     if (!/^(?:copyright\b|\(c\)\s|©)/i.test(line)) continue;
+    // 必须含 4 位年份：过滤许可正文里的条款散文行（如 `(c) You must retain...`、
+    // `copyright notice that is included in or attached to the work`）
+    if (!/(?:19|20)\d{2}/.test(line)) continue;
     if (/Free Software Foundation|Mozilla Foundation|Apache Software Foundation|Unicode, Inc\.|Sam Hocevar/i.test(line)) continue;
     if (/\[(?:yyyy|year|name of copyright owner|name)\]|<year>|<name of author>|<copyright holders>/i.test(line)) continue;
     lines.push(line);

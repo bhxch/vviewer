@@ -472,6 +472,13 @@ function findPackageDir({ name, baseVersion, lockVersion, repoRootAbs, importerD
   return null;
 }
 
+function repositoryUrlOf(pkg) {
+  const r = pkg?.repository;
+  if (typeof r === 'string' && r.trim() !== '') return r.trim();
+  if (r && typeof r.url === 'string' && r.url.trim() !== '') return r.url.trim();
+  return null;
+}
+
 /**
  * 采集运行时 JS 依赖闭包的许可条目（缺文件但声明许可可解析时回退 canonical）。
  * @param {{ lockPath: string, repoRoot: string, canonicalLicensesDir?: string }} options
@@ -505,6 +512,13 @@ export function collectJsLicenseEntries({ lockPath, repoRoot: root, canonicalLic
     const pkg = dir ? readPackageJson(dir) : null;
     const declaredLicense = pkg ? packageLicenseField(pkg) : 'UNKNOWN';
     const files = dir ? findLicenseFiles(dir) : [];
+    const repository = repositoryUrlOf(pkg);
+    const version = typeof pkg?.version === 'string' && pkg.version ? pkg.version : info.baseVersion;
+    const sourceMeta = {
+      version,
+      ...(repository ? { repository } : {}),
+      ...(typeof pkg?.gitHead === 'string' && pkg.gitHead ? { gitHead: pkg.gitHead } : {})
+    };
 
     if (files.length > 0) {
       entries.push({
@@ -514,7 +528,8 @@ export function collectJsLicenseEntries({ lockPath, repoRoot: root, canonicalLic
         licenseSource: 'file',
         fallbackReason: null,
         files,
-        canonicalFiles: []
+        canonicalFiles: [],
+        ...sourceMeta
       });
       continue;
     }
@@ -529,7 +544,8 @@ export function collectJsLicenseEntries({ lockPath, repoRoot: root, canonicalLic
       licenseSource: canonicalAllowed ? 'canonical' : 'missing',
       fallbackReason: 'license-file-missing',
       files: [],
-      canonicalFiles: canonicalAllowed ? spec.files : []
+      canonicalFiles: canonicalAllowed ? spec.files : [],
+      ...sourceMeta
     });
   }
   return entries;
@@ -591,6 +607,10 @@ export function collectRustLicenseEntries({ metadataPath, canonicalLicensesDir }
     const declaredLicense =
       typeof pkg.license === 'string' && pkg.license.trim() ? pkg.license : 'UNKNOWN';
 
+    const sourceMeta = {
+      ...(typeof pkg.repository === 'string' && pkg.repository ? { repository: pkg.repository } : {}),
+      ...(typeof pkg.checksum === 'string' && pkg.checksum ? { checksum: pkg.checksum } : {})
+    };
     if (files.length > 0) {
       entries.push({
         name: String(pkg.name),
@@ -600,7 +620,8 @@ export function collectRustLicenseEntries({ metadataPath, canonicalLicensesDir }
         licenseSource: 'file',
         fallbackReason: null,
         files,
-        canonicalFiles: []
+        canonicalFiles: [],
+        ...sourceMeta
       });
       continue;
     }
@@ -616,7 +637,8 @@ export function collectRustLicenseEntries({ metadataPath, canonicalLicensesDir }
       licenseSource: canonicalAllowed ? 'canonical' : 'missing',
       fallbackReason: 'license-file-missing',
       files: [],
-      canonicalFiles: canonicalAllowed ? spec.files : []
+      canonicalFiles: canonicalAllowed ? spec.files : [],
+      ...sourceMeta
     });
   }
   entries.sort((a, b) => compareText(a.name, b.name) || compareText(a.version, b.version));
@@ -715,6 +737,52 @@ function prepareEntry(entry, kind, canonicalDir) {
   };
 }
 
+/** 声明许可是否含 MPL-2.0（含 OR/AND 复合；MPL §3.2 需附源码获取说明） */
+function isMplDeclaration(license) {
+  return typeof license === 'string' && /(?:^|[^A-Za-z0-9])MPL-2\.0(?:$|[^A-Za-z0-9])/i.test(license);
+}
+
+/** MPL-2.0 组件的 SOURCE-NOTICE 正文（许可全文 + 版本 + 不可变源码归档 + 上游仓库/commit）。 */
+function sourceNoticeContent(prepared) {
+  const entry = prepared.entry;
+  const versions = (Array.isArray(prepared.versions) && prepared.versions.length > 0
+    ? prepared.versions
+    : [entry.version]
+  ).filter((v) => typeof v === 'string' && v !== '');
+  const versionLabel = versions.length > 0 ? versions.join(', ') : 'unknown';
+  const lines = [
+    'MPL-2.0 Source Notice',
+    '',
+    `Component (${prepared.kind === 'rust' ? 'Rust crate' : 'npm package'}): ${entry.name}@${versionLabel}`,
+    `Declared license: ${prepared.declaredLicense}`,
+    'License text: see the LICENSE*/COPYING files in this directory (Mozilla Public License 2.0).'
+  ];
+  if (typeof entry.repository === 'string' && entry.repository) {
+    lines.push(`Upstream repository: ${entry.repository}`);
+  }
+  if (typeof entry.gitHead === 'string' && entry.gitHead) {
+    lines.push(`Pinned commit (gitHead): ${entry.gitHead}`);
+  }
+  if (prepared.kind === 'rust') {
+    for (const v of versions) {
+      lines.push(`Immutable source archive (crates.io): https://crates.io/api/v1/crates/${entry.name}/${v}/download`);
+    }
+    if (typeof entry.checksum === 'string' && entry.checksum) {
+      lines.push(`crate checksum (sha256): ${entry.checksum}`);
+    }
+  } else {
+    const base = entry.name.includes('/') ? entry.name.split('/').pop() : entry.name;
+    for (const v of versions) {
+      lines.push(`Immutable source archive (npm): https://registry.npmjs.org/${entry.name}/-/${base}-${v}.tgz`);
+    }
+  }
+  lines.push(
+    '',
+    'Source availability (MPL-2.0 §3.2): the pinned archive(s) above correspond to the exact version(s) whose license texts are bundled here; any modifications by the distributor are documented alongside this notice.'
+  );
+  return lines.join('\n') + '\n';
+}
+
 /**
  * @param {any} prepared
  * @returns {Record<string, unknown>}
@@ -726,7 +794,10 @@ function manifestEntryFor(prepared) {
       ? Array.isArray(prepared.versions) && prepared.versions.length > 1
         ? { versions: prepared.versions }
         : { version: prepared.entry.version ?? '' }
-      : {}),
+      : prepared.entry.version
+        ? { version: prepared.entry.version }
+        : {}),
+    ...(prepared.sourceNotice ? { sourceNotice: prepared.sourceNotice } : {}),
     license: typeof prepared.entry.license === 'string' ? prepared.entry.license : prepared.declaredLicense,
     declaredLicense: prepared.declaredLicense,
     licenseSource: prepared.licenseSource,
@@ -847,8 +918,9 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
     const signatures = new Set([...byVersion.values()].map(outputSignature));
     if (signatures.size === 1) {
       const first = /** @type {any} */ (byVersion.values().next().value);
-      rustOutputTasks.push({ prepared: first, destDir: path.join(outDir, 'rust', name) });
-      rustManifestInput.push(versions.length > 1 ? { ...first, versions } : first);
+      const shared = versions.length > 1 ? { ...first, versions } : first;
+      rustOutputTasks.push({ prepared: shared, destDir: path.join(outDir, 'rust', name) });
+      rustManifestInput.push(shared);
       rustOutputCount += 1;
       continue;
     }
@@ -857,8 +929,9 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
       const prefixed = {
         ...prepared,
         outputFiles: prepared.outputFiles.map((f) => `${version}/${f}`),
+        noticeRel: `${version}/SOURCE-NOTICE`,
       };
-      rustOutputTasks.push({ prepared, destDir: path.join(outDir, 'rust', name, version) });
+      rustOutputTasks.push({ prepared: prefixed, destDir: path.join(outDir, 'rust', name, version) });
       rustManifestInput.push(prefixed);
       rustOutputCount += 1;
     }
@@ -876,6 +949,11 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
       for (const src of prepared.files) fs.copyFileSync(src, path.join(destDir, path.basename(src)));
     } else if (prepared.licenseSource === 'canonical') {
       fs.writeFileSync(path.join(destDir, 'LICENSE-canonical.txt'), canonicalTextFor(prepared.canonicalFiles));
+    }
+    if (isMplDeclaration(prepared.declaredLicense)) {
+      fs.writeFileSync(path.join(destDir, 'SOURCE-NOTICE'), sourceNoticeContent(prepared));
+      prepared.outputFiles.push(prepared.noticeRel ?? 'SOURCE-NOTICE');
+      prepared.sourceNotice = 'SOURCE-NOTICE';
     }
   }
   for (const extra of extraDirs) copyDirContents(extra, outDir);
