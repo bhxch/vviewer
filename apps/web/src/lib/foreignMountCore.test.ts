@@ -146,4 +146,22 @@ describe('createForeignGroupMount（共享 foreign 挂载核心）', () => {
     await third(args('d.dxf'));
     expect(h.events).toEqual(['load:fail', 'load:three', 'handler']);
   });
+
+  it('same mount retries load after a load rejection (failed load is not cached)', async () => {
+    let attempts = 0;
+    const mount = createForeignGroupMount({
+      id: 'retry-one',
+      assemblyBase: () => 'https://base.test/',
+      load: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error('manifest failed');
+        return plugin('retry-one');
+      }
+    });
+    await expect(mount(args('a.dxf'))).rejects.toThrow('manifest failed');
+    expect(h.events).toEqual([]);
+    await mount(args('a.dxf'));
+    expect(attempts).toBe(2);
+    expect(h.events).toEqual(['handler']);
+  });
 });

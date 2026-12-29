@@ -147,8 +147,9 @@ export interface ForeignGroupMountSpec {
 
 export function createForeignGroupMount(spec: ForeignGroupMountSpec): ForeignMount {
   let dispatcher: Promise<ForeignDispatcher> | null = null;
-  const loadDispatcher = (): Promise<ForeignDispatcher> =>
-    (dispatcher ??= (async () => {
+  const loadDispatcher = (): Promise<ForeignDispatcher> => {
+    if (dispatcher) return dispatcher;
+    const pending = (async () => {
       let core: typeof import('@file-viewer/core');
       let plugin: ForeignPlugin;
       if (spec.prepareHost) {
@@ -171,7 +172,17 @@ export function createForeignGroupMount(spec: ForeignGroupMountSpec): ForeignMou
       }
       const registry = core.createRendererRegistry((plugin.definitions ?? []) as readonly RendererDefinition[]);
       return core.createFileViewerRendererDispatcher<ForeignHandler>({ registry, handlers: plugin.handlers ?? [] });
-    })());
+    })();
+    // 失败不缓存 rejected promise：错误卡「重试」/重渲染须能重走 load（GPL 可选包
+    // manifest 失败可重拉、entry 失败带 ?retry=n 重试，spec 2026-12-29 §5.3/§5.7；
+    // 同组首次 load 失败后不得永久卡死在该次拒绝上）。自引用守卫防误清新一轮 pending。
+    const tracked = pending.catch((err: unknown) => {
+      if (dispatcher === tracked) dispatcher = null;
+      throw err;
+    });
+    dispatcher = tracked;
+    return tracked;
+  };
   const mountBody = async (args: ForeignMountArgs): Promise<ForeignMountResult> => {
     const d = await loadDispatcher();
     const ext = extOf(args.name);
