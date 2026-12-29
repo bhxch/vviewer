@@ -1,4 +1,5 @@
 import { Parser, Language, Query, type Tree } from 'web-tree-sitter';
+import { queryDirAliasesForGrammar } from './langdetect';
 import { expandQuery, expandQueryAsync, type AsyncQuerySource, type ExpandedQuery, type QueryAssets, type QueryFile, type QueryResolveContext } from './queries';
 import { pairsToOutline } from './outline';
 import type { HighlightChunk, HighlightInterval, OutlineEntry } from './types';
@@ -316,6 +317,9 @@ export class TreeSitterEngine {
               }
             : opts.queriesBase,
           opts.onQueryLoaded,
+          // 同源单值 queriesBase 作为回退（entry.base 派生层缺该语言查询时回落；
+          // e.g. 同源有 core 查询而 grammar 条目来自其它层，或 CDN mock 只供 wasm）
+          opts.queriesBase,
         )
       : null;
   }
@@ -631,36 +635,59 @@ function shebangLanguage(text: string): string | null {
 function remoteQueryLoader(
   base: string | ((lang: string, context?: QueryResolveContext) => string),
   onLoaded?: (file: string) => void,
+  fallbackBase?: string,
 ): AsyncQuerySource {
   const cache = new Map<string, Promise<QueryFile | null>>();
   return (lang, context) => {
     const resolved = typeof base === 'function' ? base(lang, context) : base;
+    const fallback =
+      typeof fallbackBase === 'string' && fallbackBase !== '' && fallbackBase !== resolved
+        ? fallbackBase
+        : null;
     const cacheKey = `${resolved}\u0000${lang}`;
     let p = cache.get(cacheKey);
     if (!p) {
-      const dir = joinPath(resolved, lang);
-      const read = async (name: string): Promise<string | undefined> => {
-        try {
-          const res = await fetch(`${dir}/${name}`);
-          // SPA-fallback 防御（终审 C1，双层修之前端层）：缺失查询被静态服务器以
-          // 200 index.html 兜底时视为缺失——误载会让 Query 编译抛错，整语言降级 hljs
-          if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) {
+      const readFrom = async (queriesBase: string, dirName: string): Promise<QueryFile | null> => {
+        const dir = joinPath(queriesBase, dirName);
+        const read = async (name: string): Promise<string | undefined> => {
+          try {
+            const res = await fetch(`${dir}/${name}`);
+            // SPA-fallback 防御（终审 C1，双层修之前端层）：缺失查询被静态服务器以
+            // 200 index.html 兜底时视为缺失——误载会让 Query 编译抛错，整语言降级 hljs
+            if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) {
+              return undefined;
+            }
+            return await res.text();
+          } catch {
             return undefined;
+          } finally {
+            // 逐文件打点：finally 保证命中/缺失/异常三路恰好一帧
+            onLoaded?.(`${dirName}/${name}`);
           }
-          return await res.text();
-        } catch {
-          return undefined;
-        } finally {
-          // 逐文件打点：finally 保证命中/缺失/异常三路恰好一帧
-          onLoaded?.(`${lang}/${name}`);
-        }
+        };
+        const [highlights, injections, tags] = await Promise.all([
+          read('highlights.scm'),
+          read('injections.scm'),
+          read('tags.scm'),
+        ]);
+        return highlights === undefined && injections === undefined && tags === undefined
+          ? null
+          : { highlights, injections, tags };
       };
-      p = Promise.all([read('highlights.scm'), read('injections.scm'), read('tags.scm')]).then(
-        ([highlights, injections, tags]) =>
-          highlights === undefined && injections === undefined && tags === undefined
-            ? null
-            : { highlights, injections, tags },
-      );
+      // 目录名候选：canonical grammar 名优先；缺失时回退 languages.json 里 grammar → 语言键
+      // 别名目录（helix 查询树按 language 名存放：proto→protobuf、jinja2→jinja 等）。
+      const aliasDirs = queryDirAliasesForGrammar(lang).filter((d) => d !== lang);
+      const dirNames = [lang, ...aliasDirs];
+      const bases = fallback ? [resolved, fallback] : [resolved];
+      p = (async () => {
+        for (const queriesBase of bases) {
+          for (const dirName of dirNames) {
+            const found = await readFrom(queriesBase, dirName);
+            if (found) return found;
+          }
+        }
+        return null;
+      })();
       cache.set(cacheKey, p);
     }
     return p;

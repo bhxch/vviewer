@@ -48,9 +48,11 @@ import { applySettings, closeSettings, gotoGroup, openSettings } from './setting
  *   URL 的匹配位置天然非 0 → 同源仍命中；跨域 CDN 档由 L9 新增的锚 host 专用路由
  *   （vite.config.ts GRAMMAR_CDN_RUNTIME_CACHING，unpkg/cn/default env 三组）在
  *   index===0 承接——SWR-ROUTE-11/12/13 钉语义，原「跨域不入缓存」锚已随 L9 翻转）。
- * - 锚 host 专用路由的**后缀判别**（`[^?#]*\.wasm$`）另有一条**负向**运行期锚：
- *   SWR-ROUTE-16 钉「同 host 同包路径下的非 .wasm 资源（manifest.json / package.json）
- *   不被任何 vv-* 族收走」——后缀被写宽（去掉 `\.wasm$`）时既有断言仍全绿。
+ * - 锚 host 专用路由的**后缀判别**（`[^?#]*\.wasm$` / `manifest\.json$` / `[^?#]*\.scm$`）
+ *   由 SWR-ROUTE-16 钉住：wasm 入 vv-grammars-*、manifest.json 入 vv-grammars-*（显式
+ *   manifest 路由，spec 2026-12-24 §5.3 PWA 缓存）、sibling queries/*.scm 入 vv-queries-*，
+ *   而 package.json 等同前缀非白名单资源仍不被任何 vv-* 族收走——后缀被写宽
+ *   （去掉 `\.wasm$` 收任意文件）时既有断言仍全绿。
  * - 产物层断言（路由表 / 清理正则）读 apps/web/build 产物——CI 由 e2e-prep job 的
  *   `pnpm --filter web build` 步产出（.github/workflows/ci.yml:167-169），随
  *   e2e-web-static artifact 下发到分片 runner，产物为当次构建。
@@ -1005,7 +1007,7 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
   // 装置：context.route 喂假 CDN（零外网；M41 spike 结论——SW 回源请求页面级
   // page.route 拦不到、context 级可拦可 fulfill，SWR-ROUTE-13 已实证）；断言面一律
   // caches API（SW 缓存不进页面网络栈）。
-  test('SWR-ROUTE-16：跨域 CDN 档同 host 同包路径下的 manifest.json/package.json（非 .wasm）不入任何 vv-* 缓存族，同路径 .wasm 仍入 vv-grammars-*', async ({
+  test('SWR-ROUTE-16：跨域 CDN 档 manifest.json 入 vv-grammars-* 族、queries/*.scm 入 vv-queries-* 族（spec §5.3 PWA 缓存），同路径 package.json 仍不入任何 vv-* 缓存族', async ({
     page
   }) => {
     test.setTimeout(120_000);
@@ -1014,8 +1016,9 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
 
     // ① 跨域 grammar CDN 基**从产物路由表派生**（不写死 host——scope / 包名 / env 基随
     //    构建变；字面前缀由共享 helper 的 literalPrefix 逐字符解出，正则转义还原为
-    //    字面）。取 `^https://` 锚 host 且族为 vv-grammars- 的那些路由（L9 三组：
-    //    unpkg 逐包 / cn 逐包 / default env 逐基）。**注意**：产物里的正则把 `/` 写成
+    //    字面）。取 `^https://` 锚 host、族为 vv-grammars- 且后缀为 `.wasm$` 的 wasm
+    //    路由（L9 三组：unpkg 逐包 / cn 逐包 / default env 逐基；同族另含 manifest
+    //    路由，按后缀判别排除以免被当成 base）。**注意**：产物里的正则把 `/` 写成
     //    `\/`（正则字面量内必须转义），故判「锚 host」须先把 `\/` 归一为 `/`
     //    （同 SWR-ROUTE-11 的 `source.replaceAll('\\/', '/')` 口径）。
     const sw = await readFile(join(BUILD_DIR, 'sw.js'), 'utf8');
@@ -1025,7 +1028,8 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
         (r) =>
           r.kind === 'cache' &&
           r.source.replaceAll('\\/', '/').startsWith('^https://') &&
-          /^vv-grammars-/.test(r.cacheName ?? '')
+          /^vv-grammars-/.test(r.cacheName ?? '') &&
+          r.source.endsWith('\\.wasm$')
       )
       .map((r) => literalPrefix(r.source))
       .filter((b): b is string => b !== null);
@@ -1034,49 +1038,66 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
       '产物路由表应含锚 host 的 grammar CDN 路由（L9 GRAMMAR_CDN_RUNTIME_CACHING 三组之一以上）'
     ).toBeGreaterThan(0);
 
-    // ② 探针集：每档 base 下**同包路径**的三种形态——.wasm（正向对照）+ manifest.json
-    //    + package.json（核心负向）；另加**包根**一层的 package.json（unpkg「版本
-    //    解析」请求形态，vite.config.ts:113-116 注释点名）。前者与 wasm 只差后缀，
-    //    是「判别的是后缀而非 host」的直接判据。
-    const probes: { kind: 'wasm' | 'json'; url: string }[] = cdnBases.flatMap(
-      (base): { kind: 'wasm' | 'json'; url: string }[] => {
-        // 包根 = base 去掉末段 `grammars/`（**保留**其前导 `/`——base 契约是「以 / 结尾
-        // 的目录前缀」，包根同形态，拼接文件名不得漏分隔符）
-        const pkgRoot = base.endsWith('/grammars/') ? base.slice(0, -'grammars/'.length) : null;
-        return [
-          { kind: 'wasm', url: `${base}swr-route-16.wasm` },
-          { kind: 'json', url: `${base}manifest.json` },
-          { kind: 'json', url: `${base}package.json` },
-          ...(pkgRoot ? [{ kind: 'json' as const, url: `${pkgRoot}package.json` }] : [])
-        ];
-      }
-    );
+    // ② 探针集：每档 base 下同包路径的四种形态——.wasm（正向对照）+ sibling
+    //    queries/*.scm（spec §5.3 正向）+ manifest.json（spec §5.3 正向）+
+    //    package.json（核心负向）；另加**包根**一层的 package.json（unpkg「版本
+    //    解析」请求形态，vite.config.ts 注释点名）。非白名单兄弟文件必须继续零持有者。
+    type ProbeKind = 'wasm' | 'queries' | 'json';
+    const probes: { kind: ProbeKind; url: string }[] = cdnBases.flatMap((base) => {
+      // 包根 = base 去掉末段 `grammars/`（**保留**其前导 `/`——base 契约是「以 / 结尾
+      // 的目录前缀」，包根同形态，拼接文件名不得漏分隔符）
+      const pkgRoot = base.endsWith('/grammars/') ? base.slice(0, -'grammars/'.length) : null;
+      const queriesPrefix = base.endsWith('/grammars/')
+        ? `${base.slice(0, -'grammars/'.length)}queries/`
+        : null;
+      return [
+        { kind: 'wasm' as const, url: `${base}swr-route-16.wasm` },
+        ...(queriesPrefix
+          ? [{ kind: 'queries' as const, url: `${queriesPrefix}swr-route-16/highlights.scm` }]
+          : []),
+        { kind: 'json' as const, url: `${base}manifest.json` },
+        { kind: 'json' as const, url: `${base}package.json` },
+        ...(pkgRoot ? [{ kind: 'json' as const, url: `${pkgRoot}package.json` }] : [])
+      ];
+    });
 
-    // ③ 假 CDN 装置：命中探针 host 的请求一律本地 fulfill（wasm 8 字节 / json 合成
-    //    标记），带 ACAO '*' 让页面 CORS fetch 成功。标记正文用于核对「请求真的到了
-    //    本地装置」——防空断言（否则「manifest 不入族」可能因请求根本没发出而恒真）。
+    // ③ 假 CDN 装置：命中探针 host 的请求一律本地 fulfill（wasm 8 字节 / scm 合成
+    //    文本 / json 合成标记），带 ACAO '*' 让页面 CORS fetch 成功。标记正文用于
+    //    核对「请求真的到了本地装置」——防空断言。
     const CDN_MARK = '{"vviewer":"swr-route-16-synthetic"}';
+    const SCM_MARK = '(comment)\n';
     const hosts = [...new Set(cdnBases.map((b) => new URL(b).hostname))];
     await page.context().route(
       (url) => hosts.includes(url.hostname),
-      (route) =>
-        route.request().url().endsWith('.wasm')
-          ? route.fulfill({
-              status: 200,
-              contentType: 'application/wasm',
-              headers: { 'access-control-allow-origin': '*' },
-              body: WASM_BYTES
-            })
-          : route.fulfill({
-              status: 200,
-              contentType: 'application/json',
-              headers: { 'access-control-allow-origin': '*' },
-              body: CDN_MARK
-            })
+      (route) => {
+        const url = route.request().url();
+        if (url.endsWith('.wasm')) {
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/wasm',
+            headers: { 'access-control-allow-origin': '*' },
+            body: WASM_BYTES
+          });
+        }
+        if (url.endsWith('.scm')) {
+          return route.fulfill({
+            status: 200,
+            contentType: 'text/plain',
+            headers: { 'access-control-allow-origin': '*' },
+            body: SCM_MARK
+          });
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: CDN_MARK
+        });
+      }
     );
 
     // ④ 正向对照先行（同 host 同包路径的 .wasm 必入 vv-grammars-* 族）——防空断言：
-    //    没有这条，「manifest.json 不入族」可能是「整档路由消失 / 族不存在」的恒真。
+    //    没有这条，后续归属断言可能是「整档路由消失 / 族不存在」的恒真。
     for (const p of probes.filter((x) => x.kind === 'wasm')) {
       const first = await probe(page, p.url);
       expect(
@@ -1095,44 +1116,82 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
       ).toMatch(/^vv-grammars-/);
     }
 
-    // ⑤ 负向探针：非 .wasm 资源必须真的取到（200 + 本地合成标记）——防空断言的另一半
-    //    （请求没落地则「不入族」无意义）。
-    for (const p of probes.filter((x) => x.kind === 'json')) {
+    // ④b 正向（spec 2026-12-24 §5.3）：manifest.json 入 vv-grammars-* 族、
+    //     sibling queries/*.scm 入 vv-queries-* 族（online 构建无同源资产，PWA 离线
+    //     重开依赖这两类运行时缓存；首访由主线程预热走同一组路由）。
+    for (const p of probes.filter((x) => x.url.endsWith('/manifest.json'))) {
       const res = await probeText(page, p.url);
+      expect(res.status, `manifest 探针应 200（实际 ${res.error ?? res.status}）：${p.url}`).toBe(200);
+      expect(res.body, `manifest 探针应答应为本地合成标记：${p.url}`).toBe(CDN_MARK);
+      await expect
+        .poll(async () => (await vvHolders(page, p.url)).length, {
+          timeout: 20_000,
+          message: `等待 CDN manifest 进运行时缓存：${p.url}`
+        })
+        .toBe(1);
       expect(
-        res.status,
-        `非 .wasm 探针应 200（实际 ${res.error ?? res.status}）：${p.url}`
-      ).toBe(200);
+        (await vvHolders(page, p.url))[0] ?? '',
+        `CDN manifest 应归 vv-grammars-* 族（显式 manifest 路由，不得落 vv-cdn-engines 通配）：${p.url}`
+      ).toMatch(/^vv-grammars-/);
+    }
+    for (const p of probes.filter((x) => x.kind === 'queries')) {
+      const res = await probeText(page, p.url);
+      expect(res.status, `queries 探针应 200（实际 ${res.error ?? res.status}）：${p.url}`).toBe(200);
+      expect(res.body, `queries 探针应答应为本地合成标记：${p.url}`).toBe(SCM_MARK);
+      await expect
+        .poll(async () => (await vvHolders(page, p.url)).length, {
+          timeout: 20_000,
+          message: `等待 CDN queries 进运行时缓存：${p.url}`
+        })
+        .toBe(1);
       expect(
-        res.body,
-        `非 .wasm 探针应答应为本地合成标记（证请求真的发出、未回源）：${p.url}`
-      ).toBe(CDN_MARK);
+        (await vvHolders(page, p.url))[0] ?? '',
+        `CDN queries 应归 vv-queries-* 族：${p.url}`
+      ).toMatch(/^vv-queries-/);
     }
 
-    // ⑥ 核心负向断言：遍历所有 vv-* 族与其条目 URL 集合——manifest.json 形态的 URL
-    //    一个都不许在（判别后缀被写宽则此断言红）。
-    const entries = await vvEntries(page);
-    expect(
-      entries.filter((e) => /(?:^|\/)manifest\.json(?:$|[?#])/.test(e.url)),
-      'manifest.json 形态的 URL 不得出现在任何 vv-* 缓存族里（.wasm 判别后缀的负向锚）'
-    ).toEqual([]);
+    // ⑤ 负向探针：package.json 等非白名单资源必须真的取到（200 + 本地合成标记）——
+    //    防空断言的另一半（请求没落地则「不入族」无意义）。
+    const packageJsonProbes = probes.filter((x) => x.url.endsWith('/package.json'));
+    for (const p of packageJsonProbes) {
+      const res = await probeText(page, p.url);
+      expect(res.status, `package.json 探针应 200（实际 ${res.error ?? res.status}）：${p.url}`).toBe(200);
+      expect(res.body, `package.json 探针应答应为本地合成标记：${p.url}`).toBe(CDN_MARK);
+    }
 
-    // ⑦ CDN base 下只允许 .wasm 形态入族（package.json 等非 .wasm 兄弟文件一律不收）
-    //    ——与 ⑥ 互补：⑥ 扫「manifest.json 形态」，⑦ 扫「同前缀下的非 .wasm 形态」。
+    // ⑥ 核心归属断言：遍历所有 vv-* 族与其条目 URL 集合——manifest.json 形态的 URL
+    //    只允许由 vv-grammars-* 族显式 manifest 路由持有（判别后缀被写宽收 package.json
+    //    时本断言红）；至少一条 manifest 入缓存（防空断言）。
+    const entries = await vvEntries(page);
+    const manifestEntries = entries.filter((e) => /(?:^|\/)manifest\.json(?:$|[?#])/.test(e.url));
+    expect(
+      manifestEntries.length,
+      'CDN manifest 探针应至少一条进入运行时缓存（显式 manifest 路由在场）'
+    ).toBeGreaterThan(0);
+    expect(
+      manifestEntries.every((e) => /^vv-grammars-/.test(e.family)),
+      'manifest.json 形态 URL 只允许由 vv-grammars-* 族持有（不得落 vv-cdn-engines 通配或其它族）'
+    ).toBe(true);
+
+    // ⑦ CDN grammar base 下只允许 .wasm 与 manifest.json 入族（package.json 等兄弟
+    //    文件一律不收）——与 ⑥ 互补：⑥ 扫「manifest.json 形态」，⑦ 扫「同前缀下的
+    //    其余非 .wasm 形态」。
     const basePrefixes = cdnBases.map((b) => new URL(b).href);
     expect(
       entries.filter(
-        (e) => basePrefixes.some((b) => e.url.startsWith(b)) && !e.url.endsWith('.wasm')
+        (e) =>
+          basePrefixes.some((b) => e.url.startsWith(b)) &&
+          !e.url.endsWith('.wasm') &&
+          !/\/manifest\.json$/.test(e.url)
       ),
-      'CDN base 下的非 .wasm 资源（package.json / manifest.json 等）不得入任何 vv-* 族'
+      'CDN base 下的非 .wasm/manifest.json 资源（package.json 等）不得入任何 vv-* 族'
     ).toEqual([]);
 
-    // ⑧ 逐 URL 精确断言（与 ⑥/⑦ 互补：钉本用例探针的具体 URL 与「零持有者」形态）
-    for (const p of probes.filter((x) => x.kind === 'json')) {
-      expect(
-        await vvHolders(page, p.url),
-        `非 .wasm 资源不得被任何 vv-* 族持有：${p.url}`
-      ).toEqual([]);
+    // ⑧ 逐 URL 精确断言（与 ⑥/⑦ 互补：钉本用例探针的具体 URL 与持有者族）
+    for (const p of packageJsonProbes) {
+      expect(await vvHolders(page, p.url), `package.json 不得被任何 vv-* 族持有：${p.url}`).toEqual(
+        []
+      );
     }
   });
 
@@ -1149,8 +1208,8 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
   //      产品面自证，M41 spike 结论）；
   //   ③ java.wasm 恰被 1 个 vv-grammars-* 族持有（路由归属 + 不截胡：长度 1 即
   //      「无 vv-cdn-engines/vv-foreign-assets 等其它族收留」）；
-  //   ④ manifest.json 形态的 URL 零持有者（.wasm 判别后缀的**产品请求**负向面——
-  //      与 SWR-ROUTE-16 的探针面互补，这是产品真实拉取的清单）；
+  //   ④ CDN manifest 入 vv-grammars-*（主线程预热，spec 2026-12-24 §5.3 PWA 缓存；
+  //      与 SWR-ROUTE-16 探针面互补），同源 manifest 由 precache 持有不入 vv-* 族；
   //   ⑤ 渲染面 java 走 tree-sitter（CDN 包真的被装配进 worker，ts-* 在场无 hljs 兜底）。
   test('SWR-ROUTE-17 [C-C9]: grammar CDN 产品路径活体（SW 启用 + mock CDN）——同源清单删 java、cdn 层经 default env base 补 java、wasm 恰入 vv-grammars- 族、清单不入族、tree-sitter 渲染', async ({
     page
@@ -1177,11 +1236,26 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     ).toBeDefined();
     delete localManifest.grammars.java;
     const javaWasm = readFileSync(wasmPath);
+    // java 的查询文件（spec 2026-12-24 后 worker 按条目来源层取 sibling queries：
+    // CDN 层 java.wasm 对应 sibling CDN queries/java/，假 CDN 须同真实发布包布局供给）
+    const javaQueriesDir = join(BUILD_DIR, 'queries', 'java');
+    const javaQueryFiles = existsSync(javaQueriesDir)
+      ? readdirSync(javaQueriesDir).filter((f) => f.endsWith('.scm'))
+      : [];
+    expect(
+      javaQueryFiles.length,
+      'SWR-ROUTE-17 载体缺失：build/queries/java 应含 .scm 查询文件（gen:grammars + build:e2e 产物）'
+    ).toBeGreaterThan(0);
+    const javaQueries = new Map(
+      javaQueryFiles.map((f) => [f, readFileSync(join(javaQueriesDir, f))] as const)
+    );
 
     const ORIGIN_MANIFEST = `${fixture.base}/grammars/manifest.json`;
     const CDN_BASE = 'https://cdn.grammars.test/grammars/';
+    const CDN_QUERIES_BASE = 'https://cdn.grammars.test/queries/';
     const CDN_MANIFEST = `${CDN_BASE}manifest.json`;
     const CDN_JAVA_WASM = `${CDN_BASE}java.wasm`;
+    const CDN_JAVA_HIGHLIGHTS = `${CDN_QUERIES_BASE}java/highlights.scm`;
     const hits = new Map<string, { count: number; sw: boolean }>();
     const touch = (url: string, sw: boolean): void => {
       const cur = hits.get(url) ?? { count: 0, sw: false };
@@ -1217,6 +1291,17 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
           // cdn 层只须提供被同源删除的 java（三层 first-wins 合并：同源层在前）
           body: JSON.stringify({ grammars: { java: { file: 'java.wasm' } } })
         });
+      }
+      if (url.startsWith(`${CDN_QUERIES_BASE}java/`)) {
+        const body = javaQueries.get(url.slice(`${CDN_QUERIES_BASE}java/`.length));
+        if (body) {
+          return route.fulfill({
+            status: 200,
+            contentType: 'text/plain',
+            headers: { 'access-control-allow-origin': '*' },
+            body
+          });
+        }
       }
       return route.fulfill({ status: 404, contentType: 'text/plain', body: 'nf' });
     });
@@ -1257,8 +1342,8 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     await expect(page.locator('.vv-code-pre span[class^="hljs-"]')).toHaveCount(0);
     await expect(page.locator('.vv-error-card')).toHaveCount(0);
 
-    // ① 产品请求真的到达假 CDN（同源清单 + cdn 清单 + cdn wasm 三 URL 各 ≥1 次）
-    for (const u of [ORIGIN_MANIFEST, CDN_MANIFEST, CDN_JAVA_WASM]) {
+    // ① 产品请求真的到达假 CDN（同源清单 + cdn 清单 + cdn wasm + cdn 查询 四 URL 各 ≥1 次）
+    for (const u of [ORIGIN_MANIFEST, CDN_MANIFEST, CDN_JAVA_WASM, CDN_JAVA_HIGHLIGHTS]) {
       expect(
         (hits.get(u)?.count ?? 0),
         `产品应真实请求 ${u}（未命中 = mock 未生效或产品未走 cdn 层，防空断言红）`
@@ -1284,12 +1369,35 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
       (await vvHolders(page, CDN_JAVA_WASM))[0] ?? '',
       '产品路径的 CDN wasm 应归 vv-grammars-* 族（恰一族持有 = 无截胡）'
     ).toMatch(/^vv-grammars-/);
+    // ③b CDN 层语言的查询同样入 vv-queries-* 族（spec §5.3 PWA 缓存访问过的 queries）
+    await expect
+      .poll(async () => (await vvHolders(page, CDN_JAVA_HIGHLIGHTS)).length, {
+        timeout: 20_000,
+        message: '等待产品拉取的 CDN java 查询进运行时缓存（主线程预热通道）'
+      })
+      .toBe(1);
+    expect(
+      (await vvHolders(page, CDN_JAVA_HIGHLIGHTS))[0] ?? '',
+      'CDN queries 应归 vv-queries-* 族'
+    ).toMatch(/^vv-queries-/);
 
-    // ④ manifest.json 形态的 URL 零持有者（产品真实拉取的两份清单——同源删 java
-    //    件与 cdn 补 java 件——都不得被任何 vv-* 族收走；.wasm 判别后缀的产品路径面）
-    for (const u of [ORIGIN_MANIFEST, CDN_MANIFEST]) {
-      expect(await vvHolders(page, u), `manifest 不得被任何 vv-* 族持有：${u}`).toEqual([]);
-    }
+    // ④ manifest 归属（spec 2026-12-24 §5.3）：CDN 清单由主线程控制权就位后的预热
+    //    拉取进入 vv-grammars-* 族（online 产物无同源 manifest 可 precache，离线重开
+    //    依赖此缓存）；同源清单由 precache 持有，不入任何 vv-* 运行时族。
+    await expect
+      .poll(async () => (await vvHolders(page, CDN_MANIFEST)).length, {
+        timeout: 20_000,
+        message: '等待 CDN manifest 进 vv-grammars-* 运行时缓存（主线程预热通道）'
+      })
+      .toBe(1);
+    expect(
+      (await vvHolders(page, CDN_MANIFEST))[0] ?? '',
+      'CDN manifest 应归 vv-grammars-* 族'
+    ).toMatch(/^vv-grammars-/);
+    expect(
+      await vvHolders(page, ORIGIN_MANIFEST),
+      '同源 manifest 由 precache 持有，不入任何 vv-* 运行时族'
+    ).toEqual([]);
   });
 
   test('SWR-TABLE-01: 构建产物路由表契约——族归属、处理器、方法、可缓存状态与过期配额', async () => {
@@ -1306,6 +1414,15 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
       {
         url: 'https://registry.npmmirror.com/@bhxch/vviewer-grammars-full-p1/latest/files/grammars/bash.wasm',
         family: 'vv-grammars-'
+      },
+      // spec 2026-12-24 §5.3：跨域 CDN 档 manifest 与 sibling queries 的显式路由
+      {
+        url: 'https://unpkg.com/@bhxch/vviewer-grammars-full-p1/grammars/manifest.json',
+        family: 'vv-grammars-'
+      },
+      {
+        url: 'https://unpkg.com/@bhxch/vviewer-grammars-full-p1/queries/rust/highlights.scm',
+        family: 'vv-queries-'
       },
       { url: `${origin}/web-tree-sitter.wasm`, family: 'vv-runtime-' },
       { url: `${origin}/libarchive/libarchive.wasm`, family: 'vv-runtime-' },
@@ -1440,20 +1557,36 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     const indexed = rows.map((row, index) => ({ row, index }));
 
     // ① 正向（防空断言）：grammar CDN 展开区在产物路由表里在场且可解析。展开区 =
-    //    vv-grammars-<REV> 族中「源为绝对 URL（^http）」的跨域档路由（vite.config.ts
-    //    GRAMMAR_CDN_RUNTIME_CACHING：unpkg/cn 逐包 + default 档 env 逐基）；同源
-    //    路径型路由（/\/grammars\/.*\.wasm$/）不属展开区——它不与 jsdelivr 通配竞争。
+    //    vv-grammars-<REV> 族中「源为绝对 URL（^http）且后缀 `.wasm$`」的 wasm 跨域档
+    //    路由（vite.config.ts GRAMMAR_CDN_RUNTIME_CACHING：unpkg/cn 逐包 + default 档
+    //    env 逐基）；同源路径型路由（/\/grammars\/.*\.wasm$/）不属展开区——它不与
+    //    jsdelivr 通配竞争。同族另含 manifest 路由、vv-queries- 族含 sibling queries
+    //    路由（spec 2026-12-24 §5.3）：它们同样是展开区路由，必须一并先于通配注册，
+    //    故另取 aux 行断言注册序（§③④），wasm 行仍做逐基 wasm 命中探针（§⑤）。
     //    unpkg/cn 逐包恒在（包数 ≥ 1），故展开区恒非空。
     const grammarCdnRows = indexed.filter(
       ({ row }) =>
         row.kind === 'cache' &&
         (row.cacheName ?? '').startsWith('vv-grammars-') &&
-        normalizedSource(row.source).startsWith('^http')
+        normalizedSource(row.source).startsWith('^http') &&
+        normalizedSource(row.source).endsWith('\\.wasm$')
     );
     expect(
       grammarCdnRows.length,
-      '产物路由表应含 grammar CDN 展开区的跨域路由（unpkg/cn 逐包恒在，vite.config.ts GRAMMAR_CDN_RUNTIME_CACHING）'
+      '产物路由表应含 grammar CDN 展开区的跨域 wasm 路由（unpkg/cn 逐包恒在，vite.config.ts GRAMMAR_CDN_RUNTIME_CACHING）'
     ).toBeGreaterThan(0);
+    const grammarAuxCdnRows = indexed.filter(
+      ({ row }) =>
+        row.kind === 'cache' &&
+        ((row.cacheName ?? '').startsWith('vv-grammars-') ||
+          (row.cacheName ?? '').startsWith('vv-queries-')) &&
+        normalizedSource(row.source).startsWith('^http') &&
+        !normalizedSource(row.source).endsWith('\\.wasm$')
+    );
+    expect(
+      grammarAuxCdnRows.length,
+      'grammar CDN 展开区应含 manifest（vv-grammars-）与 sibling queries（vv-queries-）跨域路由（spec 2026-12-24 §5.3）'
+    ).toBeGreaterThan(grammarCdnRows.length);
     const grammarBases = grammarCdnRows.map((g) => literalPrefix(g.row.source) ?? '');
     expect(
       grammarBases.some((p) => p.startsWith('https://unpkg.com/')),
@@ -1501,16 +1634,16 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     //    之前展开）。展开区若后注册，release 形态（default 档 base 在 jsdelivr 域）
     //    的 grammar wasm 会被通配截进 vv-cdn-engines 的 48 条 LRU 配额，而非
     //    vv-grammars 的 500 条。
-    for (const g of grammarCdnRows) {
+    for (const g of [...grammarCdnRows, ...grammarAuxCdnRows]) {
       expect(
         g.index,
-        `grammar CDN 展开区路由（${normalizedSource(g.row.source)}）的索引应严格小于 jsdelivr 通配路由索引（${wildcard.index}）——展开区若后注册，release 形态（default 档 base 在 jsdelivr 域）的 grammar wasm 会被通配截进 vv-cdn-engines 的 48 条 LRU 配额（而非 vv-grammars 的 500 条）`
+        `grammar CDN 展开区路由（${normalizedSource(g.row.source)}）的索引应严格小于 jsdelivr 通配路由索引（${wildcard.index}）——展开区若后注册，release 形态（default 档 base 在 jsdelivr 域）的 grammar 资产会被通配截进 vv-cdn-engines 的 48 条 LRU 配额（而非 vv-grammars 的 500 条 / vv-queries）`
       ).toBeLessThan(wildcard.index);
     }
 
     // ④ 负向：两者索引相等即红（注册序被改成同位——同位时命中归属取决于 workbox
     //    的同位实现细节，不受「先匹配先赢」保护）。
-    for (const g of grammarCdnRows) {
+    for (const g of [...grammarCdnRows, ...grammarAuxCdnRows]) {
       expect(
         g.index,
         'grammar CDN 展开区路由与 jsdelivr 通配路由不得注册在同一位次（注册序被改成同位）'
@@ -1642,9 +1775,11 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     const mirrorBase = env === '' ? '' : env.endsWith('/') ? env : `${env}/`;
     const expectMirror = /^https?:\/\//.test(mirrorBase);
 
-    // L9 grammar CDN 档展开面（vite.config.ts GRAMMAR_CDN_RUNTIME_CACHING，构建期
-    // 定型）：unpkg/cn 逐包各一条（全字面前缀）+ default 档 VV_GRAMMAR_CDN 非空
-    // http(s) 时逐基一条。包数/scope 与 define 同源（VV_GRAMMAR_PACK_COUNT /
+    // L9 + spec 2026-12-24 §5.3 grammar CDN 档展开面（vite.config.ts
+    // GRAMMAR_CDN_RUNTIME_CACHING，构建期定型）：unpkg/cn 逐包各 2 基 + default 档
+    // VV_GRAMMAR_CDN 非空 http(s) 时逐基。每基三组路由：wasm（vv-grammars-）+
+    // manifest.json（vv-grammars-）+ sibling queries/*.scm（vv-queries-；仅 base
+    // 以 /grammars/ 结尾时有）。包数/scope 与 define 同源（VV_GRAMMAR_PACK_COUNT /
     // VV_NPM_SCOPE 缺省 1 / @bhxch），env 基从产物 define 字面量读。
     const packCount = Math.max(1, Math.floor(Number(readBuildEnvValue('VV_GRAMMAR_PACK_COUNT') ?? '1') || 1));
     const grammarEnvLiteral = readBuildEnvValue('VV_GRAMMAR_CDN') ?? '';
@@ -1654,7 +1789,10 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
       .filter((s) => s !== '')
       .map((s) => (s.endsWith('/') ? s : `${s}/`))
       .filter((s) => /^https?:\/\//.test(s));
-    const grammarCdnAbsCount = 2 * packCount + grammarEnvBases.length;
+    const grammarBaseCount = 2 * packCount + grammarEnvBases.length;
+    const grammarQueriesBaseCount =
+      2 * packCount + grammarEnvBases.filter((b) => b.endsWith('/grammars/')).length;
+    const grammarCdnAbsCount = grammarBaseCount * 2 + grammarQueriesBaseCount;
 
     const absRows = rows
       .filter((r) => r.kind === 'cache')
@@ -1678,6 +1816,14 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
     const engineRow = resolveRoute(rows, 'https://cdn.jsdelivr.net/npm/lodash@4.17.21/package.json', origin);
     // L9：grammar 族基准（同源 URL 解析——路径型路由命中 vv-grammars-<REV>）
     const sameOriginGrammarRow = resolveRoute(rows, `${origin}/grammars/bash.wasm`, origin);
+    const queriesRow = resolveRoute(
+      rows,
+      'https://unpkg.com/@bhxch/vviewer-grammars-full-p1/queries/rust/highlights.scm',
+      origin
+    );
+    expect(queriesRow?.cacheName ?? '', 'CDN queries 路由应归 vv-queries-* 族').toMatch(
+      /^vv-queries-/
+    );
     expect(
       sameOriginGrammarRow?.cacheName ?? '',
       '同源 grammar 路由应归 vv-grammars-* 族（grammar 档族基准）'
@@ -1693,10 +1839,11 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
       /^vv-cdn-engines-/
     );
 
-    // 绝对 URL 路由条数由构建期 env 推导（L9 后公式）：2 条恒在（jsdelivr foreign +
-    // jsdelivr 通配）+ foreign env 镜像（VV_FOREIGN_ASSETS 非空 http(s) ⇒ +1）+
-    // grammar CDN 档展开面（unpkg/cn 逐包 2N + default env 逐基 M）。断言写成
-    // 「条数 == 期望值」，各构建形态下都是可执行断言（非死分支）。
+    // 绝对 URL 路由条数由构建期 env 推导（L9 + spec §5.3 后公式）：2 条恒在（jsdelivr
+    // foreign + jsdelivr 通配）+ foreign env 镜像（VV_FOREIGN_ASSETS 非空 http(s) ⇒ +1）+
+    // grammar CDN 档展开面（每基 wasm + manifest + sibling queries 三条，queries 仅
+    // base 以 /grammars/ 结尾时生成）。断言写成「条数 == 期望值」，各构建形态下都是
+    // 可执行断言（非死分支）。
     const expectedAbsCount = 2 + (expectMirror ? 1 : 0) + grammarCdnAbsCount;
     expect(
       absRows.length,
@@ -1705,9 +1852,17 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
 
     for (const { row, prefix } of absRows) {
       const re = new RegExp(row.source);
-      // 字面前缀可命中（路由前缀本身有效）——grammar 路由（L9）后缀是 `.wasm` 判别
-      // （`[^?#]*\.wasm$`），探针须带 .wasm 尾巴才能越过判别面
-      const probeSuffix = /\\\.wasm\$/.test(row.source) ? 'probe.wasm' : 'probe';
+      // 字面前缀可命中（路由前缀本身有效）——按后缀判别面选探针尾巴：wasm 路由
+      // （`[^?#]*\.wasm$`）补 probe.wasm，queries 路由（`[^?#]*\.scm$`）补 probe.scm；
+      // manifest 路由（`manifest\.json$` 无通配段）的 literalPrefix 已含完整
+      // `manifest.json`，不再补后缀。
+      const probeSuffix = /manifest\\\.json\$/.test(row.source)
+        ? ''
+        : /\\\.wasm\$/.test(row.source)
+          ? 'probe.wasm'
+          : /\\\.scm\$/.test(row.source)
+            ? 'probe.scm'
+            : 'probe';
       expect(
         re.test(`${prefix}${probeSuffix}`),
         `绝对 URL 路由应命中其字面前缀下的 URL：${prefix}${probeSuffix}`
@@ -1721,18 +1876,19 @@ test.describe('b-sw-runtime-cache SW 运行时缓存路由（自建静态伺服�
           `绝对 URL 路由应按字面匹配前缀（正则元字符已转义）：${prefix}`
         ).toBe(false);
       }
-      // 族归属：跨域路由只允许落在 foreign 族 / cdn-engines 族 / grammars 族三个
-      // 基准之一（env 镜像路由归 foreign 族由 vite.config.ts:770 的族复用语义保证；
-      // grammar CDN 档展开面归 vv-grammars 族由 L9 拍板——与同源 grammar 路由同族
-      // 一份 LRU 预算）
+      // 族归属：跨域路由只允许落在 foreign 族 / cdn-engines 族 / grammars 族 /
+      // queries 族之一（env 镜像路由归 foreign 族由 vite.config.ts:770 的族复用语义
+      // 保证；grammar CDN 档 wasm/manifest 归 vv-grammars 族——与同源 grammar 路由
+      // 同族一份 LRU 预算；sibling queries 归 vv-queries 族）
       const allowed = [
         foreignRow?.cacheName ?? '',
         engineRow?.cacheName ?? '',
-        sameOriginGrammarRow?.cacheName ?? ''
+        sameOriginGrammarRow?.cacheName ?? '',
+        queriesRow?.cacheName ?? ''
       ];
       expect(
         allowed,
-        `绝对 URL 路由 ${prefix} 应归属 foreign / cdn-engines / grammars 族之一（env 镜像归 foreign 族，grammar 档归 vv-grammars 族）`
+        `绝对 URL 路由 ${prefix} 应归属 foreign / cdn-engines / grammars / queries 族之一（env 镜像归 foreign 族，grammar 档归 vv-grammars/vv-queries 族）`
       ).toContain(row.cacheName ?? '');
     }
 

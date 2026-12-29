@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   assetResolvers: [] as Array<() => void>,
   /** 构造出的 HighlightClient 桩实例（按构造序） */
   constructed: [] as string[],
+  /** 构造时传入的 WorkerInit 选项（按构造序；queriesBases 透传断言用） */
+  inits: [] as Array<Record<string, unknown> | undefined>,
   /** dispose 过的实例 id */
   disposed: [] as string[],
   /** 高亮能力判据输入（loadCapabilities / loadComputeLanguages 桩） */
@@ -50,23 +52,26 @@ vi.mock('./grammarLayers', () => ({
     new Promise((resolve) => {
       mocks.assetResolvers.push(() =>
         resolve({
-          grammars: { rust: { file: 'rust.wasm', base: './', aliases: [] } },
-          layers: [{ base: './', source: 'same-origin' }]
+          grammars: { rust: { file: 'rust.wasm', base: 'https://cdn.example.com/p1/grammars/', aliases: [] } },
+          layers: ['cdn']
         })
       );
     }),
   resolveSameOriginGrammarBase: (baseUrl: string) => `${baseUrl}grammars/`,
   grammarTableHas: () => true,
-  grammarWarmUrl: () => ''
+  grammarWarmUrl: () => '',
+  deriveQueriesBases: () => ({ rust: 'https://cdn.example.com/p1/queries/' }),
+  grammarManifestWarmUrls: () => ['https://cdn.example.com/p1/grammars/manifest.json']
 }));
 
 vi.mock('@bhxch/vviewer-highlight', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@bhxch/vviewer-highlight')>();
   class FakeHighlightClient {
     readonly id: string;
-    constructor() {
+    constructor(_worker: unknown, init?: Record<string, unknown>) {
       this.id = `fake-${mocks.constructed.length + 1}`;
       mocks.constructed.push(this.id);
+      mocks.inits.push(init);
     }
     async highlight() {
       return [];
@@ -93,6 +98,7 @@ describe('应用级 highlightClient 单例 · 代际守卫与重建门控', () =
   beforeEach(() => {
     mocks.assetResolvers.length = 0;
     mocks.constructed.length = 0;
+    mocks.inits.length = 0;
     mocks.disposed.length = 0;
     mocks.capabilities = [];
     mocks.computeLanguages = [];
@@ -152,6 +158,16 @@ describe('应用级 highlightClient 单例 · 代际守卫与重建门控', () =
     expect(mocks.disposed).toEqual(['fake-1']); // 旧实例 dispose
     expect(mocks.assetResolvers.length).toBe(2); // 新代际起资产链
   });
+
+  it('④ queriesBases 透传：合并条目的 sibling queries base 传给 HighlightClient（online 高亮修复）', async () => {
+    const mod = await import('./highlightClient');
+    const pending = mod.ensureHighlightClient();
+    mocks.assetResolvers[0]!();
+    await pending;
+    expect(mocks.inits[0]?.queriesBases).toEqual({
+      rust: 'https://cdn.example.com/p1/queries/'
+    });
+  });
 });
 
 /**
@@ -167,6 +183,7 @@ describe('应用级 highlightClient 单例 · 高亮远程能力判据（spec §
   beforeEach(() => {
     mocks.assetResolvers.length = 0;
     mocks.constructed.length = 0;
+    mocks.inits.length = 0;
     mocks.disposed.length = 0;
     mocks.capabilities = [];
     mocks.computeLanguages = [];

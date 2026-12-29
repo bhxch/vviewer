@@ -1,13 +1,14 @@
 export {
   expandQuery,
   expandQueryAsync,
+  queryInheritParents,
   type AsyncQuerySource,
   type ExpandedQuery,
   type QueryAssets,
   type QueryFile,
   type QueryResolveContext,
 } from './queries';
-export { detectLanguage, detectableLanguageNames } from './langdetect';
+export { detectLanguage, detectableLanguageNames, queryDirAliasesForGrammar } from './langdetect';
 export {
   CAPTURE_CLASS_PREFIX,
   CAPTURE_VAR_PREFIX,
@@ -46,6 +47,8 @@ export type {
 export { pairsToOutline, type OutlineCapture, type OutlineMatch } from './outline';
 export {
   TreeSitterEngine,
+  deriveQueriesBaseFromEntryBase,
+  resolveQueriesBaseFromMap,
   type EngineInitProgress,
   type EngineOptions,
   type GrammarTable,
