@@ -212,6 +212,17 @@
   - `exclude`（1 个）：**groovy**——Cargo.toml 是未改模板（`tree-sitter-YOUR-LANGUAGE-NAME`、
     license = "MIT" 不构成有效声明），package.json 无 license，仓库无 LICENSE/版权主体 →
     不得分发，引擎回退 hljs。
+  - **2026-12-30 许可声明审计（26 条 core 语言按 LICENSE 正文改记）**：实跑
+    `gen-licenses` 发现 26 条 core 的 policy 许可与上游 LICENSE 正文不一致（声明字段多为
+    ISC），按 LICENSE 正文改记并逐条 notes 留痕：MIT 14（amber、circom、csv、dart、
+    dockerfile、gowork、jjdescription、ledger、llvm、move、opencl、pug、spicedb、werk，
+    package.json 声明 ISC、Cargo.toml 与 LICENSE 为 MIT）、Apache-2.0 4（cel、gn 原 ISC；
+    quint、yara 原 MIT）、其他宽松 6（hoon→BSD-3-Clause、slisp→BSD-2-Clause、
+    perl→Artistic-2.0、fennel→CC0-1.0、hosts/passwd→Unlicense，均原 ISC）、0BSD 1
+    （elvish：package.json 无 license、Cargo.toml 声明 0BSD、LICENSE 正文 0BSD；0BSD 属
+    宽松许可，作为 core 审计裁决允许项进核心，canonical 映射已有 `0BSD.txt`）；
+    ptx 无 LICENSE 文件、README「## License」明示 MIT，维持 MIT（canonical 全文兜底）。
+    重跑 `gen-licenses` 后 `licenseMismatch` 30 → 5（余 gpl 4 条 jq/spade/slint/nginx + ptx）。
 - 策略文件的修改属发布面变更，需评审；CI 以它生成所有变体的清单，不在多个脚本里各写
   一份「排除列表」。
 

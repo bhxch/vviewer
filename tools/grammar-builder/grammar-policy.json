@@ -24,7 +24,8 @@
     {
       "grammar": "amber",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "astro",
@@ -119,7 +120,8 @@
     {
       "grammar": "cel",
       "class": "core",
-      "license": "ISC"
+      "license": "Apache-2.0",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（Apache-2.0）不一致，按 LICENSE 正文改记 Apache-2.0"
     },
     {
       "grammar": "chuck",
@@ -129,7 +131,8 @@
     {
       "grammar": "circom",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "clarity",
@@ -184,7 +187,8 @@
     {
       "grammar": "csv",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "cue",
@@ -209,7 +213,8 @@
     {
       "grammar": "dart",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "dbml",
@@ -244,7 +249,8 @@
     {
       "grammar": "dockerfile",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "dot",
@@ -314,7 +320,8 @@
     {
       "grammar": "elvish",
       "class": "core",
-      "license": "ISC"
+      "license": "0BSD",
+      "notes": "2026-12-30 许可声明审计：package.json 无 license、Cargo.toml 声明 0BSD，LICENSE 正文为 0BSD；0BSD 属宽松许可（与 ISC 同族），作为 core 审计裁决允许项改记 0BSD"
     },
     {
       "grammar": "embedded-perl",
@@ -339,7 +346,8 @@
     {
       "grammar": "fennel",
       "class": "core",
-      "license": "ISC"
+      "license": "CC0-1.0",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（CC0-1.0）不一致，按 LICENSE 正文改记 CC0-1.0"
     },
     {
       "grammar": "fga",
@@ -454,7 +462,8 @@
     {
       "grammar": "gn",
       "class": "core",
-      "license": "ISC"
+      "license": "Apache-2.0",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（Apache-2.0）不一致，按 LICENSE 正文改记 Apache-2.0"
     },
     {
       "grammar": "gnuplot",
@@ -489,7 +498,8 @@
     {
       "grammar": "gowork",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "gpr",
@@ -559,12 +569,14 @@
     {
       "grammar": "hoon",
       "class": "core",
-      "license": "ISC"
+      "license": "BSD-3-Clause",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（BSD-3-Clause）不一致，按 LICENSE 正文改记 BSD-3-Clause"
     },
     {
       "grammar": "hosts",
       "class": "core",
-      "license": "ISC"
+      "license": "Unlicense",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（Unlicense）不一致，按 LICENSE 正文改记 Unlicense"
     },
     {
       "grammar": "html",
@@ -629,7 +641,8 @@
     {
       "grammar": "jjdescription",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "jjrevset",
@@ -735,7 +748,8 @@
     {
       "grammar": "ledger",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "less",
@@ -745,7 +759,8 @@
     {
       "grammar": "llvm",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "llvm-mir",
@@ -840,7 +855,8 @@
     {
       "grammar": "move",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "nasm",
@@ -901,7 +917,8 @@
     {
       "grammar": "opencl",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "openscad",
@@ -926,7 +943,8 @@
     {
       "grammar": "passwd",
       "class": "core",
-      "license": "ISC"
+      "license": "Unlicense",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（Unlicense）不一致，按 LICENSE 正文改记 Unlicense"
     },
     {
       "grammar": "pem",
@@ -941,7 +959,8 @@
     {
       "grammar": "perl",
       "class": "core",
-      "license": "ISC"
+      "license": "Artistic-2.0",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（Artistic-2.0）不一致，按 LICENSE 正文改记 Artistic-2.0"
     },
     {
       "grammar": "pest",
@@ -1021,12 +1040,14 @@
     {
       "grammar": "ptx",
       "class": "core",
-      "license": "MIT"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：无 LICENSE 文件，README「## License」明示 MIT，canonical 全文兜底"
     },
     {
       "grammar": "pug",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "puppet",
@@ -1061,7 +1082,8 @@
     {
       "grammar": "quint",
       "class": "core",
-      "license": "MIT"
+      "license": "Apache-2.0",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 MIT 与 LICENSE（Apache-2.0）不一致，按 LICENSE 正文改记 Apache-2.0"
     },
     {
       "grammar": "r",
@@ -1183,7 +1205,8 @@
     {
       "grammar": "slisp",
       "class": "core",
-      "license": "ISC"
+      "license": "BSD-2-Clause",
+      "notes": "2026-12-30 许可声明审计：package.json/Cargo.toml 声明 ISC 与 LICENSE（BSD-2-Clause）不一致，按 LICENSE 正文改记 BSD-2-Clause"
     },
     {
       "grammar": "smali",
@@ -1224,7 +1247,8 @@
     {
       "grammar": "spicedb",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "sql",
@@ -1449,7 +1473,8 @@
     {
       "grammar": "werk",
       "class": "core",
-      "license": "ISC"
+      "license": "MIT",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 ISC 与 LICENSE（MIT）不一致（Cargo.toml 亦为 MIT），按 LICENSE 正文改记 MIT"
     },
     {
       "grammar": "wesl",
@@ -1499,7 +1524,8 @@
     {
       "grammar": "yara",
       "class": "core",
-      "license": "MIT"
+      "license": "Apache-2.0",
+      "notes": "2026-12-30 许可声明审计：package.json 声明 MIT 与 LICENSE（Apache-2.0）不一致，按 LICENSE 正文改记 Apache-2.0"
     },
     {
       "grammar": "yuck",

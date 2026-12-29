@@ -614,6 +614,26 @@ describe('grammar-policy.json（入库策略）', () => {
       }
     }
   });
+
+  it('26 条声明不一致 core 语言按 LICENSE 正文审计改记（2026-12-30）', () => {
+    const licenseOf = new Map(policy.policies.map((p) => [p.grammar, p.license]));
+    const notesOf = new Map(policy.policies.map((p) => [p.grammar, p.notes ?? '']));
+    const expected: Record<string, string> = {
+      amber: 'MIT', circom: 'MIT', csv: 'MIT', dart: 'MIT', dockerfile: 'MIT',
+      gowork: 'MIT', jjdescription: 'MIT', ledger: 'MIT', llvm: 'MIT', move: 'MIT',
+      opencl: 'MIT', pug: 'MIT', spicedb: 'MIT', werk: 'MIT',
+      cel: 'Apache-2.0', gn: 'Apache-2.0', quint: 'Apache-2.0', yara: 'Apache-2.0',
+      hoon: 'BSD-3-Clause', slisp: 'BSD-2-Clause', perl: 'Artistic-2.0',
+      fennel: 'CC0-1.0', hosts: 'Unlicense', passwd: 'Unlicense', elvish: '0BSD',
+      ptx: 'MIT'
+    };
+    expect(Object.keys(expected)).toHaveLength(26);
+    for (const [grammar, license] of Object.entries(expected)) {
+      expect(licenseOf.get(grammar), grammar).toBe(license);
+      expect(notesOf.get(grammar), grammar).toContain('2026-12-30');
+    }
+    expect(notesOf.get('ptx')).toContain('README');
+  });
 });
 
 describe('gen-licenses 补充场景（Task 1/3 终审 minor 收口）', () => {
