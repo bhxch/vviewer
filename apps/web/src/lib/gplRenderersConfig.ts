@@ -38,8 +38,8 @@ export const GPL_RENDERER_SPECS: readonly GplRendererSpec[] = GPL_RENDERER_KINDS
 });
 
 /**
- * base URL 合法性：空串合法（禁用）；非空不得含空白；同源绝对路径须 `/…/` 且非
- * `//` 协议相对；其余须为 https URL（有 hostname、无 userinfo、无 query/hash、
+ * base URL 合法性：空串合法（禁用）；非空不得含空白；同源绝对路径须 `/…/`、非
+ * `//` 协议相对且不含 `?`/`#`/反斜杠；其余须为 https URL（有 hostname、无 userinfo、无 query/hash、
  * pathname 以 `/` 结尾且原串以 `/` 结尾）。
  */
 export function gplRenderersBaseOk(value: string): boolean {
@@ -47,7 +47,7 @@ export function gplRenderersBaseOk(value: string): boolean {
   if (value === '') return true;
   if (/\s/.test(value)) return false;
   if (value.startsWith('/')) {
-    return !/^\/\//.test(value) && value.endsWith('/');
+    return !/^\/\//.test(value) && !/[?#\\]/.test(value) && value.endsWith('/');
   }
   let url: URL;
   try {

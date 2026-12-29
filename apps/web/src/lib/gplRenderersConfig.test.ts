@@ -29,7 +29,8 @@ describe('gplRenderersBaseOk', () => {
     for (const bad of [
       ' ', 'https://example.com/gpl-renderers', 'http://example.com/gpl/', '//example.com/gpl/',
       'javascript:alert(1)/', 'data:text/javascript,1/', 'blob:https://x/y/', '/a b/', 'https://x/a?b=/',
-      'https://x/a#b/', 'https://user:pw@x/a/', 'gpl-renderers/'
+      'https://x/a#b/', 'https://user:pw@x/a/', 'gpl-renderers/',
+      '/gpl/?x=/', '/gpl/#frag/', '/a\\b/'
     ]) {
       expect(gplRenderersBaseOk(bad), JSON.stringify(bad)).toBe(false);
     }
