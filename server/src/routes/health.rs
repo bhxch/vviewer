@@ -27,7 +27,12 @@ async fn resolve_lazy_grammar_languages(mut state: AppState) -> AppState {
                     tracing::warn!("grammar language table initialization task failed: {e}");
                     Vec::new()
                 });
-            state.core.set_grammar_languages(Some(langs));
+            // 空/失败语言表不宣告能力（否则 health 含 compute-highlight + 空
+            // computeLanguages，前端 auto 会把空集当「未知」对每个语言先发 doomed
+            // 远程请求）；保留 None 以便下次 health 重试解析。
+            if !langs.is_empty() {
+                state.core.set_grammar_languages(Some(langs));
+            }
         }
     }
     state
@@ -109,6 +114,33 @@ mod tests {
         assert!(caps.contains(&serde_json::json!("compute-highlight")), "{v}");
         assert!(!caps.contains(&serde_json::json!("compute")), "无 --compute 不宣告 compute: {v}");
         assert_eq!(v["computeLanguages"], serde_json::json!(["java", "python", "rust"]));
+    }
+
+    #[tokio::test]
+    async fn empty_grammar_language_table_omits_highlight_capability() {
+        struct EmptyBackend;
+        impl crate::grammar_lib::GrammarBackend for EmptyBackend {
+            fn supported_languages(&self) -> Vec<String> {
+                Vec::new()
+            }
+            fn highlight(
+                &self,
+                _lang: &str,
+                _text: &str,
+            ) -> Result<crate::grammar_lib::HighlightResponse, crate::grammar_lib::GrammarLibError>
+            {
+                Ok(crate::grammar_lib::HighlightResponse {
+                    intervals: vec![],
+                    captures: vec![],
+                    base_line: 0,
+                })
+            }
+        }
+        let state = base_state().with_grammar_backend(Some(std::sync::Arc::new(EmptyBackend)));
+        let v = health_json(state).await;
+        let caps = v["capabilities"].as_array().unwrap();
+        assert!(!caps.contains(&serde_json::json!("compute-highlight")), "{v}");
+        assert!(v.get("computeLanguages").is_none(), "空语言表不得宣告 computeLanguages: {v}");
     }
 
     #[tokio::test]

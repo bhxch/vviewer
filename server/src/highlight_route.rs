@@ -323,12 +323,22 @@ pub async fn highlight(
         return Err(CoreError::bad_request("missing lang"));
     };
     // 热路径只做成员判定（真实库实现读缓存表、不克隆整份语言表）；仅错误路径
-    // 取完整语言表拼可读消息。
-    if !backend.supports(lang) {
-        let supported = backend.supported_languages();
-        return Err(CoreError::bad_request(format!(
-            "unsupported language: {lang} (supported: {supported:?})"
-        )));
+    // 取完整语言表拼可读消息。判定放 spawn_blocking：首次调用会同步触发 grammar
+    // Lazy 全量初始化（release ~12s），不得占住 async worker 线程。
+    {
+        let check_backend = Arc::clone(&backend);
+        let check_lang = lang.to_owned();
+        tokio::task::spawn_blocking(move || {
+            if check_backend.supports(&check_lang) {
+                return Ok(());
+            }
+            let supported = check_backend.supported_languages();
+            Err(CoreError::bad_request(format!(
+                "unsupported language: {check_lang} (supported: {supported:?})"
+            )))
+        })
+        .await
+        .map_err(|e| CoreError::internal(format!("grammar language check task failed: {e}")))??;
     }
 
     // range 结构校验（先于模式分流）：仅 path 模式接受（text+range → 400）
