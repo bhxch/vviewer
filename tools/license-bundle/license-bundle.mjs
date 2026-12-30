@@ -8,6 +8,9 @@
 // fallbackReason。
 // 缺许可文件的依赖按声明许可回退 canonical 标准全文（LICENSE-canonical.txt，licenseSource='canonical'）；
 // 仅当声明许可缺失或无法解析为 canonical 时才汇总抛错列名（人工裁定门，不静默跳过）。
+// 许可文本含真实版权行（hasRealCopyrightLine）时直接通过；无真实版权行时另写 COPYRIGHT 归属元数据
+// （Author/Upstream repository 有值才写，Version/License 恒写）。导出 checkLicenseBundle 供
+// check-notices --check-bundle 复用（产物内 manifest 完整性/文本/版权行/JS·Rust 闭包覆盖）。
 // 用法：node tools/license-bundle/license-bundle.mjs --out <dir> [--rust-metadata <json>]...
 //        [--rust-only] [--extra <dir>]... [--canonical-licenses <dir>]
 // --rust-only：仅采集 cargo metadata 的 Rust 运行时依赖许可全文（Combined 缺省仍同时采集 JS）；

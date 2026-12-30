@@ -21,7 +21,7 @@
 // 用法：
 //   node tools/release-assets/check-release-gates.mjs --version <ver> --release-dir <dir> \
 //     [--desktop-dir <dir>] [--offline-stage <dir>] [--license-dir <dir>]... [--gpl-dir <dir>] \
-//     [--allow-missing-online-vsix]
+//     [--server-binary <file>] [--grammar-lib <file>] [--allow-missing-online-vsix]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
