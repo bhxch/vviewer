@@ -156,5 +156,5 @@ jobs:
           VV_GRAMMAR_LIB: ${{ github.workspace }}/server/target/debug/libvviewer_grammars.so
         run: |
           set -euo pipefail
-          cargo build --manifest-path server/Cargo.toml -p vviewer-grammar-lib
+          cargo build --manifest-path server/Cargo.toml -p vviewer-grammar-lib --lib
           cargo test --manifest-path server/Cargo.toml -p vviewer --test grammar_lib_real -- --nocapture

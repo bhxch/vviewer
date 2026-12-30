@@ -572,8 +572,9 @@ jobs:
       # 缓存：命中即跳过 rust-cache + cargo build（~36s+）。key 覆盖 server 三 crate
       # 源码 + grammar-lib + Cargo 清单 + grammar 生成链（gen-sources/build/gen-licenses/
       # policy/pin/aliases）+ setup-grammars action；语言集是 workflow 输入（不在
-      # hashFiles 内），以 `17langs-v2` 手工后缀承载——改语言集/缓存内容须 bump 后缀
-      # （与 rust-cache 的 rust-e2e-server-17langs 同款纪律）。
+      # hashFiles 内），以 `17langs-v3` 手工后缀承载——改语言集/缓存内容须 bump 后缀
+      # （与 rust-cache 的 rust-e2e-server-17langs 同款纪律；v3 起缓存二进制含
+      # effective-languages helper，避免复用缺该 bin 的 v2 旧缓存）。
       - uses: actions/cache/restore@v6
         id: server-bin-cache
         with:
@@ -581,7 +582,7 @@ jobs:
             server/target/debug/vviewer
             server/target/debug/libvviewer_grammars.so
             server/target/debug/effective-languages
-          key: e2e-server-bin-${{ runner.os }}-17langs-v2-${{ hashFiles('server/Cargo.toml', 'server/Cargo.lock', 'server/src/**', 'server/core/**', 'server/storage/**', 'server/grammar-lib/**', 'server/tests/grammar_lib_real.rs', 'tools/grammar-builder/gen-sources.mjs', 'tools/grammar-builder/build.mjs', 'tools/grammar-builder/gen-licenses.mjs', 'tools/grammar-builder/grammar-policy.json', 'tools/grammar-builder/helix-pin.json', 'tools/grammar-builder/aliases.json', '.github/actions/setup-grammars/action.yml') }}
+          key: e2e-server-bin-${{ runner.os }}-17langs-v3-${{ hashFiles('server/Cargo.toml', 'server/Cargo.lock', 'server/src/**', 'server/core/**', 'server/storage/**', 'server/grammar-lib/**', 'server/tests/grammar_lib_real.rs', 'tools/grammar-builder/gen-sources.mjs', 'tools/grammar-builder/build.mjs', 'tools/grammar-builder/gen-licenses.mjs', 'tools/grammar-builder/grammar-policy.json', 'tools/grammar-builder/helix-pin.json', 'tools/grammar-builder/aliases.json', '.github/actions/setup-grammars/action.yml') }}
       - uses: dtolnay/rust-toolchain@stable
         if: steps.server-bin-cache.outputs.cache-hit != 'true'
       - uses: Swatinem/rust-cache@v2

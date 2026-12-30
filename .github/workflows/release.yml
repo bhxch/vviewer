@@ -377,7 +377,7 @@ jobs:
         # macOS arm64 经典链接器（同桌面 sidecar 教训：ld 对 cc scanner 目标对齐检查）
         env:
           RUSTFLAGS: ${{ matrix.rustflags || '' }}
-        run: cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib --target ${{ matrix.triple }}
+        run: cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib --lib --target ${{ matrix.triple }}
       - name: 复制规范名产物（libvviewer-grammars.so / .dylib / vviewer-grammars.dll）
         shell: bash
         run: |
