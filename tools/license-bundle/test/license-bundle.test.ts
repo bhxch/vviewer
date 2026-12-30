@@ -1317,6 +1317,13 @@ describe('CLI main（rust-only / 多 --rust-metadata）', () => {
     expect(() => main(['--out', path.join(tmpRoot, 'out-bad'), '--unknown'])).toThrow(/未知参数/);
     expect(() => main(['--rust-only'])).toThrow(/用法|--out/);
   });
+
+  it('CLI 值参数拒绝以 -- 开头的下一个参数', () => {
+    for (const flag of ['--out', '--rust-metadata', '--extra', '--canonical-licenses']) {
+      expect(() => main([flag, '--out', 'x']), flag).toThrow(/下一个参数以 -- 开头/);
+    }
+    expect(() => main(['--out', 'x', '--rust-metadata', '--lock', 'foo'])).toThrow(/--rust-metadata.*--lock/);
+  });
 });
 
 

@@ -258,6 +258,9 @@ export function parseCliArgs(argv) {
   const valueOf = (arg, i) => {
     const value = argv[i + 1];
     if (value === undefined) throw new Error(`缺少 ${arg} 的参数值`);
+    if (value.startsWith('--')) {
+      throw new Error(`缺少 ${arg} 的参数值（下一个参数以 -- 开头：${value}）`);
+    }
     return value;
   };
   for (let i = 0; i < argv.length; i += 1) {

@@ -1206,6 +1206,9 @@ export function parseCliArgs(argv) {
     ) {
       const value = argv[i + 1];
       if (value === undefined) throw new Error(`license-bundle: 缺少参数值：${arg}`);
+      if (value.startsWith('--')) {
+        throw new Error(`license-bundle: 缺少参数值：${arg}（下一个参数以 -- 开头：${value}）`);
+      }
       i += 1;
       if (arg === '--out') opts.out = value;
       else if (arg === '--rust-metadata') opts.rustMetadata.push(value);

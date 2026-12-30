@@ -418,4 +418,28 @@ snapshots:
     expect(() => parseCliArgs(['--check-bundle'])).toThrow(/--check-bundle/);
     expect(() => parseCliArgs(['--expect', 'bogus'])).toThrow(/--expect/);
   });
+
+  it('parseCliArgs 值参数拒绝以 -- 开头的下一个参数', () => {
+    for (const flag of [
+      '--emit-bundle',
+      '--check-bundle',
+      '--expect',
+      '--lock',
+      '--rust-metadata',
+      '--canonical-licenses'
+    ]) {
+      expect(() => parseCliArgs([flag, '--lock', 'x']), flag).toThrow(/下一个参数以 -- 开头/);
+    }
+    expect(() => parseCliArgs(['--rust-metadata', '--lock', 'foo'])).toThrow(/--rust-metadata.*--lock/);
+  });
+
+  it('CLI --expect rust 缺 --rust-metadata 报预期问题并 exit 1', () => {
+    const res = spawnSync(
+      process.execPath,
+      [script, '--check-bundle', passDir, '--expect', 'rust', '--lock', lockPath],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    );
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('[check-notices] --expect rust 需要 --rust-metadata');
+  });
 });
