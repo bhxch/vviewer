@@ -1601,6 +1601,49 @@ describe('COPYRIGHT 兜底与真实版权行判定（②a）', () => {
     expect(hasRealCopyrightLine('MIT License\n\nPermission is hereby granted...')).toBe(false);
   });
 
+  it('hasRealCopyrightLine：真实 Artistic-2.0 canonical 正文（许可文档自身版权/条款散文）不算版权行', () => {
+    const realArtistic = fs.readFileSync(
+      path.join(constRoot(), 'tools/grammar-builder/canonical-licenses/Artistic-2.0.txt'),
+      'utf8'
+    );
+    expect(hasRealCopyrightLine(realArtistic)).toBe(false);
+    expect(hasRealCopyrightLine('    (c)  allow anyone who receives a copy of the Modified Version to')).toBe(false);
+    expect(hasRealCopyrightLine('    Copyright Holder, and derivatives of that collection and/or of')).toBe(false);
+  });
+
+  it('canonical Artistic-2.0 回退条目（真实 canonical 全文）生成 COPYRIGHT 归属元数据', () => {
+    const realCanonicalDir = path.join(constRoot(), 'tools/grammar-builder/canonical-licenses');
+    const outDir = path.join(tmpRoot, 'out-copyright-artistic');
+    writeLicenseBundle({
+      outDir,
+      js: [
+        {
+          name: 'artistic-fallback',
+          version: '1.0.0',
+          license: 'Artistic-2.0',
+          declaredLicense: 'Artistic-2.0',
+          licenseSource: 'canonical',
+          fallbackReason: 'license-file-missing',
+          files: [],
+          canonicalFiles: [path.join(realCanonicalDir, 'Artistic-2.0.txt')]
+        }
+      ],
+      rust: [],
+      extras: [],
+      canonicalLicensesDir: realCanonicalDir
+    });
+    expect(fs.readFileSync(path.join(outDir, 'js/artistic-fallback/COPYRIGHT'), 'utf8')).toBe(
+      'Version: 1.0.0\nLicense: Artistic-2.0 (canonical)\n'
+    );
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    expect(manifest.js.find((e: { name: string }) => e.name === 'artistic-fallback')).toMatchObject({
+      name: 'artistic-fallback',
+      version: '1.0.0',
+      licenseSource: 'canonical',
+      files: ['LICENSE-canonical.txt', 'COPYRIGHT']
+    });
+  });
+
   it('无真实版权行的条目生成 COPYRIGHT（Author 或 Upstream repository）并进 manifest files', () => {
     const js = collectJsLicenseEntries({ lockPath, repoRoot }).filter((e) => e.name === 'copy-author');
     expect(js).toHaveLength(1);

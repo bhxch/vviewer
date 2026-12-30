@@ -95,7 +95,14 @@ const COPYRIGHT_PROSE = [
   'permission notice appear',
   'retain the above copyright',
   'copyright notice and this permission notice appear',
-  '(c) under patent claims'
+  '(c) under patent claims',
+  // Artistic-2.0 canonical 正文：条款 "(c)  allow anyone who receives a copy ..."（(c)+双空格）
+  // 与定义/条款中的 "Copyright Holder ..." 是散文；正文首部
+  // "Copyright (c) 2000-2006, The Perl Foundation." 是许可文档自身版权（非随包组件归属），
+  // 均不计为真实版权行——canonical Artistic-2.0 回退条目据此生成 COPYRIGHT 归属元数据
+  'allow anyone who receives a copy',
+  'copyright holder',
+  '2000-2006, the perl foundation'
 ];
 
 /**
