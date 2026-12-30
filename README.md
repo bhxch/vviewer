@@ -14,7 +14,7 @@
 后端两档能力，由 `/api/health` 的 `capabilities` 宣告，前端自动适配：
 
 - **档 1 file-server**：目录树、Range 文件流、服务端语言/编码检测、SSE 变更推送（文件修改自动刷新）、Bearer token 路径安全。
-- **档 2 服务端计算（`--compute` + 可选 grammar 动态库）**：`--compute` 启用 Markdown 服务端渲染（comrak）与图表单图服务端渲染（graphviz/svgbob 原生引擎，health 宣告 `compute` + `diagrams`，图表按语言模式可切「服务端」档）；语法高亮由独立 grammar 动态库承载——库加载成功时 health 宣告 `compute-highlight` 与 `computeLanguages` 并挂载 `POST /api/compute/highlight`（**不要求 `--compute`**），库缺失/损坏/ABI 不匹配只告警不阻断启动，前端自动回退本地 wasm/hljs；`TopBar` 计算策略可切换 本地/远程/自动（旧服务端兼容判据：`compute` 且 `computeLanguages` 非空）。
+- **档 2 服务端计算（`--compute` + 可选 grammar 动态库）**：`--compute` 启用 Markdown 服务端渲染（comrak）与图表单图服务端渲染（graphviz/svgbob 原生引擎，health 宣告 `compute` + `diagrams`，图表按语言模式可切「服务端」档）；语法高亮由独立 grammar 动态库承载——库加载成功时 health 宣告 `compute-highlight` 与 `computeLanguages` 并挂载 `POST /api/compute/highlight`（**不要求 `--compute`**），库缺失/损坏/ABI 不匹配只告警不阻断启动，前端自动回退本地 wasm/hljs；计算策略在设置中心「计算」组切换 本地/远程/自动（旧服务端兼容判据：`compute` 且 `computeLanguages` 非空）。
 - **kroki 代发 `--kroki-host`**（独立于 `--compute`）：配置 kroki 上游（默认 `https://kroki.io`）后 health 宣告 `kroki-proxy`，图表 kroki 通道改经 `/api/kroki` 服务端代发内联 svg（浏览器不直连 kroki.io；上游 host 只来自部署侧配置，SSRF 防线收口在服务端），代发不可用时自动回落浏览器直发。
 
 跨文件搜索依赖 ripgrep（rg）——**可选**：缺失时自动降级系统 grep（功能差异：无大文件跳过、结果顺序不保证、正则为 ERE 方言、无列定位）；两者皆缺时搜索退回浏览器内执行。`GET /api/health` 经 `searchEngine` 字段宣告实际引擎。Workers 部署（配置/secrets/资产纪律/体积门禁/CI）见 [`server/README.md`](server/README.md)「Workers 部署」。
@@ -34,6 +34,7 @@
 | 压缩包 | zip（jszip）/ tar·tgz·tbz2·7z·rar（libarchive wasm）：包内树 + 条目递归预览（嵌套深度限 3 层，超限拒绝） |
 | Office | docx 默认版式还原（file-viewer docx-preview 系，可切「简化视图」mammoth 语义 HTML）、xlsx/xlsm/xls 默认电子表格（file-viewer 版式还原，可切「简化视图」SheetJS 表格，>200 行截断）、pptx 默认演示文稿逐页还原（可切文本提纲卡片；引擎解析失败时错误卡一键改用提纲） |
 | file-viewer 桥接格式 | 第一波 10 组：邮件 eml/msg/mbox、电子书 epub/fb2/umd、OFD 版式、CHM 帮助、Word 系 docx/doc/docm/dotx/dotm/odt/odp/rtf、演示 pptx/ppt/pot/pptm/potx/potm/ppsx/ppsm、表格变体 xltx/xlsb/xlt/xla/xlam/xltm/ods/fods/dbf/tsv、iWork pages/numbers/key、Hangul hwp/hwpx、WordPerfect wpd/wp/wp5/wp6；第二波 10 组：数据与字体 sqlite/parquet/avro/webarchive/ttf/otf/woff/woff2/wasm、Adobe 设计系 24 扩展名（psd/ai/eps/psb/idml/inx/…）、扩展图片 tiff/tif/heic/heif、地理 geojson/kml/gpx/shp（maplibre 地图）、Typst、DICOM、签名 21 扩展名、EDA、Draw.io drawio/dio、MIDI——@file-viewer 渲染器包桥接（Worker/WASM 资产三层解析链自托管 + SW CacheFirst，嵌套附件转交 vviewer 分派） |
+| CAD / 3D 可选渲染器 | GPL 可选包（默认关闭、显式 opt-in，不随主资产分发、不自动下载/加载）：web / desktop 在设置中心「网络资源 → GPL 可选渲染器」填自托管目录 base URL（留空 = 禁用，仅接受以 `/` 结尾的 https 地址或同源绝对路径），保存后刷新页面生效（装配期读取一次，不做运行时热切换）；启用后 `.dxf/.dwg/.dwf/.dwfx/.xps` → `foreign-cad`、28 个 3D 模型扩展名（`.glb/.gltf/.obj/.stl/.ply/.fbx/.dae/.3ds/.3mf/.amf/.usd/.usda/.usdc/.usdz/.kmz/.step/.stp/.iges/.igs/.ifc/.3dm/.brep/.pcd/.wrl/.vrml/.xyz/.vtk/.vtp`）→ `foreign-model`（`.gltf` 的 code 视图保留为「打开方式」候选）；整包 manifest fail-closed（`cad`/`model` 任一不符整包拒绝，不提供部分启用），manifest 缺失/不合法/`coreVersion` 不符或 entry/chunk 加载失败走既有错误卡（其它文件不受影响；manifest 可重拉，entry 重试追加 `?retry=n`，chunk 级失败按错误文案提示刷新页面）；跨源 https 托管的引擎 worker 走既有跨源 worker blob 桥，同源自托管直通；许可见「发布产物 → GPL 可选 CAD / 3D 渲染器包」 |
 | 大文件 | hex / JSON Lines / 代码文本窗口流式：首屏仅拉头部 + 首窗口，滚动续读/回看，块缓存 LRU 内存有界；本地文件 slice、后端 Range 分块拉取（压缩包条目等全量来源不流式）；code/jsonl 流式仅 UTF-8，非 UTF-8 自动回退全量；512MB 流式上限，到限提示转 hex |
 | 打开方式 | 内容探测链：magic 签名（mp4 族品牌表/webm/webp/wav/flac/ogg/bmp/ico/gz/7z/rar 等——无扩展名或改名文件直达真渲染器；「二进制扩展名 + 签名不符」不参与改派防误伤）→ 文本嗅探 → hex 兜底；「打开方式」三入口——属性面板下拉 / 状态栏浮层 / Tab 右键子菜单——受限候选 + 「更多渲染器…」就地展开 registry 全量渲染器清单（per-tab 手动改派进会话快照，（手动）徽标），markdown 恒在候选兜底（.txt 可强制 markdown 渲染）；错误卡片快捷动作同链（含同格式候选渲染器）；同一格式有多个渲染器时（docx/pptx/xlsx/xls/xlsm/csv）可在设置中心「打开方式」节改默认渲染器 |
 | 搜索 | 文件内（`/`）+ 全局（`Ctrl+Shift+F`）双实现：浏览器内 grep / 远程搜索（rg 可选：缺 rg 自动降级系统 grep，皆缺时 501 → 前端退回浏览器内 grep）；大文件文件内搜索为后台全文扫描（进度提示、可取消、结果随扫描累积） |
@@ -46,7 +47,7 @@
 | 字体 | 界面/代码双槽字体族（18 项预设 + 手输多级回退栈）与字号（界面字号 10–28px / 代码字号 9–28px），代码字号驱动行高联动（虚拟滚动行高与 j/k 步长随动，已打开文件自动重排）；网络字体库：https 直链或本地上传 .ttf/.otf/.woff/.woff2（单文件 ≤30MB，先装载验证后入库），IndexedDB 持久化 + 启停/删除/样张预览 + 启动自动恢复，已启用项进两槽下拉（与预设撞车/哨兵名自动避让），删除时引用槽位回落默认 |
 | 布局 | 双栏自由化：文件树/属性面板折叠（28px 竖条带展开钮）、中缝拖拽调宽（实时预览、松手落盘、双击重置默认，左 180–480px / 右 160–420px clamp）；标签栏右键隐藏 + 边缘悬停临时条（半透覆盖形态，移开 1.5s 自动收回、右键重显），桌面专属（≤900px 抽屉机制不变）；折叠/宽度/可见性随设置持久化，刷新/重启还原 |
 | 专注模式 | 全屏阅读 zen：桌面 `Ctrl+Alt+Z` 或标签栏按钮簇 ⋯ 菜单「专注」条目进出（zen 态条目切「退出专注」，进入时 Toast 提示退出方式，桌面/移动端文案随断点分支）、`Esc` 逐层退出（面板打开时只关面板）、隐藏条右键菜单退出；与显式布局正交（进出不改写折叠/宽度/可见性字段，退出即还原），刷新后仍落 zen；移动端 ☰ 抽屉头部进入（iOS Safari 无长按菜单的回落入口）、右下浮钮退出（44px 触控标准）、系统返回键先关面板再退 zen（history 守卫项承接，不劫持正常前进后退） |
-| 设置 | 统一设置中心（⚙ / `Ctrl+,`，全屏页十二组：外观/语言与辅助功能/字体/代码视图/图表/打开方式/布局/搜索与排除/自动刷新/计算/存储与数据/关于；「语言与辅助功能」节提供界面语言 zh-CN/en 与减少动效三态，全量 UI 文案随语言即时切换）；草稿模型：表单/JSON 双视图共享草稿（非法 JSON 标红停留、文本不丢），改动统一「应用」经订阅链一次生效、脏态关闭确认；导入/导出（schemaVersion 文件、合并=缺项保留现状 / 替换=整体覆盖、变更摘要逐组 diff）；存储与数据：七分类用量估算与精细清除（设置/会话快照/目录授权/导入主题/网络字体/挂载配置/运行时缓存）+ 恢复出厂（全分类+清缓存+注销 Service Worker）；关于：双端版本、存储用量与配额（usage 细分）、持久化存储申请 |
+| 设置 | 统一设置中心（⚙ / `Ctrl+,`，全屏页十四组：外观/语言与辅助功能/字体/代码视图/图表/打开方式/Markdown/布局/搜索与排除/自动刷新/计算/存储与数据/网络资源/关于；「语言与辅助功能」节提供界面语言 zh-CN/en 与减少动效三态，全量 UI 文案随语言即时切换）；草稿模型：表单/JSON 双视图共享草稿（非法 JSON 标红停留、文本不丢），改动统一「应用」经订阅链一次生效、脏态关闭确认；导入/导出（schemaVersion 文件、合并=缺项保留现状 / 替换=整体覆盖、变更摘要逐组 diff）；存储与数据：八分类用量估算与精细清除（设置/会话快照/目录授权句柄/导入主题/导入图标主题/网络字体/挂载配置/运行时缓存）+ 恢复出厂（全分类+清缓存+注销 Service Worker）；关于：双端版本、存储用量与配额（usage 细分）、持久化存储申请 |
 | 移动 | 601-900px 文件树收进抽屉（右栏保留），≤600px 右栏（目录/属性）再收进独立抽屉，触摸滚动可用 |
 
 ## 发布产物（GitHub Release）
@@ -265,7 +266,7 @@ packages/
   vviewer-render-binary/    hex dump（窗口流式/搜索/检查器）、结构树
   vviewer-render-media/     ArtPlayer/hls.js/mpegts.js、图片
   vviewer-render-archive/   jszip/libarchive 包内树与递归预览
-apps/web/           SvelteKit 5 + adapter-static 壳（TopBar/FileTree/TabBar/ViewerPane）、PWA
+apps/web/           SvelteKit 5 + adapter-static 壳（AppShell/FileTree/TabBar/ViewerPane）、PWA
 apps/desktop/       Tauri 2 桌面薄壳：spawn server sidecar（VV_READY 就绪导航/单实例/退出回收）
 server/             Rust axum：tree/file/events SSE/ticket/search/compute（markdown·图表）/kroki 代发端点，只读；主二进制 slim，高亮经可选 grammar 动态库（server/grammar-lib，core grammar 集）
 ```
