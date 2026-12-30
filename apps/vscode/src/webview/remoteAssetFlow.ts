@@ -158,13 +158,13 @@ function normalizeKey(lang: string): string {
   return lang.trim().toLowerCase();
 }
 
-/** 远端语言表是否含该语言（大小写不敏感匹配 languages 键或任一条目 aliases）。 */
+/** 远端语言表是否含该语言（大小写不敏感、trim 后匹配 languages 键或任一条目 aliases）。 */
 export function remoteTableHasLanguage(table: RemoteLanguageTable, rawLang: string): boolean {
   const key = normalizeKey(rawLang);
   if (key === '') return false;
   for (const [lang, entry] of Object.entries(table.languages)) {
-    if (lang.toLowerCase() === key) return true;
-    if (entry?.aliases?.some((alias) => alias.toLowerCase() === key)) return true;
+    if (normalizeKey(lang) === key) return true;
+    if (entry.aliases?.some((alias) => normalizeKey(alias) === key)) return true;
   }
   return false;
 }

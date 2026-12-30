@@ -207,15 +207,16 @@ function isSafeSegment(value: string): boolean {
 }
 
 /**
- * 规范化 query 目录别名表：key 小写化，值按 isSafeSegment 过滤非法目录名并按小写去重
- * 保序，空数组丢弃；畸形输入（非对象、非数组值、非字符串项）安全忽略。
+ * 规范化 query 目录别名表：key 小写化并按 isSafeSegment 过滤非法目录名，值同样按
+ * isSafeSegment 过滤并按小写去重保序，空数组丢弃；畸形输入（非对象、非数组值、非字符串项）
+ * 安全忽略。
  */
 function normalizeQueryDirAliases(raw: unknown): Record<string, string[]> {
   const out: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const lower = key.toLowerCase();
-    if (lower === '' || !Array.isArray(value)) continue;
+    if (lower === '' || !isSafeSegment(lower) || !Array.isArray(value)) continue;
     const entries = Object.prototype.hasOwnProperty.call(out, lower) ? out[lower]! : [];
     for (const item of value) {
       if (typeof item !== 'string' || !isSafeSegment(item)) continue;
@@ -672,15 +673,17 @@ class RemoteAssetProviderImpl {
   }
 
   /**
-   * 远端语言表（供 host 推送 remote-grammars）：取合并 manifest 索引，键按字典序
-   * 输出；仅带非空 aliases 的条目含 `aliases` 字段（否则 `{}`）；`complete` 透传
-   * 索引完整性（false = 部分 CDN base manifest 失败）。
+   * 远端语言表（供 host 推送 remote-grammars）：取合并 manifest 索引，按最终输出键
+   * （`entry.lang` 原大小写）字典序输出；仅带非空 aliases 的条目含 `aliases` 字段
+   * （否则 `{}`）；`complete` 透传索引完整性（false = 部分 CDN base manifest 失败）。
    */
   async getLanguageTable(): Promise<RemoteLanguageTable> {
     const manifest = await this.loadManifest();
     const languages: RemoteLanguageTable['languages'] = {};
-    for (const key of [...manifest.byLang.keys()].sort()) {
-      const entry = manifest.byLang.get(key)!;
+    const entries = [...manifest.byLang.values()].sort((a, b) =>
+      a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0
+    );
+    for (const entry of entries) {
       languages[entry.lang] =
         entry.aliases && entry.aliases.length > 0 ? { aliases: [...entry.aliases] } : {};
     }
@@ -811,6 +814,62 @@ class RemoteAssetProviderImpl {
     return out;
   }
 
+  /** 单 (base, dirName) 查询目录拉取：返回整组文件或该 base 的致命错误（网络错/非 404 HTTP）。 */
+  private async fetchQueryDirFromBase(
+    base: string,
+    dirName: string
+  ): Promise<
+    | { files: Record<string, string | undefined>; anyFile: boolean }
+    | { error: RemoteAssetError }
+  > {
+    type QueryFetchOutcome =
+      | { kind: 'missing' }
+      | { kind: 'http'; status: number }
+      | { kind: 'text'; text: string };
+    const downloaded: Record<string, string | undefined> = {};
+    let anyFile = false;
+    for (const file of QUERY_FILES) {
+      const url = `${base}${dirName}/${file}`;
+      let outcome: QueryFetchOutcome;
+      try {
+        outcome = await this.withFetchTimeout(async (init): Promise<QueryFetchOutcome> => {
+          const res = await this.fetchImpl(url, init);
+          if (!res.ok) return { kind: 'http', status: res.status ?? 404 };
+          const contentType = res.headers?.get('content-type') ?? '';
+          if (contentType.toLowerCase().includes('text/html')) return { kind: 'missing' };
+          try {
+            return { kind: 'text', text: await res.text() };
+          } catch (err: unknown) {
+            throw new RemoteAssetError('download-failed', `failed to read query ${url}`, err);
+          }
+        });
+      } catch (err: unknown) {
+        return {
+          error:
+            err instanceof RemoteAssetError
+              ? err
+              : new RemoteAssetError('download-failed', `network error for ${url}`, err)
+        };
+      }
+      if (outcome.kind === 'http') {
+        if (outcome.status === 404) {
+          downloaded[file] = undefined;
+          continue;
+        }
+        return {
+          error: new RemoteAssetError('download-failed', `HTTP ${outcome.status} for ${url}`)
+        };
+      }
+      if (outcome.kind === 'missing') {
+        downloaded[file] = undefined;
+        continue;
+      }
+      downloaded[file] = outcome.text;
+      anyFile = true;
+    }
+    return { files: downloaded, anyFile };
+  }
+
   /**
    * 按多 base 搜索查询目录：每个 base 内按候选目录序（canonical → 别名）尝试；同一
    * (base, 目录) 命中任一查询文件即采用该整组结果（不跨 base、不跨目录拼接）；404/SPA
@@ -825,54 +884,12 @@ class RemoteAssetProviderImpl {
     let lastError: RemoteAssetError | null = null;
     for (const base of queryBases) {
       for (const dirName of dirNames) {
-        const downloaded: Record<string, string | undefined> = {};
-        let anyFile = false;
-        let baseFailed = false;
-        for (const file of QUERY_FILES) {
-          const url = `${base}${dirName}/${file}`;
-          type QueryFetchOutcome =
-            | { kind: 'missing' }
-            | { kind: 'http'; status: number }
-            | { kind: 'text'; text: string };
-          let outcome: QueryFetchOutcome;
-          try {
-            outcome = await this.withFetchTimeout(async (init): Promise<QueryFetchOutcome> => {
-              const res = await this.fetchImpl(url, init);
-              if (!res.ok) return { kind: 'http', status: res.status ?? 404 };
-              const contentType = res.headers?.get('content-type') ?? '';
-              if (contentType.toLowerCase().includes('text/html')) return { kind: 'missing' };
-              try {
-                return { kind: 'text', text: await res.text() };
-              } catch (err: unknown) {
-                throw new RemoteAssetError('download-failed', `failed to read query ${url}`, err);
-              }
-            });
-          } catch (err: unknown) {
-            lastError =
-              err instanceof RemoteAssetError
-                ? err
-                : new RemoteAssetError('download-failed', `network error for ${url}`, err);
-            baseFailed = true;
-            break;
-          }
-          if (outcome.kind === 'http') {
-            if (outcome.status === 404) {
-              downloaded[file] = undefined;
-              continue;
-            }
-            lastError = new RemoteAssetError('download-failed', `HTTP ${outcome.status} for ${url}`);
-            baseFailed = true;
-            break;
-          }
-          if (outcome.kind === 'missing') {
-            downloaded[file] = undefined;
-            continue;
-          }
-          downloaded[file] = outcome.text;
-          anyFile = true;
+        const outcome = await this.fetchQueryDirFromBase(base, dirName);
+        if ('error' in outcome) {
+          lastError = outcome.error;
+          break;
         }
-        if (baseFailed) break;
-        if (anyFile) return { dirName, files: downloaded };
+        if (outcome.anyFile) return { dirName, files: outcome.files };
       }
     }
     if (lastError) throw lastError;
@@ -895,6 +912,8 @@ class RemoteAssetProviderImpl {
     let isFirstItem = true;
     while (queue.length > 0) {
       const dirName = queue.shift()!;
+      // 队列首项恒为根语言 lang（初始 queue=[lang]，之后只追加 inherits 父目录），
+      // 故 isFirstItem 等价于旧的 `dirName === lang` 判定。
       const isRootItem = isFirstItem;
       isFirstItem = false;
       if (visited.has(dirName) || !isSafeSegment(dirName)) continue;
@@ -904,6 +923,9 @@ class RemoteAssetProviderImpl {
         queryBases
       );
       if (fetched.dirName !== null) {
+        // 命中目录（可能是别名目录）也记入 visited：继承链同时含 canonical 与别名时
+        // 同一目录只下载/落盘一次。
+        visited.add(fetched.dirName);
         for (const file of QUERY_FILES) {
           const text = fetched.files[file];
           if (text === undefined) continue;
