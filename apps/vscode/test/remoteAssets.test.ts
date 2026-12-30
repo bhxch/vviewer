@@ -567,6 +567,189 @@ describe('remote provider · grammar 按需下载与缓存', () => {
     expect(fs.existsSync(`${storage}/grammars-cache/v2`)).toBe(true);
     expect(fs.existsSync(`${storage}/foreign-assets-cache/v0`)).toBe(false);
   });
+
+  it('queries 别名目录回退：CDN 只有 queries/protobuf 时 proto 下载成功并写 canonical 完成标记', async () => {
+    const storage = await mkTemp('alias-query');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const routes: Record<string, Route> = {
+      [`${base}manifest.json`]: {
+        body: manifestBody({ proto: { file: 'proto.wasm' } }),
+        contentType: 'application/json'
+      },
+      [`${base}proto.wasm`]: { body: new Uint8Array([1, 2, 3]) },
+      'https://cdn-a.test/p1/queries/protobuf/highlights.scm': {
+        body: '(identifier) @variable\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/injections.scm': {
+        body: '',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/tags.scm': {
+        body: '',
+        contentType: 'text/plain'
+      }
+    };
+    const first = makeFetch(routes);
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: { proto: ['protobuf'] },
+      fetchImpl: first.fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const result = await provider.ensureGrammar('proto');
+    expect(result.lang).toBe('proto');
+    expect(result.fromCache).toBe(false);
+    expect(result.queriesBase).toBe(`${storage}/grammars-cache/v1/queries/`);
+    expect(
+      fs.existsSync(`${storage}/grammars-cache/v1/queries/protobuf/highlights.scm`)
+    ).toBe(true);
+    expect(
+      fs.readFileSync(`${storage}/grammars-cache/v1/queries/protobuf/highlights.scm`, 'utf8')
+    ).toContain('identifier');
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/proto/.complete`)).toBe(true);
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/proto/highlights.scm`)).toBe(false);
+
+    const second = makeFetch(routes);
+    const provider2 = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: { proto: ['protobuf'] },
+      fetchImpl: second.fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const cached = await provider2.ensureGrammar('proto');
+    expect(cached.fromCache).toBe(true);
+    expect(second.calls).toEqual([]);
+  });
+
+  it('候选不跨目录拼接：canonical 仅 highlights、别名有 injections 时只采 canonical 组', async () => {
+    const storage = await mkTemp('alias-no-mix');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${base}manifest.json`]: {
+        body: manifestBody({ proto: { file: 'proto.wasm' } }),
+        contentType: 'application/json'
+      },
+      [`${base}proto.wasm`]: { body: new Uint8Array([1]) },
+      'https://cdn-a.test/p1/queries/proto/highlights.scm': {
+        body: '(canonical) @x\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/highlights.scm': {
+        body: '(alias) @x\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/injections.scm': {
+        body: '(alias_injections) @x\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/tags.scm': {
+        body: '(alias_tags) @x\n',
+        contentType: 'text/plain'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: { proto: ['protobuf'] },
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureGrammar('proto');
+    const root = `${storage}/grammars-cache/v1/queries`;
+    expect(fs.readFileSync(`${root}/proto/highlights.scm`, 'utf8')).toContain('canonical');
+    expect(fs.existsSync(`${root}/proto/.complete`)).toBe(true);
+    expect(fs.existsSync(`${root}/protobuf`)).toBe(false);
+    expect(fs.existsSync(`${root}/proto/injections.scm`)).toBe(false);
+    expect(calls.some((u) => u.includes('/queries/protobuf/'))).toBe(false);
+  });
+
+  it('inherits 父目录同样走别名候选', async () => {
+    const storage = await mkTemp('alias-inherits');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${base}manifest.json`]: {
+        body: manifestBody({ x: { file: 'x.wasm' } }),
+        contentType: 'application/json'
+      },
+      [`${base}x.wasm`]: { body: new Uint8Array([1]) },
+      'https://cdn-a.test/p1/queries/x/highlights.scm': {
+        body: '; inherits: proto\n(x) @x\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/highlights.scm': {
+        body: '(parent) @p\n',
+        contentType: 'text/plain'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: { proto: ['protobuf'] },
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureGrammar('x');
+    const root = `${storage}/grammars-cache/v1/queries`;
+    expect(fs.readFileSync(`${root}/protobuf/highlights.scm`, 'utf8')).toContain('parent');
+    expect(fs.existsSync(`${root}/proto`)).toBe(false);
+    expect(fs.existsSync(`${root}/x/.complete`)).toBe(true);
+    expect(calls).toContain('https://cdn-a.test/p1/queries/proto/highlights.scm');
+    expect(calls).toContain('https://cdn-a.test/p1/queries/protobuf/highlights.scm');
+  });
+
+  it('非法别名目录条目（路径穿越/非法段）被过滤且从不请求，畸形形态安全忽略', async () => {
+    const storage = await mkTemp('alias-invalid');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${base}manifest.json`]: {
+        body: manifestBody({ proto: { file: 'proto.wasm' } }),
+        contentType: 'application/json'
+      },
+      [`${base}proto.wasm`]: { body: new Uint8Array([1]) }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: {
+        PROTO: ['../evil', 'proto/protobuf', '..', '.', 'bad dir', '', 'protobuf', 'PROTOBUF', 42, null],
+        other: 'not-an-array'
+      } as unknown as Record<string, string[]>,
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureGrammar('proto');
+    // key 小写化 + 大小写去重：canonical 与 protobuf 各试一轮，PROTOBUF 不重复请求
+    expect(calls.filter((u) => u.includes('/queries/proto/'))).toHaveLength(4);
+    expect(calls.filter((u) => u.includes('/queries/protobuf/'))).toHaveLength(4);
+    for (const url of calls) {
+      expect(url).not.toContain('evil');
+      expect(url).not.toContain('proto/protobuf');
+      expect(url).not.toContain('bad');
+      expect(url).not.toContain('/queries/PROTOBUF/');
+      expect(url).not.toContain('/queries/./');
+    }
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/proto/.complete`)).toBe(false);
+
+    // 非对象别名表同样安全忽略
+    const storage2 = await mkTemp('alias-malformed');
+    const malformedProvider = createRemoteAssetProvider({
+      globalStorageUri: storage2,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: null as unknown as Record<string, string[]>,
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(malformedProvider.ensureGrammar('proto')).resolves.toMatchObject({ lang: 'proto' });
+  });
 });
 
 describe('remote provider · foreign 资产按需下载', () => {

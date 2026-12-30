@@ -182,6 +182,12 @@ interface ManifestIndex {
   complete: boolean;
 }
 
+interface QueryDirFetchResult {
+  /** 命中目录名；null 表示所有 base/候选目录均无查询文件（files 各值为 undefined） */
+  dirName: string | null;
+  files: Record<string, string | undefined>;
+}
+
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9._+-]+$/;
 const SAFE_WASM_FILE_RE = /^[A-Za-z0-9._+-]+\.wasm$/i;
 const QUERY_FILES = ['highlights.scm', 'injections.scm', 'locals.scm', 'tags.scm'] as const;
@@ -196,6 +202,27 @@ function isSafeSegment(value: string): boolean {
     !value.includes('\0') &&
     SAFE_SEGMENT_RE.test(value)
   );
+}
+
+/**
+ * 规范化 query 目录别名表：key 小写化，值按 isSafeSegment 过滤非法目录名并按小写去重
+ * 保序，空数组丢弃；畸形输入（非对象、非数组值、非字符串项）安全忽略。
+ */
+function normalizeQueryDirAliases(raw: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const lower = key.toLowerCase();
+    if (lower === '' || !Array.isArray(value)) continue;
+    const entries = Object.prototype.hasOwnProperty.call(out, lower) ? out[lower]! : [];
+    for (const item of value) {
+      if (typeof item !== 'string' || !isSafeSegment(item)) continue;
+      if (entries.some((existing) => existing.toLowerCase() === item.toLowerCase())) continue;
+      entries.push(item);
+    }
+    if (entries.length > 0) out[lower] = entries;
+  }
+  return out;
 }
 
 function normalizeUrlBase(base: string): string {
@@ -447,7 +474,7 @@ class RemoteAssetProviderImpl {
     this.cdnBases = (options.cdnBases ?? []).map(normalizeUrlBase).filter((b) => b !== '');
     this.version = sanitizeVersionKey(options.versionKey);
     this.foreignBaseUrls = { ...(options.foreignBaseUrls ?? {}) };
-    this.queryDirAliases = { ...(options.queryDirAliases ?? {}) };
+    this.queryDirAliases = normalizeQueryDirAliases(options.queryDirAliases);
     this.fetchImpl = options.fetchImpl ?? defaultFetchImpl();
     this.fetchTimeoutMs = options.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     this.fs = options.fs ?? defaultRemoteFs();
@@ -747,101 +774,135 @@ class RemoteAssetProviderImpl {
     }
   }
 
+  /** 候选查询目录名：[canonical, ...别名]，过滤非法段并按小写去重保序。 */
+  private candidateQueryDirs(dirName: string): string[] {
+    const key = dirName.toLowerCase();
+    const raw: string[] = [dirName];
+    if (Object.prototype.hasOwnProperty.call(this.queryDirAliases, key)) {
+      raw.push(...this.queryDirAliases[key]!);
+    }
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const candidate of raw) {
+      if (!isSafeSegment(candidate)) continue;
+      const lower = candidate.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      out.push(candidate);
+    }
+    return out;
+  }
+
   /**
-   * 按多 base 搜索查询目录：同一目录按 base 顺序尝试（404/SPA 兜底视为该 base 缺失，
-   * 继续下一 base；网络错/5xx 记录后尝试下一 base，全失败抛 download-failed）。任一 base
-   * 命中文件即用该 base 的整组结果（避免跨 base 拼半份目录）；全 404 返回各文件 undefined
+   * 按多 base 搜索查询目录：每个 base 内按候选目录序（canonical → 别名）尝试；同一
+   * (base, 目录) 命中任一查询文件即采用该整组结果（不跨 base、不跨目录拼接）；404/SPA
+   * 兜底视为该目录缺失，继续下一候选目录/下一 base；网络错/5xx 跳过该 base 剩余候选
+   * 进入下一 base，全无命中且出现过错误抛 download-failed；全 404 返回各文件 undefined
    * （父查询目录缺失容忍，由 core 侧 warn 跳过）。
    */
   private async fetchQueryDirFromBases(
-    dirName: string,
+    dirNames: string[],
     queryBases: string[]
-  ): Promise<Record<string, string | undefined>> {
+  ): Promise<QueryDirFetchResult> {
     let lastError: RemoteAssetError | null = null;
     for (const base of queryBases) {
-      const downloaded: Record<string, string | undefined> = {};
-      let anyFile = false;
-      let baseFailed = false;
-      for (const file of QUERY_FILES) {
-        const url = `${base}${dirName}/${file}`;
-        type QueryFetchOutcome =
-          | { kind: 'missing' }
-          | { kind: 'http'; status: number }
-          | { kind: 'text'; text: string };
-        let outcome: QueryFetchOutcome;
-        try {
-          outcome = await this.withFetchTimeout(async (init): Promise<QueryFetchOutcome> => {
-            const res = await this.fetchImpl(url, init);
-            if (!res.ok) return { kind: 'http', status: res.status ?? 404 };
-            const contentType = res.headers?.get('content-type') ?? '';
-            if (contentType.toLowerCase().includes('text/html')) return { kind: 'missing' };
-            try {
-              return { kind: 'text', text: await res.text() };
-            } catch (err: unknown) {
-              throw new RemoteAssetError('download-failed', `failed to read query ${url}`, err);
+      for (const dirName of dirNames) {
+        const downloaded: Record<string, string | undefined> = {};
+        let anyFile = false;
+        let baseFailed = false;
+        for (const file of QUERY_FILES) {
+          const url = `${base}${dirName}/${file}`;
+          type QueryFetchOutcome =
+            | { kind: 'missing' }
+            | { kind: 'http'; status: number }
+            | { kind: 'text'; text: string };
+          let outcome: QueryFetchOutcome;
+          try {
+            outcome = await this.withFetchTimeout(async (init): Promise<QueryFetchOutcome> => {
+              const res = await this.fetchImpl(url, init);
+              if (!res.ok) return { kind: 'http', status: res.status ?? 404 };
+              const contentType = res.headers?.get('content-type') ?? '';
+              if (contentType.toLowerCase().includes('text/html')) return { kind: 'missing' };
+              try {
+                return { kind: 'text', text: await res.text() };
+              } catch (err: unknown) {
+                throw new RemoteAssetError('download-failed', `failed to read query ${url}`, err);
+              }
+            });
+          } catch (err: unknown) {
+            lastError =
+              err instanceof RemoteAssetError
+                ? err
+                : new RemoteAssetError('download-failed', `network error for ${url}`, err);
+            baseFailed = true;
+            break;
+          }
+          if (outcome.kind === 'http') {
+            if (outcome.status === 404) {
+              downloaded[file] = undefined;
+              continue;
             }
-          });
-        } catch (err: unknown) {
-          lastError =
-            err instanceof RemoteAssetError
-              ? err
-              : new RemoteAssetError('download-failed', `network error for ${url}`, err);
-          baseFailed = true;
-          break;
-        }
-        if (outcome.kind === 'http') {
-          if (outcome.status === 404) {
+            lastError = new RemoteAssetError('download-failed', `HTTP ${outcome.status} for ${url}`);
+            baseFailed = true;
+            break;
+          }
+          if (outcome.kind === 'missing') {
             downloaded[file] = undefined;
             continue;
           }
-          lastError = new RemoteAssetError('download-failed', `HTTP ${outcome.status} for ${url}`);
-          baseFailed = true;
-          break;
+          downloaded[file] = outcome.text;
+          anyFile = true;
         }
-        if (outcome.kind === 'missing') {
-          downloaded[file] = undefined;
-          continue;
-        }
-        downloaded[file] = outcome.text;
-        anyFile = true;
+        if (baseFailed) break;
+        if (anyFile) return { dirName, files: downloaded };
       }
-      if (!baseFailed && anyFile) return downloaded;
     }
     if (lastError) throw lastError;
     return {
-      'highlights.scm': undefined,
-      'injections.scm': undefined,
-      'locals.scm': undefined,
-      'tags.scm': undefined
+      dirName: null,
+      files: {
+        'highlights.scm': undefined,
+        'injections.scm': undefined,
+        'locals.scm': undefined,
+        'tags.scm': undefined
+      }
     };
   }
 
-  /** 下载语言查询与 inherits 父闭包；返回根语言目录实际下到的文件数（0 = 无查询）。 */
+  /** 下载语言查询与 inherits 父闭包（每个目录名均套别名候选）；返回根语言实际下到的文件数（0 = 无查询）。 */
   private async downloadQueries(lang: string, queryBases: string[]): Promise<number> {
     const visited = new Set<string>();
     const queue: string[] = [lang];
     let rootQueryFiles = 0;
+    let isFirstItem = true;
     while (queue.length > 0) {
       const dirName = queue.shift()!;
+      const isRootItem = isFirstItem;
+      isFirstItem = false;
       if (visited.has(dirName) || !isSafeSegment(dirName)) continue;
       visited.add(dirName);
-      const downloaded = await this.fetchQueryDirFromBases(dirName, queryBases);
-      for (const file of QUERY_FILES) {
-        const text = downloaded[file];
-        if (text === undefined) continue;
-        if (dirName === lang) rootQueryFiles += 1;
-        const localPath = joinFsPath(this.grammarCacheRoot, 'queries', dirName, file);
-        try {
-          await writeAtomic(this.fs, localPath, encodeUtf8(text));
-        } catch (err: unknown) {
-          throw new RemoteAssetError('download-failed', `failed to write query ${localPath}`, err);
+      const fetched = await this.fetchQueryDirFromBases(
+        this.candidateQueryDirs(dirName),
+        queryBases
+      );
+      if (fetched.dirName !== null) {
+        for (const file of QUERY_FILES) {
+          const text = fetched.files[file];
+          if (text === undefined) continue;
+          if (isRootItem) rootQueryFiles += 1;
+          const localPath = joinFsPath(this.grammarCacheRoot, 'queries', fetched.dirName, file);
+          try {
+            await writeAtomic(this.fs, localPath, encodeUtf8(text));
+          } catch (err: unknown) {
+            throw new RemoteAssetError('download-failed', `failed to write query ${localPath}`, err);
+          }
         }
       }
       // inherits 闭包取全部查询文件声明并集（highlights/injections/locals/tags）：
       // 任一文件声明的父目录都要随语言缓存，否则运行期该类别查询沿父链 404
       const parents = new Set<string>();
       for (const file of QUERY_FILES) {
-        for (const parent of parseQueryInherits(downloaded[file])) parents.add(parent);
+        for (const parent of parseQueryInherits(fetched.files[file])) parents.add(parent);
       }
       for (const parent of parents) {
         if (!visited.has(parent)) queue.push(parent);
