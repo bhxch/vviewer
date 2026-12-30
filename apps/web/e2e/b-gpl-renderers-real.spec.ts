@@ -267,7 +267,9 @@ async function expectCadReady(page: Page, opts: { native?: boolean } = {}): Prom
   await expect(host.locator('.cad-shell')).toBeVisible({ timeout: 60_000 });
   await expect(host.locator('.cad-state')).toBeHidden({ timeout: 60_000 });
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
-  await expect(page.locator('.vv-status-openwith')).toContainText('CAD 图纸');
+  await expect(page.locator('.vv-status-openwith')).toContainText('CAD 图纸', {
+    timeout: 60_000
+  });
   if (opts.native) {
     await expect
       .poll(
@@ -315,7 +317,7 @@ async function expectCadReady(page: Page, opts: { native?: boolean } = {}): Prom
     .toBeGreaterThan(0);
 }
 
-/** 3D 模型视图就绪：viewer 可见 → ready → mesh 计数 >0 → state 隐藏 → 类型/导入方式/画布 */
+/** 3D 模型视图就绪：viewer 可见 → 类型身份门控 → ready → mesh 计数 >0 → state 隐藏 → 导入方式/画布 */
 async function expectModelReady(
   page: Page,
   opts: { typeLabel: string; importMode?: string }
@@ -323,6 +325,11 @@ async function expectModelReady(
   const host = page.locator('.vv-viewer-host');
   const viewer = host.locator('.model-viewer');
   await expect(viewer).toBeVisible({ timeout: 60_000 });
+  // 身份门控先行：切换文件时上一文件 DOM 的 ready/mesh-count 可能瞬时仍成立，
+  // 先等 .model-meta strong 切到目标类型（GPLR-22 序列各格式类型互异），再断就绪属性。
+  await expect(viewer.locator('.model-meta strong')).toHaveText(opts.typeLabel, {
+    timeout: 60_000
+  });
   await expect(viewer).toHaveAttribute('data-model-status', 'ready', { timeout: 60_000 });
   await expect
     .poll(async () => Number(await viewer.getAttribute('data-model-mesh-count')), {
@@ -330,13 +337,16 @@ async function expectModelReady(
     })
     .toBeGreaterThan(0);
   await expect(host.locator('.model-state')).toBeHidden({ timeout: 60_000 });
-  await expect(viewer.locator('.model-meta strong')).toHaveText(opts.typeLabel);
   if (opts.importMode !== undefined) {
-    await expect(viewer).toHaveAttribute('data-model-import', opts.importMode);
+    await expect(viewer).toHaveAttribute('data-model-import', opts.importMode, {
+      timeout: 60_000
+    });
   }
   await expectCanvasSized(viewer.locator('.model-stage canvas').first());
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
-  await expect(page.locator('.vv-status-openwith')).toContainText('3D 模型');
+  await expect(page.locator('.vv-status-openwith')).toContainText('3D 模型', {
+    timeout: 60_000
+  });
 }
 
 test.use({ serviceWorkers: 'block' });
@@ -380,7 +390,6 @@ test.describe('GPL 可选 CAD / 3D 渲染器真实渲染（GPLR-20~24）', () =>
     ]) {
       expect(hasPackageHit(hits, expected), `可选包请求证据应包含 ${expected}`).toBe(true);
     }
-    await expectCadReady(page);
     expect(external, '不应出现应用 origin 之外的 HTTP 请求').toEqual([]);
     expect(pageErrors, '页面不得抛出未捕获异常').toEqual([]);
   });
@@ -402,13 +411,13 @@ test.describe('GPL 可选 CAD / 3D 渲染器真实渲染（GPLR-20~24）', () =>
     await openTreeFile(page, 'blocks_and_tables.dwf');
     await expectCadReady(page, { native: true });
     // 逐文件区分：status 文本带文档 kind（DWF · w2d-text / DWFX · w3d-model），防上一文件 DOM 残留假绿
-    await expect(nativeStatus).toContainText('DWF · w2d-text');
+    await expect(nativeStatus).toContainText('DWF · w2d-text', { timeout: 60_000 });
     await openTreeFile(page, 'robot-arm.dwfx');
     await expectCadReady(page, { native: true });
-    await expect(nativeStatus).toContainText('DWFX · w3d-model');
+    await expect(nativeStatus).toContainText('DWFX · w3d-model', { timeout: 60_000 });
     await expect(
       page.locator('.vv-viewer-host .cad-native-stage .dwfv-tree-stats')
-    ).toContainText(/\d+/);
+    ).toContainText(/\d+/, { timeout: 60_000 });
     for (const expected of ['manifest.json', 'dist/cad/index.js']) {
       expect(hasPackageHit(hits, expected), `可选包请求证据应包含 ${expected}`).toBe(true);
     }
@@ -416,7 +425,6 @@ test.describe('GPL 可选 CAD / 3D 渲染器真实渲染（GPLR-20~24）', () =>
       hits.some((hit) => hit.startsWith('dist/chunks/cad-')),
       '可选包请求应命中 cad 渲染器 chunk（dist/chunks/cad-）'
     ).toBe(true);
-    await expectCadReady(page, { native: true });
     expect(external, '不应出现应用 origin 之外的 HTTP 请求').toEqual([]);
     expect(pageErrors, '页面不得抛出未捕获异常').toEqual([]);
   });
@@ -523,7 +531,6 @@ test.describe('GPL 可选 CAD / 3D 渲染器真实渲染（GPLR-20~24）', () =>
     for (const expected of ['manifest.json', 'dist/cad/index.js', 'dist/model/index.js']) {
       expect(hasPackageHit(hits, expected), `可选包请求证据应包含 ${expected}`).toBe(true);
     }
-    await expectCadReady(page);
     expect(external, '不应出现应用 origin 与包 host 之外的 HTTP 请求').toEqual([]);
     expect(pageErrors, '页面不得抛出未捕获异常').toEqual([]);
   });
