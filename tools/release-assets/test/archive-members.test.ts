@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { inspectTarZst, inspectZip } from '../archive-members.mjs';
 import {
   makeTarBytes,
+  makeZip64Bytes,
   makeZipBytes,
   writeTarZst,
   writeZip,
@@ -88,6 +89,60 @@ describe('inspectTarZst', () => {
     expect(result.contents['keep/exact.txt']).toBe(exact);
     expect(Object.keys(result.contents).sort()).toEqual(['keep/a.txt', 'keep/exact.txt']);
   });
+
+  it('old GNU 头（magic 非 ustar\\0）不把 345 处 atime/ctime 误当 prefix', async () => {
+    const file = path.join(tmpRoot, 'oldgnu.tar.zst');
+    writeTarZst(file, [{ path: 'oldgnu/file.txt', content: 'OG' }], { oldGnu: true });
+    const result = await inspectTarZst(file, { readMembers: ['oldgnu/file.txt'] });
+    expect(result.members).toEqual(['oldgnu/file.txt']);
+    expect(result.contents['oldgnu/file.txt']).toBe('OG');
+  });
+
+  it("typeflag '7'（contiguous）按常规文件收录", async () => {
+    const file = path.join(tmpRoot, 'contiguous.tar.zst');
+    writeTarZst(file, [{ path: 'contig.txt', content: 'C7' }], { contiguous: true });
+    const result = await inspectTarZst(file, { readMembers: ['contig.txt'] });
+    expect(result.members).toEqual(['contig.txt']);
+    expect(result.contents['contig.txt']).toBe('C7');
+  });
+
+  it('原型键成员名（__proto__ / constructor）经普通 / PAX / GNU 头均可读且不污染原型', async () => {
+    const plainFile = path.join(tmpRoot, 'proto-plain.tar.zst');
+    writeTarZst(plainFile, [
+      { path: '__proto__', content: 'plain-proto' },
+      { path: 'constructor', content: 'plain-ctor' }
+    ]);
+    const plainResult = await inspectTarZst(plainFile, {
+      readMembers: ['__proto__', 'constructor']
+    });
+    expect(plainResult.members).toEqual(['__proto__', 'constructor']);
+    expect(Object.getPrototypeOf(plainResult.contents)).toBeNull();
+    expect(Object.prototype.hasOwnProperty.call(plainResult.contents, '__proto__')).toBe(true);
+    expect(plainResult.contents['__proto__']).toBe('plain-proto');
+    expect(plainResult.contents['constructor']).toBe('plain-ctor');
+
+    const paxFile = path.join(tmpRoot, 'proto-pax.tar.zst');
+    writeTarZst(
+      paxFile,
+      [
+        { path: '__proto__', content: 'pax-proto' },
+        { path: 'constructor', content: 'pax-ctor' }
+      ],
+      { pax: true }
+    );
+    const paxResult = await inspectTarZst(paxFile, {
+      readMembers: ['__proto__', 'constructor']
+    });
+    expect(paxResult.members).toEqual(['__proto__', 'constructor']);
+    expect(paxResult.contents['__proto__']).toBe('pax-proto');
+    expect(paxResult.contents['constructor']).toBe('pax-ctor');
+
+    const gnuFile = path.join(tmpRoot, 'proto-gnu.tar.zst');
+    writeTarZst(gnuFile, [{ path: '__proto__', content: 'gnu-proto' }], { gnuLongName: true });
+    const gnuResult = await inspectTarZst(gnuFile, { readMembers: ['__proto__'] });
+    expect(gnuResult.members).toEqual(['__proto__']);
+    expect(gnuResult.contents['__proto__']).toBe('gnu-proto');
+  });
 });
 
 describe('inspectZip', () => {
@@ -123,6 +178,32 @@ describe('inspectZip', () => {
     const latinFile = path.join(tmpRoot, 'latin1.zip');
     writeZip(latinFile, [{ path: 'café.txt', content: 'L' }], { utf8: false });
     expect((await inspectZip(latinFile)).members).toEqual(['café.txt']);
+  });
+
+  it('zip 符号链接（unix mode 0xA000）排除，与 tar 不收录 typeflag 2 一致', async () => {
+    const file = path.join(tmpRoot, 'symlink.zip');
+    writeZip(file, [
+      { path: 'real.txt', content: 'REAL' },
+      { path: 'link.txt', content: 'real.txt', symlink: true }
+    ]);
+    const result = await inspectZip(file, { readMembers: ['link.txt', 'real.txt'] });
+    expect(result.members).toEqual(['real.txt']);
+    expect(Object.prototype.hasOwnProperty.call(result.contents, 'link.txt')).toBe(false);
+    expect(result.contents['real.txt']).toBe('REAL');
+  });
+
+  it('zip 原型键成员名（__proto__ / constructor）可读且不污染原型', async () => {
+    const file = path.join(tmpRoot, 'proto.zip');
+    writeZip(file, [
+      { path: '__proto__', content: 'zip-proto' },
+      { path: 'constructor', content: 'zip-ctor' }
+    ]);
+    const result = await inspectZip(file, { readMembers: ['__proto__', 'constructor'] });
+    expect(result.members).toEqual(['__proto__', 'constructor']);
+    expect(Object.getPrototypeOf(result.contents)).toBeNull();
+    expect(Object.prototype.hasOwnProperty.call(result.contents, '__proto__')).toBe(true);
+    expect(result.contents['__proto__']).toBe('zip-proto');
+    expect(result.contents['constructor']).toBe('zip-ctor');
   });
 
   it('损坏/截断归档抛明确错误（含文件名）', async () => {
@@ -186,5 +267,71 @@ describe('inspectZip', () => {
     fs.writeFileSync(brokenFile, bytes);
     await expect(inspectZip(brokenFile)).rejects.toThrow(/zip64/i);
     await expect(inspectZip(brokenFile)).rejects.toThrow(brokenFile);
+
+    // zip64 extra 缺失 / 截断 / 条目数不一致 / 多磁盘 → 全部 fail-closed
+    const findSig = (buf: Buffer, sig: number): number => {
+      const needle = Buffer.alloc(4);
+      needle.writeUInt32LE(sig, 0);
+      const idx = buf.indexOf(needle);
+      if (idx === -1) throw new Error(`fixture 未找到签名 0x${sig.toString(16)}`);
+      return idx;
+    };
+    const zip64Files = [
+      { path: 'zip64/a.txt', content: 'A' },
+      { path: 'zip64/b.txt', content: 'B' }
+    ];
+
+    const missingExtraBytes = Buffer.from(makeZip64Bytes(zip64Files));
+    const cdPos = findSig(missingExtraBytes, 0x02014b50);
+    const extraPos = cdPos + 46 + missingExtraBytes.readUInt16LE(cdPos + 28);
+    expect(missingExtraBytes.readUInt16LE(extraPos)).toBe(0x0001);
+    missingExtraBytes.writeUInt16LE(0x0002, extraPos);
+    const missingExtraFile = path.join(tmpRoot, 'zip64-missing-extra.zip');
+    fs.writeFileSync(missingExtraFile, missingExtraBytes);
+    await expect(inspectZip(missingExtraFile)).rejects.toThrow(/zip64 extra/);
+    await expect(inspectZip(missingExtraFile)).rejects.toThrow(/缺失/);
+    await expect(inspectZip(missingExtraFile)).rejects.toThrow(missingExtraFile);
+
+    const truncatedExtraBytes = Buffer.from(makeZip64Bytes(zip64Files));
+    const cdPos2 = findSig(truncatedExtraBytes, 0x02014b50);
+    const extraPos2 = cdPos2 + 46 + truncatedExtraBytes.readUInt16LE(cdPos2 + 28);
+    truncatedExtraBytes.writeUInt16LE(8, extraPos2 + 2);
+    const truncatedExtraFile = path.join(tmpRoot, 'zip64-truncated-extra.zip');
+    fs.writeFileSync(truncatedExtraFile, truncatedExtraBytes);
+    await expect(inspectZip(truncatedExtraFile)).rejects.toThrow(/zip64 extra/);
+    await expect(inspectZip(truncatedExtraFile)).rejects.toThrow(/截断/);
+
+    const zip64EntriesBytes = Buffer.from(makeZip64Bytes(zip64Files));
+    const z64RecPos = findSig(zip64EntriesBytes, 0x06064b50);
+    zip64EntriesBytes.writeBigUInt64LE(3n, z64RecPos + 24);
+    const zip64EntriesFile = path.join(tmpRoot, 'zip64-entries-mismatch.zip');
+    fs.writeFileSync(zip64EntriesFile, zip64EntriesBytes);
+    await expect(inspectZip(zip64EntriesFile)).rejects.toThrow(/条目数/);
+    await expect(inspectZip(zip64EntriesFile)).rejects.toThrow(zip64EntriesFile);
+
+    const zip64DiskBytes = Buffer.from(makeZip64Bytes(zip64Files));
+    const z64RecPos2 = findSig(zip64DiskBytes, 0x06064b50);
+    zip64DiskBytes.writeUInt32LE(1, z64RecPos2 + 16);
+    const zip64DiskFile = path.join(tmpRoot, 'zip64-multi-disk.zip');
+    fs.writeFileSync(zip64DiskFile, zip64DiskBytes);
+    await expect(inspectZip(zip64DiskFile)).rejects.toThrow(/多磁盘/);
+    await expect(inspectZip(zip64DiskFile)).rejects.toThrow(zip64DiskFile);
+
+    // 非 zip64：entriesOnDisk != totalEntries（多磁盘/损坏）与 diskNumber != 0 均 fail-closed
+    const nonZipBytes = Buffer.from(makeZipBytes([{ path: 'a.txt', content: 'A' }]));
+    const nonZipEocd = nonZipBytes.length - 22;
+    const entriesMismatchBytes = Buffer.from(nonZipBytes);
+    entriesMismatchBytes.writeUInt16LE(2, nonZipEocd + 8);
+    const entriesMismatchFile = path.join(tmpRoot, 'zip-entries-mismatch.zip');
+    fs.writeFileSync(entriesMismatchFile, entriesMismatchBytes);
+    await expect(inspectZip(entriesMismatchFile)).rejects.toThrow(/条目数/);
+    await expect(inspectZip(entriesMismatchFile)).rejects.toThrow(entriesMismatchFile);
+
+    const multiDiskBytes = Buffer.from(nonZipBytes);
+    multiDiskBytes.writeUInt16LE(1, nonZipEocd + 4);
+    const multiDiskFile = path.join(tmpRoot, 'zip-multi-disk.zip');
+    fs.writeFileSync(multiDiskFile, multiDiskBytes);
+    await expect(inspectZip(multiDiskFile)).rejects.toThrow(/多磁盘/);
+    await expect(inspectZip(multiDiskFile)).rejects.toThrow(multiDiskFile);
   });
 });

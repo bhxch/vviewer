@@ -2,15 +2,16 @@
 //
 // 供 check-release-gates 的归档内容断言复用：
 //   - inspectTarZst(filePath, { readMembers? })：fs.createReadStream → createZstdDecompress
-//     流式增量解析 tar（512 字节头；ustar name/prefix、PAX x/g 的 path=/size=、
-//     GNU L longname；octal 与 base-256 size；校验头 checksum；两个全零块结束）。
-//     仅常规文件（typeflag 0 / \0）进入 members；目录项与 PAX/GNU/K 元数据项不入。
-//     仅捕获 readMembers 命中成员的字节（≤4MiB），跳过其余数据不缓冲。
+//     流式增量解析 tar（512 字节头；magic 为 ustar\0 时才读 ustar prefix、PAX x/g 的
+//     path=/size=、GNU L longname；octal 与 base-256 size；校验头 checksum；两个全零块
+//     结束）。仅常规文件（typeflag 0 / \0 / 7）进入 members；目录项与 PAX/GNU/K 元数据
+//     项不入。仅捕获 readMembers 命中成员的字节（≤4MiB），跳过其余数据不缓冲。
 //   - inspectZip(filePath, { readMembers? })：尾部扫描 EOCD（0x06054b50）→ 中央目录
 //     （0x02014b50）逐条取名字（UTF-8 flag bit 11 优先，否则 latin1）与本地头偏移；
 //     支持 zip64 EOCD 定位器/记录与 zip64 extra（0x0001）64 位字段；不支持的 zip64
 //     形态明确抛错（含 zip64 字样），不静默返回空列表。readMembers 命中时读本地头
 //     + 原始数据，method 0 原样 / method 8 inflateRawSync（≤4MiB，校验长度与 CRC32）。
+//     目录项与符号链接（unix mode 0xA000）不入 members（与 tar 排除 typeflag 2 一致）。
 //
 // 成员名规范：去前导 ./（可重复）、去尾部 /；仅常规文件进 members。
 // 错误一律 `[archive] <filePath>: <reason>`。
@@ -118,7 +119,7 @@ function parseTarNumber(buf, offset, length, label) {
 }
 
 function parsePaxRecords(buf) {
-  const records = {};
+  const records = Object.create(null);
   let offset = 0;
   while (offset < buf.length) {
     if (buf.readUInt8(offset) === 0) break; // 尾部 NUL 填充
@@ -156,7 +157,7 @@ class TarParser {
   constructor(readMembers) {
     this.readMembers = readMembers;
     this.members = [];
-    this.contents = {};
+    this.contents = Object.create(null);
     this.state = 'header'; // 'header' | 'data' | 'pad' | 'done'
     this.headerBuf = Buffer.alloc(TAR_BLOCK);
     this.headerFill = 0;
@@ -169,8 +170,8 @@ class TarParser {
     this.captureChunks = [];
     this.metaChunks = [];
     this.metaType = null;
-    this.nextPax = {};
-    this.globalPax = {};
+    this.nextPax = Object.create(null);
+    this.globalPax = Object.create(null);
     this.gnuName = null;
   }
 
@@ -296,16 +297,19 @@ class TarParser {
       return;
     }
     const name = readCString(block, 0, 100);
-    const prefix = readCString(block, 345, 155);
+    // 仅 POSIX ustar（magic "ustar\0"）在 345 处有 prefix；old GNU 该区为 atime/ctime
+    const magic = block.subarray(257, 263).toString('latin1');
+    const prefix = magic === 'ustar\0' ? readCString(block, 345, 155) : '';
     const ustarName = prefix.length > 0 ? `${prefix}/${name}` : name;
     const paxPath = this.nextPax.path ?? this.globalPax.path;
     const paxSize = this.nextPax.size ?? this.globalPax.size;
     const entryName = paxPath ?? this.gnuName ?? ustarName;
     const entrySize = paxSize ?? headerSize;
-    this.nextPax = {};
+    this.nextPax = Object.create(null);
     this.gnuName = null;
 
-    const isRegular = (typeflag === '0' || typeflag === '\0') && !entryName.endsWith('/');
+    const isRegular =
+      (typeflag === '0' || typeflag === '\0' || typeflag === '7') && !entryName.endsWith('/');
     if (isRegular) {
       const normalized = normalizeMemberName(entryName);
       if (normalized.length > 0) {
@@ -527,11 +531,17 @@ export async function inspectZip(filePath, options = {}) {
       const zDiskNo = rec.readUInt32LE(16);
       const zCdDisk = rec.readUInt32LE(20);
       if (zDiskNo !== 0 || zCdDisk !== 0) throw new Error('不支持多磁盘 zip64 归档');
+      const zEntriesOnDisk = readU64Field(rec, 24, '本磁盘条目数');
       totalEntries = readU64Field(rec, 32, '总条目数');
+      if (zEntriesOnDisk !== totalEntries) {
+        throw new Error('zip64 EOCD 本磁盘条目数与总条目数不一致（不支持多磁盘 zip64 归档）');
+      }
       cdSize = readU64Field(rec, 40, '中央目录大小');
       cdOffset = readU64Field(rec, 48, '中央目录偏移');
     } else if (diskNo !== 0 || cdDisk !== 0) {
       throw new Error('不支持多磁盘 zip 归档');
+    } else if (entriesOnDisk !== totalEntries) {
+      throw new Error('zip EOCD 本磁盘条目数与总条目数不一致（不支持多磁盘 zip 归档）');
     }
 
     if (cdOffset + cdSize > fileSize) {
@@ -600,7 +610,7 @@ export async function inspectZip(filePath, options = {}) {
       const rawName = nameBytes.toString(useUtf8 ? 'utf8' : 'latin1');
       const unixMode = (externalAttrs >>> 16) & 0xf000;
       const isDir = rawName.endsWith('/') || unixMode === 0x4000;
-      if (isDir) continue;
+      if (isDir || unixMode === 0xa000) continue; // 目录 / 符号链接不入成员
       const normalized = normalizeMemberName(rawName);
       if (normalized.length === 0) continue;
       members.push(normalized);
@@ -617,7 +627,7 @@ export async function inspectZip(filePath, options = {}) {
       }
     }
 
-    const contents = {};
+    const contents = Object.create(null);
     for (const entry of requested) {
       const value = await readZipMember(fh, entry, fileSize);
       if (value !== undefined) contents[entry.name] = value;

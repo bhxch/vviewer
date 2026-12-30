@@ -9,6 +9,8 @@ export interface ArchiveFile {
   content: string | Uint8Array;
   /** 仅 zip：该成员用 deflate（method 8）写入（缺省跟随 opts.deflate ?? false） */
   deflate?: boolean;
+  /** 仅 zip：写为符号链接条目（external attrs 高 16 位 mode 0o120777） */
+  symlink?: boolean;
 }
 
 export interface TarFixtureOptions {
@@ -24,6 +26,10 @@ export interface TarFixtureOptions {
   dirs?: string[];
   /** 常规文件 size 字段用 base-256 编码替代 octal */
   base256Size?: boolean;
+  /** 写 old GNU 头（magic "ustar "，345/357 处写 atime/ctime 垃圾字节） */
+  oldGnu?: boolean;
+  /** 常规文件 typeflag 用 '7'（contiguous） */
+  contiguous?: boolean;
   /** makeTarBytes 直接返回 zstd 压缩结果（缺省返回裸 tar） */
   compress?: boolean;
 }
@@ -85,6 +91,7 @@ interface TarHeaderInput {
   size: number;
   typeflag?: string;
   base256?: boolean;
+  oldGnu?: boolean;
 }
 
 function makeTarHeader(input: TarHeaderInput): Buffer {
@@ -102,15 +109,24 @@ function makeTarHeader(input: TarHeaderInput): Buffer {
   writeTarOctal(header, 136, 12, 0);
   header.fill(0x20, 148, 156);
   header.write(input.typeflag ?? '0', 156, 1, 'ascii');
-  header.write('ustar\0', 257, 6, 'ascii');
-  header.write('00', 263, 2, 'ascii');
-  const prefix = input.prefix ?? '';
-  if (prefix.length > 0) {
-    const prefixBytes = Buffer.from(prefix, 'utf8');
-    if (prefixBytes.length > 155) {
-      throw new Error(`archive-fixtures: tar prefix 超 155 字节（${prefix}）`);
+  if (input.oldGnu) {
+    // old GNU 头：magic "ustar " + version " \0"，345/357 处为 atime/ctime 而非 ustar prefix
+    header.write('ustar ', 257, 6, 'ascii');
+    header.writeUInt8(0x20, 263);
+    header.writeUInt8(0, 264);
+    header.write('ATIMEGARBAGE', 345, 12, 'ascii');
+    header.write('CTIMEGARBAGE', 357, 12, 'ascii');
+  } else {
+    header.write('ustar\0', 257, 6, 'ascii');
+    header.write('00', 263, 2, 'ascii');
+    const prefix = input.prefix ?? '';
+    if (prefix.length > 0) {
+      const prefixBytes = Buffer.from(prefix, 'utf8');
+      if (prefixBytes.length > 155) {
+        throw new Error(`archive-fixtures: tar prefix 超 155 字节（${prefix}）`);
+      }
+      prefixBytes.copy(header, 345);
     }
-    prefixBytes.copy(header, 345);
   }
   let sum = 0;
   for (let i = 0; i < TAR_BLOCK; i += 1) sum += header.readUInt8(i);
@@ -133,10 +149,12 @@ function paxRecord(key: string, value: string): Buffer {
  */
 export function makeTarBytes(files: ArchiveFile[], opts: TarFixtureOptions = {}): Uint8Array {
   const parts: Buffer[] = [];
+  const oldGnu = opts.oldGnu ?? false;
+  const regularTypeflag = opts.contiguous ? '7' : '0';
   if (opts.paxGlobal) {
     const globalData = paxRecord('comment', 'fixture-global');
     parts.push(
-      makeTarHeader({ name: 'pax_global_header', size: globalData.length, typeflag: 'g' }),
+      makeTarHeader({ name: 'pax_global_header', size: globalData.length, typeflag: 'g', oldGnu }),
       padTarBlock(globalData)
     );
   }
@@ -144,7 +162,7 @@ export function makeTarBytes(files: ArchiveFile[], opts: TarFixtureOptions = {})
   for (const file of files) {
     if (file.path.endsWith('/')) {
       const { name, prefix } = splitUstarPath(file.path);
-      parts.push(makeTarHeader({ name, prefix, size: 0, typeflag: '5' }));
+      parts.push(makeTarHeader({ name, prefix, size: 0, typeflag: '5', oldGnu }));
       continue;
     }
     const data = toBytes(file.content);
@@ -153,37 +171,46 @@ export function makeTarBytes(files: ArchiveFile[], opts: TarFixtureOptions = {})
       if (opts.paxSize) records.push(paxRecord('size', String(data.length)));
       const paxData = Buffer.concat(records);
       parts.push(
-        makeTarHeader({ name: `PaxHeaders/${index}`, size: paxData.length, typeflag: 'x' }),
+        makeTarHeader({ name: `PaxHeaders/${index}`, size: paxData.length, typeflag: 'x', oldGnu }),
         padTarBlock(paxData)
       );
       parts.push(
         makeTarHeader({
           name: `pax-fallback-${index}`,
           size: opts.paxSize ? 0 : data.length,
-          typeflag: '0',
-          base256: opts.base256Size
+          typeflag: regularTypeflag,
+          base256: opts.base256Size,
+          oldGnu
         }),
         padTarBlock(data)
       );
     } else if (opts.gnuLongName) {
       const longData = Buffer.concat([Buffer.from(file.path, 'utf8'), Buffer.from([0])]);
       parts.push(
-        makeTarHeader({ name: '././@LongLink', size: longData.length, typeflag: 'L' }),
+        makeTarHeader({ name: '././@LongLink', size: longData.length, typeflag: 'L', oldGnu }),
         padTarBlock(longData)
       );
       parts.push(
         makeTarHeader({
           name: `gnu-fallback-${index}`,
           size: data.length,
-          typeflag: '0',
-          base256: opts.base256Size
+          typeflag: regularTypeflag,
+          base256: opts.base256Size,
+          oldGnu
         }),
         padTarBlock(data)
       );
     } else {
       const { name, prefix } = splitUstarPath(file.path);
       parts.push(
-        makeTarHeader({ name, prefix, size: data.length, typeflag: '0', base256: opts.base256Size }),
+        makeTarHeader({
+          name,
+          prefix,
+          size: data.length,
+          typeflag: regularTypeflag,
+          base256: opts.base256Size,
+          oldGnu
+        }),
         padTarBlock(data)
       );
     }
@@ -192,7 +219,7 @@ export function makeTarBytes(files: ArchiveFile[], opts: TarFixtureOptions = {})
   for (const dir of opts.dirs ?? []) {
     const dirPath = dir.endsWith('/') ? dir : `${dir}/`;
     const { name, prefix } = splitUstarPath(dirPath);
-    parts.push(makeTarHeader({ name, prefix, size: 0, typeflag: '5' }));
+    parts.push(makeTarHeader({ name, prefix, size: 0, typeflag: '5', oldGnu }));
   }
   parts.push(Buffer.alloc(TAR_BLOCK * 2, 0));
   const tar = Buffer.concat(parts);
@@ -295,7 +322,11 @@ function buildZipEntries(
     centralHeader.writeUInt16LE(0, 32);
     centralHeader.writeUInt16LE(0, 34);
     centralHeader.writeUInt16LE(0, 36);
-    const externalAttrs = isDir ? (0o040755 << 16) >>> 0 : (0o100644 << 16) >>> 0;
+    const externalAttrs = isDir
+      ? (0o040755 << 16) >>> 0
+      : file.symlink
+        ? (0o120777 << 16) >>> 0
+        : (0o100644 << 16) >>> 0;
     centralHeader.writeUInt32LE(externalAttrs, 38);
     centralHeader.writeUInt32LE(cLocalOffset, 42);
     built.push({ nameBytes, localHeader, centralHeader, centralExtra, data: compressed });
