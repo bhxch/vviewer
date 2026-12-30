@@ -21,6 +21,12 @@ import { applySettings, closeSettings, openCdnGroup, setGplRenderersBase } from 
  * - GPLR-05 manifest 缺 model 键 → 整包拒绝错误卡（清单不合法），任一 entry 均不加载
  *   （无部分启用）；
  * - GPLR-06 未配置时页面与文件打开零 gpl-fixture.test 请求。
+ * - GPLR-07 manifest coreVersion 不匹配 → 错误卡（与当前版本不兼容）且零 entry 请求，
+ *   其它文件不受影响，恢复合法 manifest 后重试渲染；
+ * - GPLR-08 manifest 非 JSON 响应（html / bad-json）→ 错误卡（无法加载清单）且零 entry
+ *   请求，坏响应重试仍失败、恢复合法后重试成功；
+ * - GPLR-09 manifest 校验失败矩阵（bad-schema / ext-drift / entry-escape）→ 逐轮重试
+ *   均报「清单不合法」且零 entry 请求，恢复合法后重试成功。
  *
  * 构建期前提：build:e2e 产物（VV_FILE_VIEWER_CORE_VERSION 取自 apps/web/package.json）。
  */
@@ -65,7 +71,16 @@ const FIXTURE_FILES: TextFileSpec[] = [
   { name: 'sample.ts', content: TS_TEXT, type: 'text/plain' }
 ];
 
-type ManifestMode = 'ok' | '404' | 'missing-model';
+type ManifestMode =
+  | 'ok'
+  | '404'
+  | 'missing-model'
+  | 'core-mismatch'
+  | 'html'
+  | 'bad-json'
+  | 'bad-schema'
+  | 'ext-drift'
+  | 'entry-escape';
 
 interface FixtureState {
   mode: ManifestMode;
@@ -80,7 +95,7 @@ function entryRequests(state: FixtureState): string[] {
   return state.requests.filter((url) => url.startsWith('/dist/'));
 }
 
-/** 合法成对 manifest（mode='missing-model' 时删除 model 键：失败闭合契约反例） */
+/** 合法成对 manifest；各失败 mode 依序注入单点偏差（缺失 model / coreVersion 不符 / schema 非 1 / 扩展名漂移 / entry 路径越界） */
 function buildManifest(mode: ManifestMode): Record<string, unknown> {
   const renderers: Record<string, unknown> = {
     cad: {
@@ -97,12 +112,22 @@ function buildManifest(mode: ManifestMode): Record<string, unknown> {
     }
   };
   if (mode === 'missing-model') delete renderers.model;
-  return {
+  const manifest: Record<string, unknown> = {
     schemaVersion: 1,
     coreVersion: CORE_VERSION,
     assetsBase: 'assets/viewer/',
     renderers
   };
+  if (mode === 'core-mismatch') manifest.coreVersion = '9.9.9';
+  if (mode === 'bad-schema') manifest.schemaVersion = 2;
+  if (mode === 'ext-drift') {
+    const model = renderers.model as { extensions: string[] };
+    model.extensions = model.extensions.slice(0, -1);
+  }
+  if (mode === 'entry-escape') {
+    (renderers.cad as { entry: string }).entry = '../evil.js';
+  }
+  return manifest;
 }
 
 /** 夹具入口 ESM：导出 schemaVersion=1 / rendererId / 插件（definitions+handlers 最小契约） */
@@ -144,6 +169,20 @@ async function installGplFixture(page: Page, state: FixtureState): Promise<void>
           body: '{}'
         });
       }
+      if (state.mode === 'html') {
+        return route.fulfill({
+          status: 200,
+          headers: { ...cors, 'content-type': 'text/html; charset=utf-8' },
+          body: '<!doctype html><html><body>spa fallback</body></html>'
+        });
+      }
+      if (state.mode === 'bad-json') {
+        return route.fulfill({
+          status: 200,
+          headers: { ...cors, 'content-type': 'application/json' },
+          body: '{not-json'
+        });
+      }
       return route.fulfill({
         status: 200,
         headers: { ...cors, 'content-type': 'application/json' },
@@ -181,6 +220,21 @@ async function expectFixture(page: Page, kind: 'cad' | 'model', label: string): 
     timeout: 20_000
   });
   await expect(page.locator('.vv-status-openwith')).toContainText(label);
+  await expect(page.locator('.vv-error-card')).toHaveCount(0);
+}
+
+function retryButton(page: Page) {
+  return page.locator('.vv-error-card .vv-error-action', { hasText: '重试' });
+}
+
+/**
+ * 错误卡内「重试」成功断言（GPLR-04 同口径）：dispatcher 重跑 render 直接接管 host，
+ * 不经 ViewerPane dispatch 成功分支，故状态栏指示器不刷新；断言夹具标记 + 错误卡退场。
+ */
+async function expectRetryFixture(page: Page, kind: 'cad' | 'model', text: string): Promise<void> {
+  await expect(page.locator(`.vv-viewer-host [data-gpl-fixture="${kind}"]`)).toContainText(text, {
+    timeout: 20_000
+  });
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
 }
 
@@ -377,5 +431,100 @@ test.describe('GPL 可选 CAD / 3D 渲染器（GPLR 域）', () => {
     await expect(page.locator('.vv-viewer-host .vv-hex-dump')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-gpl-fixture]')).toHaveCount(0);
     expect(gplRequests).toEqual([]);
+  });
+
+  test('GPLR-07 manifest coreVersion 不匹配：零 entry 请求且不拖垮其它文件，重试恢复渲染', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    const state: FixtureState = { mode: 'core-mismatch', requests: [] };
+    await installGplFixture(page, state);
+    await enableWithUi(page);
+
+    await openTreeFile(page, 'sample.dxf');
+    const card = page.locator('.vv-viewer-host .vv-error-card');
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(card.locator('.vv-error-detail')).toContainText('GPL 可选渲染器');
+    await expect(card.locator('.vv-error-detail')).toContainText('与当前版本不兼容');
+    await expect(card.locator('.vv-error-detail')).toContainText('9.9.9');
+    expect(entryRequests(state)).toEqual([]);
+
+    // 其它文件不受影响：.ts 正常 code 渲染，零错误卡
+    await openTreeFile(page, 'sample.ts');
+    await expect(page.locator('.vv-viewer-host .vv-code-pre')).toContainText('answer', {
+      timeout: 20_000
+    });
+    await expect(page.locator('.vv-viewer-host .vv-error-card')).toHaveCount(0);
+
+    // 切回 .dxf tab，恢复兼容 manifest 后点「重试」重拉并渲染
+    await tabNamed(page, 'sample.dxf').click();
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    const beforeRetry = manifestRequests(state).length;
+    state.mode = 'ok';
+    await retryButton(page).click();
+    await expectRetryFixture(page, 'cad', 'dxf');
+    await expect
+      .poll(() => manifestRequests(state).length, {
+        timeout: 20_000,
+        message: '重试应再次请求 manifest'
+      })
+      .toBeGreaterThan(beforeRetry);
+  });
+
+  test('GPLR-08 manifest 非 JSON 响应（html / bad-json）：错误卡且零 entry 请求，重试可恢复', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    const state: FixtureState = { mode: 'html', requests: [] };
+    await installGplFixture(page, state);
+    await enableWithUi(page);
+
+    await openTreeFile(page, 'sample.dxf');
+    const card = page.locator('.vv-viewer-host .vv-error-card');
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(card.locator('.vv-error-detail')).toContainText('无法加载 GPL 可选渲染器清单');
+    expect(entryRequests(state)).toEqual([]);
+
+    // SPA fallback HTML 拒绝后重试：manifest 变成损坏 JSON 仍失败且不开 entry
+    state.mode = 'bad-json';
+    await retryButton(page).click();
+    await expect.poll(() => manifestRequests(state).length, { timeout: 20_000 }).toBe(2);
+    await expect(card.locator('.vv-error-detail')).toContainText('无法加载 GPL 可选渲染器清单');
+    expect(entryRequests(state)).toEqual([]);
+
+    // 恢复合法 manifest：再点重试成功渲染
+    state.mode = 'ok';
+    await retryButton(page).click();
+    await expectRetryFixture(page, 'cad', 'dxf');
+    expect(manifestRequests(state)).toHaveLength(3);
+  });
+
+  test('GPLR-09 manifest 校验失败矩阵（bad-schema / ext-drift / entry-escape）：逐轮报清单不合法且零 entry 请求', async ({
+    page
+  }) => {
+    test.setTimeout(150_000);
+    const state: FixtureState = { mode: 'bad-schema', requests: [] };
+    await installGplFixture(page, state);
+    await enableWithUi(page);
+
+    await openTreeFile(page, 'sample.dxf');
+    const card = page.locator('.vv-viewer-host .vv-error-card');
+    await expect(card).toBeVisible({ timeout: 20_000 });
+
+    for (const mode of ['bad-schema', 'ext-drift', 'entry-escape'] as const) {
+      state.mode = mode;
+      const before = manifestRequests(state).length;
+      await retryButton(page).click();
+      await expect
+        .poll(() => manifestRequests(state).length, { timeout: 20_000 })
+        .toBeGreaterThan(before);
+      await expect(card.locator('.vv-error-detail')).toContainText('清单不合法');
+      expect(entryRequests(state)).toEqual([]);
+    }
+
+    // 恢复合法 manifest：重试成功渲染
+    state.mode = 'ok';
+    await retryButton(page).click();
+    await expectRetryFixture(page, 'cad', 'dxf');
   });
 });
