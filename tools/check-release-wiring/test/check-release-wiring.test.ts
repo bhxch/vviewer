@@ -275,6 +275,18 @@ jobs:
           node tools/check-notices/check-notices.mjs --check-bundle rust-licenses --expect rust \\
             --rust-metadata rust-license-work/server-metadata.json \\
             --rust-metadata rust-license-work/desktop-metadata.json
+  e2e-prep-server:
+    steps:
+      - run: cargo build --manifest-path server/Cargo.toml -p vviewer -p vviewer-grammar-lib
+      - name: 构建并运行生效语言集 helper（grammar-lib 注册同源）
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path server/Cargo.toml -p vviewer-grammar-lib --bin effective-languages
+          server/target/debug/effective-languages > grammar-effective.json
+      - name: 导出本次构建生效的 compute 语言集
+        run: |
+          set -euo pipefail
+          node tools/gen-e2e-compute-langs.mjs --effective-langs grammar-effective.json --out compute-languages.json
 `;
 
 const RELEASE_FIXTURE = `
@@ -947,6 +959,19 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
         'cargo metadata'
       ),
       /server workspace cargo metadata/
+    );
+    // e2e-prep-server：缺 job / 缺 effective-languages / 缺 --effective-langs 各被捕获
+    expectProblem(
+      CI_FIXTURE.replace(/\n {2}e2e-prep-server:\n[\s\S]*$/, ''),
+      /缺 e2e-prep-server job/
+    );
+    expectProblem(
+      CI_FIXTURE.replace(/effective-languages/g, 'effective-other'),
+      /e2e-prep-server job 缺 effective-languages/
+    );
+    expectProblem(
+      CI_FIXTURE.replace(/--effective-langs/g, '--other-flag'),
+      /e2e-prep-server job 缺 --effective-langs/
     );
   });
 

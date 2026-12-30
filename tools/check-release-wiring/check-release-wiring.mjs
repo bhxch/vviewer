@@ -283,6 +283,26 @@ export function collectCiProblems(text) {
       problems.push('ci.yml rust-licenses job 的 --check-bundle 须在 license-bundle.mjs 之后');
     }
   }
+  // e2e-prep-server：compute 生效语言集须由 grammar-lib 自身注册真值导出（Task 12 ⑤）
+  const e2ePrepServerJob = findJobBlock(text, 'e2e-prep-server');
+  if (!e2ePrepServerJob) {
+    problems.push('ci.yml 缺 e2e-prep-server job（compute 生效语言集须由 grammar-lib 真值导出）');
+  } else {
+    for (const [needle, label] of [
+      [
+        'effective-languages',
+        'effective-languages（grammar-lib 注册真值 helper 构建/运行）'
+      ],
+      [
+        '--effective-langs',
+        '--effective-langs（gen-e2e-compute-langs.mjs 以 grammar-lib 真值为输入）'
+      ]
+    ]) {
+      if (!e2ePrepServerJob.includes(needle)) {
+        problems.push(`ci.yml e2e-prep-server job 缺 ${label}`);
+      }
+    }
+  }
   return problems;
 }
 

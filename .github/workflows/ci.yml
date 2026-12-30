@@ -567,7 +567,8 @@ jobs:
       # 回退，与 web/rust job 同款）。
       - name: core manifest 再生（grammar-lib build.rs 输入；出库不入库）
         run: node tools/grammar-builder/gen-licenses.mjs
-      # server 二进制 + grammar 动态库（cdylib，Task 7 起高亮计算载体）按输入哈希
+      # server 二进制 + grammar 动态库（cdylib，Task 7 起高亮计算载体）+ 生效语言集
+      # helper（effective-languages，Task 12 起 grammar-lib 真值导出）按输入哈希
       # 缓存：命中即跳过 rust-cache + cargo build（~36s+）。key 覆盖 server 三 crate
       # 源码 + grammar-lib + Cargo 清单 + grammar 生成链（gen-sources/build/gen-licenses/
       # policy/pin/aliases）+ setup-grammars action；语言集是 workflow 输入（不在
@@ -579,6 +580,7 @@ jobs:
           path: |
             server/target/debug/vviewer
             server/target/debug/libvviewer_grammars.so
+            server/target/debug/effective-languages
           key: e2e-server-bin-${{ runner.os }}-17langs-v2-${{ hashFiles('server/Cargo.toml', 'server/Cargo.lock', 'server/src/**', 'server/core/**', 'server/storage/**', 'server/grammar-lib/**', 'server/tests/grammar_lib_real.rs', 'tools/grammar-builder/gen-sources.mjs', 'tools/grammar-builder/build.mjs', 'tools/grammar-builder/gen-licenses.mjs', 'tools/grammar-builder/grammar-policy.json', 'tools/grammar-builder/helix-pin.json', 'tools/grammar-builder/aliases.json', '.github/actions/setup-grammars/action.yml') }}
       - uses: dtolnay/rust-toolchain@stable
         if: steps.server-bin-cache.outputs.cache-hit != 'true'
@@ -590,6 +592,17 @@ jobs:
           key: rust-e2e-server-17langs
       - if: steps.server-bin-cache.outputs.cache-hit != 'true'
         run: cargo build --manifest-path server/Cargo.toml -p vviewer -p vviewer-grammar-lib
+      # 生效语言集 helper（grammar-lib 注册同源）：supported_languages() 真值导出。
+      # 缓存命中时二进制已随 server-bin-cache 恢复，跳过 cargo（避免 rust-cache 未恢复
+      # 下的整包重编）；未命中时由上方 cargo build（含 grammar-lib bin）产出。
+      - name: 构建并运行生效语言集 helper（grammar-lib 注册同源）
+        run: |
+          set -euo pipefail
+          if [ ! -x server/target/debug/effective-languages ]; then
+            cargo build --manifest-path server/Cargo.toml -p vviewer-grammar-lib --bin effective-languages
+          fi
+          mkdir -p "$RUNNER_TEMP/e2e-compute-langs"
+          server/target/debug/effective-languages > "$RUNNER_TEMP/e2e-compute-langs/grammar-effective.json"
       # BUG-33 djot UB 回归守卫（真实 cdylib + 17 语 partial 集）：仅缓存未命中时跑
       # （缓存命中=同输入已构建并通过本测试；失败不会走到下方 cache/save）。
       # 筛选 BUG-33 djot 用例（17 语 partial 集含 djot；其余全量对照由
@@ -603,19 +616,26 @@ jobs:
         run: |
           test -x server/target/debug/vviewer
           test -f server/target/debug/libvviewer_grammars.so
+          test -x server/target/debug/effective-languages
       - uses: actions/cache/save@v6
         if: steps.server-bin-cache.outputs.cache-hit != 'true'
         with:
           path: |
             server/target/debug/vviewer
             server/target/debug/libvviewer_grammars.so
+            server/target/debug/effective-languages
           key: ${{ steps.server-bin-cache.outputs.cache-primary-key }}
-      # 本次构建实际生效的 compute 语言集（服务端 17 语 partial 构建口径，core manifest）
+      # 本次构建实际生效的 compute 语言集（grammar-lib supported_languages() 真值，
+      # 与服务端二元同源；本地无该产物时脚本回退启发式）
       - name: 导出本次构建生效的 compute 语言集
         run: |
           set -euo pipefail
-          node tools/gen-e2e-compute-langs.mjs --out "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
-          node tools/gen-e2e-compute-langs.mjs --check "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
+          node tools/gen-e2e-compute-langs.mjs \
+            --effective-langs "$RUNNER_TEMP/e2e-compute-langs/grammar-effective.json" \
+            --out "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
+          node tools/gen-e2e-compute-langs.mjs \
+            --effective-langs "$RUNNER_TEMP/e2e-compute-langs/grammar-effective.json" \
+            --check "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
       - uses: actions/upload-artifact@v7
         with:
           name: e2e-compute-langs
