@@ -7,10 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   RELEASE_HARD_LIMITS_MIB,
   RELEASE_HARD_LIMITS_BYTES,
+  checkArchiveRule,
   checkReleaseGates,
   parseCheckReleaseGatesArgs
 } from '../check-release-gates.mjs';
@@ -428,6 +429,44 @@ describe('checkReleaseGates', () => {
     expect(text).not.toContain('缺必需成员');
   });
 
+  it('stripPrefix 规则的 manifest 按原始成员名读取内容，剥前缀后解析归类', async () => {
+    const file = path.join(tmpRoot, 'strip-manifest.zip');
+    writeZip(file, [
+      {
+        path: 'extension/package.json',
+        content: JSON.stringify({ grammars: { alpha: { file: 'alpha.wasm', base: './' } } })
+      },
+      { path: 'extension/extension.js', content: '// extension' }
+    ]);
+    const rule = {
+      name: 'fixture-strip.vsix',
+      kind: 'zip',
+      stripPrefix: 'extension/',
+      required: ['package.json', 'extension.js'],
+      manifest: { path: 'package.json', check: 'core-subset' }
+    };
+    const okProblems: string[] = [];
+    await checkArchiveRule({
+      rule,
+      file,
+      policy: { core: new Set(['alpha']), gpl: new Set() },
+      problems: okProblems,
+      measured: {}
+    });
+    expect(okProblems).toEqual([]);
+
+    const badProblems: string[] = [];
+    await checkArchiveRule({
+      rule,
+      file,
+      policy: { core: new Set(['beta']), gpl: new Set() },
+      problems: badProblems,
+      measured: {}
+    });
+    expect(badProblems.join('\n')).toContain('alpha');
+    expect(badProblems.join('\n')).not.toContain('内容不可读');
+  });
+
   it('core manifest 含 gpl 语言 / gpl manifest 集合不等 → 判红', async () => {
     const gplLang = realPolicy.gpl[0];
     if (!gplLang) throw new Error('真实 grammar-policy.json 无 gpl 语言');
@@ -514,6 +553,45 @@ describe('checkReleaseGates', () => {
       policyPath: badPolicyPath
     });
     expect(bad.problems.join('\n')).toContain('grammar-policy');
+  });
+
+  it('在场归档均为无 manifest 规则时不加载 grammar-policy（坏 policyPath 不误报）', async () => {
+    const releaseDir = fs.mkdtempSync(path.join(tmpRoot, 'lazy-policy-'));
+    writeZip(
+      path.join(releaseDir, 'vviewer-web-dist.zip'),
+      compliantArchiveFiles('vviewer-web-dist.zip', realPolicy)
+    );
+    const badPolicyPath = path.join(tmpRoot, 'lazy-bad-policy.json');
+    fs.writeFileSync(badPolicyPath, '{not json');
+    const result = await checkReleaseGates({
+      version: VERSION,
+      releaseDir,
+      policyPath: badPolicyPath
+    });
+    expect(result.problems.join('\n')).not.toContain('grammar-policy');
+  });
+
+  it('归档 stat 检查失败记为 problem 而非抛出拒绝', async () => {
+    const releaseDir = makeCompliantReleaseFixture();
+    const target = path.join(releaseDir, 'grammar-wasm-core.tar.zst');
+    const originalStatSync = fs.statSync;
+    const spy = vi.spyOn(fs, 'statSync').mockImplementation(((
+      p: fs.PathLike,
+      opts?: fs.StatSyncOptions
+    ) => {
+      if (typeof p === 'string' && path.resolve(p) === path.resolve(target)) {
+        throw new Error('simulated stat failure');
+      }
+      return originalStatSync.call(fs, p, opts as fs.StatSyncOptions & { throwIfNoEntry: true });
+    }) as typeof fs.statSync);
+    try {
+      const result = await checkReleaseGates({ version: VERSION, releaseDir });
+      const text = result.problems.join('\n');
+      expect(text).toContain('grammar-wasm-core.tar.zst');
+      expect(text).toContain('simulated stat failure');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('server ≤80MiB / grammar-lib ≤300MiB / offline-server ≤600MiB 硬门', async () => {

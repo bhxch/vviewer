@@ -172,23 +172,27 @@ function loadGrammarPolicy(policyPath, problems) {
   return { core, gpl };
 }
 
-function checkGrammarManifest({ rule, members, contents, policy, problems }) {
-  if (!policy) return;
-  const manifestPath = rule.manifest.path;
-  if (!members.has(manifestPath)) return; // 缺必需成员已单独报
+function readJsonMember({ rule, members, contents, manifestPath, problems }) {
+  if (!members.has(manifestPath)) return undefined; // 缺必需成员已单独报
   if (!Object.prototype.hasOwnProperty.call(contents, manifestPath)) {
     problems.push(`归档 ${rule.name} 的 ${manifestPath} 内容不可读`);
-    return;
+    return undefined;
   }
-  let parsed;
   try {
-    parsed = JSON.parse(contents[manifestPath]);
+    return JSON.parse(contents[manifestPath]);
   } catch (err) {
     problems.push(
       `归档 ${rule.name} 的 ${manifestPath} JSON 非法：${err instanceof Error ? err.message : String(err)}`
     );
-    return;
+    return undefined;
   }
+}
+
+function checkGrammarManifest({ rule, members, contents, policy, problems }) {
+  if (!policy) return;
+  const manifestPath = rule.manifest.path;
+  const parsed = readJsonMember({ rule, members, contents, manifestPath, problems });
+  if (parsed === undefined) return;
   const grammars = parsed?.grammars;
   if (!grammars || typeof grammars !== 'object' || Array.isArray(grammars)) {
     problems.push(`归档 ${rule.name} 的 ${manifestPath} 缺少 grammars 对象`);
@@ -224,20 +228,8 @@ function checkGrammarManifest({ rule, members, contents, policy, problems }) {
 
 function checkRustLicenseManifest({ rule, members, contents, problems }) {
   const manifestPath = 'manifest.json';
-  if (!members.has(manifestPath)) return;
-  if (!Object.prototype.hasOwnProperty.call(contents, manifestPath)) {
-    problems.push(`归档 ${rule.name} 的 ${manifestPath} 内容不可读`);
-    return;
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(contents[manifestPath]);
-  } catch (err) {
-    problems.push(
-      `归档 ${rule.name} 的 ${manifestPath} JSON 非法：${err instanceof Error ? err.message : String(err)}`
-    );
-    return;
-  }
+  const parsed = readJsonMember({ rule, members, contents, manifestPath, problems });
+  if (parsed === undefined) return;
   const entries = parsed?.rust;
   if (!Array.isArray(entries) || entries.length === 0) {
     problems.push(`归档 ${rule.name} 的 ${manifestPath} rust 段为空或缺失`);
@@ -384,10 +376,16 @@ function releaseArchiveRules(version) {
   ];
 }
 
-async function checkArchiveRule({ rule, file, policy, problems, measured }) {
+/** 逻辑成员名 → 原始归档成员名（stripPrefix 规则剥前缀后匹配，读取内容需带前缀）。 */
+function rawArchiveMemberName(rule, memberName) {
+  if (!rule.stripPrefix || memberName.startsWith(rule.stripPrefix)) return memberName;
+  return `${rule.stripPrefix}${memberName}`;
+}
+
+export async function checkArchiveRule({ rule, file, policy, problems, measured }) {
   const readMembers = [];
-  if (rule.manifest) readMembers.push(rule.manifest.path);
-  if (rule.rustManifest) readMembers.push('manifest.json');
+  if (rule.manifest) readMembers.push(rawArchiveMemberName(rule, rule.manifest.path));
+  if (rule.rustManifest) readMembers.push(rawArchiveMemberName(rule, 'manifest.json'));
   let inspected;
   try {
     inspected =
@@ -531,21 +529,26 @@ export async function checkReleaseGates(options = {}) {
           problems.push(`旧资产不得再产出：${LEGACY_ASSET}（§5.2 已替代为 grammar-wasm-core.tar.zst）`);
         }
         // 归档内容断言：仅对在场归档执行（缺件已由上方资产矩阵报；optional online vsix 缺失跳过）
-        const archiveRules = releaseArchiveRules(version);
-        const existingRules = archiveRules.filter((rule) => {
+        const existingArchives = [];
+        for (const rule of releaseArchiveRules(version)) {
           const file = path.join(releaseDir, rule.name);
-          return fs.existsSync(file) && fs.statSync(file).isFile();
-        });
-        if (existingRules.length > 0) {
-          const policy = loadGrammarPolicy(policyPath ?? DEFAULT_GRAMMAR_POLICY_PATH, problems);
-          for (const rule of existingRules) {
-            await checkArchiveRule({
-              rule,
-              file: path.join(releaseDir, rule.name),
-              policy,
-              problems,
-              measured
-            });
+          try {
+            if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+              existingArchives.push({ rule, file });
+            }
+          } catch (err) {
+            problems.push(
+              `归档状态检查失败（${rule.name}）：${err instanceof Error ? err.message : String(err)}`
+            );
+          }
+        }
+        if (existingArchives.length > 0) {
+          const needsPolicy = existingArchives.some(({ rule }) => rule.manifest || rule.rustManifest);
+          const policy = needsPolicy
+            ? loadGrammarPolicy(policyPath ?? DEFAULT_GRAMMAR_POLICY_PATH, problems)
+            : null;
+          for (const { rule, file } of existingArchives) {
+            await checkArchiveRule({ rule, file, policy, problems, measured });
           }
         }
       }
