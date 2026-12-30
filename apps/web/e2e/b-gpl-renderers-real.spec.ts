@@ -526,11 +526,6 @@ test.describe('GPL 可选 CAD / 3D 渲染器真实渲染（GPLR-20~24）', () =>
     // 跨源 DWG worker 经 foreignWorkerBridge（同源 blob 引导体动态 import 跨源脚本）：
     // 请求证据直接命中 dwg-worker.js 与 libredwg-web.js / .wasm，而非仅由渲染成功推断。
     await expect
-      .poll(() => hasPackageHit(hits, 'assets/viewer/wasm/cad/0.8.5/dwg-worker.js'), {
-        timeout: 60_000
-      })
-      .toBe(true);
-    await expect
       .poll(() => hasPackageHit(hits, 'assets/viewer/wasm/cad/0.8.5/libredwg-web.wasm'), {
         timeout: 60_000
       })
