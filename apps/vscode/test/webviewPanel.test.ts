@@ -834,6 +834,7 @@ describe('宿主 · 在线 ensure 通道端到端（Task 12）', () => {
   it('ready→init 后异步推送 remote-grammars；offline 不推；表获取失败静默', async () => {
     const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-panel-langtable-'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let restorePush: (() => void) | undefined;
     try {
       const files = new Map<string, string | Uint8Array>([['/workspace/doc.py', 'print(1)']]);
       const manifest = JSON.stringify({
@@ -888,7 +889,7 @@ describe('宿主 · 在线 ensure 通道端到端（Task 12）', () => {
         });
       });
 
-      // offline：不推 remote-grammars
+      // offline：不推 remote-grammars（确定性等待 pushRemoteGrammars 结束，不靠固定 sleep）
       const offline = new PanelHost(runtime, context, {
         resolveConfig: async () => ({
           variant: 'offline' as const,
@@ -902,12 +903,30 @@ describe('宿主 · 在线 ensure 通道端到端（Task 12）', () => {
         fs: nodeRemoteFs()
       });
       const fakeOffline = makeFakePanelHostPanel();
+      const panelPrototype = PanelHost.prototype as unknown as {
+        pushRemoteGrammars(panel: unknown): Promise<void>;
+      };
+      const originalPush = panelPrototype.pushRemoteGrammars;
+      let offlinePush: Promise<void> | null = null;
+      const pushSpy = vi.spyOn(panelPrototype, 'pushRemoteGrammars').mockImplementation(
+        function (this: PanelHost, panel: unknown): Promise<void> {
+          const pending = originalPush.call(this, panel);
+          offlinePush = pending;
+          return pending;
+        }
+      );
+      restorePush = () => pushSpy.mockRestore();
       await offline.attach({ uri: fakeUri('/workspace/doc.py') } as never, fakeOffline.panel);
       fakeOffline.fire({ kind: 'ready' });
       await vi.waitFor(() => {
         expect(fakeOffline.posted.some((m) => (m as { kind?: string }).kind === 'init')).toBe(true);
       });
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await vi.waitFor(() => {
+        expect(offlinePush).not.toBeNull();
+      });
+      await offlinePush;
+      restorePush();
+      restorePush = undefined;
       expect(
         fakeOffline.posted.some((m) => (m as { kind?: string }).kind === 'remote-grammars')
       ).toBe(false);
@@ -938,7 +957,82 @@ describe('宿主 · 在线 ensure 通道端到端（Task 12）', () => {
         fakeFail.posted.some((m) => (m as { kind?: string }).kind === 'remote-grammars')
       ).toBe(false);
     } finally {
+      restorePush?.();
       warn.mockRestore();
+      fs.rmSync(storage, { recursive: true, force: true });
+    }
+  });
+
+  it('ensure-grammar 未命中（grammar-not-found）后补推最新 remote-grammars', async () => {
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-panel-ensure-miss-'));
+    try {
+      const files = new Map<string, string | Uint8Array>([['/workspace/doc.py', 'print(1)']]);
+      const manifest = JSON.stringify({
+        grammars: { python: { file: 'python.wasm', aliases: ['py'] } }
+      });
+      const fetchImpl: FetchLike = async (url) => {
+        if (url === 'https://cdn.test/grammars/manifest.json') {
+          const bytes = new TextEncoder().encode(manifest);
+          return {
+            ok: true,
+            status: 200,
+            headers: {
+              get: (name: string) =>
+                name.toLowerCase() === 'content-type' ? 'application/json' : null
+            },
+            json: async () => JSON.parse(manifest) as unknown,
+            text: async () => manifest,
+            arrayBuffer: async () => bytes.slice().buffer
+          };
+        }
+        return {
+          ok: false,
+          status: 404,
+          headers: { get: () => null },
+          json: async () => ({}),
+          text: async () => '',
+          arrayBuffer: async () => new ArrayBuffer(0)
+        };
+      };
+      const { runtime, context } = makeHostFixture({
+        files,
+        globalStorageUri: fakeUri(storage)
+      });
+      const host = new PanelHost(runtime, context, {
+        resolveConfig: async () => ({
+          variant: 'online' as const,
+          cdnBases: ['https://cdn.test/grammars/'],
+          versionKey: 'v1',
+          foreignBaseUrls: {}
+        }),
+        fetchImpl,
+        fs: nodeRemoteFs()
+      });
+      const fake = makeFakePanelHostPanel();
+      await host.attach({ uri: fakeUri('/workspace/doc.py') } as never, fake.panel);
+      fake.fire({ kind: 'ensure-grammar', id: 41, lang: 'cobol' });
+      await vi.waitFor(() => {
+        expect(fake.posted).toContainEqual({
+          kind: 'grammar-failed',
+          id: 41,
+          lang: 'cobol',
+          reason: 'grammar-not-found'
+        });
+        expect(fake.posted).toContainEqual({
+          kind: 'remote-grammars',
+          languages: { python: { aliases: ['py'] } },
+          complete: true
+        });
+      });
+      const failedIndex = fake.posted.findIndex(
+        (m) => (m as { kind?: string }).kind === 'grammar-failed'
+      );
+      const grammarsIndex = fake.posted.findIndex(
+        (m) => (m as { kind?: string }).kind === 'remote-grammars'
+      );
+      expect(failedIndex).toBeGreaterThanOrEqual(0);
+      expect(grammarsIndex).toBeGreaterThan(failedIndex);
+    } finally {
       fs.rmSync(storage, { recursive: true, force: true });
     }
   });
@@ -1013,6 +1107,22 @@ describe('宿主 · 激活期缓存维护与构建变体 fail-safe（Task 12 min
       ])
     });
     expect((await readConfig(new PanelHost(bad.runtime, bad.context))).queryDirAliases).toEqual({});
+
+    // 原型键 + 大小写异形 key 的 malformed meta 不得令 resolveRemoteConfig/remoteContext 崩溃
+    const protoKeys = makeHostFixture({
+      files: new Map<string, string | Uint8Array>([
+        [
+          '/ext/remote-assets.json',
+          '{"variant":"online","cdnBases":[],"versionKey":"dev","queryDirAliases":{"__proto__":["old"],"constructor":["ctor"],"Proto":["beta","alpha"],"proto":["alpha"]}}'
+        ]
+      ])
+    });
+    const resolved = await readConfig(new PanelHost(protoKeys.runtime, protoKeys.context));
+    const aliases = resolved.queryDirAliases!;
+    expect(Object.keys(aliases).sort()).toEqual(['__proto__', 'constructor', 'proto']);
+    expect(aliases['__proto__']).toEqual(['old']);
+    expect(aliases['constructor']).toEqual(['ctor']);
+    expect(aliases['proto']).toEqual(['alpha', 'beta']);
   });
 
   it('remote-assets.json 缺失时仍以构建期 define 为 offline（fail-safe 零网络）', async () => {
