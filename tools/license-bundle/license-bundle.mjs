@@ -66,9 +66,10 @@ const ALLOWED_LICENSE_SET = new Set(ALLOWED_RUNTIME_LICENSES);
  * name/version/license；同仓 npm 包 @paged-media/paged 的 repository 字段为
  * git+https://github.com/paged-media/paged.git（其 README 注明 introspect-wasm 由该仓库发布、
  * 已被 paged 取代），据此补 Upstream repository 供 COPYRIGHT 归属，避免 check-bundle 缺版权行。
+ * 键按 name@version 精确匹配：仅对该已知版本补归属，其它版本（可能已换仓库）不静默沿用。
  */
 const PACKAGE_METADATA_OVERRIDES = Object.freeze({
-  '@paged-media/introspect-wasm': Object.freeze({
+  '@paged-media/introspect-wasm@0.73.4': Object.freeze({
     repository: 'https://github.com/paged-media/paged'
   })
 });
@@ -558,7 +559,10 @@ function personText(value) {
   return '';
 }
 
-/** 包声明的归属人：author 优先，contributors 回退（去重，最多前 10 项） */
+/**
+ * 包声明的归属人：author 与 contributors 拼接（author 优先在前；去重，最多前 10 项）。
+ * 与 gen-licenses.readDeclaredAuthor 同形——有 author 时仍并入 contributors 属既定口径。
+ */
 function declaredAuthorOf(pkg) {
   const names = [];
   const author = personText(pkg?.author);
@@ -606,11 +610,15 @@ function jsRuntimeClosureFromLock(lockText) {
 /**
  * 运行时 JS 依赖闭包（供 check-notices --check-bundle 覆盖比对）：
  * 返回闭包内全部唯一 { name, baseVersion, lockVersion }（排序去重）。
- * @param {{ lockPath: string, repoRoot?: string }} options
+ * lockPath 缺省为 <repoRoot>/pnpm-lock.yaml；相对 lockPath 按 repoRoot 解析
+ * （repoRoot 缺省为仓库根）。
+ * @param {{ lockPath?: string, repoRoot?: string }} [options]
  * @returns {Array<{ name: string, baseVersion: string, lockVersion: string }>}
  */
-export function collectJsRuntimeClosure({ lockPath }) {
-  return jsRuntimeClosureFromLock(fs.readFileSync(lockPath, 'utf8'));
+export function collectJsRuntimeClosure({ lockPath, repoRoot: root } = {}) {
+  const rootAbs = path.resolve(root ?? repoRoot);
+  const lockFile = lockPath ? path.resolve(rootAbs, lockPath) : path.join(rootAbs, 'pnpm-lock.yaml');
+  return jsRuntimeClosureFromLock(fs.readFileSync(lockFile, 'utf8'));
 }
 
 /**
@@ -642,10 +650,10 @@ export function collectJsLicenseEntries({ lockPath, repoRoot: root, canonicalLic
     const pkg = dir ? readPackageJson(dir) : null;
     const declaredLicense = pkg ? packageLicenseField(pkg) : 'UNKNOWN';
     const files = dir ? findLicenseFiles(dir) : [];
-    const override = PACKAGE_METADATA_OVERRIDES[name] ?? null;
+    const version = typeof pkg?.version === 'string' && pkg.version ? pkg.version : info.baseVersion;
+    const override = PACKAGE_METADATA_OVERRIDES[`${name}@${version}`] ?? null;
     const repository = repositoryUrlOf(pkg) ?? override?.repository ?? null;
     const author = declaredAuthorOf(pkg) ?? override?.author ?? null;
-    const version = typeof pkg?.version === 'string' && pkg.version ? pkg.version : info.baseVersion;
     const sourceMeta = {
       version,
       ...(author ? { author } : {}),
@@ -746,6 +754,7 @@ export function collectRustLicenseEntries({ metadataPath, canonicalLicensesDir }
     const authored = Array.isArray(pkg.authors)
       ? pkg.authors.filter((a) => typeof a === 'string' && a.trim() !== '').map((a) => a.trim())
       : [];
+    // authors 去重后 join（与 gen-licenses 归属口径一致，稳于 brief 字面）
     const authors = authored.length > 0 ? [...new Set(authored)].join(', ') : null;
     const sourceMeta = {
       ...(authors ? { authors } : {}),
@@ -1032,11 +1041,6 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
     );
   }
 
-  fs.mkdirSync(outDir, { recursive: true });
-  // 重跑时清掉旧 js/rust 子树，避免已移除依赖的许可残留
-  fs.rmSync(path.join(outDir, 'js'), { recursive: true, force: true });
-  fs.rmSync(path.join(outDir, 'rust'), { recursive: true, force: true });
-
   const allPrepared = [...jsPrepared, ...rustPrepared];
   const fileContentHash = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   const outputSignature = (prepared) => {
@@ -1055,8 +1059,9 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
 
   // 同名多版本分组（js/rust 同语义）：组内各版本许可正文签名一致时合并写 <kind>/<name>/ 并在
   // manifest 记 versions；内容不一致时按版本分目录 <kind>/<name>/<version>/ 保留各版本全文
-  // （manifest 逐版本记录，防静默覆盖丢失任一版本许可文本）；同名同版本内容冲突 fail-fast
-  const groupByName = (prepareds, kind) => {
+  // （manifest 逐版本记录，防静默覆盖丢失任一版本许可文本）；同名同版本内容冲突 fail-fast。
+  // kind 取自待写条目本身的 prepared.kind（js/rust 调用方已按类分数组）。
+  const groupByName = (prepareds) => {
     const groups = new Map();
     for (const prepared of prepareds) {
       const name = String(prepared.entry.name);
@@ -1070,6 +1075,7 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
     for (const name of [...groups.keys()].sort(compareText)) {
       const group = groups.get(name);
       if (!group || group.length === 0) continue;
+      const kind = group[0].kind;
       const byVersion = new Map();
       for (const prepared of group) {
         const version = String(prepared.entry.version ?? '');
@@ -1110,9 +1116,17 @@ export function writeLicenseBundle({ outDir, js = [], rust = [], extras = [], ca
     return { manifestInput, outputTasks, outputCount };
   };
 
-  const jsGrouped = groupByName(jsPrepared, 'js');
-  const rustGrouped = groupByName(rustPrepared, 'rust');
+  // 先在内存中完成分组签名校验/同名同版本冲突 fail-fast，再清理旧输出：
+  // 冲突时不破坏 outDir 内既有的完整 bundle（无半成品、无旧产物丢失）
+  const jsGrouped = groupByName(jsPrepared);
+  const rustGrouped = groupByName(rustPrepared);
   const outputTasks = [...jsGrouped.outputTasks, ...rustGrouped.outputTasks];
+
+  fs.mkdirSync(outDir, { recursive: true });
+  // 重跑时清掉旧 js/rust 子树，避免已移除依赖的许可残留
+  fs.rmSync(path.join(outDir, 'js'), { recursive: true, force: true });
+  fs.rmSync(path.join(outDir, 'rust'), { recursive: true, force: true });
+
   for (const { prepared, destDir } of outputTasks) {
     fs.mkdirSync(destDir, { recursive: true });
     const licenseTexts = [];
@@ -1252,23 +1266,29 @@ function hasCopyrightMetaLine(text) {
   return false;
 }
 
-/** manifest 条目版本展开：有 versions 数组用 versions，否则 [version]（缺失记空串以便覆盖比对报多余） */
+/** manifest 条目版本展开：有非空 versions 数组用 versions，否则 [version]；无有效版本返回 []（由调用方报缺版本问题） */
 function expandManifestVersions(entry) {
   if (Array.isArray(entry?.versions) && entry.versions.length > 0) {
-    return entry.versions.map((v) => String(v));
+    return entry.versions.map((v) => String(v)).filter((v) => v !== '');
   }
-  if (entry?.version !== undefined) return [String(entry.version)];
-  return [''];
+  if (entry?.version !== undefined && entry?.version !== null) {
+    const version = String(entry.version);
+    if (version !== '') return [version];
+  }
+  return [];
 }
 
 /**
  * 产物内许可硬检查（check-notices --check-bundle）：
  * 1. manifest.json 存在/可解析、schemaVersion === 1、js/rust 为数组；
  * 2. 条目完整性（js+rust 全部条目）：条目根存在、files 非空、逐文件存在且非空文本、路径不得越界；
- * 3. 版权行：条目文本文件命中真实版权行，或 COPYRIGHT 含非空 Author:/Upstream repository: 行或真实版权行；
+ * 3. 版权行：条目文本文件命中真实版权行，或 COPYRIGHT（仅查条目自身文件所在目录——分版本条目即其
+ *    版本目录，不看条目根游离文件）含非空 Author:/Upstream repository: 行或真实版权行；
  * 4. JS 覆盖（expect 含 js）：collectJsRuntimeClosure vs manifest.js 展开（versions 展开），
  *    按 name + versionMatches 语义双向匹配（兼容 xlsx 非 semver URL 锁版本）；
  * 5. Rust 覆盖（expect 含 rust）：各 metadata 合并后的 name@version vs manifest.rust 展开双向精确匹配。
+ * checked：manifest 可读且 schema 合法时，为 js+rust 全部被检查条目数（含缺少 name/files 等
+ * 格式非法条目）；manifest 缺失/非法 JSON/schemaVersion !== 1/js·rust 非数组时为 0。
  * @param {{
  *   bundleDir?: string,
  *   expect?: Array<'js' | 'rust'>,
@@ -1315,6 +1335,7 @@ export function checkLicenseBundle({
   for (const kind of ['js', 'rust']) {
     const kindRoot = path.join(bundleRoot, kind);
     for (const entry of manifest[kind]) {
+      checked += 1;
       if (
         !entry ||
         typeof entry !== 'object' ||
@@ -1325,7 +1346,6 @@ export function checkLicenseBundle({
         problems.push(`manifest 缺失或非法：${manifestPath}（${kind} 条目缺少 name/files）`);
         continue;
       }
-      checked += 1;
       const name = entry.name;
       const label = `${kind}/${name}`;
       const entryRoot = path.resolve(kindRoot, name);
@@ -1341,7 +1361,9 @@ export function checkLicenseBundle({
 
       /** @type {Array<{ rel: string, text: string }>} */
       const texts = [];
-      const copyrightDirs = new Set([entryRoot]);
+      // 版权文件只查该条目自身文件所在目录（dirname；根级文件即 entryRoot）：分版本条目
+      // 只查自身版本目录，根目录游离 COPYRIGHT 不会掩盖单版本缺 COPYRIGHT
+      const copyrightDirs = new Set();
       for (const file of entry.files) {
         if (typeof file !== 'string' || file === '') {
           problems.push(`缺许可文本文件：${label}/${String(file)}`);
@@ -1395,7 +1417,7 @@ export function checkLicenseBundle({
 
   // JS 覆盖
   if (expectKinds.has('js')) {
-    const lockFile = path.resolve(lockPath ?? path.join(rootAbs, 'pnpm-lock.yaml'));
+    const lockFile = lockPath ? path.resolve(rootAbs, lockPath) : path.join(rootAbs, 'pnpm-lock.yaml');
     let expected = [];
     try {
       expected = collectJsRuntimeClosure({ lockPath: lockFile, repoRoot: rootAbs });
@@ -1412,7 +1434,12 @@ export function checkLicenseBundle({
     const seenManifest = new Set();
     for (const entry of manifest.js) {
       if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string') continue;
-      for (const version of expandManifestVersions(entry)) {
+      const versions = expandManifestVersions(entry);
+      if (versions.length === 0) {
+        problems.push(`manifest 条目缺版本：js/${entry.name}`);
+        continue;
+      }
+      for (const version of versions) {
         const key = `${entry.name}@${version}`;
         if (seenManifest.has(key)) continue;
         seenManifest.add(key);
@@ -1466,7 +1493,12 @@ export function checkLicenseBundle({
       const manifestSet = new Set();
       for (const entry of manifest.rust) {
         if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string') continue;
-        for (const version of expandManifestVersions(entry)) manifestSet.add(`${entry.name}@${version}`);
+        const versions = expandManifestVersions(entry);
+        if (versions.length === 0) {
+          problems.push(`manifest 条目缺版本：rust/${entry.name}`);
+          continue;
+        }
+        for (const version of versions) manifestSet.add(`${entry.name}@${version}`);
       }
       for (const key of [...expectedSet].sort(compareText)) {
         if (!manifestSet.has(key)) problems.push(`Rust 闭包缺失许可条目：${key}`);

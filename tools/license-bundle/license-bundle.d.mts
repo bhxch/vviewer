@@ -4,7 +4,7 @@
 // 开启，若无声明会把整个工具实现体拉进严格检查产生大量无关报错）。
 export interface LicenseEntry {
   name: string;
-  version?: string;
+  version: string;
   license: string;
   declaredLicense: string;
   licenseSource: 'file' | 'canonical' | 'missing';
@@ -55,8 +55,8 @@ export declare function hasRealCopyrightLine(text: string): boolean;
 
 export declare function collectRuntimeDepNames(lockText: string): string[];
 
-export declare function collectJsRuntimeClosure(options: {
-  lockPath: string;
+export declare function collectJsRuntimeClosure(options?: {
+  lockPath?: string;
   repoRoot?: string;
 }): JsRuntimeClosureItem[];
 
