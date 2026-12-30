@@ -1032,6 +1032,29 @@ export class PanelHost implements vscode.Disposable {
     const meta = this.panelMeta.get(panel);
     if (meta) meta.languageId = languageId;
     await panel.webview.postMessage(message);
+    // 远端语言表异步补推（不阻塞 init 投递；offline / 失败静默）
+    void this.pushRemoteGrammars(panel);
+  }
+
+  /**
+   * 异步推送远端语言表（remote-grammars）：offline 变体 / 无 provider 直接返回；
+   * 任何失败（配置解析 / manifest 拉取 / postMessage）仅 console.warn 吞掉，绝不
+   * 抛出（`void` 调用方无 catch 面，且不得阻断 init / ensure 主路径）。
+   */
+  private async pushRemoteGrammars(panel: vscode.WebviewPanel): Promise<void> {
+    try {
+      const { provider } = await this.remoteContext();
+      if (!provider) return;
+      const table = await provider.getLanguageTable();
+      const message: HostToWebview = {
+        kind: 'remote-grammars',
+        languages: table.languages,
+        complete: table.complete
+      };
+      await panel.webview.postMessage(message);
+    } catch (err: unknown) {
+      console.warn(`[vviewer] remote grammar table failed: ${errorMessage(err)}`);
+    }
   }
 
   /** 当前主题（kind + `--ui-*` 令牌快照 + 可选活动文本主题 JSON 原文） */
@@ -1280,6 +1303,10 @@ export class PanelHost implements vscode.Disposable {
       response = { kind: 'grammar-failed', id, lang, reason: remoteAssetErrorReason(err) };
     }
     await panel.webview.postMessage(response);
+    if (response.kind === 'grammar-failed' && response.reason === 'grammar-not-found') {
+      // 未命中：provider 可能刚重拉过残缺 manifest → 补推最新远端语言表（best effort）
+      void this.pushRemoteGrammars(panel);
+    }
   }
 
   /** 在线 foreign 资产按需 ensure：provider 解包缓存 → asWebviewUri → foreign-assets-ready/failed */

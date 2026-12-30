@@ -13,6 +13,8 @@
 //
 // 注意：host bundle 禁静态 node 内建 import（构建期 unresolved import 门只豁免
 // `vscode`）→ 默认 fs/zlib 经变量动态 import 惰性加载；测试全部注入替身。
+import type { RemoteLanguageTable } from './protocol';
+
 export type RemoteAssetErrorReason =
   | 'no-cdn-bases'
   | 'manifest-unavailable'
@@ -669,6 +671,22 @@ class RemoteAssetProviderImpl {
     }
   }
 
+  /**
+   * 远端语言表（供 host 推送 remote-grammars）：取合并 manifest 索引，键按字典序
+   * 输出；仅带非空 aliases 的条目含 `aliases` 字段（否则 `{}`）；`complete` 透传
+   * 索引完整性（false = 部分 CDN base manifest 失败）。
+   */
+  async getLanguageTable(): Promise<RemoteLanguageTable> {
+    const manifest = await this.loadManifest();
+    const languages: RemoteLanguageTable['languages'] = {};
+    for (const key of [...manifest.byLang.keys()].sort()) {
+      const entry = manifest.byLang.get(key)!;
+      languages[entry.lang] =
+        entry.aliases && entry.aliases.length > 0 ? { aliases: [...entry.aliases] } : {};
+    }
+    return { languages, complete: manifest.complete };
+  }
+
   ensureGrammar(rawLang: string): Promise<GrammarReadyResult> {
     const requested = typeof rawLang === 'string' ? rawLang.trim() : '';
     if (requested === '') {
@@ -1122,6 +1140,7 @@ export interface RemoteAssetProvider {
   ensureGrammar(lang: string): Promise<GrammarReadyResult>;
   ensureForeignAssets(pkg: string): Promise<ForeignEnsureResult>;
   getCachedForeignBases(): Promise<Record<string, string>>;
+  getLanguageTable(): Promise<RemoteLanguageTable>;
   cleanup(versionKey: string): Promise<string[]>;
   prefetchManifest(): Promise<void>;
 }

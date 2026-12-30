@@ -126,6 +126,16 @@ export interface GrammarAssetEntry {
   base: string;
 }
 
+/**
+ * 远端语言表（多 CDN manifest 合并结果，host → webview 经 remote-grammars 推送）。
+ * `languages` 键为语言 id（字典序），仅带非空别名时含 `aliases`；`complete=false`
+ * 表示部分 CDN base 的 manifest 暂不可得（表残缺，未命中语言可稍后重试）。
+ */
+export interface RemoteLanguageTable {
+  languages: Record<string, { aliases?: string[] }>;
+  complete: boolean;
+}
+
 /** toc 面板状态（宿主侧持久化面） */
 export interface TocState {
   /** 折叠态（true = 收起） */
@@ -208,6 +218,8 @@ export type HostToWebview =
       queriesBase: string;
     }
   | { kind: 'grammar-failed'; id: number; lang: string; reason: string }
+  /** 远端可用 grammar 语言表（多 CDN manifest 合并；complete=false 表示部分 base 失败） */
+  | { kind: 'remote-grammars'; languages: RemoteLanguageTable['languages']; complete: boolean }
   /** 在线 foreign 资产按需通道回执（ensure-foreign-assets 响应） */
   | { kind: 'foreign-assets-ready'; id: number; package: string; base: string }
   | { kind: 'foreign-assets-failed'; id: number; package: string; reason: string };
@@ -249,6 +261,7 @@ export const HOST_TO_WEBVIEW_KINDS = [
   'save-attachment-result',
   'grammar-ready',
   'grammar-failed',
+  'remote-grammars',
   'foreign-assets-ready',
   'foreign-assets-failed'
 ] as const;

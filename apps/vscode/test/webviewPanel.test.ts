@@ -11,6 +11,7 @@ import path from 'node:path';
 import { OFFLINE_ENGINE_IDS } from '../src/offlineEngines';
 import { OFFLINE_FOREIGN_DEST_REL } from '../scripts/collect-assets.mjs';
 import { makeTar, nodeRemoteFs } from './remoteFixtures';
+import type { FetchLike } from '../src/host/remoteAssets';
 import {
   FOREIGN_ASSETS_SUBDIR,
   attachmentBytes,
@@ -826,6 +827,118 @@ describe('宿主 · 在线 ensure 通道端到端（Task 12）', () => {
       ).toMatchObject({ id: 22, package: 'assets-data', reason: 'remote-disabled' });
       expect(offlineCalls).toEqual([]);
     } finally {
+      fs.rmSync(storage, { recursive: true, force: true });
+    }
+  });
+
+  it('ready→init 后异步推送 remote-grammars；offline 不推；表获取失败静默', async () => {
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-panel-langtable-'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const files = new Map<string, string | Uint8Array>([['/workspace/doc.py', 'print(1)']]);
+      const manifest = JSON.stringify({
+        grammars: { python: { file: 'python.wasm', aliases: ['py'] } }
+      });
+      const okFetch: FetchLike = async (url) => {
+        if (url === 'https://cdn.test/grammars/manifest.json') {
+          const bytes = new TextEncoder().encode(manifest);
+          return {
+            ok: true,
+            status: 200,
+            headers: {
+              get: (name: string) =>
+                name.toLowerCase() === 'content-type' ? 'application/json' : null
+            },
+            json: async () => JSON.parse(manifest) as unknown,
+            text: async () => manifest,
+            arrayBuffer: async () => bytes.slice().buffer
+          };
+        }
+        return {
+          ok: false,
+          status: 404,
+          headers: { get: () => null },
+          json: async () => ({}),
+          text: async () => '',
+          arrayBuffer: async () => new ArrayBuffer(0)
+        };
+      };
+      const { runtime, context } = makeHostFixture({
+        files,
+        globalStorageUri: fakeUri(storage)
+      });
+      const online = new PanelHost(runtime, context, {
+        resolveConfig: async () => ({
+          variant: 'online' as const,
+          cdnBases: ['https://cdn.test/grammars/'],
+          versionKey: 'v1',
+          foreignBaseUrls: {}
+        }),
+        fetchImpl: okFetch,
+        fs: nodeRemoteFs()
+      });
+      const fake = makeFakePanelHostPanel();
+      await online.attach({ uri: fakeUri('/workspace/doc.py') } as never, fake.panel);
+      fake.fire({ kind: 'ready' });
+      await vi.waitFor(() => {
+        expect(fake.posted).toContainEqual({
+          kind: 'remote-grammars',
+          languages: { python: { aliases: ['py'] } },
+          complete: true
+        });
+      });
+
+      // offline：不推 remote-grammars
+      const offline = new PanelHost(runtime, context, {
+        resolveConfig: async () => ({
+          variant: 'offline' as const,
+          cdnBases: [],
+          versionKey: 'v1',
+          foreignBaseUrls: {}
+        }),
+        fetchImpl: async () => {
+          throw new Error('should not fetch');
+        },
+        fs: nodeRemoteFs()
+      });
+      const fakeOffline = makeFakePanelHostPanel();
+      await offline.attach({ uri: fakeUri('/workspace/doc.py') } as never, fakeOffline.panel);
+      fakeOffline.fire({ kind: 'ready' });
+      await vi.waitFor(() => {
+        expect(fakeOffline.posted.some((m) => (m as { kind?: string }).kind === 'init')).toBe(true);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(
+        fakeOffline.posted.some((m) => (m as { kind?: string }).kind === 'remote-grammars')
+      ).toBe(false);
+
+      // 语言表获取失败：静默（仅 console.warn，不抛、不推 remote-grammars）
+      const failing = new PanelHost(runtime, context, {
+        resolveConfig: async () => ({
+          variant: 'online' as const,
+          cdnBases: ['https://cdn.test/grammars/'],
+          versionKey: 'v1',
+          foreignBaseUrls: {}
+        }),
+        fetchImpl: async () => {
+          throw new Error('network down');
+        },
+        fs: nodeRemoteFs()
+      });
+      const fakeFail = makeFakePanelHostPanel();
+      await failing.attach({ uri: fakeUri('/workspace/doc.py') } as never, fakeFail.panel);
+      fakeFail.fire({ kind: 'ready' });
+      await vi.waitFor(() => {
+        expect(fakeFail.posted.some((m) => (m as { kind?: string }).kind === 'init')).toBe(true);
+        expect(
+          warn.mock.calls.some((call) => String(call[0]).includes('remote grammar table'))
+        ).toBe(true);
+      });
+      expect(
+        fakeFail.posted.some((m) => (m as { kind?: string }).kind === 'remote-grammars')
+      ).toBe(false);
+    } finally {
+      warn.mockRestore();
       fs.rmSync(storage, { recursive: true, force: true });
     }
   });

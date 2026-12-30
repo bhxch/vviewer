@@ -752,6 +752,76 @@ describe('remote provider · grammar 按需下载与缓存', () => {
   });
 });
 
+describe('remote provider · 远端语言表 getLanguageTable（Task 10）', () => {
+  it('getLanguageTable 输出合并语言表与 complete 标记', async () => {
+    const storage = await mkTemp('lang-table');
+    const baseA = 'https://cdn-a.test/p1/grammars/';
+    const baseB = 'https://cdn-b.test/p2/grammars/';
+    const { fetchImpl } = makeFetch({
+      [`${baseA}manifest.json`]: {
+        // 插入序非字典序：验证输出键排序
+        body: manifestBody({
+          rust: { file: 'rust.wasm' },
+          python: { file: 'python.wasm', aliases: ['py'] }
+        }),
+        contentType: 'application/json'
+      },
+      [`${baseB}manifest.json`]: {
+        body: manifestBody({ bash: { file: 'bash.wasm' } }),
+        contentType: 'application/json'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [baseA, baseB],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const table = await provider.getLanguageTable();
+    expect(table).toEqual({
+      languages: {
+        bash: {},
+        python: { aliases: ['py'] },
+        rust: {}
+      },
+      complete: true
+    });
+    expect(Object.keys(table.languages)).toEqual(['bash', 'python', 'rust']);
+    expect('aliases' in table.languages['rust']!).toBe(false);
+  });
+
+  it('getLanguageTable：单 base manifest 404 → 另一 base 的表 + complete=false', async () => {
+    const storage = await mkTemp('lang-table-partial');
+    const baseA = 'https://cdn-a.test/p1/grammars/';
+    const baseB = 'https://cdn-b.test/p2/grammars/';
+    const { fetchImpl } = makeFetch({
+      // baseA 无路由 → 404；baseB 正常
+      [`${baseB}manifest.json`]: {
+        body: manifestBody({
+          python: { file: 'python.wasm', aliases: ['py'] },
+          rust: { file: 'rust.wasm' }
+        }),
+        contentType: 'application/json'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [baseA, baseB],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(provider.getLanguageTable()).resolves.toEqual({
+      languages: {
+        python: { aliases: ['py'] },
+        rust: {}
+      },
+      complete: false
+    });
+  });
+});
+
 describe('remote provider · foreign 资产按需下载', () => {
   const pkgBase = 'https://cdn.jsdelivr.net/npm/@file-viewer/assets-data@3.4.2/viewer/';
   const tarballUrl = 'https://registry.npmjs.org/@file-viewer/assets-data/-/assets-data-3.4.2.tgz';
