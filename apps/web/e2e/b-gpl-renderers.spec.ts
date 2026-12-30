@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { injectDir, openTreeFile, type TextFileSpec } from './b-markdown-html-docs-helpers';
 import { tabNamed, waitAppMounted } from './helpers';
 import { applySettings, closeSettings, openCdnGroup, setGplRenderersBase } from './settings-center';
@@ -27,8 +27,8 @@ import { applySettings, closeSettings, openCdnGroup, setGplRenderersBase } from 
  *   请求，坏响应重试仍失败、恢复合法后重试成功；
  * - GPLR-09 manifest 校验失败矩阵（bad-schema / ext-drift / entry-escape）→ 逐轮重试
  *   均报「清单不合法」且零 entry 请求，恢复合法后重试成功；
- * - GPLR-10 entry 加载失败（500）→ 错误卡后逐次手动重试追加 `?retry=n`，第 3 次成功，
- *   manifest 恒 1 次；
+ * - GPLR-10 entry 加载失败（500）→ 错误卡后逐次手动重试追加 `?retry=n`（cad 两次失败后
+ *   第 3 次成功、model 一次失败后重试成功），manifest 恒 1 次；
  * - GPLR-11 懒加载门控与成功缓存 → 普通文件零可选包请求，首开按 kind 拉 manifest 一次
  *   与 entry 一次，同 kind 后续文件零新增请求；
  * - GPLR-12 eml 嵌套附件走 GPL → 合成邮件附件 drawing.dxf 点击后由 GPL cad 渲染器出图。
@@ -57,6 +57,8 @@ const WEB_PKG = JSON.parse(
 const CORE_VERSION = WEB_PKG.dependencies['@file-viewer/core'];
 
 const DXF_TEXT = ['0', 'SECTION', '2', 'HEADER', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+/** GPLR-11 第二个 DXF：区分内容且字节长不同（36B ≠ DXF_TEXT 34B），证切换后确为新渲染 */
+const SAMPLE2_DXF_TEXT = ['0', 'SECTION', '2', 'ENTITIES', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
 const GLTF_TEXT = JSON.stringify({
   asset: { version: '2.0' },
   scene: 0,
@@ -71,7 +73,7 @@ const GLB_B64 = Buffer.from([0x67, 0x6c, 0x54, 0x46, 0x02, 0x00, 0x00, 0x00, 0x0
 
 const FIXTURE_FILES: TextFileSpec[] = [
   { name: 'sample.dxf', content: DXF_TEXT, type: 'text/plain' },
-  { name: 'sample2.dxf', content: DXF_TEXT, type: 'text/plain' },
+  { name: 'sample2.dxf', content: SAMPLE2_DXF_TEXT, type: 'text/plain' },
   { name: 'sample.glb', content: '', type: 'model/gltf-binary', b64: GLB_B64 },
   { name: 'sample.gltf', content: GLTF_TEXT, type: 'model/gltf+json' },
   { name: 'sample.ts', content: TS_TEXT, type: 'text/plain' }
@@ -198,10 +200,27 @@ function fixtureEntry(kind: 'cad' | 'model'): string {
 
 /** 安装 gpl-fixture.test 全域路由（manifest + 两个 entry；其余 404；全响应 ACAO:*） */
 async function installGplFixture(page: Page, state: FixtureState): Promise<void> {
+  const cors = { 'access-control-allow-origin': '*' };
+  /** 单个 entry 响应：按 entryFailures 剩余次数注入 500，用尽后 200 夹具 ESM */
+  const respondEntry = (kind: 'cad' | 'model', route: Route) => {
+    const remaining = state.entryFailures?.[kind] ?? 0;
+    if (remaining > 0) {
+      if (state.entryFailures) state.entryFailures[kind] = remaining - 1;
+      return route.fulfill({
+        status: 500,
+        headers: { ...cors, 'content-type': 'text/plain' },
+        body: 'entry failed'
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      headers: { ...cors, 'content-type': 'text/javascript' },
+      body: fixtureEntry(kind)
+    });
+  };
   await page.route(`https://${FIXTURE_HOST}/**`, (route) => {
     const url = new URL(route.request().url());
     state.requests.push(`${url.pathname}${url.search}`);
-    const cors = { 'access-control-allow-origin': '*' };
     if (url.pathname === '/manifest.json') {
       if (state.mode === '404') {
         return route.fulfill({
@@ -230,38 +249,8 @@ async function installGplFixture(page: Page, state: FixtureState): Promise<void>
         body: JSON.stringify(buildManifest(state.mode))
       });
     }
-    if (url.pathname === '/dist/cad/index.js') {
-      const remaining = state.entryFailures?.cad ?? 0;
-      if (remaining > 0) {
-        if (state.entryFailures) state.entryFailures.cad = remaining - 1;
-        return route.fulfill({
-          status: 500,
-          headers: { ...cors, 'content-type': 'text/plain' },
-          body: 'entry failed'
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        headers: { ...cors, 'content-type': 'text/javascript' },
-        body: fixtureEntry('cad')
-      });
-    }
-    if (url.pathname === '/dist/model/index.js') {
-      const remaining = state.entryFailures?.model ?? 0;
-      if (remaining > 0) {
-        if (state.entryFailures) state.entryFailures.model = remaining - 1;
-        return route.fulfill({
-          status: 500,
-          headers: { ...cors, 'content-type': 'text/plain' },
-          body: 'entry failed'
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        headers: { ...cors, 'content-type': 'text/javascript' },
-        body: fixtureEntry('model')
-      });
-    }
+    if (url.pathname === '/dist/cad/index.js') return respondEntry('cad', route);
+    if (url.pathname === '/dist/model/index.js') return respondEntry('model', route);
     return route.fulfill({ status: 404, headers: cors, body: '' });
   });
 }
@@ -609,7 +598,7 @@ test.describe('GPL 可选 CAD / 3D 渲染器（GPLR 域）', () => {
     page
   }) => {
     test.setTimeout(120_000);
-    const state: FixtureState = { mode: 'ok', requests: [], entryFailures: { cad: 2 } };
+    const state: FixtureState = { mode: 'ok', requests: [], entryFailures: { cad: 2, model: 1 } };
     await installGplFixture(page, state);
     await enableWithUi(page);
 
@@ -642,12 +631,30 @@ test.describe('GPL 可选 CAD / 3D 渲染器（GPLR 域）', () => {
       .toBe(true);
     await expectRetryFixture(page, 'cad', 'dxf');
 
-    // manifest 按 base 成功缓存：三次 entry 尝试共用一次 manifest 拉取
+    // model 分支故障注入：首开 .glb 命中一次 500 → 错误卡，重试 ?retry=1 成功
+    await openTreeFile(page, 'sample.glb');
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(detail).toContainText('GPL 可选渲染器加载失败');
+    await expect
+      .poll(() => entryRequests(state).includes('/dist/model/index.js'), { timeout: 20_000 })
+      .toBe(true);
+    await card.evaluate((el) => el.setAttribute('data-gplr-stale-card', '1'));
+    await retryButton(page).click();
+    await expect
+      .poll(() => entryRequests(state).includes('/dist/model/index.js?retry=1'), { timeout: 20_000 })
+      .toBe(true);
+    // 本轮重试成功无新错误卡：以已打标旧卡退场 + 新 model 夹具出图同步
+    await expect(card).toHaveCount(0, { timeout: 20_000 });
+    await expectRetryFixture(page, 'model', 'glb');
+
+    // manifest 按 base 成功缓存：cad/model 全部 entry 尝试共用一次 manifest 拉取
     expect(manifestRequests(state)).toHaveLength(1);
     expect(entryRequests(state)).toEqual([
       '/dist/cad/index.js',
       '/dist/cad/index.js?retry=1',
-      '/dist/cad/index.js?retry=2'
+      '/dist/cad/index.js?retry=2',
+      '/dist/model/index.js',
+      '/dist/model/index.js?retry=1'
     ]);
   });
 
@@ -674,9 +681,12 @@ test.describe('GPL 可选 CAD / 3D 渲染器（GPLR 域）', () => {
     expect(manifestRequests(state)).toHaveLength(1);
     expect(entryRequests(state)).toEqual(['/dist/cad/index.js']);
 
-    // 第二个 .dxf 文件：cad 插件缓存命中，零新增请求
+    // 第二个 .dxf 文件：cad 插件缓存命中，零新增请求；新内容字节长（36B）≠ 首开（34B）证为新渲染
     await openTreeFile(page, 'sample2.dxf');
     await expectFixture(page, 'cad', 'CAD 图纸');
+    await expect(page.locator('.vv-viewer-host [data-gpl-fixture="cad"]')).toContainText(
+      `${Buffer.byteLength(SAMPLE2_DXF_TEXT)}B`
+    );
     expect(manifestRequests(state)).toHaveLength(1);
     expect(entryRequests(state)).toEqual(['/dist/cad/index.js']);
 
