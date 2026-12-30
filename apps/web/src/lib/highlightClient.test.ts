@@ -31,7 +31,11 @@ const mocks = vi.hoisted(() => ({
   /** computePolicy 桩（withDebug 高亮路由门读取） */
   policy: 'auto' as 'local' | 'auto' | 'remote',
   /** 上次连接服务器桩（remoteCall 需 base 非 null） */
-  lastServer: null as { baseUrl: string; token: string | null } | null
+  lastServer: null as { baseUrl: string; token: string | null } | null,
+  /** 合并 grammar 表桩（assembleGrammarLayers 返回） */
+  grammars: {
+    rust: { file: 'rust.wasm', base: 'https://cdn.example.com/p1/grammars/', aliases: [] }
+  } as Record<string, { file: string; base: string; aliases?: string[] }>
 }));
 
 vi.mock('./openFlow.svelte', () => ({
@@ -52,14 +56,14 @@ vi.mock('./grammarLayers', () => ({
     new Promise((resolve) => {
       mocks.assetResolvers.push(() =>
         resolve({
-          grammars: { rust: { file: 'rust.wasm', base: 'https://cdn.example.com/p1/grammars/', aliases: [] } },
+          grammars: mocks.grammars,
           layers: ['cdn']
         })
       );
     }),
   resolveSameOriginGrammarBase: (baseUrl: string) => `${baseUrl}grammars/`,
   grammarTableHas: () => true,
-  grammarWarmUrl: () => '',
+  grammarWarmUrl: (entry: { base: string; file: string }) => `${entry.base}${entry.file}`,
   deriveQueriesBases: () => ({ rust: 'https://cdn.example.com/p1/queries/' }),
   grammarManifestWarmUrls: () => ['https://cdn.example.com/p1/grammars/manifest.json']
 }));
@@ -104,6 +108,9 @@ describe('应用级 highlightClient 单例 · 代际守卫与重建门控', () =
     mocks.computeLanguages = [];
     mocks.policy = 'auto';
     mocks.lastServer = null;
+    mocks.grammars = {
+      rust: { file: 'rust.wasm', base: 'https://cdn.example.com/p1/grammars/', aliases: [] }
+    };
     vi.stubGlobal('Worker', FakeWorker);
     vi.resetModules(); // 模块级状态（clientPromise/generation/grammarManifest）复位
   });
@@ -189,6 +196,9 @@ describe('应用级 highlightClient 单例 · 高亮远程能力判据（spec §
     mocks.computeLanguages = [];
     mocks.policy = 'auto';
     mocks.lastServer = null;
+    mocks.grammars = {
+      rust: { file: 'rust.wasm', base: 'https://cdn.example.com/p1/grammars/', aliases: [] }
+    };
     vi.stubGlobal('Worker', FakeWorker);
     vi.resetModules();
   });
@@ -343,5 +353,141 @@ describe('应用级 highlightClient 单例 · 高亮远程能力判据（spec §
     );
     const client = await mountAttachedClient();
     await expect(client.highlight('const a = 1;', 'javascript', { src: SRC })).rejects.toThrow(/HTTP 500/);
+  });
+});
+
+/**
+ * PWA 查询缓存预热（spec 2026-12-24 §5.3）：主线程按与 worker remoteQueryLoader 同语义
+ *（canonical 查询目录 → languages.json 别名目录，首个命中目录整组胜出）预热 queries 文件；
+ * inherits 父目录同样走别名候选。别名目录（proto→protobuf 等 16 个 grammar）不回退时
+ * 预热 404，vv-queries-* 缓存为空，离线重开回落 hljs。
+ */
+describe('应用级 highlightClient 单例 · PWA 查询预热目录别名回退', () => {
+  const QUERIES_BASE = 'https://cdn.example.com/p1/queries/';
+
+  beforeEach(() => {
+    mocks.assetResolvers.length = 0;
+    mocks.constructed.length = 0;
+    mocks.inits.length = 0;
+    mocks.disposed.length = 0;
+    mocks.capabilities = [];
+    mocks.computeLanguages = [];
+    mocks.policy = 'auto';
+    mocks.lastServer = null;
+    mocks.grammars = {};
+    vi.stubGlobal('Worker', FakeWorker);
+    // jsdom navigator 无 serviceWorker：整体替换为已受控 SW 桩（afterServiceWorkerControl 直接 resolve）
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        ready: Promise.resolve(),
+        controller: {},
+        addEventListener: () => {}
+      }
+    });
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubFetch(routes: Record<string, string>): { calls: string[] } {
+    const calls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      calls.push(url);
+      const body = routes[url];
+      if (body !== undefined) {
+        return new Response(body, { status: 200, headers: { 'content-type': 'text/plain' } });
+      }
+      return new Response('', { status: 404, headers: { 'content-type': 'text/plain' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return { calls };
+  }
+
+  async function attachWithGrammars(
+    grammars: Record<string, { file: string; base: string; aliases?: string[] }>
+  ) {
+    mocks.grammars = grammars;
+    const mod = await import('./highlightClient');
+    const pending = mod.ensureHighlightClient();
+    expect(pending).not.toBeNull();
+    mocks.assetResolvers[0]!();
+    await pending;
+    const rt = await import('@bhxch/vviewer-render-text');
+    const client = rt.getHighlightClient();
+    expect(client).not.toBeNull();
+    return client!;
+  }
+
+  it('别名目录回退：proto 的查询仅存于 protobuf 时，按 protobuf 整组三文件预热', async () => {
+    const { calls } = stubFetch({
+      [`${QUERIES_BASE}protobuf/highlights.scm`]: '(identifier) @variable\n',
+      [`${QUERIES_BASE}protobuf/injections.scm`]: '(comment) @comment\n',
+      [`${QUERIES_BASE}protobuf/tags.scm`]: '(function_definition name: (identifier) @definition.function)\n'
+    });
+    const client = await attachWithGrammars({
+      proto: { file: 'proto.wasm', base: 'https://cdn.example.com/p1/grammars/' }
+    });
+    await client.highlight('message M {}', 'proto');
+    await vi.waitFor(() => {
+      expect(calls).toContain(`${QUERIES_BASE}protobuf/tags.scm`);
+    });
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        `${QUERIES_BASE}proto/highlights.scm`,
+        `${QUERIES_BASE}proto/injections.scm`,
+        `${QUERIES_BASE}proto/tags.scm`,
+        `${QUERIES_BASE}protobuf/highlights.scm`,
+        `${QUERIES_BASE}protobuf/injections.scm`,
+        `${QUERIES_BASE}protobuf/tags.scm`
+      ])
+    );
+  });
+
+  it('首个命中目录整组胜出，不跨目录拼接：canonical 有 highlights 时不再请求别名目录', async () => {
+    const { calls } = stubFetch({
+      [`${QUERIES_BASE}proto/highlights.scm`]: '(identifier) @variable\n',
+      [`${QUERIES_BASE}protobuf/highlights.scm`]: '(identifier) @alias\n',
+      [`${QUERIES_BASE}protobuf/injections.scm`]: '(comment) @comment\n'
+    });
+    const client = await attachWithGrammars({
+      proto: { file: 'proto.wasm', base: 'https://cdn.example.com/p1/grammars/' }
+    });
+    await client.highlight('message M {}', 'proto');
+    await vi.waitFor(() => {
+      expect(calls).toEqual(
+        expect.arrayContaining([
+          `${QUERIES_BASE}proto/highlights.scm`,
+          `${QUERIES_BASE}proto/injections.scm`,
+          `${QUERIES_BASE}proto/tags.scm`
+        ])
+      );
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls.some((url) => url.includes('/protobuf/'))).toBe(false);
+  });
+
+  it('inherits 父目录同样走别名回退：query 的查询仅存于 tsq 时预热 tsq 整组文件', async () => {
+    const { calls } = stubFetch({
+      [`${QUERIES_BASE}protobuf/highlights.scm`]: '; inherits: query\n(identifier) @variable\n',
+      [`${QUERIES_BASE}tsq/highlights.scm`]: '(identifier) @variable\n'
+    });
+    const client = await attachWithGrammars({
+      proto: { file: 'proto.wasm', base: 'https://cdn.example.com/p1/grammars/' }
+    });
+    await client.highlight('message M {}', 'proto');
+    await vi.waitFor(() => {
+      expect(calls).toContain(`${QUERIES_BASE}tsq/highlights.scm`);
+    });
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        `${QUERIES_BASE}query/highlights.scm`,
+        `${QUERIES_BASE}tsq/highlights.scm`,
+        `${QUERIES_BASE}tsq/injections.scm`,
+        `${QUERIES_BASE}tsq/tags.scm`
+      ])
+    );
   });
 });

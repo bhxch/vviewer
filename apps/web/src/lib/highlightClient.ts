@@ -8,6 +8,7 @@ const baseUrl = resolve('/');
 import {
   HighlightClient,
   deriveQueriesBaseFromEntryBase,
+  queryDirAliasesForGrammar,
   queryInheritParents
 } from '@bhxch/vviewer-highlight';
 import {
@@ -141,11 +142,42 @@ function warmHighlightAsset(url: string): void {
 }
 
 /**
+ * 查询目录候选名：canonical 目录优先，缺失时回退 languages.json 的 grammar → 语言键别名目录
+ *（与 worker remoteQueryLoader 同源：proto→protobuf、jinja2→jinja/nunjucks 等 16 个 grammar）。
+ * 过滤非法目录段并去重保序。
+ */
+function candidateQueryDirs(dir: string): string[] {
+  const out: string[] = [];
+  for (const candidate of [dir, ...queryDirAliasesForGrammar(dir)]) {
+    if (!candidate || out.includes(candidate) || /[\\/]/.test(candidate) || candidate.includes('..')) continue;
+    out.push(candidate);
+  }
+  return out;
+}
+
+async function fetchQueryWarmFile(
+  queriesBase: string,
+  dir: string,
+  file: string
+): Promise<string | undefined> {
+  try {
+    const res = await fetch(`${queriesBase}${dir}/${file}`);
+    if (!res.ok) return undefined;
+    if ((res.headers.get('content-type') ?? '').includes('text/html')) return undefined;
+    return await res.text();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * 主线程预热某语言的查询资产（spec §5.3：online 构建无同源 queries，PWA 需缓存
  * 访问过的 queries）。与 wasm 同因：module worker 内 fetch 不经页面 SW，首访未受控
  * 会话的 queries 不会进缓存 → 离线重开必缺；故由主线程按与 worker 相同的 sibling
- * queries base 与 `; inherits:` 闭包逐文件预热（进 vv-queries-* CacheFirst）。
- * 按 `<queriesBase>\0<lang>` 幂等；仅 SW 可用时执行。
+ * queries base、目录别名回退与 `; inherits:` 闭包逐文件预热（进 vv-queries-* CacheFirst）。
+ * 目录候选语义与 worker 一致：逐候选目录整组拉取三文件，首个含任一文件的目录胜出
+ *（不跨目录拼接）；inherits 父目录同样走候选目录。按 `<queriesBase>\0<lang>` 幂等；
+ * 仅 SW 可用时执行。
  */
 function warmGrammarQueries(lang: string, entry: { base: string }): void {
   if (!('serviceWorker' in navigator)) return;
@@ -159,21 +191,22 @@ function warmGrammarQueries(lang: string, entry: { base: string }): void {
       const pending: string[] = [lang];
       const seen = new Set<string>();
       while (pending.length > 0) {
-        const dir = pending.shift();
-        if (!dir || seen.has(dir) || /[\\/]/.test(dir) || dir.includes('..')) continue;
-        seen.add(dir);
-        const texts = await Promise.all(
-          QUERY_WARM_FILES.map(async (file) => {
-            try {
-              const res = await fetch(`${queriesBase}${dir}/${file}`);
-              if (!res.ok) return undefined;
-              if ((res.headers.get('content-type') ?? '').includes('text/html')) return undefined;
-              return await res.text();
-            } catch {
-              return undefined;
-            }
-          })
-        );
+        const requested = pending.shift();
+        if (!requested || seen.has(requested)) continue;
+        const candidates = candidateQueryDirs(requested);
+        if (candidates.length === 0) continue;
+        seen.add(requested);
+        let texts: Array<string | undefined> | null = null;
+        for (const dir of candidates) {
+          const fetched = await Promise.all(
+            QUERY_WARM_FILES.map((file) => fetchQueryWarmFile(queriesBase, dir, file))
+          );
+          if (fetched.some((text) => text !== undefined)) {
+            texts = fetched;
+            break;
+          }
+        }
+        if (!texts) continue;
         for (const text of texts) {
           if (!text) continue;
           for (const parent of queryInheritParents(text)) {
