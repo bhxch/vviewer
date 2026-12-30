@@ -36,7 +36,7 @@ GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`；包 `package
 | GPLR-11 | fixture ok，已启用 | 先开 `sample.ts`（静默窗 600ms）；再依次开 `sample.dxf`、`sample2.dxf`、`sample.glb`、`sample.gltf` | 普通文件零 manifest/entry；首开 `.dxf` manifest 1 + cad entry 1；`sample2.dxf`（内容 36B ≠ 34B）缓存复用零新增且夹具含 `36B`；`.glb` manifest 仍 1、仅新增 model entry；`.gltf` 零新增 | 懒加载门控与成功缓存 |
 | GPLR-12 | fixture ok；合成 eml 附件 `drawing.dxf`；**chromium-only** | 开 `probe.eml` → 等 `.email-state` 退场 → 点附件项 `drawing.dxf` | 内容级守门：`.email-header h2`=`GPL NEST-01`、`.email-meta` 含 `probe@example.invalid`、`.email-error` 0；附件渲染宿主内 `[data-gpl-fixture="cad"]` 可见含 `dxf`、顶层零错误卡；manifest 1 + cad entry 1 | `nestedDispatch` 递归派发 |
 
-真实渲染域（GPLR-20~24，chromium-only；装置见 §3.2）。公共步骤：`installPackageRoute`（context 级读盘路由 + hits/external 采集）→ `fetchDemoFile` 抓 demo 样例 → `enableWithBase`（`setGplRenderersBase` 写 base → `injectDir` b64 注入并刷新）→ 逐文件 `openTreeFile` + 就绪断言（`expectCadReady` / `expectModelReady`）→ 请求证据断言（`hasPackageHit` 等）+ `external=[]` + `pageerror=[]`。以下 hits 相对路径均相对 `<pkg>/`（`assets/viewer/wasm/cad/0.8.5/…`、`assets/viewer/wasm/model/…`、`dist/chunks/…`）：
+真实渲染域（GPLR-20~24，chromium-only；装置见 §3.2）。公共步骤：`installPackageRoute`（context 级读盘路由 + hits/external 采集）→ `fetchDemoFile` 抓 demo 样例 → `enableWithBase`（`setGplRenderersBase` 写 base → `injectDir` b64 注入并刷新）→ 逐文件 `openTreeFile` + 就绪断言（`expectCadReady` / `expectModelReady`）→ 请求证据断言（`hasPackageHit` 等）+ `external=[]` + `pageerror=[]`。以下 hits 相对路径均相对 `<pkg>/`（`assets/viewer/wasm/cad/0.8.5/…`、`assets/viewer/wasm/model/…`、`dist/chunks/…`）；其中 `0.8.5` 是 `@file-viewer/core` 资产版本快照（以 `apps/web/package.json` 的 `@file-viewer/core` pin 为准，2026-12 快照 3.4.2），pin 升级后 hits 断言以显式消息失败，须同步路径与文档：
 
 | 编号 | 档位 / 样例 | 期望 | 备注 |
 | --- | --- | --- | --- |
@@ -44,7 +44,7 @@ GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`；包 `package
 | GPLR-21 | 同源 `/gpl-renderers/`；`blocks_and_tables.dwf` + `robot-arm.dwfx` | 原生面：`.cad-native-stage` 子元素非空、`.dwfv-root` 可见、`canvas.dwfv-webgl-canvas` 尺寸 >0、`.dwfv-status` 正数 `ops`；逐文件区分 `DWF · w2d-text` / `DWFX · w3d-model`（DWFx 另 `.dwfv-tree-stats` 含数字）；hits 含 `manifest.json` / `dist/cad/index.js` / `dist/chunks/cad-*`；零错误卡/external/pageerror | 不断 `dwfv-render.wasm`（见 §3.2） |
 | GPLR-22 | 同源 `/gpl-renderers/`；`fox.glb` / `model.gltf` / `model.stl` / `model.obj` / `model.ply` | 逐格式 `.model-viewer` 可见 → `.model-meta strong` 类型大写（`GLB/GLTF/STL/OBJ/PLY`）→ `data-model-status="ready"`、`data-model-mesh-count` >0、`.model-state[hidden]`、`.model-stage canvas` 尺寸 >0、状态栏「3D 模型」、零错误卡；hits 含 `manifest.json` / `dist/model/index.js` 及 `dist/chunks/GLTFLoader-` / `dist/chunks/STLLoader-` / `dist/chunks/OBJLoader-` / `dist/chunks/PLYLoader-` 前缀；external/pageerror 空 | 身份门控先行（见 §3.2） |
 | GPLR-23 | 同源 `/gpl-renderers/`；`model.step` | 同 GPLR-22 就绪 + 类型 `STEP` + `data-model-import="worker"`；hits 含 `manifest.json` / `dist/model/index.js` / `assets/viewer/wasm/model/occt-worker.js` / `…/occt-import-js.js` / `…/occt-import-js.wasm`；零错误卡/external/pageerror | OCCT wasm 经 worker |
-| GPLR-24 | 跨源 `https://gpl-renderers.test/`；`drawing.dxf` + `fox.glb` + `sample.dwg` | 三文件同款就绪断言；hits 含 `manifest.json` / `dist/cad/index.js` / `dist/model/index.js` / `assets/viewer/wasm/cad/0.8.5/libredwg-web.wasm`；external 仅允许 app origin 与包 host（其余 `[]`）、pageerror `[]` | CORS 模块/chunk + `foreignWorkerBridge` 跨源 worker |
+| GPLR-24 | 跨源 `https://gpl-renderers.test/`；`drawing.dxf` + `fox.glb` + `sample.dwg` | 三文件同款就绪断言；hits 含 `manifest.json` / `dist/cad/index.js` / `dist/model/index.js` / `assets/viewer/wasm/cad/0.8.5/dwg-worker.js` / `…/libredwg-web.js` / `…/libredwg-web.wasm`；external 仅允许 app origin 与包 host（其余 `[]`）、pageerror `[]` | CORS 模块/chunk + `foreignWorkerBridge` 跨源 worker（dwg-worker.js 请求直接命中） |
 
 ## 3. 验收行为与断言纪律
 
@@ -69,7 +69,7 @@ GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`；包 `package
 - **不钉上游 i18n 文案、不读像素**：断言只取内容级就绪信号（状态属性 / 解析计数 / 画布与非空原生面 / 请求证据 / 零错误卡与 pageerror）；不做像素级读回（headless 软件 WebGL 漂移），不钉上游随浏览器 locale 变化的文案。
 - **`dwfv-render.wasm` 不断言**：该资产是 WebGL 不可用时的 WASM 光栅回落，WebGL 正常路径不加载（实测上游 dwf-viewer 3.4.2；设计稿原假设已按实测订正）。
 - **构建期 grammar 噪音豁免**：`build:e2e` 注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`，装配期 highlightClient 固定预拉该域 manifest（与 GPL 无关）；真实 spec 用 `page.route` mock 为空清单 `{"grammars":{}}`，并仅豁免该精确 URL 出 `external` 统计，其余任何外域请求仍进 `external` 必须为空。
-- **两档伺服（context 级路由）**：同源档 base `/gpl-renderers/`（`page.context().route('**/gpl-renderers/**')`）与跨源档 base `https://gpl-renderers.test/`（`route('https://gpl-renderers.test/**')`）均**直接读盘伺服 `<pkg>/<rel>`**（不拷贝到 `apps/web/build/gpl-renderers/`，与 `smoke.mjs` 手动同源静态服务的路径不同）；`page.context().route` 覆盖 worker 发起的 chunk/wasm 请求（`page.route` 覆盖不到 worker 子请求）；读盘伺服拒绝 `..` 越界（403）、缺失 404、按扩展名给 MIME（js/mjs/json/wasm/txt/md），响应带 `cache-control: no-store`，跨源档另补 `access-control-allow-origin: *`；hits 记录命中请求的相对路径 + search。
+- **两档伺服（context 级路由）**：同源档 base `/gpl-renderers/`（`page.context().route('**/gpl-renderers/**')`）与跨源档 base `https://gpl-renderers.test/`（`route('https://gpl-renderers.test/**')`）均**直接读盘伺服 `<pkg>/<rel>`**（不拷贝到 `apps/web/build/gpl-renderers/`，与 `smoke.mjs` 手动同源静态服务的路径不同）；context 级路由覆盖整页与 worker 发起的子请求（不依赖 `page.route` 对 worker 的覆盖边界）；读盘伺服拒绝 `..` 越界（403）、缺失 404、按扩展名给 MIME（js/mjs/json/wasm/txt/md），响应带 `cache-control: no-store`，跨源档另补 `access-control-allow-origin: *`；hits 记录命中请求的相对路径 + search。
 
 ## 4. 环境与数据
 
@@ -80,7 +80,7 @@ GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`；包 `package
 | 套件 | default 套件（`apps/web/playwright.config.ts`，vite preview :4173）；前提 `pnpm --filter web build:e2e` 产物（夹具 manifest 的 `coreVersion` 从 `apps/web/package.json` 取 `@file-viewer/core`） |
 | project | 夹具域：chromium + mobile 双 project 全跑（GPLR-12 仅 chromium，邮件附件点击为桌面基准）；真实域：chromium-only（`beforeEach` 非 chromium skip） |
 | SW | 两个 spec 均 `test.use({ serviceWorkers: 'block' })`（路由拦不到经 SW 的请求） |
-| 真实包目录 | `VV_GPL_RENDERERS_DIR` 优先，缺省 `<repo>/.temp/gpl-renderers-build`；构建产物不入库，先跑 `node tools/gpl-renderers-builder/build.mjs --version 0.0.0-dev --out .temp/gpl-renderers-build`；`manifest.json` 缺失 / 坏 JSON / `coreVersion` ≠ 宿主 `@file-viewer/core`（当前 3.4.2）→ 带可操作指引 skip |
+| 真实包目录 | `VV_GPL_RENDERERS_DIR` 优先，缺省 `<repo>/.temp/gpl-renderers-build`；构建产物不入库，先跑 `node tools/gpl-renderers-builder/build.mjs --version 0.0.0-dev --out .temp/gpl-renderers-build`；`manifest.json` 缺失 / 坏 JSON / `coreVersion` ≠ 宿主 `@file-viewer/core`（以 `apps/web/package.json` 的 `@file-viewer/core` 为准，2026-12 快照 3.4.2）→ 带可操作指引 skip |
 | 样例抓取 | 运行期经 Node 侧 `fetchReal` 从 demo 站抓取后 b64 注入目录（不落盘、不入库）；网络不可达 / 429 / 503 重试一次后 skip；其余非 200（含 404）与空响应体判红 |
 | CI 形态 | 无本地可选包构建产物 → GPLR-20~24 全 skip（`VV_GPL_RENDERERS_DIR=/nonexistent` 实测 5 skipped），不进 CI 门禁；夹具 GPLR-01~12 CI 恒跑 |
 | 本地执行 | 见 §4.3 |
