@@ -679,14 +679,17 @@ class RemoteAssetProviderImpl {
    */
   async getLanguageTable(): Promise<RemoteLanguageTable> {
     const manifest = await this.loadManifest();
-    const languages: RemoteLanguageTable['languages'] = {};
     const entries = [...manifest.byLang.values()].sort((a, b) =>
       a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0
     );
-    for (const entry of entries) {
-      languages[entry.lang] =
-        entry.aliases && entry.aliases.length > 0 ? { aliases: [...entry.aliases] } : {};
-    }
+    // Object.fromEntries 走 CreateDataProperty：`__proto__` 等原型键成为自有数据属性，
+    // 不触发普通对象赋值的原型 setter（否则静默丢条目并污染原型）
+    const languages: RemoteLanguageTable['languages'] = Object.fromEntries(
+      entries.map((entry): [string, { aliases?: string[] }] => [
+        entry.lang,
+        entry.aliases && entry.aliases.length > 0 ? { aliases: [...entry.aliases] } : {}
+      ])
+    );
     return { languages, complete: manifest.complete };
   }
 

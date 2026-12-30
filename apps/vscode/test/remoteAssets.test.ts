@@ -873,6 +873,31 @@ describe('remote provider · 远端语言表 getLanguageTable（Task 10）', () 
     expect(Object.keys(table.languages)).toEqual(['Rust', 'bash']);
   });
 
+  it('getLanguageTable：manifest 键 __proto__ 保持为自有数据属性（不触发原型 setter、不污染原型）', async () => {
+    const storage = await mkTemp('lang-table-proto-key');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl } = makeFetch({
+      [`${base}manifest.json`]: {
+        body: manifestBody({ ['__proto__']: { file: 'proto.wasm' }, rust: { file: 'rust.wasm' } }),
+        contentType: 'application/json'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const table = await provider.getLanguageTable();
+    expect(Object.prototype.hasOwnProperty.call(table.languages, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(table.languages)).toBe(Object.prototype);
+    expect(table.languages['__proto__']).toEqual({});
+    expect(Object.keys(table.languages)).toEqual(['__proto__', 'rust']);
+    expect(({} as Record<string, unknown>).aliases).toBeUndefined();
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+  });
+
   it('getLanguageTable：单 base manifest 404 → 另一 base 的表 + complete=false', async () => {
     const storage = await mkTemp('lang-table-partial');
     const baseA = 'https://cdn-a.test/p1/grammars/';
