@@ -485,10 +485,18 @@ test.describe('GPL 可选 CAD / 3D 渲染器（GPLR 域）', () => {
     await expect(card.locator('.vv-error-detail')).toContainText('无法加载 GPL 可选渲染器清单');
     expect(entryRequests(state)).toEqual([]);
 
-    // SPA fallback HTML 拒绝后重试：manifest 变成损坏 JSON 仍失败且不开 entry
+    // SPA fallback HTML 拒绝后重试：manifest 变成损坏 JSON 仍失败且不开 entry。
+    // 文案与 html 轮相同，先给旧卡片节点打标并 poll 标记消失（showErrorCard 换新节点），
+    // 证本轮响应已解析落卡后再断言，避免旧卡提前通过。
     state.mode = 'bad-json';
+    await card.evaluate((el) => el.setAttribute('data-gplr-stale-card', '1'));
     await retryButton(page).click();
     await expect.poll(() => manifestRequests(state).length, { timeout: 20_000 }).toBe(2);
+    await expect
+      .poll(() => card.evaluate((el) => el.hasAttribute('data-gplr-stale-card')), {
+        timeout: 20_000
+      })
+      .toBe(false);
     await expect(card.locator('.vv-error-detail')).toContainText('无法加载 GPL 可选渲染器清单');
     expect(entryRequests(state)).toEqual([]);
 
