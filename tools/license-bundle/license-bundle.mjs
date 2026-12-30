@@ -61,16 +61,24 @@ export const ALLOWED_RUNTIME_LICENSES = Object.freeze([
 const ALLOWED_LICENSE_SET = new Set(ALLOWED_RUNTIME_LICENSES);
 
 /**
- * package.json 缺 author/repository 的 npm 包归属人工补齐（仅在字段缺失时兜底，不覆盖已有声明，
- * 不影响许可政策允许清单）。@paged-media/introspect-wasm@0.73.4 的发布包 package.json 只有
- * name/version/license；同仓 npm 包 @paged-media/paged 的 repository 字段为
- * git+https://github.com/paged-media/paged.git（其 README 注明 introspect-wasm 由该仓库发布、
- * 已被 paged 取代），据此补 Upstream repository 供 COPYRIGHT 归属，避免 check-bundle 缺版权行。
- * 键按 name@version 精确匹配：仅对该已知版本补归属，其它版本（可能已换仓库）不静默沿用。
+ * npm 包 / Rust crate 缺 author/repository 的归属人工补齐（仅在字段缺失时兜底，不覆盖已有
+ * 声明，不影响许可政策允许清单）。键按 name@version 精确匹配：仅对该已知版本补归属，其它
+ * 版本（可能已换仓库）不静默沿用；JS（package.json）与 Rust（cargo metadata）采集共用。
+ * - @paged-media/introspect-wasm@0.73.4 的发布包 package.json 只有 name/version/license；
+ *   同仓 npm 包 @paged-media/paged 的 repository 字段为 git+https://github.com/paged-media/paged.git
+ *   （其 README 注明 introspect-wasm 由该仓库发布、已被 paged 取代），据此补 Upstream
+ *   repository 供 COPYRIGHT 归属，避免 check-bundle 缺版权行。
+ * - libappindicator-sys@0.10.0（desktop 壳 libappindicator → tray-icon 的 normal 传递依赖）的
+ *   cargo metadata authors 为空、repository 为 null 且无 LICENSE 文件（Apache-2.0 OR MIT
+ *   canonical 回退）；crate 包内 .cargo_vcs_info.json 记录 path_in_vcs "sys"，对应上游仓库
+ *   tauri-apps/libappindicator-rs，据此补 Upstream repository 供 COPYRIGHT 归属。
  */
 const PACKAGE_METADATA_OVERRIDES = Object.freeze({
   '@paged-media/introspect-wasm@0.73.4': Object.freeze({
     repository: 'https://github.com/paged-media/paged'
+  }),
+  'libappindicator-sys@0.10.0': Object.freeze({
+    repository: 'https://github.com/tauri-apps/libappindicator-rs'
   })
 });
 
@@ -102,7 +110,19 @@ const COPYRIGHT_PROSE = [
   // 均不计为真实版权行——canonical Artistic-2.0 回退条目据此生成 COPYRIGHT 归属元数据
   'allow anyone who receives a copy',
   'copyright holder',
-  '2000-2006, the perl foundation'
+  '2000-2006, the perl foundation',
+  // canonical Unicode-3.0 / Unicode-DFS-2016 正文标题 "COPYRIGHT AND PERMISSION NOTICE"
+  //（行首 copyright 命中版权行线索）与首部版权行是许可模板自身版权（非随包组件归属），
+  // 不计为真实版权行——canonical 回退条目据此生成 COPYRIGHT 归属元数据
+  'copyright and permission notice',
+  '1991-2023 unicode, inc.',
+  '1991-2022 unicode, inc.',
+  // canonical Zlib 正文首部四行版权模板（RAD Game Tools / Rich Geldreich / Frommi /
+  // oyvindln）同属许可文档自身版权，不计为真实版权行
+  '2013-2014 rad game tools and valve software',
+  '2010-2014 rich geldreich and tenacious software',
+  '2020 frommi',
+  '2017-2024 oyvindln'
 ];
 
 /**
@@ -761,17 +781,25 @@ export function collectRustLicenseEntries({ metadataPath, canonicalLicensesDir }
     const authored = Array.isArray(pkg.authors)
       ? pkg.authors.filter((a) => typeof a === 'string' && a.trim() !== '').map((a) => a.trim())
       : [];
-    // authors 去重后 join（与 gen-licenses 归属口径一致，稳于 brief 字面）
-    const authors = authored.length > 0 ? [...new Set(authored)].join(', ') : null;
+    const name = String(pkg.name);
+    const version = String(pkg.version ?? '');
+    const override = PACKAGE_METADATA_OVERRIDES[`${name}@${version}`] ?? null;
+    // authors 去重后 join（与 gen-licenses 归属口径一致，稳于 brief 字面）；
+    // 归属覆盖仅在 cargo metadata 缺字段时兜底（与 JS 采集同语义：不覆盖已有声明）
+    const authors = authored.length > 0 ? [...new Set(authored)].join(', ') : (override?.author ?? null);
+    const repository =
+      typeof pkg.repository === 'string' && pkg.repository
+        ? pkg.repository
+        : (override?.repository ?? null);
     const sourceMeta = {
       ...(authors ? { authors } : {}),
-      ...(typeof pkg.repository === 'string' && pkg.repository ? { repository: pkg.repository } : {}),
+      ...(repository ? { repository } : {}),
       ...(typeof pkg.checksum === 'string' && pkg.checksum ? { checksum: pkg.checksum } : {})
     };
     if (files.length > 0) {
       entries.push({
-        name: String(pkg.name),
-        version: String(pkg.version ?? ''),
+        name,
+        version,
         license: declaredLicense,
         declaredLicense,
         licenseSource: 'file',
@@ -787,8 +815,8 @@ export function collectRustLicenseEntries({ metadataPath, canonicalLicensesDir }
     const spec = isAllowedRuntimeLicense(declaredLicense) ? resolveCanonicalLicense(declaredLicense, canonicalDir) : null;
     const canonicalAllowed = spec !== null && spec.licenses.every((lic) => isAllowedRuntimeLicense(lic));
     entries.push({
-      name: String(pkg.name),
-      version: String(pkg.version ?? ''),
+      name,
+      version,
       license: declaredLicense,
       declaredLicense,
       licenseSource: canonicalAllowed ? 'canonical' : 'missing',

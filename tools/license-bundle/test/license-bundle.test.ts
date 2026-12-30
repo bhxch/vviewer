@@ -1618,6 +1618,41 @@ describe('COPYRIGHT 兜底与真实版权行判定（②a）', () => {
     expect(hasRealCopyrightLine('    Copyright Holder, and derivatives of that collection and/or of')).toBe(false);
   });
 
+  it('hasRealCopyrightLine：真实 Unicode-3.0 / Unicode-DFS-2016 / Zlib canonical 模板版权行不算，回退条目仍生成 COPYRIGHT', () => {
+    const realCanonicalDir = path.join(constRoot(), 'tools/grammar-builder/canonical-licenses');
+    for (const file of ['Unicode-3.0.txt', 'Unicode-DFS-2016.txt', 'Zlib.txt']) {
+      const text = fs.readFileSync(path.join(realCanonicalDir, file), 'utf8');
+      expect(hasRealCopyrightLine(text), file).toBe(false);
+    }
+    const outDir = path.join(tmpRoot, 'out-copyright-canonical-templates');
+    const fixtures: Array<[string, string]> = [
+      ['unicode3-fallback', 'Unicode-3.0'],
+      ['unicode-dfs-fallback', 'Unicode-DFS-2016'],
+      ['zlib-fallback', 'Zlib']
+    ];
+    writeLicenseBundle({
+      outDir,
+      js: fixtures.map(([name, license]) => ({
+        name,
+        version: '1.0.0',
+        license,
+        declaredLicense: license,
+        licenseSource: 'canonical',
+        fallbackReason: 'license-file-missing',
+        files: [],
+        canonicalFiles: [path.join(realCanonicalDir, `${license}.txt`)]
+      })),
+      rust: [],
+      extras: [],
+      canonicalLicensesDir: realCanonicalDir
+    });
+    for (const [name, license] of fixtures) {
+      expect(fs.readFileSync(path.join(outDir, `js/${name}/COPYRIGHT`), 'utf8')).toBe(
+        `Version: 1.0.0\nLicense: ${license} (canonical)\n`
+      );
+    }
+  });
+
   it('canonical Artistic-2.0 回退条目（真实 canonical 全文）生成 COPYRIGHT 归属元数据', () => {
     const realCanonicalDir = path.join(constRoot(), 'tools/grammar-builder/canonical-licenses');
     const outDir = path.join(tmpRoot, 'out-copyright-artistic');
@@ -1722,6 +1757,60 @@ describe('COPYRIGHT 兜底与真实版权行判定（②a）', () => {
     expect(copyright).not.toContain('Upstream repository:');
     expect(copyright).toContain('Version: 1.0.0\n');
     expect(copyright).toContain('License: MIT OR Apache-2.0 (file)\n');
+  });
+
+  it('Rust 条目走 PACKAGE_METADATA_OVERRIDES 兜底（libappindicator-sys@0.10.0）：COPYRIGHT 含 Upstream repository，非匹配版本不沿用', () => {
+    const overrideRoot = path.join(tmpRoot, 'rust-override-fixture');
+    const v10Dir = path.join(overrideRoot, 'libappindicator-sys-0.10.0');
+    const v09Dir = path.join(overrideRoot, 'libappindicator-sys-0.9.0');
+    writeFile(path.join(v10Dir, 'Cargo.toml'), '[package]\nname = "libappindicator-sys"\n');
+    writeFile(path.join(v09Dir, 'Cargo.toml'), '[package]\nname = "libappindicator-sys"\n');
+    const overrideMeta = path.join(overrideRoot, 'cargo-metadata.json');
+    writeFile(
+      overrideMeta,
+      JSON.stringify({
+        packages: [
+          {
+            name: 'libappindicator-sys',
+            version: '0.10.0',
+            license: 'Apache-2.0 OR MIT',
+            authors: [],
+            repository: null,
+            manifest_path: path.join(v10Dir, 'Cargo.toml')
+          },
+          {
+            name: 'libappindicator-sys',
+            version: '0.9.0',
+            license: 'Apache-2.0 OR MIT',
+            authors: [],
+            repository: null,
+            manifest_path: path.join(v09Dir, 'Cargo.toml')
+          }
+        ]
+      })
+    );
+    const entries = collectRustLicenseEntries({ metadataPath: overrideMeta, canonicalLicensesDir: canonicalDir });
+    const matched = entries.find((e) => e.version === '0.10.0');
+    expect(matched?.repository).toBe('https://github.com/tauri-apps/libappindicator-rs');
+    expect((matched as unknown as { authors?: string }).authors).toBeUndefined();
+    expect(matched?.licenseSource).toBe('canonical');
+    const other = entries.find((e) => e.version === '0.9.0');
+    expect(other?.repository).toBeUndefined();
+    expect((other as unknown as { authors?: string }).authors).toBeUndefined();
+
+    const outDir = path.join(tmpRoot, 'out-rust-override');
+    writeLicenseBundle({
+      outDir,
+      js: [],
+      rust: matched ? [matched] : [],
+      extras: [],
+      canonicalLicensesDir: canonicalDir
+    });
+    const copyright = fs.readFileSync(path.join(outDir, 'rust/libappindicator-sys/COPYRIGHT'), 'utf8');
+    expect(copyright).toContain('Upstream repository: https://github.com/tauri-apps/libappindicator-rs\n');
+    expect(copyright).not.toContain('Author:');
+    expect(copyright).toContain('Version: 0.10.0\n');
+    expect(copyright).toContain('License: Apache-2.0 OR MIT (canonical)\n');
   });
 
   it('collectJsLicenseEntries author：contributors 字符串/对象拼接回退', () => {
