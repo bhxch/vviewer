@@ -126,6 +126,13 @@ describe('gen-e2e-compute-langs', () => {
         queriesRoot
       });
       expect(missing.error).toContain('core manifest 不存在');
+
+      // core manifest 非法 JSON → 抛带语境错误（CLI 侧对应退出码 1）
+      const badManifest = path.join(dir, 'bad-manifest.json');
+      fs.writeFileSync(badManifest, '{not json');
+      expect(() =>
+        computeEffectiveLanguages({ manifestPath: badManifest, sourcesRoot, queriesRoot })
+      ).toThrow(/core manifest 非法 JSON/);
     });
   });
 
@@ -293,6 +300,14 @@ describe('gen-e2e-compute-langs', () => {
       expect(payload.languages).toEqual(['a-lang']);
       expect(payload.counts).toEqual({ manifest: 3, built: 2, registered: 1 });
       expect(payload.sources.manifest).toContain('grammars-core-manifest.json');
+
+      // 损坏的 core manifest JSON → exit 1 + 前缀报错，而非未捕获堆栈
+      fs.writeFileSync(manifestPath, '{not json');
+      const rBadManifest = run([]);
+      expect(rBadManifest.status).toBe(1);
+      expect(rBadManifest.stderr).toContain('[gen-e2e-compute-langs]');
+      expect(rBadManifest.stderr).toContain('core manifest 非法 JSON');
+      expect(rBadManifest.stderr).not.toMatch(/\n\s+at /);
     });
   });
 });

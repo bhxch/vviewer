@@ -29,9 +29,9 @@
 //   node tools/gen-e2e-compute-langs.mjs --out <file>     # 同时写文件
 //   node tools/gen-e2e-compute-langs.mjs --check <file>   # 校验文件内容与现算一致（只比 languages）
 //   env VV_GRAMMAR_EFFECTIVE_LANGS=<file> 等价于 --effective-langs（CLI 参数优先）
-// 退出码：0 成功；1 effective-langs 非法/缺参数/未知参数/--check 目标非法 JSON（含读失败）；
-// 2 输入缺失（core manifest 不在位——本地降级面，CI 侧应视为构建面破损）；3 校验目标缺失；
-// 4 语言集漂移。
+// 退出码：0 成功；1 effective-langs 非法/缺参数/未知参数/--check 目标非法 JSON（含读失败）/
+// core manifest 非法 JSON；2 输入缺失（core manifest 不在位——本地降级面，CI 侧应视为构建
+// 面破损）；3 校验目标缺失；4 语言集漂移。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +65,7 @@ export const DEFAULT_QUERIES_ROOT = path.join(
  * - 已注册：`<queries>/<dir>/highlights.scm` 存在且 trim 后非空。
  * @param {{ manifestPath?: string, sourcesRoot?: string, queriesRoot?: string }} [paths]
  * @returns {{ counts?: { manifest: number, built: number, registered: number }, languages?: string[], sources?: { manifest: string, sourcesRoot: string, queriesRoot: string }, error?: string }}
+ * @throws {Error} core manifest 存在但非合法 JSON（输入非法；CLI 侧对应退出码 1）
  */
 export function computeEffectiveLanguages({
   manifestPath = DEFAULT_MANIFEST_PATH,
@@ -78,7 +79,13 @@ export function computeEffectiveLanguages({
         '先跑 node tools/grammar-builder/gen-licenses.mjs（需先 pnpm gen:sources 生成全量 manifest）'
     };
   }
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new Error(`core manifest 非法 JSON（${manifestPath}）：${reason}`, { cause: err });
+  }
   const entries = Array.isArray(manifest?.grammars) ? manifest.grammars : [];
   const built = [];
   const registered = [];
@@ -259,7 +266,13 @@ export function runCli(argv = process.argv.slice(2), env = process.env) {
       effectiveLangsPath: cli.effectiveLangsPath
     });
   } else {
-    const result = computeEffectiveLanguages();
+    let result;
+    try {
+      result = computeEffectiveLanguages();
+    } catch (err) {
+      console.error(`[gen-e2e-compute-langs] ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
     if (result.error) {
       console.error(`[gen-e2e-compute-langs] ${result.error}`);
       return 2;

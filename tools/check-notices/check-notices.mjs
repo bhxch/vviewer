@@ -10,6 +10,9 @@
 // 用法：node tools/check-notices/check-notices.mjs [--strict] [--emit-bundle <dir>]
 //       或 node tools/check-notices/check-notices.mjs --check-bundle <dir> [--expect <js|rust|js,rust>]
 //          [--lock <path>] [--rust-metadata <json>]... [--canonical-licenses <dir>]
+// --check-bundle 与 --strict/--emit-bundle 互斥（同用报错 exit 1）；--lock 相对路径按
+// 当前工作目录（process.cwd()）解析（CLI 解析为绝对路径后再传入 checkLicenseBundle，
+// 不按 repoRoot 解析）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -116,6 +119,19 @@ export function findLicense(repoRoot, name) {
  */
 export function main(options = {}) {
   if (options.checkBundle !== undefined && options.checkBundle !== null) {
+    if (options.strict === true || (options.emitBundle !== undefined && options.emitBundle !== null)) {
+      const problem = '--check-bundle 不能与 --strict/--emit-bundle 同时使用';
+      console.error(`[check-notices] ${problem}`);
+      return {
+        deps: [],
+        registered: [],
+        missing: [],
+        licenseViolations: [],
+        problems: [problem],
+        checked: 0,
+        exitCode: 1
+      };
+    }
     // --check-bundle：只跑产物内检查（不混跑直接依赖登记/允许清单；CI 分步调用）
     const root = options.repoRoot ?? PATHS.repoRoot;
     const result = checkLicenseBundle({
@@ -229,7 +245,8 @@ export function main(options = {}) {
 
 /**
  * CLI 参数解析：兼容既有 --strict / --emit-bundle，新增 --check-bundle / --expect / --lock /
- * --rust-metadata（可重复）/ --canonical-licenses；--check-bundle 分支只跑产物内检查。
+ * --rust-metadata（可重复）/ --canonical-licenses；--check-bundle 分支只跑产物内检查，
+ * 与 --strict/--emit-bundle 互斥。--lock 相对路径按 process.cwd() 解析为绝对路径。
  * @param {string[]} argv
  */
 export function parseCliArgs(argv) {
@@ -297,12 +314,12 @@ export function parseCliArgs(argv) {
       continue;
     }
     if (arg === '--lock') {
-      opts.lock = valueOf(arg, i);
+      opts.lock = path.resolve(valueOf(arg, i));
       i += 1;
       continue;
     }
     if (arg.startsWith('--lock=')) {
-      opts.lock = arg.slice('--lock='.length);
+      opts.lock = path.resolve(arg.slice('--lock='.length));
       continue;
     }
     if (arg === '--rust-metadata') {
@@ -326,6 +343,9 @@ export function parseCliArgs(argv) {
     throw new Error(
       `未知参数：${arg}（用法：node tools/check-notices/check-notices.mjs [--strict] [--emit-bundle <dir>] | --check-bundle <dir> [--expect js|rust|js,rust] [--lock <path>] [--rust-metadata <json>]... [--canonical-licenses <dir>]）`
     );
+  }
+  if (opts.checkBundle !== null && (opts.strict || opts.emitBundle !== null)) {
+    throw new Error('--check-bundle 不能与 --strict/--emit-bundle 同时使用');
   }
   return opts;
 }

@@ -400,7 +400,7 @@ snapshots:
     expect(opts).toMatchObject({
       checkBundle: 'out/licenses',
       expect: ['js', 'rust'],
-      lock: 'pnpm-lock.yaml',
+      lock: path.resolve('pnpm-lock.yaml'),
       rustMetadata: ['a.json', 'b.json'],
       canonicalLicensesDir: 'canon'
     });
@@ -441,5 +441,46 @@ snapshots:
     );
     expect(res.status).toBe(1);
     expect(res.stderr).toContain('[check-notices] --expect rust 需要 --rust-metadata');
+  });
+
+  it('parseCliArgs 拒绝 --check-bundle 与 --strict/--emit-bundle 组合；main 返回 exitCode=1', () => {
+    const message = /--check-bundle 不能与 --strict\/--emit-bundle 同时使用/;
+    expect(() => parseCliArgs(['--check-bundle', 'dir', '--strict'])).toThrow(message);
+    expect(() => parseCliArgs(['--strict', '--check-bundle', 'dir'])).toThrow(message);
+    expect(() => parseCliArgs(['--check-bundle', 'dir', '--emit-bundle', 'out'])).toThrow(message);
+    expect(() => parseCliArgs(['--emit-bundle=out', '--check-bundle=dir'])).toThrow(message);
+
+    const res = quietly(() =>
+      main({ checkBundle: passDir, strict: true, lock: lockPath, repoRoot: tmpRoot })
+    );
+    expect(res.exitCode).toBe(1);
+    expect(res.problems).toEqual(['--check-bundle 不能与 --strict/--emit-bundle 同时使用']);
+    expect(res.checked).toBe(0);
+  });
+
+  it('CLI --check-bundle 与 --strict/--emit-bundle 同用报错 exit 1', () => {
+    for (const extra of [['--strict'], ['--emit-bundle', path.join(tmpRoot, 'ignored-out')]]) {
+      const res = spawnSync(
+        process.execPath,
+        [script, '--check-bundle', passDir, '--lock', lockPath, ...extra],
+        { cwd: REPO_ROOT, encoding: 'utf8' }
+      );
+      expect(res.status, extra.join(' ')).toBe(1);
+      expect(res.stderr).toContain(
+        '[check-notices] --check-bundle 不能与 --strict/--emit-bundle 同时使用'
+      );
+    }
+  });
+
+  it('CLI --lock 相对路径按 cwd 解析（而非 repoRoot）', () => {
+    const relLock = path.join(tmpRoot, 'relative-lock.yaml');
+    fs.copyFileSync(lockPath, relLock);
+    const res = spawnSync(
+      process.execPath,
+      [script, '--check-bundle', passDir, '--lock', 'relative-lock.yaml'],
+      { cwd: tmpRoot, encoding: 'utf8' }
+    );
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain(`[check-notices] 产物内许可检查通过：${passDir}（2 条目）`);
   });
 });
