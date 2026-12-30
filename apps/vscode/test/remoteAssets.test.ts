@@ -32,13 +32,18 @@ import {
   isRemoteAssetsEnabled,
   setRemoteAssetPolicy
 } from '../src/webview/remotePolicy';
-import { GrammarEnsurer, type GrammarEnsureResult } from '../src/webview/remoteAssetFlow';
+import {
+  GrammarEnsurer,
+  remoteTableHasLanguage,
+  type GrammarEnsureResult
+} from '../src/webview/remoteAssetFlow';
 import { HostBridge } from '../src/webview/dispatchHost';
 import { VSCODE_LANGUAGE_ID_GRAMMAR, collectGrammarCandidates } from '../src/webview/assets';
 import {
   DEFAULT_WEBVIEW_SETTINGS,
   type AssetUris,
-  type GrammarAssetEntry
+  type GrammarAssetEntry,
+  type RemoteLanguageTable
 } from '../src/host/protocol';
 
 const tempDirs: string[] = [];
@@ -1257,6 +1262,111 @@ describe('GrammarEnsurer · 缺失语言按需 ensure 与去重', () => {
     });
     await expect(ensurer.ensure('sh')).resolves.toBe(true);
     expect(bridge.ensureGrammar).not.toHaveBeenCalled();
+  });
+
+  it('远端表完整且缺该语言：不发 ensure、返回 false、无失败回调', async () => {
+    const assets = makeAssets({});
+    const bridge = {
+      ensureGrammar: vi.fn(async () => ({ ok: false as const, reason: 'should-not-call' }))
+    };
+    const onFailure = vi.fn();
+    const table: RemoteLanguageTable = { languages: { python: {} }, complete: true };
+    const ensurer = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge,
+      remoteEnabled: true,
+      onFailure,
+      getRemoteTable: () => table
+    });
+    await expect(ensurer.ensure('cobol')).resolves.toBe(false);
+    expect(bridge.ensureGrammar).not.toHaveBeenCalled();
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it('远端表命中别名：正常发 ensure', async () => {
+    const assets = makeAssets({});
+    const entry: GrammarAssetEntry = {
+      file: 'python.wasm',
+      aliases: ['py'],
+      base: 'https://webview/storage/grammars-cache/v1/python/'
+    };
+    const bridge = {
+      ensureGrammar: vi.fn(async () => ({
+        ok: true as const,
+        lang: 'python',
+        entry,
+        grammarsBase: 'https://webview/storage/grammars-cache/v1/',
+        queriesBase: 'https://webview/storage/grammars-cache/v1/queries/'
+      }))
+    };
+    const table: RemoteLanguageTable = {
+      languages: { python: { aliases: ['py'] } },
+      complete: true
+    };
+    const ensurer = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge,
+      remoteEnabled: true,
+      onGrammarReady: vi.fn(),
+      getRemoteTable: () => table
+    });
+    await expect(ensurer.ensure('py')).resolves.toBe(true);
+    expect(bridge.ensureGrammar).toHaveBeenCalledWith('py');
+  });
+
+  it('远端表残缺（complete:false）或无表：保持按需 ensure', async () => {
+    const entry: GrammarAssetEntry = {
+      file: 'cobol.wasm',
+      base: 'https://webview/storage/grammars-cache/v1/cobol/'
+    };
+    const makeBridge = () => ({
+      ensureGrammar: vi.fn(async () => ({
+        ok: true as const,
+        lang: 'cobol',
+        entry,
+        grammarsBase: 'https://webview/storage/grammars-cache/v1/',
+        queriesBase: 'https://webview/storage/grammars-cache/v1/queries/'
+      }))
+    });
+    const partial: RemoteLanguageTable = { languages: { python: {} }, complete: false };
+    const partialBridge = makeBridge();
+    const partialEnsurer = new GrammarEnsurer({
+      assets: makeAssets({}),
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge: partialBridge,
+      remoteEnabled: true,
+      onGrammarReady: vi.fn(),
+      getRemoteTable: () => partial
+    });
+    await expect(partialEnsurer.ensure('cobol')).resolves.toBe(true);
+    expect(partialBridge.ensureGrammar).toHaveBeenCalledTimes(1);
+
+    const noTableBridge = makeBridge();
+    const noTableEnsurer = new GrammarEnsurer({
+      assets: makeAssets({}),
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge: noTableBridge,
+      remoteEnabled: true,
+      onGrammarReady: vi.fn(),
+      getRemoteTable: () => null
+    });
+    await expect(noTableEnsurer.ensure('cobol')).resolves.toBe(true);
+    expect(noTableBridge.ensureGrammar).toHaveBeenCalledTimes(1);
+  });
+
+  it('remoteTableHasLanguage 大小写不敏感匹配规范名与别名', () => {
+    const table: RemoteLanguageTable = {
+      languages: { python: { aliases: ['py'] }, rust: {} },
+      complete: true
+    };
+    expect(remoteTableHasLanguage(table, 'python')).toBe(true);
+    expect(remoteTableHasLanguage(table, 'Python')).toBe(true);
+    expect(remoteTableHasLanguage(table, 'PY')).toBe(true);
+    expect(remoteTableHasLanguage(table, 'RUSt')).toBe(true);
+    expect(remoteTableHasLanguage(table, 'cobol')).toBe(false);
+    expect(remoteTableHasLanguage(table, '')).toBe(false);
   });
 });
 
