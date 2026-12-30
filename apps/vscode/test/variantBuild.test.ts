@@ -297,6 +297,29 @@ describe('构建变体 · planAssets', () => {
     ).toEqual({ proto: ['protobuf'], jinja2: ['jinja', 'nunjucks'] });
   });
 
+  it('deriveQueryDirAliases：key 小写化、值按字典序排序（输入序非字典序）', () => {
+    const aliases = deriveQueryDirAliases({
+      Zeta: { grammar: 'Alpha' },
+      Beta: { grammar: 'ALPHA' },
+      Foo: { grammar: 'Bar' }
+    });
+    expect(aliases).toEqual({
+      alpha: ['Beta', 'Zeta'],
+      bar: ['Foo']
+    });
+    expect(Object.keys(aliases)).toEqual(['alpha', 'bar']);
+  });
+
+  // 防御性契约：畸形入参（null/非对象/数组）静默返回 {}，不抛错——调用方都只传合法
+  // JSON 对象（派生源为已校验的 languages.json）。
+  it('deriveQueryDirAliases：非对象输入返回 {}（防御性行为）', () => {
+    const call = (value: unknown) => deriveQueryDirAliases(value as never);
+    expect(call(null)).toEqual({});
+    expect(call(undefined)).toEqual({});
+    expect(call([])).toEqual({});
+    expect(call('proto')).toEqual({});
+  });
+
   it('online 跳过 grammars/queries/foreign/engines，保留许可与远端元数据', () => {
     const root = makeFixtureRepo('plan-online');
     const plan = planAssets({ variant: 'online', repoRoot: root, env: {} });
@@ -493,6 +516,24 @@ describe('构建变体 · planAssets', () => {
     );
     expect(invalidErr.message).toMatch(/languages\.json/);
     expect(invalidErr.message).toContain('pnpm gen:sources');
+
+    // 非对象 JSON（[]/null）：文件存在但结构非法 → 不得复用「资产源缺失」措辞
+    for (const [label, payload] of [
+      ['array', '[]'],
+      ['null', 'null']
+    ] as const) {
+      const nonObject = makeFixtureRepo(`non-object-languages-${label}`);
+      writeFile(
+        path.join(nonObject, 'packages/vviewer-highlight/assets/languages.json'),
+        payload
+      );
+      const nonObjectErr = captureError(() =>
+        planAssets({ variant: 'online', repoRoot: nonObject, env: {} })
+      );
+      expect(nonObjectErr.message).toMatch(/languages\.json 结构非法/);
+      expect(nonObjectErr.message).not.toMatch(/资产源缺失/);
+      expect(nonObjectErr.message).toContain('pnpm gen:sources');
+    }
   });
 
   it('缺 policy 即 fail-fast（附修复命令）', () => {

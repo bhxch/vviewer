@@ -270,7 +270,10 @@ export function readLanguagesTable(repoRoot = REPO_ROOT) {
     );
   }
   if (!table || typeof table !== 'object' || Array.isArray(table)) {
-    throw missingSourceError(`languages.json 结构不可用（${languagesPath}）`, FIX_COMMANDS.languages);
+    const actual = table === null ? 'null' : Array.isArray(table) ? '数组' : typeof table;
+    throw new Error(
+      `[vscode] languages.json 结构非法（应为语言对象，实得 ${actual}）：${languagesPath}\n修复命令：${FIX_COMMANDS.languages}`
+    );
   }
   return table;
 }
@@ -279,6 +282,12 @@ export function readLanguagesTable(repoRoot = REPO_ROOT) {
  * 从 languages.json 派生 query 目录别名表：grammar 语言 id（小写）→ 查询目录名列表。
  * 仅收录 `grammar.toLowerCase() !== key.toLowerCase()` 的映射（如 nunjucks→jinja2），
  * 值去重并按字典序排序，过滤空数组。
+ *
+ * 同源规则：web 端 `packages/vviewer-highlight/src/langdetect.ts` 的
+ * `queryDirAliasesForGrammar` 与本节派生自同一 `languages.json`（grammar→language
+ * 映射）且规则一致。刻意差异：本函数直接排除 canonical 相同项（grammar 小写 === key
+ * 小写）；web 端全量收录后在 `core-parse.ts` 查询加载时过滤掉与 canonical 同名目录。
+ * 防御性契约：畸形入参（null/非对象/数组）返回 {}，不抛错。
  */
 export function deriveQueryDirAliases(languagesTable) {
   if (!languagesTable || typeof languagesTable !== 'object' || Array.isArray(languagesTable)) {
