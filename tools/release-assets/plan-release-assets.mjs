@@ -10,7 +10,8 @@
 // - `isCopyleftReleaseAsset(asset)`：gpl / gpl-source 类别为 copyleft 资产。
 //
 // CLI（release job 上传前校验）：
-//   node tools/release-assets/plan-release-assets.mjs --version <semver>
+//   node tools/release-assets/plan-release-assets.mjs --version <semver> [--release-dir <dir>]
+//     [--allow-missing-online-vsix]
 // 输出 JSON 计划；校验失败退出码 1。
 import fs from 'node:fs';
 import path from 'node:path';
