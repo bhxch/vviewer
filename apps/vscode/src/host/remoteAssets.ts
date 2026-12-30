@@ -157,6 +157,8 @@ export interface RemoteAssetProviderOptions {
   cdnBases: string[];
   versionKey: string;
   foreignBaseUrls?: Record<string, string>;
+  /** query 目录别名表（grammar 语言 id → queries 目录名列表；Task 9 查询下载消费） */
+  queryDirAliases?: Record<string, string[]>;
   fetchImpl?: FetchLike;
   /** 单次网络请求超时上限（毫秒；默认 30s，<=0/非有限值关闭超时） */
   fetchTimeoutMs?: number;
@@ -429,6 +431,7 @@ class RemoteAssetProviderImpl {
   private readonly cdnBases: string[];
   private readonly version: string;
   private readonly foreignBaseUrls: Record<string, string>;
+  private readonly queryDirAliases: Record<string, string[]>;
   private readonly fetchImpl: FetchLike;
   private readonly fetchTimeoutMs: number;
   private readonly fs: RemoteFs;
@@ -444,6 +447,7 @@ class RemoteAssetProviderImpl {
     this.cdnBases = (options.cdnBases ?? []).map(normalizeUrlBase).filter((b) => b !== '');
     this.version = sanitizeVersionKey(options.versionKey);
     this.foreignBaseUrls = { ...(options.foreignBaseUrls ?? {}) };
+    this.queryDirAliases = { ...(options.queryDirAliases ?? {}) };
     this.fetchImpl = options.fetchImpl ?? defaultFetchImpl();
     this.fetchTimeoutMs = options.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     this.fs = options.fs ?? defaultRemoteFs();

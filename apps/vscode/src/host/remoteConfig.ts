@@ -59,6 +59,7 @@ export interface RemoteAssetConfig {
   cdnBases: string[];
   versionKey: string;
   foreignBaseUrls: Record<string, string>;
+  queryDirAliases?: Record<string, string[]>;
 }
 
 function defaultProcessEnv(): Record<string, string | undefined> {
@@ -66,20 +67,38 @@ function defaultProcessEnv(): Record<string, string | undefined> {
   return proc?.env ?? {};
 }
 
+/** 规范化 queryDirAliases：key 小写，值仅保留非空字符串（空数组丢弃）。 */
+function normalizeQueryDirAliases(raw: Record<string, unknown>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const lower = key.toLowerCase();
+    if (lower === '' || !Array.isArray(value)) continue;
+    const entries = value.filter(
+      (item): item is string => typeof item === 'string' && item !== ''
+    );
+    if (entries.length === 0) continue;
+    out[lower] = [...(out[lower] ?? []), ...entries];
+  }
+  return out;
+}
+
 /** 解析远程资产配置（env 显式传入；缺省读进程环境）。 */
 export function resolveRemoteAssetConfig(
-  env: Record<string, string | undefined> = defaultProcessEnv()
+  env: Record<string, string | undefined> = defaultProcessEnv(),
+  queryDirAliases: Record<string, unknown> = {}
 ): RemoteAssetConfig {
   const variant = normalizeVscodeVariant(env['VV_VSCODE_VARIANT']);
   const rawVersion = env['VV_VSCODE_VERSION'];
   const versionKey = typeof rawVersion === 'string' && rawVersion.trim() !== '' ? rawVersion.trim() : 'dev';
+  const aliases = normalizeQueryDirAliases(queryDirAliases);
   if (variant === 'offline') {
-    return { variant, cdnBases: [], versionKey, foreignBaseUrls: {} };
+    return { variant, cdnBases: [], versionKey, foreignBaseUrls: {}, queryDirAliases: aliases };
   }
   return {
     variant,
     cdnBases: parseCdnBases(env['VV_VSCODE_CDN_BASES']),
     versionKey,
-    foreignBaseUrls: defaultForeignBaseUrls()
+    foreignBaseUrls: defaultForeignBaseUrls(),
+    queryDirAliases: aliases
   };
 }

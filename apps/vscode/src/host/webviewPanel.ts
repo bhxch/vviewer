@@ -940,6 +940,7 @@ export class PanelHost implements vscode.Disposable {
       cdnBases: config.cdnBases,
       versionKey: config.versionKey,
       foreignBaseUrls: config.foreignBaseUrls,
+      queryDirAliases: config.queryDirAliases ?? {},
       ...(this.remoteOptions.fetchImpl ? { fetchImpl: this.remoteOptions.fetchImpl } : {}),
       ...(this.remoteOptions.fs ? { fs: this.remoteOptions.fs } : {}),
       ...(this.remoteOptions.gunzipImpl ? { gunzipImpl: this.remoteOptions.gunzipImpl } : {})
@@ -964,6 +965,7 @@ export class PanelHost implements vscode.Disposable {
     // 构建期 define 优先于进程 env：即使 dist/remote-assets.json 缺失/不可读，
     // offline 构建也 fail-safe 保持离线（绝不因元数据缺件误走在线通道）
     env['VV_VSCODE_VARIANT'] = currentBuildVariant();
+    let queryDirAliases: Record<string, unknown> = {};
     try {
       const assetRoot = await this.resolveAssetRootCached();
       const metaUri = this.vscode.Uri.joinPath(assetRoot, 'remote-assets.json');
@@ -972,6 +974,7 @@ export class PanelHost implements vscode.Disposable {
         variant?: unknown;
         cdnBases?: unknown;
         versionKey?: unknown;
+        queryDirAliases?: unknown;
       };
       if (meta && typeof meta === 'object') {
         if (typeof meta.variant === 'string') env['VV_VSCODE_VARIANT'] = meta.variant;
@@ -981,11 +984,18 @@ export class PanelHost implements vscode.Disposable {
             .join('|');
         }
         if (typeof meta.versionKey === 'string') env['VV_VSCODE_VERSION'] = meta.versionKey;
+        if (
+          meta.queryDirAliases &&
+          typeof meta.queryDirAliases === 'object' &&
+          !Array.isArray(meta.queryDirAliases)
+        ) {
+          queryDirAliases = meta.queryDirAliases as Record<string, unknown>;
+        }
       }
     } catch {
       /* 缺 dist 元数据：回落 env / 缺省（dev） */
     }
-    return resolveRemoteAssetConfig(env);
+    return resolveRemoteAssetConfig(env, queryDirAliases);
   }
 
   dispose(): void {

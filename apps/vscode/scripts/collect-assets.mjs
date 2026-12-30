@@ -15,8 +15,9 @@
 //   `licenses/helix/{MPL-2.0.txt,LICENSE-README.md}` + 顶层 `THIRD_PARTY_NOTICES.md`；
 //   offline 另含 `licenses/grammars/core/<lang>/`（server/grammar-licenses core 条目）与
 //   foreign/engines 许可全文（`<offline out>/licenses/{foreign,engines}`）。
-// - `dist/remote-assets.json`：`{variant, cdnBases, versionKey}`（host 运行期读取；offline 的
-//   cdnBases 恒为空数组）。
+// - `dist/remote-assets.json`：`{variant, cdnBases, versionKey, queryDirAliases}`（host 运行期
+//   读取；offline 的 cdnBases 恒为空数组；queryDirAliases 从 languages.json 派生，用于
+//   grammar 语言 id 与 queries 目录名不一致时的别名映射）。
 // - 失败面纪律：**任一源缺失即 fail-fast 并打印可执行修复命令**，不做静默降级。
 //   online 构建跳过 grammars/queries（lite 34 集仅本地 dev fixture 调试用）；offline /
 //   缺件修复一律使用全量命令（`--fetch` + `--self-build --all`，**不含 `--lite`**）。
@@ -40,12 +41,15 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** 仓库根（apps/vscode/scripts → 上溯三级） */
 export const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
 
+/** 语言表（`[[language]]` 派生；`pnpm gen:sources` 产物，不入库） */
+export const LANGUAGES_ASSET_REL = 'packages/vviewer-highlight/assets/languages.json';
+
 /** 资产源（相对仓库根） */
 export const ASSET_SOURCES = {
   grammars: 'apps/web/static/grammars',
   runtimeWasm: 'apps/web/static/web-tree-sitter.wasm',
   queries: 'packages/vviewer-highlight/assets/queries',
-  languages: 'packages/vviewer-highlight/assets/languages.json',
+  languages: LANGUAGES_ASSET_REL,
   themes: 'packages/vviewer-highlight/assets/themes.json',
   icon: 'apps/vscode/media/icon.png',
   grammarPolicy: 'tools/grammar-builder/grammar-policy.json',
@@ -75,6 +79,7 @@ export const FIX_COMMANDS = {
   queries: FULL_GRAMMAR_BUILD_COMMAND,
   runtimeWasm: FULL_GRAMMAR_BUILD_COMMAND,
   themes: 'pnpm gen:sources',
+  languages: 'pnpm gen:sources',
   icon: '重新生成 apps/vscode/media/icon.png（PNG，≥128×128；vsce 禁 SVG）',
   packages: 'pnpm install',
   svgbobWasm: 'pnpm gen:svgbob-wasm',
@@ -247,6 +252,61 @@ export function selectOfflineQueryDirs(availableDirs, options = {}) {
 /** 文档化的 core 无 wasm 缺口（单源 tools/grammar-builder/offline-core-gaps.mjs）：
  * offline 打包集合 = policy core 减这 5 个缺口，防 lite 34 / 缺语言静默入包。 */
 export { OFFLINE_NO_WASM_CORE_GAPS };
+
+/**
+ * 读语言表（`languages.json`：`Record<string, { grammar?: string }>`）。
+ * 文件缺失/非法 JSON 显式抛错（附修复命令）。
+ */
+export function readLanguagesTable(repoRoot = REPO_ROOT) {
+  const languagesPath = path.join(repoRoot, LANGUAGES_ASSET_REL);
+  assertFile(languagesPath, 'languages.json 语言表', FIX_COMMANDS.languages);
+  let table;
+  try {
+    table = JSON.parse(fs.readFileSync(languagesPath, 'utf8'));
+  } catch (err) {
+    throw new Error(
+      `[vscode] languages.json 非法 JSON（${languagesPath}）：${err instanceof Error ? err.message : String(err)}\n修复命令：${FIX_COMMANDS.languages}`,
+      { cause: err }
+    );
+  }
+  if (!table || typeof table !== 'object' || Array.isArray(table)) {
+    throw missingSourceError(`languages.json 结构不可用（${languagesPath}）`, FIX_COMMANDS.languages);
+  }
+  return table;
+}
+
+/**
+ * 从 languages.json 派生 query 目录别名表：grammar 语言 id（小写）→ 查询目录名列表。
+ * 仅收录 `grammar.toLowerCase() !== key.toLowerCase()` 的映射（如 nunjucks→jinja2），
+ * 值去重并按字典序排序，过滤空数组。
+ */
+export function deriveQueryDirAliases(languagesTable) {
+  if (!languagesTable || typeof languagesTable !== 'object' || Array.isArray(languagesTable)) {
+    return {};
+  }
+  const grouped = new Map();
+  for (const [key, entry] of Object.entries(languagesTable)) {
+    if (typeof key !== 'string' || key === '') continue;
+    const grammar =
+      entry && typeof entry === 'object' && typeof entry.grammar === 'string' && entry.grammar !== ''
+        ? entry.grammar
+        : key;
+    if (grammar.toLowerCase() === key.toLowerCase()) continue;
+    const grammarKey = grammar.toLowerCase();
+    let bucket = grouped.get(grammarKey);
+    if (!bucket) {
+      bucket = new Set();
+      grouped.set(grammarKey, bucket);
+    }
+    bucket.add(key);
+  }
+  const out = {};
+  for (const grammarKey of [...grouped.keys()].sort()) {
+    const keys = [...grouped.get(grammarKey)].sort();
+    if (keys.length > 0) out[grammarKey] = keys;
+  }
+  return out;
+}
 
 /**
  * offline core grammar 计划：按 grammar-policy class=core 过滤 `apps/web/static/grammars`
@@ -544,15 +604,16 @@ function planGrammarLicenses({ repoRoot, languages }) {
 }
 
 /**
- * host 运行期读取的 dist 元数据（Task 12 契约）：`{variant, cdnBases, versionKey}`。
- * offline 不发起远程资产请求 → cdnBases 恒为空数组。
+ * host 运行期读取的 dist 元数据（Task 12 契约）：`{variant, cdnBases, versionKey, queryDirAliases}`。
+ * offline 不发起远程资产请求 → cdnBases 恒为空数组；queryDirAliases 恒存在（从
+ * `<repoRoot>/packages/vviewer-highlight/assets/languages.json` 派生）。
  *
  * versionKey 语义（spec 2026-12-24 §5.3(4)）：grammar CDN **解析后版本**（publish-npm
  * outputs.version，经 VV_VSCODE_CDN_VERSION 注入，不得假定等于 tag）+ CDN 包清单摘要
  * （cdnBases 含包名/版本，sha256 前 8 hex）——内容零变化复用线上 latest 时升级扩展不会
  * 误清缓存，包清单/版本变化则自然换 key 失效旧缓存。仅 offline/未注入时回落 tag 版本。
  */
-export function buildRemoteAssetsMeta({ variant, env = process.env } = {}) {
+export function buildRemoteAssetsMeta({ variant, env = process.env, repoRoot = REPO_ROOT } = {}) {
   const resolved = normalizeVariant(variant ?? env?.VV_VSCODE_VARIANT);
   const cdnBases = resolved === 'offline' ? [] : parseCdnBases(env?.VV_VSCODE_CDN_BASES);
   const rawCdnVersion = env?.VV_VSCODE_CDN_VERSION;
@@ -570,7 +631,8 @@ export function buildRemoteAssetsMeta({ variant, env = process.env } = {}) {
   return {
     variant: resolved,
     cdnBases,
-    versionKey
+    versionKey,
+    queryDirAliases: deriveQueryDirAliases(readLanguagesTable(repoRoot))
   };
 }
 
@@ -654,7 +716,7 @@ export function planAssets(options = {}) {
       foreign: foreignLicenses,
       engines: engineLicenses
     },
-    remoteAssets: buildRemoteAssetsMeta({ variant, env })
+    remoteAssets: buildRemoteAssetsMeta({ variant, env, repoRoot })
   };
 }
 

@@ -862,6 +862,46 @@ describe('宿主 · 激活期缓存维护与构建变体 fail-safe（Task 12 min
     }
   });
 
+  it('resolveRemoteConfig 读取 remote-assets.json 的 queryDirAliases；非法形态回落 {}', async () => {
+    const readConfig = (host: PanelHost): Promise<{ queryDirAliases?: Record<string, string[]> }> =>
+      (
+        host as unknown as {
+          resolveRemoteConfig(): Promise<{ queryDirAliases?: Record<string, string[]> }>;
+        }
+      ).resolveRemoteConfig();
+    const { runtime, context } = makeHostFixture({
+      files: new Map<string, string | Uint8Array>([
+        [
+          '/ext/remote-assets.json',
+          JSON.stringify({
+            variant: 'online',
+            cdnBases: ['https://cdn.test/grammars/'],
+            versionKey: '1.0.0',
+            queryDirAliases: { Jinja2: ['nunjucks', ''] }
+          })
+        ]
+      ])
+    });
+    expect((await readConfig(new PanelHost(runtime, context))).queryDirAliases).toEqual({
+      jinja2: ['nunjucks']
+    });
+
+    const bad = makeHostFixture({
+      files: new Map<string, string | Uint8Array>([
+        [
+          '/ext/remote-assets.json',
+          JSON.stringify({
+            variant: 'online',
+            cdnBases: [],
+            versionKey: 'dev',
+            queryDirAliases: ['nope']
+          })
+        ]
+      ])
+    });
+    expect((await readConfig(new PanelHost(bad.runtime, bad.context))).queryDirAliases).toEqual({});
+  });
+
   it('remote-assets.json 缺失时仍以构建期 define 为 offline（fail-safe 零网络）', async () => {
     const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'vv-panel-variant-'));
     const calls: string[] = [];

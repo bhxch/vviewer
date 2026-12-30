@@ -814,10 +814,25 @@ describe('remote config · 构建期注入解析与在线策略', () => {
       cdnBases: [],
       versionKey: 'dev'
     });
+    expect(resolveRemoteAssetConfig({ VV_VSCODE_VARIANT: 'offline' }).queryDirAliases).toEqual({});
     expect(normalizeVscodeVariant('OFFLINE')).toBe('offline');
     expect(normalizeVscodeVariant(undefined)).toBe('online');
     expect(resolveBuildVariant({ VV_VSCODE_VARIANT: 'offline' })).toBe('offline');
     expect(resolveBuildVariant({})).toBe('online');
+  });
+
+  it('queryDirAliases：第二参数规范化（key 小写 + 过滤非字符串/空值），缺省为 {}', () => {
+    expect(resolveRemoteAssetConfig({}).queryDirAliases).toEqual({});
+    expect(resolveRemoteAssetConfig({}, { proto: ['protobuf'] }).queryDirAliases).toEqual({
+      proto: ['protobuf']
+    });
+    expect(
+      resolveRemoteAssetConfig({}, { Proto: ['protobuf', '', 42] }).queryDirAliases
+    ).toEqual({ proto: ['protobuf'] });
+    expect(
+      resolveRemoteAssetConfig({ VV_VSCODE_VARIANT: 'offline' }, { Proto: ['protobuf'] })
+        .queryDirAliases
+    ).toEqual({ proto: ['protobuf'] });
   });
 
   it('webview 策略：可注入覆盖；离线（offline）不启用远程请求', () => {
