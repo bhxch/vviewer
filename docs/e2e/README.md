@@ -66,6 +66,7 @@
 | 全页可达性 axe 扫描域（wcag2a+wcag21a 零违规 + AA 对比度扩展：空壳/md/code/面板/设置中心十四组/错误面/动态弹层/en+dark） | [a11y-axe.md](a11y-axe.md) | A11Y-01~18（18 编号；A11Y-16~18 AA 对比度/动态弹层/en+dark 为 2026-12-23 补，A11Y-16 首捕真缺陷已修 3029a810） | a11y 重构 spec Task 2 + 2026-12-21 真实资源补强批（A11Y-15） |
 | 功能点覆盖矩阵（非场景域；六簇 335 FP 台账 + 组合矩阵 + 残余缺口，目标 ≥95%） | [coverage-matrix.md](coverage-matrix.md) | 335 FP（**终值** covered 330 / partial 3 / gap 0 / excluded 2；核心覆盖 333/333 = 100.00%；严格 covered-only 330/333 = 99.10%；2026-12-23 终算——Phase 1 批 6 条 gap 与 14 条 partial 翻账后 §2 行全量重算，§4.2 清零、§4.3 真残余收敛；逐批中间值见矩阵 §1.2） | 2026-12-21-e2e-real-resource-coverage-design.md §5 |
 | `?token=` URL 引导交换（既有 app-shell-sources.md 补节；同步剥离/Bearer 交换/lastServer 登记/泄漏面零 token/错误链/reload 恢复接管） | [app-shell-sources.md](app-shell-sources.md) §2.1 | TKN-01~04（4 编号） | 2026-12-22-residuals-closure-design.md §6.1 D3（修 spec-deviations #2） |
+| GPL 可选 CAD / 3D 渲染器（opt-in 设置、整包 manifest 契约、真实可选包 + demo 站样例渲染） | [gpl-renderers.md](gpl-renderers.md) | GPLR-01~12（夹具，CI 恒跑）、GPLR-20~24（真实包 + 真实样例，本地条件跑、缺包/离线 skip） | 2026-12-29-gpl-optional-cad-3d-renderers-design.md + 2026-12-30-gpl-renderers-test-completion-design.md |
 
 上表 file-viewer 五计划流水线与 2026-11-07 残余批的八行来自两个来源批次：2026-11-04/07 的 file-viewer 五计划流水线（计划 1~5，spec `2026-11-04-file-viewer-integration-design.md`），以及 2026-11-07 残余批的新特性补强（残余 A1/A2/A4/A7/A8 等已落库修复的回归锚）；两批文档编号自成体系、与首轮测试点编号不连续，各文档第 1 节载明 spec/plan 出处与现状脚本。
 

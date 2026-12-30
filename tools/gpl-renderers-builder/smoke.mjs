@@ -19,6 +19,8 @@
 //     无错误；
 //   - 或把 --port 起的服务经 HTTPS 反向代理暴露为 `https://<host>/.../`（以 / 结尾）。
 //   浏览器人工核对为可选项；自动化 e2e 夹具见 apps/web/e2e/b-gpl-renderers.spec.ts。
+//   真实包 + demo 样例的真实渲染用自动化为 apps/web/e2e/b-gpl-renderers-real.spec.ts
+//   （先按上面命令构成本目录后本地运行，缺包/离线 skip，不进 CI）。
 //
 // 结构校验内容：
 //   - 顶层布局（manifest.json / package.json / dist / assets/viewer / LICENSES /
