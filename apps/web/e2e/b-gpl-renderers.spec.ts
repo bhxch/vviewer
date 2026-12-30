@@ -224,17 +224,17 @@ async function expectFixture(page: Page, kind: 'cad' | 'model', label: string): 
 }
 
 function retryButton(page: Page) {
-  return page.locator('.vv-error-card .vv-error-action', { hasText: '重试' });
+  return page.locator('.vv-viewer-host .vv-error-card .vv-error-action', { hasText: '重试' });
 }
 
 /**
  * 错误卡内「重试」成功断言（GPLR-04 同口径）：dispatcher 重跑 render 直接接管 host，
- * 不经 ViewerPane dispatch 成功分支，故状态栏指示器不刷新；断言夹具标记 + 错误卡退场。
+ * 不经 ViewerPane dispatch 成功分支，故状态栏指示器不刷新；断言夹具标记可见 + 错误卡退场。
  */
 async function expectRetryFixture(page: Page, kind: 'cad' | 'model', text: string): Promise<void> {
-  await expect(page.locator(`.vv-viewer-host [data-gpl-fixture="${kind}"]`)).toContainText(text, {
-    timeout: 20_000
-  });
+  const marker = page.locator(`.vv-viewer-host [data-gpl-fixture="${kind}"]`);
+  await expect(marker).toBeVisible({ timeout: 20_000 });
+  await expect(marker).toContainText(text);
   await expect(page.locator('.vv-error-card')).toHaveCount(0);
 }
 
@@ -509,16 +509,26 @@ test.describe('GPL 可选 CAD / 3D 渲染器（GPLR 域）', () => {
 
     await openTreeFile(page, 'sample.dxf');
     const card = page.locator('.vv-viewer-host .vv-error-card');
+    const detail = card.locator('.vv-error-detail');
     await expect(card).toBeVisible({ timeout: 20_000 });
 
     for (const mode of ['bad-schema', 'ext-drift', 'entry-escape'] as const) {
       state.mode = mode;
       const before = manifestRequests(state).length;
+      // 本轮重试前给旧卡片节点打标：失败落卡走 showErrorCard 的 replaceChildren，
+      // 新响应解析后旧节点被整卡替换（标记随之消失）。首轮 bad-schema 与初始卡文案
+      // 相同，不能只靠 detail 文本变化同步，故以节点替换证本轮错误已落卡。
+      await card.evaluate((el) => el.setAttribute('data-gplr-stale-card', '1'));
       await retryButton(page).click();
       await expect
         .poll(() => manifestRequests(state).length, { timeout: 20_000 })
         .toBeGreaterThan(before);
-      await expect(card.locator('.vv-error-detail')).toContainText('清单不合法');
+      await expect
+        .poll(() => card.evaluate((el) => el.hasAttribute('data-gplr-stale-card')), {
+          timeout: 20_000
+        })
+        .toBe(false);
+      await expect(detail).toContainText('清单不合法');
       expect(entryRequests(state)).toEqual([]);
     }
 
