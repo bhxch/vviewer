@@ -36,7 +36,7 @@ GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`；包 `package
 | GPLR-11 | fixture ok，已启用 | 先开 `sample.ts`（静默窗 600ms）；再依次开 `sample.dxf`、`sample2.dxf`、`sample.glb`、`sample.gltf` | 普通文件零 manifest/entry；首开 `.dxf` manifest 1 + cad entry 1；`sample2.dxf`（内容 36B ≠ 34B）缓存复用零新增且夹具含 `36B`；`.glb` manifest 仍 1、仅新增 model entry；`.gltf` 零新增 | 懒加载门控与成功缓存 |
 | GPLR-12 | fixture ok；合成 eml 附件 `drawing.dxf`；**chromium-only** | 开 `probe.eml` → 等 `.email-state` 退场 → 点附件项 `drawing.dxf` | 内容级守门：`.email-header h2`=`GPL NEST-01`、`.email-meta` 含 `probe@example.invalid`、`.email-error` 0；附件渲染宿主内 `[data-gpl-fixture="cad"]` 可见含 `dxf`、顶层零错误卡；manifest 1 + cad entry 1 | `nestedDispatch` 递归派发 |
 
-真实渲染域（GPLR-20~24，chromium-only；装置见 §4.1）。公共步骤：`installPackageRoute`（context 级读盘路由 + hits/external 采集）→ `fetchDemoFile` 抓 demo 样例 → `enableWithBase`（`setGplRenderersBase` 写 base → `injectDir` b64 注入并刷新）→ 逐文件 `openTreeFile` + 就绪断言（`expectCadReady` / `expectModelReady`）→ 请求证据断言（`hasPackageHit` 等）+ `external=[]` + `pageerror=[]`。以下 hits 相对路径均相对 `<pkg>/`（`assets/viewer/wasm/cad/0.8.5/…`、`assets/viewer/wasm/model/…`、`dist/chunks/…`）：
+真实渲染域（GPLR-20~24，chromium-only；装置见 §3.2）。公共步骤：`installPackageRoute`（context 级读盘路由 + hits/external 采集）→ `fetchDemoFile` 抓 demo 样例 → `enableWithBase`（`setGplRenderersBase` 写 base → `injectDir` b64 注入并刷新）→ 逐文件 `openTreeFile` + 就绪断言（`expectCadReady` / `expectModelReady`）→ 请求证据断言（`hasPackageHit` 等）+ `external=[]` + `pageerror=[]`。以下 hits 相对路径均相对 `<pkg>/`（`assets/viewer/wasm/cad/0.8.5/…`、`assets/viewer/wasm/model/…`、`dist/chunks/…`）：
 
 | 编号 | 档位 / 样例 | 期望 | 备注 |
 | --- | --- | --- | --- |
@@ -69,7 +69,7 @@ GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`；包 `package
 - **不钉上游 i18n 文案、不读像素**：断言只取内容级就绪信号（状态属性 / 解析计数 / 画布与非空原生面 / 请求证据 / 零错误卡与 pageerror）；不做像素级读回（headless 软件 WebGL 漂移），不钉上游随浏览器 locale 变化的文案。
 - **`dwfv-render.wasm` 不断言**：该资产是 WebGL 不可用时的 WASM 光栅回落，WebGL 正常路径不加载（实测上游 dwf-viewer 3.4.2；设计稿原假设已按实测订正）。
 - **构建期 grammar 噪音豁免**：`build:e2e` 注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`，装配期 highlightClient 固定预拉该域 manifest（与 GPL 无关）；真实 spec 用 `page.route` mock 为空清单 `{"grammars":{}}`，并仅豁免该精确 URL 出 `external` 统计，其余任何外域请求仍进 `external` 必须为空。
-- **两档伺服（context 级路由）**：同源档 base `/gpl-renderers/`（`page.context().route('**/gpl-renderers/**')`）与跨源档 base `https://gpl-renderers.test/`（`route('https://gpl-renderers.test/**')`）均**直接读盘伺服 `<pkg>/<rel>`**（不拷贝到 `apps/web/build/gpl-renderers/`，与 `smoke.mjs` 手动同源静态服务的路径不同）；`page.context().route` 覆盖 worker 发起的 chunk/wasm 请求（`page.route` 覆盖不到 worker 子请求）；读盘伺服拒绝 `..` 越界（403）、缺失 404、按扩展名给 MIME（js/json/wasm/txt），响应带 `cache-control: no-store`，跨源档另补 `access-control-allow-origin: *`；hits 记录命中请求的相对路径 + search。
+- **两档伺服（context 级路由）**：同源档 base `/gpl-renderers/`（`page.context().route('**/gpl-renderers/**')`）与跨源档 base `https://gpl-renderers.test/`（`route('https://gpl-renderers.test/**')`）均**直接读盘伺服 `<pkg>/<rel>`**（不拷贝到 `apps/web/build/gpl-renderers/`，与 `smoke.mjs` 手动同源静态服务的路径不同）；`page.context().route` 覆盖 worker 发起的 chunk/wasm 请求（`page.route` 覆盖不到 worker 子请求）；读盘伺服拒绝 `..` 越界（403）、缺失 404、按扩展名给 MIME（js/mjs/json/wasm/txt/md），响应带 `cache-control: no-store`，跨源档另补 `access-control-allow-origin: *`；hits 记录命中请求的相对路径 + search。
 
 ## 4. 环境与数据
 
