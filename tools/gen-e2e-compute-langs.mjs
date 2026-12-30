@@ -29,8 +29,9 @@
 //   node tools/gen-e2e-compute-langs.mjs --out <file>     # 同时写文件
 //   node tools/gen-e2e-compute-langs.mjs --check <file>   # 校验文件内容与现算一致（只比 languages）
 //   env VV_GRAMMAR_EFFECTIVE_LANGS=<file> 等价于 --effective-langs（CLI 参数优先）
-// 退出码：0 成功；1 effective-langs 非法/缺参数/未知参数；2 输入缺失（core manifest
-// 不在位——本地降级面，CI 侧应视为构建面破损）；3 校验目标缺失；4 语言集漂移。
+// 退出码：0 成功；1 effective-langs 非法/缺参数/未知参数/--check 目标非法 JSON（含读失败）；
+// 2 输入缺失（core manifest 不在位——本地降级面，CI 侧应视为构建面破损）；3 校验目标缺失；
+// 4 语言集漂移。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,19 +104,19 @@ export function computeEffectiveLanguages({
 }
 
 /**
- * 校验并归一 effective-langs 输入：接受字符串数组或 `{"languages":[...]}` 解析结果，
- * 要求非空字符串数组，返回排序副本（不修改入参）。
+ * 校验并归一 effective-langs 输入：只接受 `{"languages":[...]}` 对象形态
+ * （顶层裸字符串数组不在契约内，拒绝），要求非空字符串数组，返回排序副本
+ * （不修改入参）。
  * @param {unknown} value
  * @returns {string[]}
  */
 export function normalizeEffectiveLangs(value) {
-  const raw = Array.isArray(value)
-    ? value
-    : value !== null && typeof value === 'object'
-      ? /** @type {{ languages?: unknown }} */ (value).languages
-      : undefined;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('effective-langs 须为 {"languages":[...]} 对象形态');
+  }
+  const raw = /** @type {{ languages?: unknown }} */ (value).languages;
   if (!Array.isArray(raw)) {
-    throw new Error('effective-langs 须为字符串数组或 {"languages":[...]} 形态');
+    throw new Error('effective-langs 须为 {"languages":[...]} 对象形态（languages 须为数组）');
   }
   if (raw.length === 0) {
     throw new Error('effective-langs 语言集为空（构建输入面破损）');
@@ -146,8 +147,8 @@ export function parseEffectiveLangsText(text) {
 
 /**
  * 构造导出 payload（纯函数）。
- * - 传 `effectiveLangs`（`{"languages":[...]}` 解析结果或字符串数组）→ grammar-lib
- *   真值模式：排序、校验非空字符串数组，`source: 'grammar-lib'`，`counts: { effective: n }`；
+ * - 传 `effectiveLangs`（`{"languages":[...]}` 解析结果对象，不接受顶层裸数组）→
+ *   grammar-lib 真值模式：排序、校验非空字符串数组，`source: 'grammar-lib'`，`counts: { effective: n }`；
  * - 否则必须传 `heuristic`（`computeEffectiveLanguages` 的返回值）→ `source: 'heuristic'`，
  *   保留 counts / sources。
  * @param {{ effectiveLangs?: unknown, effectiveLangsPath?: string | null, heuristic?: { counts?: Record<string, number>, languages?: string[], sources?: Record<string, string>, error?: string } | null, generatedAt?: string }} [opts]
@@ -254,7 +255,7 @@ export function runCli(argv = process.argv.slice(2), env = process.env) {
       return 1;
     }
     payload = buildEffectivePayload({
-      effectiveLangs,
+      effectiveLangs: { languages: effectiveLangs },
       effectiveLangsPath: cli.effectiveLangsPath
     });
   } else {
@@ -271,10 +272,23 @@ export function runCli(argv = process.argv.slice(2), env = process.env) {
       console.error(`[gen-e2e-compute-langs] 校验目标不存在：${cli.checkPath}`);
       return 3;
     }
-    const prev = JSON.parse(readFileSync(cli.checkPath, 'utf8'));
-    const same = JSON.stringify(prev.languages ?? []) === JSON.stringify(payload.languages);
+    let prev;
+    try {
+      prev = JSON.parse(readFileSync(cli.checkPath, 'utf8'));
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[gen-e2e-compute-langs] --check 目标非法（${cli.checkPath}）：${reason}`
+      );
+      return 1;
+    }
+    const prevLanguages =
+      prev !== null && typeof prev === 'object' && Array.isArray(prev.languages)
+        ? prev.languages
+        : [];
+    const same = JSON.stringify(prevLanguages) === JSON.stringify(payload.languages);
     console.log(
-      `[gen-e2e-compute-langs] 校验 ${cli.checkPath}：${same ? '一致' : '不一致'}（现算 ${payload.languages.length} 条 / 文件 ${(prev.languages ?? []).length} 条）`
+      `[gen-e2e-compute-langs] 校验 ${cli.checkPath}：${same ? '一致' : '不一致'}（现算 ${payload.languages.length} 条 / 文件 ${prevLanguages.length} 条）`
     );
     if (!same) {
       console.error('[gen-e2e-compute-langs] 语言集不一致——构建输入与下发清单已漂移');
