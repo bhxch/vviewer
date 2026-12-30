@@ -129,10 +129,12 @@ jobs:
           VV_QUERIES_DIR="$ART/queries" \
           VV_NPM_LICENSES_DIR="$ART/grammar-licenses" \
           VV_NPM_CORE_MANIFEST="$ART/grammars-core-manifest.json" \
+          VV_LANGUAGES_TOML="$ART/languages.toml" \
           node tools/grammar-builder/pack-npm.mjs
           mkdir -p stage-core
           cp -r dist-core/grammars dist-core/queries dist-core/LICENSES stage-core/
           cp dist-core/GRAMMAR_LICENSES.md dist-core/THIRD_PARTY_NOTICES.md stage-core/
+          cp dist-core/MPL-2.0.txt dist-core/LICENSE-README.md stage-core/
           tar --zstd -cf grammar-wasm-core.tar.zst -C stage-core .
           # GPL 单包（仅 class=gpl；同包附 SOURCE/ 源码；VV_NPM_SPLIT 拒绝）
           VV_NPM_PACKAGE_CLASS=gpl \
@@ -150,6 +152,7 @@ jobs:
           mkdir -p stage-gpl
           cp -r dist-gpl/grammars dist-gpl/queries dist-gpl/LICENSES stage-gpl/
           cp dist-gpl/SOURCE-MANIFEST.json dist-gpl/THIRD_PARTY_NOTICES.md stage-gpl/
+          cp dist-gpl/MPL-2.0.txt dist-gpl/LICENSE-README.md stage-gpl/
           tar --zstd -cf "vviewer-grammars-gpl-${VERSION}.tar.zst" -C stage-gpl .
           # GPL 对应源码 + 全部构建输入（§5.5 B：pin 源树 + build/gen 脚本 + shim +
           # 查询源 + MPL-2.0 + BUILDING.md 工具链版本/编译参数）
@@ -161,7 +164,7 @@ jobs:
           mkdir -p stage-gpl-source/SOURCE/tools/grammar-builder/shim
           cp tools/grammar-builder/build.mjs tools/grammar-builder/gen-sources.mjs \
              tools/grammar-builder/gen-licenses.mjs tools/grammar-builder/grammar-policy.json \
-             tools/grammar-builder/aliases.json \
+             tools/grammar-builder/aliases.json tools/grammar-builder/canonical-license-map.mjs \
              stage-gpl-source/SOURCE/tools/grammar-builder/
           cp tools/grammar-builder/shim/cxx-runtime-shim.cc stage-gpl-source/SOURCE/tools/grammar-builder/shim/
           # §5.5 B 闭合构建输入：helix pin / canonical 许可全文 / languages.toml / build-list.json
@@ -171,6 +174,28 @@ jobs:
           cp "$ART/languages.toml" "$ART/build-list.json" stage-gpl-source/SOURCE/tools/grammar-builder/
           cp packages/vviewer-highlight/assets/MPL-2.0.txt stage-gpl-source/SOURCE/MPL-2.0.txt
           cp packages/vviewer-highlight/assets/LICENSE-README.md stage-gpl-source/SOURCE/LICENSE-README.md
+          # 独立解包重建所需依赖声明（版本与发版仓库一致；build.mjs 经 highlight 包定位运行时 wasm）
+          node -e "
+          const fs = require('fs');
+          const root = require('./package.json');
+          const hl = require('./packages/vviewer-highlight/package.json');
+          const pkg = {
+            name: 'vviewer-grammars-gpl-source',
+            private: true,
+            type: 'module',
+            devDependencies: {
+              'smol-toml': root.devDependencies['smol-toml'],
+              'tree-sitter-cli': root.devDependencies['tree-sitter-cli'],
+              'web-tree-sitter': hl.dependencies['web-tree-sitter']
+            }
+          };
+          fs.writeFileSync('stage-gpl-source/SOURCE/package.json', JSON.stringify(pkg, null, 2) + '\n');
+          fs.mkdirSync('stage-gpl-source/SOURCE/packages/vviewer-highlight', { recursive: true });
+          fs.writeFileSync(
+            'stage-gpl-source/SOURCE/packages/vviewer-highlight/package.json',
+            JSON.stringify({ name: '@bhxch/vviewer-highlight', private: true, type: 'module' }, null, 2) + '\n'
+          );
+          "
           tar --zstd -cf "vviewer-grammars-gpl-source-${VERSION}.tar.zst" -C stage-gpl-source .
       - name: 发布硬门（GPL 单包 ≤50MiB / grammar 许可目录 ≤10MiB）
         run: node tools/release-assets/check-release-gates.mjs --gpl-dir dist-gpl --license-dir dist-core/LICENSES
@@ -205,6 +230,11 @@ jobs:
             --rust-metadata rust-license-work/server-metadata.json \
             --rust-metadata rust-license-work/desktop-metadata.json
           ls -la rust-licenses/rust | head
+      - name: 产物内许可覆盖/版权行硬检查（Rust 闭包）
+        run: |
+          node tools/check-notices/check-notices.mjs --check-bundle rust-licenses --expect rust \
+            --rust-metadata rust-license-work/server-metadata.json \
+            --rust-metadata rust-license-work/desktop-metadata.json
       - uses: actions/upload-artifact@v7
         with:
           name: rust-licenses
@@ -362,7 +392,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64, lib: libvviewer-grammars.so, built: libvviewer_grammars.so, rustflags: '' }
+          # Linux 腿与 desktop deb/AppImage 同钉 ubuntu-22.04（glibc 地板一致，避免 ubuntu-latest 滚动抬高 LIB 的 GLIBC 需求）
+          - { os: ubuntu-22.04, triple: x86_64-unknown-linux-gnu, artifact: linux-x86_64, lib: libvviewer-grammars.so, built: libvviewer_grammars.so, rustflags: '' }
           - { os: macos-15, triple: aarch64-apple-darwin, artifact: macos-aarch64, lib: libvviewer-grammars.dylib, built: libvviewer_grammars.dylib, rustflags: '-C link-arg=-Wl,-ld_classic' }
           - { os: macos-15-intel, triple: x86_64-apple-darwin, artifact: macos-x86_64, lib: libvviewer-grammars.dylib, built: libvviewer_grammars.dylib, rustflags: '' }
           - { os: windows-latest, triple: x86_64-pc-windows-msvc, artifact: windows-x64, lib: vviewer-grammars.dll, built: vviewer_grammars.dll, rustflags: '' }
@@ -391,7 +422,7 @@ jobs:
         # macOS arm64 经典链接器（同桌面 sidecar 教训：ld 对 cc scanner 目标对齐检查）
         env:
           RUSTFLAGS: ${{ matrix.rustflags || '' }}
-        run: cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib --target ${{ matrix.triple }}
+        run: cargo build --release --manifest-path server/Cargo.toml -p vviewer-grammar-lib --lib --target ${{ matrix.triple }}
       - name: 复制规范名产物（libvviewer-grammars.so / .dylib / vviewer-grammars.dll）
         shell: bash
         run: |
@@ -487,6 +518,8 @@ jobs:
       - name: 合并 rust 许可全文到 web dist resources 的 licenses/rust
         shell: bash
         run: node tools/release-assets/merge-rust-licenses.mjs --rust-dir rust-licenses --target-licenses apps/web/build/licenses
+      - name: 产物内许可覆盖/版权行硬检查（desktop resources）
+        run: node tools/check-notices/check-notices.mjs --check-bundle apps/web/build/licenses --expect js
       - name: 发布硬门（desktop 资源 licenses/ ≤10MiB）
         run: node tools/release-assets/check-release-gates.mjs --license-dir apps/web/build/licenses
       - name: 下载 grammar 动态库 artifact（offline 同平台）
@@ -870,6 +903,8 @@ jobs:
           cp LICENSE THIRD_PARTY_NOTICES.md "$EXTRAS/"
           node tools/license-bundle/license-bundle.mjs --out LICENSES --extra "$EXTRAS"
       - name: gen-sources（highlight 包 queries/ 资产供链，spec F Errata ④）
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: node tools/grammar-builder/gen-sources.mjs
       - name: 逐包构建（tsc emit dist）
         run: |
@@ -1017,6 +1052,8 @@ jobs:
             ARGS+=(--allow-missing-online-vsix)
           fi
           node tools/release-assets/check-release-gates.mjs "${ARGS[@]}"
+      - name: 产物内许可覆盖/版权行硬检查（offline LICENSES）
+        run: node tools/check-notices/check-notices.mjs --check-bundle offline-stage/LICENSES --expect js
       - name: 创建/重跑 Release 并上传资产（GPL 源码同 tag 同渠道；--clobber 幂等）
         env:
           GH_TOKEN: ${{ github.token }}

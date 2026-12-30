@@ -7,7 +7,12 @@
 //   回调 onGrammarReady（供 main 重启高亮 worker 并重渲）
 // - 离线策略 / 非 tree-sitter 引擎不发请求
 // - 超时 / 异常 / host 失败一律落 hljs 回退（返回 false + onFailure 可见面）
-import type { AssetUris, GrammarAssetEntry, WebviewSettings } from '../host/protocol';
+import type {
+  AssetUris,
+  GrammarAssetEntry,
+  RemoteLanguageTable,
+  WebviewSettings
+} from '../host/protocol';
 import { hasLocalGrammar } from './assets';
 
 export interface GrammarEnsureSuccess {
@@ -38,6 +43,8 @@ export interface GrammarEnsurerOptions {
   onFailure?: (lang: string, reason: string) => void;
   /** ensure 等待上限（默认 15s；超时落 hljs 回退） */
   timeoutMs?: number;
+  /** 远端语言表（host 推送；完整表未命中语言时门控 silent no-op） */
+  getRemoteTable?: () => RemoteLanguageTable | null;
 }
 
 const DEFAULT_ENSURE_TIMEOUT_MS = 15_000;
@@ -50,6 +57,7 @@ export class GrammarEnsurer {
   private readonly onGrammarReady?: (lang: string, entry: GrammarAssetEntry) => void;
   private readonly onFailure?: (lang: string, reason: string) => void;
   private readonly timeoutMs: number;
+  private readonly getRemoteTable?: () => RemoteLanguageTable | null;
   private readonly pending = new Map<string, Promise<boolean>>();
   private readonly failed = new Map<string, string>();
 
@@ -61,6 +69,7 @@ export class GrammarEnsurer {
     this.onGrammarReady = options.onGrammarReady;
     this.onFailure = options.onFailure;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_ENSURE_TIMEOUT_MS;
+    this.getRemoteTable = options.getRemoteTable;
   }
 
   /** 该语言是否处于 ensure 在飞状态。 */
@@ -77,12 +86,17 @@ export class GrammarEnsurer {
    * 确保语言 grammar 可用。返回 true 表示本地已有或远端 ensure 成功；false 表示
    * 离线/引擎不适用/失败（调用方保持 hljs 回退）。
    */
-  ensure(rawLang: string): Promise<boolean> {
+  ensure(rawLang: string, settingsOverride?: WebviewSettings): Promise<boolean> {
     const requested = typeof rawLang === 'string' ? rawLang.trim() : '';
     if (requested === '') return Promise.resolve(false);
     if (!this.remoteEnabled) return Promise.resolve(false);
-    if (this.getSettings().highlightEngine !== 'tree-sitter') return Promise.resolve(false);
+    const currentSettings = settingsOverride ?? this.getSettings();
+    if (currentSettings.highlightEngine !== 'tree-sitter') return Promise.resolve(false);
     if (hasLocalGrammar(this.assets.grammars, requested)) return Promise.resolve(true);
+    const remoteTable = this.getRemoteTable?.() ?? null;
+    if (remoteTable?.complete === true && !remoteTableHasLanguage(remoteTable, requested)) {
+      return Promise.resolve(false);
+    }
     const key = normalizeKey(requested);
     if (this.failed.has(key)) return Promise.resolve(false);
     const existing = this.pending.get(key);
@@ -142,4 +156,15 @@ export class GrammarEnsurer {
 
 function normalizeKey(lang: string): string {
   return lang.trim().toLowerCase();
+}
+
+/** 远端语言表是否含该语言（大小写不敏感、trim 后匹配 languages 键或任一条目 aliases）。 */
+export function remoteTableHasLanguage(table: RemoteLanguageTable, rawLang: string): boolean {
+  const key = normalizeKey(rawLang);
+  if (key === '') return false;
+  for (const [lang, entry] of Object.entries(table.languages)) {
+    if (normalizeKey(lang) === key) return true;
+    if (entry.aliases?.some((alias) => normalizeKey(alias) === key)) return true;
+  }
+  return false;
 }

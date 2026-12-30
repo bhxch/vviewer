@@ -143,6 +143,9 @@ jobs:
       - run: node tools/check-notices/check-notices.mjs --strict
       # 主安装面 GPL 可选渲染器依赖隔离门（pnpm-lock / package.json 禁词）
       - run: node tools/check-notices/check-gpl-isolation.mjs
+      # 产物内许可硬检查（②c）：构建产物 licenses/ 的 manifest 完整性 / 许可文本 /
+      # 版权行 + JS 闭包覆盖逐条比对，捕获「产物组装丢件」
+      - run: node tools/check-notices/check-notices.mjs --check-bundle apps/web/build/licenses --expect js
 
   vscode:
     name: vscode（扩展构建 + 打包门）
@@ -275,6 +278,38 @@ jobs:
             tail -n 120 /tmp/cargo-test.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Rust 运行时闭包许可全文的 PR 覆盖门（②c）：与 release.yml rust-licenses job 同构，
+  # 但只做产物检查、不发布 artifact。license-bundle --rust-only 生成全文后，由
+  # check-notices --check-bundle 逐 crate 校验覆盖/许可文本/版权行（防 cargo 依赖升级
+  # 后闭包许可静默漏收）。
+  rust-licenses:
+    name: rust-licenses（Rust 闭包许可覆盖）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cargo/registry
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('server/Cargo.lock', 'apps/desktop/src-tauri/Cargo.lock') }}
+      - name: 生成 Rust 运行时闭包许可全文（server + desktop 壳）
+        run: |
+          set -euo pipefail
+          mkdir -p rust-license-work
+          cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked > rust-license-work/server-metadata.json
+          cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked > rust-license-work/desktop-metadata.json
+          node tools/license-bundle/license-bundle.mjs --rust-only --out rust-licenses \
+            --rust-metadata rust-license-work/server-metadata.json \
+            --rust-metadata rust-license-work/desktop-metadata.json
+      - name: 产物内许可覆盖/版权行硬检查（Rust 闭包）
+        run: |
+          node tools/check-notices/check-notices.mjs --check-bundle rust-licenses --expect rust \
+            --rust-metadata rust-license-work/server-metadata.json \
+            --rust-metadata rust-license-work/desktop-metadata.json
 
   worker-wasm:
     name: worker（wasm32 构建 + 体积门禁）
@@ -534,19 +569,22 @@ jobs:
       # 回退，与 web/rust job 同款）。
       - name: core manifest 再生（grammar-lib build.rs 输入；出库不入库）
         run: node tools/grammar-builder/gen-licenses.mjs
-      # server 二进制 + grammar 动态库（cdylib，Task 7 起高亮计算载体）按输入哈希
+      # server 二进制 + grammar 动态库（cdylib，Task 7 起高亮计算载体）+ 生效语言集
+      # helper（effective-languages，Task 12 起 grammar-lib 真值导出）按输入哈希
       # 缓存：命中即跳过 rust-cache + cargo build（~36s+）。key 覆盖 server 三 crate
       # 源码 + grammar-lib + Cargo 清单 + grammar 生成链（gen-sources/build/gen-licenses/
       # policy/pin/aliases）+ setup-grammars action；语言集是 workflow 输入（不在
-      # hashFiles 内），以 `17langs-v2` 手工后缀承载——改语言集/缓存内容须 bump 后缀
-      # （与 rust-cache 的 rust-e2e-server-17langs 同款纪律）。
+      # hashFiles 内），以 `17langs-v3` 手工后缀承载——改语言集/缓存内容须 bump 后缀
+      # （与 rust-cache 的 rust-e2e-server-17langs 同款纪律；v3 起缓存二进制含
+      # effective-languages helper，避免复用缺该 bin 的 v2 旧缓存）。
       - uses: actions/cache/restore@v6
         id: server-bin-cache
         with:
           path: |
             server/target/debug/vviewer
             server/target/debug/libvviewer_grammars.so
-          key: e2e-server-bin-${{ runner.os }}-17langs-v2-${{ hashFiles('server/Cargo.toml', 'server/Cargo.lock', 'server/src/**', 'server/core/**', 'server/storage/**', 'server/grammar-lib/**', 'server/tests/grammar_lib_real.rs', 'tools/grammar-builder/gen-sources.mjs', 'tools/grammar-builder/build.mjs', 'tools/grammar-builder/gen-licenses.mjs', 'tools/grammar-builder/grammar-policy.json', 'tools/grammar-builder/helix-pin.json', 'tools/grammar-builder/aliases.json', '.github/actions/setup-grammars/action.yml') }}
+            server/target/debug/effective-languages
+          key: e2e-server-bin-${{ runner.os }}-17langs-v3-${{ hashFiles('server/Cargo.toml', 'server/Cargo.lock', 'server/src/**', 'server/core/**', 'server/storage/**', 'server/grammar-lib/**', 'server/tests/grammar_lib_real.rs', 'tools/grammar-builder/gen-sources.mjs', 'tools/grammar-builder/build.mjs', 'tools/grammar-builder/gen-licenses.mjs', 'tools/grammar-builder/grammar-policy.json', 'tools/grammar-builder/helix-pin.json', 'tools/grammar-builder/aliases.json', '.github/actions/setup-grammars/action.yml') }}
       - uses: dtolnay/rust-toolchain@stable
         if: steps.server-bin-cache.outputs.cache-hit != 'true'
       - uses: Swatinem/rust-cache@v2
@@ -557,6 +595,17 @@ jobs:
           key: rust-e2e-server-17langs
       - if: steps.server-bin-cache.outputs.cache-hit != 'true'
         run: cargo build --manifest-path server/Cargo.toml -p vviewer -p vviewer-grammar-lib
+      # 生效语言集 helper（grammar-lib 注册同源）：supported_languages() 真值导出。
+      # 缓存命中时二进制已随 server-bin-cache 恢复，跳过 cargo（避免 rust-cache 未恢复
+      # 下的整包重编）；未命中时由上方 cargo build（含 grammar-lib bin）产出。
+      - name: 构建并运行生效语言集 helper（grammar-lib 注册同源）
+        run: |
+          set -euo pipefail
+          if [ ! -x server/target/debug/effective-languages ]; then
+            cargo build --manifest-path server/Cargo.toml -p vviewer-grammar-lib --bin effective-languages
+          fi
+          mkdir -p "$RUNNER_TEMP/e2e-compute-langs"
+          server/target/debug/effective-languages > "$RUNNER_TEMP/e2e-compute-langs/grammar-effective.json"
       # BUG-33 djot UB 回归守卫（真实 cdylib + 17 语 partial 集）：仅缓存未命中时跑
       # （缓存命中=同输入已构建并通过本测试；失败不会走到下方 cache/save）。
       # 筛选 BUG-33 djot 用例（17 语 partial 集含 djot；其余全量对照由
@@ -570,19 +619,26 @@ jobs:
         run: |
           test -x server/target/debug/vviewer
           test -f server/target/debug/libvviewer_grammars.so
+          test -x server/target/debug/effective-languages
       - uses: actions/cache/save@v6
         if: steps.server-bin-cache.outputs.cache-hit != 'true'
         with:
           path: |
             server/target/debug/vviewer
             server/target/debug/libvviewer_grammars.so
+            server/target/debug/effective-languages
           key: ${{ steps.server-bin-cache.outputs.cache-primary-key }}
-      # 本次构建实际生效的 compute 语言集（服务端 17 语 partial 构建口径，core manifest）
+      # 本次构建实际生效的 compute 语言集（grammar-lib supported_languages() 真值，
+      # 与服务端二元同源；本地无该产物时脚本回退启发式）
       - name: 导出本次构建生效的 compute 语言集
         run: |
           set -euo pipefail
-          node tools/gen-e2e-compute-langs.mjs --out "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
-          node tools/gen-e2e-compute-langs.mjs --check "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
+          node tools/gen-e2e-compute-langs.mjs \
+            --effective-langs "$RUNNER_TEMP/e2e-compute-langs/grammar-effective.json" \
+            --out "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
+          node tools/gen-e2e-compute-langs.mjs \
+            --effective-langs "$RUNNER_TEMP/e2e-compute-langs/grammar-effective.json" \
+            --check "$RUNNER_TEMP/e2e-compute-langs/compute-languages.json"
       - uses: actions/upload-artifact@v7
         with:
           name: e2e-compute-langs

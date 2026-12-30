@@ -12,16 +12,20 @@
 //     grammar-wasm.tar.zst；--allow-missing-online-vsix 用于 NPM_SCOPE 未配置
 //     （publish-npm 跳过 / online vsix fail-fast）时仍创建 Release
 //   - offline server 包目录结构：vviewer + 规范名 grammar 库 + web-dist/ + LICENSES/rust + README
+//   - 归档内容断言（spec 2026-12-30 §5.4）：releaseDir 内存在对应归档时解 tar.zst / zip
+//     成员，断言必需/禁止成员与 manifest 归类（核心/ GPL / rust 许可），解析失败记 problem
 //
-// 纯函数 `checkReleaseGates(options)` + CLI；测试用 fixture 临时目录 + limits 覆写。
+// 纯函数 `checkReleaseGates(options)`（异步：归档流式解析）+ CLI；测试用 fixture 临时目录
+// + limits 覆写。
 //
 // 用法：
 //   node tools/release-assets/check-release-gates.mjs --version <ver> --release-dir <dir> \
 //     [--desktop-dir <dir>] [--offline-stage <dir>] [--license-dir <dir>]... [--gpl-dir <dir>] \
-//     [--allow-missing-online-vsix]
+//     [--server-binary <file>] [--grammar-lib <file>] [--allow-missing-online-vsix]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspectTarZst, inspectZip } from './archive-members.mjs';
 import { planReleaseAssets, RELEASE_SIZE_GATES_MIB } from './plan-release-assets.mjs';
 
 export const RELEASE_HARD_LIMITS_MIB = RELEASE_SIZE_GATES_MIB;
@@ -34,6 +38,13 @@ export const RELEASE_HARD_LIMITS_BYTES = Object.freeze(
 
 const INSTALLER_RE = /^VViewer_.*\.(deb|AppImage|dmg|exe)$/;
 const LEGACY_ASSET = 'grammar-wasm.tar.zst';
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_GRAMMAR_POLICY_PATH = path.resolve(
+  HERE,
+  '..',
+  'grammar-builder',
+  'grammar-policy.json'
+);
 
 /** 递归列普通文件（符号链接按目标文件计） */
 export function listFiles(dir) {
@@ -129,8 +140,354 @@ function checkNonEmptyEntry(baseDir, rel, label, expectDir, problems) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 归档内容断言（spec 2026-12-30 §5.4）
+// ---------------------------------------------------------------------------
+
+/** 把通配符 `*`（可跨 `/`）编译为整串匹配正则（如 grammars 下 wasm / queries 下 scm 规则）。 */
+function globMatcher(pattern) {
+  const source = pattern
+    .split('*')
+    .map((part) => part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
+    .join('.+');
+  const re = new RegExp(`^${source}$`);
+  return (member) => re.test(member);
+}
+
+function loadGrammarPolicy(policyPath, problems) {
+  let raw;
+  try {
+    raw = fs.readFileSync(policyPath, 'utf8');
+  } catch (err) {
+    problems.push(
+      `归档断言 grammar-policy 读取失败：${policyPath}（${err instanceof Error ? err.message : String(err)}）`
+    );
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    problems.push(
+      `归档断言 grammar-policy JSON 非法：${policyPath}（${err instanceof Error ? err.message : String(err)}）`
+    );
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.policies)) {
+    problems.push(`归档断言 grammar-policy 结构非法（缺 policies 数组）：${policyPath}`);
+    return null;
+  }
+  const core = new Set();
+  const gpl = new Set();
+  for (const entry of parsed.policies) {
+    if (
+      !entry ||
+      typeof entry !== 'object' ||
+      typeof entry.grammar !== 'string' ||
+      typeof entry.class !== 'string'
+    ) {
+      problems.push(`归档断言 grammar-policy 条目非法：${policyPath}`);
+      return null;
+    }
+    if (entry.class === 'core') core.add(entry.grammar);
+    else if (entry.class === 'gpl') gpl.add(entry.grammar);
+  }
+  return { core, gpl };
+}
+
+function readJsonMember({ rule, members, contents, manifestPath, problems }) {
+  if (!members.has(manifestPath)) return undefined; // 缺必需成员已单独报
+  if (!Object.prototype.hasOwnProperty.call(contents, manifestPath)) {
+    problems.push(`归档 ${rule.name} 的 ${manifestPath} 内容不可读`);
+    return undefined;
+  }
+  try {
+    return JSON.parse(contents[manifestPath]);
+  } catch (err) {
+    problems.push(
+      `归档 ${rule.name} 的 ${manifestPath} JSON 非法：${err instanceof Error ? err.message : String(err)}`
+    );
+    return undefined;
+  }
+}
+
+function checkGrammarManifest({ rule, members, contents, policy, problems }) {
+  if (!policy) return;
+  const manifestPath = rule.manifest.path;
+  const parsed = readJsonMember({ rule, members, contents, manifestPath, problems });
+  if (parsed === undefined) return;
+  const grammars = parsed?.grammars;
+  if (!grammars || typeof grammars !== 'object' || Array.isArray(grammars)) {
+    problems.push(`归档 ${rule.name} 的 ${manifestPath} 缺少 grammars 对象`);
+    return;
+  }
+  const keys = Object.keys(grammars);
+  if (keys.length === 0) {
+    problems.push(`归档 ${rule.name} 的 ${manifestPath} 无语言条目`);
+    return;
+  }
+  if (rule.manifest.check === 'core-subset') {
+    const bad = keys.filter((k) => !policy.core.has(k)).sort();
+    if (bad.length > 0) {
+      problems.push(
+        `归档 ${rule.name} 的 ${manifestPath} 含非 core 语言（${bad.length}）：${bad.join(', ')}`
+      );
+    }
+    return;
+  }
+  if (rule.manifest.check === 'gpl-exact') {
+    const keySet = new Set(keys);
+    const missing = [...policy.gpl].filter((k) => !keySet.has(k)).sort();
+    const extra = keys.filter((k) => !policy.gpl.has(k)).sort();
+    if (missing.length > 0 || extra.length > 0) {
+      problems.push(
+        `归档 ${rule.name} 的 ${manifestPath} 语言集合与 policy class=gpl 不一致（缺：${
+          missing.join(', ') || '无'
+        }；多：${extra.join(', ') || '无'}）`
+      );
+    }
+  }
+}
+
+function checkRustLicenseManifest({ rule, members, contents, problems }) {
+  const manifestPath = 'manifest.json';
+  const parsed = readJsonMember({ rule, members, contents, manifestPath, problems });
+  if (parsed === undefined) return;
+  const entries = parsed?.rust;
+  if (!Array.isArray(entries) || entries.length === 0) {
+    problems.push(`归档 ${rule.name} 的 ${manifestPath} rust 段为空或缺失`);
+    return;
+  }
+  const missing = [];
+  for (const entry of entries) {
+    const name = typeof entry?.name === 'string' ? entry.name : '';
+    const files = Array.isArray(entry?.files) ? entry.files : [];
+    if (name.length === 0 || files.length === 0) {
+      problems.push(`归档 ${rule.name} 的 ${manifestPath} 含非法 rust 条目（缺 name 或 files）`);
+      continue;
+    }
+    for (const f of files) {
+      if (typeof f !== 'string' || f.length === 0) {
+        problems.push(`归档 ${rule.name} 的 ${manifestPath} 条目 ${name} 含非法文件名`);
+        continue;
+      }
+      const member = `rust/${name}/${f}`;
+      if (!members.has(member)) missing.push(member);
+    }
+  }
+  if (missing.length > 0) {
+    problems.push(`归档 ${rule.name} 的 manifest.json 指向缺失成员：${missing.join(', ')}`);
+  }
+}
+
+function releaseArchiveRules(version) {
+  return [
+    {
+      name: 'grammar-wasm-core.tar.zst',
+      kind: 'tar',
+      required: [
+        'grammars/manifest.json',
+        'LICENSES/README.md',
+        'GRAMMAR_LICENSES.md',
+        'THIRD_PARTY_NOTICES.md',
+        'MPL-2.0.txt',
+        'LICENSE-README.md'
+      ],
+      patterns: ['grammars/*.wasm', 'queries/*/*.scm', 'LICENSES/*/LICENSE'],
+      manifest: { path: 'grammars/manifest.json', check: 'core-subset' }
+    },
+    {
+      name: `vviewer-grammars-gpl-${version}.tar.zst`,
+      kind: 'tar',
+      required: [
+        'grammars/manifest.json',
+        'LICENSES/README.md',
+        'SOURCE-MANIFEST.json',
+        'THIRD_PARTY_NOTICES.md',
+        'MPL-2.0.txt',
+        'LICENSE-README.md'
+      ],
+      patterns: ['grammars/*.wasm', 'queries/*/*.scm', 'LICENSES/*/LICENSE'],
+      manifest: { path: 'grammars/manifest.json', check: 'gpl-exact' }
+    },
+    {
+      name: `vviewer-grammars-gpl-source-${version}.tar.zst`,
+      kind: 'tar',
+      required: [
+        'SOURCE-MANIFEST.json',
+        'LICENSES/README.md',
+        'SOURCE/package.json',
+        'SOURCE/MPL-2.0.txt',
+        'SOURCE/LICENSE-README.md',
+        'SOURCE/tools/grammar-builder/build.mjs',
+        'SOURCE/tools/grammar-builder/gen-sources.mjs',
+        'SOURCE/tools/grammar-builder/gen-licenses.mjs',
+        'SOURCE/tools/grammar-builder/grammar-policy.json',
+        'SOURCE/tools/grammar-builder/canonical-license-map.mjs'
+      ],
+      patterns: ['LICENSES/*/LICENSE', 'SOURCE/queries/*']
+    },
+    {
+      name: `vviewer-gpl-renderers-${version}.tar.zst`,
+      kind: 'tar',
+      required: ['manifest.json', 'THIRD_PARTY_NOTICES.md', 'SOURCE-MANIFEST.json'],
+      patterns: ['dist/*', 'assets/viewer/*', 'LICENSES/*']
+    },
+    {
+      name: `vviewer-gpl-renderers-source-${version}.tar.zst`,
+      kind: 'tar',
+      required: ['SOURCE-MANIFEST.json'],
+      patterns: ['SOURCE/*', 'LICENSES/*']
+    },
+    {
+      name: `vviewer-rust-licenses-${version}.tar.zst`,
+      kind: 'tar',
+      required: ['manifest.json', 'README.md'],
+      patterns: ['rust/*'],
+      rustManifest: true
+    },
+    {
+      name: 'vviewer-offline-linux-x86_64.tar.zst',
+      kind: 'tar',
+      required: [
+        'vviewer',
+        'libvviewer-grammars.so',
+        'README.md',
+        'web-dist/index.html',
+        'web-dist/grammars/manifest.json',
+        'web-dist/licenses/manifest.json',
+        'LICENSES/manifest.json'
+      ],
+      patterns: ['LICENSES/rust/*', 'web-dist/engines/*', 'web-dist/foreign-assets/*']
+    },
+    {
+      name: 'vviewer-web-dist.zip',
+      kind: 'zip',
+      required: [
+        'index.html',
+        'licenses/manifest.json',
+        'licenses/THIRD_PARTY_NOTICES.md',
+        'licenses/helix/MPL-2.0.txt'
+      ],
+      patterns: ['licenses/js/*'],
+      forbiddenPrefixes: ['grammars/', 'queries/', 'foreign-assets/', 'engines/']
+    },
+    {
+      name: 'vviewer-web-dist-offline.zip',
+      kind: 'zip',
+      required: ['index.html', 'grammars/manifest.json', 'licenses/manifest.json'],
+      patterns: ['queries/*/*.scm', 'foreign-assets/*', 'engines/*', 'licenses/grammars/*']
+    },
+    {
+      name: `vviewer-vscode-${version}.vsix`,
+      kind: 'zip',
+      stripPrefix: 'extension/',
+      required: ['package.json', 'extension.js', 'licenses/manifest.json'],
+      patterns: ['webview/*'],
+      forbiddenPrefixes: [
+        'webview/assets/grammars/',
+        'webview/assets/queries/',
+        'webview/assets/foreign/',
+        'webview/assets/engines/'
+      ]
+    },
+    {
+      name: `vviewer-vscode-offline-${version}.vsix`,
+      kind: 'zip',
+      stripPrefix: 'extension/',
+      required: [
+        'package.json',
+        'extension.js',
+        'licenses/manifest.json',
+        'webview/assets/grammars/manifest.json'
+      ],
+      patterns: [
+        'webview/*',
+        'webview/assets/queries/*',
+        'webview/assets/foreign/*',
+        'webview/assets/engines/*'
+      ]
+    }
+  ];
+}
+
+/** 逻辑成员名 → 原始归档成员名（stripPrefix 规则剥前缀后匹配，读取内容需带前缀）。 */
+function rawArchiveMemberName(rule, memberName) {
+  if (!rule.stripPrefix || memberName.startsWith(rule.stripPrefix)) return memberName;
+  return `${rule.stripPrefix}${memberName}`;
+}
+
+export async function checkArchiveRule({ rule, file, policy, problems, measured }) {
+  const readMembers = [];
+  if (rule.manifest) readMembers.push(rawArchiveMemberName(rule, rule.manifest.path));
+  if (rule.rustManifest) readMembers.push(rawArchiveMemberName(rule, 'manifest.json'));
+  let inspected;
+  try {
+    inspected =
+      rule.kind === 'zip'
+        ? await inspectZip(file, { readMembers })
+        : await inspectTarZst(file, { readMembers });
+  } catch (err) {
+    problems.push(
+      `归档解析失败（${rule.name}）：${err instanceof Error ? err.message : String(err)}`
+    );
+    return;
+  }
+  const rawMembers = inspected.members;
+  // vsix 真实 vsce 产物根部除 extension/... 外还有 OPC 元数据成员（[Content_Types].xml、
+  // extension.vsixmanifest 等）——按成员逐条剥一层 extension/ 前缀，非前缀成员原样保留。
+  // contents 键（inspect 返回原始成员名）按同一规则归一，保证后续 manifest 查找一致。
+  const stripMember = (name) =>
+    rule.stripPrefix && name.startsWith(rule.stripPrefix)
+      ? name.slice(rule.stripPrefix.length)
+      : name;
+  const members = rule.stripPrefix ? rawMembers.map(stripMember) : rawMembers;
+  const contents = rule.stripPrefix
+    ? Object.fromEntries(
+        Object.entries(inspected.contents).map(([name, value]) => [stripMember(name), value])
+      )
+    : inspected.contents;
+  measured[`archive:${rule.name}`] = rawMembers.length;
+  const memberSet = new Set(members);
+  for (const req of rule.required ?? []) {
+    if (!memberSet.has(req)) {
+      problems.push(`归档 ${rule.name} 缺必需成员：${req}`);
+    }
+  }
+  for (const pattern of rule.patterns ?? []) {
+    if (!members.some(globMatcher(pattern))) {
+      problems.push(`归档 ${rule.name} 缺必需成员（无匹配 ${pattern}）`);
+    }
+  }
+  for (const prefix of rule.forbiddenPrefixes ?? []) {
+    const hits = members.filter((m) => m.startsWith(prefix));
+    if (hits.length > 0) {
+      const listed = hits.slice(0, 5).join(', ');
+      const suffix = hits.length > 5 ? ` 等 ${hits.length} 个` : '';
+      problems.push(`归档 ${rule.name} 含禁止成员（${prefix}）：${listed}${suffix}`);
+    }
+  }
+  if (rule.manifest) {
+    checkGrammarManifest({
+      rule,
+      members: memberSet,
+      contents,
+      policy,
+      problems
+    });
+  }
+  if (rule.rustManifest) {
+    checkRustLicenseManifest({
+      rule,
+      members: memberSet,
+      contents,
+      problems
+    });
+  }
+}
+
 /**
- * 发布硬门总检（纯函数；文件系统读取 + 可注入 limits）。
+ * 发布硬门总检（纯函数；文件系统读取 + 可注入 limits / policyPath；归档断言为异步）。
  * @param {{
  *   version?: string,
  *   releaseDir?: string,
@@ -143,11 +500,12 @@ function checkNonEmptyEntry(baseDir, rel, label, expectDir, problems) {
  *   serverBinaryFile?: string,
  *   grammarLibFile?: string,
  *   allowMissingOnlineVsix?: boolean,
+ *   policyPath?: string,
  *   limits?: Record<string, number>
  * }} [options]
- * @returns {{ problems: string[], measured: Record<string, number | string> }}
+ * @returns {Promise<{ problems: string[], warnings: string[], measured: Record<string, number | string> }>}
  */
-export function checkReleaseGates(options = {}) {
+export async function checkReleaseGates(options = {}) {
   const limits = { ...RELEASE_HARD_LIMITS_BYTES, ...(options.limits ?? {}) };
   const problems = [];
   const warnings = [];
@@ -164,7 +522,8 @@ export function checkReleaseGates(options = {}) {
     gplRenderersSourceDir,
     serverBinaryFile,
     grammarLibFile,
-    allowMissingOnlineVsix = false
+    allowMissingOnlineVsix = false,
+    policyPath
   } = options;
 
   if (serverBinaryFile !== undefined) {
@@ -208,6 +567,29 @@ export function checkReleaseGates(options = {}) {
         if (fs.existsSync(path.join(releaseDir, LEGACY_ASSET))) {
           problems.push(`旧资产不得再产出：${LEGACY_ASSET}（§5.2 已替代为 grammar-wasm-core.tar.zst）`);
         }
+        // 归档内容断言：仅对在场归档执行（缺件已由上方资产矩阵报；optional online vsix 缺失跳过）
+        const existingArchives = [];
+        for (const rule of releaseArchiveRules(version)) {
+          const file = path.join(releaseDir, rule.name);
+          try {
+            if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+              existingArchives.push({ rule, file });
+            }
+          } catch (err) {
+            problems.push(
+              `归档状态检查失败（${rule.name}）：${err instanceof Error ? err.message : String(err)}`
+            );
+          }
+        }
+        if (existingArchives.length > 0) {
+          const needsPolicy = existingArchives.some(({ rule }) => rule.manifest);
+          const policy = needsPolicy
+            ? loadGrammarPolicy(policyPath ?? DEFAULT_GRAMMAR_POLICY_PATH, problems)
+            : null;
+          for (const { rule, file } of existingArchives) {
+            await checkArchiveRule({ rule, file, policy, problems, measured });
+          }
+        }
       }
       checkFileLimit(
         path.join(releaseDir, 'vviewer-linux-x86_64'),
@@ -233,6 +615,22 @@ export function checkReleaseGates(options = {}) {
         problems,
         measured
       );
+      // web-dist / vsix 体积门上传前复核（§8：online web 40 / offline 500 /
+      // online vsix 50 / offline vsix 500；缺失由上方资产矩阵报，不重复报）
+      const webVscodeLimits = [
+        ['vviewer-web-dist.zip', limits.webOnline, RELEASE_HARD_LIMITS_MIB.webOnline],
+        ['vviewer-web-dist-offline.zip', limits.webOffline, RELEASE_HARD_LIMITS_MIB.webOffline],
+        ...(version
+          ? [
+              [`vviewer-vscode-${version}.vsix`, limits.vscodeOnline, RELEASE_HARD_LIMITS_MIB.vscodeOnline],
+              [`vviewer-vscode-offline-${version}.vsix`, limits.vscodeOffline, RELEASE_HARD_LIMITS_MIB.vscodeOffline]
+            ]
+          : [])
+      ];
+      for (const [name, limit, specMib] of webVscodeLimits) {
+        const file = path.join(releaseDir, name);
+        if (fs.existsSync(file)) checkFileLimit(file, limit, name, specMib, problems, measured);
+      }
       for (const f of fs.readdirSync(releaseDir)) {
         // 只匹配 GPL 可选包本体（vviewer-grammars-gpl-<ver>.tar.zst）；
         // gpl-source 源码 tar 不套用 ≤50MiB 包门
@@ -421,7 +819,7 @@ export function parseCheckReleaseGatesArgs(argv = []) {
   return opts;
 }
 
-export function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2)) {
   const opts = parseCheckReleaseGatesArgs(argv);
   if (opts.help) {
     console.log(
@@ -432,7 +830,7 @@ export function main(argv = process.argv.slice(2)) {
     );
     return null;
   }
-  const result = checkReleaseGates({
+  const result = await checkReleaseGates({
     ...(opts.version ? { version: opts.version } : {}),
     ...(opts.releaseDir ? { releaseDir: opts.releaseDir } : {}),
     ...(opts.desktopDir ? { desktopDir: opts.desktopDir } : {}),
@@ -453,7 +851,8 @@ export function main(argv = process.argv.slice(2)) {
   } else {
     console.log(`[release-gates] 发布硬门通过（${Object.keys(result.measured).length} 项实测）`);
     for (const [k, v] of Object.entries(result.measured)) {
-      if (typeof v === 'number') console.log(`  ${k}: ${v} bytes`);
+      if (k.startsWith('archive:')) console.log(`  ${k}: ${v} 个成员`);
+      else if (typeof v === 'number') console.log(`  ${k}: ${v} bytes`);
       else console.log(`  ${k}: ${v}`);
     }
   }
@@ -462,10 +861,8 @@ export function main(argv = process.argv.slice(2)) {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  try {
-    main();
-  } catch (err) {
+  main().catch((err) => {
     console.error(err instanceof Error ? err.message : String(err));
     process.exitCode = 1;
-  }
+  });
 }

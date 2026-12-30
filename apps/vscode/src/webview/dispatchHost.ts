@@ -61,7 +61,7 @@ export type EnsureForeignAssetsResult =
   | { ok: false; reason: string };
 
 /** foreign ensure 默认等待上限（毫秒；超时落失败回执，避免错误卡永久挂起） */
-export const DEFAULT_ENSURE_FOREIGN_TIMEOUT_MS = 30_000;
+export const DEFAULT_ENSURE_FOREIGN_TIMEOUT_MS = 120_000;
 
 /** host 往返桥（webview 侧） */
 export class HostBridge {
@@ -148,7 +148,7 @@ export class HostBridge {
 
   /**
    * 在线 foreign 资产按需 ensure（host 下载缓存后回 foreign-assets-ready/failed）。
-   * 默认 30s 超时：超时清理 pending 并回 { ok:false, reason:'timeout' }，迟到回执忽略。
+   * 默认 120s 超时（大资产包下载+解包）：超时清理 pending 并回 { ok:false, reason:'timeout' }，迟到回执忽略。
    */
   ensureForeignAssets(
     pkg: string,

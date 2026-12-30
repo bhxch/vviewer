@@ -482,6 +482,8 @@ export class PanelHost implements vscode.Disposable {
   private readonly restoredPanelUris = new Set<string>();
   /** serializer 恢复时已预读的文档结果（避免 attach→ready→sendInit 二次读大文件） */
   private readonly preloadedReads = new Map<vscode.WebviewPanel, ReadOutcome>();
+  /** 每面板在途 sendInit 单飞（webview 每 200ms 重发 ready，防止并发 init 重入） */
+  private readonly initInFlight = new Map<vscode.WebviewPanel, Promise<void>>();
   /** 处于恢复占位态的面板（配置变更重装 HTML 时跳过，避免覆盖占位与重新启用脚本） */
   private readonly placeholderPanels = new WeakSet<vscode.WebviewPanel>();
   /** 在线资产 provider（懒构造；offline 变体 / 无 globalStorage 时 null） */
@@ -938,6 +940,7 @@ export class PanelHost implements vscode.Disposable {
       cdnBases: config.cdnBases,
       versionKey: config.versionKey,
       foreignBaseUrls: config.foreignBaseUrls,
+      queryDirAliases: config.queryDirAliases ?? {},
       ...(this.remoteOptions.fetchImpl ? { fetchImpl: this.remoteOptions.fetchImpl } : {}),
       ...(this.remoteOptions.fs ? { fs: this.remoteOptions.fs } : {}),
       ...(this.remoteOptions.gunzipImpl ? { gunzipImpl: this.remoteOptions.gunzipImpl } : {})
@@ -946,6 +949,8 @@ export class PanelHost implements vscode.Disposable {
       this.remoteCleanupStarted = true;
       try {
         await provider.cleanup(config.versionKey);
+        // 预热合并 manifest（spec §5.3(2)：初始化即拉各 base manifest 建远端语言表）
+        await provider.prefetchManifest();
       } catch (err: unknown) {
         console.warn(`[vviewer] remote asset cache cleanup failed: ${errorMessage(err)}`);
       }
@@ -960,6 +965,7 @@ export class PanelHost implements vscode.Disposable {
     // 构建期 define 优先于进程 env：即使 dist/remote-assets.json 缺失/不可读，
     // offline 构建也 fail-safe 保持离线（绝不因元数据缺件误走在线通道）
     env['VV_VSCODE_VARIANT'] = currentBuildVariant();
+    let queryDirAliases: Record<string, unknown> = {};
     try {
       const assetRoot = await this.resolveAssetRootCached();
       const metaUri = this.vscode.Uri.joinPath(assetRoot, 'remote-assets.json');
@@ -968,6 +974,7 @@ export class PanelHost implements vscode.Disposable {
         variant?: unknown;
         cdnBases?: unknown;
         versionKey?: unknown;
+        queryDirAliases?: unknown;
       };
       if (meta && typeof meta === 'object') {
         if (typeof meta.variant === 'string') env['VV_VSCODE_VARIANT'] = meta.variant;
@@ -977,11 +984,18 @@ export class PanelHost implements vscode.Disposable {
             .join('|');
         }
         if (typeof meta.versionKey === 'string') env['VV_VSCODE_VERSION'] = meta.versionKey;
+        if (
+          meta.queryDirAliases &&
+          typeof meta.queryDirAliases === 'object' &&
+          !Array.isArray(meta.queryDirAliases)
+        ) {
+          queryDirAliases = meta.queryDirAliases as Record<string, unknown>;
+        }
       }
     } catch {
       /* 缺 dist 元数据：回落 env / 缺省（dev） */
     }
-    return resolveRemoteAssetConfig(env);
+    return resolveRemoteAssetConfig(env, queryDirAliases);
   }
 
   dispose(): void {
@@ -1018,6 +1032,29 @@ export class PanelHost implements vscode.Disposable {
     const meta = this.panelMeta.get(panel);
     if (meta) meta.languageId = languageId;
     await panel.webview.postMessage(message);
+    // 远端语言表异步补推（不阻塞 init 投递；offline / 失败静默）
+    void this.pushRemoteGrammars(panel);
+  }
+
+  /**
+   * 异步推送远端语言表（remote-grammars）：offline 变体 / 无 provider 直接返回；
+   * 任何失败（配置解析 / manifest 拉取 / postMessage）仅 console.warn 吞掉，绝不
+   * 抛出（`void` 调用方无 catch 面，且不得阻断 init / ensure 主路径）。
+   */
+  private async pushRemoteGrammars(panel: vscode.WebviewPanel): Promise<void> {
+    try {
+      const { provider } = await this.remoteContext();
+      if (!provider) return;
+      const table = await provider.getLanguageTable();
+      const message: HostToWebview = {
+        kind: 'remote-grammars',
+        languages: table.languages,
+        complete: table.complete
+      };
+      await panel.webview.postMessage(message);
+    } catch (err: unknown) {
+      console.warn(`[vviewer] remote grammar table failed: ${errorMessage(err)}`);
+    }
   }
 
   /** 当前主题（kind + `--ui-*` 令牌快照 + 可选活动文本主题 JSON 原文） */
@@ -1169,13 +1206,24 @@ export class PanelHost implements vscode.Disposable {
   ): Promise<void> {
     if (!isWebviewToHost(message)) return;
     switch (message.kind) {
-      case 'ready':
+      case 'ready': {
         // 就绪握手（评审 important ⑨）：webview 脚本加载即上报 ready，宿主据此投递
         // init——「设完 html 立刻 postMessage」在 webview 监听器注册前投递即丢 →
         // 面板内容区空白且无任何提示。webview 侧在收到 init 前定时重发 ready，
         // 故本路径幂等（重复 ready → 重推 init，webview 侧按 init 重装配）。
-        await this.sendInit(this.panelMeta.get(panel)?.uri ?? documentUri, panel);
+        // 单飞：sendInit 含异步读盘/主题/资产（含首次缓存清理，可 >200ms），在途期间
+        // 到达的重复 ready 直接跳过，避免并发 sendInit 触发 webview 多 init 重入。
+        if (this.initInFlight.has(panel)) return;
+        const task: Promise<void> = this.sendInit(
+          this.panelMeta.get(panel)?.uri ?? documentUri,
+          panel
+        ).finally(() => {
+          if (this.initInFlight.get(panel) === task) this.initInFlight.delete(panel);
+        });
+        this.initInFlight.set(panel, task);
+        await task;
         return;
+      }
       case 'read-file':
         await this.handleReadFile(documentUri, panel, message.id, message.path);
         return;
@@ -1255,6 +1303,10 @@ export class PanelHost implements vscode.Disposable {
       response = { kind: 'grammar-failed', id, lang, reason: remoteAssetErrorReason(err) };
     }
     await panel.webview.postMessage(response);
+    if (response.kind === 'grammar-failed' && response.reason === 'grammar-not-found') {
+      // 未命中：provider 可能刚重拉过残缺 manifest → 补推最新远端语言表（best effort）
+      void this.pushRemoteGrammars(panel);
+    }
   }
 
   /** 在线 foreign 资产按需 ensure：provider 解包缓存 → asWebviewUri → foreign-assets-ready/failed */

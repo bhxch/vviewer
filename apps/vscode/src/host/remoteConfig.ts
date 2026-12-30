@@ -59,6 +59,7 @@ export interface RemoteAssetConfig {
   cdnBases: string[];
   versionKey: string;
   foreignBaseUrls: Record<string, string>;
+  queryDirAliases?: Record<string, string[]>;
 }
 
 function defaultProcessEnv(): Record<string, string | undefined> {
@@ -66,20 +67,51 @@ function defaultProcessEnv(): Record<string, string | undefined> {
   return proc?.env ?? {};
 }
 
+/**
+ * 规范化 queryDirAliases：key 小写，大小写异形 key 合并，值仅保留非空字符串、去重并
+ * 排序（key 亦排序），空数组丢弃；畸形输入（null/非对象/数组）安全返回 {}。
+ * 内部用 Map 聚合 + Object.fromEntries 落盘：`__proto__`/`constructor`/`toString`
+ * 等不可信键不会触发原型查找或原型赋值。
+ */
+function normalizeQueryDirAliases(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const grouped = new Map<string, Set<string>>();
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const lower = key.toLowerCase();
+    if (lower === '' || !Array.isArray(value)) continue;
+    let bucket = grouped.get(lower);
+    if (!bucket) {
+      bucket = new Set();
+      grouped.set(lower, bucket);
+    }
+    for (const item of value) {
+      if (typeof item === 'string' && item !== '') bucket.add(item);
+    }
+  }
+  return Object.fromEntries(
+    [...grouped.keys()]
+      .sort()
+      .map((key) => [key, [...grouped.get(key)!].sort()] as const)
+  );
+}
+
 /** 解析远程资产配置（env 显式传入；缺省读进程环境）。 */
 export function resolveRemoteAssetConfig(
-  env: Record<string, string | undefined> = defaultProcessEnv()
+  env: Record<string, string | undefined> = defaultProcessEnv(),
+  queryDirAliases: unknown = {}
 ): RemoteAssetConfig {
   const variant = normalizeVscodeVariant(env['VV_VSCODE_VARIANT']);
   const rawVersion = env['VV_VSCODE_VERSION'];
   const versionKey = typeof rawVersion === 'string' && rawVersion.trim() !== '' ? rawVersion.trim() : 'dev';
+  const aliases = normalizeQueryDirAliases(queryDirAliases);
   if (variant === 'offline') {
-    return { variant, cdnBases: [], versionKey, foreignBaseUrls: {} };
+    return { variant, cdnBases: [], versionKey, foreignBaseUrls: {}, queryDirAliases: aliases };
   }
   return {
     variant,
     cdnBases: parseCdnBases(env['VV_VSCODE_CDN_BASES']),
     versionKey,
-    foreignBaseUrls: defaultForeignBaseUrls()
+    foreignBaseUrls: defaultForeignBaseUrls(),
+    queryDirAliases: aliases
   };
 }

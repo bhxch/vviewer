@@ -49,6 +49,7 @@ import {
   MAX_BYTES,
   type AssetUris,
   type HostToWebview,
+  type RemoteLanguageTable,
   type ThemePayload,
   type WebviewSettings
 } from '../host/protocol';
@@ -94,6 +95,8 @@ let assembled: Assembled | null = null;
 let highlight: HighlightRuntime | null = null;
 let currentInstance: { destroy(): void } | null = null;
 let grammarEnsurer: GrammarEnsurer | null = null;
+/** 远端语言表（host 在 init 后异步推送；onInit 重置） */
+let remoteLanguageTable: RemoteLanguageTable | null = null;
 /** grammar-ready 后的高亮刷新串行链（避免并发 ready 交错重起 worker/重渲） */
 let grammarRefreshChain: Promise<void> = Promise.resolve();
 /** 动态令牌当前值（导出主题变量块用） */
@@ -149,6 +152,9 @@ async function handleHostMessage(message: HostToWebview): Promise<void> {
     case 'export-request':
       await exportCurrentDocument();
       return;
+    case 'remote-grammars':
+      remoteLanguageTable = { languages: message.languages, complete: message.complete };
+      return;
     // 桥回执全量转交：`file-bytes`（按路径读文件）+ `file-stat`（存在性探测）+ `export-result`
     // （导出写盘）+ `save-attachment-result`（嵌套附件另存）+ 在线按需通道回执
     // （`grammar-ready`/`grammar-failed`/`foreign-assets-ready`/`foreign-assets-failed`）。
@@ -173,6 +179,7 @@ async function onInit(message: Extract<HostToWebview, { kind: 'init' }>): Promis
   // 握手完成：停掉 ready 重发（宿主已投递 init——重复 ready 会触发宿主重推 init）
   hostInitialized = true;
   clearInterval(readyTimer);
+  remoteLanguageTable = null;
   doc = {
     name: message.doc.name,
     path: message.doc.path,
@@ -210,25 +217,33 @@ function createGrammarEnsurer(): GrammarEnsurer | null {
     getSettings: () => settings ?? DEFAULT_WEBVIEW_SETTINGS,
     bridge,
     remoteEnabled: isRemoteAssetsEnabled(),
+    getRemoteTable: () => remoteLanguageTable,
     onGrammarReady: () => {
       scheduleGrammarRefresh();
     },
     onFailure: (lang, reason) => {
+      if (reason === 'grammar-not-found') {
+        // 清单外语言（jsonc/svg/图表围栏等）：静默回落 hljs，不弹可见告警噪音
+        console.warn(`[vviewer] grammar unavailable for ${lang}: ${reason}`);
+        return;
+      }
       shell.setNotice(t('notice.grammar.unavailable', { lang, reason }), 'warn');
       bridge.report('warn', t('notice.grammar.unavailable', { lang, reason }));
     }
   });
 }
 
-/** 按当前文档收集候选语言并触发 ensure（本地已有/离线/非 tree-sitter 自动跳过） */
-function scheduleMissingGrammarEnsures(): void {
+/** 按当前文档收集候选语言并触发 ensure（本地已有/离线/非 tree-sitter 自动跳过）。
+ *  settingsOverride：设置热切路径传入变更后的设置（模块级 settings 回填发生在
+ *  applySettingsChange 返回后，不覆盖则 GrammarEnsurer 读到旧 highlightEngine 被拦下）。 */
+function scheduleMissingGrammarEnsures(settingsOverride?: WebviewSettings): void {
   if (!doc || !assets || !grammarEnsurer) return;
   const candidates = collectGrammarCandidates(
     { name: doc.name, languageId: currentLanguageId, bytes: doc.bytes },
     assets.grammars
   );
   for (const lang of candidates) {
-    void grammarEnsurer.ensure(lang);
+    void grammarEnsurer.ensure(lang, settingsOverride);
   }
 }
 
@@ -281,7 +296,7 @@ function liveUpdateDeps(): LiveUpdateDeps {
     },
     engineTier: resolveHighlightEngine,
     restartHighlight: startHighlight,
-    ensureMissingGrammars: scheduleMissingGrammarEnsures,
+    ensureMissingGrammars: (next) => scheduleMissingGrammarEnsures(next),
     reRender: rerender,
     notice: (text, level) => shell.setNotice(text, level),
     text: (key, params) => t(key, params)
@@ -369,7 +384,8 @@ async function applyTheme(): Promise<void> {
     reportThemeJsonFailure(resolved.failure, {
       warn: (message) => console.warn(message),
       report: (level, message) => bridge.report(level, message),
-      text: (key, params) => t(key, params)
+      text: (key, params) => t(key, params),
+      notice: (message) => shell.setNotice(message, 'warn')
     });
   }
   const captureCss = resolved.captureCss;

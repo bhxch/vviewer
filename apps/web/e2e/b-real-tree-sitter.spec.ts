@@ -76,10 +76,21 @@ function readRuntimeWasm(): { path: string; bytes: Buffer } {
 /** 离线探测 URL（只判网络可达；任何 HTTP 响应即 true）。 */
 const RAW_PROBE_URL = 'https://raw.githubusercontent.com/rust-lang/rust/1.80.0/library/core/src/option.rs';
 
-/** 真实语法子包 CDN 基座（已发布 npm 包；p1..p6 中 java 所在包随拆包重分区变化，
- *  由用例运行时探测含 java.wasm 的子包，避免写死 p3 在上游重分区后失效） */
-const GRAMMAR_PACKAGE_PREFIXES = [1, 2, 3, 4, 5, 6].map(
-  (n) => `https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p${n}/grammars/`
+/** 真实语法子包 CDN 基座（已发布 npm 包；java 所在包随拆包重分区变化，由用例运行时
+ *  探测含 java.wasm 的子包）。子包数来源 = 包内 GRAMMAR_PACK_COUNT 常量（与发布链
+ *  VV_NPM_PACKAGE_COUNT 同源），避免写死 6 在包数变化后探测失效。 */
+const GRAMMAR_PACK_COUNT = (() => {
+  try {
+    const src = readFileSync(RUNTIME_DIR_SOURCE, 'utf8');
+    const m = /export const GRAMMAR_PACK_COUNT = (\d+)/.exec(src);
+    return m ? Math.max(1, Number(m[1])) : 6;
+  } catch {
+    return 6;
+  }
+})();
+const GRAMMAR_PACKAGE_PREFIXES = Array.from(
+  { length: GRAMMAR_PACK_COUNT },
+  (_, i) => `https://cdn.jsdelivr.net/npm/@bhxch/vviewer-grammars-full-p${i + 1}/grammars/`
 );
 
 /** wasm 文件魔数（\0asm 的十六进制） */
@@ -203,7 +214,8 @@ async function expectOnline(probeUrl: string, label: string): Promise<void> {
 async function fetchRealOrSkip(
   url: string,
   what: string,
-  timeoutMs?: number
+  timeoutMs?: number,
+  allowStatuses: readonly number[] = []
 ): Promise<RealResponse> {
   let res: RealResponse | undefined;
   let lastErr: unknown;
@@ -233,7 +245,9 @@ async function fetchRealOrSkip(
     test.skip(true, reason);
     throw new Error(reason);
   }
-  expect(res.status, `${what} 应返回 HTTP 200（${url}）`).toBe(200);
+  if (!allowStatuses.includes(res.status)) {
+    expect(res.status, `${what} 应返回 HTTP 200（${url}）`).toBe(200);
+  }
   return res;
 }
 
@@ -463,7 +477,14 @@ test.describe('b-real-tree-sitter 真实源码冒烟与真实 CDN 语法包（TS
     let pkgManifestUrl = '';
     for (const prefix of GRAMMAR_PACKAGE_PREFIXES) {
       const manifestUrl = `${prefix}manifest.json`;
-      const res = await fetchRealOrSkip(manifestUrl, `CDN 语法子包 manifest（${prefix}）`);
+      const res = await fetchRealOrSkip(
+        manifestUrl,
+        `CDN 语法子包 manifest（${prefix}）`,
+        undefined,
+        [404]
+      );
+      // 子包数取声明值（可能大于当前已上线包数）：单包 404 视为无该包继续探测
+      if (res.status === 404) continue;
       const manifest = JSON.parse(res.body.toString('utf8')) as {
         grammars?: Record<string, { file?: string }>;
       };
@@ -473,7 +494,10 @@ test.describe('b-real-tree-sitter 真实源码冒烟与真实 CDN 语法包（TS
         break;
       }
     }
-    expect(pkgPrefix, 'p1..p6 真实语法子包中应有恰含 java.wasm 的发布包').not.toBe('');
+    expect(
+      pkgPrefix,
+      `p1..p${GRAMMAR_PACK_COUNT} 真实语法子包中应有恰含 java.wasm 的发布包`
+    ).not.toBe('');
     const pkgJavaWasmUrl = `${pkgPrefix}java.wasm`;
     const pkgJavaWasm = await fetchRealOrSkip(pkgJavaWasmUrl, `CDN java.wasm（${pkgPrefix}）`);
     expect(pkgJavaWasm.body.length, '子包 java.wasm 不得为空').toBeGreaterThan(0);

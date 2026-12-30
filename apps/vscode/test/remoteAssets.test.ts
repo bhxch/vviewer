@@ -32,13 +32,18 @@ import {
   isRemoteAssetsEnabled,
   setRemoteAssetPolicy
 } from '../src/webview/remotePolicy';
-import { GrammarEnsurer, type GrammarEnsureResult } from '../src/webview/remoteAssetFlow';
+import {
+  GrammarEnsurer,
+  remoteTableHasLanguage,
+  type GrammarEnsureResult
+} from '../src/webview/remoteAssetFlow';
 import { HostBridge } from '../src/webview/dispatchHost';
 import { VSCODE_LANGUAGE_ID_GRAMMAR, collectGrammarCandidates } from '../src/webview/assets';
 import {
   DEFAULT_WEBVIEW_SETTINGS,
   type AssetUris,
-  type GrammarAssetEntry
+  type GrammarAssetEntry,
+  type RemoteLanguageTable
 } from '../src/host/protocol';
 
 const tempDirs: string[] = [];
@@ -379,6 +384,65 @@ describe('remote provider · grammar 按需下载与缓存', () => {
     await expect(noBases.ensureGrammar('bash')).rejects.toMatchObject({ reason: 'no-cdn-bases' });
   });
 
+  it('多基 manifest 部分失败：残缺索引不永久判死，未命中语言重拉 manifest 后可恢复', async () => {
+    const storage = await mkTemp('manifest-retry');
+    const baseA = 'https://cdn-a.test/p1/grammars/';
+    const baseB = 'https://cdn-b.test/p2/grammars/';
+    let manifestARequests = 0;
+    const fetchImpl: FetchLike = async (url) => {
+      if (url === `${baseA}manifest.json`) {
+        manifestARequests += 1;
+        if (manifestARequests <= 2) return makeResponse('', 503, 'text/plain');
+        return makeResponse(manifestBody({ python: GRAMMARS.python }), 200, 'application/json');
+      }
+      if (url === `${baseB}manifest.json`) {
+        return makeResponse(manifestBody({ bash: GRAMMARS.bash }), 200, 'application/json');
+      }
+      if (url === `${baseA}python.wasm`) {
+        return makeResponse(new Uint8Array([1]), 200, 'application/wasm');
+      }
+      if (url === 'https://cdn-a.test/p1/queries/python/highlights.scm') {
+        return makeResponse('(identifier) @variable\n', 200, 'text/plain');
+      }
+      return makeResponse('', 404, 'text/plain');
+    };
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [baseA, baseB],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    // 首次 ensure：初始拉取 + 残缺索引触发的一次强制重拉均拿不到 A 包 → grammar-not-found
+    await expect(provider.ensureGrammar('python')).rejects.toMatchObject({
+      reason: 'grammar-not-found'
+    });
+    expect(manifestARequests).toBe(2);
+    // 再次 ensure（模拟下次打开）：残缺缓存触发重拉，A 包恢复 → 成功
+    await expect(provider.ensureGrammar('python')).resolves.toMatchObject({ lang: 'python' });
+    expect(manifestARequests).toBe(3);
+  });
+
+  it('全部 base manifest 成功（complete）时未命中语言不重拉 manifest（无多余请求）', async () => {
+    const storage = await mkTemp('manifest-complete');
+    const baseA = 'https://cdn-a.test/p1/grammars/';
+    const baseB = 'https://cdn-b.test/p2/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${baseA}manifest.json`]: { body: manifestBody({ bash: GRAMMARS.bash }), contentType: 'application/json' },
+      [`${baseB}manifest.json`]: { body: manifestBody({ python: GRAMMARS.python }), contentType: 'application/json' }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [baseA, baseB],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(provider.ensureGrammar('nim')).rejects.toMatchObject({ reason: 'grammar-not-found' });
+    await expect(provider.ensureGrammar('nim')).rejects.toMatchObject({ reason: 'grammar-not-found' });
+    expect(calls.filter((u) => u.endsWith('manifest.json'))).toHaveLength(2);
+  });
+
   it('wasm 下载失败 → download-failed 且不留半成品；修复后可重试', async () => {
     const storage = await mkTemp('wasm-fail');
     const base = 'https://cdn-a.test/p1/grammars/';
@@ -507,6 +571,361 @@ describe('remote provider · grammar 按需下载与缓存', () => {
     expect(fs.existsSync(`${storage}/grammars-cache/v1`)).toBe(false);
     expect(fs.existsSync(`${storage}/grammars-cache/v2`)).toBe(true);
     expect(fs.existsSync(`${storage}/foreign-assets-cache/v0`)).toBe(false);
+  });
+
+  it('queries 别名目录回退：CDN 只有 queries/protobuf 时 proto 下载成功并写 canonical 完成标记', async () => {
+    const storage = await mkTemp('alias-query');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const routes: Record<string, Route> = {
+      [`${base}manifest.json`]: {
+        body: manifestBody({ proto: { file: 'proto.wasm' } }),
+        contentType: 'application/json'
+      },
+      [`${base}proto.wasm`]: { body: new Uint8Array([1, 2, 3]) },
+      'https://cdn-a.test/p1/queries/protobuf/highlights.scm': {
+        body: '(identifier) @variable\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/injections.scm': {
+        body: '',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/tags.scm': {
+        body: '',
+        contentType: 'text/plain'
+      }
+    };
+    const first = makeFetch(routes);
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: { proto: ['protobuf'] },
+      fetchImpl: first.fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const result = await provider.ensureGrammar('proto');
+    expect(result.lang).toBe('proto');
+    expect(result.fromCache).toBe(false);
+    expect(result.queriesBase).toBe(`${storage}/grammars-cache/v1/queries/`);
+    expect(
+      fs.existsSync(`${storage}/grammars-cache/v1/queries/protobuf/highlights.scm`)
+    ).toBe(true);
+    expect(
+      fs.readFileSync(`${storage}/grammars-cache/v1/queries/protobuf/highlights.scm`, 'utf8')
+    ).toContain('identifier');
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/proto/.complete`)).toBe(true);
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/proto/highlights.scm`)).toBe(false);
+
+    const second = makeFetch(routes);
+    const provider2 = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: { proto: ['protobuf'] },
+      fetchImpl: second.fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const cached = await provider2.ensureGrammar('proto');
+    expect(cached.fromCache).toBe(true);
+    expect(second.calls).toEqual([]);
+  });
+
+  it('候选不跨目录拼接：canonical 仅 highlights、别名有 injections 时只采 canonical 组', async () => {
+    const storage = await mkTemp('alias-no-mix');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${base}manifest.json`]: {
+        body: manifestBody({ proto: { file: 'proto.wasm' } }),
+        contentType: 'application/json'
+      },
+      [`${base}proto.wasm`]: { body: new Uint8Array([1]) },
+      'https://cdn-a.test/p1/queries/proto/highlights.scm': {
+        body: '(canonical) @x\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/highlights.scm': {
+        body: '(alias) @x\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/injections.scm': {
+        body: '(alias_injections) @x\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/tags.scm': {
+        body: '(alias_tags) @x\n',
+        contentType: 'text/plain'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: { proto: ['protobuf'] },
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureGrammar('proto');
+    const root = `${storage}/grammars-cache/v1/queries`;
+    expect(fs.readFileSync(`${root}/proto/highlights.scm`, 'utf8')).toContain('canonical');
+    expect(fs.existsSync(`${root}/proto/.complete`)).toBe(true);
+    expect(fs.existsSync(`${root}/protobuf`)).toBe(false);
+    expect(fs.existsSync(`${root}/proto/injections.scm`)).toBe(false);
+    expect(calls.some((u) => u.includes('/queries/protobuf/'))).toBe(false);
+  });
+
+  it('inherits 父目录同样走别名候选', async () => {
+    const storage = await mkTemp('alias-inherits');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${base}manifest.json`]: {
+        body: manifestBody({ x: { file: 'x.wasm' } }),
+        contentType: 'application/json'
+      },
+      [`${base}x.wasm`]: { body: new Uint8Array([1]) },
+      'https://cdn-a.test/p1/queries/x/highlights.scm': {
+        body: '; inherits: proto\n(x) @x\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/highlights.scm': {
+        body: '(parent) @p\n',
+        contentType: 'text/plain'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: { proto: ['protobuf'] },
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureGrammar('x');
+    const root = `${storage}/grammars-cache/v1/queries`;
+    expect(fs.readFileSync(`${root}/protobuf/highlights.scm`, 'utf8')).toContain('parent');
+    expect(fs.existsSync(`${root}/proto`)).toBe(false);
+    expect(fs.existsSync(`${root}/x/.complete`)).toBe(true);
+    expect(calls).toContain('https://cdn-a.test/p1/queries/proto/highlights.scm');
+    expect(calls).toContain('https://cdn-a.test/p1/queries/protobuf/highlights.scm');
+  });
+
+  it('inherits 链同时含 canonical 与别名命中同一目录时只下载一次（visited 记命中目录）', async () => {
+    const storage = await mkTemp('alias-visited');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${base}manifest.json`]: {
+        body: manifestBody({ x: { file: 'x.wasm' } }),
+        contentType: 'application/json'
+      },
+      [`${base}x.wasm`]: { body: new Uint8Array([1]) },
+      'https://cdn-a.test/p1/queries/x/highlights.scm': {
+        body: '; inherits: proto, protobuf\n(x) @x\n',
+        contentType: 'text/plain'
+      },
+      'https://cdn-a.test/p1/queries/protobuf/highlights.scm': {
+        body: '(parent) @p\n',
+        contentType: 'text/plain'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: { proto: ['protobuf'] },
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureGrammar('x');
+    expect(calls.filter((u) => u === 'https://cdn-a.test/p1/queries/protobuf/highlights.scm')).toHaveLength(1);
+    expect(calls.filter((u) => u.startsWith('https://cdn-a.test/p1/queries/protobuf/'))).toHaveLength(4);
+  });
+
+  it('非法别名目录条目（路径穿越/非法段）被过滤且从不请求，畸形形态安全忽略', async () => {
+    const storage = await mkTemp('alias-invalid');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl, calls } = makeFetch({
+      [`${base}manifest.json`]: {
+        body: manifestBody({ proto: { file: 'proto.wasm' } }),
+        contentType: 'application/json'
+      },
+      [`${base}proto.wasm`]: { body: new Uint8Array([1]) }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: {
+        PROTO: ['../evil', 'proto/protobuf', '..', '.', 'bad dir', '', 'protobuf', 'PROTOBUF', 42, null],
+        other: 'not-an-array'
+      } as unknown as Record<string, string[]>,
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await provider.ensureGrammar('proto');
+    // key 小写化 + 大小写去重：canonical 与 protobuf 各试一轮，PROTOBUF 不重复请求
+    expect(calls.filter((u) => u.includes('/queries/proto/'))).toHaveLength(4);
+    expect(calls.filter((u) => u.includes('/queries/protobuf/'))).toHaveLength(4);
+    for (const url of calls) {
+      expect(url).not.toContain('evil');
+      expect(url).not.toContain('proto/protobuf');
+      expect(url).not.toContain('bad');
+      expect(url).not.toContain('/queries/PROTOBUF/');
+      expect(url).not.toContain('/queries/./');
+    }
+    expect(fs.existsSync(`${storage}/grammars-cache/v1/queries/proto/.complete`)).toBe(false);
+
+    // 非对象别名表同样安全忽略
+    const storage2 = await mkTemp('alias-malformed');
+    const malformedProvider = createRemoteAssetProvider({
+      globalStorageUri: storage2,
+      cdnBases: [base],
+      versionKey: 'v1',
+      queryDirAliases: null as unknown as Record<string, string[]>,
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(malformedProvider.ensureGrammar('proto')).resolves.toMatchObject({ lang: 'proto' });
+  });
+
+  it('别名表 key 同样经 isSafeSegment 过滤（与值对称）', async () => {
+    const storage = await mkTemp('alias-key-invalid');
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: ['https://cdn-a.test/p1/grammars/'],
+      versionKey: 'v1',
+      queryDirAliases: {
+        '../evil': ['protobuf'],
+        'bad key': ['evil'],
+        'proto/': ['evil'],
+        PROTO: ['protobuf', 'PROTOBUF']
+      } as unknown as Record<string, string[]>,
+      fetchImpl: makeFetch({}).fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const normalized = (
+      provider as unknown as { queryDirAliases: Record<string, string[]> }
+    ).queryDirAliases;
+    expect(Object.keys(normalized)).toEqual(['proto']);
+    expect(normalized['proto']).toEqual(['protobuf']);
+  });
+});
+
+describe('remote provider · 远端语言表 getLanguageTable（Task 10）', () => {
+  it('getLanguageTable 输出合并语言表与 complete 标记', async () => {
+    const storage = await mkTemp('lang-table');
+    const baseA = 'https://cdn-a.test/p1/grammars/';
+    const baseB = 'https://cdn-b.test/p2/grammars/';
+    const { fetchImpl } = makeFetch({
+      [`${baseA}manifest.json`]: {
+        // 插入序非字典序：验证输出键排序
+        body: manifestBody({
+          rust: { file: 'rust.wasm' },
+          python: { file: 'python.wasm', aliases: ['py'] }
+        }),
+        contentType: 'application/json'
+      },
+      [`${baseB}manifest.json`]: {
+        body: manifestBody({ bash: { file: 'bash.wasm' } }),
+        contentType: 'application/json'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [baseA, baseB],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const table = await provider.getLanguageTable();
+    expect(table).toEqual({
+      languages: {
+        bash: {},
+        python: { aliases: ['py'] },
+        rust: {}
+      },
+      complete: true
+    });
+    expect(Object.keys(table.languages)).toEqual(['bash', 'python', 'rust']);
+    expect('aliases' in table.languages['rust']!).toBe(false);
+  });
+
+  it('getLanguageTable：按最终输出键（entry.lang 原大小写）排序', async () => {
+    const storage = await mkTemp('lang-table-case');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl } = makeFetch({
+      [`${base}manifest.json`]: {
+        // 插入序与大小写排序均与旧「小写 byLang 键排序」结果相反
+        body: manifestBody({
+          bash: { file: 'bash.wasm' },
+          Rust: { file: 'rust.wasm' }
+        }),
+        contentType: 'application/json'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const table = await provider.getLanguageTable();
+    expect(Object.keys(table.languages)).toEqual(['Rust', 'bash']);
+  });
+
+  it('getLanguageTable：manifest 键 __proto__ 保持为自有数据属性（不触发原型 setter、不污染原型）', async () => {
+    const storage = await mkTemp('lang-table-proto-key');
+    const base = 'https://cdn-a.test/p1/grammars/';
+    const { fetchImpl } = makeFetch({
+      [`${base}manifest.json`]: {
+        body: manifestBody({ ['__proto__']: { file: 'proto.wasm' }, rust: { file: 'rust.wasm' } }),
+        contentType: 'application/json'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [base],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    const table = await provider.getLanguageTable();
+    expect(Object.prototype.hasOwnProperty.call(table.languages, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(table.languages)).toBe(Object.prototype);
+    expect(table.languages['__proto__']).toEqual({});
+    expect(Object.keys(table.languages)).toEqual(['__proto__', 'rust']);
+    expect(({} as Record<string, unknown>).aliases).toBeUndefined();
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+  });
+
+  it('getLanguageTable：单 base manifest 404 → 另一 base 的表 + complete=false', async () => {
+    const storage = await mkTemp('lang-table-partial');
+    const baseA = 'https://cdn-a.test/p1/grammars/';
+    const baseB = 'https://cdn-b.test/p2/grammars/';
+    const { fetchImpl } = makeFetch({
+      // baseA 无路由 → 404；baseB 正常
+      [`${baseB}manifest.json`]: {
+        body: manifestBody({
+          python: { file: 'python.wasm', aliases: ['py'] },
+          rust: { file: 'rust.wasm' }
+        }),
+        contentType: 'application/json'
+      }
+    });
+    const provider = createRemoteAssetProvider({
+      globalStorageUri: storage,
+      cdnBases: [baseA, baseB],
+      versionKey: 'v1',
+      fetchImpl,
+      fs: nodeRemoteFs()
+    });
+    await expect(provider.getLanguageTable()).resolves.toEqual({
+      languages: {
+        python: { aliases: ['py'] },
+        rust: {}
+      },
+      complete: false
+    });
   });
 });
 
@@ -755,10 +1174,53 @@ describe('remote config · 构建期注入解析与在线策略', () => {
       cdnBases: [],
       versionKey: 'dev'
     });
+    expect(resolveRemoteAssetConfig({ VV_VSCODE_VARIANT: 'offline' }).queryDirAliases).toEqual({});
     expect(normalizeVscodeVariant('OFFLINE')).toBe('offline');
     expect(normalizeVscodeVariant(undefined)).toBe('online');
     expect(resolveBuildVariant({ VV_VSCODE_VARIANT: 'offline' })).toBe('offline');
     expect(resolveBuildVariant({})).toBe('online');
+  });
+
+  it('queryDirAliases：第二参数规范化（key 小写 + 过滤非字符串/空值），缺省为 {}', () => {
+    expect(resolveRemoteAssetConfig({}).queryDirAliases).toEqual({});
+    expect(resolveRemoteAssetConfig({}, { proto: ['protobuf'] }).queryDirAliases).toEqual({
+      proto: ['protobuf']
+    });
+    expect(
+      resolveRemoteAssetConfig({}, { Proto: ['protobuf', '', 42] }).queryDirAliases
+    ).toEqual({ proto: ['protobuf'] });
+    expect(
+      resolveRemoteAssetConfig({ VV_VSCODE_VARIANT: 'offline' }, { Proto: ['protobuf'] })
+        .queryDirAliases
+    ).toEqual({ proto: ['protobuf'] });
+  });
+
+  it('queryDirAliases：大小写异形 key 合并去重排序；原型键不崩溃；显式 null 兜底', () => {
+    const merged = resolveRemoteAssetConfig(
+      {},
+      { Proto: ['beta', 'alpha', ''], proto: ['alpha', 'gamma', 42] }
+    ).queryDirAliases;
+    expect(merged).toEqual({ proto: ['alpha', 'beta', 'gamma'] });
+
+    const protoKeys = JSON.parse(
+      '{"__proto__":["old"],"constructor":["ctor"],"toString":["str"]}'
+    ) as Record<string, unknown>;
+    let resolved: ReturnType<typeof resolveRemoteAssetConfig> | undefined;
+    expect(() => {
+      resolved = resolveRemoteAssetConfig({}, protoKeys);
+    }).not.toThrow();
+    const aliases = resolved!.queryDirAliases!;
+    expect(Object.keys(aliases).sort()).toEqual(['__proto__', 'constructor', 'tostring']);
+    expect(aliases['__proto__']).toEqual(['old']);
+    expect(aliases['constructor']).toEqual(['ctor']);
+    expect(aliases['tostring']).toEqual(['str']);
+
+    expect(
+      resolveRemoteAssetConfig({}, null as unknown as Record<string, unknown>).queryDirAliases
+    ).toEqual({});
+    expect(
+      resolveRemoteAssetConfig({}, [] as unknown as Record<string, unknown>).queryDirAliases
+    ).toEqual({});
   });
 
   it('webview 策略：可注入覆盖；离线（offline）不启用远程请求', () => {
@@ -888,6 +1350,34 @@ describe('GrammarEnsurer · 缺失语言按需 ensure 与去重', () => {
     expect(bridge.ensureGrammar).not.toHaveBeenCalled();
   });
 
+  it('设置覆盖优先：热切到 tree-sitter 时传入 next settings 立即发 ensure（不被旧 settings 拦下）', async () => {
+    const assets = makeAssets({});
+    const entry: GrammarAssetEntry = {
+      file: 'python.wasm',
+      base: 'https://webview/storage/grammars-cache/v1/python/'
+    };
+    const bridge = {
+      ensureGrammar: vi.fn(async () => ({
+        ok: true as const,
+        lang: 'python',
+        entry,
+        grammarsBase: 'https://webview/storage/grammars-cache/v1/',
+        queriesBase: 'https://webview/storage/grammars-cache/v1/queries/'
+      }))
+    };
+    const ensurer = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS, highlightEngine: 'hljs' }),
+      bridge,
+      remoteEnabled: true,
+      onGrammarReady: vi.fn()
+    });
+    await expect(
+      ensurer.ensure('python', { ...DEFAULT_WEBVIEW_SETTINGS, highlightEngine: 'tree-sitter' })
+    ).resolves.toBe(true);
+    expect(bridge.ensureGrammar).toHaveBeenCalledWith('python');
+  });
+
   it('本地已有 grammar（别名命中）不发 ensure', async () => {
     const assets = makeAssets({ bash: { file: 'bash.wasm', aliases: ['sh'] } });
     const bridge = {
@@ -902,6 +1392,131 @@ describe('GrammarEnsurer · 缺失语言按需 ensure 与去重', () => {
     });
     await expect(ensurer.ensure('sh')).resolves.toBe(true);
     expect(bridge.ensureGrammar).not.toHaveBeenCalled();
+  });
+
+  it('远端表完整且缺该语言：不发 ensure、返回 false、无失败回调', async () => {
+    const assets = makeAssets({});
+    const bridge = {
+      ensureGrammar: vi.fn(async () => ({ ok: false as const, reason: 'should-not-call' }))
+    };
+    const onFailure = vi.fn();
+    const table: RemoteLanguageTable = { languages: { python: {} }, complete: true };
+    const ensurer = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge,
+      remoteEnabled: true,
+      onFailure,
+      getRemoteTable: () => table
+    });
+    await expect(ensurer.ensure('cobol')).resolves.toBe(false);
+    expect(bridge.ensureGrammar).not.toHaveBeenCalled();
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it('远端表完整但为空（{languages:{}, complete:true}）：抑制 ensure、返回 false、无桥调用', async () => {
+    const bridge = {
+      ensureGrammar: vi.fn(async () => ({ ok: false as const, reason: 'should-not-call' }))
+    };
+    const onFailure = vi.fn();
+    const table: RemoteLanguageTable = { languages: {}, complete: true };
+    const ensurer = new GrammarEnsurer({
+      assets: makeAssets({}),
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge,
+      remoteEnabled: true,
+      onFailure,
+      getRemoteTable: () => table
+    });
+    await expect(ensurer.ensure('python')).resolves.toBe(false);
+    expect(bridge.ensureGrammar).not.toHaveBeenCalled();
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it('远端表命中别名：正常发 ensure', async () => {
+    const assets = makeAssets({});
+    const entry: GrammarAssetEntry = {
+      file: 'python.wasm',
+      aliases: ['py'],
+      base: 'https://webview/storage/grammars-cache/v1/python/'
+    };
+    const bridge = {
+      ensureGrammar: vi.fn(async () => ({
+        ok: true as const,
+        lang: 'python',
+        entry,
+        grammarsBase: 'https://webview/storage/grammars-cache/v1/',
+        queriesBase: 'https://webview/storage/grammars-cache/v1/queries/'
+      }))
+    };
+    const table: RemoteLanguageTable = {
+      languages: { python: { aliases: ['py'] } },
+      complete: true
+    };
+    const ensurer = new GrammarEnsurer({
+      assets,
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge,
+      remoteEnabled: true,
+      onGrammarReady: vi.fn(),
+      getRemoteTable: () => table
+    });
+    await expect(ensurer.ensure('py')).resolves.toBe(true);
+    expect(bridge.ensureGrammar).toHaveBeenCalledWith('py');
+  });
+
+  it('远端表残缺（complete:false）或无表：保持按需 ensure', async () => {
+    const entry: GrammarAssetEntry = {
+      file: 'cobol.wasm',
+      base: 'https://webview/storage/grammars-cache/v1/cobol/'
+    };
+    const makeBridge = () => ({
+      ensureGrammar: vi.fn(async () => ({
+        ok: true as const,
+        lang: 'cobol',
+        entry,
+        grammarsBase: 'https://webview/storage/grammars-cache/v1/',
+        queriesBase: 'https://webview/storage/grammars-cache/v1/queries/'
+      }))
+    });
+    const partial: RemoteLanguageTable = { languages: { python: {} }, complete: false };
+    const partialBridge = makeBridge();
+    const partialEnsurer = new GrammarEnsurer({
+      assets: makeAssets({}),
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge: partialBridge,
+      remoteEnabled: true,
+      onGrammarReady: vi.fn(),
+      getRemoteTable: () => partial
+    });
+    await expect(partialEnsurer.ensure('cobol')).resolves.toBe(true);
+    expect(partialBridge.ensureGrammar).toHaveBeenCalledTimes(1);
+
+    const noTableBridge = makeBridge();
+    const noTableEnsurer = new GrammarEnsurer({
+      assets: makeAssets({}),
+      getSettings: () => ({ ...DEFAULT_WEBVIEW_SETTINGS }),
+      bridge: noTableBridge,
+      remoteEnabled: true,
+      onGrammarReady: vi.fn(),
+      getRemoteTable: () => null
+    });
+    await expect(noTableEnsurer.ensure('cobol')).resolves.toBe(true);
+    expect(noTableBridge.ensureGrammar).toHaveBeenCalledTimes(1);
+  });
+
+  it('remoteTableHasLanguage 大小写不敏感、trim 后匹配规范名与别名', () => {
+    const table: RemoteLanguageTable = {
+      languages: { python: { aliases: [' py '] }, rust: {} },
+      complete: true
+    };
+    expect(remoteTableHasLanguage(table, 'python')).toBe(true);
+    expect(remoteTableHasLanguage(table, 'Python')).toBe(true);
+    expect(remoteTableHasLanguage(table, 'PY')).toBe(true);
+    expect(remoteTableHasLanguage(table, ' py ')).toBe(true);
+    expect(remoteTableHasLanguage(table, 'RUSt')).toBe(true);
+    expect(remoteTableHasLanguage(table, 'cobol')).toBe(false);
+    expect(remoteTableHasLanguage(table, '')).toBe(false);
   });
 });
 
@@ -1052,7 +1667,7 @@ describe('assets · VSCode languageId / 扩展名归一（Task 12 fix）', () =>
   const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
   const bytes = enc('hello');
 
-  it('常见异构 languageId 与扩展名映射（shellscript/typescriptreact/javascriptreact/bat/makefile/objective-cpp）', () => {
+  it('常见异构 languageId 与扩展名映射（shellscript/typescriptreact/javascriptreact/bat/makefile/objective-c*）', () => {
     const cand = (name: string, languageId?: string): string[] =>
       collectGrammarCandidates({ name, languageId, bytes }, {});
     expect(cand('a.sh', 'shellscript')).toEqual(['bash']);
@@ -1060,8 +1675,8 @@ describe('assets · VSCode languageId / 扩展名归一（Task 12 fix）', () =>
     expect(cand('a.jsx', 'javascriptreact')).toEqual(['javascript']);
     expect(cand('a.bat', 'bat')).toEqual(['batch']);
     expect(cand('Makefile', 'makefile')).toEqual(['make']);
-    expect(cand('a.mm', 'objective-cpp')).toEqual(['objc']);
-    expect(cand('a.m', 'objective-c')).toEqual(['objc']);
+    expect(cand('a.mm', 'objective-cpp')).toEqual(['cpp']);
+    expect(cand('a.m', 'objective-c')).toEqual(['c']);
     expect(cand('a.py', 'python')).toEqual(['python']);
     expect(cand('a.d.ts', 'typescript')).toEqual(['typescript']);
     expect(cand('a.txt', 'plaintext')).toEqual([]);
@@ -1079,13 +1694,13 @@ describe('assets · VSCode languageId / 扩展名归一（Task 12 fix）', () =>
     expect(
       collectGrammarCandidates({ name: 'big.py', languageId: undefined, bytes: big }, {})
     ).toEqual(['python']);
-    // 大文件 languageId 缺失：.m/.mm 按 Objective-C 兜底（而非 matlab/metamath）
+    // 大文件 languageId 缺失：.m/.mm 经 detectLanguage 归属 matlab/metamath（清单真实 grammar）
     expect(
       collectGrammarCandidates({ name: 'big.m', languageId: undefined, bytes: big }, {})
-    ).toEqual(['objc']);
+    ).toEqual(['matlab']);
     expect(
       collectGrammarCandidates({ name: 'big.mm', languageId: undefined, bytes: big }, {})
-    ).toEqual(['objc']);
+    ).toEqual(['metamath']);
     expect(
       collectGrammarCandidates({ name: 'a.unknownext', languageId: 'unknown-lang', bytes }, {})
     ).toEqual(['unknown-lang']);

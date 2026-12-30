@@ -4,7 +4,9 @@ import { resolve } from 'node:path';
 import type { GrammarTable } from '@bhxch/vviewer-highlight';
 import {
   assembleGrammarLayers,
+  deriveQueriesBases,
   fetchGrammarManifest,
+  grammarManifestWarmUrls,
   grammarTableHas,
   grammarWarmUrl,
   mergeGrammarLayers,
@@ -340,5 +342,50 @@ describe('grammarWarmUrl（wasm 预热 URL 拼接，防 grammars/ 双拼回归�
     ]);
     expect(grammarWarmUrl(merged.rust!)).toBe('/grammars/tree-sitter-rust.wasm');
     expect(grammarWarmUrl(merged.zig!)).toBe('https://cdn.example.com/g/grammars/tree-sitter-zig.wasm');
+  });
+});
+
+describe('deriveQueriesBases（合并表逐语言 sibling queries base，online 修复）', () => {
+  it('同源/server/CDN 条目均按 base 推导 sibling queries/（grammars/ → queries/）', () => {
+    const merged = mergeGrammarLayers([
+      { base: '/grammars/', table: table({ rust: { file: 'rust.wasm' } }) },
+      { base: 'https://cdn.example.com/p1/grammars/', table: table({ go: { file: 'go.wasm' } }) },
+      { base: 'https://cdn.example.com/p2/grammars/', table: table({ zig: { file: 'zig.wasm' } }) }
+    ]);
+    expect(deriveQueriesBases(merged)).toEqual({
+      rust: '/queries/',
+      go: 'https://cdn.example.com/p1/queries/',
+      zig: 'https://cdn.example.com/p2/queries/'
+    });
+  });
+
+  it('子路径同源 base（/vviewer/grammars/）→ /vviewer/queries/；无法推导的 base 跳过', () => {
+    const out = deriveQueriesBases({
+      rust: { file: 'rust.wasm', base: '/vviewer/grammars/' },
+      odd: { file: 'odd.wasm', base: '' }
+    });
+    expect(out).toEqual({ rust: '/vviewer/queries/' });
+  });
+
+  it('null/空表 → 空对象', () => {
+    expect(deriveQueriesBases(null)).toEqual({});
+    expect(deriveQueriesBases({})).toEqual({});
+  });
+});
+
+describe('grammarManifestWarmUrls（命中层 manifest 预热 URL，去重保序）', () => {
+  it('按条目来源 base 去重产出 <base>manifest.json', () => {
+    const merged = mergeGrammarLayers([
+      { base: '/grammars/', table: table({ rust: { file: 'rust.wasm' }, go: { file: 'go.wasm' } }) },
+      { base: 'https://cdn.example.com/p1/grammars/', table: table({ zig: { file: 'zig.wasm' } }) }
+    ]);
+    expect(grammarManifestWarmUrls(merged)).toEqual([
+      '/grammars/manifest.json',
+      'https://cdn.example.com/p1/grammars/manifest.json'
+    ]);
+  });
+
+  it('空表 → []', () => {
+    expect(grammarManifestWarmUrls({})).toEqual([]);
   });
 });

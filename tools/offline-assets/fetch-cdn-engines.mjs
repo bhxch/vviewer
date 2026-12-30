@@ -591,6 +591,39 @@ async function fetchTransitiveLicense({ id, pkg, version, pkgJson, fetchText, ca
   };
 }
 
+function npmArchiveUrl(name, version) {
+  const base = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name;
+  return `https://registry.npmjs.org/${name}/-/${base}-${version}.tgz`;
+}
+
+/** 许可声明/全文是否含 MPL-2.0（spec §5.5 B：MPL 组件须附 SOURCE-NOTICE 源码获取说明） */
+function isMplLicense(...sources) {
+  return sources.some(
+    (source) =>
+      typeof source === 'string' &&
+      (/\bMPL-2\.0\b/i.test(source) || /Mozilla Public License/i.test(source))
+  );
+}
+
+/** MPL-2.0 组件 SOURCE-NOTICE（版本 + 不可变 npm 归档 + 仓库/用途说明） */
+function mplSourceNotice({ component, version, declaredLicense, repository, archiveUrl, sourceUrl }) {
+  const lines = [
+    'MPL-2.0 Source Notice',
+    '',
+    `Component (npm package): ${component}@${version}`,
+    `Declared license: ${declaredLicense || 'MPL-2.0'}`,
+    'License text: see the LICENSE*/NOTICE files in this directory (Mozilla Public License 2.0).'
+  ];
+  if (repository) lines.push(`Upstream repository: ${repository}`);
+  if (sourceUrl) lines.push(`Distribution entry: ${sourceUrl}`);
+  if (archiveUrl) lines.push(`Immutable source archive (npm): ${archiveUrl}`);
+  lines.push(
+    '',
+    'Source availability (MPL-2.0 §3.2): the pinned npm archive above corresponds to this exact version; any modifications by the distributor are documented alongside this notice.'
+  );
+  return lines.join('\n') + '\n';
+}
+
 function writeLicenseDetails(licenseDir, files) {
   fs.mkdirSync(licenseDir, { recursive: true });
   return files.map((item) => {
@@ -666,6 +699,22 @@ async function collectModuleLicenses({
           canonicalLicensesDir
         });
     const licenseDetails = writeLicenseDetails(licenseDirAbs, license.files);
+    if (isMplLicense(license.declaredLicense, ...(license.files ?? []).map((f) => f.text))) {
+      licenseDetails.push(
+        ...writeLicenseDetails(licenseDirAbs, [
+          {
+            file: 'SOURCE-NOTICE',
+            text: mplSourceNotice({
+              component: group.pkg,
+              version: group.version,
+              declaredLicense: license.declaredLicense ?? '',
+              archiveUrl: npmArchiveUrl(group.pkg, group.version),
+              sourceUrl: [...group.urls].sort()[0]
+            })
+          }
+        ])
+      );
+    }
     entries.push({
       pkg: group.pkg,
       version: group.version,
@@ -746,6 +795,22 @@ export async function fetchCdnEngines({
       const license = await fetchEngineLicense(spec, fetchText, canonicalLicensesDir);
       const licenseDir = path.join(stagedLicensesDir, spec.id);
       const licenseEntries = writeLicenseDetails(licenseDir, license.files);
+      if (isMplLicense(spec.licenseId, ...license.files.map((f) => f.text))) {
+        licenseEntries.push(
+          ...writeLicenseDetails(licenseDir, [
+            {
+              file: 'SOURCE-NOTICE',
+              text: mplSourceNotice({
+                component: parsedPkg.name,
+                version: parsedPkg.version,
+                declaredLicense: spec.licenseId,
+                archiveUrl: npmArchiveUrl(parsedPkg.name, parsedPkg.version),
+                sourceUrl: spec.url
+              })
+            }
+          ])
+        );
+      }
       const modules = await collectModuleLicenses({
         id: spec.id,
         licenseRootDir: licenseDir,

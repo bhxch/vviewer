@@ -60,6 +60,34 @@ export function detectLanguage(ext: string, text?: string): string | null {
   return null;
 }
 
+let grammarToQueryDirs: Map<string, string[]> | null = null;
+
+/**
+ * grammar 名 → 对应查询目录名列表（languages.json 中 `grammar` 字段命中的语言键，字典序）。
+ * helix 查询树按 language 名（如 `protobuf` / `markdown.inline` / `jinja` / `nunjucks`）
+ * 存放，而 grammar wasm 清单键是 grammar 名（`proto` / `markdown_inline` / `jinja2`）——
+ * 远程查询加载在 canonical 目录缺失时按本表回退别名目录名。
+ *
+ * 同源规则：VSCode 扩展构建期 `apps/vscode/scripts/collect-assets.mjs` 的
+ * `deriveQueryDirAliases`（写入 `dist/remote-assets.json` 的 `queryDirAliases`）与本节
+ * 派生自同一 `languages.json`（grammar→language 映射）且规则一致。刻意差异：本表
+ * 全量收录（含 grammar 小写 === 语言键小写的 canonical 项），由 `core-parse.ts` 查询
+ * 加载时滤掉与 canonical 同名目录；`deriveQueryDirAliases` 直接排除 canonical 相同项。
+ */
+export function queryDirAliasesForGrammar(grammar: string): string[] {
+  if (!grammarToQueryDirs) {
+    grammarToQueryDirs = new Map();
+    for (const [name, entry] of Object.entries(languagesTable as Record<string, LangEntry>)) {
+      const key = (entry.grammar ?? name).toLowerCase();
+      const list = grammarToQueryDirs.get(key) ?? [];
+      list.push(name);
+      grammarToQueryDirs.set(key, list);
+    }
+    for (const list of grammarToQueryDirs.values()) list.sort();
+  }
+  return grammarToQueryDirs.get(grammar.toLowerCase()) ?? [];
+}
+
 /** 语言手动指定候选集（spec §4.2）：canonical 名（grammar 字段优先，缺省键名），
  * 字典序去重——datalist 建议用，非校验用（宽松透传，引擎链自兜底）。 */
 export function detectableLanguageNames(): string[] {

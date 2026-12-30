@@ -117,9 +117,10 @@
 - **偏差**：M2 裁定 `apps/web/static/grammars/*.wasm` 入库保证纯前端开箱可用（spec L153-154
   的 lite 集入库口径）；实现改为产物一律不入库（`.gitignore`），由 `pnpm gen:grammars`
   （**仅本地 dev lite 34 夹具**；全量/离线构建须走 `--fetch` + `--self-build --all`，
-  见 `tools/grammar-builder/README.md`）与 CI composite action 构建期生成，release web 包
-  继续内置 lite 集、全量集随
-  `grammar-wasm.tar.zst` 分发（开箱可用语义不变）。
+  见 `tools/grammar-builder/README.md`）与 CI composite action 构建期生成；2026-12-24
+  双版本发布起 release web/vsix 按 online/offline 构建变体分发（online 不内置 grammar，
+  offline 内置 core 全量），旧 `grammar-wasm.tar.zst` 停发、由 `grammar-wasm-core.tar.zst`
+  替代（spec 2026-12-24 §5.2）。
 - **理由**：tree-sitter-wasms 0.1.13 上游停滞一年，预编译产物是唯一不受控环节；cli 0.27
   免 emcc 自建使产物可从锁定的源清单（spec F 构建源头化起为 helix-pin commit 锚派生的
   gen-sources 产物 `languages.toml`，见 `tools/grammar-builder/helix-pin.json`）再生，入库

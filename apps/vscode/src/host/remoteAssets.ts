@@ -13,6 +13,8 @@
 //
 // 注意：host bundle 禁静态 node 内建 import（构建期 unresolved import 门只豁免
 // `vscode`）→ 默认 fs/zlib 经变量动态 import 惰性加载；测试全部注入替身。
+import type { RemoteLanguageTable } from './protocol';
+
 export type RemoteAssetErrorReason =
   | 'no-cdn-bases'
   | 'manifest-unavailable'
@@ -157,6 +159,8 @@ export interface RemoteAssetProviderOptions {
   cdnBases: string[];
   versionKey: string;
   foreignBaseUrls?: Record<string, string>;
+  /** query 目录别名表（grammar 语言 id → queries 目录名列表；Task 9 查询下载消费） */
+  queryDirAliases?: Record<string, string[]>;
   fetchImpl?: FetchLike;
   /** 单次网络请求超时上限（毫秒；默认 30s，<=0/非有限值关闭超时） */
   fetchTimeoutMs?: number;
@@ -164,7 +168,7 @@ export interface RemoteAssetProviderOptions {
   gunzipImpl?: (data: Uint8Array) => Promise<Uint8Array>;
 }
 
-const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
+const DEFAULT_FETCH_TIMEOUT_MS = 120_000;
 
 interface ManifestGrammarEntry {
   lang: string;
@@ -176,6 +180,14 @@ interface ManifestGrammarEntry {
 interface ManifestIndex {
   byLang: Map<string, ManifestGrammarEntry>;
   byAlias: Map<string, string>;
+  /** 所有 CDN base 的 manifest 是否全部成功（部分失败时索引残缺，未命中需重拉重试） */
+  complete: boolean;
+}
+
+interface QueryDirFetchResult {
+  /** 命中目录名；null 表示所有 base/候选目录均无查询文件（files 各值为 undefined） */
+  dirName: string | null;
+  files: Record<string, string | undefined>;
 }
 
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9._+-]+$/;
@@ -192,6 +204,28 @@ function isSafeSegment(value: string): boolean {
     !value.includes('\0') &&
     SAFE_SEGMENT_RE.test(value)
   );
+}
+
+/**
+ * 规范化 query 目录别名表：key 小写化并按 isSafeSegment 过滤非法目录名，值同样按
+ * isSafeSegment 过滤并按小写去重保序，空数组丢弃；畸形输入（非对象、非数组值、非字符串项）
+ * 安全忽略。
+ */
+function normalizeQueryDirAliases(raw: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const lower = key.toLowerCase();
+    if (lower === '' || !isSafeSegment(lower) || !Array.isArray(value)) continue;
+    const entries = Object.prototype.hasOwnProperty.call(out, lower) ? out[lower]! : [];
+    for (const item of value) {
+      if (typeof item !== 'string' || !isSafeSegment(item)) continue;
+      if (entries.some((existing) => existing.toLowerCase() === item.toLowerCase())) continue;
+      entries.push(item);
+    }
+    if (entries.length > 0) out[lower] = entries;
+  }
+  return out;
 }
 
 function normalizeUrlBase(base: string): string {
@@ -427,11 +461,14 @@ class RemoteAssetProviderImpl {
   private readonly cdnBases: string[];
   private readonly version: string;
   private readonly foreignBaseUrls: Record<string, string>;
+  private readonly queryDirAliases: Record<string, string[]>;
   private readonly fetchImpl: FetchLike;
   private readonly fetchTimeoutMs: number;
   private readonly fs: RemoteFs;
   private readonly gunzipImpl: (data: Uint8Array) => Promise<Uint8Array>;
   private manifestPromise: Promise<ManifestIndex> | null = null;
+  /** 残缺 manifest 的强制重拉单飞（部分 base 失败后再次 ensure 用） */
+  private manifestRefreshPromise: Promise<ManifestIndex> | null = null;
   private readonly grammarInFlight = new Map<string, Promise<GrammarReadyResult>>();
   private readonly foreignInFlight = new Map<string, Promise<ForeignEnsureResult>>();
 
@@ -440,6 +477,7 @@ class RemoteAssetProviderImpl {
     this.cdnBases = (options.cdnBases ?? []).map(normalizeUrlBase).filter((b) => b !== '');
     this.version = sanitizeVersionKey(options.versionKey);
     this.foreignBaseUrls = { ...(options.foreignBaseUrls ?? {}) };
+    this.queryDirAliases = normalizeQueryDirAliases(options.queryDirAliases);
     this.fetchImpl = options.fetchImpl ?? defaultFetchImpl();
     this.fetchTimeoutMs = options.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     this.fs = options.fs ?? defaultRemoteFs();
@@ -591,10 +629,30 @@ class RemoteAssetProviderImpl {
         }
       }
     }
-    return { byLang, byAlias };
+    return { byLang, byAlias, complete: results.every((r) => r !== null) };
   }
 
-  private loadManifest(): Promise<ManifestIndex> {
+  /**
+   * 取 manifest 索引。`forceRefresh`：丢弃残缺缓存并强制重拉（单飞，并发调用共享
+   * 同一次重拉）——多基下部分 base 瞬时失败时，未命中语言下次 ensure 可重试恢复
+   * （spec §5.3(5)「下次打开可重试」，不得被残缺索引永久判死）。
+   */
+  private loadManifest(forceRefresh = false): Promise<ManifestIndex> {
+    if (forceRefresh) {
+      if (!this.manifestRefreshPromise) {
+        const pending = this.fetchManifestIndex();
+        this.manifestRefreshPromise = pending;
+        this.manifestPromise = pending;
+        const clear = (): void => {
+          if (this.manifestRefreshPromise === pending) this.manifestRefreshPromise = null;
+        };
+        pending.then(clear, clear);
+        pending.catch(() => {
+          if (this.manifestPromise === pending) this.manifestPromise = null;
+        });
+      }
+      return this.manifestRefreshPromise;
+    }
     if (!this.manifestPromise) {
       const pending = this.fetchManifestIndex();
       this.manifestPromise = pending;
@@ -603,6 +661,36 @@ class RemoteAssetProviderImpl {
       });
     }
     return this.manifestPromise;
+  }
+
+  /** 预热合并 manifest（扩展激活/maintenance 时调用；失败静默，下次 ensure 重试） */
+  async prefetchManifest(): Promise<void> {
+    try {
+      await this.loadManifest();
+    } catch {
+      /* 预取失败不影响 ensure 路径 */
+    }
+  }
+
+  /**
+   * 远端语言表（供 host 推送 remote-grammars）：取合并 manifest 索引，按最终输出键
+   * （`entry.lang` 原大小写）字典序输出；仅带非空 aliases 的条目含 `aliases` 字段
+   * （否则 `{}`）；`complete` 透传索引完整性（false = 部分 CDN base manifest 失败）。
+   */
+  async getLanguageTable(): Promise<RemoteLanguageTable> {
+    const manifest = await this.loadManifest();
+    const entries = [...manifest.byLang.values()].sort((a, b) =>
+      a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0
+    );
+    // Object.fromEntries 走 CreateDataProperty：`__proto__` 等原型键成为自有数据属性，
+    // 不触发普通对象赋值的原型 setter（否则静默丢条目并污染原型）
+    const languages: RemoteLanguageTable['languages'] = Object.fromEntries(
+      entries.map((entry): [string, { aliases?: string[] }] => [
+        entry.lang,
+        entry.aliases && entry.aliases.length > 0 ? { aliases: [...entry.aliases] } : {}
+      ])
+    );
+    return { languages, complete: manifest.complete };
   }
 
   ensureGrammar(rawLang: string): Promise<GrammarReadyResult> {
@@ -626,10 +714,19 @@ class RemoteAssetProviderImpl {
     if (this.cdnBases.length === 0) {
       throw new RemoteAssetError('no-cdn-bases');
     }
-    const manifest = await this.loadManifest();
-    const direct = manifest.byLang.get(key);
-    const canonicalKey = direct ? key : manifest.byAlias.get(key);
-    const found = direct ?? (canonicalKey ? manifest.byLang.get(canonicalKey) : undefined);
+    const lookup = (manifest: ManifestIndex): ManifestGrammarEntry | undefined => {
+      const direct = manifest.byLang.get(key);
+      const canonicalKey = direct ? key : manifest.byAlias.get(key);
+      return direct ?? (canonicalKey ? manifest.byLang.get(canonicalKey) : undefined);
+    };
+    let manifest = await this.loadManifest();
+    let found = lookup(manifest);
+    if (!found && !manifest.complete) {
+      // 残缺索引（部分 base 瞬时失败）：强制重拉一次再判 grammar-not-found，
+      // 否则该 base 的语言在本会话永久不可用（违背「下次打开可重试」）。
+      manifest = await this.loadManifest(true);
+      found = lookup(manifest);
+    }
     if (!found) {
       throw new RemoteAssetError('grammar-not-found', requested);
     }
@@ -662,17 +759,22 @@ class RemoteAssetProviderImpl {
       if (openIdx > 0) queryBases.splice(openIdx, 1);
       if (openIdx !== 0) queryBases.unshift(primaryQueriesBase);
     }
-    await this.downloadQueries(canonical, queryBases);
+    const rootQueryFiles = await this.downloadQueries(canonical, queryBases);
 
-    const markerPath = joinFsPath(this.grammarCacheRoot, 'queries', canonical, '.complete');
-    const markerBody = JSON.stringify({
-      file: found.file,
-      ...(found.aliases && found.aliases.length > 0 ? { aliases: found.aliases } : {})
-    });
-    try {
-      await writeAtomic(this.fs, markerPath, encodeUtf8(markerBody));
-    } catch (err: unknown) {
-      throw new RemoteAssetError('download-failed', `failed to write cache marker ${markerPath}`, err);
+    // 仅当根语言目录确实下到至少一份查询文件才写 `.complete` 标记：查询路径瞬时
+    // 全 404/布局偏差时若照写标记，会永久缓存「无查询」且不再重试（下次开文件直接
+    // 命中缓存落 hljs）。无查询语言每次打开会重新探测（代价 3*B 次 404），换可恢复性。
+    if (rootQueryFiles > 0) {
+      const markerPath = joinFsPath(this.grammarCacheRoot, 'queries', canonical, '.complete');
+      const markerBody = JSON.stringify({
+        file: found.file,
+        ...(found.aliases && found.aliases.length > 0 ? { aliases: found.aliases } : {})
+      });
+      try {
+        await writeAtomic(this.fs, markerPath, encodeUtf8(markerBody));
+      } catch (err: unknown) {
+        throw new RemoteAssetError('download-failed', `failed to write cache marker ${markerPath}`, err);
+      }
     }
     return this.grammarReady(canonical, found.file, found.aliases, false);
   }
@@ -696,103 +798,160 @@ class RemoteAssetProviderImpl {
     }
   }
 
-  /**
-   * 按多 base 搜索查询目录：同一目录按 base 顺序尝试（404/SPA 兜底视为该 base 缺失，
-   * 继续下一 base；网络错/5xx 记录后尝试下一 base，全失败抛 download-failed）。任一 base
-   * 命中文件即用该 base 的整组结果（避免跨 base 拼半份目录）；全 404 返回各文件 undefined
-   * （父查询目录缺失容忍，由 core 侧 warn 跳过）。
-   */
-  private async fetchQueryDirFromBases(
-    dirName: string,
-    queryBases: string[]
-  ): Promise<Record<string, string | undefined>> {
-    let lastError: RemoteAssetError | null = null;
-    for (const base of queryBases) {
-      const downloaded: Record<string, string | undefined> = {};
-      let anyFile = false;
-      let baseFailed = false;
-      for (const file of QUERY_FILES) {
-        const url = `${base}${dirName}/${file}`;
-        type QueryFetchOutcome =
-          | { kind: 'missing' }
-          | { kind: 'http'; status: number }
-          | { kind: 'text'; text: string };
-        let outcome: QueryFetchOutcome;
-        try {
-          outcome = await this.withFetchTimeout(async (init): Promise<QueryFetchOutcome> => {
-            const res = await this.fetchImpl(url, init);
-            if (!res.ok) return { kind: 'http', status: res.status ?? 404 };
-            const contentType = res.headers?.get('content-type') ?? '';
-            if (contentType.toLowerCase().includes('text/html')) return { kind: 'missing' };
-            try {
-              return { kind: 'text', text: await res.text() };
-            } catch (err: unknown) {
-              throw new RemoteAssetError('download-failed', `failed to read query ${url}`, err);
-            }
-          });
-        } catch (err: unknown) {
-          lastError =
+  /** 候选查询目录名：[canonical, ...别名]，过滤非法段并按小写去重保序。 */
+  private candidateQueryDirs(dirName: string): string[] {
+    const key = dirName.toLowerCase();
+    const raw: string[] = [dirName];
+    if (Object.prototype.hasOwnProperty.call(this.queryDirAliases, key)) {
+      raw.push(...this.queryDirAliases[key]!);
+    }
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const candidate of raw) {
+      if (!isSafeSegment(candidate)) continue;
+      const lower = candidate.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      out.push(candidate);
+    }
+    return out;
+  }
+
+  /** 单 (base, dirName) 查询目录拉取：返回整组文件或该 base 的致命错误（网络错/非 404 HTTP）。 */
+  private async fetchQueryDirFromBase(
+    base: string,
+    dirName: string
+  ): Promise<
+    | { files: Record<string, string | undefined>; anyFile: boolean }
+    | { error: RemoteAssetError }
+  > {
+    type QueryFetchOutcome =
+      | { kind: 'missing' }
+      | { kind: 'http'; status: number }
+      | { kind: 'text'; text: string };
+    const downloaded: Record<string, string | undefined> = {};
+    let anyFile = false;
+    for (const file of QUERY_FILES) {
+      const url = `${base}${dirName}/${file}`;
+      let outcome: QueryFetchOutcome;
+      try {
+        outcome = await this.withFetchTimeout(async (init): Promise<QueryFetchOutcome> => {
+          const res = await this.fetchImpl(url, init);
+          if (!res.ok) return { kind: 'http', status: res.status ?? 404 };
+          const contentType = res.headers?.get('content-type') ?? '';
+          if (contentType.toLowerCase().includes('text/html')) return { kind: 'missing' };
+          try {
+            return { kind: 'text', text: await res.text() };
+          } catch (err: unknown) {
+            throw new RemoteAssetError('download-failed', `failed to read query ${url}`, err);
+          }
+        });
+      } catch (err: unknown) {
+        return {
+          error:
             err instanceof RemoteAssetError
               ? err
-              : new RemoteAssetError('download-failed', `network error for ${url}`, err);
-          baseFailed = true;
-          break;
-        }
-        if (outcome.kind === 'http') {
-          if (outcome.status === 404) {
-            downloaded[file] = undefined;
-            continue;
-          }
-          lastError = new RemoteAssetError('download-failed', `HTTP ${outcome.status} for ${url}`);
-          baseFailed = true;
-          break;
-        }
-        if (outcome.kind === 'missing') {
+              : new RemoteAssetError('download-failed', `network error for ${url}`, err)
+        };
+      }
+      if (outcome.kind === 'http') {
+        if (outcome.status === 404) {
           downloaded[file] = undefined;
           continue;
         }
-        downloaded[file] = outcome.text;
-        anyFile = true;
+        return {
+          error: new RemoteAssetError('download-failed', `HTTP ${outcome.status} for ${url}`)
+        };
       }
-      if (!baseFailed && anyFile) return downloaded;
+      if (outcome.kind === 'missing') {
+        downloaded[file] = undefined;
+        continue;
+      }
+      downloaded[file] = outcome.text;
+      anyFile = true;
+    }
+    return { files: downloaded, anyFile };
+  }
+
+  /**
+   * 按多 base 搜索查询目录：每个 base 内按候选目录序（canonical → 别名）尝试；同一
+   * (base, 目录) 命中任一查询文件即采用该整组结果（不跨 base、不跨目录拼接）；404/SPA
+   * 兜底视为该目录缺失，继续下一候选目录/下一 base；网络错/5xx 跳过该 base 剩余候选
+   * 进入下一 base，全无命中且出现过错误抛 download-failed；全 404 返回各文件 undefined
+   * （父查询目录缺失容忍，由 core 侧 warn 跳过）。
+   */
+  private async fetchQueryDirFromBases(
+    dirNames: string[],
+    queryBases: string[]
+  ): Promise<QueryDirFetchResult> {
+    let lastError: RemoteAssetError | null = null;
+    for (const base of queryBases) {
+      for (const dirName of dirNames) {
+        const outcome = await this.fetchQueryDirFromBase(base, dirName);
+        if ('error' in outcome) {
+          lastError = outcome.error;
+          break;
+        }
+        if (outcome.anyFile) return { dirName, files: outcome.files };
+      }
     }
     if (lastError) throw lastError;
     return {
-      'highlights.scm': undefined,
-      'injections.scm': undefined,
-      'locals.scm': undefined,
-      'tags.scm': undefined
+      dirName: null,
+      files: {
+        'highlights.scm': undefined,
+        'injections.scm': undefined,
+        'locals.scm': undefined,
+        'tags.scm': undefined
+      }
     };
   }
 
-  private async downloadQueries(lang: string, queryBases: string[]): Promise<void> {
+  /** 下载语言查询与 inherits 父闭包（每个目录名均套别名候选）；返回根语言实际下到的文件数（0 = 无查询）。 */
+  private async downloadQueries(lang: string, queryBases: string[]): Promise<number> {
     const visited = new Set<string>();
     const queue: string[] = [lang];
+    let rootQueryFiles = 0;
+    let isFirstItem = true;
     while (queue.length > 0) {
       const dirName = queue.shift()!;
+      // 队列首项恒为根语言 lang（初始 queue=[lang]，之后只追加 inherits 父目录），
+      // 故 isFirstItem 等价于旧的 `dirName === lang` 判定。
+      const isRootItem = isFirstItem;
+      isFirstItem = false;
       if (visited.has(dirName) || !isSafeSegment(dirName)) continue;
       visited.add(dirName);
-      const downloaded = await this.fetchQueryDirFromBases(dirName, queryBases);
-      for (const file of QUERY_FILES) {
-        const text = downloaded[file];
-        if (text === undefined) continue;
-        const localPath = joinFsPath(this.grammarCacheRoot, 'queries', dirName, file);
-        try {
-          await writeAtomic(this.fs, localPath, encodeUtf8(text));
-        } catch (err: unknown) {
-          throw new RemoteAssetError('download-failed', `failed to write query ${localPath}`, err);
+      const fetched = await this.fetchQueryDirFromBases(
+        this.candidateQueryDirs(dirName),
+        queryBases
+      );
+      if (fetched.dirName !== null) {
+        // 命中目录（可能是别名目录）也记入 visited：继承链同时含 canonical 与别名时
+        // 同一目录只下载/落盘一次。
+        visited.add(fetched.dirName);
+        for (const file of QUERY_FILES) {
+          const text = fetched.files[file];
+          if (text === undefined) continue;
+          if (isRootItem) rootQueryFiles += 1;
+          const localPath = joinFsPath(this.grammarCacheRoot, 'queries', fetched.dirName, file);
+          try {
+            await writeAtomic(this.fs, localPath, encodeUtf8(text));
+          } catch (err: unknown) {
+            throw new RemoteAssetError('download-failed', `failed to write query ${localPath}`, err);
+          }
         }
       }
       // inherits 闭包取全部查询文件声明并集（highlights/injections/locals/tags）：
       // 任一文件声明的父目录都要随语言缓存，否则运行期该类别查询沿父链 404
       const parents = new Set<string>();
       for (const file of QUERY_FILES) {
-        for (const parent of parseQueryInherits(downloaded[file])) parents.add(parent);
+        for (const parent of parseQueryInherits(fetched.files[file])) parents.add(parent);
       }
       for (const parent of parents) {
         if (!visited.has(parent)) queue.push(parent);
       }
     }
+    return rootQueryFiles;
   }
 
   ensureForeignAssets(rawPackage: string): Promise<ForeignEnsureResult> {
@@ -1006,7 +1165,9 @@ export interface RemoteAssetProvider {
   ensureGrammar(lang: string): Promise<GrammarReadyResult>;
   ensureForeignAssets(pkg: string): Promise<ForeignEnsureResult>;
   getCachedForeignBases(): Promise<Record<string, string>>;
+  getLanguageTable(): Promise<RemoteLanguageTable>;
   cleanup(versionKey: string): Promise<string[]>;
+  prefetchManifest(): Promise<void>;
 }
 
 /** 构造远程资产 provider（host 侧按 globalStorage + 构建期 CDN 配置创建）。 */

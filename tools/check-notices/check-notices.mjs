@@ -5,12 +5,20 @@
 // license-bundle.mjs parseImportersSection），从 node_modules/<pkg>/package.json 读
 // license 字段，与 NOTICES 表格登记名对比，并用 license-bundle 的共享允许清单校验声明许可。
 // --emit-bundle <dir>：调 license-bundle 采集运行时 JS 依赖许可全文写入 <dir>（缺许可文件 fail-fast）。
+// --check-bundle <dir>：只跑产物内许可检查（manifest 完整性/文本/版权行 + JS/Rust 闭包覆盖），
+//   不混跑直接依赖登记/允许清单；有问题打印到 stderr 并 exit 1。
 // 用法：node tools/check-notices/check-notices.mjs [--strict] [--emit-bundle <dir>]
+//       或 node tools/check-notices/check-notices.mjs --check-bundle <dir> [--expect <js|rust|js,rust>]
+//          [--lock <path>] [--rust-metadata <json>]... [--canonical-licenses <dir>]
+// --check-bundle 与 --strict/--emit-bundle 互斥（同用报错 exit 1）；--lock 相对路径按
+// 当前工作目录（process.cwd()）解析（CLI 解析为绝对路径后再传入 checkLicenseBundle，
+// 不按 repoRoot 解析）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ALLOWED_RUNTIME_LICENSES,
+  checkLicenseBundle,
   collectJsLicenseEntries,
   collectRuntimeDepNames,
   isAllowedRuntimeLicense,
@@ -70,13 +78,15 @@ export function readLicense(dir, name) {
 
 /** 依次在根与各 workspace 包的 node_modules 找依赖的 license（pnpm 符号链接按 importer 就近） */
 export function findLicense(repoRoot, name) {
-  const candidates = [repoRoot, path.join(repoRoot, 'apps/web')];
-  try {
-    for (const p of fs.readdirSync(path.join(repoRoot, 'packages'))) {
-      candidates.push(path.join(repoRoot, 'packages', p));
+  const candidates = [repoRoot];
+  for (const group of ['apps', 'packages']) {
+    try {
+      for (const p of fs.readdirSync(path.join(repoRoot, group))) {
+        candidates.push(path.join(repoRoot, group, p));
+      }
+    } catch {
+      // fixture repo 可能没有 apps/ 或 packages/ 目录
     }
-  } catch {
-    // fixture repo 可能没有 packages/ 目录
   }
   for (const dir of candidates) {
     const lic = readLicense(dir, name);
@@ -92,17 +102,70 @@ export function findLicense(repoRoot, name) {
  *   lock?: string,
  *   notices?: string,
  *   repoRoot?: string,
- *   canonicalLicensesDir?: string
+ *   canonicalLicensesDir?: string,
+ *   checkBundle?: string | null,
+ *   expect?: Array<'js' | 'rust'>,
+ *   rustMetadata?: string[]
  * }} [options]
  * @returns {{
  *   deps: string[],
  *   registered: string[],
  *   missing: Array<{ name: string, license: string }>,
  *   licenseViolations: Array<{ name: string, license: string }>,
+ *   problems: string[],
+ *   checked: number,
  *   exitCode: number
  * }}
  */
 export function main(options = {}) {
+  if (options.checkBundle !== undefined && options.checkBundle !== null) {
+    if (options.strict === true || (options.emitBundle !== undefined && options.emitBundle !== null)) {
+      const problem = '--check-bundle 不能与 --strict/--emit-bundle 同时使用';
+      console.error(`[check-notices] ${problem}`);
+      return {
+        deps: [],
+        registered: [],
+        missing: [],
+        licenseViolations: [],
+        problems: [problem],
+        checked: 0,
+        exitCode: 1
+      };
+    }
+    // --check-bundle：只跑产物内检查（不混跑直接依赖登记/允许清单；CI 分步调用）
+    const root = options.repoRoot ?? PATHS.repoRoot;
+    const result = checkLicenseBundle({
+      bundleDir: options.checkBundle,
+      expect: options.expect ?? ['js'],
+      lockPath: options.lock ?? (process.env.VV_PNPM_LOCK || path.join(root, 'pnpm-lock.yaml')),
+      repoRoot: root,
+      rustMetadataPaths: options.rustMetadata ?? [],
+      canonicalLicensesDir: options.canonicalLicensesDir ?? undefined
+    });
+    if (result.problems.length > 0) {
+      for (const problem of result.problems) console.error(`[check-notices] ${problem}`);
+      return {
+        deps: [],
+        registered: [],
+        missing: [],
+        licenseViolations: [],
+        problems: result.problems,
+        checked: result.checked,
+        exitCode: 1
+      };
+    }
+    console.log(`[check-notices] 产物内许可检查通过：${options.checkBundle}（${result.checked} 条目）`);
+    return {
+      deps: [],
+      registered: [],
+      missing: [],
+      licenseViolations: [],
+      problems: [],
+      checked: result.checked,
+      exitCode: 0
+    };
+  }
+
   const strict = options.strict === true;
   const lockPath = options.lock ?? PATHS.lock;
   const noticesPath = options.notices ?? PATHS.notices;
@@ -169,11 +232,54 @@ export function main(options = {}) {
   }
 
   const exitCode = strict && (missing.length > 0 || licenseViolations.length > 0) ? 1 : 0;
-  return { deps, registered, missing, licenseViolations, exitCode };
+  return {
+    deps,
+    registered,
+    missing,
+    licenseViolations,
+    problems: [],
+    checked: 0,
+    exitCode
+  };
 }
 
-function parseCliArgs(argv) {
-  const opts = { strict: false, emitBundle: null };
+/**
+ * CLI 参数解析：兼容既有 --strict / --emit-bundle，新增 --check-bundle / --expect / --lock /
+ * --rust-metadata（可重复）/ --canonical-licenses；--check-bundle 分支只跑产物内检查，
+ * 与 --strict/--emit-bundle 互斥。--lock 相对路径按 process.cwd() 解析为绝对路径。
+ * @param {string[]} argv
+ */
+export function parseCliArgs(argv) {
+  const opts = {
+    strict: false,
+    emitBundle: null,
+    checkBundle: null,
+    expect: /** @type {Array<'js' | 'rust'>} */ (['js']),
+    lock: null,
+    rustMetadata: /** @type {string[]} */ ([]),
+    canonicalLicensesDir: null
+  };
+  const parseExpect = (value) => {
+    const parts = String(value)
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length === 0) throw new Error(`无效的 --expect：${value}（仅支持 js 或 rust，可用逗号组合）`);
+    for (const part of parts) {
+      if (part !== 'js' && part !== 'rust') {
+        throw new Error(`无效的 --expect：${value}（仅支持 js 或 rust，可用逗号组合）`);
+      }
+    }
+    return /** @type {Array<'js' | 'rust'>} */ (parts);
+  };
+  const valueOf = (arg, i) => {
+    const value = argv[i + 1];
+    if (value === undefined) throw new Error(`缺少 ${arg} 的参数值`);
+    if (value.startsWith('--')) {
+      throw new Error(`缺少 ${arg} 的参数值（下一个参数以 -- 开头：${value}）`);
+    }
+    return value;
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--strict') {
@@ -181,17 +287,65 @@ function parseCliArgs(argv) {
       continue;
     }
     if (arg === '--emit-bundle') {
-      const value = argv[i + 1];
-      if (value === undefined) throw new Error('缺少 --emit-bundle 的参数值');
+      opts.emitBundle = valueOf(arg, i);
       i += 1;
-      opts.emitBundle = value;
       continue;
     }
     if (arg.startsWith('--emit-bundle=')) {
       opts.emitBundle = arg.slice('--emit-bundle='.length);
       continue;
     }
-    throw new Error(`未知参数：${arg}（用法：node tools/check-notices/check-notices.mjs [--strict] [--emit-bundle <dir>]）`);
+    if (arg === '--check-bundle') {
+      opts.checkBundle = valueOf(arg, i);
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--check-bundle=')) {
+      opts.checkBundle = arg.slice('--check-bundle='.length);
+      continue;
+    }
+    if (arg === '--expect') {
+      opts.expect = parseExpect(valueOf(arg, i));
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--expect=')) {
+      opts.expect = parseExpect(arg.slice('--expect='.length));
+      continue;
+    }
+    if (arg === '--lock') {
+      opts.lock = path.resolve(valueOf(arg, i));
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--lock=')) {
+      opts.lock = path.resolve(arg.slice('--lock='.length));
+      continue;
+    }
+    if (arg === '--rust-metadata') {
+      opts.rustMetadata.push(valueOf(arg, i));
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--rust-metadata=')) {
+      opts.rustMetadata.push(arg.slice('--rust-metadata='.length));
+      continue;
+    }
+    if (arg === '--canonical-licenses') {
+      opts.canonicalLicensesDir = valueOf(arg, i);
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--canonical-licenses=')) {
+      opts.canonicalLicensesDir = arg.slice('--canonical-licenses='.length);
+      continue;
+    }
+    throw new Error(
+      `未知参数：${arg}（用法：node tools/check-notices/check-notices.mjs [--strict] [--emit-bundle <dir>] | --check-bundle <dir> [--expect js|rust|js,rust] [--lock <path>] [--rust-metadata <json>]... [--canonical-licenses <dir>]）`
+    );
+  }
+  if (opts.checkBundle !== null && (opts.strict || opts.emitBundle !== null)) {
+    throw new Error('--check-bundle 不能与 --strict/--emit-bundle 同时使用');
   }
   return opts;
 }

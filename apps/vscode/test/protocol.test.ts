@@ -13,6 +13,7 @@ import {
   isWebviewToHost,
   type AssetUris,
   type HostToWebview,
+  type RemoteLanguageTable,
   type WebviewToHost
 } from '../src/host/protocol';
 
@@ -46,6 +47,7 @@ describe('协议 · kind 穷尽', () => {
         queriesBase: 'https://webview/cache/queries/'
       },
       { kind: 'grammar-failed', id: 5, lang: 'nim', reason: 'grammar-not-found' },
+      { kind: 'remote-grammars', languages: { python: { aliases: ['py'] }, rust: {} }, complete: true },
       {
         kind: 'foreign-assets-ready',
         id: 6,
@@ -82,6 +84,19 @@ describe('协议 · kind 穷尽', () => {
     expect(isHostToWebview({ kind: 'unknown' })).toBe(false);
     expect(isWebviewToHost({ kind: 'init' })).toBe(false);
     expect(isWebviewToHost({ nope: 1 })).toBe(false);
+  });
+});
+
+describe('协议 · remote-grammars 消息（Task 10）', () => {
+  it('isHostToWebview 接受 remote-grammars；languages/complete 形状与 RemoteLanguageTable 一致', () => {
+    const table: RemoteLanguageTable = {
+      languages: { python: { aliases: ['py'] }, rust: {} },
+      complete: true
+    };
+    const message: HostToWebview = { kind: 'remote-grammars', ...table };
+    expect(isHostToWebview(message)).toBe(true);
+    expect(isHostToWebview({ kind: 'remote-grammars', languages: {}, complete: false })).toBe(true);
+    expect(HOST_TO_WEBVIEW_KINDS).toContain('remote-grammars');
   });
 });
 

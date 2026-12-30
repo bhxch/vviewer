@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, appendFileSync, mkdirSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -485,6 +485,19 @@ describe('packNpm contentHash（发布去重门的内容寻址哈希）', () => 
     writeFileSync(m2, JSON.stringify(parsed));
     const r2 = packNpm(ARGS(f2));
     expect(r2.contentHash).not.toBe(r1.contentHash);
+  });
+
+  it('同 outDir 先拆分子包再打全量包：全量 contentHash/files/bytes 不被 p1..pN 污染，与干净目录全量一致', () => {
+    const f = fixture();
+    const splitResults = packNpmSplit(SPLIT_ARGS(f, 40 * MB, 1) as never);
+    expect(splitResults.length).toBeGreaterThan(0);
+    expect(existsSync(path.join(f.outDir, 'p1', 'package.json'))).toBe(true);
+    const rMixed = packNpm(ARGS(f));
+    const clean = fixture();
+    const rClean = packNpm(ARGS(clean));
+    expect(rMixed.contentHash).toBe(rClean.contentHash);
+    expect(rMixed.files).toBe(rClean.files);
+    expect(rMixed.bytes).toBe(rClean.bytes);
   });
 });
 
@@ -1203,5 +1216,132 @@ describe('Task 3 minor 收口：LICENSES/README 动态分组、index 漂移、CO
     expect(readme).toContain('AGPL-3.0');
     expect(readme).toContain('LGPL-2.1');
     expect(readme).toContain('EUPL-1.2');
+  });
+});
+
+
+function aliasFixture() {
+  const dir = mkdtempSync(path.join(tmpdir(), 'vv-gb-alias-'));
+  const grammars = path.join(dir, 'grammars-src');
+  mkdirSync(grammars);
+  writeFileSync(path.join(grammars, 'javascript.wasm'), Buffer.from([1, 2]));
+  writeFileSync(path.join(grammars, 'jinja2.wasm'), Buffer.from([3, 4]));
+  writeFileSync(
+    path.join(grammars, 'manifest.json'),
+    JSON.stringify({
+      note: 'alias fixture',
+      generatedAt: '2026-10-10T00:00:00.000Z',
+      grammars: {
+        javascript: { file: 'javascript.wasm', abi: null, sha256: 'a'.repeat(64), aliases: [] },
+        jinja2: { file: 'jinja2.wasm', abi: null, sha256: 'b'.repeat(64), aliases: [] }
+      }
+    })
+  );
+  const queries = path.join(dir, 'queries-src');
+  for (const d of ['javascript', 'js-alias', 'jinja', 'nunjucks']) {
+    mkdirSync(path.join(queries, d), { recursive: true });
+    writeFileSync(path.join(queries, d, 'highlights.scm'), `; ${d} highlights\n`);
+  }
+  const repoPkgJson = path.join(dir, 'repo-pkg.json');
+  writeFileSync(repoPkgJson, JSON.stringify({ name: 'vviewer' }));
+  const meta = writeLicenseMetadata(dir, { core: ['javascript'], gpl: ['jinja2'] });
+  appendFileSync(
+    meta.languagesToml,
+    [
+      '',
+      '[[language]]',
+      'name = "js-alias"',
+      'grammar = "javascript"',
+      '',
+      '[[language]]',
+      'name = "jinja"',
+      'grammar = "jinja2"',
+      '',
+      '[[language]]',
+      'name = "nunjucks"',
+      'grammar = "jinja2"',
+      ''
+    ].join('\n')
+  );
+  return { dir, grammars, queries, repoPkgJson, ...meta };
+}
+
+function aliasArgs(f: ReturnType<typeof aliasFixture>, outDir: string) {
+  return {
+    grammarsDir: f.grammars,
+    queriesDir: f.queries,
+    outDir,
+    name: '@scope/vviewer-grammars-full',
+    version: '1.2.3',
+    repoPkgJson: f.repoPkgJson,
+    licensesDir: f.licensesDir,
+    coreManifest: f.coreManifest,
+    grammarSourcesDir: f.sourcesDir,
+    languagesToml: f.languagesToml,
+    thirdPartyNotices: f.thirdPartyNotices,
+    licenseReadme: f.licenseReadme,
+    mplFile: f.mplFile
+  };
+}
+
+describe('packNpm 查询目录别名映射（languages.toml grammar ↔ language 名）', () => {
+  it('core 单包排除 gpl 别名查询目录（jinja2→jinja/nunjucks）；gpl 包与拆分子包包含映射目录', () => {
+    const f = aliasFixture();
+    // core 单包：只含 core 查询（javascript/js-alias），gpl 的 jinja/nunjucks 不得泄漏
+    const coreOut = path.join(f.dir, 'core-out');
+    packNpm({ ...aliasArgs(f, coreOut) });
+    const coreQueries = readdirSync(path.join(coreOut, 'queries'));
+    expect(coreQueries).toContain('javascript');
+    expect(coreQueries).not.toContain('jinja');
+    expect(coreQueries).not.toContain('nunjucks');
+    expect(coreQueries).not.toContain('jinja2');
+
+    // GPL 包：按 languages.toml 映射收 jinja/nunjucks（grammar 名 jinja2 目录不存在）
+    const gplOut = path.join(f.dir, 'gpl-out');
+    packNpm({
+      ...aliasArgs(f, gplOut),
+      packageClass: 'gpl',
+      name: '@scope/vviewer-grammars-gpl'
+    });
+    const gplQueries = readdirSync(path.join(gplOut, 'queries'));
+    expect(gplQueries).toEqual(expect.arrayContaining(['jinja', 'nunjucks']));
+    expect(gplQueries).not.toContain('javascript');
+    expect(gplQueries).not.toContain('jinja2');
+
+    // 拆分子包：javascript 的别名查询目录 js-alias 随语言装入同一子包
+    const splitOut = path.join(f.dir, 'split-out');
+    const results = packNpmSplit({
+      ...aliasArgs(f, splitOut),
+      packLimitBytes: 40 * MB,
+      minPacks: 1
+    });
+    expect(results.length).toBeGreaterThan(0);
+    const jsPkg = results.find((r) => r.langs.includes('javascript'));
+    expect(jsPkg).toBeTruthy();
+    const splitQueries = readdirSync(path.join(jsPkg!.outDir, 'queries'));
+    expect(splitQueries).toEqual(expect.arrayContaining(['javascript', 'js-alias']));
+  });
+
+  it('core 快照缺 policy class=core 语言 wasm（构建失败漏发）→ fail-fast 点名缺语言', () => {
+    const f = fixture();
+    const manifestPath = path.join(f.grammars, 'manifest.json');
+    const parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      grammars: Record<string, unknown>;
+    };
+    delete parsed.grammars.swift;
+    writeFileSync(manifestPath, JSON.stringify(parsed));
+    expect(() => packNpm(ARGS(f))).toThrow(/core 快照缺.*swift/);
+  });
+
+  it('gpl 包缺 policy class=gpl 语言 wasm（构建失败漏发）→ fail-fast 点名缺语言', () => {
+    const f = fixture();
+    const idxPath = path.join(f.licensesDir, 'index.json');
+    const idx = JSON.parse(readFileSync(idxPath, 'utf8')) as {
+      grammars: Array<Record<string, unknown>>;
+    };
+    const jq = idx.grammars.find((e) => e.grammar === 'jq')!;
+    idx.grammars.push({ ...jq, grammar: 'gas' });
+    writeFileSync(idxPath, JSON.stringify(idx, null, 2));
+    expect(() => packNpm(GPL_ARGS(f))).toThrow(/GPL 包缺.*gas/);
   });
 });

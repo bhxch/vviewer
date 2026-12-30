@@ -85,7 +85,7 @@ export const MAX_FENCE_SCAN_BYTES = 1024 * 1024;
 /**
  * VSCode `languageId` → grammar 语言（canonical）次级映射。VSCode 内置语言 id 有一部分
  * 与 tree-sitter manifest 键不同（`shellscript`/`typescriptreact`/`javascriptreact`/
- * `bat`/`makefile`/`objective-c*` 等），直接拿 languageId 发 ensure 必然 `grammar-not-found`。
+ * `bat`/`makefile`/`csharp` 等），直接拿 languageId 发 ensure 必然 `grammar-not-found`。
  */
 export const VSCODE_LANGUAGE_ID_GRAMMAR: Readonly<Record<string, string>> = {
   shellscript: 'bash',
@@ -93,23 +93,15 @@ export const VSCODE_LANGUAGE_ID_GRAMMAR: Readonly<Record<string, string>> = {
   javascriptreact: 'javascript',
   bat: 'batch',
   makefile: 'make',
-  'objective-c': 'objc',
-  'objective-cpp': 'objc',
+  // Objective-C/C++ 无独立 tree-sitter grammar（清单无 objc）：按 C/C++ 语法解析
+  // （超集，ERROR 节点容错；无此映射会落到不存在的 grammar）
+  'objective-c': 'c',
+  'objective-cpp': 'cpp',
   csharp: 'c-sharp',
   fsharp: 'fsharp',
-  // 显式保留 matlab/metamath 的 languageId 归属：两者扩展名 `.m`/`.mm` 与 Objective-C
-  // 族冲突，扩展名兜底会落到 objc（见 EXTENSION_GRAMMAR_OVERRIDE），languageId 优先不误伤
+  // 显式保留 matlab/metamath 的 languageId 归属（.m/.mm 扩展名经 detectLanguage 归属两者）
   matlab: 'matlab',
   metamath: 'metamath'
-};
-
-/**
- * 扩展名级语法覆盖：大文件无 languageId 时 `.m`/`.mm` 按 Objective-C/C++ 兜底
- * （冲突的 matlab/metamath 由上方 languageId 显式映射保住）。
- */
-const EXTENSION_GRAMMAR_OVERRIDE: Readonly<Record<string, string>> = {
-  m: 'objc',
-  mm: 'objc'
 };
 
 /** 无扩展名/特殊文件名（大小写不敏感）→ grammar 语言 */
@@ -137,15 +129,6 @@ export function grammarLanguageForFileName(
   const strippedDot = base.startsWith('.') ? base.slice(1) : base;
   const special = FILE_NAME_GRAMMAR[base] ?? FILE_NAME_GRAMMAR[strippedDot];
   if (special) return special;
-  const extIndex = base.lastIndexOf('.');
-  if (extIndex > 0) {
-    const overridden = EXTENSION_GRAMMAR_OVERRIDE[base.slice(extIndex + 1)];
-    if (overridden) return overridden;
-  }
-  if (strippedDot !== base) {
-    const overridden = EXTENSION_GRAMMAR_OVERRIDE[strippedDot];
-    if (overridden) return overridden;
-  }
   const candidates: string[] = [base];
   if (strippedDot !== base) candidates.push(strippedDot);
   let dot = base.indexOf('.', 1);
@@ -170,7 +153,7 @@ export function grammarLanguageForFileName(
 
 /**
  * 文档 → grammar 语言：
- * 1. VSCode languageId 显式异构映射（shellscript→bash / typescriptreact→tsx / objective-cpp→objc…）
+ * 1. VSCode languageId 显式异构映射（shellscript→bash / typescriptreact→tsx / csharp→c-sharp…）
  * 2. 文件名扩展名经 `detectLanguage()`（大文件 languageId 缺失也走此路）
  * 3. 回落原始 languageId（未知语言透传，由 ensure 失败走 hljs 可见降级）
  */

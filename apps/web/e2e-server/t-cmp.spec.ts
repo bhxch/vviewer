@@ -19,7 +19,9 @@ import { assertInstanceMatches } from './instance';
  *   两个 e2e 套件零断言。Task 7（spec §5.6）起 grammar 动态库加载成功即宣告
  *   compute-highlight 与排序 computeLanguages（与 --compute 解耦）：compute 实例与
  *   主实例（无 --compute）都宣告同一份「本次构建实际生效」语言集——断言集合相等 +
- *   canonical 排序 + 集内抽样；--compute 只决定是否追加 compute 能力。
+ *   canonical 排序 + 集内抽样；--compute 只决定是否追加 compute 能力。CI 期望由
+ *   grammar-lib 自身 `supported_languages()` 产出（effective-languages bin 真值），
+ *   本地无该产物时回退启发式（tools/gen-e2e-compute-langs.mjs）。
  * - CMP-02/2：BUG-10 验收 2「关标签重开二次打开可观测更快」——服务端响应缓存
  *   （highlight.rs 64 条 LRU）+ cacheId 会话校验协议（2026-10-17 spec 未决 #6
  *   清偿）：重开同 (path,lang,range) 回传令牌命中极小帧，不重复传输 intervals
@@ -325,10 +327,12 @@ async function openFile(page: Page, name: string): Promise<void> {
  * 执行）；若改为下发 manifest，又会因 284 ≠ 17 而必红。故改为「本次构建实际生效集」。
  *
  * 期望值来源：
- * - CI：e2e-prep 在 cargo build（含 grammar-lib cdylib）后导出该清单、随 artifact 下发
- *   （VV_E2E_COMPUTE_LANGS 指向文件）——构建输入口径，与被测二进制同源；
- * - 本地：同一脚本就地计算（构建输入口径，与 CI 同源；刚变更源树集合后需重建二进制，
- *   否则期望与二进制不一致——这正是「宣告集必须等于实际生效集」的语义）；
+ * - CI：e2e-prep 在 cargo build（含 grammar-lib cdylib）后跑 effective-languages bin
+ *   导出该清单、随 artifact 下发（VV_E2E_COMPUTE_LANGS 指向文件）——由 grammar-lib
+ *   自身 `supported_languages()` 产出真值，与被测二进制同源；
+ * - 本地：同一脚本就地按启发式判据（build.rs/queries.rs 同款）计算（无 CI 的
+ *   effective-langs 文件时回退；刚变更源树集合后需重建二进制，否则期望与二进制不
+ *   一致——这正是「宣告集必须等于实际生效集」的语义）；
  * - 两者都不可得（core manifest 缺失，未跑 gen-licenses）→ null（不断言具体集合）。
  *
  * 失败分流（2026-11-22 修订）：脚本**刻意区分失败等级**（tools/gen-e2e-compute-langs.mjs

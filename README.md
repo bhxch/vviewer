@@ -67,9 +67,9 @@ core 11 / offline 8 / gpl 2 / gpl-source 2）。
 | `vviewer-vscode-offline-<ver>.vsix` | offline | 离线版扩展（**仅 Release**，不进商店；独立 ID **`bhxch.vviewer-vscode-offline`**，显示名 `VViewer Offline`）；内置全部 core grammar/queries、7 个允许引擎、foreign 合并树与 `licenses/`。**与 online 版互斥**：两版共享命令/设置命名空间且自定义编辑器认领重叠，同一 VSCode 实例只能安装其一（从 VSIX 安装 offline 前先卸载 online） |
 | `VViewer_<ver>_<arch>…` | online | 桌面安装包（Linux `.deb`/`.AppImage`、macOS arm64/x64 `.dmg`、Windows NSIS `.exe`；瘦 sidecar + online web dist，不带 grammar 库） |
 | `VViewer_<ver>_offline_<arch>…` | offline | 桌面离线安装包（同 5 个安装包；附 offline web dist + core grammar 动态库放 sidecar 同目录，启动自动 Rust 高亮） |
-| `grammar-wasm-core.tar.zst` | core | core grammar wasm+queries 快照（含 `LICENSES/` 与索引、不含 copyleft；替代旧 `grammar-wasm.tar.zst`，旧名不再产出） |
-| `vviewer-grammars-gpl-<ver>.tar.zst` | GPL 可选 | GPL 可选 grammar 包（`grammars/` + `queries/` + `LICENSES/` + `SOURCE-MANIFEST.json`；仅 `class=gpl` 11 语言，显式获取） |
-| `vviewer-grammars-gpl-source-<ver>.tar.zst` | GPL 源码 | 对应源码与完整构建输入（`SOURCE/` + `LICENSES/` + 查询源/构建脚本/`MPL-2.0.txt`，GPLv3 §6(d) 同渠道履约） |
+| `grammar-wasm-core.tar.zst` | core | core grammar wasm+queries 快照（含 `LICENSES/`、索引与 helix `MPL-2.0.txt`/`LICENSE-README.md`、不含 copyleft；替代旧 `grammar-wasm.tar.zst`，旧名不再产出） |
+| `vviewer-grammars-gpl-<ver>.tar.zst` | GPL 可选 | GPL 可选 grammar 包（`grammars/` + `queries/` + `LICENSES/` + `MPL-2.0.txt`/`LICENSE-README.md` + `SOURCE-MANIFEST.json`；仅 `class=gpl` 11 语言，显式获取） |
+| `vviewer-grammars-gpl-source-<ver>.tar.zst` | GPL 源码 | 对应源码与完整构建输入（`SOURCE/` + `LICENSES/` + 查询源/构建脚本/依赖声明 `package.json`/`MPL-2.0.txt`，GPLv3 §6(d) 同渠道履约） |
 | `vviewer-gpl-renderers-<ver>.tar.zst` | GPL 可选 | GPL 可选 CAD / 3D 渲染器包（`manifest.json` + `dist/` + `assets/` + `LICENSES/` + `THIRD_PARTY_NOTICES.md` + `SOURCE-MANIFEST.json`；默认关闭、显式获取） |
 | `vviewer-gpl-renderers-source-<ver>.tar.zst` | GPL 源码 | CAD / 3D 渲染器对应源码与构建输入（`SOURCE/` + `LICENSES/` + `SOURCE-MANIFEST.json`，GPLv3 §6(d) 同渠道履约） |
 | `vviewer-rust-licenses-<ver>.tar.zst` | core | Rust 运行时依赖许可全文与 `manifest.json`（覆盖独立 server 主二进制 / grammar 库与 desktop 壳；离线 server 包与 desktop 安装包内亦含 `licenses/rust/`） |

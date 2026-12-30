@@ -5,7 +5,12 @@ import { browser } from '$app/env';
 // 「<base>/」前缀（base='' 时为 '/'，子路径托管时为 '/<base>/'），静态资产
 // URL（grammars/queries/runtime wasm）由它拼接，语义与 kit2 的 `${base}/...` 一致。
 const baseUrl = resolve('/');
-import { HighlightClient } from '@bhxch/vviewer-highlight';
+import {
+  HighlightClient,
+  deriveQueriesBaseFromEntryBase,
+  queryDirAliasesForGrammar,
+  queryInheritParents
+} from '@bhxch/vviewer-highlight';
 import {
   attachHighlightClient,
   detachHighlightClient,
@@ -24,6 +29,8 @@ import {
 import { resolveHighlightResult } from './computeResult';
 import {
   assembleGrammarLayers,
+  deriveQueriesBases,
+  grammarManifestWarmUrls,
   grammarTableHas,
   grammarWarmUrl,
   resolveSameOriginGrammarBase,
@@ -95,6 +102,28 @@ export function hasGrammar(lang: string): boolean {
 
 /** 已预热资产 URL：同一资产仅首个调用触发预热（控制权交接前监听/定时器不随调用累积） */
 const warmedUrls = new Set<string>();
+/** 已预热查询目录键（`<queriesBase>\0<lang>`）——每语言仅首调用发起一轮预热 */
+const warmedQueryKeys = new Set<string>();
+/** worker remoteQueryLoader 实际请求的查询文件集（与 core-parse 同口径） */
+const QUERY_WARM_FILES = ['highlights.scm', 'injections.scm', 'tags.scm'] as const;
+
+/**
+ * 等待 SW 控制权就位后 resolve（controllerchange 或 10s 兜底）。
+ * 等待条件是 controller 就位而非 ready：实测 ready（SW active）resolve 时
+ * clientsClaim 的控制权尚未传播到本页（controller 仍 null），此刻 fetch 不经 SW；
+ * controllerchange 后才真正受控。10s 兜底防 claim 缺失时永不预热（fetch 至多有
+ * 浏览器 HTTP 缓存收益）。
+ */
+function afterServiceWorkerControl(): Promise<void> {
+  return navigator.serviceWorker.ready.then(
+    () =>
+      new Promise<void>((resolve) => {
+        if (navigator.serviceWorker.controller) return resolve();
+        navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true });
+        setTimeout(resolve, 10_000);
+      })
+  );
+}
 
 /**
  * 主线程预热高亮 wasm 资产（BUG-06 离线闭环的主通道）：grammar/runtime wasm 由
@@ -102,25 +131,105 @@ const warmedUrls = new Set<string>();
  * 主线程 fetch 即建缓存，worker fetch 则绕过）——主线程 fetch 是资产进入
  * vv-grammars 与 vv-runtime 运行时 CacheFirst 缓存的唯一通道，离线重开依赖此缓存。
  * 按 URL 幂等（warmedUrls）：稳定期 controller 在位直接 fetch 命中 CacheFirst。
- * 等待条件是 controller 就位而非 ready：实测 ready（SW active）resolve 时
- * clientsClaim 的控制权尚未传播到本页（controller 仍 null），此刻 fetch 不经 SW；
- * controllerchange 后才真正受控。10s 兜底防 claim 缺失时永不预热（fetch 至多有
- * 浏览器 HTTP 缓存收益）。无 SW 注册时 ready 永挂，预热自然不执行。
+ * 无 SW 注册时 ready 永挂，预热自然不执行。
  */
 function warmHighlightAsset(url: string): void {
   if (!('serviceWorker' in navigator) || warmedUrls.has(url)) return;
   warmedUrls.add(url);
-  void navigator.serviceWorker.ready
-    .then(
-      () =>
-        new Promise<void>((resolve) => {
-          if (navigator.serviceWorker.controller) return resolve();
-          navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true });
-          setTimeout(resolve, 10_000);
-        })
-    )
+  void afterServiceWorkerControl()
     .then(() => fetch(url))
     .catch(() => {});
+}
+
+/**
+ * 查询目录候选名：canonical 目录优先，缺失时回退 languages.json 的 grammar → 语言键别名目录
+ *（与 worker remoteQueryLoader 同源：proto→protobuf、jinja2→jinja/nunjucks 等 16 个 grammar）。
+ * 过滤非法目录段并去重保序。
+ */
+function candidateQueryDirs(dir: string): string[] {
+  const out: string[] = [];
+  for (const candidate of [dir, ...queryDirAliasesForGrammar(dir)]) {
+    if (!candidate || out.includes(candidate) || /[\\/]/.test(candidate) || candidate.includes('..')) continue;
+    out.push(candidate);
+  }
+  return out;
+}
+
+async function fetchQueryWarmFile(
+  queriesBase: string,
+  dir: string,
+  file: string
+): Promise<string | undefined> {
+  try {
+    const res = await fetch(`${queriesBase}${dir}/${file}`);
+    if (!res.ok) return undefined;
+    if ((res.headers.get('content-type') ?? '').includes('text/html')) return undefined;
+    return await res.text();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 主线程预热某语言的查询资产（spec §5.3：online 构建无同源 queries，PWA 需缓存
+ * 访问过的 queries）。与 wasm 同因：module worker 内 fetch 不经页面 SW，首访未受控
+ * 会话的 queries 不会进缓存 → 离线重开必缺；故由主线程按与 worker 相同的 sibling
+ * queries base、目录别名回退与 `; inherits:` 闭包逐文件预热（进 vv-queries-* CacheFirst）。
+ * 目录候选语义与 worker 一致：逐候选目录整组拉取三文件，首个含任一文件的目录胜出
+ *（不跨目录拼接）；inherits 父目录同样走候选目录。按 `<queriesBase>\0<lang>` 幂等；
+ * 仅 SW 可用时执行。
+ */
+function warmGrammarQueries(lang: string, entry: { base: string }): void {
+  if (!('serviceWorker' in navigator)) return;
+  const queriesBase = deriveQueriesBaseFromEntryBase(entry.base);
+  if (!queriesBase) return;
+  const warmKey = `${queriesBase}\u0000${lang}`;
+  if (warmedQueryKeys.has(warmKey)) return;
+  warmedQueryKeys.add(warmKey);
+  void afterServiceWorkerControl()
+    .then(async () => {
+      const pending: string[] = [lang];
+      const seen = new Set<string>();
+      while (pending.length > 0) {
+        const requested = pending.shift();
+        if (!requested || seen.has(requested)) continue;
+        const candidates = candidateQueryDirs(requested);
+        if (candidates.length === 0) continue;
+        seen.add(requested);
+        let texts: Array<string | undefined> | null = null;
+        for (const dir of candidates) {
+          const fetched = await Promise.all(
+            QUERY_WARM_FILES.map((file) => fetchQueryWarmFile(queriesBase, dir, file))
+          );
+          if (fetched.some((text) => text !== undefined)) {
+            texts = fetched;
+            break;
+          }
+        }
+        if (!texts) continue;
+        for (const text of texts) {
+          if (!text) continue;
+          for (const parent of queryInheritParents(text)) {
+            if (!seen.has(parent)) pending.push(parent);
+          }
+        }
+      }
+    })
+    .catch(() => {});
+}
+
+/** 预热用：按 canonical 键或别名解析合并表条目（别名请求也能预热到正确目录）。 */
+function resolveGrammarEntryForWarm(
+  rawLang: string
+): { name: string; entry: MergedGrammarTable[string] } | null {
+  const table = grammarManifest;
+  if (!table) return null;
+  const key = rawLang.toLowerCase();
+  for (const [name, entry] of Object.entries(table)) {
+    if (name.toLowerCase() === key) return { name, entry };
+    if (entry.aliases?.some((a) => a.toLowerCase() === key)) return { name, entry };
+  }
+  return null;
 }
 
 /**
@@ -319,10 +428,13 @@ function withDebug(client: HighlightClient): CodeHighlightClient {
   return {
     highlight(text, lang, ctx?: HighlightCallContext) {
       const t0 = performance.now();
-      // 首次调用某语言时主线程预热其 grammar wasm（进 vv-grammars-* CacheFirst）；
-      // warmHighlightAsset 按 URL 幂等，同语言重复调用为 no-op
-      const g = grammarManifest?.[lang];
-      if (g) warmHighlightAsset(grammarWarmUrl(g));
+      // 首次调用某语言时主线程预热其 grammar wasm 与 queries（进 vv-grammars-* /
+      // vv-queries-* CacheFirst）；两预热函数均按 URL/键幂等，同语言重复调用为 no-op
+      const warmEntry = resolveGrammarEntryForWarm(lang);
+      if (warmEntry) {
+        warmHighlightAsset(grammarWarmUrl(warmEntry.entry));
+        warmGrammarQueries(warmEntry.name, warmEntry.entry);
+      }
       const record = (ok: boolean): void => {
         dbg.__vvLastHighlightMs = performance.now() - t0;
         dbg.__vvLastHighlightLang = lang;
@@ -439,13 +551,18 @@ async function create(gen: number): Promise<HighlightClient> {
     throw new Error('highlight client creation superseded by rebuild');
   }
   grammarManifest = grammars;
+  // 逐语言 queries base（sibling `queries/`，随条目来源层）：online 变体不落同源
+  // `static/queries`，worker 只认单值 queriesBase 会对全部语言 404 → 全链回落 hljs；
+  // 显式传 queriesBases 启用 core-parse 的 `map 命中 > entry.base 推导 > 单值回落` 链。
+  const queriesBases = deriveQueriesBases(grammars);
   const worker = new Worker(new URL('./ts-worker.ts', import.meta.url), { type: 'module' });
   const client = new HighlightClient(
     worker,
     {
       grammars,
       grammarsBase: `${baseUrl}grammars/`, // 第 1 层缺省 base；合并表每条已带 base，实际不再回落
-      queriesBase: `${baseUrl}queries/`, // vite 启动时从 packages/vviewer-highlight/assets/queries 拷贝到 static/queries
+      queriesBase: `${baseUrl}queries/`, // 同源 queries 缺省/回落 base；online 下无该目录，实际由 queriesBases 接管
+      queriesBases,
       // runtime 随 base：子路径托管（Pages）下 worker 内 Parser.init 按
       // locateFile(joinPath(runtimeDir, file)) 取 /<base>/web-tree-sitter.wasm，
       // 根绝对 '/' 在子路径下 404 → init 失败 → 全部高亮静默回退 hljs
@@ -466,6 +583,10 @@ async function create(gen: number): Promise<HighlightClient> {
   // 预热 runtime wasm：同上，worker 内 fetch 不经 SW，主线程预热使其进 vv-runtime-*
   // CacheFirst（离线重开代码文件的 runtime 来源）
   warmHighlightAsset(`${baseUrl}web-tree-sitter.wasm`);
+  // 预热各命中层 manifest：create() 启动期的 manifest fetch 早于 SW 接管（首访未受控），
+  // 且 online 产物无同源 manifest 可 precache——控制权就位后再拉一次，使其进
+  // vv-grammars-* CacheFirst，离线重开才能完成三层装配（spec §5.3 PWA 缓存）。
+  for (const url of grammarManifestWarmUrls(grammars)) warmHighlightAsset(url);
   return client;
 }
 

@@ -59,6 +59,14 @@ function parseHeader(source: string | undefined): ParsedHeader {
 }
 
 /**
+ * 单个查询文件头部 `; inherits:` 声明的父目录列表（与 expandQuery 的 parseHeader 同规则）。
+ * 供外部（如 web 主线程预热查询缓存）按与 worker 相同的继承链发现父查询目录。
+ */
+export function queryInheritParents(source: string | undefined): string[] {
+  return parseHeader(source).parents;
+}
+
+/**
  * 递归展开语言的查询继承（父在前子在后，按 '\n' 拼接为一份文本；不去重）。
  * - 环检测：继承链上重复访问抛 `Error('circular inheritance in query assets')`
  * - 缺父目录：console.warn 并跳过该父支

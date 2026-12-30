@@ -211,6 +211,10 @@ describe('fetchForeignAssets', () => {
     expect(fs.readFileSync(path.join(outDir, 'licenses/foreign/assets-data/LICENSE'), 'utf8')).toBe(
       'data license text\n'
     );
+    // 非 MPL 组件不生成 SOURCE-NOTICE
+    expect(fs.existsSync(path.join(outDir, 'licenses/foreign/assets-standard/SOURCE-NOTICE'))).toBe(
+      false
+    );
 
     // manifest 字段与哈希
     const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
@@ -231,6 +235,35 @@ describe('fetchForeignAssets', () => {
     expect(manifest.foreign.totals).toEqual({ packages: 2, files: 3, bytes: 15 });
     expect(result.totals).toEqual({ packages: 2, files: 3, bytes: 15 });
     expect(result.manifestPath).toBe(path.join(outDir, 'manifest.json'));
+  });
+
+  it('MPL-2.0 foreign 组件生成 SOURCE-NOTICE（版本/归档 URL/声明许可）并记入 manifest', async () => {
+    const specs = ['@file-viewer/assets-standard@3.4.2'];
+    const tar = fixturePackageTar({
+      license: 'Mozilla Public License Version 2.0\nMPL-2.0 body\n',
+      notice: null,
+      vendor: { 'a.txt': 'A' }
+    });
+    const outDir = path.join(tmpRoot, 'out');
+    const workDir = path.join(tmpRoot, 'work');
+    await fetchForeignAssets({
+      outDir,
+      workDir,
+      specs,
+      fetchTarball: async () => tar
+    });
+    const noticePath = path.join(outDir, 'licenses/foreign/assets-standard/SOURCE-NOTICE');
+    expect(fs.existsSync(noticePath)).toBe(true);
+    const notice = fs.readFileSync(noticePath, 'utf8');
+    expect(notice).toContain('MPL-2.0 Source Notice');
+    expect(notice).toContain('@file-viewer/assets-standard@3.4.2');
+    expect(notice).toContain(
+      'https://registry.npmjs.org/@file-viewer/assets-standard/-/assets-standard-3.4.2.tgz'
+    );
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+    const pkg = manifest.foreign.packages[0];
+    expect(pkg.licenseFiles).toEqual(['LICENSE', 'SOURCE-NOTICE']);
+    expect(pkg.sourceNotice).toBe('SOURCE-NOTICE');
   });
 
   it('workDir 缓存 tarball：重跑不重新下载且幂等清理输出', async () => {
@@ -438,6 +471,14 @@ describe('fetchCdnEngines', () => {
     expect(fs.existsSync(path.join(outDir, 'licenses/engines/d2/LICENSE.txt'))).toBe(true);
     expect(fs.existsSync(path.join(outDir, 'licenses/engines/d2/THIRD_PARTY_NOTICES.txt'))).toBe(
       true
+    );
+    // MPL 引擎（d2）生成 SOURCE-NOTICE（spec §5.5 B）；MIT 引擎不生成
+    const d2Notice = fs.readFileSync(path.join(outDir, 'licenses/engines/d2/SOURCE-NOTICE'), 'utf8');
+    expect(d2Notice).toContain('MPL-2.0 Source Notice');
+    expect(d2Notice).toContain('@d2lang/d2@0.1.34');
+    expect(d2Notice).toContain('https://registry.npmjs.org/@d2lang/d2/-/d2-0.1.34.tgz');
+    expect(fs.existsSync(path.join(outDir, 'licenses/engines/excalidraw/SOURCE-NOTICE'))).toBe(
+      false
     );
 
     expect(result.manifestPath).toBe(path.join(outDir, 'manifest.json'));

@@ -93,8 +93,10 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
    （含 unpkg 版本解析的 package.json / manifest.json 请求）不误收」，但后缀一旦被写宽
    （去掉 `\.wasm$` 或改成 `[^?#]*$`），manifest.json 会被当 grammar wasm 收进
    `vv-grammars-` 族（maxEntries 500 的 LRU 配额被清单文件挤占），**既有全部 e2e 断言仍绿**。
-   SWR-ROUTE-16 补该形态的**运行期**负向锚：同 host 同包路径下的非 .wasm 资源
-   （manifest.json / package.json）不被任何 `vv-*` 族收走（caches API 断言，零外网）。
+   SWR-ROUTE-16 补该形态的**运行期**锚：同 host 同包路径下的 manifest.json 由显式
+   manifest 路由收进 `vv-grammars-*` 族、sibling queries/*.scm 入 `vv-queries-*` 族
+   （spec 2026-12-24 §5.3 PWA 缓存访问过的 grammar/queries），而 package.json 等同前缀
+   非白名单资源仍不被任何 `vv-*` 族收走（caches API 断言，零外网）。
 7. **grammar 展开区 vs jsdelivr 通配的注册序零锚**（2026-12-13 补）：`vite.config.ts:114-120`
    明写「release 的 default 档 base 即 jsdelivr 域，故展开区必须置于 vv-cdn-engines jsdelivr
    通配**之前**（先匹配先赢，否则 grammar wasm 被通配截进 vv-cdn-engines 配额）」，但此前
@@ -196,7 +198,7 @@ e2e/CI 构建注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`（`apps
 | SWR-ROUTE-11 同源命中 + 跨域三组档命中同族（**L9 翻转后**） | 专用路由被删/改形（跨域 URL 退回「正则能匹配但位置非 0 不接管」→「应命中锚 host 专用路由」与「`^https://` 形态」两条断言红）；包数 env（`VV_GRAMMAR_PACK_COUNT`）展开面与产物 define 脱钩（env 基 URL 断言红）；env 构建注入被移除（`VV_GRAMMAR_CDN` 字面量非空断言红）；helper 的跨域门槛被收紧成**无条件** index===0（同源 `/grammars/` 不再命中，第一条断言红）；族名改写（`vv-grammars-` 前缀断言红） |
 | SWR-ROUTE-12 custom 三档不入缓存 + 对照组命中 | 锚 host 路由写宽（如通配整个 unpkg 域或漏 `.wasm` 判别后缀 → grammars custom 误命中，「不命中任何路由」断言红）；新增覆盖任意自定义域的通配规则（custom 三条不再为 null）；或缺省档 engines / foreign 路由被删（对照组两条归族断言红——防 null 断言恒空）；或同源 grammar 路由被改（同源对照红） |
 | SWR-ROUTE-13 首取入缓存 + 断网取回（L9 活体） | 专用 CacheFirst 改 NetworkFirst / 缓存族改名（首取持有者断言红）；cacheableResponse 放宽含非 200（假 CDN 404 噪声入缓存）；路由置于 jsdelivr 通配之后被截胡（族断言红）；离线取回路径断（二次 200 断言红——这是 L9 离线承诺的直接判据） |
-| SWR-ROUTE-16 非 .wasm 不入任何 `vv-*` 族（运行期负向） | 判别后缀被写宽（`[^?#]*\.wasm$` → `[^?#]*$`）→ manifest.json 被收进 `vv-grammars-` 族（③④⑤ 红）；grammar CDN 档路由整体消失/族不存在 → ①「.wasm 入族」红（防负向断言恒空）；非 .wasm 请求根本没落地（② 合成标记正文断言红）；族被改名或路由归属错位 → ① 族名断言红 |
+| SWR-ROUTE-16 非白名单资源不入任何 `vv-*` 族 / manifest·queries 入各自族 | 判别后缀被写宽（`[^?#]*\.wasm$` → `[^?#]*$`）→ manifest.json 被收进 `vv-grammars-` 族（③④⑤ 红）；grammar CDN 档路由整体消失/族不存在 → ①「.wasm 入族」红（防负向断言恒空）；非 .wasm 请求根本没落地（② 合成标记正文断言红）；族被改名或路由归属错位 → ① 族名断言红 |
 | SWR-TABLE-01 族归属/handler/method/statuses/过期配额 | 任一 urlPattern 改动；handler 由 CacheFirst 改为其它策略；method 改为 POST；statuses 放宽到 [0,200] 或 [200,404]；删 ExpirationPlugin 或去掉 purgeOnQuotaError；两条 vv-runtime 路由族分裂 |
 | SWR-TABLE-02 base 接线 | importScripts 路径与 scope 脱钩（base 接错 → 清理脚本 404）；SW 注册 URL 改为不带 base 的绝对路径；注册 scope 与 manifest scope 不一致 |
 | SWR-TABLE-03 注册序（展开区先于 jsdelivr 通配） | 把 `GRAMMAR_CDN_RUNTIME_CACHING` 展开区移到 `CDN_ENGINES_PATTERN` 通配**之后**（或两者同位）→ ② 索引序断言红（③ 负向同步红）；展开区整体消失/某档逐包路由被删 → ① 防空断言红（unpkg/cn 逐包路由不在场）；jsdelivr 通配路由族名改写或新增第二条同族路由 → ②「恰一条持有者」红；通配路由改锚非 jsdelivr 域或收窄成非通配形态 → ②「锚 jsdelivr 域」/「匹配任一 jsdelivr 直链」红；release 形态（default 档 base 在 jsdelivr 域）下展开区被通配截胡 → ④「首个命中归 `vv-grammars-*`」红 |

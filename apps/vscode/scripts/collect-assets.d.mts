@@ -38,6 +38,7 @@ export interface RemoteAssetsMeta {
   variant: VscodeVariant;
   cdnBases: string[];
   versionKey: string;
+  queryDirAliases: Record<string, string[]>;
 }
 
 export interface AssetPlan {
@@ -112,6 +113,7 @@ export interface CollectAssetsSummary {
 }
 
 export declare const REPO_ROOT: string;
+export declare const LANGUAGES_ASSET_REL: string;
 export declare const ASSET_SOURCES: {
   grammars: string;
   runtimeWasm: string;
@@ -133,6 +135,7 @@ export declare const FIX_COMMANDS: {
   queries: string;
   runtimeWasm: string;
   themes: string;
+  languages: string;
   icon: string;
   packages: string;
   svgbobWasm: string;
@@ -193,9 +196,16 @@ export declare function planOfflineQueries(options?: {
   dirs: Array<{ lang: string; src: string; destRel: string }>;
   missing: string[];
 };
+export declare function readLanguagesTable(
+  repoRoot?: string
+): Record<string, { grammar?: string }>;
+export declare function deriveQueryDirAliases(
+  languagesTable: Record<string, { grammar?: string }>
+): Record<string, string[]>;
 export declare function buildRemoteAssetsMeta(options?: {
   variant?: unknown;
   env?: Record<string, string | undefined>;
+  repoRoot?: string;
 }): RemoteAssetsMeta;
 export declare function planAssets(options?: PlanAssetsOptions): AssetPlan;
 export declare function planPdfWorkers(pdfjsDir: PathLike): PdfWorkerPlan[];

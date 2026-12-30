@@ -349,7 +349,7 @@ console.warn 跳层，不阻塞其余层。实现：`apps/web/src/lib/grammarLay
 - **npm 发布运营清单（首次发布前一次性准备）**：
   1. 仓库 variable `NPM_SCOPE`（带 `@` 前缀，如 `@vviewer`）——release `web` / `publish-npm`
      两 job 的总开关，未配置时 npm 发布与 CDN 注入整体跳过（不影响其余 release 产物）；
-  2. 仓库 secret `NPM_TOKEN`（npm automation token，publish 步注入 `NODE_AUTH_TOKEN`）；
+  2. npm Trusted Publisher（OIDC，免长驻 `NPM_TOKEN`/`NODE_AUTH_TOKEN`）：在 npm 包设置逐包绑定 `bhxch/vviewer` 的 `release.yml` 工作流（core 全量 + `-p1..pN` 子包 + GPL 可选包 + 8 个源码包；首次发布需先创建占位包），publish job 持 `id-token: write` 自动换取凭据；
   3. 每次 tag 发布：`publish-npm` 挂 push `v*` 触发的 release 流程——发 core 全量包
      `@bhxch/vviewer-grammars-full` + 拆分子包 `-p1..pN`（`VV_NPM_PACKAGE_COUNT` 同源，
      默认 6）+ GPL 可选单包 `@bhxch/vviewer-grammars-gpl`（含 `SOURCE/`，**不计入默认

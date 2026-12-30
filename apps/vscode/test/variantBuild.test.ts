@@ -20,6 +20,7 @@ import {
   OFFLINE_ENGINE_IDS,
   OFFLINE_NO_WASM_CORE_GAPS,
   collectAssets,
+  deriveQueryDirAliases,
   planAssets
 } from '../scripts/collect-assets.mjs';
 import { buildVsixManifest, readSourceManifest } from '../scripts/gen-manifest.mjs';
@@ -283,6 +284,42 @@ describe('构建变体 · 解析与命令名', () => {
 });
 
 describe('构建变体 · planAssets', () => {
+  it('deriveQueryDirAliases：grammar≠language 键按 languages.json 派生（proto/jinja2/yaml 形态）', () => {
+    expect(
+      deriveQueryDirAliases({
+        proto: { grammar: 'proto' },
+        protobuf: { grammar: 'proto' },
+        jinja: { grammar: 'jinja2' },
+        nunjucks: { grammar: 'jinja2' },
+        jinja2: { grammar: 'jinja2' },
+        rust: { grammar: 'rust' }
+      })
+    ).toEqual({ proto: ['protobuf'], jinja2: ['jinja', 'nunjucks'] });
+  });
+
+  it('deriveQueryDirAliases：key 小写化、值按字典序排序（输入序非字典序）', () => {
+    const aliases = deriveQueryDirAliases({
+      Zeta: { grammar: 'Alpha' },
+      Beta: { grammar: 'ALPHA' },
+      Foo: { grammar: 'Bar' }
+    });
+    expect(aliases).toEqual({
+      alpha: ['Beta', 'Zeta'],
+      bar: ['Foo']
+    });
+    expect(Object.keys(aliases)).toEqual(['alpha', 'bar']);
+  });
+
+  // 防御性契约：畸形入参（null/非对象/数组）静默返回 {}，不抛错——调用方都只传合法
+  // JSON 对象（派生源为已校验的 languages.json）。
+  it('deriveQueryDirAliases：非对象输入返回 {}（防御性行为）', () => {
+    const call = (value: unknown) => deriveQueryDirAliases(value as never);
+    expect(call(null)).toEqual({});
+    expect(call(undefined)).toEqual({});
+    expect(call([])).toEqual({});
+    expect(call('proto')).toEqual({});
+  });
+
   it('online 跳过 grammars/queries/foreign/engines，保留许可与远端元数据', () => {
     const root = makeFixtureRepo('plan-online');
     const plan = planAssets({ variant: 'online', repoRoot: root, env: {} });
@@ -300,25 +337,37 @@ describe('构建变体 · planAssets', () => {
       'licenses/helix/LICENSE-README.md'
     ]);
     expect(plan.licenses.notices.destRel).toBe('THIRD_PARTY_NOTICES.md');
-    expect(plan.remoteAssets).toEqual({ variant: 'online', cdnBases: [], versionKey: 'dev' });
+    expect(plan.remoteAssets).toEqual({
+      variant: 'online',
+      cdnBases: [],
+      versionKey: 'dev',
+      queryDirAliases: { jinja2: ['nunjucks'] }
+    });
   });
 
-  it('online 远端元数据注入 CDN 多基与解析版本', () => {
+  it('online 远端元数据注入 CDN 多基与解析版本（CDN 解析版本优先于 tag + 包清单摘要）', () => {
     const root = makeFixtureRepo('plan-online-meta');
-    const plan = planAssets({
-      variant: 'online',
-      repoRoot: root,
-      env: {
-        VV_VSCODE_CDN_BASES:
-          'https://a/x/grammars,https://b/y|https://a/x/grammars/',
-        VV_VSCODE_VERSION: ' 2.3.4 '
-      }
-    });
+    const env = {
+      VV_VSCODE_CDN_BASES: 'https://a/x/grammars,https://b/y|https://a/x/grammars/',
+      VV_VSCODE_VERSION: '0.1.6',
+      VV_VSCODE_CDN_VERSION: ' 0.1.5 '
+    };
+    const plan = planAssets({ variant: 'online', repoRoot: root, env });
     expect(plan.remoteAssets).toEqual({
       variant: 'online',
       cdnBases: ['https://a/x/grammars/', 'https://b/y/'],
-      versionKey: '2.3.4'
+      versionKey: expect.stringMatching(/^0\.1\.5-[0-9a-f]{8}$/),
+      queryDirAliases: { jinja2: ['nunjucks'] }
     });
+    // 同输入稳定；bases（包清单）变化 → key 变化（缓存失效）
+    const again = planAssets({ variant: 'online', repoRoot: root, env });
+    expect(again.remoteAssets.versionKey).toBe(plan.remoteAssets.versionKey);
+    const changed = planAssets({
+      variant: 'online',
+      repoRoot: root,
+      env: { ...env, VV_VSCODE_CDN_BASES: 'https://a/x/grammars/' }
+    });
+    expect(changed.remoteAssets.versionKey).not.toBe(plan.remoteAssets.versionKey);
   });
 
   it('offline 按 policy core 过滤 wasm、排除 gpl/exclude 查询，规划 foreign/engines/许可', () => {
@@ -369,7 +418,12 @@ describe('构建变体 · planAssets', () => {
     expect(plan.licenses.engines?.map((f) => f.destRel)).not.toContain(
       'licenses/engines/bytefield/LICENSE'
     );
-    expect(plan.remoteAssets).toEqual({ variant: 'offline', cdnBases: [], versionKey: '2.3.4' });
+    expect(plan.remoteAssets).toEqual({
+      variant: 'offline',
+      cdnBases: [],
+      versionKey: '2.3.4',
+      queryDirAliases: { jinja2: ['nunjucks'] }
+    });
   });
 
   it('offline 缺 core wasm / queries / foreign / engines / 许可即 fail-fast', () => {
@@ -441,6 +495,45 @@ describe('构建变体 · planAssets', () => {
       'webview/assets/foreign/standard/viewer.js'
     ]);
     expect(plan.foreign?.files.some((f) => f.destRel.includes('loop'))).toBe(false);
+  });
+
+  it('languages.json 缺失/非法即 fail-fast（附修复命令）', () => {
+    const missing = makeFixtureRepo('missing-languages');
+    fs.rmSync(path.join(missing, 'packages/vviewer-highlight/assets/languages.json'));
+    const missingErr = captureError(() =>
+      planAssets({ variant: 'online', repoRoot: missing, env: {} })
+    );
+    expect(missingErr.message).toMatch(/languages\.json/);
+    expect(missingErr.message).toContain('pnpm gen:sources');
+
+    const invalid = makeFixtureRepo('invalid-languages');
+    writeFile(
+      path.join(invalid, 'packages/vviewer-highlight/assets/languages.json'),
+      '{not json'
+    );
+    const invalidErr = captureError(() =>
+      planAssets({ variant: 'online', repoRoot: invalid, env: {} })
+    );
+    expect(invalidErr.message).toMatch(/languages\.json/);
+    expect(invalidErr.message).toContain('pnpm gen:sources');
+
+    // 非对象 JSON（[]/null）：文件存在但结构非法 → 不得复用「资产源缺失」措辞
+    for (const [label, payload] of [
+      ['array', '[]'],
+      ['null', 'null']
+    ] as const) {
+      const nonObject = makeFixtureRepo(`non-object-languages-${label}`);
+      writeFile(
+        path.join(nonObject, 'packages/vviewer-highlight/assets/languages.json'),
+        payload
+      );
+      const nonObjectErr = captureError(() =>
+        planAssets({ variant: 'online', repoRoot: nonObject, env: {} })
+      );
+      expect(nonObjectErr.message).toMatch(/languages\.json 结构非法/);
+      expect(nonObjectErr.message).not.toMatch(/资产源缺失/);
+      expect(nonObjectErr.message).toContain('pnpm gen:sources');
+    }
   });
 
   it('缺 policy 即 fail-fast（附修复命令）', () => {
@@ -577,7 +670,12 @@ describe('构建变体 · collectAssets', () => {
     expect(exists('THIRD_PARTY_NOTICES.md')).toBe(true);
 
     const meta = JSON.parse(fs.readFileSync(path.join(outDir, 'remote-assets.json'), 'utf8'));
-    expect(meta).toEqual({ variant: 'offline', cdnBases: [], versionKey: 'dev' });
+    expect(meta).toEqual({
+      variant: 'offline',
+      cdnBases: [],
+      versionKey: 'dev',
+      queryDirAliases: { jinja2: ['nunjucks'] }
+    });
   });
 
   it('online 不依赖 grammar/queries/offline-assets 输入，仍落许可与 remote-assets.json', () => {
@@ -617,7 +715,8 @@ describe('构建变体 · collectAssets', () => {
     expect(meta).toEqual({
       variant: 'online',
       cdnBases: ['https://cdn.example/grammars/'],
-      versionKey: '1.2.3'
+      versionKey: expect.stringMatching(/^1\.2\.3-[0-9a-f]{8}$/),
+      queryDirAliases: { jinja2: ['nunjucks'] }
     });
   });
 

@@ -1,4 +1,4 @@
-import type { GrammarTable } from '@bhxch/vviewer-highlight';
+import { deriveQueriesBaseFromEntryBase, type GrammarTable } from '@bhxch/vviewer-highlight';
 
 /**
  * grammar 资产三层解析链（spec §3）：同源 → 服务端 → CDN，逐层 fetch 各自的
@@ -23,6 +23,40 @@ export type MergedGrammarTable = Record<string, { file: string; aliases?: string
 /** 条目 → wasm 预热 URL：base 已含目录段，直接拼文件名（joinPath 同语义，不翻倍）。 */
 export function grammarWarmUrl(entry: { base: string; file: string }): string {
   return `${entry.base}${entry.file}`;
+}
+
+/**
+ * 合并表 → 逐语言 queries base 表（worker 侧 `deriveQueriesBaseFromEntryBase` 的
+ * 构建侧对照）：`<origin>/grammars/` → sibling `<origin>/queries/`。
+ * online 构建无同源 `queries/`，worker 必须按各条目的实际来源层（同源/服务端/CDN
+ * 子包）取 sibling queries；缺此表时只认单值同源 queriesBase（online 全 404 → 全语言
+ * 降级 hljs）。空 base / 无法推导的条目跳过（worker 回落单值 queriesBase）。
+ */
+export function deriveQueriesBases(
+  grammars: MergedGrammarTable | null | undefined
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [lang, entry] of Object.entries(grammars ?? {})) {
+    if (!entry?.base) continue;
+    const base = deriveQueriesBaseFromEntryBase(entry.base);
+    if (base) out[lang] = base;
+  }
+  return out;
+}
+
+/**
+ * 合并表涉及的各来源层 manifest URL（去重，按出现序）：主线程在 SW 控制权就位后
+ * 对命中层 manifest 再 fetch 一次，使其进入 SW 运行时缓存（首次访问的 manifest
+ * fetch 早于 SW 接管；online 构建无 precache 同源 manifest，离线重开依赖运行时缓存）。
+ */
+export function grammarManifestWarmUrls(
+  grammars: MergedGrammarTable | null | undefined
+): string[] {
+  const bases = new Set<string>();
+  for (const entry of Object.values(grammars ?? {})) {
+    if (entry?.base) bases.add(entry.base);
+  }
+  return [...bases].map((base) => `${base}manifest.json`);
 }
 
 /**
