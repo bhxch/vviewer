@@ -543,7 +543,7 @@ export async function checkReleaseGates(options = {}) {
           }
         }
         if (existingArchives.length > 0) {
-          const needsPolicy = existingArchives.some(({ rule }) => rule.manifest || rule.rustManifest);
+          const needsPolicy = existingArchives.some(({ rule }) => rule.manifest);
           const policy = needsPolicy
             ? loadGrammarPolicy(policyPath ?? DEFAULT_GRAMMAR_POLICY_PATH, problems)
             : null;

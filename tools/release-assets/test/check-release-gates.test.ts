@@ -571,6 +571,22 @@ describe('checkReleaseGates', () => {
     expect(result.problems.join('\n')).not.toContain('grammar-policy');
   });
 
+  it('仅 rust-licenses 归档（rustManifest，不读 policy）时坏 policyPath 不误报 grammar-policy', async () => {
+    const releaseDir = fs.mkdtempSync(path.join(tmpRoot, 'lazy-rust-policy-'));
+    const name = `vviewer-rust-licenses-${VERSION}.tar.zst`;
+    writeArchiveFile(releaseDir, name, compliantArchiveFiles(name, realPolicy));
+    const badPolicyPath = path.join(tmpRoot, 'lazy-rust-bad-policy.json');
+    fs.writeFileSync(badPolicyPath, '{not json');
+    const result = await checkReleaseGates({
+      version: VERSION,
+      releaseDir,
+      policyPath: badPolicyPath
+    });
+    const text = result.problems.join('\n');
+    expect(text).not.toContain('grammar-policy');
+    expect(text).not.toContain(name);
+  });
+
   it('归档 stat 检查失败记为 problem 而非抛出拒绝', async () => {
     const releaseDir = makeCompliantReleaseFixture();
     const target = path.join(releaseDir, 'grammar-wasm-core.tar.zst');
