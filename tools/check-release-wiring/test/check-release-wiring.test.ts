@@ -927,6 +927,9 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
       expect(joined).toMatch(needle);
     };
     expect(collectOrchestrationProblems({ ...base, ci: CI_FIXTURE })).toEqual([]);
+    // 部分输入：仅传 ci 时未传的 vscode-build/grammar 等被跳过，不报缺失
+    expect(collectOrchestrationProblems({ ci: CI_FIXTURE })).toEqual([]);
+    expect(collectProblems({ ci: CI_FIXTURE })).toEqual([]);
     // web job 删掉 --check-bundle 步
     expectProblem(
       CI_FIXTURE.replace(
@@ -934,6 +937,22 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
         ''
       ),
       /ci\.yml web job.*--check-bundle/
+    );
+    // 检查步入口不是 check-notices.mjs（前置断言）→ web job 报缺 --check-bundle
+    expectProblem(
+      CI_FIXTURE.replace(
+        'node tools/check-notices/check-notices.mjs --check-bundle apps/web/build/licenses --expect js',
+        'node tools/other.mjs --check-bundle apps/web/build/licenses --expect js'
+      ),
+      /ci\.yml web job.*check-notices\.mjs --check-bundle apps\/web\/build\/licenses --expect js/
+    );
+    // js 检查步 --expect js 被改 → 被捕获
+    expectProblem(
+      CI_FIXTURE.replace(
+        '--check-bundle apps/web/build/licenses --expect js',
+        '--check-bundle apps/web/build/licenses --expect rust'
+      ),
+      /ci\.yml web job.*--check-bundle apps\/web\/build\/licenses --expect js/
     );
     // 缺 rust-licenses job
     expectProblem(CI_FIXTURE.replace(/\n {2}rust-licenses:[\s\S]*$/, ''), /缺 rust-licenses job/);
@@ -949,6 +968,29 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
         '$1'
       ),
       /ci\.yml rust-licenses job.*--rust-metadata/
+    );
+    // --rust-metadata 锚定同一命令：检查步外（同 job 后文）出现 metadata 不算数
+    expectProblem(
+      CI_FIXTURE.replace(
+        /(--check-bundle rust-licenses --expect rust[\s\S]*?)--rust-metadata rust-license-work\/desktop-metadata\.json/,
+        '$1'
+      ).replace(
+        '  e2e-prep-server:',
+        '      - run: echo --rust-metadata rust-license-work/desktop-metadata.json\n  e2e-prep-server:'
+      ),
+      /ci\.yml rust-licenses job.*--rust-metadata/
+    );
+    // 检查步顺序倒置（检查步移到 license-bundle.mjs 生成步之前）→ 被捕获
+    const ciRustInverted = CI_FIXTURE.replace(
+      /( {6}- name: 生成 Rust 运行时闭包许可全文（server \+ desktop 壳）\n[\s\S]*?)( {6}- name: 产物内许可覆盖\/版权行硬检查（Rust 闭包）\n[\s\S]*?)(\n {2}e2e-prep-server:)/,
+      '$2\n$1$3'
+    );
+    expect(ciRustInverted).not.toBe(CI_FIXTURE);
+    expectProblem(ciRustInverted, /ci\.yml rust-licenses job 的 --check-bundle 须在 license-bundle\.mjs 之后/);
+    // 顺序断言锚点缺失（license-bundle.mjs 被改名）→ 报问题而非静默跳过
+    expectProblem(
+      CI_FIXTURE.replace('license-bundle.mjs', 'other.mjs'),
+      /ci\.yml rust-licenses job 顺序断言缺锚点：license-bundle\.mjs/
     );
     // 缺 --rust-only
     expectProblem(CI_FIXTURE.replace('--rust-only', '--other'), /ci\.yml rust-licenses job 缺 --rust-only/);
@@ -972,6 +1014,20 @@ describe('online/offline 发布编排静态接线（Task 17）', () => {
     expectProblem(
       CI_FIXTURE.replace(/--effective-langs/g, '--other-flag'),
       /e2e-prep-server job 缺 --effective-langs/
+    );
+  });
+
+  it('release.yml：desktop job 检查步顺序倒置（检查步在 merge-rust-licenses 之前）被捕获', () => {
+    const base = makeFixtureFiles();
+    const mergeStep =
+      '      - run: node tools/release-assets/merge-rust-licenses.mjs --rust-dir rust-licenses --target-licenses apps/web/build/licenses\n';
+    const checkStep =
+      '      - name: 产物内许可覆盖/版权行硬检查（desktop resources）\n        run: node tools/check-notices/check-notices.mjs --check-bundle apps/web/build/licenses --expect js\n';
+    expect(RELEASE_FIXTURE).toContain(mergeStep + checkStep);
+    const inverted = RELEASE_FIXTURE.replace(mergeStep + checkStep, checkStep + mergeStep);
+    const joined = collectOrchestrationProblems({ ...base, release: inverted }).join('\n');
+    expect(joined).toMatch(
+      /release\.yml desktop job 的 --check-bundle 须在 merge-rust-licenses\.mjs 之后/
     );
   });
 

@@ -209,8 +209,36 @@ export function readWorkflowCallInputs(text) {
 }
 
 /**
- * 产物内许可检查步接线断言：`--check-bundle <dir> --expect <expect>`，可附带
- * `--rust-metadata <path>`（须在同一调用之后出现）。纯文本匹配（含 `\` 续行与换行）。
+ * 取包含字符偏移 idx 的 shell 命令文本：按行向前/向后并入以 `\` 结尾的续行
+ * （YAML `run: |` 块内多条命令按行分隔，故不跨到非续行）。
+ * @param {string} text 文本
+ * @param {number} idx 字符偏移
+ * @returns {{ start: number, end: number, text: string }} 命令片段
+ */
+function shellCommandAt(text, idx) {
+  let start = text.lastIndexOf('\n', idx - 1) + 1;
+  while (start > 0) {
+    const prevStart = text.lastIndexOf('\n', start - 2) + 1;
+    if (!/\\\s*$/.test(text.slice(prevStart, start - 1))) break;
+    start = prevStart;
+  }
+  const lineEnd = (from) => {
+    const nl = text.indexOf('\n', from);
+    return nl < 0 ? text.length : nl;
+  };
+  let end = lineEnd(idx);
+  while (end < text.length) {
+    const lineStart = text.lastIndexOf('\n', end - 1) + 1;
+    if (!/\\\s*$/.test(text.slice(lineStart, end))) break;
+    end = lineEnd(end + 1);
+  }
+  return { start, end, text: text.slice(start, end) };
+}
+
+/**
+ * 产物内许可检查步接线断言：同一 shell 命令内须以 `check-notices.mjs` 为入口，
+ * 携带 `--check-bundle <dir> --expect <expect>`，可附带 `--rust-metadata <path>`
+ * （须在同一命令内出现）。纯文本匹配（含 `\` 续行与换行）。
  * @param {string} text 待检文本（job 块或 workflow 全文）
  * @param {string} dir bundle 目录
  * @param {'js'|'rust'} expectKind --expect 取值
@@ -223,9 +251,83 @@ export function hasBundleCheck(text, dir, expectKind, metadataPaths = []) {
     `--check-bundle\\s+${esc(dir)}\\s+--expect\\s+${esc(expectKind)}(?=[\\s\\\\]|$)`
   ).exec(text);
   if (!marker) return false;
-  const tail = text.slice(marker.index);
+  const command = shellCommandAt(text, marker.index);
+  if (!command.text.slice(0, marker.index - command.start).includes('check-notices.mjs')) {
+    return false;
+  }
   return metadataPaths.every((p) =>
-    new RegExp(`--rust-metadata\\s+${esc(p)}(?=[\\s\\\\]|$)`).test(tail)
+    new RegExp(`--rust-metadata\\s+${esc(p)}(?=[\\s\\\\]|$)`).test(command.text)
+  );
+}
+
+/**
+ * 顺序断言：afterNeedle 须出现在 beforeNeedle 之后；任一锚点缺失也记为问题
+ * （不再静默跳过）。
+ * @param {string[]} problems 问题清单（原地追加）
+ * @param {string} jobLabel job 标签（报错前缀）
+ * @param {string} text 待检 job 块文本
+ * @param {string} beforeNeedle 前置锚点（生成/合并步命令）
+ * @param {string} afterNeedle 后置锚点（检查步）
+ * @param {string} orderMessage afterNeedle 早于 beforeNeedle 时的报错文案
+ */
+function assertOrderedAfter(problems, jobLabel, text, beforeNeedle, afterNeedle, orderMessage) {
+  const beforeIdx = text.indexOf(beforeNeedle);
+  const afterIdx = text.indexOf(afterNeedle);
+  if (beforeIdx < 0 || afterIdx < 0) {
+    const missing = [];
+    if (beforeIdx < 0) missing.push(beforeNeedle);
+    if (afterIdx < 0) missing.push(afterNeedle);
+    problems.push(`${jobLabel} 顺序断言缺锚点：${missing.join(' / ')}`);
+    return;
+  }
+  if (afterIdx < beforeIdx) problems.push(orderMessage);
+}
+
+/** rust-licenses job 检查步共用的 metadata 路径清单（server + desktop 闭包）。 */
+const RUST_LICENSES_METADATA_PATHS = [
+  'rust-license-work/server-metadata.json',
+  'rust-license-work/desktop-metadata.json'
+];
+
+/**
+ * ci.yml / release.yml 的 rust-licenses job 共用断言：cargo metadata --locked、
+ * license-bundle --rust-only、产物内许可检查步（含 metadata）与检查步顺序。
+ * @param {string[]} problems 问题清单（原地追加）
+ * @param {string} job rust-licenses job 块文本
+ * @param {string} workflowName workflow 文件名（ci.yml / release.yml）
+ * @param {[string, string][]} [extraNeedles] 额外须含的 [文本, 标签] 对
+ */
+function collectRustLicensesProblems(problems, job, workflowName, extraNeedles = []) {
+  const prefix = `${workflowName} rust-licenses job`;
+  for (const [needle, label] of [
+    [
+      'cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked',
+      'server workspace cargo metadata --locked'
+    ],
+    [
+      'cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked',
+      'desktop 壳 cargo metadata --locked'
+    ],
+    ['license-bundle.mjs', 'license-bundle.mjs 调用'],
+    ['--rust-only', '--rust-only 标记'],
+    ...extraNeedles
+  ]) {
+    if (!job.includes(needle)) {
+      problems.push(`${prefix} 缺 ${label}`);
+    }
+  }
+  if (!hasBundleCheck(job, 'rust-licenses', 'rust', RUST_LICENSES_METADATA_PATHS)) {
+    problems.push(
+      `${prefix} 缺 check-notices.mjs --check-bundle rust-licenses --expect rust（--rust-metadata 须覆盖 server+desktop metadata）`
+    );
+  }
+  assertOrderedAfter(
+    problems,
+    prefix,
+    job,
+    'license-bundle.mjs',
+    '--check-bundle',
+    `${prefix} 的 --check-bundle 须在 license-bundle.mjs 之后`
   );
 }
 
@@ -245,43 +347,10 @@ export function collectCiProblems(text) {
   if (!rustLicensesJob) {
     problems.push('ci.yml 缺 rust-licenses job（PR 阶段 Rust 闭包许可覆盖）');
   } else {
-    for (const [needle, label] of [
-      [
-        'name: rust-licenses（Rust 闭包许可覆盖）',
-        '名称 name: rust-licenses（Rust 闭包许可覆盖）'
-      ],
-      [
-        'cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked',
-        'server workspace cargo metadata --locked'
-      ],
-      [
-        'cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked',
-        'desktop 壳 cargo metadata --locked'
-      ],
-      ['license-bundle.mjs', 'license-bundle.mjs 调用'],
-      ['--rust-only', '--rust-only 标记'],
+    collectRustLicensesProblems(problems, rustLicensesJob, 'ci.yml', [
       ['server/Cargo.lock', 'cargo registry 缓存键含 server/Cargo.lock'],
       ['apps/desktop/src-tauri/Cargo.lock', 'cargo registry 缓存键含 apps/desktop/src-tauri/Cargo.lock']
-    ]) {
-      if (!rustLicensesJob.includes(needle)) {
-        problems.push(`ci.yml rust-licenses job 缺 ${label}`);
-      }
-    }
-    if (
-      !hasBundleCheck(rustLicensesJob, 'rust-licenses', 'rust', [
-        'rust-license-work/server-metadata.json',
-        'rust-license-work/desktop-metadata.json'
-      ])
-    ) {
-      problems.push(
-        'ci.yml rust-licenses job 缺 check-notices.mjs --check-bundle rust-licenses --expect rust（--rust-metadata 须覆盖 server+desktop metadata）'
-      );
-    }
-    const bundleIdx = rustLicensesJob.indexOf('license-bundle.mjs');
-    const checkIdx = rustLicensesJob.indexOf('--check-bundle');
-    if (bundleIdx >= 0 && checkIdx >= 0 && checkIdx < bundleIdx) {
-      problems.push('ci.yml rust-licenses job 的 --check-bundle 须在 license-bundle.mjs 之后');
-    }
+    ]);
   }
   // e2e-prep-server：compute 生效语言集须由 grammar-lib 自身注册真值导出（Task 12 ⑤）
   const e2ePrepServerJob = findJobBlock(text, 'e2e-prep-server');
@@ -370,11 +439,14 @@ export function collectVscodeBuildProblems(text) {
       'vscode-build.yml build job 缺 check-notices.mjs --check-bundle apps/vscode/dist/licenses --expect js（vsix licenses 产物内许可检查）'
     );
   } else {
-    const buildIdx = buildJob.indexOf('pnpm --filter @bhxch/vviewer-vscode build');
-    const checkIdx = buildJob.indexOf('--check-bundle apps/vscode/dist/licenses');
-    if (buildIdx >= 0 && checkIdx >= 0 && checkIdx < buildIdx) {
-      problems.push('vscode-build.yml build job 的 --check-bundle 须在扩展构建之后');
-    }
+    assertOrderedAfter(
+      problems,
+      'vscode-build.yml build job',
+      buildJob,
+      'pnpm --filter @bhxch/vviewer-vscode build',
+      '--check-bundle apps/vscode/dist/licenses',
+      'vscode-build.yml build job 的 --check-bundle 须在扩展构建之后'
+    );
   }
   return problems;
 }
@@ -606,13 +678,14 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
         'release.yml desktop job 缺 check-notices.mjs --check-bundle apps/web/build/licenses --expect js（产物内许可覆盖/版权行硬检查）'
       );
     } else {
-      const mergeIdx = desktopJob.indexOf('merge-rust-licenses.mjs');
-      const checkIdx = desktopJob.indexOf('--check-bundle apps/web/build/licenses');
-      if (mergeIdx >= 0 && checkIdx >= 0 && checkIdx < mergeIdx) {
-        problems.push(
-          'release.yml desktop job 的 --check-bundle 须在 merge-rust-licenses.mjs 之后'
-        );
-      }
+      assertOrderedAfter(
+        problems,
+        'release.yml desktop job',
+        desktopJob,
+        'merge-rust-licenses.mjs',
+        '--check-bundle apps/web/build/licenses',
+        'release.yml desktop job 的 --check-bundle 须在 merge-rust-licenses.mjs 之后'
+      );
     }
     if (!desktopJob.includes('check-release-gates.mjs --license-dir apps/web/build/licenses')) {
       problems.push('release.yml desktop job 缺 licenses/ ≤10MiB 硬门（check-release-gates.mjs）');
@@ -724,40 +797,9 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
   if (!rustLicensesJob) {
     problems.push('release.yml 缺 rust-licenses job（cargo metadata + license-bundle --rust-only）');
   } else {
-    for (const [needle, label] of [
-      [
-        'cargo metadata --manifest-path server/Cargo.toml --format-version 1 --locked',
-        'server workspace cargo metadata --locked'
-      ],
-      [
-        'cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --locked',
-        'desktop 壳 cargo metadata --locked'
-      ],
-      ['license-bundle.mjs', 'license-bundle.mjs 调用'],
-      ['--rust-only', '--rust-only 标记'],
+    collectRustLicensesProblems(problems, rustLicensesJob, 'release.yml', [
       ['name: rust-licenses', 'rust-licenses artifact 上传']
-    ]) {
-      if (!rustLicensesJob.includes(needle)) {
-        problems.push(`release.yml rust-licenses job 缺 ${label}`);
-      }
-    }
-    if (
-      !hasBundleCheck(rustLicensesJob, 'rust-licenses', 'rust', [
-        'rust-license-work/server-metadata.json',
-        'rust-license-work/desktop-metadata.json'
-      ])
-    ) {
-      problems.push(
-        'release.yml rust-licenses job 缺 check-notices.mjs --check-bundle rust-licenses --expect rust（--rust-metadata 须覆盖 server+desktop metadata）'
-      );
-    }
-    const bundleIdx = rustLicensesJob.indexOf('license-bundle.mjs');
-    const checkIdx = rustLicensesJob.indexOf('--check-bundle');
-    if (bundleIdx >= 0 && checkIdx >= 0 && checkIdx < bundleIdx) {
-      problems.push(
-        'release.yml rust-licenses job 的 --check-bundle 须在 license-bundle.mjs 之后'
-      );
-    }
+    ]);
   }
 
   // ...（release 聚合资产）
@@ -832,13 +874,14 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
         'release.yml release 聚合 job 缺 check-notices.mjs --check-bundle offline-stage/LICENSES --expect js（产物内许可覆盖/版权行硬检查）'
       );
     } else {
-      const gatesIdx = releaseJob.indexOf('check-release-gates.mjs');
-      const checkIdx = releaseJob.indexOf('--check-bundle offline-stage/LICENSES');
-      if (gatesIdx >= 0 && checkIdx >= 0 && checkIdx < gatesIdx) {
-        problems.push(
-          'release.yml release 聚合 job 的 --check-bundle 须在 check-release-gates.mjs 之后'
-        );
-      }
+      assertOrderedAfter(
+        problems,
+        'release.yml release 聚合 job',
+        releaseJob,
+        'check-release-gates.mjs',
+        '--check-bundle offline-stage/LICENSES',
+        'release.yml release 聚合 job 的 --check-bundle 须在 check-release-gates.mjs 之后'
+      );
     }
     if (!releaseJob.includes('offline-stage/README.md')) {
       problems.push('release.yml offline server 包缺 README.md');
@@ -866,48 +909,60 @@ export function collectReleaseOrchestrationProblems(release, vscodeBuild) {
   return problems;
 }
 
-/** 汇总 Task 17 编排静态接线问题（纯函数） */
+/** 汇总 Task 17 编排静态接线问题（纯函数；未传入的 workflow 文本跳过，不报缺失） */
 export function collectOrchestrationProblems(files) {
   const problems = [];
-  problems.push(...collectCiProblems(files.ci));
-  problems.push(...collectVscodeBuildProblems(files.vscodeBuild));
-  problems.push(...collectPagesProblems(files.pages));
-  problems.push(...collectGrammarArtifactProblems(files.grammar));
-  problems.push(...collectReleaseOrchestrationProblems(files.release, files.vscodeBuild));
+  if (files.ci !== undefined) problems.push(...collectCiProblems(files.ci));
+  if (files.vscodeBuild !== undefined) problems.push(...collectVscodeBuildProblems(files.vscodeBuild));
+  if (files.pages !== undefined) problems.push(...collectPagesProblems(files.pages));
+  if (files.grammar !== undefined) problems.push(...collectGrammarArtifactProblems(files.grammar));
+  if (files.release !== undefined) {
+    problems.push(...collectReleaseOrchestrationProblems(files.release, files.vscodeBuild));
+  }
   return problems;
 }
 
 /**
  * 汇总门禁问题（纯函数：输入为文件文本，输出为问题清单——空清单 = 通过）。
- * @param {{ci?: string, release: string, pages: string, markdownDefault: string, webProfiles: string, vscodeBuild?: string, grammar?: string}} files
+ * 允许部分输入：未传入（undefined）的文本跳过对应检查，不报缺失。
+ * @param {{ci?: string, release?: string, pages?: string, markdownDefault?: string, webProfiles?: string, vscodeBuild?: string, grammar?: string}} files
  * @returns {string[]} 问题描述
  */
 export function collectProblems(files) {
   const problems = [];
 
   // ① 发布链子包数（真相源）
-  const packCount = readWorkflowEnvValue(files.release, 'VV_NPM_PACKAGE_COUNT');
-  if (packCount === null) {
-    problems.push('release.yml 未声明 workflow 级 VV_NPM_PACKAGE_COUNT（子包数真相源缺失）');
-  } else if (!/^\d+$/.test(packCount) || Number(packCount) < 1) {
-    problems.push(`release.yml 的 VV_NPM_PACKAGE_COUNT 非法：${packCount}`);
+  const releaseText = files.release;
+  const packCount =
+    releaseText !== undefined ? readWorkflowEnvValue(releaseText, 'VV_NPM_PACKAGE_COUNT') : null;
+  if (releaseText !== undefined) {
+    if (packCount === null) {
+      problems.push('release.yml 未声明 workflow 级 VV_NPM_PACKAGE_COUNT（子包数真相源缺失）');
+    } else if (!/^\d+$/.test(packCount) || Number(packCount) < 1) {
+      problems.push(`release.yml 的 VV_NPM_PACKAGE_COUNT 非法：${packCount}`);
+    }
   }
 
   // ② 包内默认（markdown 包）
-  const pkgCount = readNumericConst(files.markdownDefault, 'GRAMMAR_PACK_COUNT');
-  if (pkgCount === null) {
-    problems.push('highlightDefault.ts 未声明 GRAMMAR_PACK_COUNT（包内默认层数常量缺失）');
-  }
-  const pkgScope = readStringConst(files.markdownDefault, 'GRAMMAR_PACK_SCOPE');
-  if (pkgScope === null) {
-    problems.push('highlightDefault.ts 未声明 GRAMMAR_PACK_SCOPE（包内默认 scope 常量缺失）');
-  }
-  const placeholders = findPlaceholderVersions(stripComments(files.markdownDefault));
-  if (placeholders.length > 0) {
-    problems.push(
-      `highlightDefault.ts 含占位/钉死版本段：${[...new Set(placeholders)].join(', ')}——` +
-        'npm 版本不可变，占位版本永不存在 → 层全 404 静默降级 hljs'
-    );
+  const markdownText = files.markdownDefault;
+  let pkgCount = null;
+  let pkgScope = null;
+  if (markdownText !== undefined) {
+    pkgCount = readNumericConst(markdownText, 'GRAMMAR_PACK_COUNT');
+    if (pkgCount === null) {
+      problems.push('highlightDefault.ts 未声明 GRAMMAR_PACK_COUNT（包内默认层数常量缺失）');
+    }
+    pkgScope = readStringConst(markdownText, 'GRAMMAR_PACK_SCOPE');
+    if (pkgScope === null) {
+      problems.push('highlightDefault.ts 未声明 GRAMMAR_PACK_SCOPE（包内默认 scope 常量缺失）');
+    }
+    const placeholders = findPlaceholderVersions(stripComments(markdownText));
+    if (placeholders.length > 0) {
+      problems.push(
+        `highlightDefault.ts 含占位/钉死版本段：${[...new Set(placeholders)].join(', ')}——` +
+          'npm 版本不可变，占位版本永不存在 → 层全 404 静默降级 hljs'
+      );
+    }
   }
 
   // ③ 三处层数口径一致
@@ -915,11 +970,12 @@ export function collectProblems(files) {
     problems.push(`子包数漂移：release.yml=${packCount} vs 包内 GRAMMAR_PACK_COUNT=${pkgCount}`);
   }
 
-  // ④ 构建面注入（release + pages 两处）
+  // ④ 构建面注入（release + pages 两处；未传入的文本跳过）
   for (const [label, text] of [
-    ['release.yml', files.release],
+    ['release.yml', releaseText],
     ['pages-deploy.yml', files.pages]
   ]) {
+    if (text === undefined) continue;
     if (!hasEnvInjection(text, 'VV_GRAMMAR_PACK_COUNT')) {
       problems.push(`${label} 未注入 VV_GRAMMAR_PACK_COUNT（unpkg/cn 档恒按缺省 1 展开，静默丢层）`);
     }
@@ -928,28 +984,31 @@ export function collectProblems(files) {
     }
   }
 
-  // ⑤ scope 口径一致（发布回落值 = 包内常量 = web 缺省值）
-  const releaseScope = readScopeFallback(files.release);
-  const pagesScope = readScopeFallback(files.pages);
-  for (const [label, scope] of [
-    ['release.yml', releaseScope],
-    ['pages-deploy.yml', pagesScope]
+  // ⑤ scope 口径一致（发布回落值 = 包内常量 = web 缺省值；未传入的文本跳过）
+  for (const [label, text] of [
+    ['release.yml', releaseText],
+    ['pages-deploy.yml', files.pages]
   ]) {
+    if (text === undefined) continue;
+    const scope = readScopeFallback(text);
     if (scope === null) {
       problems.push(`${label} 未给 vars.NPM_SCOPE 回落字面量（scope 缺省不可知）`);
     } else if (pkgScope !== null && scope !== pkgScope) {
       problems.push(`scope 漂移：${label} 回落 ${scope} vs 包内 GRAMMAR_PACK_SCOPE=${pkgScope}`);
     }
   }
-  const webScope = readStringConst(files.webProfiles, 'GRAMMAR_PACK_SCOPE');
-  if (webScope === null) {
-    problems.push('cdnProfiles.ts 未声明 GRAMMAR_PACK_SCOPE（web 侧 scope 常量缺失）');
-  } else if (pkgScope !== null && webScope !== pkgScope) {
-    problems.push(`scope 漂移：cdnProfiles.ts ${webScope} vs 包内 GRAMMAR_PACK_SCOPE=${pkgScope}`);
+  if (files.webProfiles !== undefined) {
+    const webScope = readStringConst(files.webProfiles, 'GRAMMAR_PACK_SCOPE');
+    if (webScope === null) {
+      problems.push('cdnProfiles.ts 未声明 GRAMMAR_PACK_SCOPE（web 侧 scope 常量缺失）');
+    } else if (pkgScope !== null && webScope !== pkgScope) {
+      problems.push(`scope 漂移：cdnProfiles.ts ${webScope} vs 包内 GRAMMAR_PACK_SCOPE=${pkgScope}`);
+    }
   }
 
   // ⑥ Task 17 编排静态接线（vscode-build / Release 资产 / Pages / grammar artifact）
   // 仅在传入新受检文件时执行（纯函数旧调用面保持兼容；checkRepo 读全量文件恒启用）。
+  // 未传入的 orchestration 文件由 collectOrchestrationProblems 跳过，不报缺失。
   if (files.vscodeBuild !== undefined || files.grammar !== undefined || files.ci !== undefined) {
     problems.push(...collectOrchestrationProblems(files));
   }
