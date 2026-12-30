@@ -178,6 +178,9 @@ function compliantArchiveFiles(name: string, policy: PolicySets): ArchiveFile[] 
   }
   if (name === `vviewer-vscode-${VERSION}.vsix`) {
     return [
+      // 真实 vsce 产物根级 OPC 元数据（不以 extension/ 开头）
+      { path: '[Content_Types].xml', content: '<Types></Types>' },
+      { path: 'extension.vsixmanifest', content: '<PackageManifest></PackageManifest>' },
       { path: 'extension/package.json', content: '{"name":"fixture"}' },
       { path: 'extension/extension.js', content: '// extension' },
       { path: 'extension/webview/main.js', content: '// webview' },
@@ -186,6 +189,8 @@ function compliantArchiveFiles(name: string, policy: PolicySets): ArchiveFile[] 
   }
   if (name === `vviewer-vscode-offline-${VERSION}.vsix`) {
     return [
+      { path: '[Content_Types].xml', content: '<Types></Types>' },
+      { path: 'extension.vsixmanifest', content: '<PackageManifest></PackageManifest>' },
       { path: 'extension/package.json', content: '{"name":"fixture"}' },
       { path: 'extension/extension.js', content: '// extension' },
       { path: 'extension/webview/main.js', content: '// webview' },
@@ -398,6 +403,29 @@ describe('checkReleaseGates', () => {
     const vsixText = vsix.problems.join('\n');
     expect(vsixText).toContain(`vviewer-vscode-${VERSION}.vsix`);
     expect(vsixText).toContain('webview/assets/grammars/');
+  });
+
+  it('vsix 根级 OPC 元数据成员不阻止逐成员剥 extension/ 前缀（真实 vsce 形态）', async () => {
+    const onlineName = `vviewer-vscode-${VERSION}.vsix`;
+    const offlineName = `vviewer-vscode-offline-${VERSION}.vsix`;
+    for (const name of [onlineName, offlineName]) {
+      const files = compliantArchiveFiles(name, realPolicy);
+      expect(files.some((f) => f.path === '[Content_Types].xml')).toBe(true);
+      expect(files.some((f) => f.path === 'extension.vsixmanifest')).toBe(true);
+      // 根级 OPC 成员在场时必需成员（package.json/extension.js/webview/* 等）仍全部命中
+      const ok = await problemsForArchive(name, (f) => f);
+      expect(ok.problems).toEqual([]);
+    }
+
+    // 根级 OPC 成员并存时，extension/webview/assets/grammars/ 仍被剥前缀后命中禁止断言
+    const forbidden = await problemsForArchive(onlineName, (files) => [
+      ...files,
+      { path: 'extension/webview/assets/grammars/ada.wasm', content: 'x' }
+    ]);
+    const text = forbidden.problems.join('\n');
+    expect(text).toContain(onlineName);
+    expect(text).toContain('webview/assets/grammars/');
+    expect(text).not.toContain('缺必需成员');
   });
 
   it('core manifest 含 gpl 语言 / gpl manifest 集合不等 → 判红', async () => {

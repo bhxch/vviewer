@@ -401,14 +401,19 @@ async function checkArchiveRule({ rule, file, policy, problems, measured }) {
     return;
   }
   const rawMembers = inspected.members;
-  let members = rawMembers;
-  if (
-    rule.stripPrefix &&
-    rawMembers.length > 0 &&
-    rawMembers.every((m) => m.startsWith(rule.stripPrefix))
-  ) {
-    members = rawMembers.map((m) => m.slice(rule.stripPrefix.length));
-  }
+  // vsix 真实 vsce 产物根部除 extension/... 外还有 OPC 元数据成员（[Content_Types].xml、
+  // extension.vsixmanifest 等）——按成员逐条剥一层 extension/ 前缀，非前缀成员原样保留。
+  // contents 键（inspect 返回原始成员名）按同一规则归一，保证后续 manifest 查找一致。
+  const stripMember = (name) =>
+    rule.stripPrefix && name.startsWith(rule.stripPrefix)
+      ? name.slice(rule.stripPrefix.length)
+      : name;
+  const members = rule.stripPrefix ? rawMembers.map(stripMember) : rawMembers;
+  const contents = rule.stripPrefix
+    ? Object.fromEntries(
+        Object.entries(inspected.contents).map(([name, value]) => [stripMember(name), value])
+      )
+    : inspected.contents;
   measured[`archive:${rule.name}`] = rawMembers.length;
   const memberSet = new Set(members);
   for (const req of rule.required ?? []) {
@@ -433,7 +438,7 @@ async function checkArchiveRule({ rule, file, policy, problems, measured }) {
     checkGrammarManifest({
       rule,
       members: memberSet,
-      contents: inspected.contents,
+      contents,
       policy,
       problems
     });
@@ -442,7 +447,7 @@ async function checkArchiveRule({ rule, file, policy, problems, measured }) {
     checkRustLicenseManifest({
       rule,
       members: memberSet,
-      contents: inspected.contents,
+      contents,
       problems
     });
   }
