@@ -6,7 +6,7 @@
 
 ## 1. 目的与来源
 
-GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`，GPL-3.0）由用户自托管，宿主在设置中心「网络资源 → GPL 可选渲染器包地址」（`gplRenderers.base`）填入合法 base 并刷新后，经 manifest 懒加载注册 `foreign-cad` / `foreign-model` 两个渲染器。核心契约：
+GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`；包 `package.json` license 字段为 `SEE LICENSE IN LICENSES/README.md`，内含 GPL 系 copyleft：`@flyfish-dev/cad-viewer` / `dwf-viewer` 为 AGPL-3.0-only、`@mlightcad/libredwg-web` 为 GPL-3.0；许可全文随包 `LICENSES/`）由用户自托管，宿主在设置中心「网络资源 → GPL 可选渲染器包地址」（`gplRenderers.base`）填入合法 base 并刷新后，经 manifest 懒加载注册 `foreign-cad` / `foreign-model` 两个渲染器。核心契约：
 
 - **opt-in**：未配置时零请求、零渲染器注册，`.gltf`→code、`.dxf` 文本探测、`.glb`→hex 等现状完全不变。
 - **整包成对契约 fail-closed**：manifest 必须 `schemaVersion:1`、`coreVersion` 精确等于宿主 `@file-viewer/core`、恰含 `cad`+`model` 两键、扩展名与 `gplRenderersSpecs.json` 单源一致、entry 不越界；任一不满足整包拒绝（不部分启用、零 entry 请求、失败不缓存）。
@@ -15,6 +15,8 @@ GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`，GPL-3.0）�
 
 夹具域（GPLR-01~12）覆盖上述契约分支；真实域（GPLR-20~24）补「真实上游渲染器从未在自动化里真跑过」的空缺：真实可选包 + 真实 CAD（DXF/DWG/DWF/DWFx）与 3D（GLB/glTF/STL/OBJ/PLY/STEP）样例经真实产品管线渲染到就绪态。
 
+实现锚：`apps/web/src/lib/gplRenderers.ts`（`validateGplManifest` 整包校验、`loadGplPlugin` 懒加载/缓存/entry `?retry=n`、`createGplForeignRenderers`、`withGltfCodeCandidate`）、`apps/web/src/lib/gplRenderersConfig.ts`（`gplRenderersBaseOk` / `normalizeGplRenderersBase` / `resolveGplRenderersBase`）、`apps/web/src/lib/gplRenderersSpecs.json`（`cad`/`model` 绑定表与扩展名单源）、`apps/web/src/lib/viewer.ts`（`foreignNestedDispatch` 嵌套回流 + `createGplForeignRenderers({ baseUrl: gplBase, nestedDispatch: foreignNestedDispatch })` 装配）。
+
 ## 2. 场景清单
 
 公共环境（夹具域）：default 套件（vite preview :4173）；`test.use({ serviceWorkers: 'block' })`；`page.route('https://gpl-fixture.test/**')` 伺服合法/偏差 manifest 与两个夹具 entry ESM（manifest 由 `apps/web/src/lib/gplRenderersSpecs.json` 单源 + `apps/web/package.json` 的 `@file-viewer/core` 现场生成，不硬编码版本）；`setGplRenderersBase` 经设置中心写 base → `injectDir` 内 `page.goto('/')` 刷新重载（设置已持久化）。
@@ -22,34 +24,34 @@ GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`，GPL-3.0）�
 | 编号 | 前置条件 | 步骤 | 期望 | 备注 |
 | --- | --- | --- | --- | --- |
 | GPLR-01 | fixture ok | 设置中心填非法 `http://x/` → 改合法 base → 应用关闭刷新 → 开 `sample.dxf` / `sample.glb` | 非法时 `aria-invalid=true` + `role=status`「地址不合法」，合法即时消错；两文件分别出 `data-gpl-fixture="cad"/"model"` 与状态栏「CAD 图纸」/「3D 模型」、零错误卡；manifest 恰 1 次（两 kind 共用），entry 各 1 次 | opt-in 设置与启用 |
-| GPLR-02 | fixture ok | 开 `sample.gltf` → 点状态栏 open-as | `.gltf` 归 `foreign-model` 夹具；open-as 浮层含 menuitem「代码/文本」，点击后 `.vv-code-pre` 含 `"version"`、夹具退场、状态栏「代码/文本」 | `withGltfCodeCandidate` 候选 |
+| GPLR-02 | fixture ok，已启用 | 开 `sample.gltf` → 点状态栏 open-as | `.gltf` 归 `foreign-model` 夹具；open-as 浮层含 menuitem「代码/文本」，点击后 `.vv-code-pre` 含 `"version"`、夹具退场、状态栏「代码/文本」 | `withGltfCodeCandidate` 候选 |
 | GPLR-03 | fixture ok，已启用 | 清空 base 应用刷新 → 开 `sample.gltf` / `sample.dxf` | `.gltf` 回 code 兜底（含 `"asset"`、零夹具）；`.dxf` 走文本探测 code（含 `SECTION`、零 cad 夹具）；清空后零新增可选包请求 | 回退现状 |
 | GPLR-04 | fixture 404 | 开 `sample.dxf` → 开 `sample.ts` → 切回 `.dxf`，恢复 ok 点重试 | 错误卡 detail 含「GPL 可选渲染器」、meta 含 `sample.dxf`，manifest 1 次；`.ts` 正常 code 零错误卡；重试再拉 manifest（计数递增）+ 夹具出图 + 错误卡退场 | 重试后状态栏 label 不刷新（见 §3.1） |
 | GPLR-05 | fixture 缺 model 键 | 开 `sample.dxf` → 开 `sample.ts` | 错误卡 detail「GPL 可选渲染器」+「清单不合法」；零夹具；manifest 1 次、entry 0 次（整包拒绝无部分启用）；`.ts` 正常渲染 | — |
 | GPLR-06 | 未配置（无设置写入） | 加载页面开 `.gltf` / `.dxf` / `.glb` | `.gltf`→code、`.dxf`→code 文本探测、`.glb`→hex；零 `gpl-fixture.test` 请求、零夹具 | 零请求门 |
 | GPLR-07 | fixture `core-mismatch`（`coreVersion:'9.9.9'`） | 开 `sample.dxf` → 开 `sample.ts` → 切回恢复 ok 点重试 | 错误卡 detail 含「GPL 可选渲染器」「与当前版本不兼容」「9.9.9」；entry 0 次；`.ts` 正常零错误卡；重试再拉 manifest 且夹具出图 | `expectRetryFixture`（见 §3.1） |
-| GPLR-08 | fixture `html`（200 `text/html` SPA fallback）→ `bad-json` → `ok` | 开 `sample.dxf` → 旧卡打标后依次重试 | `html`/`bad-json` 均错误卡 detail「无法加载 GPL 可选渲染器清单」、entry 0 次；每轮旧卡节点被替换（`data-gplr-stale-card` 标记消失，证本轮响应落卡）；manifest 计数 1→2→3，末轮 ok 夹具出图 | 防同文案旧卡假绿 |
+| GPLR-08 | fixture `html`（200 `text/html` SPA fallback）→ `bad-json` → `ok` | 开 `sample.dxf` → bad-json 轮旧卡打标后重试 → ok 轮重试 | `html`/`bad-json` 均错误卡 detail「无法加载 GPL 可选渲染器清单」、entry 0 次；bad-json 轮旧卡节点被替换（`data-gplr-stale-card` 标记消失，证本轮响应落卡）；manifest 计数 1→2→3，末轮 ok 夹具出图 | 防同文案旧卡假绿 |
 | GPLR-09 | fixture `bad-schema`（schemaVersion 2）/ `ext-drift`（model 扩展名少一项）/ `entry-escape`（cad entry `../evil.js`）→ `ok` | 逐轮打标旧卡并重试，末轮恢复 ok 重试 | 三轮均错误卡 detail「清单不合法」、entry 0 次、旧卡节点替换、manifest 逐轮递增；恢复 ok 后夹具出图 | 字段漂移/越界矩阵 |
 | GPLR-10 | fixture ok + `entryFailures:{cad:2, model:1}` | 开 `sample.dxf` → 重试 ×2 → 开 `sample.glb` → 重试 ×1 | 首次错误卡 detail「GPL 可选渲染器加载失败」+「若持续失败请刷新页面重试」；cad entry 依次 `/dist/cad/index.js`、`?retry=1`、`?retry=2`（末次成功）；model entry `?retry=1` 成功；manifest 恒 1 次；entry 请求序列恰 5 条 | 重试追加 `?retry=n` |
 | GPLR-11 | fixture ok，已启用 | 先开 `sample.ts`（静默窗 600ms）；再依次开 `sample.dxf`、`sample2.dxf`、`sample.glb`、`sample.gltf` | 普通文件零 manifest/entry；首开 `.dxf` manifest 1 + cad entry 1；`sample2.dxf`（内容 36B ≠ 34B）缓存复用零新增且夹具含 `36B`；`.glb` manifest 仍 1、仅新增 model entry；`.gltf` 零新增 | 懒加载门控与成功缓存 |
 | GPLR-12 | fixture ok；合成 eml 附件 `drawing.dxf`；**chromium-only** | 开 `probe.eml` → 等 `.email-state` 退场 → 点附件项 `drawing.dxf` | 内容级守门：`.email-header h2`=`GPL NEST-01`、`.email-meta` 含 `probe@example.invalid`、`.email-error` 0；附件渲染宿主内 `[data-gpl-fixture="cad"]` 可见含 `dxf`、顶层零错误卡；manifest 1 + cad entry 1 | `nestedDispatch` 递归派发 |
 
-真实渲染域（GPLR-20~24，chromium-only；装置见 §4.1）：
+真实渲染域（GPLR-20~24，chromium-only；装置见 §4.1）。公共步骤：`installPackageRoute`（context 级读盘路由 + hits/external 采集）→ `fetchDemoFile` 抓 demo 样例 → `enableWithBase`（`setGplRenderersBase` 写 base → `injectDir` b64 注入并刷新）→ 逐文件 `openTreeFile` + 就绪断言（`expectCadReady` / `expectModelReady`）→ 请求证据断言（`hasPackageHit` 等）+ `external=[]` + `pageerror=[]`。以下 hits 相对路径均相对 `<pkg>/`（`assets/viewer/wasm/cad/0.8.5/…`、`assets/viewer/wasm/model/…`、`dist/chunks/…`）：
 
 | 编号 | 档位 / 样例 | 期望 | 备注 |
 | --- | --- | --- | --- |
-| GPLR-20 | 同源；`drawing.dxf` + `sample.dwg` | 两文件均 `.cad-shell` 可见、`.cad-state[hidden]`、`.cad-stage canvas` 尺寸 >0、`.cad-inspector dd` 数值 >0、状态栏「CAD 图纸」、零错误卡；hits 含 `manifest.json` / `dist/cad/index.js` / `dwg-worker.js` / `libredwg-web.js` / `libredwg-web.wasm`；external `[]`、pageerror `[]` | CAD DXF + DWG（LibreDWG worker/wasm） |
-| GPLR-21 | 同源；`blocks_and_tables.dwf` + `robot-arm.dwfx` | 原生面：`.cad-native-stage` 子元素非空、`.dwfv-root` 可见、`canvas.dwfv-webgl-canvas` 尺寸 >0、`.dwfv-status` 正数 `ops`；逐文件区分 `DWF · w2d-text` / `DWFX · w3d-model`（DWFx 另 `.dwfv-tree-stats` 含数字）；hits 含 `manifest.json` / `dist/cad/index.js` / `dist/chunks/cad-*`；零错误卡/external/pageerror | 不断 `dwfv-render.wasm`（见 §3.2） |
-| GPLR-22 | 同源；`fox.glb` / `model.gltf` / `model.stl` / `model.obj` / `model.ply` | 逐格式 `.model-viewer` 可见 → `.model-meta strong` 类型大写（`GLB/GLTF/STL/OBJ/PLY`）→ `data-model-status="ready"`、`data-model-mesh-count` >0、`.model-state[hidden]`、`.model-stage canvas` 尺寸 >0、状态栏「3D 模型」、零错误卡；hits 含 `manifest.json` / `dist/model/index.js` 及 `GLTFLoader-` / `STLLoader-` / `OBJLoader-` / `PLYLoader-` chunk 前缀；external/pageerror 空 | 身份门控先行（见 §3.2） |
-| GPLR-23 | 同源；`model.step` | 同 GPLR-22 就绪 + 类型 `STEP` + `data-model-import="worker"`；hits 含 `manifest.json` / `dist/model/index.js` / `occt-worker.js` / `occt-import-js.js` / `occt-import-js.wasm`；零错误卡/external/pageerror | OCCT wasm 经 worker |
-| GPLR-24 | 跨源（`https://gpl-renderers.test/`）；`drawing.dxf` + `fox.glb` + `sample.dwg` | 三文件同款就绪断言；hits 含 `manifest.json` / `dist/cad/index.js` / `dist/model/index.js` / `libredwg-web.wasm`；external 仅允许 app origin 与包 host（其余 `[]`）、pageerror `[]` | CORS 模块/chunk + `foreignWorkerBridge` 跨源 worker |
+| GPLR-20 | 同源 `/gpl-renderers/`；`drawing.dxf` + `sample.dwg` | 两文件均 `.cad-shell` 可见、`.cad-state[hidden]`、`.cad-stage canvas` 尺寸 >0、`.cad-inspector dd` 数值 >0、状态栏「CAD 图纸」、零错误卡；hits 含 `manifest.json` / `dist/cad/index.js` / `assets/viewer/wasm/cad/0.8.5/dwg-worker.js` / `…/libredwg-web.js` / `…/libredwg-web.wasm`；external `[]`、pageerror `[]` | CAD DXF + DWG（LibreDWG worker/wasm） |
+| GPLR-21 | 同源 `/gpl-renderers/`；`blocks_and_tables.dwf` + `robot-arm.dwfx` | 原生面：`.cad-native-stage` 子元素非空、`.dwfv-root` 可见、`canvas.dwfv-webgl-canvas` 尺寸 >0、`.dwfv-status` 正数 `ops`；逐文件区分 `DWF · w2d-text` / `DWFX · w3d-model`（DWFx 另 `.dwfv-tree-stats` 含数字）；hits 含 `manifest.json` / `dist/cad/index.js` / `dist/chunks/cad-*`；零错误卡/external/pageerror | 不断 `dwfv-render.wasm`（见 §3.2） |
+| GPLR-22 | 同源 `/gpl-renderers/`；`fox.glb` / `model.gltf` / `model.stl` / `model.obj` / `model.ply` | 逐格式 `.model-viewer` 可见 → `.model-meta strong` 类型大写（`GLB/GLTF/STL/OBJ/PLY`）→ `data-model-status="ready"`、`data-model-mesh-count` >0、`.model-state[hidden]`、`.model-stage canvas` 尺寸 >0、状态栏「3D 模型」、零错误卡；hits 含 `manifest.json` / `dist/model/index.js` 及 `dist/chunks/GLTFLoader-` / `dist/chunks/STLLoader-` / `dist/chunks/OBJLoader-` / `dist/chunks/PLYLoader-` 前缀；external/pageerror 空 | 身份门控先行（见 §3.2） |
+| GPLR-23 | 同源 `/gpl-renderers/`；`model.step` | 同 GPLR-22 就绪 + 类型 `STEP` + `data-model-import="worker"`；hits 含 `manifest.json` / `dist/model/index.js` / `assets/viewer/wasm/model/occt-worker.js` / `…/occt-import-js.js` / `…/occt-import-js.wasm`；零错误卡/external/pageerror | OCCT wasm 经 worker |
+| GPLR-24 | 跨源 `https://gpl-renderers.test/`；`drawing.dxf` + `fox.glb` + `sample.dwg` | 三文件同款就绪断言；hits 含 `manifest.json` / `dist/cad/index.js` / `dist/model/index.js` / `assets/viewer/wasm/cad/0.8.5/libredwg-web.wasm`；external 仅允许 app origin 与包 host（其余 `[]`）、pageerror `[]` | CORS 模块/chunk + `foreignWorkerBridge` 跨源 worker |
 
 ## 3. 验收行为与断言纪律
 
 ### 3.1 夹具域
 
 - **错误卡重试成功不断状态栏 label**：错误卡「重试」由核心 dispatcher 重跑 render 直接接管 host，不经 ViewerPane dispatch 成功分支，状态栏渲染器 label 不刷新（产品既有行为，GPLR-04 先例）。故 GPLR-07~10 重试成功断言 `expectRetryFixture`——夹具标记可见 + 含预期文本 + 错误卡计数 0——不断状态栏 label。
-- **同文案错误卡的 stale-card 判据**：GPLR-08/09 连续两种失败模式的错误文案相同，仅断 detail 文本会被旧卡提前满足；做法是对旧卡节点打 `data-gplr-stale-card` 标记，poll 该标记消失（`showErrorCard` 整卡替换节点），证本轮响应已解析落卡后再断文案。
+- **同文案错误卡的 stale-card 判据**：GPLR-08/09 连续失败模式文案相同、GPLR-10 重试仍失败时同文案，仅断 detail 文本会被旧卡提前满足；做法是对旧卡节点打 `data-gplr-stale-card` 标记，poll 该标记消失（`showErrorCard` 整卡替换节点），证本轮响应已解析落卡后再断文案。GPLR-08/09/10 均用此判据。
 - **整包 fail-closed**：GPLR-05/07/08/09 均断言 entry 请求恰为空（manifest 校验失败 → 两个 entry 都不加载），并配「其它文件（`.ts`）正常渲染零错误卡」作非波及护栏。
 - **请求计数精确**：manifest 按 base 成功缓存（两 kind 共用、重试同一 base 重拉）；GPLR-10 断言 entry 请求序列恰 5 条含 query；GPLR-11 断言同 kind 插件缓存复用零新增。
 - **夹具内容判据**：GPLR-11 第二个 DXF 用不同字节长（36B ≠ 34B）证明确为新内容渲染，防「切换后仍见上一文件 DOM」假绿。
@@ -67,7 +69,7 @@ GPL 可选 CAD / 3D 渲染器包（`@bhxch/vviewer-gpl-renderers`，GPL-3.0）�
 - **不钉上游 i18n 文案、不读像素**：断言只取内容级就绪信号（状态属性 / 解析计数 / 画布与非空原生面 / 请求证据 / 零错误卡与 pageerror）；不做像素级读回（headless 软件 WebGL 漂移），不钉上游随浏览器 locale 变化的文案。
 - **`dwfv-render.wasm` 不断言**：该资产是 WebGL 不可用时的 WASM 光栅回落，WebGL 正常路径不加载（实测上游 dwf-viewer 3.4.2；设计稿原假设已按实测订正）。
 - **构建期 grammar 噪音豁免**：`build:e2e` 注入 `VV_GRAMMAR_CDN=https://cdn.grammars.test/grammars/`，装配期 highlightClient 固定预拉该域 manifest（与 GPL 无关）；真实 spec 用 `page.route` mock 为空清单 `{"grammars":{}}`，并仅豁免该精确 URL 出 `external` 统计，其余任何外域请求仍进 `external` 必须为空。
-- **hits 走 context 级路由**：`page.context().route` 覆盖 worker 发起的 chunk/wasm 请求（`page.route` 覆盖不到 worker 子请求）；读盘伺服拒绝 `..` 越界（403）、缺失 404、按扩展名给 MIME（js/json/wasm/txt），跨源档补充 `access-control-allow-origin: *`。
+- **两档伺服（context 级路由）**：同源档 base `/gpl-renderers/`（`page.context().route('**/gpl-renderers/**')`）与跨源档 base `https://gpl-renderers.test/`（`route('https://gpl-renderers.test/**')`）均**直接读盘伺服 `<pkg>/<rel>`**（不拷贝到 `apps/web/build/gpl-renderers/`，与 `smoke.mjs` 手动同源静态服务的路径不同）；`page.context().route` 覆盖 worker 发起的 chunk/wasm 请求（`page.route` 覆盖不到 worker 子请求）；读盘伺服拒绝 `..` 越界（403）、缺失 404、按扩展名给 MIME（js/json/wasm/txt），响应带 `cache-control: no-store`，跨源档另补 `access-control-allow-origin: *`；hits 记录命中请求的相对路径 + search。
 
 ## 4. 环境与数据
 
