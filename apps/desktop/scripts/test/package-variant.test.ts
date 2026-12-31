@@ -587,6 +587,42 @@ describe('stageVariant / collectInstallers (CLI + fixture files)', () => {
     expect(onlineNames.every((name: string) => !name.includes('_offline_'))).toBe(true);
   });
 
+  it('collect 跳过 appimage/tools 下的 Tauri 工具（linuxdeploy*.AppImage 不进安装包归集）', () => {
+    const fx = makeFixture('online');
+    const bundleDir = path.join(fx.root, 'bundle-tools');
+    const files = [
+      'deb/VViewer_1.2.3_amd64.deb',
+      'appimage/VViewer_1.2.3_amd64.AppImage',
+      'appimage/tools/linuxdeploy-07333c6-x86_64.AppImage',
+      'appimage/tools/linuxdeploy-plugin-appimage.AppImage'
+    ];
+    for (const rel of files) {
+      const dst = path.join(bundleDir, rel);
+      mkdirSync(path.dirname(dst), { recursive: true });
+      writeFileSync(dst, `installer:${rel}`);
+    }
+    const offlineResult = collectInstallers({
+      variant: 'offline',
+      version: '1.2.3',
+      bundleDir,
+      distDir: path.join(fx.root, 'dist-tools-offline')
+    });
+    expect(offlineResult.files.map((f: { name: string }) => f.name).sort()).toEqual([
+      'VViewer_1.2.3_offline_amd64.AppImage',
+      'VViewer_1.2.3_offline_amd64.deb'
+    ]);
+    const onlineResult = collectInstallers({
+      variant: 'online',
+      version: '1.2.3',
+      bundleDir,
+      distDir: path.join(fx.root, 'dist-tools-online')
+    });
+    expect(onlineResult.files.map((f: { name: string }) => f.name).sort()).toEqual([
+      'VViewer_1.2.3_amd64.AppImage',
+      'VViewer_1.2.3_amd64.deb'
+    ]);
+  });
+
   it('collect 错误分支：前缀不符 / 重名冲突 / online 混入 offline 标记 / 空 bundle 均 fail-fast', () => {
     const fx = makeFixture('online');
     const makeBundle = (name: string, rels: string[]) => {

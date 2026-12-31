@@ -473,6 +473,9 @@ function walkInstallerFiles(dir, acc) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
+      // Tauri AppImage bundler 把下载的 linuxdeploy 工具留在 appimage/tools/（*.AppImage）：
+      // 不是安装包，不得归集（offline 改名校验会拒、online 会把工具混入 dist/Release 资产）。
+      if (entry.name === 'tools') continue;
       walkInstallerFiles(full, acc);
     } else if (entry.isFile() && INSTALLER_EXTS.some((ext) => entry.name.endsWith(ext))) {
       acc.push(full);
