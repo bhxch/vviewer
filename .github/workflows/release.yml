@@ -242,6 +242,10 @@ jobs:
           name: rust-licenses
           path: rust-licenses
           if-no-files-found: error
+          # 缺省排除隐藏文件：javascriptcore-rs/libappindicator/wry 的 .license_template 是
+          # manifest 登记的许可文本，被排除后下游 desktop/release 的 --check-bundle 全红
+          # （v0.1.6 二跑实测）
+          include-hidden-files: true
 
   web:
     name: web dist（${{ matrix.variant }}）
