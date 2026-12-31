@@ -229,7 +229,9 @@ jobs:
           node tools/license-bundle/license-bundle.mjs --rust-only --out rust-licenses \
             --rust-metadata rust-license-work/server-metadata.json \
             --rust-metadata rust-license-work/desktop-metadata.json
-          ls -la rust-licenses/rust | head
+          # 勿用 `ls ... | head`：pipefail 下输出超 head 消费量即 SIGPIPE（141）整步失败（v0.1.6 首跑实测）
+          echo "rust-licenses crates: $(find rust-licenses/rust -mindepth 1 -maxdepth 1 -type d | wc -l)"
+          ls rust-licenses
       - name: 产物内许可覆盖/版权行硬检查（Rust 闭包）
         run: |
           node tools/check-notices/check-notices.mjs --check-bundle rust-licenses --expect rust \
