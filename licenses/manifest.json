@@ -1,0 +1,2382 @@
+{
+  "schemaVersion": 1,
+  "js": [
+    {
+      "name": "@file-viewer/asset-installer",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/assets-data",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/capability-drawio-official",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/capability-mermaid",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/capability-midi",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/capability-rtf",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/core",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/doc",
+      "version": "3.4.2",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/docx",
+      "version": "0.3.45",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/eda-layout",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/eda-orcad",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/ppt",
+      "version": "1.0.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "NOTICE.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/pptx",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-chm",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-data",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-design",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-dicom",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_LICENSES.json",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-drawing",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-eda",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-email",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-epub",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-geo",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-hangul",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-image",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-iwork",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-media",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-ofd",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-ppt",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-pptx",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-presentation",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-signature",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_LICENSES.json",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-spreadsheet",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-text",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-typst",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-word",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@file-viewer/renderer-wordperfect",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "@floating-ui/core",
+      "version": "1.8.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@floating-ui/dom",
+      "version": "1.8.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@floating-ui/utils",
+      "version": "0.2.13",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mapbox/jsonlint-lines-primitives",
+      "version": "2.0.3",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mapbox/point-geometry",
+      "version": "1.1.0",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mapbox/tiny-sdf",
+      "version": "2.3.0",
+      "license": "BSD-2-Clause",
+      "declaredLicense": "BSD-2-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "@mapbox/unitbezier",
+      "version": "1.0.0",
+      "license": "BSD-2-Clause",
+      "declaredLicense": "BSD-2-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mapbox/vector-tile",
+      "version": "3.0.0",
+      "license": "BSD-3-Clause",
+      "declaredLicense": "BSD-3-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "@maplibre/geojson-vt",
+      "version": "7.1.1",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@maplibre/maplibre-gl-style-spec",
+      "version": "27.6.0",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "@maplibre/mlt",
+      "version": "1.6.1",
+      "license": "(MIT OR Apache-2.0)",
+      "declaredLicense": "(MIT OR Apache-2.0)",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "@maplibre/vt-pbf",
+      "version": "4.3.5",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/core",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-agentflow",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-architecture",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-block",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-c4",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-class",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-cynefin",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-er",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-eventmodeling",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-flowchart",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-gantt",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-gitgraph",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-info",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-ishikawa",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-journey",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-json",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-kanban",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-mindmap",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-packet",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-pie",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-quadrant",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-radar",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-railroad",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-requirement",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-sankey",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-sequence",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-state",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-timeline",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-treemap",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-treeview",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-usecase",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-venn",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-wardley",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-xychart",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/diagram-zenuml",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES"
+      ]
+    },
+    {
+      "name": "@mermaid-js/mermaid-base",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@mermaid-js/shared",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@paged-media/introspect-wasm",
+      "version": "0.73.4",
+      "sourceNotice": "SOURCE-NOTICE",
+      "license": "MPL-2.0 OR LicenseRef-PMEL",
+      "declaredLicense": "MPL-2.0 OR LicenseRef-PMEL",
+      "licenseSource": "canonical",
+      "fallbackReason": "license-file-missing",
+      "files": [
+        "LICENSE-canonical.txt",
+        "SOURCE-NOTICE",
+        "COPYRIGHT"
+      ],
+      "canonicalFiles": [
+        "MPL-2.0.txt"
+      ]
+    },
+    {
+      "name": "@panzoom/panzoom",
+      "version": "4.6.2",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "MIT-License.txt"
+      ]
+    },
+    {
+      "name": "@tmcw/togeojson",
+      "version": "7.1.4",
+      "license": "BSD-2-Clause",
+      "declaredLicense": "BSD-2-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@tonejs/midi",
+      "version": "2.0.28",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "@types/d3-format",
+      "version": "3.0.4",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@types/geojson",
+      "version": "7946.0.16",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@types/pako",
+      "version": "2.0.4",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@viz-js/viz",
+      "version": "3.32.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "canonical",
+      "fallbackReason": "license-file-missing",
+      "files": [
+        "LICENSE-canonical.txt",
+        "COPYRIGHT"
+      ],
+      "canonicalFiles": [
+        "MIT.txt"
+      ]
+    },
+    {
+      "name": "@webtoon/psd",
+      "version": "0.4.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@xmldom/xmldom",
+      "versions": [
+        "0.8.15",
+        "0.9.12"
+      ],
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "adler-32",
+      "version": "1.3.1",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "argparse",
+      "version": "3.0.5",
+      "license": "PSF-2.0",
+      "declaredLicense": "PSF-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "COPYRIGHT"
+      ]
+    },
+    {
+      "name": "array-flatten",
+      "version": "3.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "artplayer",
+      "version": "5.4.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "canonical",
+      "fallbackReason": "license-file-missing",
+      "files": [
+        "LICENSE-canonical.txt",
+        "COPYRIGHT"
+      ],
+      "canonicalFiles": [
+        "MIT.txt"
+      ]
+    },
+    {
+      "name": "async-lock",
+      "version": "1.5.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "base64-js",
+      "version": "1.5.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "bidi-js",
+      "version": "1.1.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "buffer",
+      "version": "6.0.3",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "but-unzip",
+      "version": "0.1.10",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "COPYRIGHT"
+      ]
+    },
+    {
+      "name": "cfb",
+      "version": "1.2.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "chardet",
+      "version": "2.2.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "clean-git-ref",
+      "version": "2.0.1",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "canonical",
+      "fallbackReason": "license-file-missing",
+      "files": [
+        "LICENSE-canonical.txt",
+        "COPYRIGHT"
+      ],
+      "canonicalFiles": [
+        "Apache-2.0.txt"
+      ]
+    },
+    {
+      "name": "codepage",
+      "version": "1.15.0",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "comlink",
+      "version": "4.4.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "commander",
+      "version": "15.1.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "core-util-is",
+      "version": "1.0.3",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "crc-32",
+      "version": "1.2.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "decompress-response",
+      "version": "6.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "license"
+      ]
+    },
+    {
+      "name": "diff3",
+      "version": "0.0.3",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "canonical",
+      "fallbackReason": "license-file-missing",
+      "files": [
+        "LICENSE-canonical.txt",
+        "COPYRIGHT"
+      ],
+      "canonicalFiles": [
+        "MIT.txt"
+      ]
+    },
+    {
+      "name": "dingbat-to-unicode",
+      "version": "1.0.2",
+      "license": "BSD-2-Clause",
+      "declaredLicense": "BSD-2-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "dompurify",
+      "version": "3.5.1",
+      "sourceNotice": "SOURCE-NOTICE",
+      "license": "(MPL-2.0 OR Apache-2.0)",
+      "declaredLicense": "(MPL-2.0 OR Apache-2.0)",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "LICENSE-MPL",
+        "SOURCE-NOTICE",
+        "COPYRIGHT"
+      ]
+    },
+    {
+      "name": "duck",
+      "version": "0.1.12",
+      "license": "BSD",
+      "declaredLicense": "BSD",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "e-virt-table",
+      "version": "1.4.18",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "earcut",
+      "version": "3.2.5",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "entities",
+      "version": "8.1.0",
+      "license": "BSD-2-Clause",
+      "declaredLicense": "BSD-2-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "es6-promise",
+      "version": "4.2.8",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "events",
+      "version": "3.3.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "fzstd",
+      "version": "0.1.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "gl-matrix",
+      "version": "3.4.4",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "graphre",
+      "version": "0.1.3",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "hachure-fill",
+      "version": "0.5.2",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "heic2any",
+      "version": "0.0.4",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "highlight.js",
+      "version": "11.13.0",
+      "license": "BSD-3-Clause",
+      "declaredLicense": "BSD-3-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "hls.js",
+      "version": "1.7.5",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "ieee754",
+      "version": "1.2.1",
+      "license": "BSD-3-Clause",
+      "declaredLicense": "BSD-3-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "ignore",
+      "version": "5.3.2",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE-MIT"
+      ]
+    },
+    {
+      "name": "illustrator-pgf",
+      "version": "0.1.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "name": "immediate",
+      "version": "3.0.6",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "inherits",
+      "version": "2.0.4",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "isarray",
+      "version": "1.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "canonical",
+      "fallbackReason": "license-file-missing",
+      "files": [
+        "LICENSE-canonical.txt",
+        "COPYRIGHT"
+      ],
+      "canonicalFiles": [
+        "MIT.txt"
+      ]
+    },
+    {
+      "name": "isomorphic-git",
+      "version": "1.45.14",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.md",
+        "index.umd.min.js.LICENSE.txt"
+      ]
+    },
+    {
+      "name": "json-stringify-pretty-compact",
+      "version": "4.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "jszip",
+      "version": "3.10.2",
+      "license": "(MIT OR GPL-3.0-or-later)",
+      "declaredLicense": "(MIT OR GPL-3.0-or-later)",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.markdown"
+      ]
+    },
+    {
+      "name": "katex",
+      "version": "0.19.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "kdbush",
+      "version": "4.1.0",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "kind-of",
+      "version": "6.0.3",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "libarchive.js",
+      "version": "2.0.2",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "lie",
+      "version": "3.3.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "license.md",
+        "COPYRIGHT"
+      ]
+    },
+    {
+      "name": "linkify-it",
+      "version": "6.1.2",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "lop",
+      "version": "0.4.2",
+      "license": "BSD-2-Clause",
+      "declaredLicense": "BSD-2-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "mammoth",
+      "version": "1.13.1",
+      "license": "BSD-2-Clause",
+      "declaredLicense": "BSD-2-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "maplibre-gl",
+      "version": "6.21.0",
+      "license": "BSD-3-Clause",
+      "declaredLicense": "BSD-3-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "markdown-it",
+      "version": "15.1.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "markdown-it-deflist",
+      "version": "4.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "markdown-it-footnote",
+      "version": "4.1.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "markdown-it-ins",
+      "version": "4.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "markdown-it-mark",
+      "version": "4.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "markdown-it-task-lists",
+      "version": "2.1.1",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "marked",
+      "version": "18.4.2",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "mdurl",
+      "version": "2.1.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "mermaid",
+      "version": "13.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES"
+      ]
+    },
+    {
+      "name": "mgrs",
+      "version": "1.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "license.md"
+      ]
+    },
+    {
+      "name": "midi-file",
+      "version": "1.2.4",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "mimic-response",
+      "version": "3.1.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "license"
+      ]
+    },
+    {
+      "name": "minimist",
+      "version": "1.2.8",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "COPYRIGHT"
+      ]
+    },
+    {
+      "name": "minimisted",
+      "version": "2.0.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "canonical",
+      "fallbackReason": "license-file-missing",
+      "files": [
+        "LICENSE-canonical.txt",
+        "COPYRIGHT"
+      ],
+      "canonicalFiles": [
+        "MIT.txt"
+      ]
+    },
+    {
+      "name": "mpegts.js",
+      "version": "1.8.2",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "COPYRIGHT"
+      ]
+    },
+    {
+      "name": "murmurhash-js",
+      "version": "1.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "canonical",
+      "fallbackReason": "license-file-missing",
+      "files": [
+        "LICENSE-canonical.txt",
+        "COPYRIGHT"
+      ],
+      "canonicalFiles": [
+        "MIT.txt"
+      ]
+    },
+    {
+      "name": "nomnoml",
+      "version": "1.7.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "once",
+      "version": "1.4.0",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "option",
+      "version": "0.2.4",
+      "license": "BSD-2-Clause",
+      "declaredLicense": "BSD-2-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "option-validator",
+      "version": "2.0.6",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "pako",
+      "versions": [
+        "1.0.11",
+        "2.2.0",
+        "3.0.3"
+      ],
+      "license": "(MIT AND Zlib)",
+      "declaredLicense": "(MIT AND Zlib)",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "parsedbf",
+      "version": "2.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "path-data-parser",
+      "version": "0.1.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "pbf",
+      "version": "5.2.1",
+      "license": "BSD-3-Clause",
+      "declaredLicense": "BSD-3-Clause",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "pdfjs-dist",
+      "version": "6.5.438",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE",
+        "COPYRIGHT"
+      ]
+    },
+    {
+      "name": "pify",
+      "version": "4.0.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "license"
+      ]
+    },
+    {
+      "name": "plantuml-encoder",
+      "version": "1.4.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "points-on-curve",
+      "version": "0.2.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "points-on-path",
+      "version": "0.2.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "postal-mime",
+      "version": "4.2.1",
+      "license": "MIT-0",
+      "declaredLicense": "MIT-0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "potpack",
+      "version": "2.1.0",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "process-nextick-args",
+      "version": "2.0.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "license.md"
+      ]
+    },
+    {
+      "name": "proj4",
+      "version": "2.23.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "protocol-buffers-schema",
+      "version": "3.6.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "punycode.js",
+      "version": "2.3.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE-MIT.txt"
+      ]
+    },
+    {
+      "name": "quickselect",
+      "version": "3.0.0",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "readable-stream",
+      "version": "2.3.8",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "license"
+      ]
+    },
+    {
+      "name": "roughjs",
+      "version": "4.6.6",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "rtf.js",
+      "version": "3.0.9",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "safe-buffer",
+      "version": "5.1.2",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "saxes",
+      "version": "6.0.0",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "canonical",
+      "fallbackReason": "license-file-missing",
+      "files": [
+        "LICENSE-canonical.txt",
+        "COPYRIGHT"
+      ],
+      "canonicalFiles": [
+        "ISC.txt"
+      ]
+    },
+    {
+      "name": "setimmediate",
+      "version": "1.0.5",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "shpjs",
+      "version": "6.2.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "simple-concat",
+      "version": "1.0.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "simple-get",
+      "version": "4.0.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "string_decoder",
+      "version": "1.1.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "styled-exceljs",
+      "version": "0.21.7",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "tinycolor2",
+      "version": "1.6.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "tinyqueue",
+      "version": "3.0.0",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "uc.micro",
+      "version": "3.0.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "underscore",
+      "version": "1.13.8",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "utif",
+      "version": "3.1.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "util-deprecate",
+      "version": "1.0.2",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "web-tree-sitter",
+      "version": "0.27.3",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "wkt-parser",
+      "version": "1.9.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "wrappy",
+      "version": "1.0.2",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "xlsx",
+      "version": "0.20.3",
+      "license": "Apache-2.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "xmlbuilder",
+      "version": "10.1.1",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "xmlchars",
+      "version": "2.2.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "yaml",
+      "version": "2.9.1",
+      "license": "ISC",
+      "declaredLicense": "ISC",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "zustand",
+      "version": "5.1.0",
+      "license": "MIT",
+      "declaredLicense": "MIT",
+      "licenseSource": "file",
+      "fallbackReason": null,
+      "files": [
+        "LICENSE"
+      ]
+    }
+  ],
+  "rust": []
+}

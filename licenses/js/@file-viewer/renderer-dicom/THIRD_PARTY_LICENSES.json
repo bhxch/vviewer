@@ -1,0 +1,1874 @@
+{
+  "schemaVersion": 2,
+  "generatedFrom": {
+    "packageName": "@file-viewer/renderer-dicom",
+    "packageVersion": "3.4.2",
+    "packageManager": "pnpm",
+    "command": "pnpm --filter @file-viewer/renderer-dicom list --depth Infinity --json; direct runtime and bundled Cornerstone, dicom-parser, events and pako roots only"
+  },
+  "policy": {
+    "allowedSpdxExpressions": [
+      "(MIT AND Zlib)",
+      "(WTFPL OR MIT)",
+      "Apache-2.0",
+      "BSD-3-Clause",
+      "CC-BY-4.0",
+      "ISC",
+      "MIT",
+      "Python-2.0"
+    ],
+    "licenseSelections": {
+      "dompurify": {
+        "declaredLicense": "(MPL-2.0 OR Apache-2.0)",
+        "selectedLicense": "Apache-2.0",
+        "licenseFile": "LICENSE",
+        "note": "File Viewer elects DOMPurify's Apache-2.0 option; the installed LICENSE file is the complete Apache-2.0 text."
+      }
+    },
+    "closureIncludesPlatformOptionalDependencies": true
+  },
+  "nativeCodecBuild": {
+    "wrapperReleaseSourceCommits": {
+      "@cornerstonejs/codec-charls@1.2.7": "d546620bc7814e836a0587e878b17e95146c76d0",
+      "@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.7": "5c48f12a598db126de66c07779ac764ee1a3bc42",
+      "@cornerstonejs/codec-openjpeg@1.3.6": "5c48f12a598db126de66c07779ac764ee1a3bc42",
+      "@cornerstonejs/codec-openjph@2.4.11": "bac71dd0d78996e63f2dac3e9ee3a44f2b366a05",
+      "@cornerstonejs/codec-libjxl@1.1.1": "c44693e9c96a126cb100b2c56ebfb7cad1e0a428"
+    },
+    "note": "The npm wrapper license describes JavaScript glue; these entries describe native libraries statically linked into the shipped WebAssembly codecs.",
+    "components": [
+      {
+        "name": "CharLS",
+        "wrapperPackage": "@cornerstonejs/codec-charls@1.2.7",
+        "repository": "https://github.com/cornerstonejs/charls",
+        "sourceSha": "9930a2a2fa75f516c4a08708180c9907fa501a97",
+        "license": "BSD-3-Clause",
+        "linkedTarget": "charls",
+        "files": [
+          {
+            "path": "third-party/native-codecs/charls/LICENSE.md",
+            "sha256": "e293ccc327ee42f4e723e73aac39b23ffc40655cc6f8baec5c046f2e7d093695"
+          }
+        ],
+        "wrapperGitHead": "d546620bc7814e836a0587e878b17e95146c76d0",
+        "buildGitCommit": "70030e062b3ff0a2ac69dfbe4a2012d0567cc579"
+      },
+      {
+        "name": "libjpeg-turbo",
+        "wrapperPackage": "@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.7",
+        "repository": "https://github.com/cornerstonejs/libjpeg-turbo",
+        "sourceSha": "dc4a93fab38b42d29b89a533409e012570180e28",
+        "license": "IJG AND BSD-3-Clause AND Zlib",
+        "linkedTarget": "turbojpeg-static",
+        "files": [
+          {
+            "path": "third-party/native-codecs/libjpeg-turbo/LICENSE.md",
+            "sha256": "ee1eaf194d5924b6360af8a6ba6a4e1554037091f7505943300cdeec65f1aebb"
+          },
+          {
+            "path": "third-party/native-codecs/libjpeg-turbo/README.ijg",
+            "sha256": "4b7b9f8c03bb8d60270dfd12684e70ab21e4abfd27e73905cd1a7c4cae6f5cdb"
+          }
+        ],
+        "wrapperGitHead": "5c48f12a598db126de66c07779ac764ee1a3bc42",
+        "buildGitCommit": "3f122136bfdfff94ce7c5be92c62ae129c182fda"
+      },
+      {
+        "name": "OpenJPEG",
+        "wrapperPackage": "@cornerstonejs/codec-openjpeg@1.3.6",
+        "repository": "https://github.com/cornerstonejs/openjpeg",
+        "sourceSha": "6c4a29b00211eb0430fa0e5e890f1ce5c80f409f",
+        "license": "BSD-2-Clause",
+        "linkedTarget": "openjp2",
+        "files": [
+          {
+            "path": "third-party/native-codecs/openjpeg/LICENSE",
+            "sha256": "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6"
+          }
+        ],
+        "wrapperGitHead": "5c48f12a598db126de66c07779ac764ee1a3bc42",
+        "buildGitCommit": "3f122136bfdfff94ce7c5be92c62ae129c182fda"
+      },
+      {
+        "name": "OpenJPH",
+        "wrapperPackage": "@cornerstonejs/codec-openjph@2.4.11",
+        "repository": "https://github.com/cornerstonejs/OpenJPH",
+        "sourceSha": "4a68609b55034a14fac23f95afc60e239a9e809e",
+        "license": "BSD-2-Clause",
+        "linkedTarget": "openjph",
+        "files": [
+          {
+            "path": "third-party/native-codecs/openjph/LICENSE",
+            "sha256": "5ddf5177863dfc9ab65fa129d587db651241f00e21ed2427b218bea997591f98"
+          }
+        ],
+        "wrapperGitHead": "bac71dd0d78996e63f2dac3e9ee3a44f2b366a05",
+        "buildGitCommit": "bac71dd0d78996e63f2dac3e9ee3a44f2b366a05"
+      },
+      {
+        "name": "libjxl",
+        "wrapperPackage": "@cornerstonejs/codec-libjxl@1.1.1",
+        "repository": "https://github.com/libjxl/libjxl",
+        "sourceSha": "794a5dcf0d54f9f0b20d288a12e87afb91d20dfc",
+        "license": "BSD-3-Clause",
+        "linkedTarget": "jxl_dec and jxl_cms",
+        "files": [
+          {
+            "path": "third-party/native-codecs/libjxl/LICENSE",
+            "sha256": "8405932022a556380c2d8c272eff154a923feb197233f348ce5f7334fb0a5ede"
+          },
+          {
+            "path": "third-party/native-codecs/libjxl/PATENTS",
+            "sha256": "91915f8ae056a68a3c5bdf05d9f6f78bb6903e27a8ca3a8434c9e4ac87300575"
+          },
+          {
+            "path": "third-party/native-codecs/libjxl/AUTHORS",
+            "sha256": "00be88a8e3275f8f52a147ecede84c11900fd3180f88478d7cc9f55acabf3a35"
+          }
+        ],
+        "wrapperGitHead": "c44693e9c96a126cb100b2c56ebfb7cad1e0a428",
+        "buildGitCommit": "c9ffa62a82e837485fd9fc918555e340e8d0402a"
+      },
+      {
+        "name": "Brotli",
+        "wrapperPackage": "@cornerstonejs/codec-libjxl@1.1.1",
+        "repository": "https://github.com/google/brotli",
+        "sourceSha": "36533a866ed1ca4b75cf049f4521e4ec5fe24727",
+        "license": "MIT",
+        "linkedTarget": "brotlidec and brotlicommon",
+        "files": [
+          {
+            "path": "third-party/native-codecs/brotli/LICENSE",
+            "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
+          }
+        ],
+        "wrapperGitHead": "c44693e9c96a126cb100b2c56ebfb7cad1e0a428",
+        "buildGitCommit": "c9ffa62a82e837485fd9fc918555e340e8d0402a"
+      },
+      {
+        "name": "Highway",
+        "wrapperPackage": "@cornerstonejs/codec-libjxl@1.1.1",
+        "repository": "https://github.com/google/highway",
+        "sourceSha": "457c891775a7397bdb0376bb1031e6e027af1c48",
+        "license": "Apache-2.0",
+        "linkedTarget": "hwy",
+        "files": [
+          {
+            "path": "third-party/native-codecs/highway/LICENSE",
+            "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1"
+          },
+          {
+            "path": "third-party/native-codecs/highway/LICENSE-BSD3",
+            "sha256": "d25e82e26acd42ca3ccc9993622631163425b869b9e16284226d534cff6470f2"
+          }
+        ],
+        "wrapperGitHead": "c44693e9c96a126cb100b2c56ebfb7cad1e0a428",
+        "buildGitCommit": "c9ffa62a82e837485fd9fc918555e340e8d0402a",
+        "declaredLicense": "Apache-2.0 OR BSD-3-Clause",
+        "licenseSelectionNote": "File Viewer elects Apache-2.0; both complete upstream texts are retained."
+      },
+      {
+        "name": "skcms",
+        "wrapperPackage": "@cornerstonejs/codec-libjxl@1.1.1",
+        "repository": "https://skia.googlesource.com/skcms",
+        "sourceSha": "42030a771244ba67f86b1c1c76a6493f873c5f91",
+        "license": "BSD-3-Clause",
+        "linkedTarget": "skcms through jxl_cms",
+        "files": [
+          {
+            "path": "third-party/native-codecs/skcms/LICENSE",
+            "sha256": "e59bb5c5c6ba426a9ac4ba9fe667ad14c5166b12aa25be8af1d122b14fbe2e36"
+          }
+        ],
+        "wrapperGitHead": "c44693e9c96a126cb100b2c56ebfb7cad1e0a428",
+        "buildGitCommit": "c9ffa62a82e837485fd9fc918555e340e8d0402a"
+      }
+    ],
+    "wrapperSourceLicenses": [
+      {
+        "name": "@cornerstonejs/codec-libjpeg-turbo-8bit",
+        "version": "1.2.7",
+        "declaredLicense": "ISC",
+        "sourceLicense": "MIT",
+        "repository": "https://github.com/cornerstonejs/codecs",
+        "gitCommit": "5c48f12a598db126de66c07779ac764ee1a3bc42",
+        "buildGitCommit": "3f122136bfdfff94ce7c5be92c62ae129c182fda",
+        "sourcePath": "LICENSE",
+        "path": "third-party/native-codecs/wrapper/LICENSE",
+        "bytes": 1087,
+        "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+      },
+      {
+        "name": "@cornerstonejs/codec-openjpeg",
+        "version": "1.3.6",
+        "declaredLicense": "MIT",
+        "sourceLicense": "MIT",
+        "repository": "https://github.com/cornerstonejs/codecs",
+        "gitCommit": "5c48f12a598db126de66c07779ac764ee1a3bc42",
+        "buildGitCommit": "3f122136bfdfff94ce7c5be92c62ae129c182fda",
+        "sourcePath": "LICENSE",
+        "path": "third-party/native-codecs/wrapper/LICENSE",
+        "bytes": 1087,
+        "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+      },
+      {
+        "name": "@cornerstonejs/codec-libjxl",
+        "version": "1.1.1",
+        "declaredLicense": "BSD-3-Clause",
+        "sourceLicense": "MIT",
+        "repository": "https://github.com/cornerstonejs/codecs",
+        "gitCommit": "c44693e9c96a126cb100b2c56ebfb7cad1e0a428",
+        "buildGitCommit": "c9ffa62a82e837485fd9fc918555e340e8d0402a",
+        "sourcePath": "LICENSE",
+        "path": "third-party/native-codecs/wrapper/LICENSE",
+        "bytes": 1087,
+        "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+      }
+    ],
+    "sdkSourceLicenses": [
+      {
+        "name": "@cornerstonejs/core",
+        "version": "5.19.4",
+        "declaredLicense": "MIT",
+        "sourceLicense": "MIT",
+        "repository": "https://github.com/cornerstonejs/cornerstone3D",
+        "gitCommit": "eee712024c5c8089f3a7bbbb654cadedd4baab6d",
+        "buildGitCommit": "5ea535b37d3414f599037d11636c24ae52db821c",
+        "sourcePath": "LICENSE",
+        "path": "third-party/native-codecs/sdk/LICENSE",
+        "bytes": 1087,
+        "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+      },
+      {
+        "name": "@cornerstonejs/metadata",
+        "version": "5.19.4",
+        "declaredLicense": "MIT",
+        "sourceLicense": "MIT",
+        "repository": "https://github.com/cornerstonejs/cornerstone3D",
+        "gitCommit": "eee712024c5c8089f3a7bbbb654cadedd4baab6d",
+        "buildGitCommit": "5ea535b37d3414f599037d11636c24ae52db821c",
+        "sourcePath": "LICENSE",
+        "path": "third-party/native-codecs/sdk/LICENSE",
+        "bytes": 1087,
+        "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+      },
+      {
+        "name": "@cornerstonejs/utils",
+        "version": "5.19.4",
+        "declaredLicense": "MIT",
+        "sourceLicense": "MIT",
+        "repository": "https://github.com/cornerstonejs/cornerstone3D",
+        "gitCommit": "eee712024c5c8089f3a7bbbb654cadedd4baab6d",
+        "buildGitCommit": "5ea535b37d3414f599037d11636c24ae52db821c",
+        "sourcePath": "LICENSE",
+        "path": "third-party/native-codecs/sdk/LICENSE",
+        "bytes": 1087,
+        "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+      }
+    ]
+  },
+  "packages": [
+    {
+      "name": "@babel/runtime-corejs3",
+      "version": "7.29.2",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "The Babel Team (https://babel.dev/team)",
+      "repository": "https://github.com/babel/babel",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@cornerstonejs/calculate-suv",
+      "version": "1.0.3",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/cornerstonejs/calculate-suv",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@cornerstonejs/codec-charls",
+      "version": "1.2.7",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Chris Hafey <chafey@gmail.com>",
+      "repository": "https://github.com/cornerstonejs/codecs",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@cornerstonejs/codec-libjpeg-turbo-8bit",
+      "version": "1.2.7",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/cornerstonejs/codecs",
+      "licenseFiles": [],
+      "noticeFiles": [],
+      "retainedSourceLicenses": [
+        {
+          "name": "@cornerstonejs/codec-libjpeg-turbo-8bit",
+          "version": "1.2.7",
+          "declaredLicense": "ISC",
+          "sourceLicense": "MIT",
+          "repository": "https://github.com/cornerstonejs/codecs",
+          "gitCommit": "5c48f12a598db126de66c07779ac764ee1a3bc42",
+          "buildGitCommit": "3f122136bfdfff94ce7c5be92c62ae129c182fda",
+          "sourcePath": "LICENSE",
+          "path": "third-party/native-codecs/wrapper/LICENSE",
+          "bytes": 1087,
+          "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+        }
+      ]
+    },
+    {
+      "name": "@cornerstonejs/codec-libjxl",
+      "version": "1.1.1",
+      "license": "BSD-3-Clause",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/cornerstonejs/codecs",
+      "licenseFiles": [],
+      "noticeFiles": [],
+      "retainedSourceLicenses": [
+        {
+          "name": "@cornerstonejs/codec-libjxl",
+          "version": "1.1.1",
+          "declaredLicense": "BSD-3-Clause",
+          "sourceLicense": "MIT",
+          "repository": "https://github.com/cornerstonejs/codecs",
+          "gitCommit": "c44693e9c96a126cb100b2c56ebfb7cad1e0a428",
+          "buildGitCommit": "c9ffa62a82e837485fd9fc918555e340e8d0402a",
+          "sourcePath": "LICENSE",
+          "path": "third-party/native-codecs/wrapper/LICENSE",
+          "bytes": 1087,
+          "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+        }
+      ]
+    },
+    {
+      "name": "@cornerstonejs/codec-openjpeg",
+      "version": "1.3.6",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/cornerstonejs/codecs",
+      "licenseFiles": [],
+      "noticeFiles": [],
+      "retainedSourceLicenses": [
+        {
+          "name": "@cornerstonejs/codec-openjpeg",
+          "version": "1.3.6",
+          "declaredLicense": "MIT",
+          "sourceLicense": "MIT",
+          "repository": "https://github.com/cornerstonejs/codecs",
+          "gitCommit": "5c48f12a598db126de66c07779ac764ee1a3bc42",
+          "buildGitCommit": "3f122136bfdfff94ce7c5be92c62ae129c182fda",
+          "sourcePath": "LICENSE",
+          "path": "third-party/native-codecs/wrapper/LICENSE",
+          "bytes": 1087,
+          "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+        }
+      ]
+    },
+    {
+      "name": "@cornerstonejs/codec-openjph",
+      "version": "2.4.11",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "CornerstoneJS (original Chris Hafey)",
+      "repository": "https://github.com/cornerstonejs/codecs",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@cornerstonejs/core",
+      "version": "5.19.4",
+      "license": "MIT",
+      "direct": true,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/cornerstonejs/cornerstone3D",
+      "licenseFiles": [],
+      "noticeFiles": [],
+      "retainedSourceLicenses": [
+        {
+          "name": "@cornerstonejs/core",
+          "version": "5.19.4",
+          "declaredLicense": "MIT",
+          "sourceLicense": "MIT",
+          "repository": "https://github.com/cornerstonejs/cornerstone3D",
+          "gitCommit": "eee712024c5c8089f3a7bbbb654cadedd4baab6d",
+          "buildGitCommit": "5ea535b37d3414f599037d11636c24ae52db821c",
+          "sourcePath": "LICENSE",
+          "path": "third-party/native-codecs/sdk/LICENSE",
+          "bytes": 1087,
+          "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+        }
+      ]
+    },
+    {
+      "name": "@cornerstonejs/dicom-image-loader",
+      "version": "5.19.4",
+      "license": "MIT",
+      "direct": true,
+      "optional": false,
+      "firstParty": false,
+      "author": "@cornerstonejs (previously Chris Hafey)",
+      "repository": "https://github.com/cornerstonejs/cornerstone3D",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@cornerstonejs/jpeg-lossless-decoder-js",
+      "version": "2.2.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Michael Martinez",
+      "repository": "https://github.com/cornerstonejs/JPEGLosslessDecoderJS",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@cornerstonejs/metadata",
+      "version": "5.19.4",
+      "license": "MIT",
+      "direct": true,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/cornerstonejs/cornerstone3D",
+      "licenseFiles": [],
+      "noticeFiles": [],
+      "retainedSourceLicenses": [
+        {
+          "name": "@cornerstonejs/metadata",
+          "version": "5.19.4",
+          "declaredLicense": "MIT",
+          "sourceLicense": "MIT",
+          "repository": "https://github.com/cornerstonejs/cornerstone3D",
+          "gitCommit": "eee712024c5c8089f3a7bbbb654cadedd4baab6d",
+          "buildGitCommit": "5ea535b37d3414f599037d11636c24ae52db821c",
+          "sourcePath": "LICENSE",
+          "path": "third-party/native-codecs/sdk/LICENSE",
+          "bytes": 1087,
+          "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+        }
+      ]
+    },
+    {
+      "name": "@cornerstonejs/utils",
+      "version": "5.19.4",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/cornerstonejs/cornerstone3D",
+      "licenseFiles": [],
+      "noticeFiles": [],
+      "retainedSourceLicenses": [
+        {
+          "name": "@cornerstonejs/utils",
+          "version": "5.19.4",
+          "declaredLicense": "MIT",
+          "sourceLicense": "MIT",
+          "repository": "https://github.com/cornerstonejs/cornerstone3D",
+          "gitCommit": "eee712024c5c8089f3a7bbbb654cadedd4baab6d",
+          "buildGitCommit": "5ea535b37d3414f599037d11636c24ae52db821c",
+          "sourcePath": "LICENSE",
+          "path": "third-party/native-codecs/sdk/LICENSE",
+          "bytes": 1087,
+          "sha256": "456823558d5aee9aaed81428f9eb90d97c85ba0f770975b7ccff9ce12ef61438"
+        }
+      ]
+    },
+    {
+      "name": "@file-viewer/core",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "direct": true,
+      "optional": false,
+      "firstParty": true,
+      "author": "Yu Wang <admin@flyfish.dev>",
+      "repository": "https://github.com/flyfish-dev/file-viewer",
+      "licenseFiles": [],
+      "noticeFiles": []
+    },
+    {
+      "name": "@file-viewer/renderer-dicom",
+      "version": "3.4.2",
+      "license": "Apache-2.0",
+      "direct": false,
+      "optional": false,
+      "firstParty": true,
+      "author": "Yu Wang <admin@flyfish.dev>",
+      "repository": "https://github.com/flyfish-dev/file-viewer",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@kitware/vtk.js",
+      "version": "36.4.1",
+      "license": "BSD-3-Clause",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/Kitware/vtk-js",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@msgpack/msgpack",
+      "version": "2.8.0",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "The MessagePack community",
+      "repository": "https://github.com/msgpack/msgpack-javascript",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@nodelib/fs.scandir",
+      "version": "2.1.5",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/nodelib/nodelib/tree/master/packages/fs/fs.scandir",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@nodelib/fs.stat",
+      "version": "2.0.5",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/nodelib/nodelib/tree/master/packages/fs/fs.stat",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@nodelib/fs.walk",
+      "version": "1.2.8",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/nodelib/nodelib/tree/master/packages/fs/fs.walk",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@oozcitak/dom",
+      "version": "2.0.2",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Ozgur Ozcitak <oozcitak@gmail.com>",
+      "repository": "https://github.com/oozcitak/dom",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@oozcitak/infra",
+      "version": "2.0.2",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Ozgur Ozcitak <oozcitak@gmail.com>",
+      "repository": "https://github.com/oozcitak/infra",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@oozcitak/url",
+      "version": "3.0.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Ozgur Ozcitak <oozcitak@gmail.com>",
+      "repository": "https://github.com/oozcitak/url",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@oozcitak/util",
+      "version": "10.0.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Ozgur Ozcitak <oozcitak@gmail.com>",
+      "repository": "https://github.com/oozcitak/util",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@types/trusted-types",
+      "version": "2.0.7",
+      "license": "MIT",
+      "direct": false,
+      "optional": true,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "@types/webxr",
+      "version": "0.5.5",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "adm-zip",
+      "version": "0.6.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Nasca Iacob <adm-zip@pm.me> (https://github.com/cthackers)",
+      "repository": "https://github.com/cthackers/adm-zip",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "argparse",
+      "version": "2.0.1",
+      "license": "Python-2.0",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/nodeca/argparse",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "autoprefixer",
+      "version": "10.5.4",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Andrey Sitnik <andrey@sitnik.es>",
+      "repository": "https://github.com/postcss/autoprefixer",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "baseline-browser-mapping",
+      "version": "2.11.19",
+      "license": "Apache-2.0",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/web-platform-dx/baseline-browser-mapping",
+      "licenseFiles": [
+        "LICENSE.txt"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "braces",
+      "version": "3.0.3",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "repository": "https://github.com/micromatch/braces",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "browserslist",
+      "version": "4.28.7",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Andrey Sitnik <andrey@sitnik.es>",
+      "repository": "https://github.com/browserslist/browserslist",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "caniuse-lite",
+      "version": "1.0.30001826",
+      "license": "CC-BY-4.0",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Ben Briggs <beneb.info@gmail.com> http://beneb.info",
+      "repository": "https://github.com/browserslist/caniuse-lite",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "comlink",
+      "version": "4.4.2",
+      "license": "Apache-2.0",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Surma <surma@google.com>",
+      "repository": "https://github.com/GoogleChromeLabs/comlink",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "commander",
+      "version": "9.2.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "TJ Holowaychuk <tj@vision-media.ca>",
+      "repository": "https://github.com/tj/commander.js",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "core-js-pure",
+      "version": "3.50.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Denis Pushkarev <zloirock@zloirock.ru> http://zloirock.ru",
+      "repository": "https://github.com/zloirock/core-js",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "cross-spawn",
+      "version": "7.1.2",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "André Cruz <andre@moxy.studio>",
+      "repository": "https://github.com/moxystudio/node-cross-spawn",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "d3-array",
+      "version": "3.2.4",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Mike Bostock http://bost.ocks.org/mike",
+      "repository": "https://github.com/d3/d3-array",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "d3-color",
+      "version": "3.1.0",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Mike Bostock http://bost.ocks.org/mike",
+      "repository": "https://github.com/d3/d3-color",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "d3-format",
+      "version": "3.1.3",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Mike Bostock http://bost.ocks.org/mike",
+      "repository": "https://github.com/d3/d3-format",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "d3-interpolate",
+      "version": "3.0.1",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Mike Bostock http://bost.ocks.org/mike",
+      "repository": "https://github.com/d3/d3-interpolate",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "d3-scale",
+      "version": "4.0.2",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Mike Bostock https://bost.ocks.org/mike",
+      "repository": "https://github.com/d3/d3-scale",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "d3-time",
+      "version": "3.1.0",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Mike Bostock http://bost.ocks.org/mike",
+      "repository": "https://github.com/d3/d3-time",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "d3-time-format",
+      "version": "4.1.0",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Mike Bostock http://bost.ocks.org/mike",
+      "repository": "https://github.com/d3/d3-time-format",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "dcmjs",
+      "version": "0.52.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Steve Pieper",
+      "repository": "https://github.com/dcmjs-org/dcmjs",
+      "licenseFiles": [
+        "License.txt"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "dicom-parser",
+      "version": "1.8.21",
+      "license": "MIT",
+      "direct": true,
+      "optional": false,
+      "firstParty": false,
+      "author": "Chris Hafey",
+      "repository": "https://github.com/cornerstonejs/dicomParser",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "dompurify",
+      "version": "3.5.1",
+      "license": "Apache-2.0",
+      "declaredLicense": "(MPL-2.0 OR Apache-2.0)",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Dr.-Ing. Mario Heiderich, Cure53 <mario@cure53.de> (https://cure53.de/)",
+      "repository": "https://github.com/cure53/DOMPurify",
+      "licenseFiles": [
+        "LICENSE",
+        "LICENSE-MPL"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "electron-to-chromium",
+      "version": "1.5.414",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Kilian Valkhof",
+      "repository": "https://github.com/Kilian/electron-to-chromium",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "escalade",
+      "version": "3.2.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Luke Edwards <luke.edwards05@gmail.com> https://lukeed.com",
+      "repository": "https://github.com/lukeed/escalade",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "events",
+      "version": "3.3.0",
+      "license": "MIT",
+      "direct": true,
+      "optional": false,
+      "firstParty": false,
+      "author": "Irakli Gozalishvili <rfobic@gmail.com> (http://jeditoolkit.com)",
+      "repository": "https://github.com/Gozala/events",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "execa",
+      "version": "5.1.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Sindre Sorhus <sindresorhus@gmail.com> https://sindresorhus.com",
+      "repository": "https://github.com/sindresorhus/execa",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Evgeny Poberezkin",
+      "repository": "https://github.com/epoberezkin/fast-deep-equal",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "fast-glob",
+      "version": "3.3.3",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Denis Malinochkin https://mrmlnc.com",
+      "repository": "https://github.com/mrmlnc/fast-glob",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "fastq",
+      "version": "1.20.3",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Matteo Collina <hello@matteocollina.com>",
+      "repository": "https://github.com/mcollina/fastq",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "fflate",
+      "version": "0.7.5",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Arjun Barrett <arjunbarrett@gmail.com>",
+      "repository": "https://github.com/101arrowz/fflate",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "fill-range",
+      "version": "7.1.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "repository": "https://github.com/jonschlinkert/fill-range",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "fraction.js",
+      "version": "5.3.4",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Robert Eisele <robert@raw.org> https://raw.org/",
+      "repository": "https://github.com/rawify/Fraction.js",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "get-stream",
+      "version": "6.0.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Sindre Sorhus <sindresorhus@gmail.com> https://sindresorhus.com",
+      "repository": "https://github.com/sindresorhus/get-stream",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "gl-matrix",
+      "version": "3.4.3",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/toji/gl-matrix",
+      "licenseFiles": [
+        "LICENSE.md"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "gl-matrix",
+      "version": "3.4.4",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/toji/gl-matrix",
+      "licenseFiles": [
+        "LICENSE.md"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "glob-parent",
+      "version": "5.1.2",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Gulp Team <team@gulpjs.com> (https://gulpjs.com/)",
+      "repository": "https://github.com/gulpjs/glob-parent",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "human-signals",
+      "version": "2.1.0",
+      "license": "Apache-2.0",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "ehmicky <ehmicky@gmail.com> (https://github.com/ehmicky)",
+      "repository": "https://github.com/ehmicky/human-signals",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "internmap",
+      "version": "2.0.3",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Mike Bostock https://bost.ocks.org/mike",
+      "repository": "https://github.com/mbostock/internmap",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "iota-array",
+      "version": "1.0.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Mikola Lysenko",
+      "repository": "https://github.com/mikolalysenko/iota-array",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "is-buffer",
+      "version": "1.1.6",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Feross Aboukhadijeh <feross@feross.org> http://feross.org/",
+      "repository": "https://github.com/feross/is-buffer",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "is-extglob",
+      "version": "2.1.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "repository": "https://github.com/jonschlinkert/is-extglob",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "is-glob",
+      "version": "4.0.3",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "repository": "https://github.com/micromatch/is-glob",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "is-number",
+      "version": "7.0.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "repository": "https://github.com/jonschlinkert/is-number",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "is-stream",
+      "version": "2.0.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Sindre Sorhus <sindresorhus@gmail.com> https://sindresorhus.com",
+      "repository": "https://github.com/sindresorhus/is-stream",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "isexe",
+      "version": "2.0.0",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me/)",
+      "repository": "https://github.com/isaacs/isexe",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "js-yaml",
+      "version": "4.3.2",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Vladimir Zapparov <dervus.grim@gmail.com>",
+      "repository": "https://github.com/nodeca/js-yaml",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "lodash.clonedeep",
+      "version": "4.5.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "John-David Dalton <john.david.dalton@gmail.com> (http://allyoucanleet.com/)",
+      "repository": "https://github.com/lodash/lodash",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "loglevel",
+      "version": "1.9.2",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Tim Perry <pimterry@gmail.com> http://tim-perry.co.uk",
+      "repository": "https://github.com/pimterry/loglevel",
+      "licenseFiles": [
+        "LICENSE-MIT"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "merge-stream",
+      "version": "2.0.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Stephen Sugden <me@stephensugden.com>",
+      "repository": "https://github.com/grncdr/merge-stream",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "merge2",
+      "version": "1.4.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/teambition/merge2",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "micromatch",
+      "version": "4.0.8",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "repository": "https://github.com/micromatch/micromatch",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "mimic-fn",
+      "version": "2.1.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Sindre Sorhus <sindresorhus@gmail.com> sindresorhus.com",
+      "repository": "https://github.com/sindresorhus/mimic-fn",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "nanoid",
+      "version": "3.3.18",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Andrey Sitnik <andrey@sitnik.ru>",
+      "repository": "https://github.com/ai/nanoid",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "ndarray",
+      "version": "1.0.19",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Mikola Lysenko",
+      "repository": "https://github.com/mikolalysenko/ndarray",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "node-releases",
+      "version": "2.0.53",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Sergey Rubanov <chi187@gmail.com>",
+      "repository": "https://github.com/chicoxyzzy/node-releases",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "npm-run-path",
+      "version": "4.0.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Sindre Sorhus <sindresorhus@gmail.com> sindresorhus.com",
+      "repository": "https://github.com/sindresorhus/npm-run-path",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "onetime",
+      "version": "5.1.2",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Sindre Sorhus <sindresorhus@gmail.com> https://sindresorhus.com",
+      "repository": "https://github.com/sindresorhus/onetime",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "pako",
+      "version": "1.0.11",
+      "license": "(MIT AND Zlib)",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/nodeca/pako",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "pako",
+      "version": "2.1.0",
+      "license": "(MIT AND Zlib)",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/nodeca/pako",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "pako",
+      "version": "2.2.0",
+      "license": "(MIT AND Zlib)",
+      "direct": true,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/nodeca/pako",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "path-key",
+      "version": "3.1.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Sindre Sorhus <sindresorhus@gmail.com> sindresorhus.com",
+      "repository": "https://github.com/sindresorhus/path-key",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "picocolors",
+      "version": "1.1.1",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Alexey Raspopov",
+      "repository": "https://github.com/alexeyraspopov/picocolors",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "picomatch",
+      "version": "2.3.2",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "repository": "https://github.com/micromatch/picomatch",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "postcss",
+      "version": "8.5.34",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Andrey Sitnik <andrey@sitnik.es>",
+      "repository": "https://github.com/postcss/postcss",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "postcss-value-parser",
+      "version": "4.2.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Bogdan Chadkin <trysound@yandex.ru>",
+      "repository": "https://github.com/TrySound/postcss-value-parser",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "queue-microtask",
+      "version": "1.2.3",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Feross Aboukhadijeh <feross@feross.org> https://feross.org",
+      "repository": "https://github.com/feross/queue-microtask",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "reusify",
+      "version": "1.1.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Matteo Collina <hello@matteocollina.com>",
+      "repository": "https://github.com/mcollina/reusify",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "run-parallel",
+      "version": "1.2.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Feross Aboukhadijeh <feross@feross.org> https://feross.org",
+      "repository": "https://github.com/feross/run-parallel",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "seedrandom",
+      "version": "3.0.5",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "David Bau",
+      "repository": "https://github.com/davidbau/seedrandom",
+      "licenseFiles": [],
+      "noticeFiles": []
+    },
+    {
+      "name": "shebang-command",
+      "version": "2.0.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Kevin Mårtensson <kevinmartensson@gmail.com> github.com/kevva",
+      "repository": "https://github.com/kevva/shebang-command",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "shebang-regex",
+      "version": "3.0.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Sindre Sorhus <sindresorhus@gmail.com> sindresorhus.com",
+      "repository": "https://github.com/sindresorhus/shebang-regex",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "shelljs",
+      "version": "0.10.0",
+      "license": "BSD-3-Clause",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/shelljs/shelljs",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "signal-exit",
+      "version": "3.0.7",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Ben Coe <ben@npmjs.com>",
+      "repository": "https://github.com/tapjs/signal-exit",
+      "licenseFiles": [
+        "LICENSE.txt"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "source-map-js",
+      "version": "1.3.0",
+      "license": "BSD-3-Clause",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Valentin 7rulnik Semirulnik <v7rulnik@gmail.com>",
+      "repository": "https://github.com/7rulnik/source-map-js",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "spark-md5",
+      "version": "3.0.2",
+      "license": "(WTFPL OR MIT)",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "André Cruz <andremiguelcruz@msn.com>",
+      "repository": "https://github.com/satazor/js-spark-md5",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "strip-final-newline",
+      "version": "2.0.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Sindre Sorhus <sindresorhus@gmail.com> sindresorhus.com",
+      "repository": "https://github.com/sindresorhus/strip-final-newline",
+      "licenseFiles": [
+        "license"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "to-regex-range",
+      "version": "5.0.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "repository": "https://github.com/micromatch/to-regex-range",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "typescript",
+      "version": "6.0.3",
+      "license": "Apache-2.0",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Microsoft Corp.",
+      "repository": "https://github.com/microsoft/TypeScript",
+      "licenseFiles": [
+        "LICENSE.txt"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "update-browserslist-db",
+      "version": "1.3.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Andrey Sitnik <andrey@sitnik.es>",
+      "repository": "https://github.com/browserslist/update-db",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "utif",
+      "version": "3.1.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "photopea (https://github.com/photopea)",
+      "repository": "https://github.com/photopea/UTIF.js",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "uuid",
+      "version": "11.1.1",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "",
+      "repository": "https://github.com/uuidjs/uuid",
+      "licenseFiles": [
+        "LICENSE.md"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "webworker-promise",
+      "version": "0.5.0",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "kwolfy <kwolfy11@gmail.com>",
+      "repository": "https://github.com/kwolfy/webworker-promise",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "which",
+      "version": "2.0.1",
+      "license": "ISC",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me)",
+      "repository": "https://github.com/isaacs/node-which",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "wslink",
+      "version": "2.5.0",
+      "license": "BSD-3-Clause",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Kitware",
+      "repository": "https://github.com/kitware/wslink",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "noticeFiles": []
+    },
+    {
+      "name": "xmlbuilder2",
+      "version": "4.0.3",
+      "license": "MIT",
+      "direct": false,
+      "optional": false,
+      "firstParty": false,
+      "author": "Ozgur Ozcitak <oozcitak@gmail.com>",
+      "repository": "https://github.com/oozcitak/xmlbuilder2",
+      "licenseFiles": [
+        "LICENSE.txt"
+      ],
+      "noticeFiles": []
+    }
+  ]
+}

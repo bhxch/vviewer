@@ -1,0 +1,9 @@
+MPL-2.0 Source Notice
+
+Component (npm package): dompurify@3.5.1
+Declared license: (MPL-2.0 OR Apache-2.0)
+License text: see the LICENSE*/COPYING files in this directory (Mozilla Public License 2.0).
+Upstream repository: git://github.com/cure53/DOMPurify.git
+Immutable source archive (npm): https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz
+
+Source availability (MPL-2.0 §3.2): the pinned archive(s) above correspond to the exact version(s) whose license texts are bundled here; any modifications by the distributor are documented alongside this notice.
